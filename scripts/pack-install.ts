@@ -26,6 +26,7 @@ try {
 		'.claude-plugin/marketplace.json',
 		'plugin/nightjar/.claude-plugin/plugin.json',
 		'plugin/nightjar/skills/feature/SKILL.md',
+		'plugin/nightjar/skills/setup/SKILL.md',
 		'plugin/nightjar-status/.claude-plugin/plugin.json',
 		'README.md',
 		'LICENSE'

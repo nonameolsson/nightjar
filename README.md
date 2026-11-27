@@ -419,7 +419,7 @@ nightjar create plans/escape.md
 
 `nightjar create` makes the Feature with no Signal and each Ticket ready, linked to its blockers. It works with GitHub Issues, with Azure DevOps Boards once `tracker.ticketType` is set, and with a Tracker module that makes Features ([docs/custom-adapters.md](docs/custom-adapters.md)).
 
-This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds a skill, `/nightjar:feature`, that writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. Install it from inside Claude Code:
+This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds two skills. `/nightjar:feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself. Install them from inside Claude Code:
 
 ```
 /plugin marketplace add nonameolsson/nightjar

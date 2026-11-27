@@ -10,7 +10,7 @@
 		{
 			"name": "nightjar",
 			"source": "./plugin/nightjar",
-			"description": "Nightjar's skills: /nightjar:feature writes an idea onto the repo's Tracker as a Feature and its Tickets."
+			"description": "Nightjar's skills: /nightjar:setup walks first use to a draft pull request, and /nightjar:feature writes an idea onto the repo's Tracker as a Feature and its Tickets."
 		},
 		{
 			"name": "nightjar-status",

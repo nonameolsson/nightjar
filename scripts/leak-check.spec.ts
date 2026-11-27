@@ -55,6 +55,7 @@ describe('Nightjar', () => {
 		const names = packedFiles().map((f) => f.path);
 		expect(names).toContain('.claude-plugin/marketplace.json');
 		expect(names).toContain('plugin/nightjar/skills/feature/SKILL.md');
+		expect(names).toContain('plugin/nightjar/skills/setup/SKILL.md');
 		expect(names).toContain('plugin/nightjar-status/.claude-plugin/plugin.json');
 		expect(names).toContain('plugin/nightjar-status/hooks/format.ts');
 		expect(names.filter((n) => n.startsWith('scripts/'))).toEqual([]);

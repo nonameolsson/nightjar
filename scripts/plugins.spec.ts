@@ -45,8 +45,49 @@ describe('the plugin marketplace', () => {
 describe('the nightjar plugin', () => {
 	const skills = join('plugin', 'nightjar', 'skills');
 
-	it('holds the feature skill', () => {
-		expect(readdirSync(skills)).toContain('feature');
+	it('holds the feature and setup skills', () => {
+		expect(readdirSync(skills).sort()).toEqual(['feature', 'setup']);
+	});
+
+	describe('setup skill', () => {
+		const text = readFileSync(join(skills, 'setup', 'SKILL.md'), 'utf8');
+
+		it('drives the CLI through the dry run, init, create, doctor and the build', () => {
+			for (const command of [
+				'nightjar init --dry-run',
+				'nightjar init --yes',
+				'nightjar create',
+				'nightjar doctor FEATURE',
+				'nightjar --once'
+			])
+				expect(text).toContain(command);
+		});
+
+		it('leaves the Go to the person', () => {
+			expect(text).toContain('**The person gives the Go, never you.**');
+		});
+
+		it('relays the recap init printed', () => {
+			expect(text).toMatch(/recap[^\n]*word for word/);
+		});
+
+		it('names only flags init knows', () => {
+			const known = new Set([
+				'--dry-run',
+				'--yes',
+				'--use-api-key',
+				'--check',
+				'--allowed-commands',
+				'--tracker',
+				'--code-host',
+				'--tracker-',
+				'--code-host-',
+				'--once',
+				'--watch'
+			]);
+			const named = [...text.matchAll(/`(--[a-z-]+)/g)].map((m) => m[1] ?? '');
+			expect(named.filter((flag) => !known.has(flag))).toEqual([]);
+		});
 	});
 
 	it('names each skill as its folder, with a description, in its frontmatter', () => {
