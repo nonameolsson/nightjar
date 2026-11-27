@@ -386,11 +386,11 @@ To start on a repo:
 1. Run `nightjar init`, then commit `factory.json` and a `.gitignore` that lists `.factory/` ([Set up](#set-up-nightjar-init)).
 2. Run `nightjar doctor` and fix each `FAIL`.
 3. Pick the few issues worth automating. Leave the rest alone.
-4. Turn each pick into a Feature with Tickets that meet the [Ticket contract](#the-ticket-contract). An old issue rarely does: it has no acceptance criteria and no blocking links. Write it as a Feature file, link the old issue from the spec, and make it with `nightjar create --dry-run FILE`, then `nightjar create FILE` ([Write a Feature](#write-a-feature)). The `nightjar-feature` skill can start from the old issue's references: it reads each issue and its comments, writes `Replaces <reference>.` into the spec, and after `nightjar create` offers to comment on the old issue and close it as not planned. Close the old issue once the Feature carries its work.
+4. Turn each pick into a Feature with Tickets that meet the [Ticket contract](#the-ticket-contract). An old issue rarely does: it has no acceptance criteria and no blocking links. Write it as a Feature file, link the old issue from the spec, and make it with `nightjar create --dry-run FILE`, then `nightjar create FILE` ([Write a Feature](#write-a-feature)). The `/nightjar:feature` skill can start from the old issue's references: it reads each issue and its comments, writes `Replaces <reference>.` into the spec, and after `nightjar create` offers to comment on the old issue and close it as not planned. Close the old issue once the Feature carries its work.
 5. Run `nightjar doctor FEATURE` before the Go. It prints each open Ticket as `ok` or with what it lacks (an `Acceptance criteria` checklist, a value on each `Model` and `Effort` line), changes nothing on the Tracker, and exits 1 when any Ticket fails. It also says what sits across the Tickets: an open blocker outside the Feature, a blocking loop, an open Ticket without the ready Signal, no open Ticket, a `**Workflow:**` line no Workflow answers to. Link the blockers and put the ready Signal on each Ticket yourself.
 6. Assign the Feature to yourself and add the Go ([Give the Go](#give-the-go)).
 
-Never let an agent that does not know Nightjar add the Signal labels. If an agent files issues in this repo, have it write a Feature file and run `nightjar create` instead, or copy the `nightjar-feature` skill into the repo for it to use.
+Never let an agent that does not know Nightjar add the Signal labels. If an agent files issues in this repo, have it write a Feature file and run `nightjar create` instead, or install the `nightjar` plugin for it to use `/nightjar:feature` ([Write a Feature](#write-a-feature)).
 
 ## See your Features in a GitHub Project
 
@@ -419,14 +419,14 @@ nightjar create plans/escape.md
 
 `nightjar create` makes the Feature with no Signal and each Ticket ready, linked to its blockers. It works with GitHub Issues, with Azure DevOps Boards once `tracker.ticketType` is set, and with a Tracker module that makes Features ([docs/custom-adapters.md](docs/custom-adapters.md)).
 
-The package ships a Claude Code skill, `nightjar-feature`, that writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. Copy it into the repo to use it:
+This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds a skill, `/nightjar:feature`, that writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. Install it from inside Claude Code:
 
-```bash
-mkdir -p .claude/skills
-cp -R "$(npm root -g)/@nonameolsson/nightjar/skills/nightjar-feature" .claude/skills/
+```
+/plugin marketplace add nonameolsson/nightjar
+/plugin install nightjar@nightjar
 ```
 
-With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead, here and below.
+To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead, here and below.
 
 ## Make Features from Sources
 
@@ -652,7 +652,14 @@ Also:
 
 ## Status line plugin (optional)
 
-The package ships `nightjar-status`, a Claude Code plugin that shows Nightjar in the status line (what it builds now, the day's spend) and toasts when it builds a Ticket, opens a pull request or needs a person. It reads `.factory/status.json`, so it works in any session opened in a checkout Nightjar runs in, and Nightjar works the same without it. Load it from the installed package:
+The package ships `nightjar-status`, a Claude Code plugin that shows Nightjar in the status line (what it builds now, the day's spend) and toasts when it builds a Ticket, opens a pull request or needs a person. It reads `.factory/status.json`, so it works in any session opened in a checkout Nightjar runs in, and Nightjar works the same without it. It is a plugin of its own, so installing `nightjar` does not turn it on. Install it from the same marketplace, from inside Claude Code:
+
+```
+/plugin marketplace add nonameolsson/nightjar
+/plugin install nightjar-status@nightjar
+```
+
+Or load it from the installed package:
 
 ```bash
 claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar-status"

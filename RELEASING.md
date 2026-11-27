@@ -27,7 +27,7 @@ Nobody runs `npm version` or `npm publish` by hand, and `package.json` on `main`
 
 A failed run that did not reach `npm publish` can be re-run from the Actions tab. One that did needs a new version: delete the release and tag, and publish the next one. If a published version is bad, `npm deprecate @nonameolsson/nightjar@X.Y.Z "reason"` and release a fix; `npm unpublish` is only allowed for a short time after publishing.
 
-Before the first release, check `npm pack --dry-run` lists `dist/`, `schema/`, `skills/`, `plugin/nightjar-status/`, `docs/ticket-contract.md`, `src/status-shape.ts`, `README.md`, `LICENSE`, `package.json`, and remove the "Not published to npm yet" note from the README's Install section.
+Before the first release, check `npm pack --dry-run` lists `dist/`, `schema/`, `.claude-plugin/`, `plugin/nightjar/`, `plugin/nightjar-status/`, `docs/ticket-contract.md`, `src/status-shape.ts`, `README.md`, `LICENSE`, `package.json`, and remove the "Not published to npm yet" note from the README's Install section.
 
 ## Other workflows
 

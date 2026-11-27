@@ -23,6 +23,9 @@ try {
 
 	const pkg = join(project, 'node_modules', '@nonameolsson', 'nightjar');
 	for (const file of [
+		'.claude-plugin/marketplace.json',
+		'plugin/nightjar/.claude-plugin/plugin.json',
+		'plugin/nightjar/skills/feature/SKILL.md',
 		'plugin/nightjar-status/.claude-plugin/plugin.json',
 		'README.md',
 		'LICENSE'

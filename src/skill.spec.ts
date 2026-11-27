@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { readFeatureFile } from './feature-file.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
-const SKILL = join(PACKAGE, 'skills', 'nightjar-feature', 'SKILL.md');
+const SKILL = join(PACKAGE, 'plugin', 'nightjar', 'skills', 'feature', 'SKILL.md');
 const CONTRACT = join(PACKAGE, 'docs', 'ticket-contract.md');
 
 // The Markdown blocks a document shows, each whole.
@@ -15,17 +15,17 @@ const markdownBlocks = (text: string) =>
 const featureFiles = (path: string) =>
 	markdownBlocks(readFileSync(path, 'utf8')).filter((block) => block.startsWith('# '));
 
-describe('the nightjar-feature skill', () => {
+describe('the feature skill of the nightjar plugin', () => {
 	it('ships in the package', () => {
 		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
 			files: string[];
 		};
-		expect(pkg.files).toContain('skills');
+		expect(pkg.files).toContain('plugin/nightjar');
 	});
 
 	it('is named as its folder, makes the Feature with nightjar create, and calls on no other skill', () => {
 		const text = readFileSync(SKILL, 'utf8');
-		expect(text).toMatch(/^---\nname: nightjar-feature\ndescription: \S/);
+		expect(text).toMatch(/^---\nname: feature\ndescription: \S/);
 		expect(text).toContain('nightjar create --dry-run');
 		expect(text).not.toMatch(/\/[a-z]+-[a-z-]+|Skill tool|invoke the/i);
 	});

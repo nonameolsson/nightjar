@@ -1,0 +1,82 @@
+// The repo is a Claude Code plugin marketplace: its file names each plugin, and each plugin's manifest and skills exist and are well formed.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { repoFiles } from './leak-check.js';
+
+interface Marketplace {
+	name: string;
+	owner: { name: string };
+	plugins: { name: string; source: string; description: string }[];
+}
+interface Manifest {
+	name: string;
+	version: string;
+	description: string;
+}
+
+const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
+
+const marketplace = readJson('.claude-plugin/marketplace.json') as Marketplace;
+const entry = (name: string) => marketplace.plugins.find((p) => p.name === name);
+
+describe('the plugin marketplace', () => {
+	it('is named nightjar and lists the nightjar and nightjar-status plugins', () => {
+		expect(marketplace.name).toBe('nightjar');
+		expect(marketplace.owner.name).toMatch(/\S/);
+		expect(marketplace.plugins.map((p) => p.name)).toEqual(['nightjar', 'nightjar-status']);
+	});
+
+	it('points each plugin at its folder, with a description', () => {
+		expect(entry('nightjar')?.source).toBe('./plugin/nightjar');
+		expect(entry('nightjar-status')?.source).toBe('./plugin/nightjar-status');
+		for (const p of marketplace.plugins) expect(p.description).toMatch(/\S/);
+	});
+
+	it.each(['nightjar', 'nightjar-status'])('has a manifest for %s that names it', (name) => {
+		const dir = entry(name)?.source ?? '';
+		const manifest = readJson(join(dir, '.claude-plugin', 'plugin.json')) as Manifest;
+		expect(manifest.name).toBe(name);
+		expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(manifest.description).toMatch(/\S/);
+	});
+});
+
+describe('the nightjar plugin', () => {
+	const skills = join('plugin', 'nightjar', 'skills');
+
+	it('holds the feature skill', () => {
+		expect(readdirSync(skills)).toContain('feature');
+	});
+
+	it('names each skill as its folder, with a description, in its frontmatter', () => {
+		for (const folder of readdirSync(skills)) {
+			const text = readFileSync(join(skills, folder, 'SKILL.md'), 'utf8');
+			expect(text, folder).toMatch(
+				new RegExp(`^---\\nname: ${folder}\\ndescription: \\S[^\\n]*\\n---\\n`)
+			);
+		}
+	});
+
+	it('leaves the status line to nightjar-status, which keeps its own hooks', () => {
+		expect(existsSync(join('plugin', 'nightjar', 'hooks'))).toBe(false);
+		expect(existsSync(join('plugin', 'nightjar-status', 'hooks'))).toBe(true);
+	});
+});
+
+describe('the package', () => {
+	it('ships the marketplace and both plugins', () => {
+		const pkg = readJson('package.json') as { files: string[] };
+		expect(pkg.files).toEqual(
+			expect.arrayContaining(['.claude-plugin', 'plugin/nightjar', 'plugin/nightjar-status'])
+		);
+	});
+
+	it('is named by no file under the old skill path', () => {
+		const old = ['skills', 'nightjar-feature'].join('/');
+		const named = repoFiles()
+			.filter((f) => !f.path.startsWith('.agents/') && f.text.includes(old))
+			.map((f) => f.path);
+		expect(named).toEqual([]);
+	});
+});
