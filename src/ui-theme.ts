@@ -141,6 +141,15 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .now .label { align-items: center; display: flex; font-size: 12.5px; font-weight: 500; }
 .now .label .egg { margin-right: 6px; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
+.facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.kind { align-items: center; color: var(--ink); display: inline-flex; gap: 6px; }
+.prk { border: 1.5px solid var(--gray); display: inline-block; flex: none; height: 10px; width: 10px; }
+.prk.draft { background: none; border-radius: 50%; border-style: dashed; }
+.prk.published { background: var(--built); border-color: var(--built); border-radius: 2px; }
+.chk.green { color: var(--built); }
+.chk.red, .cf { color: var(--fault); }
+.chk.running { color: var(--blue-ink); }
+.now .facts .ask { color: var(--ask); font-weight: 500; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
 .under { grid-area: under; }
 .under > p { font-size: 12.5px; margin-top: 2px; }

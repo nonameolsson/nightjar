@@ -6,6 +6,7 @@ import {
 	NO_HISTORY,
 	standingOf,
 	type History,
+	type PullFact,
 	type StandingInput
 } from './standing.js';
 
@@ -105,6 +106,75 @@ describe('standingOf', () => {
 			[true, undefined].map((listed) => standing({ history, listed }))
 		);
 		expect(answers).not.toContain('merged');
+	});
+});
+
+describe('standingOf with what the Code host says of the pull request', () => {
+	const now = '2026-11-10T09:00:00.000Z';
+	const daysAgo = (days: number) =>
+		new Date(Date.parse(now) - days * 24 * 60 * 60_000).toISOString();
+	const url = 'https://code.example/pull/9';
+	const open: PullFact = { state: 'open', url, at: at(10) };
+	const merged = (days: number): PullFact => ({ state: 'merged', url, at: daysAgo(days) });
+	const closed: PullFact = { state: 'closed', url };
+	const stands = (over: Partial<StandingInput>) => standing({ now, ...over });
+
+	it('puts an open pull request in Pull request, since it opened, whatever the Logbook says', () => {
+		expect(standingOf(input({ pull: open, now }))).toEqual({
+			standing: 'pull',
+			since: at(10),
+			pull: { url, at: at(10), state: 'open' }
+		});
+		// the Logbook's time stands in where the Code host dates none
+		const undated: PullFact = { state: 'open', url };
+		expect(standingOf(input({ pull: undated, history: draft, now }))).toMatchObject({
+			standing: 'pull',
+			since: draft.pull?.at
+		});
+		// a Feature the Tracker's lists hold on none is still on the Board while the page cannot tell where it is listed
+		expect(stands({ pull: open, listed: undefined })).toBe('pull');
+	});
+
+	it('puts a Slot, a Signal and the Go ahead of an open pull request', () => {
+		expect(stands({ pull: open, held: at(30) })).toBe('building');
+		expect(stands({ pull: open, signal: 'waiting' })).toBe('waiting');
+		expect(stands({ pull: open, signal: 'go' })).toBe('queue');
+		expect(stands({ pull: open, history: failed })).toBe('waiting');
+	});
+
+	it('puts a pull request merged in the last 7 days in Merged, since it merged', () => {
+		expect(standingOf(input({ pull: merged(3), now }))).toEqual({
+			standing: 'merged',
+			since: daysAgo(3),
+			pull: { url, at: daysAgo(3), state: 'merged' }
+		});
+		// a merge closes its Feature, so the lists hold it nowhere; Merged still shows it
+		expect(stands({ pull: merged(3), listed: false })).toBe('merged');
+		expect(stands({ pull: merged(6.9), listed: false })).toBe('merged');
+		// the Go given again, or a Signal, puts it where they put any Feature
+		expect(stands({ pull: merged(3), signal: 'go' })).toBe('queue');
+	});
+
+	it('takes a pull request merged 8 days ago off the Board when its Feature is closed, and leaves its open Feature on the Shelf', () => {
+		expect(stands({ pull: merged(8), listed: false })).toBeNull();
+		expect(stands({ pull: merged(8), listed: undefined })).toBeNull();
+		expect(stands({ pull: merged(8), listed: true })).toBe('shelf');
+	});
+
+	it('counts the 7 days from the moment given, and never hides a merge for want of a date', () => {
+		expect(standing({ pull: merged(3), listed: false })).toBe('merged');
+		const unreadable: PullFact = { state: 'merged', url, at: 'not a date' };
+		expect(stands({ pull: unreadable, listed: false })).toBe('merged');
+	});
+
+	it('sends a Feature whose pull request closed unmerged back to the Shelf, saying so', () => {
+		expect(standingOf(input({ pull: closed, history: draft, now }))).toEqual({
+			standing: 'shelf',
+			pull: { url, at: draft.pull?.at, state: 'closed' }
+		});
+		expect(stands({ pull: closed, listed: false })).toBeNull();
+		// with the Go again it is a Feature in the Queue like any other
+		expect(stands({ pull: closed, signal: 'go' })).toBe('queue');
 	});
 });
 

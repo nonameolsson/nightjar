@@ -73,6 +73,18 @@ export function historyOf(marks: readonly Mark[]): History {
 	return { last, pull };
 }
 
+// What the Code host says of a Feature's pull request, as the page last read it (docs/adr/0014).
+export type PullFact =
+	// open, draft or published; `at` is when it opened, where the Code host says
+	| { readonly state: 'open'; readonly url: string; readonly at?: string }
+	// merged at `at`
+	| { readonly state: 'merged'; readonly url: string; readonly at: string }
+	// closed without merging
+	| { readonly state: 'closed'; readonly url: string };
+
+// How long after it merged a pull request keeps its Feature in Merged.
+export const MERGED_DAYS = 7;
+
 // What the rule reads of one Feature.
 export interface StandingInput {
 	// when the Slot that holds it claimed it; null when no Slot does
@@ -84,6 +96,10 @@ export interface StandingInput {
 	readonly history: History;
 	// the pause the run is under; null when it is not paused
 	readonly pause: { readonly until: string | null } | null;
+	// its pull request as the Code host says it; undefined when the page has no answer for it (the Code host cannot list pull requests, or has not been read yet), and the Logbook's draft then stands in Pull request, its state unknown
+	readonly pull?: PullFact | undefined;
+	// the moment the page is drawn, which the 7 days of Merged are counted back from; without it a merged pull request is always recent
+	readonly now?: string;
 }
 
 // Where the Feature stands, and the facts its card shows.
@@ -97,16 +113,46 @@ export interface StandingAnswer {
 	readonly paused?: { readonly until: string | null };
 	// a person stopped its last build
 	readonly stopped?: true;
-	// its pull request. Its state is `unknown` while the page knows it only from a Logbook, which says a draft opened and nothing after
-	readonly pull?: { readonly url: string; readonly at: string; readonly state: 'unknown' };
+	// its pull request, and when it opened (merged: when it merged). Its state is `unknown` while the page knows it only from a Logbook, which says a draft opened and nothing after; `closed` on the Shelf, where a closed pull request sends a Feature back
+	readonly pull?: {
+		readonly url: string;
+		readonly at: string;
+		readonly state: 'unknown' | PullFact['state'];
+	};
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+// When the pull request opened, or for a merged one when it merged; `drafted` is when a Logbook says its draft opened, for a pull request the Code host does not date
+function pullAt(fact: PullFact, drafted: string): string {
+	if (fact.state === 'merged') return fact.at;
+	return fact.state === 'open' ? (fact.at ?? drafted) : drafted;
 }
 
 // The one rule: the first Standing that applies. Null for a Feature that is not on the Board: closed or not the person's, or one the page knows nothing of to show.
 export function standingOf(i: StandingInput): StandingAnswer | null {
-	const { last, pull } = i.history;
-	const pr = pull === null ? {} : { pull: { ...pull, state: 'unknown' as const } };
+	const { last } = i.history;
+	const fact = i.pull;
+	// the pull request the Code host answered for; else the Logbook's, whose state the page cannot tell
+	const drafted = i.history.pull?.at ?? '';
+	const pull =
+		fact === undefined
+			? i.history.pull === null
+				? null
+				: { ...i.history.pull, state: 'unknown' as const }
+			: { url: fact.url, state: fact.state, at: pullAt(fact, drafted) };
+	const pr = pull === null ? {} : { pull };
+	// merged in the last 7 days; a time the page cannot read counts as recent, as a merge is never hidden for want of a date
+	const recentMerge = (() => {
+		if (pull?.state !== 'merged') return false;
+		const when = Date.parse(pull.at);
+		const now = i.now === undefined ? Number.NaN : Date.parse(i.now);
+		return Number.isNaN(when) || Number.isNaN(now) || now - when < MERGED_DAYS * DAY_MS;
+	})();
+	const merged: StandingAnswer = { standing: 'merged', since: pull?.at ?? '', ...pr };
 	if (i.held !== null) return { standing: 'building', since: i.held, ...pr };
-	if (i.listed === false) return null;
+	// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
+	if (i.listed === false) return recentMerge ? merged : null;
 	const notes = {
 		...(last?.kind === 'failed' ? { failed: last.why } : {}),
 		...(last?.kind === 'paused' ? { paused: { until: i.pause?.until ?? null } } : {}),
@@ -115,7 +161,11 @@ export function standingOf(i: StandingInput): StandingAnswer | null {
 	if (i.signal === 'waiting' || (i.signal === null && last?.kind === 'failed'))
 		return { standing: 'waiting', ...notes, ...pr };
 	if (i.signal === 'go') return { standing: 'queue', ...notes, ...pr };
-	if (pull !== null) return { standing: 'pull', since: pull.at, ...notes, ...pr };
-	// the Shelf holds only what the Tracker lists there
-	return i.listed === true ? { standing: 'shelf', ...notes } : null;
+	// open, or a Logbook's draft the page cannot tell the state of
+	if (pull !== null && (pull.state === 'open' || pull.state === 'unknown'))
+		return { standing: 'pull', since: pull.at, ...notes, ...pr };
+	if (recentMerge) return { ...merged, ...notes };
+	// the Shelf holds only what the Tracker lists there; a closed pull request sends its Feature back, and says so
+	if (i.listed !== true) return null;
+	return { standing: 'shelf', ...notes, ...(pull?.state === 'closed' ? pr : {}) };
 }

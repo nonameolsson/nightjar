@@ -255,6 +255,8 @@ To give `nightjar ui`'s Measures panel its Autonomy, give the Code host one more
 
 Nightjar commits under the person's own git identity, so an author's name cannot tell its commits from a person's: a commit is Nightjar's when its message carries a `Factory-` trailer. Autonomy is the share of merged pull requests whose commits all do. The contract suite for `pullState` has a person merge a pull request, so the harness's `drafts` world needs `merge(pull)` ([Test the module](#test-the-module)).
 
+`pullState` also feeds the Board: with `openPulls`, it is how `nightjar ui` knows a pull request merged, so its Feature stands in Merged for 7 days. Add `mergedAt`, an ISO time, to the answer of a merged pull request to date the merge; without it the page dates a merge by the read that found it. Without `openPulls` or `pullState` the Board knows a pull request only from a Logbook, shows it in Pull request with its state unknown, and says Merged is not available from this Code host.
+
 ## Test the module
 
 The contract suite is the list of behaviours every Adapter must keep, built in or yours. To run it, a test module hands Nightjar a harness for each Adapter: a function that makes the Adapter over an empty, throwaway instance of your system.

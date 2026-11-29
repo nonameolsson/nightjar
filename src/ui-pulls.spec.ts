@@ -1,0 +1,454 @@
+// What the page reads of the Code host for Pull request and Merged, and what it says for it, over a fake Code host and a fake Tracker; only the last spec starts a server, as the Measures' do.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { featureMarker } from './build.js';
+import type { OpenPull, Pull } from './code-host.js';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { fileSpend, ledgerPath } from './ledger.js';
+import { fileLogbook } from './logbook.js';
+import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
+import { renderPanels, startUi, type Ui } from './ui.js';
+import { NO_LINKS } from './ui-links.js';
+import {
+	pullsPath,
+	pullsView,
+	readPulls,
+	watchPulls,
+	type CodeHostReader,
+	type PullsKnown
+} from './ui-pulls.js';
+import {
+	readUpcoming,
+	shareOpenPulls,
+	TRACKER_EVERY_MS,
+	type TrackerLists
+} from './ui-tracker.js';
+
+let root: string;
+let ui: Ui | null;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-pulls-'));
+	ui = null;
+});
+afterEach(async () => {
+	await ui?.close();
+	rmSync(root, { recursive: true, force: true });
+});
+
+const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
+const ago = (days: number) => new Date(at.getTime() - days * 24 * 60 * 60_000).toISOString();
+
+// Ann's Tracker: the Features she has open, and those she has closed
+function tracker(open: Record<string, string>, closed: Record<string, string> = {}): FakeTracker {
+	const t = new FakeTracker('ann', () => at);
+	for (const [id, title] of Object.entries(open)) t.add({ id, title, assignees: ['ann'] });
+	for (const [id, title] of Object.entries(closed)) {
+		t.add({ id, title, assignees: ['ann'], open: false });
+	}
+	return t;
+}
+
+const read = async (t: FakeTracker): Promise<TrackerLists> => ({
+	last: await readUpcoming({ tracker: t, person: 'ann' }, () => at),
+	fault: null
+});
+
+// A Feature's draft pull request on the Code host; with `logged`, its Logbook shows it opened
+async function drafted(host: FakeCodeHost, feature: string, logged = false): Promise<Pull> {
+	const pull = await host.createDraft({
+		title: `Feature ${feature}`,
+		head: `factory/${feature}-x`,
+		base: 'main',
+		body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+	});
+	if (logged) {
+		fileLogbook(root).write({
+			at: ago(1),
+			feature,
+			kind: 'pullOpened',
+			url: pull.url,
+			created: true
+		});
+	}
+	return pull;
+}
+
+// One look of the watch at `now`, as the page makes one a minute; `onLists` are the Features on the person's Tracker lists
+async function look(
+	host: CodeHostReader | undefined,
+	now = at,
+	onLists: readonly string[] = []
+): Promise<PullsKnown> {
+	const watch = watchPulls({
+		root,
+		codeHost: () => Promise.resolve(host),
+		onLists: () => new Set(onLists),
+		changed: () => {},
+		every: () => () => {},
+		now: () => now
+	});
+	await watch.looking();
+	watch.stop();
+	return watch.known();
+}
+
+function page(known: PullsKnown, lists?: TrackerLists): string {
+	const view = readFactory(root, { now: () => at, alive: () => true });
+	return renderPanels(root, view, NO_LINKS, lists, false, undefined, pullsView(root, known, at));
+}
+
+const mat = (html: string, state: string) =>
+	(html.split('<div class="table">')[0] ?? '')
+		.split(`<section class="mat" data-state="${state}"`)[1]
+		?.split('<section')[0] ?? '';
+
+function cardOf(html: string, state: string, text: string): string {
+	const cards = mat(html, state).split('<article').slice(1);
+	return cards.find((c) => c.includes(text)) ?? '';
+}
+
+// the commit a Feedback round leaves on a branch
+const FEEDBACK_ROUND =
+	'Answer feedback on the pull request\n\nRenamed it.\n\nFactory-Feedback: review:1\nFactory-Session: s-1';
+
+describe('Pull request, from what the Code host says of open pull requests', () => {
+	it('stands an open draft with no Signal in Pull request, marked draft, and not on the Shelf', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '1');
+		host.setChecks(pull, { pending: false, failed: [] });
+		const html = page(await look(host), await read(tracker({ '1': 'Reports' })));
+		const pulls = mat(html, 'pull');
+		expect(pulls).toContain('<h2>Pull request</h2><i class="tally">1</i>');
+		expect(pulls).toContain('Reports');
+		expect(pulls).toContain('<i class="prk draft"></i>draft</span>');
+		expect(pulls).toContain('>draft pull request</a>');
+		expect(pulls).toContain('Pull checks green');
+		expect(mat(html, 'shelf')).not.toContain('Reports');
+		// Nightjar is off, and the page still shows its pull requests
+		expect(html).toContain('<span class="state">off</span>');
+	});
+
+	it('marks a published pull request published, and shows its Pull checks and a conflict', async () => {
+		const host = new FakeCodeHost();
+		const ready = await drafted(host, '2');
+		host.markReady(ready);
+		const red = await drafted(host, '3');
+		const failed = { check: 'CI / test', job: 'test', step: 'Run', logTail: '' };
+		host.setChecks(red, { pending: false, failed: [failed] });
+		host.setConflict(red, 'yes');
+		const busy = await drafted(host, '4');
+		host.setChecks(busy, { pending: true, failed: [] });
+		const lists = await read(tracker({ '2': 'Export', '3': 'Import', '4': 'Search' }));
+		const html = page(await look(host), lists);
+		const published = cardOf(html, 'pull', 'Export');
+		expect(published).toContain('<i class="prk published"></i>published</span>');
+		expect(published).toContain('>pull request</a>');
+		expect(published).not.toContain('draft pull request');
+		const failing = cardOf(html, 'pull', 'Import');
+		expect(failing).toContain('<span class="chk red">Pull checks red</span>');
+		expect(failing).toContain('<span class="cf">conflict</span>');
+		const running = cardOf(html, 'pull', 'Search');
+		expect(running).toContain('<span class="chk running">Pull checks running</span>');
+		expect(running).not.toContain('conflict');
+	});
+
+	it('says changes requested: give the Go for a trusted request nothing has answered', async () => {
+		const host = new FakeCodeHost();
+		const asked = await drafted(host, '5');
+		host.requestChanges(asked, { author: 'bob', trusted: true });
+		const stranger = await drafted(host, '6');
+		host.requestChanges(stranger, { author: 'eve', trusted: false });
+		const answered = await drafted(host, '7');
+		host.requestChanges(answered, { author: 'bob', trusted: true });
+		host.pushedByPerson(answered, FEEDBACK_ROUND);
+		const lists = await read(tracker({ '5': 'Alpha', '6': 'Bravo', '7': 'Charlie' }));
+		const known = await look(host);
+		const html = page(known, lists);
+		expect(cardOf(html, 'pull', 'Alpha')).toContain('changes requested: give the Go');
+		// an account nobody trusts, and a request a Feedback round answered since
+		expect(cardOf(html, 'pull', 'Bravo')).not.toContain('changes requested');
+		expect(cardOf(html, 'pull', 'Charlie')).not.toContain('changes requested');
+		// a run under --watch answers it by itself
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8,
+			watching: true
+		});
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(cardOf(page(known, lists), 'pull', 'Alpha')).not.toContain('changes requested');
+	});
+
+	it('keeps the Go and a Signal ahead of an open pull request', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '8');
+		await drafted(host, '9');
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '8', title: 'Eight', assignees: ['ann'], signals: ['go'] })
+			.add({ id: '9', title: 'Nine', assignees: ['ann'], signals: ['needsInfo'] });
+		const html = page(await look(host), await read(t));
+		expect(mat(html, 'queue')).toContain('Eight');
+		expect(mat(html, 'waiting')).toContain('Nine');
+		expect(mat(html, 'pull')).not.toContain('Eight');
+		expect(mat(html, 'pull')).not.toContain('Nine');
+	});
+});
+
+describe('Merged and a pull request closed unmerged, from asking the Code host once', () => {
+	it('stands a pull request merged 3 days ago in Merged, newest first, and drops one merged 8 days ago', async () => {
+		const host = new FakeCodeHost();
+		for (const [feature, days] of [
+			['10', 3],
+			['11', 8],
+			['12', 1]
+		] as const) {
+			host.merge(await drafted(host, feature, true), ago(days));
+		}
+		const lists = await read(tracker({}, { '10': 'Ten', '11': 'Eleven', '12': 'Twelve' }));
+		const html = page(await look(host), lists);
+		const merged = mat(html, 'merged');
+		expect(merged).toContain('<h2>Merged</h2><i class="tally">2</i>');
+		expect(merged).toContain(`merged <time datetime="${ago(3)}">`);
+		expect(merged).not.toContain(ago(8));
+		expect(merged).not.toContain('not available');
+		expect(merged.indexOf(ago(1))).toBeGreaterThan(-1);
+		expect(merged.indexOf(ago(1))).toBeLessThan(merged.indexOf(ago(3)));
+		// the Table and the Overview say the same
+		const [, rest = ''] = html.split('<div class="table">');
+		const [table = '', overview = ''] = rest.split('<div class="overview">');
+		expect(table).toMatch(/<tr data-state="merged"[^>]*data-id="12"/);
+		expect(table).not.toContain('data-id="11"');
+		const [, after = ''] = overview.split('<section id="merged">');
+		expect(after.split('</section>')[0]).toContain('<h2>Merged <small>2</small></h2>');
+	});
+
+	it('puts a Feature whose pull request closed unmerged back on the Shelf, saying so', async () => {
+		const host = new FakeCodeHost();
+		host.close(await drafted(host, '13', true));
+		const html = page(await look(host), await read(tracker({ '13': 'Thirteen' })));
+		expect(cardOf(html, 'shelf', 'Thirteen')).toContain('pull request closed');
+		expect(mat(html, 'pull')).not.toContain('Thirteen');
+		expect(mat(html, 'merged')).not.toContain('Thirteen');
+	});
+
+	it('asks once for a pull request that leaves the open list, and keeps the answer in .factory/', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '14', true);
+		await look(host);
+		// still open: nothing to ask
+		expect(host.stateReads.get(pull.id) ?? 0).toBe(0);
+		host.merge(pull, ago(1));
+		await look(host);
+		expect(host.stateReads.get(pull.id)).toBe(1);
+		// later looks, each a new watch as after a restart, ask nothing more
+		await look(host);
+		await look(host);
+		expect(host.stateReads.get(pull.id)).toBe(1);
+		const kept = readPulls(pullsPath(root));
+		expect(kept?.settled[pull.url]).toEqual({
+			feature: '14',
+			mine: true,
+			state: 'merged',
+			at: ago(1)
+		});
+		expect(kept?.open).toEqual([]);
+	});
+
+	it('asks about a pull request its Logbook shows, that the page never saw open, once', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '15', true);
+		host.merge(pull, ago(2));
+		await look(host);
+		await look(host);
+		expect(host.stateReads.get(pull.id)).toBe(1);
+		const html = page(await look(host), await read(tracker({}, { '15': 'Fifteen' })));
+		expect(mat(html, 'merged')).toContain(`datetime="${ago(2)}"`);
+	});
+
+	it('dates a merge by the read that found it where the Code host does not date it', async () => {
+		const host = new FakeCodeHost();
+		host.merge(await drafted(host, '16', true));
+		await look(host);
+		const [settled] = Object.values(readPulls(pullsPath(root))?.settled ?? {});
+		expect(settled).toEqual({
+			feature: '16',
+			mine: true,
+			state: 'merged',
+			at: at.toISOString()
+		});
+	});
+
+	it("shows only the person's own pull requests under Merged, though the repo holds everyone's", async () => {
+		const host = new FakeCodeHost();
+		// built on another machine, so no Logbook here: the page knows it only from seeing it open on Ann's lists
+		const hers = await drafted(host, '30');
+		const his = await drafted(host, '31');
+		await look(host, at, ['30']);
+		host.merge(hers, ago(2));
+		host.merge(his, ago(2));
+		// both Features are closed now, and on no list
+		const lists = await read(tracker({}, { '30': 'Thirty', '31': 'Thirty-one' }));
+		const html = page(await look(host), lists);
+		const merged = mat(html, 'merged');
+		expect(merged).toContain(hers.url);
+		expect(merged).not.toContain(his.url);
+		expect(merged).toContain('<h2>Merged</h2><i class="tally">1</i>');
+	});
+});
+
+describe('reading the Code host', () => {
+	const reader = (host: FakeCodeHost): CodeHostReader => ({
+		openPulls: host.openPulls,
+		pullState: host.pullState,
+		nightjarDrafts: host.nightjarDrafts
+	});
+
+	it('reads it with the Tracker, once a minute and one look at a time, and never when the page is drawn', async () => {
+		const host = new FakeCodeHost();
+		let reads = 0;
+		const counting: CodeHostReader = {
+			...reader(host),
+			openPulls: (prefix) => {
+				reads += 1;
+				return host.openPulls(prefix);
+			}
+		};
+		const ticks: (() => void)[] = [];
+		const every: number[] = [];
+		const watch = watchPulls({
+			root,
+			codeHost: () => Promise.resolve(counting),
+			changed: () => {},
+			every: (ms, tick) => {
+				every.push(ms);
+				ticks.push(tick);
+				return () => {};
+			},
+			now: () => at
+		});
+		await watch.looking();
+		expect(every).toEqual([TRACKER_EVERY_MS]);
+		expect(reads).toBe(1);
+		for (let drawn = 0; drawn < 3; drawn += 1) page(watch.known());
+		expect(reads).toBe(1);
+		ticks[0]?.();
+		await watch.looking();
+		expect(reads).toBe(2);
+		// a tick while a look is in flight starts no second one
+		ticks[0]?.();
+		ticks[0]?.();
+		await watch.looking();
+		expect(reads).toBe(3);
+		watch.stop();
+	});
+
+	it('lists the open pull requests once for the Tracker read and the look that begin together', async () => {
+		const host = new FakeCodeHost();
+		const original = host.openPulls;
+		let listed = 0;
+		let failing = false;
+		host.openPulls = (prefix) => {
+			listed += 1;
+			return failing ? Promise.reject(new Error('rate limited')) : original(prefix);
+		};
+		let clock = 0;
+		const shared = shareOpenPulls(host, 20_000, () => clock);
+		const list = (): Promise<OpenPull[]> =>
+			shared.openPulls?.('factory/') ?? Promise.reject(new Error('no list'));
+		const [one, other] = await Promise.all([list(), list()]);
+		expect(listed).toBe(1);
+		expect(one).toBe(other);
+		// a minute on, it is listed again
+		clock = 60_000;
+		await list();
+		expect(listed).toBe(2);
+		// a failed list is not kept
+		clock = 120_000;
+		failing = true;
+		await expect(list()).rejects.toThrow('rate limited');
+		failing = false;
+		clock = 120_001;
+		await expect(list()).resolves.toEqual([]);
+		expect(listed).toBe(4);
+	});
+
+	it('keeps the last answers over a failed read, and marks their age', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '17', true);
+		const lists = await read(tracker({ '17': 'Seventeen' }));
+		await look(host);
+		const broken: CodeHostReader = {
+			...reader(host),
+			openPulls: () => Promise.reject(new Error('rate limited'))
+		};
+		const later = new Date(at.getTime() + 5 * 60_000);
+		const html = page(await look(broken, later), lists);
+		// the Feature stays where the last read put it
+		expect(cardOf(html, 'pull', 'Seventeen')).not.toBe('');
+		expect(html).toContain(`Code host read <time datetime="${at.toISOString()}">`);
+		expect(html).toContain('class="read stale"');
+		expect(html).toContain('could not read it at');
+		expect(html).toContain('rate limited');
+		// the next read that goes well clears it
+		expect(page(await look(host, later), lists)).not.toContain('rate limited');
+	});
+
+	it('says so when the first read fails, and that Merged is not read yet', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '18', true);
+		const broken: CodeHostReader = {
+			...reader(host),
+			openPulls: () => Promise.reject(new Error('rate limited'))
+		};
+		const html = page(await look(broken), await read(tracker({ '18': 'Eighteen' })));
+		expect(html).toContain('could not read the Code host: rate limited');
+		expect(mat(html, 'merged')).toContain('not read yet');
+		// the Logbook's draft stands in Pull request, its state unknown
+		expect(cardOf(html, 'pull', 'Eighteen')).toContain('state unknown');
+	});
+
+	it('keeps the first Ticket fallback over a Code host without openPulls or pullState', async () => {
+		const host = new FakeCodeHost();
+		host.close(await drafted(host, '19', true));
+		const lists = await read(tracker({ '19': 'Nineteen' }));
+		const readers: (CodeHostReader | undefined)[] = [
+			{},
+			{ pullState: host.pullState },
+			{ openPulls: host.openPulls },
+			undefined
+		];
+		for (const code of readers) {
+			const html = page(await look(code), lists);
+			const text = 'state unknown: this Code host does not list pull requests';
+			expect(cardOf(html, 'pull', 'Nineteen')).toContain(text);
+			expect(mat(html, 'merged')).toContain('not available from this Code host');
+			expect(mat(html, 'shelf')).not.toContain('Nineteen');
+		}
+	});
+});
+
+describe('the in-process server', () => {
+	it('shows Pull request from the Code host it was given', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '20');
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			every: () => () => {},
+			codeHost: () => Promise.resolve(host)
+		});
+		const get = async () => (await fetch(`http://127.0.0.1:${String(ui?.port)}/`)).text();
+		await vi.waitFor(async () => {
+			expect(await get()).toContain('<i class="prk draft"></i>draft</span>');
+		});
+		expect(readPulls(pullsPath(root))?.open).toHaveLength(1);
+	});
+});

@@ -1,0 +1,332 @@
+// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, and whether a pull request that left that list merged. The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { z } from 'zod';
+import { featureOfBody } from './build.js';
+import type { CodeHost, NightjarDraft, OpenPull } from './code-host.js';
+import { newRequest } from './feedback-round.js';
+import { everyLogbook } from './logbook-reader.js';
+import { pullOfUrl } from './measures-cache.js';
+import { publishedByNightjar } from './publish.js';
+import { why } from './say.js';
+import { historyOf, logbookMarks, type History, type PullFact } from './standing.js';
+import { TRACKER_EVERY_MS } from './ui-tracker.js';
+import { BRANCH_PREFIX } from './worktree.js';
+
+// The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts and how their Pull checks stand; `pullState` says whether one that left the open list merged.
+export type CodeHostReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
+
+export const pullsPath = (root: string) => join(root, '.factory', 'pulls.json');
+
+const OpenSchema = z.object({
+	url: z.string(),
+	id: z.number(),
+	// the Feature its body names
+	feature: z.string().optional(),
+	// its Feature was on the person's Tracker lists when the page saw it open: the repo holds every Nightjar user's pull requests, and only these are the person's to show once merged
+	mine: z.literal(true).optional(),
+	// absent when the Code host cannot say
+	draft: z.boolean().optional(),
+	openedAt: z.string().optional(),
+	checks: z.enum(['green', 'red', 'running']).optional(),
+	conflict: z.literal(true).optional(),
+	// a trusted request for changes since the branch's last Feedback round
+	changes: z.literal(true).optional()
+});
+
+const CacheSchema = z.object({
+	// when the open list was last read
+	readAt: z.string(),
+	open: z.array(OpenSchema),
+	// pull requests the page knew that are not open now, whose state a read has not answered yet
+	unsettled: z.array(
+		z.object({
+			url: z.string(),
+			feature: z.string().optional(),
+			mine: z.literal(true).optional()
+		})
+	),
+	// the answered ones, by url: merged (when) or closed without merging; `mine` as above, and true of every one a Logbook on this machine shows opened
+	settled: z.record(
+		z.string(),
+		z.object({
+			feature: z.string().optional(),
+			mine: z.literal(true).optional(),
+			state: z.enum(['merged', 'closed']),
+			at: z.string()
+		})
+	),
+	// why the last read failed, and when; the lists above are those of the last read that went well
+	fault: z.object({ at: z.string(), why: z.string() }).optional()
+});
+
+export type OpenFact = z.infer<typeof OpenSchema>;
+export type PullsCache = z.infer<typeof CacheSchema>;
+
+// The file, or null when it is missing or does not parse.
+export function readPulls(path: string): PullsCache | null {
+	try {
+		const parsed = CacheSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+		return parsed.success ? parsed.data : null;
+	} catch {
+		return null;
+	}
+}
+
+function writePulls(path: string, cache: PullsCache): void {
+	mkdirSync(dirname(path), { recursive: true });
+	const temp = `${path}.${String(process.pid)}.tmp`;
+	writeFileSync(temp, `${JSON.stringify(cache, null, '\t')}\n`);
+	renameSync(temp, path);
+}
+
+// The Pull checks of an open pull request: red when one failed, running while one has not finished, green when it has some and all passed; none known when the Code host registered none.
+function checksOf(d: NightjarDraft): OpenFact['checks'] {
+	if (d.checks.failed.length > 0) return 'red';
+	if (d.checks.pending) return 'running';
+	return (d.checkCount ?? 0) > 0 ? 'green' : undefined;
+}
+
+// One open pull request as the page keeps it. `drafts` is undefined when the Code host cannot list drafts: the pull request's kind and checks are then unknown. A pull request that is no draft of Nightjar's, and that Nightjar did not publish, is one a person published.
+function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): OpenFact {
+	const d = drafts?.find((x) => x.pull.id === p.pull.id);
+	const feature = featureOfBody(p.body);
+	const checks = d === undefined ? undefined : checksOf(d);
+	return {
+		url: p.pull.url,
+		id: p.pull.id,
+		...(feature === undefined ? {} : { feature }),
+		...(drafts === undefined ? {} : { draft: d !== undefined && !publishedByNightjar(d.body) }),
+		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
+		...(checks === undefined ? {} : { checks }),
+		...(d?.conflicts === 'yes' ? { conflict: true as const } : {}),
+		...(newRequest(p) === null ? {} : { changes: true as const })
+	};
+}
+
+// The latest pull request each Feature's Logbook shows opened, by url, with its Feature: the ones whose merge this machine can know.
+export function loggedPulls(root: string): Map<string, string> {
+	const found = new Map<string, string>();
+	for (const [feature, entries] of everyLogbook(root)) {
+		const url = historyOf(logbookMarks(entries)).pull?.url;
+		if (url !== undefined) found.set(url, feature);
+	}
+	return found;
+}
+
+// What one read of the Code host gives: the open list and, for each pull request that left it, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
+export async function readCodeHost(o: {
+	readonly codeHost: CodeHostReader;
+	readonly before: PullsCache | null;
+	// the pull requests the Logbooks show opened, by url, with their Feature
+	readonly logged: ReadonlyMap<string, string>;
+	// the Features on the person's Tracker lists now, whose pull requests are the person's
+	readonly onLists: ReadonlySet<string>;
+	readonly now: Date;
+}): Promise<{ cache: PullsCache; fault?: string }> {
+	const { codeHost, before, logged, onLists, now } = o;
+	if (codeHost.openPulls === undefined)
+		throw new Error('this Code host does not list pull requests');
+	const pulls = await codeHost.openPulls(BRANCH_PREFIX);
+	const drafts = await codeHost.nightjarDrafts?.();
+	const known = [...(before?.open ?? []), ...(before?.unsettled ?? [])];
+	// once the person's, always the person's: the Feature leaves their lists when it closes
+	const kept = new Set(known.filter((p) => p.mine === true).map((p) => p.url));
+	const open = pulls.map((p): OpenFact => {
+		const fact = openFact(p, drafts);
+		const mine = kept.has(fact.url) || (fact.feature !== undefined && onLists.has(fact.feature));
+		return mine ? { ...fact, mine: true } : fact;
+	});
+	const openUrls = new Set(open.map((p) => p.url));
+	// everything the page knows of that is not open now, once each; a closed pull request given the Go again is open again, so its old answer goes
+	const settled = Object.fromEntries(
+		Object.entries(before?.settled ?? {}).filter(([u]) => !openUrls.has(u))
+	);
+	const candidates = new Map<string, { feature: string | undefined; mine: boolean }>();
+	for (const p of known) candidates.set(p.url, { feature: p.feature, mine: p.mine === true });
+	// a pull request this machine's Logbook shows opened is the person's
+	for (const [url, feature] of logged) {
+		candidates.set(url, { feature: candidates.get(url)?.feature ?? feature, mine: true });
+	}
+	const unsettled: { url: string; feature?: string; mine?: true }[] = [];
+	let fault: string | undefined;
+	for (const [url, { feature, mine }] of candidates) {
+		if (openUrls.has(url) || settled[url] !== undefined) continue;
+		const own = {
+			...(feature === undefined ? {} : { feature }),
+			...(mine ? { mine: true as const } : {})
+		};
+		const pull = pullOfUrl(url);
+		if (codeHost.pullState === undefined || pull === null) {
+			unsettled.push({ url, ...own });
+			continue;
+		}
+		try {
+			const state = await codeHost.pullState(pull);
+			// the Code host that does not date a merge is dated by this read
+			const at = state.merged ? (state.mergedAt ?? now.toISOString()) : now.toISOString();
+			settled[url] = { ...own, state: state.merged ? 'merged' : 'closed', at };
+		} catch (failure) {
+			fault ??= `${url}: ${why(failure)}`;
+			unsettled.push({ url, ...own });
+		}
+	}
+	return {
+		cache: { readAt: now.toISOString(), open, unsettled, settled },
+		...(fault === undefined ? {} : { fault })
+	};
+}
+
+// What the watch knows of the Code host.
+export interface PullsKnown {
+	// `unread` until the Code host has been opened; `full` when it lists open pull requests and says which merged; `listOnly` with no pullState; `none` without openPulls; `nohost` when the page has no Code host at all
+	readonly reader: 'unread' | 'full' | 'listOnly' | 'none' | 'nohost';
+	// why the Code host could not be opened, or read with nothing read before to keep, and when; null when it could
+	readonly fault: { readonly at: string; readonly why: string } | null;
+}
+
+export const NO_PULLS_YET: PullsKnown = { reader: 'unread', fault: null };
+export const NO_PULLS_HOST: PullsKnown = { reader: 'nohost', fault: null };
+
+// What the page draws from: the pull requests as the last read left them.
+export interface PullsView {
+	readonly known: PullsKnown;
+	readonly now: Date;
+	// null when there is none to go by: the page has no Code host that lists pull requests, or has not read one yet
+	readonly cache: PullsCache | null;
+}
+
+// The pull requests at `now`, read from .factory/ alone: the Code host is asked by the watch, never here.
+export function pullsView(root: string, known: PullsKnown, now: Date): PullsView {
+	// a Code host that cannot list pull requests leaves no cache to go by, whatever an earlier run wrote
+	const lists = known.reader !== 'none' && known.reader !== 'nohost';
+	return { known, now, cache: lists ? readPulls(pullsPath(root)) : null };
+}
+
+// Each Feature's pull request as the Code host says it, by Feature: the open one, else the latest settled one, from the Logbook's pull request or one the page once saw open. A Feature with none here is left to the Logbook's fallback.
+export function pullFacts(
+	view: PullsView | undefined,
+	histories: ReadonlyMap<string, History>
+): Map<string, PullFact> {
+	const facts = new Map<string, PullFact>();
+	const cache = view?.cache;
+	if (cache === null || cache === undefined) return facts;
+	const byUrl = new Map(cache.open.map((p) => [p.url, p] as const));
+	const asOpen = (p: OpenFact): PullFact => ({
+		state: 'open',
+		url: p.url,
+		...(p.openedAt === undefined ? {} : { at: p.openedAt })
+	});
+	// the oldest open pull request of a Feature, should it have two
+	for (const p of cache.open) {
+		if (p.feature !== undefined && !facts.has(p.feature)) facts.set(p.feature, asOpen(p));
+	}
+	const settledOf = (url: string): PullFact | undefined => {
+		const s = cache.settled[url];
+		if (s === undefined) return undefined;
+		return s.state === 'merged' ? { state: 'merged', url, at: s.at } : { state: 'closed', url };
+	};
+	for (const [feature, h] of histories) {
+		if (facts.has(feature) || h.pull === null) continue;
+		const open = byUrl.get(h.pull.url);
+		const fact = open === undefined ? settledOf(h.pull.url) : asOpen(open);
+		if (fact !== undefined) facts.set(feature, fact);
+	}
+	// a pull request the page saw open on the person's own lists and the Logbook does not show (another machine built it): the latest to settle; a pull request of another person's Feature is never shown
+	const later = Object.entries(cache.settled)
+		.filter(([, s]) => s.mine === true && s.feature !== undefined && !facts.has(s.feature))
+		.sort(([, a], [, b]) => Date.parse(a.at) - Date.parse(b.at));
+	for (const [url, s] of later) {
+		const fact = settledOf(url);
+		if (s.feature !== undefined && fact !== undefined) facts.set(s.feature, fact);
+	}
+	return facts;
+}
+
+export interface PullsWatchOptions {
+	readonly root: string;
+	// the Code host, opened on the first call; undefined when the page has no Code host
+	readonly codeHost: () => Promise<CodeHostReader | undefined>;
+	// the Features on the person's Tracker lists at the last Tracker read, whose pull requests are the person's; left out, the page knows none
+	readonly onLists?: () => ReadonlySet<string>;
+	// told after each look
+	readonly changed: () => void;
+	readonly every?: (ms: number, tick: () => void) => () => void;
+	readonly now?: () => Date;
+}
+
+export interface PullsWatch {
+	readonly known: () => PullsKnown;
+	// the look in flight, done at once when there is none
+	readonly looking: () => Promise<void>;
+	readonly stop: () => void;
+}
+
+const everyMs = (ms: number, tick: () => void) => {
+	const timer = setInterval(tick, ms);
+	return () => clearInterval(timer);
+};
+
+// Looks at once and every TRACKER_EVERY_MS, as the Tracker is read, one look at a time. A failed read keeps the last lists and writes why and when beside them.
+export function watchPulls(o: PullsWatchOptions): PullsWatch {
+	const now = o.now ?? (() => new Date());
+	let known: PullsKnown = NO_PULLS_YET;
+	let inFlight: Promise<void> | null = null;
+	let stopped = false;
+	const look = async () => {
+		let codeHost: CodeHostReader | undefined;
+		try {
+			codeHost = await o.codeHost();
+		} catch (fault) {
+			known = { reader: 'unread', fault: { at: now().toISOString(), why: why(fault) } };
+			return;
+		}
+		if (codeHost === undefined) {
+			known = NO_PULLS_HOST;
+			return;
+		}
+		if (codeHost.openPulls === undefined) {
+			known = { reader: 'none', fault: null };
+			return;
+		}
+		known = { reader: codeHost.pullState === undefined ? 'listOnly' : 'full', fault: null };
+		const at = now();
+		const path = pullsPath(o.root);
+		const before = readPulls(path);
+		try {
+			const { cache, fault } = await readCodeHost({
+				codeHost,
+				before,
+				logged: loggedPulls(o.root),
+				onLists: o.onLists?.() ?? new Set(),
+				now: at
+			});
+			writePulls(
+				path,
+				fault === undefined ? cache : { ...cache, fault: { at: at.toISOString(), why: fault } }
+			);
+		} catch (fault) {
+			const failed = { at: at.toISOString(), why: why(fault) };
+			// keep what was read before, and say why the lists are old; with nothing before, the page says it without a file
+			if (before === null) known = { ...known, fault: failed };
+			else writePulls(path, { ...before, fault: failed });
+		}
+	};
+	const tick = () => {
+		if (inFlight !== null || stopped) return;
+		inFlight = look().then(() => {
+			inFlight = null;
+			if (!stopped) o.changed();
+		});
+	};
+	tick();
+	const stopTicks = (o.every ?? everyMs)(TRACKER_EVERY_MS, tick);
+	return {
+		known: () => known,
+		looking: () => inFlight ?? Promise.resolve(),
+		stop: () => {
+			stopped = true;
+			stopTicks();
+		}
+	};
+}
