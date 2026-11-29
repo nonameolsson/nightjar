@@ -651,14 +651,22 @@ describe('the page over what it read of the Tracker', () => {
 			const html = await page();
 			expect(where(html, 'Saved filters')).toEqual(['queue']);
 			expect(card(html, 'queue', 'Saved filters')).toContain('last build failed');
+			// a Queue row is not painted as a fault, nor matched by the failed filter
+			expect(html).toMatch(
+				/<tr data-state="queue"(?![^>]*data-failed)[^>]*data-title="Saved filters"/
+			);
 		});
 
-		it('puts a paused Feature, which keeps the Go, in the Queue: Paused, and until when while the pause has an end', async () => {
+		it('puts a paused Feature, which keeps the Go, in the Queue: Paused only while the run is paused, and until when the pause has an end', async () => {
 			log('1', 20, { kind: 'buildStarted', by: 'go', branch: 'b', workflow: null });
 			log('1', 30, { kind: 'paused', why: 'plan usage limit' });
 			const file = status();
 			let html = await page();
 			expect(where(html, 'Saved filters')).toEqual(['queue']);
+			// the pause has lifted, or Nightjar is off: nothing is paused now
+			expect(card(html, 'queue', 'Saved filters')).not.toContain('Paused');
+			file.doing({ kind: 'paused', why: 'plan usage limit', until: null });
+			html = await page();
 			expect(card(html, 'queue', 'Saved filters')).toContain('<p class="meta notes">Paused</p>');
 			const until = '2026-10-30T12:00:00.000Z';
 			file.doing({ kind: 'paused', why: 'plan usage limit', until });

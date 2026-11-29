@@ -93,7 +93,7 @@ export interface StandingAnswer {
 	readonly since?: string;
 	// its last build failed, and why
 	readonly failed?: string;
-	// its last build paused; until when, while the run's pause has an end
+	// its last build paused and the run is paused now; until when, while the pause has an end
 	readonly paused?: { readonly until: string | null };
 	// a person stopped its last build
 	readonly stopped?: true;
@@ -109,7 +109,7 @@ export function standingOf(i: StandingInput): StandingAnswer | null {
 	if (i.listed === false) return null;
 	const notes = {
 		...(last?.kind === 'failed' ? { failed: last.why } : {}),
-		...(last?.kind === 'paused' ? { paused: { until: i.pause?.until ?? null } } : {}),
+		...(last?.kind === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
 		...(last?.kind === 'stopped' ? { stopped: true as const } : {})
 	};
 	if (i.signal === 'waiting' || (i.signal === null && last?.kind === 'failed'))

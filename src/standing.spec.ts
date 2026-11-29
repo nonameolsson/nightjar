@@ -57,9 +57,10 @@ describe('standingOf', () => {
 		expect(standing({ history: again })).toBe('shelf');
 	});
 
-	it('keeps a paused Feature in the Queue, paused until the run pause ends, when it has an end', () => {
+	it('notes Paused only while the run is paused now, until when the pause has an end', () => {
 		const paused: History = { last: { kind: 'paused', at: at(20), why: 'limit' }, pull: null };
-		expect(standingOf(input({ signal: 'go', history: paused }))).toEqual({
+		expect(standingOf(input({ signal: 'go', history: paused }))).toEqual({ standing: 'queue' });
+		expect(standingOf(input({ signal: 'go', history: paused, pause: { until: null } }))).toEqual({
 			standing: 'queue',
 			paused: { until: null }
 		});
