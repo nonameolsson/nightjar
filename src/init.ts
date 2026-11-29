@@ -1,6 +1,7 @@
 // `nightjar init`: a repo with a factory.json is not asked again; else it asks, offering what the repo holds, and shows what it will write before it writes.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { askOnStdin, type Ask } from './ask.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -640,12 +641,13 @@ export interface InitHost {
 	readonly prompter?: Prompter;
 }
 
-const INIT_USAGE = `usage: nightjar init [--yes] [--use-api-key] [--profile NAME] [--check CMD] [--allowed-commands LIST]
+const INIT_USAGE = `usage: nightjar init [--yes] [--skills] [--use-api-key] [--profile NAME] [--check CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
                      [--tracker-feature-type T] [--tracker-ticket-type T] [--tracker-path PATH]
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
+  --skills   copy the skills nightjar-setup and nightjar-feature into .claude/skills, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none`;
 
@@ -669,6 +671,7 @@ const VALUE_FLAGS = new Set([
 ]);
 
 interface InitArgs {
+	readonly skills: boolean;
 	readonly yes: boolean;
 	readonly useApiKey: boolean;
 	readonly flags: ReadonlyMap<string, string>;
@@ -677,12 +680,14 @@ interface InitArgs {
 // The arguments of `init`, or the line that says what is wrong with them.
 function parseInitArgs(argv: readonly string[]): InitArgs | string {
 	let yes = false;
+	let skills = false;
 	let useApiKey = false;
 	const flags = new Map<string, string>();
 	for (let i = 0; i < argv.length; i += 1) {
 		const a = argv[i] ?? '';
 		const name = a.replace(/^--/, '');
 		if (a === '--yes' || a === '-y') yes = true;
+		else if (a === '--skills') skills = true;
 		else if (a === '--use-api-key') useApiKey = true;
 		else if (a.startsWith('--') && VALUE_FLAGS.has(name)) {
 			const value = argv[i + 1];
@@ -691,7 +696,34 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 			i += 1;
 		} else return `unknown argument ${a}`;
 	}
-	return { yes, useApiKey, flags };
+	return { skills, yes, useApiKey, flags };
+}
+
+const SHIPPED_SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
+const SKILLS = ['nightjar-setup', 'nightjar-feature'];
+
+// Copies the shipped skills into the checkout's .claude/skills; one that is there is kept as it is.
+async function installSkills(cwd: string, env: Env): Promise<number> {
+	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
+		...env,
+		GIT_TERMINAL_PROMPT: '0'
+	});
+	if (!top.ok) {
+		console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
+		return 2;
+	}
+	const target = join(top.out.trim(), '.claude', 'skills');
+	mkdirSync(target, { recursive: true });
+	for (const name of SKILLS) {
+		if (existsSync(join(target, name))) {
+			say(`kept the skill ${name}: it is in .claude/skills already`);
+			continue;
+		}
+		cpSync(join(SHIPPED_SKILLS, name), join(target, name), { recursive: true });
+		say(`installed the skill ${name} in .claude/skills`);
+	}
+	say('next: ask Claude Code to set up Nightjar, or run `nightjar init`');
+	return 0;
 }
 
 // The `init` command: its arguments, the checkout it is run in, and a refusal said as it is.
@@ -701,6 +733,7 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 		console.error(`nightjar: ${parsed}\n\n${INIT_USAGE}`);
 		return 2;
 	}
+	if (parsed.skills) return installSkills(host.cwd, host.env);
 	const { flags, yes } = parsed;
 	const profile = flags.get('profile');
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
