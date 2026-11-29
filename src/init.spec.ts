@@ -1,5 +1,5 @@
 // `nightjar init` over a machine of stand-ins and scripted answers, so it needs no terminal.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
@@ -777,5 +777,28 @@ describe('nightjar init on a terminal, with select prompts', () => {
 		expect(code).toBe(2);
 		expect(err.join('\n')).toContain('cancelled');
 		expect(existsSync(written())).toBe(false);
+	});
+});
+
+describe('nightjar init --skills', () => {
+	const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
+
+	it('copies the two shipped skills into .claude/skills and stops before the interview', async () => {
+		expect(await init([], {}, ['init', '--skills'])).toBe(0);
+		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
+		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
+		expect(asked).toEqual([]);
+		expect(existsSync(written())).toBe(false);
+		expect(out.join('\n')).toContain('installed the skill nightjar-setup');
+	});
+
+	it('keeps a skill that is there already', async () => {
+		const kept = skillFile('nightjar-setup');
+		mkdirSync(join(m.root, '.claude', 'skills', 'nightjar-setup'), { recursive: true });
+		writeFileSync(kept, 'mine');
+		expect(await init([], {}, ['init', '--skills'])).toBe(0);
+		expect(readFileSync(kept, 'utf8')).toBe('mine');
+		expect(out.join('\n')).toContain('kept the skill nightjar-setup');
+		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
 	});
 });

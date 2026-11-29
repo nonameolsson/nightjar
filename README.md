@@ -400,17 +400,10 @@ nightjar create plans/escape.md
 
 `nightjar create` makes the Feature with no Signal and each Ticket ready, linked to its blockers. It works with GitHub Issues, with Azure DevOps Boards once `tracker.ticketType` is set, and with a Tracker module that makes Features ([docs/custom-adapters.md](docs/custom-adapters.md)).
 
-The package ships a Claude Code skill, `nightjar-feature`, that writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. Copy it into the repo to use it:
+The package ships two Claude Code skills. `nightjar-feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `nightjar-setup` finds the answers `nightjar init` needs from the repo, runs it with them as flags and walks the person through any login left to fix, ending on a green `nightjar doctor`. Copy both into the repo's `.claude/skills` with one command, which asks nothing, writes no `factory.json`, and keeps a skill that is there already:
 
 ```bash
-mkdir -p .claude/skills
-cp -R "$(npm root -g)/@nonameolsson/nightjar/skills/nightjar-feature" .claude/skills/
-```
-
-The package ships a second skill, `nightjar-setup`, that finds the answers `nightjar init` needs from the repo, runs it with them as flags and walks the person through any login left to fix, ending on a green `nightjar doctor`. Copy it the same way:
-
-```bash
-cp -R "$(npm root -g)/@nonameolsson/nightjar/skills/nightjar-setup" .claude/skills/
+nightjar init --skills
 ```
 
 With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead, here and below.
