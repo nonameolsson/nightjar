@@ -128,6 +128,8 @@ export type ConflictState = 'yes' | 'no' | 'unknown';
 export interface PullState {
 	// whether it was merged; a pull request still open, or closed without merging, is not
 	readonly merged: boolean;
+	// when it was merged, as an ISO time; optional, so a Code host module written before it still loads, and `nightjar ui` then dates a merge by the read that found it
+	readonly mergedAt?: string;
 	// the commits on its branch that its base lacked, oldest first, as `commits` of a draft lists them. Nightjar makes its commits under the person's own git identity, so an author's name cannot tell them apart: a commit is Nightjar's when its message carries a `Factory-` trailer.
 	readonly commits: readonly PullCommit[];
 }

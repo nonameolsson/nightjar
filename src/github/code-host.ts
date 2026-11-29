@@ -329,6 +329,7 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		return {
 			merged: raw.merged === true || raw.merged_at != null,
+			...(raw.merged_at == null ? {} : { mergedAt: raw.merged_at }),
 			commits: await this.commits(pull)
 		};
 	}

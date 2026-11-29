@@ -33,8 +33,35 @@ export type ReadingTracker = Lists & Partial<Pick<Tracker, 'comments' | 'me'>>;
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 
-// The Code host as the page holds it: Nightjar's open pull requests, read to count the Tickets their branches built, and whether a pull request merged, for the Measures.
-export type PullReader = Pick<CodeHost, 'openPulls' | 'pullState'>;
+// The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; and whether a pull request merged, for Merged and the Measures.
+export type PullReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
+
+// The Code host the page reads, its open list shared: the Tracker read and the look at the Code host's pull requests (src/ui-pulls.ts) begin together every minute, and a call for the list within `withinMs` of one that is in flight or has just answered gets that answer, so the Code host is listed once a minute, as the Tracker is read. A failed list is not kept.
+export function shareOpenPulls(
+	codeHost: CodeHost,
+	withinMs = 20_000,
+	now: () => number = () => Date.now()
+): PullReader {
+	const list = codeHost.openPulls?.bind(codeHost);
+	const drafts = codeHost.nightjarDrafts?.bind(codeHost);
+	const state = codeHost.pullState?.bind(codeHost);
+	let last: { at: number; prefix: string; answer: Promise<OpenPull[]> } | null = null;
+	const shared = (prefix: string): Promise<OpenPull[]> => {
+		const at = now();
+		if (last !== null && last.prefix === prefix && at - last.at < withinMs) return last.answer;
+		const answer: Promise<OpenPull[]> = list === undefined ? Promise.resolve([]) : list(prefix);
+		last = { at, prefix, answer };
+		answer.catch(() => {
+			if (last?.answer === answer) last = null;
+		});
+		return answer;
+	};
+	return {
+		...(list === undefined ? {} : { openPulls: shared }),
+		...(drafts === undefined ? {} : { nightjarDrafts: drafts }),
+		...(state === undefined ? {} : { pullState: state })
+	};
+}
 
 export interface PageTracker<T = ReadingTracker> {
 	readonly tracker: T;
@@ -263,7 +290,12 @@ export async function openPageTracker(
 	const config = loadConfig(root);
 	const { tracker, codeHost } = await makeAdapters(config, root, env, seams);
 	const person = loadPersonConfig(env).assignee ?? (await tracker.me());
-	return { tracker, codeHost, person, workflows: Object.keys(config.workflows ?? {}) };
+	return {
+		tracker,
+		codeHost: shareOpenPulls(codeHost),
+		person,
+		workflows: Object.keys(config.workflows ?? {})
+	};
 }
 
 export interface WatchOptions {

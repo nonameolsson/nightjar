@@ -42,6 +42,8 @@ export interface FakePull extends Pull, DraftRequest {
 	readonly fromFork?: boolean;
 	// whether a person merged it; a spec sets it
 	readonly merged?: boolean;
+	// when it merged; a spec sets it through `merge`
+	readonly mergedAt?: string;
 }
 
 const NO_CHECKS: PullChecks = { pending: false, failed: [] };
@@ -165,6 +167,7 @@ export class FakeCodeHost implements CodeHost {
 		}
 		return Promise.resolve({
 			merged: found.merged === true,
+			...(found.mergedAt === undefined ? {} : { mergedAt: found.mergedAt }),
 			commits: this.branchCommits.get(found.head) ?? []
 		});
 	};
@@ -282,9 +285,13 @@ export class FakeCodeHost implements CodeHost {
 		this.change(pull.id, () => ({ open: false }));
 	}
 
-	// a person merges it, which closes it
-	merge(pull: Pull): void {
-		this.change(pull.id, () => ({ open: false, merged: true }));
+	// a person merges it, which closes it, at `at` when a spec says when
+	merge(pull: Pull, at?: string): void {
+		this.change(pull.id, () => ({
+			open: false,
+			merged: true,
+			...(at === undefined ? {} : { mergedAt: at })
+		}));
 	}
 
 	// its head branch moves to a fork, as a pull request opened from a fork has it
