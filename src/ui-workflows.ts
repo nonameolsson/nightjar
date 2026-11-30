@@ -1,6 +1,6 @@
 // The Workflows page of `nightjar ui`: one Workflow map per Workflow in the checkout's factory.json (GLOSSARY.md), each the fixed build loop in the order a build reaches it with that Workflow's Steps at their points. It reads factory.json on every request and shows no live state.
 import { STAGE_TEXT, type Stage } from './build-cost.js';
-import { STAGES_IN_TIME } from './build-stages.js';
+import { neverRun, STAGES_IN_TIME } from './build-stages.js';
 import { loadConfig, type Config } from './config.js';
 import { escapeHtml as escape } from './markdown.js';
 import { why } from './say.js';
@@ -25,6 +25,9 @@ export type BoxKind =
 	| 'pullCheckFix'
 	| 'publish';
 
+// Who does a box's work: the Coding agent in a Session, Nightjar's own code with no agent, or a person.
+export type Who = 'agent' | 'nightjar' | 'person';
+
 export interface MapBox {
 	readonly kind: BoxKind;
 	readonly name: string;
@@ -32,7 +35,15 @@ export interface MapBox {
 	readonly stage: Stage | null;
 	// when a Step runs; only on a Step's box
 	readonly point?: StepPoint;
+	readonly who: Who;
+	// whether the repo's factory.json turns the stage off, so a build skips it
+	readonly off: boolean;
+	// whether the stage runs only under `--watch`, on or off
+	readonly watchOnly: boolean;
 }
+
+// A box before its who and its state are known.
+type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly'>;
 
 export interface WorkflowMap {
 	// null for the "No Workflow" map: what a Feature with no **Workflow:** line gets when no defaultWorkflow is set
@@ -50,10 +61,48 @@ const POINT_TEXT: Readonly<Record<StepPoint, string>> = {
 	afterAllTickets: 'after all Tickets'
 };
 
-const box = (kind: BoxKind, name: string, stage: Stage | null): MapBox => ({ kind, name, stage });
+const box = (kind: BoxKind, name: string, stage: Stage | null): BareBox => ({ kind, name, stage });
+
+const WHO: Readonly<Record<BoxKind, Who>> = {
+	preflight: 'agent',
+	tickets: 'agent',
+	step: 'agent',
+	noSteps: 'agent',
+	feedback: 'agent',
+	review: 'agent',
+	reviewRounds: 'agent',
+	pull: 'nightjar',
+	conflictFix: 'agent',
+	pullCheckFix: 'agent',
+	publish: 'nightjar'
+};
+
+const WHO_TEXT: Readonly<Record<Who, string>> = {
+	agent: 'Coding agent',
+	nightjar: 'Nightjar, no agent',
+	person: 'A person'
+};
+
+// The passes that run only under `--watch`, on a pull request already open.
+const WATCH_ONLY: ReadonlySet<BoxKind> = new Set(['conflictFix', 'pullCheckFix', 'publish']);
+
+// Whether factory.json turns a box off. What the Steps bar counts as never run is read from its own `neverRun`; the Conflict fix, Publish and Preflight the bar has no such rule for, so each is off unless its setting turns it on.
+const OFF: Readonly<Record<BoxKind, (config: Config, never: ReadonlySet<Stage>) => boolean>> = {
+	preflight: (config) => config.preflight?.enabled !== true,
+	tickets: () => false,
+	step: () => false,
+	noSteps: (_, never) => never.has('steps'),
+	feedback: () => false,
+	review: (_, never) => never.has('review'),
+	reviewRounds: (_, never) => never.has('reviewRounds'),
+	pull: () => false,
+	conflictFix: (config) => config.conflicts?.enabled !== true,
+	pullCheckFix: (_, never) => never.has('pullChecks'),
+	publish: (config) => config.publish !== true
+};
 
 // A Workflow's Steps at their points: those after each Ticket first, then those after all Tickets, each in factory.json's order. With none, one box says so.
-function stepBoxes(flow: Workflow | undefined): MapBox[] {
+function stepBoxes(flow: Workflow | undefined): BareBox[] {
 	const steps = flow?.steps ?? [];
 	if (steps.length === 0) return [box('noSteps', 'No Steps', 'steps')];
 	const ordered = [
@@ -64,7 +113,7 @@ function stepBoxes(flow: Workflow | undefined): MapBox[] {
 }
 
 // The boxes of each stage of the loop. A Record, so a stage added to the loop without a box does not compile.
-const BOXES: Readonly<Record<Stage, (flow: Workflow | undefined) => MapBox[]>> = {
+const BOXES: Readonly<Record<Stage, (flow: Workflow | undefined) => BareBox[]>> = {
 	preflight: () => [box('preflight', 'Preflight', 'preflight')],
 	tickets: () => [box('tickets', 'Build each Ticket', 'tickets')],
 	steps: stepBoxes,
@@ -81,13 +130,20 @@ const BOXES: Readonly<Record<Stage, (flow: Workflow | undefined) => MapBox[]>> =
 // The first stage of the loop that works on the draft pull request, so the draft opens just before it.
 const AFTER_PULL: Stage = 'pullChecks';
 
-// One map's boxes: the loop's stages in time order, the draft pull request where it opens, and Publish last.
-function boxesOf(flow: Workflow | undefined): MapBox[] {
+// One map's boxes: the loop's stages in time order, the draft pull request where it opens, and Publish last. `name` is the map's Workflow, null for the "No Workflow" map.
+function boxesOf(config: Config, name: string | null): MapBox[] {
+	const flow = name === null ? undefined : config.workflows?.[name];
+	const never = neverRun(config, name);
 	const loop = STAGES_IN_TIME.flatMap((stage) => [
 		...(stage === AFTER_PULL ? [box('pull', 'Draft pull request', null)] : []),
 		...BOXES[stage](flow)
 	]);
-	return [...loop, box('publish', 'Publish', null)];
+	return [...loop, box('publish', 'Publish', null)].map((b) => ({
+		...b,
+		who: WHO[b.kind],
+		off: OFF[b.kind](config, never),
+		watchOnly: WATCH_ONLY.has(b.kind)
+	}));
 }
 
 // The page's own ids, which no map may take.
@@ -110,12 +166,12 @@ export function workflowMaps(config: Config): WorkflowMap[] {
 		return id;
 	};
 	const named: WorkflowMap[] = [];
-	for (const [name, flow] of Object.entries(config.workflows ?? {})) {
+	for (const name of Object.keys(config.workflows ?? {})) {
 		named.push({
 			workflow: name,
 			anchor: anchor(safeId(name)),
 			isDefault: name === config.defaultWorkflow,
-			boxes: boxesOf(flow)
+			boxes: boxesOf(config, name)
 		});
 	}
 	if (config.defaultWorkflow !== undefined) return named;
@@ -123,7 +179,7 @@ export function workflowMaps(config: Config): WorkflowMap[] {
 		workflow: null,
 		anchor: anchor('no-workflow'),
 		isDefault: false,
-		boxes: boxesOf(undefined)
+		boxes: boxesOf(config, null)
 	};
 	return [none, ...named];
 }
@@ -165,19 +221,36 @@ function wrap(text: string): string[] {
 	return lines.length === 0 ? [''] : lines;
 }
 
+// One line of a box: its name, a Step's point, who does it (indented past its mark) or a state it is in.
+interface Row {
+	readonly cls: 'wm-name' | 'wm-note' | 'wm-who' | 'wm-state';
+	readonly text: string;
+}
+
 interface Placed {
 	readonly box: MapBox;
 	readonly y: number;
 	readonly height: number;
-	readonly lines: readonly string[];
+	readonly rows: readonly Row[];
+}
+
+// The lines of a box, top to bottom: its name, a Step's point, who does it, then the states it is in.
+function rowsOf(b: MapBox): Row[] {
+	return [
+		...wrap(b.name).map((text): Row => ({ cls: 'wm-name', text })),
+		...(b.point === undefined ? [] : [{ cls: 'wm-note', text: POINT_TEXT[b.point] } satisfies Row]),
+		{ cls: 'wm-who', text: WHO_TEXT[b.who] },
+		...(b.off ? [{ cls: 'wm-state', text: 'off in factory.json' } satisfies Row] : []),
+		...(b.watchOnly ? [{ cls: 'wm-state', text: 'under --watch only' } satisfies Row] : [])
+	];
 }
 
 // Each box's place down the map.
 function place(boxes: readonly MapBox[]): Placed[] {
 	let y = TOP;
 	return boxes.map((b) => {
-		const lines = [...wrap(b.name), ...(b.point === undefined ? [] : [POINT_TEXT[b.point]])];
-		const placed = { box: b, y, height: PAD * 2 + lines.length * LINE, lines };
+		const rows = rowsOf(b);
+		const placed = { box: b, y, height: PAD * 2 + rows.length * LINE, rows };
 		y += placed.height + GAP;
 		return placed;
 	});
@@ -185,17 +258,33 @@ function place(boxes: readonly MapBox[]): Placed[] {
 
 const n = (value: number) => String(Math.round(value * 10) / 10);
 
-// One box: its outline, its name and, for a Step, its point. A `<tspan>` per line, each but the last ending in a space, so the words read and search as one text.
-function boxSvg({ box: b, y, height, lines }: Placed): string {
-	const named = lines.length - (b.point === undefined ? 0 : 1);
-	const spans = lines
-		.map((text, i) => {
-			const cls = i < named ? 'wm-name' : 'wm-note';
-			const space = i < lines.length - 1 ? ' ' : '';
-			return `<tspan class="${cls}" x="${n(BOX_X + PAD)}" y="${n(y + PAD + 12 + i * LINE)}">${escape(text)}${space}</tspan>`;
+// How far the words of who does a box sit in from the box's edge, past the mark.
+const MARK_W = 16;
+
+// The mark of who does a box, a shape of its own for each so no hue tells them apart: a ring for the Coding agent, a square for Nightjar, a diamond for a person. `cy` is the middle of its line.
+function markSvg(who: Who, cy: number): string {
+	const cx = BOX_X + PAD + 5;
+	const shape: Readonly<Record<Who, string>> = {
+		agent: `<circle class="wm-agent" cx="${n(cx)}" cy="${n(cy)}" r="4.5"/>`,
+		nightjar: `<rect class="wm-nightjar" x="${n(cx - 4)}" y="${n(cy - 4)}" width="8" height="8" rx="1"/>`,
+		person: `<path class="wm-person" d="M${n(cx)} ${n(cy - 5.5)}L${n(cx + 5.5)} ${n(cy)}L${n(cx)} ${n(cy + 5.5)}L${n(cx - 5.5)} ${n(cy)}Z"/>`
+	};
+	return shape[who];
+}
+
+// One box: its outline, its name, a Step's point, who does it with its mark, and the states it is in. A `<tspan>` per line, each but the last ending in a space, so the words read and search as one text. A box the repo turns off is in a `wm-off` group.
+function boxSvg({ box: b, y, height, rows }: Placed): string {
+	const base = (i: number) => y + PAD + 12 + i * LINE;
+	const spans = rows
+		.map(({ cls, text }, i) => {
+			const space = i < rows.length - 1 ? ' ' : '';
+			const x = cls === 'wm-who' ? BOX_X + PAD + MARK_W : BOX_X + PAD;
+			return `<tspan class="${cls}" x="${n(x)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
-	return `<g><rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/><text>${spans}</text></g>`;
+	const who = rows.findIndex((r) => r.cls === 'wm-who');
+	const open = b.off ? '<g class="wm-off">' : '<g>';
+	return `${open}<rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/>${markSvg(b.who, base(who) - 4)}<text>${spans}</text></g>`;
 }
 
 // The line from one box down to the next, with its arrowhead.

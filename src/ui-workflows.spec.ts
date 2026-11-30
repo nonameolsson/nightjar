@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { STAGE_TEXT } from './build-cost.js';
-import { STAGES_IN_TIME } from './build-stages.js';
+import { neverRun, STAGES_IN_TIME } from './build-stages.js';
+import { loadConfig } from './config.js';
 import { startUi, type Ui } from './ui.js';
 import { STYLE } from './ui-style.js';
 
@@ -247,6 +248,180 @@ describe('nightjar ui Workflows page', () => {
 		expect((await get('/workflows', 'HEAD')).status).toBe(200);
 		expect((await get('/workflows', 'POST')).status).toBe(405);
 		expect((await get('/workflows/x')).status).toBe(404);
+	});
+
+	// what a box shows: its group, then the words of who does it, the states, and the mark's class
+	const boxOf = (html: string, name: string) => {
+		const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
+		const found = [...svg.matchAll(/<g[^>]*>.*?<\/g>/g)]
+			.map((m) => m[0])
+			.find((g) => new RegExp(`class="wm-name"[^>]*>${name} ?</tspan>`).test(g));
+		if (found === undefined) throw new Error(`no box ${name}`);
+		return {
+			off: found.startsWith('<g class="wm-off">'),
+			who: all(found, /<tspan class="wm-who"[^>]*>([^<]*)<\/tspan>/g),
+			states: all(found, /<tspan class="wm-state"[^>]*>([^<]*)<\/tspan>/g),
+			mark: all(found, /<(?:circle|rect|path) class="(wm-(?:agent|nightjar|person))"/g)
+		};
+	};
+	const ON = [
+		'Preflight',
+		'Build each Ticket',
+		'Lint',
+		'Polish',
+		'Feedback round',
+		'Review',
+		'Review rounds',
+		'Draft pull request',
+		'Conflict fix',
+		'Pull-check fix',
+		'Publish'
+	];
+	const WATCH = ['Conflict fix', 'Pull-check fix', 'Publish'];
+
+	it('shows who does each box as a mark and words: the Coding agent, or Nightjar with no agent', async () => {
+		write(ALL_ON);
+		const design = section(await page(), 'design');
+		for (const name of ON) {
+			const shown = boxOf(design, name);
+			const nightjar = name === 'Draft pull request' || name === 'Publish';
+			expect(shown.who, name).toEqual([nightjar ? 'Nightjar, no agent' : 'Coding agent']);
+			expect(shown.mark, name).toEqual([nightjar ? 'wm-nightjar' : 'wm-agent']);
+		}
+		// no box is told by its hue: the two marks are different shapes
+		expect(design).toMatch(/<circle class="wm-agent"/);
+		expect(design).toMatch(/<rect class="wm-nightjar"/);
+	});
+
+	it('takes the amber only for the mark of a person, and fills no box with a hue', () => {
+		const rules = STYLE.split('\n').filter((l) => l.startsWith('.wm'));
+		const amber = rules.filter((l) => l.includes('var(--ask)'));
+		expect(amber).toHaveLength(1);
+		expect(amber[0]).toMatch(/^\.wm-person \{/);
+		for (const rule of rules.filter((l) => !/^\.wm-(?:person|fault) /.test(l))) {
+			expect(rule).not.toMatch(/var\(--(?:ask|built|fault|blue|blue-ink|purple|accent)\)/);
+		}
+		// a box stays on Paper with a Hairline edge
+		expect(STYLE).toContain('.wm-box { fill: var(--bg); stroke: var(--line); }');
+	});
+
+	it('shows a stage the repo does not run as off, and a Workflow with no Steps as off in its Steps', async () => {
+		// everything on: no box of a Workflow with Steps is off
+		write(ALL_ON);
+		const html = await page();
+		const design = section(html, 'design');
+		for (const name of ON) expect(boxOf(design, name).off, name).toBe(false);
+		expect(design).not.toContain('off in factory.json');
+		// a Workflow with no Steps has its Steps off, and the rest of its loop on
+		const research = section(html, 'research');
+		const noSteps = boxOf(research, 'No Steps');
+		expect(noSteps.off).toBe(true);
+		expect(noSteps.states).toEqual(['off in factory.json']);
+		expect(boxOf(research, 'Review').off).toBe(false);
+		// a repo that turns nothing on: the Preflight, the fixes of the draft and Publish are off
+		write({ ...BASE, workflows: { design: { prompt: 'Design it.' } }, defaultWorkflow: 'design' });
+		const bare = section(await page(), 'design');
+		const off = ['Preflight', 'No Steps', 'Conflict fix', 'Pull-check fix', 'Publish'];
+		for (const name of off) {
+			expect(boxOf(bare, name).off, name).toBe(true);
+			expect(boxOf(bare, name).states, name).toContain('off in factory.json');
+		}
+		for (const name of ['Build each Ticket', 'Feedback round', 'Review', 'Review rounds']) {
+			expect(boxOf(bare, name).off, name).toBe(false);
+		}
+		expect(boxOf(bare, 'Draft pull request').off).toBe(false);
+		// the "No Workflow" map has no Steps either
+		write(BASE);
+		expect(boxOf(section(await page(), 'no-workflow'), 'No Steps').off).toBe(true);
+	});
+
+	it('shows each of the Review, its rounds, the Pull-check fix, the Conflict fix and Publish off by its own setting', async () => {
+		const steps = [{ name: 'Lint', prompt: 'Lint it.', point: 'afterAllTickets' }];
+		const flow = { workflows: { design: { steps } }, defaultWorkflow: 'design' };
+		const shown = ['Review', 'Review rounds', 'Pull-check fix', 'Conflict fix', 'Publish', 'Lint'];
+		const offOf = async (extra: object) => {
+			write({ ...BASE, ...flow, ...extra });
+			const html = section(await page(), 'design');
+			return shown.filter((name) => boxOf(html, name).off);
+		};
+		expect(await offOf({})).toEqual(['Pull-check fix', 'Conflict fix', 'Publish']);
+		expect(await offOf({ review: { enabled: false } })).toEqual([
+			'Review',
+			'Review rounds',
+			'Pull-check fix',
+			'Conflict fix',
+			'Publish'
+		]);
+		expect(await offOf({ review: { fixRounds: 0 } })).toEqual([
+			'Review rounds',
+			'Pull-check fix',
+			'Conflict fix',
+			'Publish'
+		]);
+		expect(await offOf({ pullChecks: { enabled: true } })).toEqual(['Conflict fix', 'Publish']);
+		expect(await offOf({ conflicts: { enabled: true } })).toEqual(['Pull-check fix', 'Publish']);
+		expect(await offOf({ publish: true })).toEqual(['Pull-check fix', 'Conflict fix']);
+		// a switch set to false is off, as one left out is
+		expect(await offOf({ pullChecks: { enabled: false }, publish: false })).toEqual([
+			'Pull-check fix',
+			'Conflict fix',
+			'Publish'
+		]);
+	});
+
+	it('reads what never runs from the same function as the Steps bar', async () => {
+		const variants = [
+			{},
+			{ review: { enabled: false } },
+			{ review: { fixRounds: 0 } },
+			{ pullChecks: { enabled: true } },
+			{ workflows: { design: { steps: [], prompt: 'Design.' }, bug: { prompt: 'Fix.' } } },
+			{
+				workflows: {
+					design: { steps: [{ name: 'Lint', prompt: 'Lint.', point: 'afterAllTickets' }] },
+					bug: { prompt: 'Fix.' }
+				}
+			}
+		];
+		const byStage = [
+			['No Steps', 'steps'],
+			['Review', 'review'],
+			['Review rounds', 'reviewRounds'],
+			['Pull-check fix', 'pullChecks']
+		] as const;
+		for (const extra of variants) {
+			write({ ...BASE, ...extra });
+			const config = loadConfig(root);
+			const html = await page();
+			for (const id of ids(html)) {
+				const workflow = id === 'no-workflow' ? null : id;
+				const never = neverRun(config, workflow);
+				const map = section(html, id);
+				for (const [name, stage] of byStage) {
+					// a Workflow with Steps draws a box per Step, not "No Steps"
+					if (name === 'No Steps' && !never.has(stage)) continue;
+					const said = `${JSON.stringify(extra)} ${id} ${name}`;
+					expect(boxOf(map, name).off, said).toBe(never.has(stage));
+				}
+			}
+		}
+	});
+
+	it('marks the Conflict fix, the Pull-check fix and Publish "under --watch only", on or off, and no other box', async () => {
+		const nothingOn = { ...ALL_ON, conflicts: undefined, pullChecks: undefined, publish: false };
+		for (const config of [ALL_ON, nothingOn]) {
+			write(config);
+			const design = section(await page(), 'design');
+			for (const name of ON) {
+				expect(boxOf(design, name).states.includes('under --watch only'), name).toBe(
+					WATCH.includes(name)
+				);
+			}
+		}
+		// off and under --watch: both states, off first
+		write({ ...BASE, workflows: { design: { prompt: 'x' } }, defaultWorkflow: 'design' });
+		const bare = section(await page(), 'design');
+		expect(boxOf(bare, 'Publish').states).toEqual(['off in factory.json', 'under --watch only']);
 	});
 
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {
