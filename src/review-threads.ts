@@ -38,6 +38,9 @@ export function placeIssues(
 	return { threads, apart };
 }
 
+// How the top text starts, before the verdict.
+const HEADING = '**Nightjar review: ';
+
 // The review's top text: the verdict, the summary, then each issue in `listed`, then a link to the `earlier` review it replaces when there is one, ending with the footer. Given every issue and no earlier review, it is the plain comment a Code host without postReview gets.
 export function reviewText(
 	review: Review,
@@ -47,8 +50,12 @@ export function reviewText(
 	const verdict = review.verdict === 'approve' ? 'approve' : 'changes';
 	const issues = listed.map(issueLine).join('\n');
 	const replaces = earlier === undefined ? '' : `\n\nReplaces [the earlier review](${earlier}).`;
-	return `**Nightjar review: ${verdict}**\n\n${review.summary}${issues ? `\n\n${issues}` : ''}${replaces}${FOOTER}`;
+	return `${HEADING}${verdict}**\n\n${review.summary}${issues ? `\n\n${issues}` : ''}${replaces}${FOOTER}`;
 }
+
+// Whether a comment is a review's top text, or the plain comment a Code host without postReview gets: it starts with the verdict and ends with the footer. A Code host that keeps the top text in a comment, as Azure Repos does, finds the earlier review by it.
+export const isReviewText = (body: string): boolean =>
+	body.startsWith(HEADING) && endsWithFooter(body);
 
 // A comment in a thread on a line of the diff, by the login that wrote it.
 export interface ThreadComment {

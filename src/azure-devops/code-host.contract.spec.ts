@@ -12,8 +12,10 @@ import {
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	reviewThreadsContract,
 	type Given,
-	type Pull
+	type Pull,
+	type ReviewBench
 } from '../index.js';
 import { AzureDevOpsApi } from './api.js';
 import { AzureReposCodeHost, REFERENCES_MARK, type ReferencesAs } from './code-host.js';
@@ -79,6 +81,51 @@ function giveOnAzure(ado: FakeAzureDevOps, pull: Pull, given: Given): string {
 }
 
 const threadOf = (id: string) => Number(/^comment:(\d+)\./.exec(id)?.[1]);
+
+// A pull request's diff, reviews and line threads as Azure Repos shows them. A review is a thread with no file that the signed-in identity started with the review's heading; a line thread is resolved once its status is neither active nor pending. A person who replies trusted is a Contributor.
+function azureReposReviews(ado: FakeAzureDevOps): ReviewBench {
+	return {
+		diff: (pull, files) => {
+			ado.diff(pull.id, files);
+			return Promise.resolve();
+		},
+		reviews: (pull) =>
+			Promise.resolve(
+				ado
+					.pullThreads(pull.id)
+					.filter((t) => {
+						const [first] = t.comments;
+						return (
+							t.on === null &&
+							first?.author === ado.person &&
+							first.content.startsWith('**Nightjar review: ')
+						);
+					})
+					.map((t) => ({ url: ado.threadUrl(pull.id, t.id), body: t.comments[0]?.content ?? '' }))
+			),
+		threads: (pull) =>
+			Promise.resolve(
+				ado.pullThreads(pull.id).flatMap((t) =>
+					t.on === null
+						? []
+						: [
+								{
+									id: String(t.id),
+									path: t.on.path,
+									line: t.on.line ?? 0,
+									comments: t.comments.map((c) => ({ author: c.author, body: c.content })),
+									resolved: t.status !== 'active' && t.status !== 'pending'
+								}
+							]
+				)
+			),
+		reply: (pull, thread, said) => {
+			person(ado, said.author, said.trusted);
+			const comment = ado.replyOnPull(pull.id, Number(thread), said.author, said.body);
+			return Promise.resolve(`comment:${thread}.${String(comment)}`);
+		}
+	};
+}
 
 const azureReposCodeHost = (referencesAs: ReferencesAs) => async () => {
 	const base = await mkdtemp(join(tmpdir(), 'nightjar-contract-'));
@@ -177,6 +224,7 @@ const azureReposCodeHost = (referencesAs: ReferencesAs) => async () => {
 			give: (pull: Pull, given: Given) => Promise.resolve(giveOnAzure(ado, pull, given)),
 			thread: (pull: Pull, id: string) => Promise.resolve(ado.repliesIn(pull.id, threadOf(id)))
 		},
+		reviews: azureReposReviews(ado),
 		close: () => rm(base, { recursive: true, force: true })
 	};
 };
@@ -214,4 +262,8 @@ describe('AzureReposCodeHost meets the botPulls contract', { timeout: 30_000 }, 
 
 describe('AzureReposCodeHost meets the pullState contract', { timeout: 30_000 }, () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(azureReposCodeHost('text')));
+});
+
+describe('AzureReposCodeHost meets the reviewThreads contract', { timeout: 30_000 }, () => {
+	for (const c of reviewThreadsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });

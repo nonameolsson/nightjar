@@ -12,15 +12,25 @@ import type {
 	Feedback,
 	NightjarDraft,
 	OpenPull,
+	PostedReview,
 	Pull,
 	PullChecks,
 	PullCommit,
-	PullState
+	PullState,
+	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import {
+	isReviewText,
+	placeIssues,
+	resolvedByLaterReview,
+	reviewText,
+	threadText,
+	type ThreadComment
+} from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import { AzureDevOpsFailure, type AzureDevOpsApi, type Sending } from './api.js';
@@ -103,15 +113,65 @@ const conflictOf = (mergeStatus: string | null | undefined): ConflictState => {
 	return mergeStatus === 'succeeded' ? 'no' : 'unknown';
 };
 
-// Each push to a pull request is an iteration; the last one is its head.
+const CommitRefSchema = z.looseObject({ commitId: z.string() }).nullish();
+
+// Each push to a pull request is an iteration; the last one is its head. Its diff runs from the commit the branch and its base share to the push's own.
 const IterationsSchema = z.looseObject({
 	value: z.array(
 		z.looseObject({
 			id: z.int(),
-			sourceRefCommit: z.looseObject({ commitId: z.string() }).nullish()
+			sourceRefCommit: CommitRefSchema,
+			commonRefCommit: CommitRefSchema,
+			targetRefCommit: CommitRefSchema
 		})
 	)
 });
+
+type Iteration = z.infer<typeof IterationsSchema>['value'][number];
+
+// The files a push's diff changes, a page at a time: each with the id a thread on it names, and its path from the repo's root with a leading slash.
+const ChangesSchema = z.looseObject({
+	changeEntries: z
+		.array(
+			z.looseObject({
+				changeTrackingId: z.int().nullish(),
+				item: z.looseObject({ path: z.string().nullish() }).nullish(),
+				originalPath: z.string().nullish(),
+				// add, edit, rename, delete and others, as names joined by commas or as flags
+				changeType: z.union([z.string(), z.number()]).nullish()
+			})
+		)
+		.nullish(),
+	nextSkip: z.int().nullish()
+});
+
+const FileDiffSchema = z.looseObject({
+	path: z.string().nullish(),
+	// the blocks of lines that differ; a block of type none differs in nothing
+	lineDiffBlocks: z
+		.array(
+			z.looseObject({
+				changeType: z.union([z.string(), z.number()]).nullish(),
+				modifiedLineNumberStart: z.int().nullish(),
+				modifiedLinesCount: z.int().nullish()
+			})
+		)
+		.nullish()
+});
+
+const FileDiffsSchema = z.union([
+	z.array(FileDiffSchema),
+	z.looseObject({ value: z.array(FileDiffSchema) })
+]);
+
+// A file of the latest push's diff: the change Azure Repos tracks it by, its path as Azure Repos spells it, and the lines its new side holds.
+interface DiffedFile {
+	readonly change: number;
+	readonly path: string;
+	readonly lines: ReadonlySet<number>;
+}
+
+const PostedThreadSchema = z.looseObject({ id: z.int() });
 
 const StatusesSchema = z.looseObject({
 	value: z.array(
@@ -202,6 +262,8 @@ const ThreadSchema = z.looseObject({
 	id: z.int(),
 	isDeleted: z.boolean().nullish(),
 	publishedDate: z.string().nullish(),
+	// active or pending while it is open; fixed, wontFix, closed or byDesign once resolved; unknown for one with no status
+	status: z.union([z.string(), z.number()]).nullish(),
 	// the file a line comment is on, and where its line is on the head push
 	threadContext: z
 		.looseObject({
@@ -267,6 +329,22 @@ const system = (type: string | number | null | undefined) => type === 'system' |
 // Only a comment a person typed is feedback: not what Azure Repos writes for a push or a code change.
 const typed = (type: string | number | null | undefined) =>
 	type === undefined || type === null || type === 'text' || type === 1;
+
+type Enum = string | number | null | undefined;
+
+// A thread a person can still resolve: active (1) or pending (6).
+const unresolved = (status: Enum) =>
+	status === 'active' || status === 'pending' || status === 1 || status === 6;
+
+// A file the push deleted has no new side to put a thread on; Azure Repos flags a delete with 16.
+const deleted = (type: Enum) =>
+	typeof type === 'number' ? (type & 16) !== 0 : typeof type === 'string' && /delete/i.test(type);
+
+// A block of the diff of type none (0) differs in nothing.
+const differs = (type: Enum) => type !== 'none' && type !== 0;
+
+// The most pages of a push's changed files one review reads.
+const MAX_CHANGE_PAGES = 50;
 
 // What a reviewer's vote is worth, as Azure Repos numbers it.
 const WAITING_FOR_AUTHOR = '-5';
@@ -1064,5 +1142,170 @@ export class AzureReposCodeHost implements CodeHost {
 			url: this.at(`pullRequests/${n}/threads/${String(thread)}/comments?${API}`),
 			body: { content: text, parentCommentId: comment, commentType: 1 }
 		});
+	}
+
+	// The review is a thread of its own with no file, holding the top text; each issue on a line of the latest push's diff starts a thread on that file and line, as a person's line comment would. The verdict is words only: Nightjar never votes.
+	async postReview(pull: Pull, review: Review): Promise<PostedReview> {
+		const n = String(pull.id);
+		const head = await this.headPush(pull.id);
+		const named = new Set(review.issues.filter((i) => i.line !== undefined).map((i) => i.file));
+		const files =
+			head === undefined ? new Map<string, DiffedFile>() : await this.diffOf(pull, head, named);
+		const onDiff = (file: string, line: number) => files.get(file)?.lines.has(line) === true;
+		const { threads, apart } = placeIssues(review.issues, onDiff);
+		// the new review replaces the earlier one, which stays as it was: its threads no person replied in are closed first, with no reply in them
+		const me = await this.me();
+		const live = await this.threads(pull);
+		const earlier = this.earlierReview(pull, live, me);
+		await this.closeEarlierThreads(pull, live, me);
+		const text = reviewText(review, apart, earlier);
+		const top = await this.api.parse(
+			`post the Review on pull request ${n}`,
+			{
+				method: 'POST',
+				url: this.at(`pullRequests/${n}/threads?${API}`),
+				body: { comments: [{ parentCommentId: 0, content: text, commentType: 1 }] }
+			},
+			PostedThreadSchema
+		);
+		for (const issue of threads) {
+			const file = files.get(issue.file);
+			if (file === undefined || head === undefined) continue;
+			const at = { line: issue.line, offset: 1 };
+			await this.api.call(`start a Review thread on pull request ${n}`, {
+				method: 'POST',
+				url: this.at(`pullRequests/${n}/threads?${API}`),
+				body: {
+					comments: [{ parentCommentId: 0, content: threadText(issue), commentType: 1 }],
+					status: 'active',
+					threadContext: { filePath: file.path, rightFileStart: at, rightFileEnd: at },
+					pullRequestThreadContext: {
+						changeTrackingId: file.change,
+						iterationContext: { firstComparingIteration: 1, secondComparingIteration: head.id }
+					}
+				}
+			});
+		}
+		return { url: this.threadUrl(pull, top.id) };
+	}
+
+	// Azure Repos opens a pull request at one of its threads by this link.
+	private threadUrl(pull: Pull, thread: number): string {
+		return `${this.pullUrl(pull.id)}?discussionId=${String(thread)}`;
+	}
+
+	// A thread's comments, oldest first, by the id of who wrote them, leaving out the deleted ones and the notes Azure Repos writes itself.
+	private static said(thread: Thread): ThreadComment[] {
+		return [...(thread.comments ?? [])]
+			.filter((c) => c.isDeleted !== true && !system(c.commentType))
+			.sort((a, b) => a.id - b.id)
+			.map((c) => ({ author: c.author?.id?.toLowerCase() ?? '', body: c.content ?? '' }));
+	}
+
+	// The link of the last review postReview posted on the pull request: a thread with no file that the signed-in identity started with a review's top text.
+	private earlierReview(pull: Pull, threads: readonly Thread[], me: string): string | undefined {
+		const reviews = threads.filter((t) => {
+			if (t.threadContext?.filePath != null) return false;
+			const [first] = AzureReposCodeHost.said(t);
+			return first !== undefined && first.author === me && isReviewText(first.body);
+		});
+		const last = reviews.sort((a, b) => a.id - b.id).at(-1);
+		return last === undefined ? undefined : this.threadUrl(pull, last.id);
+	}
+
+	// Closes each open thread on a line that is a Review thread no person replied in, by its status alone.
+	private async closeEarlierThreads(
+		pull: Pull,
+		threads: readonly Thread[],
+		me: string
+	): Promise<void> {
+		const n = String(pull.id);
+		for (const t of threads) {
+			if (t.threadContext?.filePath == null || !unresolved(t.status)) continue;
+			if (!resolvedByLaterReview(AzureReposCodeHost.said(t), me)) continue;
+			await this.api.call(`close a Review thread on pull request ${n}`, {
+				method: 'PATCH',
+				url: this.at(`pullRequests/${n}/threads/${String(t.id)}?${API}`),
+				body: { status: 'closed' }
+			});
+		}
+	}
+
+	// The files of the latest push's diff that `named` lists, each with the lines its new side holds: Azure Repos lists the files a push changed, and its file diffs say which lines differ.
+	private async diffOf(
+		pull: Pull,
+		head: Iteration,
+		named: ReadonlySet<string>
+	): Promise<Map<string, DiffedFile>> {
+		const found = new Map<string, DiffedFile>();
+		const base = head.commonRefCommit?.commitId ?? head.targetRefCommit?.commitId;
+		const target = head.sourceRefCommit?.commitId;
+		if (named.size === 0 || base === undefined || target === undefined) return found;
+		const changed = (await this.changesOf(pull, head)).filter((c) => named.has(c.file));
+		if (changed.length === 0) return found;
+		const got = await this.api.parse(
+			`read the diff of pull request ${String(pull.id)}`,
+			{
+				method: 'POST',
+				url: this.at(`FileDiffs?api-version=7.1-preview.1`),
+				body: {
+					baseVersionCommit: base,
+					targetVersionCommit: target,
+					fileDiffParams: changed.map((c) => ({ path: c.path, originalPath: c.originalPath }))
+				}
+			},
+			FileDiffsSchema
+		);
+		const diffs = Array.isArray(got) ? got : got.value;
+		for (const c of changed) {
+			const diff = diffs.find((d) => d.path === c.path);
+			const lines = new Set<number>();
+			for (const block of diff?.lineDiffBlocks ?? []) {
+				const start = block.modifiedLineNumberStart ?? 0;
+				const count = block.modifiedLinesCount ?? 0;
+				if (!differs(block.changeType) || start < 1) continue;
+				for (let line = start; line < start + count; line += 1) lines.add(line);
+			}
+			found.set(c.file, { change: c.change, path: c.path, lines });
+		}
+		return found;
+	}
+
+	// The files the latest push's diff changes and did not delete, against the commit the branch and its base share.
+	private async changesOf(
+		pull: Pull,
+		head: Iteration
+	): Promise<{ file: string; path: string; originalPath: string; change: number }[]> {
+		const n = String(pull.id);
+		const found: { file: string; path: string; originalPath: string; change: number }[] = [];
+		let skip = 0;
+		for (let page = 1; page <= MAX_CHANGE_PAGES; page += 1) {
+			const got = await this.api.parse(
+				`list the changed files of pull request ${n}`,
+				{
+					method: 'GET',
+					url: this.at(
+						`pullRequests/${n}/iterations/${String(head.id)}/changes?$top=${String(LISTED)}&$skip=${String(skip)}&${API}`
+					)
+				},
+				ChangesSchema
+			);
+			for (const c of got.changeEntries ?? []) {
+				const path = c.item?.path;
+				if (path == null || c.changeTrackingId == null || deleted(c.changeType)) continue;
+				found.push({
+					file: path.replace(/^\//, ''),
+					path,
+					originalPath: c.originalPath ?? path,
+					change: c.changeTrackingId
+				});
+			}
+			const next = got.nextSkip ?? 0;
+			if (next <= skip) return found;
+			skip = next;
+		}
+		throw new AzureDevOpsFailure(
+			`Azure DevOps listed more than ${String(MAX_CHANGE_PAGES)} pages of changed files on pull request ${n}.`
+		);
 	}
 }
