@@ -52,7 +52,7 @@ import type {
 	StepRequest
 } from './coding-agent.js';
 import type { Env } from './git.js';
-import type { Feedback, Pull } from './code-host.js';
+import type { CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FOOTER } from './footer.js';
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
@@ -765,7 +765,9 @@ describe('buildFeature', () => {
 		});
 		expect(world.host.pulls[0]?.body).toContain('- #2 Share the function\n- #3 Use it in marks');
 		expect(refs(world)).toEqual(['#1', '#2', '#3']);
-		expect(world.host.pulls[0]?.comments[0]).toContain('**Nightjar review: approve**');
+		expect(world.host.reviews.map((r) => r.pull)).toEqual([world.host.pulls[0]?.id]);
+		expect(world.host.reviews[0]?.body).toContain('**Nightjar review: approve**');
+		expect(world.host.pulls[0]?.comments).toEqual([]);
 		expect(world.tracker.signalsOf('1')).toEqual([]);
 
 		expect(ledger(world).map((e) => [e.step, e.outcome, e.costUsd])).toEqual([
@@ -855,7 +857,7 @@ describe('buildFeature', () => {
 		await buildFeature(deps(world), setup(world), '1');
 		const pull = world.host.pulls[0];
 		expect(pull?.body).toMatch(/Built by Nightjar\._$/);
-		expect(pull?.comments[0]).toMatch(/Built by Nightjar\._$/);
+		expect(world.host.reviews[0]?.body).toMatch(/Built by Nightjar\._$/);
 		expect(world.tracker.said('1')[0]).toMatch(/Built by Nightjar\._$/);
 		expect(world.tracker.said('3')[0]?.startsWith('<!-- nightjar:questions -->')).toBe(true);
 	});
@@ -1593,6 +1595,7 @@ describe('buildFeature', () => {
 		expect(askedOf(world, 'review')).toEqual([]);
 		expect(world.host.pulls[0]?.body).not.toContain('## Review');
 		expect(world.host.pulls[0]?.comments).toEqual([]);
+		expect(world.host.reviews).toEqual([]);
 		expect(ledger(world).map((e) => e.step)).toEqual(['build', 'build']);
 	});
 
@@ -1611,6 +1614,7 @@ describe('buildFeature', () => {
 		await buildFeature(deps(world), setup(world), '1');
 		expect(world.host.pulls[0]?.body).toContain('## Review\n\n### Review 1: did not finish');
 		expect(world.host.pulls[0]?.comments).toEqual([]);
+		expect(world.host.reviews).toEqual([]);
 		expect(ledger(world).at(-1)).toMatchObject({
 			step: 'review',
 			outcome: 'failed: it reached its budget',
@@ -1789,6 +1793,7 @@ describe('a Session that cannot go on', () => {
 		expect(body).toContain(`The run paused because ${why}.`);
 		expect(body).not.toContain('The review did not finish.');
 		expect(world.host.pulls[0]?.comments).toEqual([]);
+		expect(world.host.reviews).toEqual([]);
 		expect(ledger(world).at(-1)).toMatchObject({ step: 'review', outcome: `paused: ${why}` });
 	});
 
@@ -2725,11 +2730,60 @@ describe('the next step in each comment', () => {
 		expect(said(world, '1')).toContain('The check fails after #2');
 	});
 
-	it('leaves a Next step off the review comment, which hands nothing to a person', async () => {
+	it('leaves a Next step off the review, which hands nothing to a person', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
-		expect(world.host.pulls[0]?.comments[0]).toContain('Nightjar review');
-		expect(world.host.pulls[0]?.comments[0]).not.toContain('Next step');
+		expect(world.host.reviews[0]?.body).toContain('Nightjar review');
+		expect(world.host.reviews[0]?.body).not.toContain('Next step');
+	});
+});
+
+describe("the build's last Review on the pull request", () => {
+	it('posts the Review through postReview: an issue on a line of the diff starts a Review thread, the rest go in the top text', async () => {
+		const world = makeWorld();
+		const issues = [
+			{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' },
+			{ file: 'README.md', problem: 'Say how to use it.' }
+		];
+		world.reviewAgent = (req) => reviewed(req, 'approve', issues);
+		const d = deps(world);
+		// the draft's diff holds lines 1 to 5 of src/marks.ts once it opens, as the Code host reads it
+		const { createDraft, ...rest } = world.host;
+		const host: CodeHost = {
+			...rest,
+			createDraft: async (request) => {
+				const pull = await createDraft(request);
+				world.host.setDiff(pull, [{ path: 'src/marks.ts', hunks: [{ from: 1, to: 5 }] }]);
+				return pull;
+			}
+		};
+		await buildFeature({ ...d, codeHost: host }, setup(world), '1');
+
+		const [posted, ...more] = world.host.reviews;
+		expect(more).toEqual([]);
+		expect(posted?.review).toEqual({ verdict: 'approve', summary: 'Reads well.', issues });
+		expect(posted?.body).toContain('**Nightjar review: approve**\n\nReads well.');
+		expect(posted?.body).toContain('- `README.md`: Say how to use it.');
+		expect(posted?.body).not.toContain('It escapes twice.');
+		expect(
+			world.host.reviewThreads.map((t) => [t.path, t.line, t.comments[0]?.body, t.review])
+		).toEqual([['src/marks.ts', 3, `It escapes twice.${FOOTER}`, posted?.url]]);
+		expect(world.host.pulls[0]?.comments).toEqual([]);
+	});
+
+	it('comments the Review as before on a Code host without postReview', async () => {
+		const world = makeWorld();
+		world.reviewAgent = (req) => reviewed(req, 'changes');
+		const { postReview: _postReview, ...without } = world.host;
+		await buildFeature(
+			{ ...deps(world), codeHost: without },
+			setup(world, { review: { fixRounds: 0 } }),
+			'1'
+		);
+		expect(world.host.reviews).toEqual([]);
+		expect(world.host.pulls[0]?.comments).toEqual([
+			`**Nightjar review: changes**\n\nOne bug.\n\n- \`a.ts:2\`: nit${FOOTER}`
+		]);
 	});
 });
 
@@ -2942,7 +2996,10 @@ describe('the Pull-check pass in --watch', () => {
 		const reviews = askedOf(world, 'review');
 		expect(reviews.map((r) => r.feature.id)).toEqual(['10']);
 		expect(askedOf(world, 'step')).toEqual([]);
-		expect(world.host.pulls[0]?.comments).toHaveLength(1);
+		// the one Review on the draft is the build's, from before the fix
+		const first = world.host.pulls[0]?.id;
+		expect(world.host.reviews.filter((r) => r.pull === first)).toHaveLength(1);
+		expect(world.host.pulls[0]?.comments).toEqual([]);
 	});
 
 	it('holds the Feature as working while the fix runs', async () => {
@@ -5935,15 +5992,17 @@ describe('a Review round', () => {
 		});
 	});
 
-	it('comments only the last Review on the pull request', async () => {
+	it('posts only the last Review on the pull request', async () => {
 		const world = makeWorld();
 		changesFor(world, 1);
 
 		await buildFeature(deps(world), setup(world), '1');
-		const comments = world.host.pulls[0]?.comments ?? [];
-		expect(comments).toHaveLength(1);
-		expect(comments[0]).toContain('**Nightjar review: approve**');
-		expect(comments[0]).not.toContain('One bug.');
+		expect(world.host.reviews.map((r) => r.review)).toEqual([
+			{ verdict: 'approve', summary: 'Reads well.', issues: [ISSUE] }
+		]);
+		expect(world.host.reviews[0]?.body).toContain('**Nightjar review: approve**');
+		expect(world.host.reviews[0]?.body).not.toContain('One bug.');
+		expect(world.host.pulls[0]?.comments).toEqual([]);
 	});
 
 	it('runs on a rebuild whose Feedback round ran first', async () => {

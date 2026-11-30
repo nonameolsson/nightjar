@@ -47,7 +47,6 @@ import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
 	QUESTIONS_MARK,
-	issueLine,
 	questionList,
 	questionRounds,
 	type Declined,
@@ -80,6 +79,7 @@ import { ticketFaults } from './ticket-contract.js';
 import { retryPassing, TRIES } from './retry.js';
 import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
+import { reviewText } from './review-threads.js';
 import { byModel } from './build-cost.js';
 import { modelsOf, type Allowance, type LogEntry, type ModelUsage, type Spend } from './spend.js';
 import type { Doing, StatusReport, TicketProgress } from './status.js';
@@ -1459,7 +1459,7 @@ class FeatureRun {
 			linked.map((n) => tracker.reference(n))
 		);
 		await this.replyToFeedback(pull);
-		if (review !== 'off' && review) await codeHost.comment(pull, reviewComment(review));
+		if (review !== 'off' && review) await postReview(codeHost, pull, review);
 		this.deps.say(`${hash(id)}: draft pull request ${pull.url}`);
 		this.deps.status.happened({
 			kind: 'pull',
@@ -3118,8 +3118,6 @@ function costSection(
 	return [head, lines.join('\n'), models ?? ''].filter((part) => part !== '').join('\n\n');
 }
 
-const issueLines = (issues: Review['issues']) => issues.map(issueLine).join('\n');
-
 // Why the Feature needs a person after its Review rounds: one failed and was thrown away, or the rounds ran out with the Review still saying changes.
 type ReviewLeftOpen =
 	| {
@@ -3148,7 +3146,8 @@ export function branchMovedComment(n: SignalNames, branch: string, side: string)
 	);
 }
 
-function reviewComment(review: Review): string {
-	const issues = issueLines(review.issues);
-	return `**Nightjar review: ${review.verdict === 'approve' ? 'approve' : 'changes'}**\n\n${review.summary}${issues ? `\n\n${issues}` : ''}${FOOTER}`;
+// The build's last Review on its pull request: a code review with a Review thread for each issue on a line of the diff, or the plain comment of a Code host without postReview.
+async function postReview(codeHost: CodeHost, pull: Pull, review: Review): Promise<void> {
+	if (codeHost.postReview) await codeHost.postReview(pull, review);
+	else await codeHost.comment(pull, reviewText(review));
 }

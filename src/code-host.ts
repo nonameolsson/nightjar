@@ -1,5 +1,14 @@
 // The Code host seam (docs/adr/0001): the build loop calls nothing else there.
+import type { Review } from './prompt.js';
 import type { TicketReference } from './tracker.js';
+
+export type { Review, ReviewIssue } from './prompt.js';
+
+// A Review a Code host posted as a code review.
+export interface PostedReview {
+	// the posted review's link
+	readonly url: string;
+}
 
 export interface Pull {
 	readonly id: number;
@@ -161,4 +170,6 @@ export interface CodeHost {
 	botPulls?(prefixes: readonly string[]): Promise<BotPull[]>;
 	// optional, so a Code host module written before it still loads: whether the pull request was merged, and its commits, read now, whatever its state; a Code host without it shows no Autonomy in `nightjar ui`'s Measures
 	pullState?(pull: Pull): Promise<PullState>;
+	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict and the summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment is the issue's problem ending with the footer; every other issue goes in the top text as `file:line` (`placeIssues`). The verdict changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
+	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
 }

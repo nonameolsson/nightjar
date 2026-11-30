@@ -89,7 +89,43 @@ interface LineComment {
 	// null once the head commit no longer has the line
 	readonly line: number | null;
 	readonly inReplyTo?: number;
+	// the review it came in
+	readonly review?: number;
 }
+
+// A file of a pull request's diff: the lines of its new side that its hunks hold, `from` to `to`.
+export interface DiffedFile {
+	readonly path: string;
+	readonly hunks: readonly { readonly from: number; readonly to: number }[];
+}
+
+// A line thread as a person sees it on the pull request.
+export interface LineThread {
+	// the id of the comment that started it
+	readonly id: number;
+	readonly path: string;
+	readonly line: number | null;
+	// the comment that started it, then each reply, oldest first
+	readonly comments: readonly { readonly login: string; readonly body: string }[];
+	readonly resolved: boolean;
+}
+
+// A hunk as GitHub's patch shows it: a line kept, a line removed, then the lines added up to `to`, so the old side's count differs from the new side's.
+function hunkPatch(from: number, to: number): string {
+	const added = Array.from({ length: to - from }, (_, i) => `+added line ${String(from + 1 + i)}`);
+	return [
+		`@@ -${String(from)},2 +${String(from)},${String(to - from + 1)} @@ function f() {`,
+		` kept line ${String(from)}`,
+		'-removed line',
+		...added
+	].join('\n');
+}
+
+const patchOf = (file: DiffedFile) =>
+	`${file.hunks.map((h) => hunkPatch(h.from, h.to)).join('\n')}\n\\ No newline at end of file`;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 interface Review {
 	readonly id: number;
@@ -181,6 +217,8 @@ export class FakeGitHub {
 	private readonly forked = new Set<number>();
 	// the pull requests a person merged
 	private readonly merged = new Set<number>();
+	// the diff of each pull request; none until a spec sets one
+	private readonly diffs = new Map<number, readonly DiffedFile[]>();
 	private signedOut = false;
 	private labelsRefused = false;
 	// every call gh was asked, in order
@@ -239,6 +277,8 @@ export class FakeGitHub {
 		if (first === undefined) {
 			throw new Error(`the fake GitHub has no line comment ${String(answered)}`);
 		}
+		// GitHub puts a reply made on its own in a review of its own, with no body
+		const review = this.review(first.pull, { login, body: '' });
 		const id = this.nextId();
 		this.lineComments.push({
 			id,
@@ -248,9 +288,40 @@ export class FakeGitHub {
 			createdAt: this.stamp(),
 			path: first.path,
 			line: first.line,
-			inReplyTo: first.inReplyTo ?? first.id
+			inReplyTo: first.inReplyTo ?? first.id,
+			review
 		});
 		return id;
+	}
+
+	// Pull request `number`'s diff becomes `files`.
+	files(number: number, files: readonly DiffedFile[]): void {
+		this.pullAt(number);
+		this.diffs.set(number, files);
+	}
+
+	// The line threads on pull request `number`, oldest first.
+	lineThreads(number: number): LineThread[] {
+		const on = this.lineComments.filter((c) => c.pull === number);
+		return on
+			.filter((c) => c.inReplyTo === undefined)
+			.map((first) => ({
+				id: first.id,
+				path: first.path,
+				line: first.line,
+				comments: [first, ...on.filter((c) => c.inReplyTo === first.id)].map((c) => ({
+					login: c.login,
+					body: c.body
+				})),
+				resolved: false
+			}));
+	}
+
+	// The reviews of pull request `number` that a person sees as reviews, oldest first: submitted, with top text.
+	postedReviews(number: number): { url: string; body: string }[] {
+		return this.reviews
+			.filter((r) => r.pull === number && r.state !== 'PENDING' && (r.body ?? '') !== '')
+			.map((r) => ({ url: this.reviewUrl(r), body: r.body ?? '' }));
 	}
 
 	// A review of pull request `pull`; its body may be empty, as an approval's is. Gives its id.
@@ -445,6 +516,8 @@ export class FakeGitHub {
 		if (method === 'GET' && job) return this.renderJob(Number(job[1]), job[2] !== undefined);
 		const commitsOf = new RegExp(`^${repo}/pulls/(\\d+)/commits$`).exec(path);
 		if (method === 'GET' && commitsOf) return this.renderCommits(Number(commitsOf[1]), call.query);
+		const reviewed = this.reviewRoute(call);
+		if (reviewed !== undefined) return reviewed;
 		const pullNumber = new RegExp(`^${repo}/pulls/(\\d+)$`).exec(path);
 		const pull = pullNumber ? this.issues.get(Number(pullNumber[1])) : undefined;
 		if (pull?.pull !== undefined && method === 'GET') return ok(this.renderPull(pull));
@@ -871,13 +944,94 @@ export class FakeGitHub {
 			line: c.line,
 			subject_type: 'line',
 			...(c.inReplyTo === undefined ? {} : { in_reply_to_id: c.inReplyTo }),
+			pull_request_review_id: c.review ?? null,
 			pull_request_url: `https://api.github.com/repos/${this.repo}/pulls/${String(c.pull)}`
 		};
+	}
+
+	// A pull request's files with their patches, and posting a review on it.
+	private reviewRoute({ method, path, query, input }: GhCall): Run | undefined {
+		const repo = `repos/${this.repo}`;
+		const files = new RegExp(`^${repo}/pulls/(\\d+)/files$`).exec(path);
+		if (method === 'GET' && files !== null) {
+			const number = Number(files[1]);
+			if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
+			const listed = page(this.diffs.get(number) ?? [], query);
+			return ok(listed.map((f) => ({ filename: f.path, status: 'modified', patch: patchOf(f) })));
+		}
+		const reviews = new RegExp(`^${repo}/pulls/(\\d+)/reviews$`).exec(path);
+		if (method === 'POST' && reviews !== null) return this.submitReview(Number(reviews[1]), input);
+		return undefined;
+	}
+
+	// GitHub takes a review with its line comments whole or not at all. Every pull request here is the signed-in person's own, which they may not approve or request changes on; a review with no event stays pending, seen by its author alone.
+	private submitReview(number: number, input: unknown): Run {
+		if (this.issues.get(number)?.pull === undefined) return NOT_FOUND;
+		if (!isRecord(input)) return INVALID('the review is no JSON object');
+		const { event, body, commit_id: commit, comments = [] } = input;
+		if (event === 'APPROVE' || event === 'REQUEST_CHANGES') {
+			const what = event === 'APPROVE' ? 'approve' : 'request changes on';
+			return failed(`gh: Unprocessable Entity: Can not ${what} your own pull request (HTTP 422)`);
+		}
+		if (event !== undefined && event !== 'COMMENT') return INVALID('event is not known');
+		if (commit !== undefined && commit !== this.shaOf(number)) {
+			return failed('gh: Unprocessable Entity: No commit found for SHA (HTTP 422)');
+		}
+		const text = typeof body === 'string' ? body : '';
+		if (event === 'COMMENT' && text.trim() === '') return INVALID('body is needed to comment');
+		if (!Array.isArray(comments)) return INVALID('comments is no array');
+		const diff = this.diffs.get(number) ?? [];
+		const lines: { path: string; line: number; body: string }[] = [];
+		for (const c of comments as unknown[]) {
+			if (!isRecord(c)) return INVALID('a comment is no JSON object');
+			const { path, line, body: said, side = 'RIGHT' } = c;
+			if (typeof path !== 'string' || typeof line !== 'number' || typeof said !== 'string') {
+				return INVALID('a comment needs its path, line and body');
+			}
+			if (side !== 'RIGHT') return INVALID('a comment on the old side is not asked for');
+			const file = diff.find((f) => f.path === path);
+			if (file === undefined) {
+				return failed(
+					'gh: Unprocessable Entity: Pull request review thread path could not be resolved (HTTP 422)'
+				);
+			}
+			if (!file.hunks.some((h) => h.from <= line && line <= h.to)) {
+				return failed(
+					'gh: Unprocessable Entity: Pull request review thread line must be part of the diff (HTTP 422)'
+				);
+			}
+			lines.push({ path, line, body: said });
+		}
+		const review: Review = {
+			id: this.nextId(),
+			pull: number,
+			login: this.person,
+			body: text,
+			state: event === undefined ? 'PENDING' : 'COMMENTED',
+			submittedAt: this.stamp()
+		};
+		this.reviews.push(review);
+		for (const l of lines) {
+			this.lineComments.push({
+				...l,
+				id: this.nextId(),
+				pull: number,
+				login: this.person,
+				createdAt: this.stamp(),
+				review: review.id
+			});
+		}
+		return ok(this.renderReview(review));
+	}
+
+	private reviewUrl(r: Review): string {
+		return `${this.url(r.pull)}#pullrequestreview-${String(r.id)}`;
 	}
 
 	private renderReview(r: Review) {
 		return {
 			id: r.id,
+			html_url: this.reviewUrl(r),
 			body: r.body,
 			user: { login: r.login },
 			state: r.state,

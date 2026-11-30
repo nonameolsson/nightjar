@@ -32,7 +32,9 @@ for a in "$@"; do case "$a" in
   repos/o/r/issues/*/comments*) echo '[]'; exit 0 ;;
   repos/o/r/issues/*/labels*) echo '[]'; exit 0 ;;
   repos/o/r/pulls\?*) echo '[]'; exit 0 ;;
-  repos/o/r/pulls|repos/o/r/pulls/9) echo '{"number":9,"html_url":"https://github.com/o/r/pull/9","body":""}'; exit 0 ;;
+  repos/o/r/pulls|repos/o/r/pulls/9) echo '{"number":9,"html_url":"https://github.com/o/r/pull/9","body":"","head":{"sha":"abc123"}}'; exit 0 ;;
+  repos/o/r/pulls/9/files*) echo '[]'; exit 0 ;;
+  repos/o/r/pulls/9/reviews) echo '{"id":1,"html_url":"https://github.com/o/r/pull/9#pullrequestreview-1"}'; exit 0 ;;
   repos/o/r/issues|repos/o/r/issues/7) echo '{"id":1007,"number":7,"title":"t","body":"","state":"open","labels":[],"user":{"login":"ann"}}'; exit 0 ;;
   repos/o/r/issues/7/sub_issues) echo '{}'; exit 0 ;;
 esac; done

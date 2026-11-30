@@ -27,6 +27,7 @@ export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';
 export { botPullsContract } from './contract/bot-pulls.js';
 export { pullStateContract } from './contract/pull-state.js';
+export { reviewThreadsContract } from './contract/review-threads.js';
 export type {
 	BotPull,
 	ChangeRequest,
@@ -39,17 +40,26 @@ export type {
 	FeedbackKind,
 	NightjarDraft,
 	OpenPull,
+	PostedReview,
 	Pull,
 	PullChecks,
 	PullCommit,
-	PullState
+	PullState,
+	Review,
+	ReviewIssue
 } from './code-host.js';
+export { placeIssues, reviewText, threadText, type LineIssue } from './review-threads.js';
 export { FOOTER } from './footer.js';
 export type { AdapterContext, CodeHostFactory, TrackerFactory } from './adapter-module.js';
 export { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal, type SignalNames } from './signals.js';
 export { ConfigError, ConfigSchema, configJsonSchema, loadConfig, type Config } from './config.js';
 export { FakeTracker, type FakeItem, type NewItem } from './fakes/tracker.js';
-export { FakeCodeHost, type FakePull } from './fakes/code-host.js';
+export {
+	FakeCodeHost,
+	type FakePull,
+	type FakeReview,
+	type FakeReviewThread
+} from './fakes/code-host.js';
 export { GitHubTracker } from './github/tracker.js';
 export { GitHubCodeHost } from './github/code-host.js';
 export { GitHubFailure, type GhRunner } from './github/api.js';
@@ -76,9 +86,13 @@ export {
 	codeHostContract,
 	type CodeHostHarness,
 	type CodeHostSubject,
+	type DiffFile,
 	type DraftsWorld,
 	type FeedbackBench,
 	type Given,
-	type PullView
+	type PullView,
+	type ReviewBench,
+	type ShownReview,
+	type ShownThread
 } from './contract/code-host.js';
 export { feedbackContract } from './contract/feedback.js';

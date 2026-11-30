@@ -75,6 +75,37 @@ export function fakeCodeHostSubject(codeHost: FakeCodeHost): CodeHostSubject {
 				Promise.resolve(
 					codeHost.threads.filter((t) => t.pull === pull.id && t.id === id).map((t) => t.body)
 				)
+		},
+		reviews: {
+			diff: (pull, files) => done(() => codeHost.setDiff(pull, files)),
+			reviews: (pull) =>
+				Promise.resolve(
+					codeHost.reviews
+						.filter((r) => r.pull === pull.id)
+						.map((r) => ({ url: r.url, body: r.body }))
+				),
+			threads: (pull) =>
+				Promise.resolve(
+					codeHost.reviewThreads
+						.filter((t) => t.pull === pull.id)
+						.map((t) => ({
+							// a thread is named by its first comment
+							id: t.comments[0]?.id ?? '',
+							path: t.path,
+							line: t.line,
+							comments: t.comments.map((c) => ({ author: c.author, body: c.body })),
+							resolved: t.resolved
+						}))
+				),
+			reply: (pull, thread, said) => {
+				const found = codeHost.reviewThreads.find(
+					(t) => t.pull === pull.id && t.comments[0]?.id === thread
+				);
+				if (found === undefined) {
+					return Promise.reject(new Error(`the fake Code host has no Review thread ${thread}`));
+				}
+				return Promise.resolve(codeHost.replyInThread(pull, found, said));
+			}
 		}
 	};
 }

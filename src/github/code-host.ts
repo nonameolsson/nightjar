@@ -1,4 +1,7 @@
 // GitHub as a Code host: the branch goes to origin and each Ticket reference into the draft pull request.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { z } from 'zod';
 import { failedCheckBody } from '../check-output.js';
 import type {
@@ -12,18 +15,22 @@ import type {
 	Feedback,
 	NightjarDraft,
 	OpenPull,
+	PostedReview,
 	Pull,
 	PullChecks,
 	PullCommit,
-	PullState
+	PullState,
+	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { placeIssues, reviewText, threadText } from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
+import { newSideLines } from './diff.js';
 import { GitHubTrust } from './trust.js';
 
 export type GitRunner = (args: readonly string[], cwd: string) => Promise<Run>;
@@ -111,6 +118,23 @@ const lines = (...texts: (string | null | undefined)[]) =>
 	texts.filter((t): t is string => typeof t === 'string' && t.trim() !== '').join('\n');
 
 const HeadSchema = z.looseObject({ head: z.looseObject({ sha: z.string() }) });
+
+// A file of a pull request; its patch is left out for a binary file or one too large to show.
+const PullFileSchema = z.looseObject({ filename: z.string(), patch: z.string().nullish() });
+
+const PostedReviewSchema = z.looseObject({ html_url: z.string() });
+
+// `gh api` takes an array of objects, as a review's line comments are, only as a JSON body, which it reads from a file.
+async function withJsonFile<T>(value: unknown, use: (file: string) => Promise<T>): Promise<T> {
+	const folder = await mkdtemp(joinPath(tmpdir(), 'nightjar-gh-'));
+	const file = joinPath(folder, 'body.json');
+	try {
+		await writeFile(file, JSON.stringify(value));
+		return await use(file);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+}
 
 // A deleted account comes back as null.
 const UserSchema = z.looseObject({ login: z.string() }).nullable();
@@ -350,6 +374,44 @@ export class GitHubCodeHost implements CodeHost {
 			'-f',
 			`body=${body}`
 		]);
+	}
+
+	// One review on the head commit, its event COMMENT: the pull request's author and its reviewer are the same account, which GitHub lets neither approve nor request changes. GitHub refuses a whole review when one line comment is off the diff, so the issues are sorted by the diff first.
+	async postReview(pull: Pull, review: Review): Promise<PostedReview> {
+		const n = String(pull.id);
+		const head = await this.api.parse(
+			`read pull request #${n}`,
+			[`repos/${this.repo}/pulls/${n}`],
+			HeadSchema
+		);
+		const files = await this.api.everyPage(
+			`list the files of pull request #${n}`,
+			`repos/${this.repo}/pulls/${n}/files`,
+			z.array(PullFileSchema),
+			(page) => page
+		);
+		const lines = new Map(files.map((f) => [f.filename, newSideLines(f.patch)]));
+		const onDiff = (file: string, line: number) => lines.get(file)?.has(line) === true;
+		const { threads, apart } = placeIssues(review.issues, onDiff);
+		const body = {
+			commit_id: head.head.sha,
+			event: 'COMMENT',
+			body: reviewText(review, apart),
+			comments: threads.map((issue) => ({
+				path: issue.file,
+				line: issue.line,
+				side: 'RIGHT',
+				body: threadText(issue)
+			}))
+		};
+		const posted = await withJsonFile(body, (file) =>
+			this.api.parse(
+				`post the Review on pull request #${n}`,
+				['-X', 'POST', `repos/${this.repo}/pulls/${n}/reviews`, '--input', file],
+				PostedReviewSchema
+			)
+		);
+		return { url: posted.html_url };
 	}
 
 	// GitHub's REST API cannot take a pull request out of draft, so this asks its GraphQL API to mark it ready for review.

@@ -53,6 +53,46 @@ export interface FeedbackBench {
 	readonly thread: (pull: Pull, id: string) => Promise<readonly string[]>;
 }
 
+// A file of a pull request's diff: the lines of its new side that its hunks hold, `from` to `to`.
+export interface DiffFile {
+	readonly path: string;
+	readonly hunks: readonly { readonly from: number; readonly to: number }[];
+}
+
+// A review posted on a pull request, as a person sees it.
+export interface ShownReview {
+	readonly url: string;
+	// its top text
+	readonly body: string;
+}
+
+// A thread on a line of a pull request's diff, as a person sees it.
+export interface ShownThread {
+	// what the bench's `reply` takes
+	readonly id: string;
+	readonly path: string;
+	readonly line: number;
+	// the comment that started it, then each reply, oldest first
+	readonly comments: readonly { readonly author: string; readonly body: string }[];
+	readonly resolved: boolean;
+}
+
+// What a harness adds for a Code host that has `postReview`.
+export interface ReviewBench {
+	// the pull request's diff becomes `files`, as the host shows it
+	readonly diff: (pull: Pull, files: readonly DiffFile[]) => Promise<void>;
+	// the reviews posted on the pull request, oldest first
+	readonly reviews: (pull: Pull) => Promise<readonly ShownReview[]>;
+	// the threads on lines of the pull request's diff, oldest first
+	readonly threads: (pull: Pull) => Promise<readonly ShownThread[]>;
+	// `said.author`, a person other than the one the Adapter is signed in as, replies in thread `thread`; resolves to the id the Code host's feedback reads the reply back by
+	readonly reply: (
+		pull: Pull,
+		thread: string,
+		said: { readonly author: string; readonly body: string; readonly trusted: boolean }
+	) => Promise<string>;
+}
+
 export interface CodeHostSubject {
 	readonly codeHost: CodeHost;
 	// a branch on the host that pull requests can target
@@ -68,6 +108,8 @@ export interface CodeHostSubject {
 	readonly drafts?: DraftsWorld;
 	// needed when the Code host has `feedback` and `reply`
 	readonly bench?: FeedbackBench;
+	// needed when the Code host has `postReview`
+	readonly reviews?: ReviewBench;
 	// called after the case, pass or fail
 	readonly close?: () => Promise<void>;
 }
