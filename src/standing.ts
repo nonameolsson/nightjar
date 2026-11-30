@@ -16,6 +16,9 @@ export type Mark =
 	// handed to a person with needs info or needs a person, which the Tracker's Signals say better
 	| { readonly kind: 'handed'; readonly at: string };
 
+// Who moves next on a Feature: the person (`you`) or Nightjar. A Feature in Merged has no next move.
+export type Mover = 'you' | 'nightjar';
+
 // How Nightjar says a person stopped a piece of work, in a ledger line's outcome and a Logbook's thrownAway.
 export const STOPPED_BY_A_PERSON = 'stopped by a person';
 
@@ -98,6 +101,8 @@ export interface StandingInput {
 	readonly pause: { readonly until: string | null } | null;
 	// its pull request as the Code host says it; undefined when the page has no answer for it (the Code host cannot list pull requests, or has not been read yet), and the Logbook's draft then stands in Pull request, its state unknown
 	readonly pull?: PullFact | undefined;
+	// Nightjar has work left on its open pull request: Pull checks running under --watch, a Publish to come, or a request for changes a watching run answers by itself. The page works that out from the Code host read and the run; the rule only reads the answer.
+	readonly pullWork?: boolean;
 	// the moment the page is drawn, which the 7 days of Merged are counted back from; without it a merged pull request is always recent
 	readonly now?: string;
 }
@@ -105,6 +110,8 @@ export interface StandingInput {
 // Where the Feature stands, and the facts its card shows.
 export interface StandingAnswer {
 	readonly standing: Standing;
+	// who moves next; absent in Merged
+	readonly next?: Mover;
 	// when it entered its Standing, where the page knows it for free: the claim (Building), the pull request's opening (Pull request)
 	readonly since?: string;
 	// its last build failed, and why
@@ -129,8 +136,31 @@ function pullAt(fact: PullFact, drafted: string): string {
 	return fact.state === 'open' ? (fact.at ?? drafted) : drafted;
 }
 
-// The one rule: the first Standing that applies. Null for a Feature that is not on the Board: closed or not the person's, or one the page knows nothing of to show.
+// Who moves next in a Standing: Nightjar in the Queue and Building, and in Pull request while it has work left on it; the person on the Shelf, in Waiting on you and otherwise in Pull request (to review or merge, or to give the Go after a request for changes). Nobody in Merged.
+export function moverOf(standing: Standing, pullWork: boolean): Mover | null {
+	switch (standing) {
+		case 'queue':
+		case 'building':
+			return 'nightjar';
+		case 'pull':
+			return pullWork ? 'nightjar' : 'you';
+		case 'shelf':
+		case 'waiting':
+			return 'you';
+		case 'merged':
+			return null;
+	}
+}
+
+// The one rule: the first Standing that applies, and who moves next in it. Null for a Feature that is not on the Board: closed or not the person's, or one the page knows nothing of to show.
 export function standingOf(i: StandingInput): StandingAnswer | null {
+	const found = standingIn(i);
+	if (found === null) return null;
+	const next = moverOf(found.standing, i.pullWork === true);
+	return next === null ? found : { ...found, next };
+}
+
+function standingIn(i: StandingInput): StandingAnswer | null {
 	const { last } = i.history;
 	const fact = i.pull;
 	// the pull request the Code host answered for; else the Logbook's, whose state the page cannot tell

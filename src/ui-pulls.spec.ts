@@ -123,7 +123,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(pulls).toContain('<h2>Pull request</h2><i class="tally">1</i>');
 		expect(pulls).toContain('Reports');
 		expect(pulls).toContain('<i class="prk draft"></i>draft</span>');
-		expect(pulls).toContain('>draft pull request</a>');
+		expect(pulls).toContain('>Open pull request</a>');
 		expect(pulls).toContain('Pull checks green');
 		expect(mat(html, 'shelf')).not.toContain('Reports');
 		// Nightjar is off, and the page still shows its pull requests
@@ -155,7 +155,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const html = page(await look(host), lists);
 		const published = cardOf(html, 'pull', 'Export');
 		expect(published).toContain('<i class="prk published"></i>published</span>');
-		expect(published).toContain('>pull request</a>');
+		expect(published).toContain('>Open pull request</a>');
 		expect(published).not.toContain('draft pull request');
 		const failing = cardOf(html, 'pull', 'Import');
 		expect(failing).toContain('<span class="chk red">Pull checks red</span>');

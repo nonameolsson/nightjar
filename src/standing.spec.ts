@@ -3,6 +3,7 @@ import type { LogbookEntry } from './logbook.js';
 import {
 	historyOf,
 	logbookMarks,
+	moverOf,
 	NO_HISTORY,
 	standingOf,
 	type History,
@@ -44,10 +45,12 @@ describe('standingOf', () => {
 	it('puts a failed last build with no Signal in Waiting on you, and with the Go in the Queue, saying it failed', () => {
 		expect(standingOf(input({ history: failed }))).toEqual({
 			standing: 'waiting',
+			next: 'you',
 			failed: 'check red'
 		});
 		expect(standingOf(input({ signal: 'go', history: failed }))).toEqual({
 			standing: 'queue',
+			next: 'nightjar',
 			failed: 'check red'
 		});
 		// a build begun since is not the failed one
@@ -60,14 +63,19 @@ describe('standingOf', () => {
 
 	it('notes Paused only while the run is paused now, until when the pause has an end', () => {
 		const paused: History = { last: { kind: 'paused', at: at(20), why: 'limit' }, pull: null };
-		expect(standingOf(input({ signal: 'go', history: paused }))).toEqual({ standing: 'queue' });
+		expect(standingOf(input({ signal: 'go', history: paused }))).toEqual({
+			standing: 'queue',
+			next: 'nightjar'
+		});
 		expect(standingOf(input({ signal: 'go', history: paused, pause: { until: null } }))).toEqual({
 			standing: 'queue',
+			next: 'nightjar',
 			paused: { until: null }
 		});
 		const pause = { until: at(50) };
 		expect(standingOf(input({ signal: 'go', history: paused, pause }))).toEqual({
 			standing: 'queue',
+			next: 'nightjar',
 			paused: { until: at(50) }
 		});
 	});
@@ -75,6 +83,7 @@ describe('standingOf', () => {
 	it('puts a draft with no Signal and no Slot in Pull request, since it opened, its state unknown', () => {
 		expect(standingOf(input({ history: draft }))).toEqual({
 			standing: 'pull',
+			next: 'you',
 			since: at(10),
 			pull: { url: 'https://code.example/pull/9', at: at(10), state: 'unknown' }
 		});
@@ -90,6 +99,7 @@ describe('standingOf', () => {
 		});
 		expect(standingOf(input({ history: { last: stopped, pull: null } }))).toEqual({
 			standing: 'shelf',
+			next: 'you',
 			stopped: true
 		});
 	});
@@ -123,6 +133,7 @@ describe('standingOf with what the Code host says of the pull request', () => {
 	it('puts an open pull request in Pull request, since it opened, whatever the Logbook says', () => {
 		expect(standingOf(input({ pull: open, now }))).toEqual({
 			standing: 'pull',
+			next: 'you',
 			since: at(10),
 			pull: { url, at: at(10), state: 'open' }
 		});
@@ -149,6 +160,8 @@ describe('standingOf with what the Code host says of the pull request', () => {
 			since: daysAgo(3),
 			pull: { url, at: daysAgo(3), state: 'merged' }
 		});
+		// nobody moves next on a merge
+		expect(standingOf(input({ pull: merged(3), now }))?.next).toBeUndefined();
 		// a merge closes its Feature, so the lists hold it nowhere; Merged still shows it
 		expect(stands({ pull: merged(3), listed: false })).toBe('merged');
 		expect(stands({ pull: merged(6.9), listed: false })).toBe('merged');
@@ -171,11 +184,55 @@ describe('standingOf with what the Code host says of the pull request', () => {
 	it('sends a Feature whose pull request closed unmerged back to the Shelf, saying so', () => {
 		expect(standingOf(input({ pull: closed, history: draft, now }))).toEqual({
 			standing: 'shelf',
+			next: 'you',
 			pull: { url, at: draft.pull?.at, state: 'closed' }
 		});
 		expect(stands({ pull: closed, listed: false })).toBeNull();
 		// with the Go again it is a Feature in the Queue like any other
 		expect(stands({ pull: closed, signal: 'go' })).toBe('queue');
+	});
+});
+
+describe('who moves next', () => {
+	const url = 'https://code.example/pull/9';
+	const open: PullFact = { state: 'open', url, at: at(10) };
+	const next = (over: Partial<StandingInput>) => standingOf(input(over))?.next;
+
+	it('is Nightjar in the Queue and Building, the person on the Shelf and in Waiting on you', () => {
+		expect(next({ signal: 'go' })).toBe('nightjar');
+		expect(next({ held: at(30) })).toBe('nightjar');
+		expect(next({})).toBe('you');
+		expect(next({ signal: 'waiting' })).toBe('you');
+		expect(next({ history: failed })).toBe('you');
+		// a Slot holds it, so Nightjar moves even with an open pull request
+		expect(next({ held: at(30), pull: open })).toBe('nightjar');
+	});
+
+	it('is the person in Pull request, unless Nightjar has work left on the pull request', () => {
+		expect(next({ pull: open })).toBe('you');
+		expect(next({ pull: open, pullWork: false })).toBe('you');
+		expect(next({ pull: open, pullWork: true })).toBe('nightjar');
+		// a Logbook's draft, its state unknown, waits on the person
+		expect(next({ history: draft })).toBe('you');
+	});
+
+	it('is nobody in Merged, and the work left on a pull request moves no other Standing', () => {
+		const merged: PullFact = { state: 'merged', url, at: at(10) };
+		expect(standingOf(input({ pull: merged, listed: false }))).toMatchObject({
+			standing: 'merged'
+		});
+		expect(next({ pull: merged, listed: false })).toBeUndefined();
+		expect(next({ signal: 'waiting', pullWork: true })).toBe('you');
+	});
+
+	it('answers each Standing by the one function', () => {
+		expect(moverOf('shelf', false)).toBe('you');
+		expect(moverOf('queue', false)).toBe('nightjar');
+		expect(moverOf('building', false)).toBe('nightjar');
+		expect(moverOf('waiting', true)).toBe('you');
+		expect(moverOf('pull', true)).toBe('nightjar');
+		expect(moverOf('pull', false)).toBe('you');
+		expect(moverOf('merged', true)).toBeNull();
 	});
 });
 

@@ -7,7 +7,7 @@ import type { CodeHost, NightjarDraft, OpenPull } from './code-host.js';
 import { newRequest } from './feedback-round.js';
 import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
-import { publishedByNightjar } from './publish.js';
+import { publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
 import { historyOf, logbookMarks, type History, type PullFact } from './standing.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
@@ -31,7 +31,9 @@ const OpenSchema = z.object({
 	checks: z.enum(['green', 'red', 'running']).optional(),
 	conflict: z.literal(true).optional(),
 	// a trusted request for changes since the branch's last Feedback round
-	changes: z.literal(true).optional()
+	changes: z.literal(true).optional(),
+	// a draft Publish could take out of draft: its body says the Feature was complete and the last Review approved, no person has engaged, and neither its Pull checks nor a conflict stand in the way. Whether a watching run publishes is the repo's `publish` setting.
+	publish: z.literal(true).optional()
 });
 
 const CacheSchema = z.object({
@@ -92,6 +94,16 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 	const d = drafts?.find((x) => x.pull.id === p.pull.id);
 	const feature = featureOfBody(p.body);
 	const checks = d === undefined ? undefined : checksOf(d);
+	const mark = d === undefined ? null : publishMarkOf(d.body);
+	// a draft whose Publish is yet to come
+	const publish =
+		d !== undefined &&
+		!publishedByNightjar(d.body) &&
+		mark?.complete === true &&
+		mark.approved &&
+		!d.personEngaged &&
+		checks !== 'red' &&
+		d.conflicts !== 'yes';
 	return {
 		url: p.pull.url,
 		id: p.pull.id,
@@ -100,7 +112,8 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
 		...(d?.conflicts === 'yes' ? { conflict: true as const } : {}),
-		...(newRequest(p) === null ? {} : { changes: true as const })
+		...(newRequest(p) === null ? {} : { changes: true as const }),
+		...(publish ? { publish: true as const } : {})
 	};
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildStages, neverRun, runningStage, type StageLine } from './build-stages.js';
+import { buildStages, neverRun, runningStage, stoppedAt, type StageLine } from './build-stages.js';
 import type { Entry } from './spend.js';
 
 // One ledger line of a build, as an older line has it: no models, no duration
@@ -224,6 +224,32 @@ describe('runningStage', () => {
 		expect(runningStage({ step: 'reviewRound', ticket: null })).toBe('reviewRounds');
 		expect(runningStage({ step: 'pullChecks', ticket: null })).toBe('pullChecks');
 		expect(runningStage({ step: 'feedback', ticket: null })).toBe('feedback');
+	});
+});
+
+describe('stoppedAt', () => {
+	const of = (l: StageLine[], end: 'pull' | 'failed') => stoppedAt(buildStages(l, { end }));
+	const built = line('build', 'built');
+	const approved = line('review', 'approve');
+
+	it('names the stage that failed, else the furthest stage with a Session', () => {
+		expect(of([built, line('review', 'failed: it broke')], 'failed')).toBe('review');
+		// a stage that failed ahead of one that merely ran
+		const lint = line('step', 'failed: lint', { ticket: null });
+		expect(of([built, lint, approved], 'failed')).toBe('steps');
+		expect(of([built, approved], 'pull')).toBe('review');
+		expect(of([built], 'failed')).toBe('tickets');
+	});
+
+	it('puts a Feedback round before the Review, as the build loop does, and Pull checks last', () => {
+		const feedback = line('feedback', 'answered 1', { ticket: null });
+		expect(of([built, feedback], 'failed')).toBe('feedback');
+		const fix = line('pullChecks', 'round 1');
+		expect(of([built, feedback, approved, fix], 'pull')).toBe('pullChecks');
+	});
+
+	it('names none for a build with no Session', () => {
+		expect(of([], 'failed')).toBeNull();
 	});
 });
 

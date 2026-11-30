@@ -110,6 +110,12 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now .label { align-items: center; display: flex; font-size: 12.5px; font-weight: 500; }
 .now .label .egg { margin-right: 6px; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
+.mover { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 500; gap: 6px; }
+.now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
+.mv { display: inline-block; flex: none; height: 10px; width: 10px; }
+.mover.you .mv { background: var(--ink); border-radius: 50%; }
+.mover.nightjar .mv { background: var(--blue); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+td.col-state .mover { margin-left: 10px; }
 .facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .kind { align-items: center; color: var(--ink); display: inline-flex; gap: 6px; }
 .prk { border: 1.5px solid var(--gray); display: inline-block; flex: none; height: 10px; width: 10px; }

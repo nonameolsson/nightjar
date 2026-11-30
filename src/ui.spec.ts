@@ -2136,7 +2136,7 @@ describe('nightjar ui page, more', () => {
 					.split('<tr ')
 					.slice(1)
 					.find((r) => r.includes('Retry')) ?? '';
-			expect(row).toContain('<td class="col-state">Waiting on you</td>');
+			expect(row).toContain('<td class="col-state">Waiting on you<span class="mover you">');
 			expect(row).toContain('data-failed="true"');
 			expect(row).toContain('last build failed: it broke');
 		});
