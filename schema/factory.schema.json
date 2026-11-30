@@ -304,6 +304,37 @@
 			},
 			"additionalProperties": false
 		},
+		"preflight": {
+			"description": "A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why.",
+			"type": "object",
+			"properties": {
+				"enabled": {
+					"description": "true has the Preflight run before the first Ticket of each Feature is built; off by default",
+					"type": "boolean"
+				},
+				"usd": {
+					"description": "The most the Preflight may cost in dollars; 1 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"minutes": {
+					"description": "The most minutes the Preflight may run; 10 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"model": {
+					"description": "The Preflight session's own model; else the default model",
+					"type": "string",
+					"pattern": "\\S"
+				},
+				"effort": {
+					"description": "The Preflight session's own effort; else the default effort",
+					"type": "string",
+					"pattern": "\\S"
+				}
+			},
+			"additionalProperties": false
+		},
 		"signals": {
 			"description": "The name each Signal has on a Tracker: a label on GitHub, a tag on Azure DevOps. Leave out the ones you do not rename. needs-triage and wontfix are refused.",
 			"default": {},

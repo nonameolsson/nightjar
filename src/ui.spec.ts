@@ -656,6 +656,34 @@ describe('nightjar ui reads the Tracker', () => {
 		expect([...tracker.items.values()]).toEqual(before);
 	});
 
+	it('draws the Steps bar of a Feature the Preflight stopped on its Waiting on you card and its row', async () => {
+		// a stop leaves no pull or failure event, so the bar reads the ledger: the Feature's last Session is the Preflight's
+		record(ledgerFile(), {
+			at: at.toISOString(),
+			repo: 'o/r',
+			feature: '4',
+			ticket: null,
+			branch: 'b',
+			step: 'preflight',
+			session: 'p',
+			costUsd: 0.35,
+			outcome: 'questions',
+			answer: 'questions'
+		});
+		await openOn(readsOf(fakeTracker()));
+		const html = await read();
+		const stopped =
+			'<li class="seg stopped" title="Preflight: stopped the build, answered questions, 1 Session, $0.35">';
+		const notBuilt = '<li class="seg notReached" title="Tickets: not reached, no Session">';
+		expect(mat(html, 'waiting')).toContain('aria-label="Steps bar of its last run"');
+		expect(mat(html, 'waiting')).toContain(stopped);
+		expect(mat(html, 'waiting')).toContain(notBuilt);
+		expect(mat(html, 'waiting')).toContain('stopped in Preflight');
+		expect(html.split('<div class="table">')[1]).toContain(stopped);
+		// a Feature with no Preflight Session has no bar, as before
+		expect(mat(html, 'queue')).not.toContain('stepsbar');
+	});
+
 	describe("a Waiting on you card and the Feature's Status note", () => {
 		const sentences = {
 			waiting: 'The Review still asks for changes.',
@@ -3800,6 +3828,65 @@ describe('nightjar ui Steps bar', () => {
 		);
 	});
 
+	it('shows the Preflight first on the build it ran in, naming its answer and cost, or that it gave none and the build went on', () => {
+		const preflight = (feature: string, outcome: string, extra: { failure?: 'budget' } = {}) =>
+			record(ledgerFile(), {
+				at: at.toISOString(),
+				repo: 'o/r',
+				feature,
+				ticket: null,
+				branch: 'b',
+				step: 'preflight',
+				session: `p-${feature}`,
+				costUsd: 0.4,
+				outcome,
+				...extra
+			});
+		// 7: buildable, in a line from before the ledger kept `answer`; 8: no answer, as its Session ran over its cap
+		preflight('7', 'buildable');
+		line('7', 'build', 'a', 'built');
+		pulled('7');
+		preflight('8', 'failed: it reached its budget', { failure: 'budget' });
+		line('8', 'build', 'b', 'built');
+		pulled('8');
+		const page = panels();
+		const first = (card: string) => /<ol class="stepsbar"[^>]*>(<li.*?<\/li>)/.exec(card)?.[1];
+		expect(first(cardOf(page, '7'))).toBe(
+			segment('passed', 'Preflight: passed, answered buildable, 1 Session, $0.40')
+		);
+		expect(first(rowOf(page, '7'))).toBe(
+			segment('passed', 'Preflight: passed, answered buildable, 1 Session, $0.40')
+		);
+		expect(first(cardOf(page, '8'))).toBe(
+			segment('failed', 'Preflight: failed, gave no answer, the build went on, 1 Session, $0.40')
+		);
+		// the Tickets after it passed all the same
+		expect(cardOf(page, '8')).toContain(segment('passed', 'Tickets: passed, 1 Session, $1.00'));
+		// a build the Preflight did not run in has no such segment
+		line('9', 'build', 'c', 'built');
+		pulled('9');
+		expect(cardOf(panels(), '9')).not.toContain('Preflight');
+	});
+
+	it('marks the Preflight running while it runs, first on the bar and with no answer yet', () => {
+		status().doing({
+			kind: 'building',
+			feature: '272',
+			title: 'Custom views',
+			ticket: null,
+			step: 'preflight',
+			round: null,
+			rounds: null,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		const page = panels();
+		expect(cardOf(page, '272')).toContain(segment('running', 'Preflight: running, no Session'));
+		expect(cardOf(page, '272')).toContain(
+			segment('notReached', 'Tickets: not reached, no Session')
+		);
+	});
+
 	it('shows no Steps bar for a Feature with no Session in its build', () => {
 		pulled('7');
 		const page = panels();
@@ -3817,6 +3904,7 @@ describe('nightjar ui Steps bar', () => {
 			'<span><i class="seg retried"></i>passed after a retry or a round</span>' +
 			'<span><i class="seg failed"></i>failed</span>' +
 			'<span><i class="seg running"></i>running</span>' +
+			'<span><i class="seg stopped"></i>stopped the build</span>' +
 			'<span><i class="seg notReached"></i>not reached</span>' +
 			'<span><i class="seg notNeeded"></i>not needed</span></p>';
 		expect(tableOf(page).startsWith(`${legend}<div class="filters">`)).toBe(true);
@@ -3838,18 +3926,26 @@ describe('nightjar ui Steps bar', () => {
 				await open();
 				style = styleOf((await get('/')).text);
 			}
-			const rules = ['passed', 'retried', 'failed', 'running', 'notReached', 'notNeeded'].map(
-				(s) => style.split('\n').find((l) => l.startsWith(`.seg.${s} {`)) ?? ''
-			);
+			const rules = [
+				'passed',
+				'retried',
+				'failed',
+				'running',
+				'stopped',
+				'notReached',
+				'notNeeded'
+			].map((s) => style.split('\n').find((l) => l.startsWith(`.seg.${s} {`)) ?? '');
 			for (const r of rules) {
 				expect(r).toMatch(/var\(--/);
 				expect(r).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
 			}
-			// the form differs, not the colour alone: solid, hatched, broken, half-filled, dashed, a thin line
+			// the form differs, not the colour alone: solid, hatched, broken, half-filled, a bar in a frame, dashed, a thin line
 			const forms = rules.map((r) => r.replace(/var\(--[a-z0-9-]+\)/g, 'C'));
 			expect(new Set(forms).size).toBe(rules.length);
 			expect(rules[1]).toContain('repeating-linear-gradient');
-			expect(rules[4]).toContain('dashed');
+			expect(rules[5]).toContain('dashed');
+			// a stopped build is no failure: its own hue as well as its own shape
+			expect(rules[4]).toContain('var(--ask)');
 		}
 	);
 });

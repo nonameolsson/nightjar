@@ -619,6 +619,71 @@ describe('the cost of each build', () => {
 		expect(steps()).toBe('notNeeded');
 	});
 
+	it('gives the stages of a Feature the Preflight stopped, from its last Session, until a later one is recorded', () => {
+		const runs = join(root, '.factory', 'runs.jsonl');
+		const line = (
+			feature: string,
+			step: 'build' | 'preflight',
+			outcome: string,
+			when: Date,
+			answer?: 'questions'
+		) =>
+			record(runs, {
+				at: when.toISOString(),
+				repo: 'o/r',
+				feature,
+				ticket: step === 'build' ? '2' : null,
+				branch: 'b',
+				step,
+				session: `s-${feature}-${step}`,
+				costUsd: 0.4,
+				outcome,
+				...(answer === undefined ? {} : { answer })
+			});
+		line('1', 'preflight', 'questions', time(5), 'questions');
+		// a line from before the ledger kept `answer` says it in its outcome
+		line('2', 'preflight', 'out of reach', time(6));
+		// buildable stops nothing, and no answer does not either
+		line('3', 'preflight', 'buildable', time(7));
+		line('4', 'preflight', 'failed: it reached its budget', time(8));
+		// a Feature that opened a pull request, and was stopped by its next Go's Preflight, shows only that run
+		let now = time(0);
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(runs),
+			now: () => now,
+			pid: 42,
+			dailyUsd: 60
+		});
+		line('5', 'build', 'built', time(1));
+		now = time(2);
+		file.happened({ kind: 'pull', feature: '5', url: 'https://pr/5' });
+		line('5', 'preflight', 'questions', time(3), 'questions');
+
+		const stopped = readFactory(root, { alive: live }).preflightStopped;
+		expect([...(stopped?.keys() ?? [])]).toEqual(['1', '2', '5']);
+		expect(stopped?.get('1')?.[0]).toEqual({
+			stage: 'preflight',
+			state: 'stopped',
+			sessions: 1,
+			usd: 0.4,
+			answer: 'questions'
+		});
+		expect(stopped?.get('1')?.[1]).toMatchObject({ stage: 'tickets', state: 'notReached' });
+		expect(stopped?.get('2')?.[0]).toMatchObject({ state: 'stopped', answer: 'out of reach' });
+		expect(stopped?.get('5')?.map((s) => [s.stage, s.sessions])[0]).toEqual(['preflight', 1]);
+		expect(stopped?.get('5')?.find((s) => s.stage === 'tickets')?.sessions).toBe(0);
+
+		// the Feature's next Session ends the stop
+		line('1', 'preflight', 'buildable', time(9));
+		expect(readFactory(root, { alive: live }).preflightStopped?.has('1')).toBe(false);
+	});
+
+	it('has no stopped Feature when no Preflight stopped one', () => {
+		ledger('1', 1);
+		expect(readFactory(root, { alive: live })).not.toHaveProperty('preflightStopped');
+	});
+
 	it('has no split while nothing is building', () => {
 		ledger('1', 1);
 		expect(readFactory(root, { alive: live })).not.toHaveProperty('featureCost');

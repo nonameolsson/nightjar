@@ -90,6 +90,32 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/off/);
 	});
 
+	it('loads the Preflight settings, and leaves them out when not set, so the Preflight is off', () => {
+		const preflight = { enabled: true, usd: 0.5, minutes: 5, model: 'haiku', effort: 'low' };
+		write({ ...VALID, preflight });
+		expect(loadConfig(root)).toMatchObject({ preflight });
+		write({ ...VALID, preflight: {} });
+		expect(loadConfig(root).preflight).toEqual({});
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('preflight');
+	});
+
+	it('refuses a Preflight setting that is not one it knows, and caps that are not above 0', () => {
+		write({ ...VALID, preflight: { enabled: 'yes' } });
+		expect(refusal()).toMatch(/^factory\.json: preflight\.enabled: /m);
+		write({ ...VALID, preflight: { usd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: preflight\.usd: /m);
+		write({ ...VALID, preflight: { minutes: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: preflight\.minutes: /m);
+		write({ ...VALID, preflight: { prompt: 'Check more.' } });
+		expect(refusal()).toMatch(/prompt/);
+	});
+
+	it('lets no Workflow switch the Preflight on or off', () => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', preflight: { enabled: true } } } });
+		expect(refusal()).toMatch(/preflight/);
+	});
+
 	it('loads how many Review rounds a build gets, from 0 to 5, and refuses any other', () => {
 		write({ ...VALID, review: { fixRounds: 0 } });
 		expect(loadConfig(root)).toMatchObject({ review: { fixRounds: 0 } });

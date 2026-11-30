@@ -72,6 +72,18 @@ export function featureAfterRunStep(
 	return [...todo, `${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch.`];
 }
 
+// The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.
+export const preflightQuestionsStep = (n: SignalNames): NextStep => [
+	'Answer the questions above in a comment here.',
+	`${HAND_BACK} ${featureGo(n)} The Preflight runs again and reads your answer before any Ticket is built.`
+];
+
+// The Preflight says the Sessions cannot build the Feature: the person fixes what is missing, or overrules it in a comment.
+export const preflightOutOfReachStep = (n: SignalNames): NextStep => [
+	'Fix what the reason above names, or say in a comment here why the Feature is buildable.',
+	`${HAND_BACK} on this Feature, remove ${tag(n.human)} and add ${tag(n.go)} ${KEEP}. The Preflight runs again and reads your comment before any Ticket is built.`
+];
+
 // A draft pull request that asks nothing more of Nightjar: it is the person's to review.
 export const draftStep = (url: string): NextStep => [
 	`Review the draft pull request ${url}. When it is right, mark it ready for review and merge it.`

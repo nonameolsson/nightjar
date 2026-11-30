@@ -7,6 +7,7 @@ import {
 	type ConflictsRequest,
 	type FeedbackRequest,
 	type FixRequest,
+	type PreflightRequest,
 	type RetroRequest,
 	type ReviewRequest,
 	type ReviewRoundRequest,
@@ -25,10 +26,11 @@ import {
 	REVIEW_TOOLS,
 	buildSettings,
 	noteSettings,
+	preflightSettings,
 	reviewSettings
 } from './settings.js';
 import type { Feature, Ticket } from './tracker.js';
-import type { StepConfig } from './workflow.js';
+import type { StepConfig, WorkflowConfig } from './workflow.js';
 
 const feature: Feature = { id: '1', title: 'One escape', body: 'Escape once.' };
 const ticket: Ticket = {
@@ -1118,6 +1120,166 @@ describe('the Retro', () => {
 	});
 });
 
+const preflightRequest = (over: Partial<PreflightRequest> = {}): PreflightRequest => ({
+	kind: 'preflight',
+	at,
+	sessionId: 's-15',
+	feature,
+	tickets: [ticket, plain],
+	featureComments: [
+		{ author: 'ann', body: 'It is buildable: the API is mocked.', at: '2026-10-31', trusted: true }
+	],
+	minutes: 10,
+	budgetUsd: 1,
+	...over
+});
+
+// A Workflow with every input a Workflow has, none of which may reach the Preflight's own Session.
+const loud: WorkflowConfig = {
+	prompt: 'Use the browser for everything.',
+	steps: [
+		{ name: 'critique', prompt: '/critique the screens', point: 'afterAllTickets' },
+		{ name: 'look', prompt: '@factory/steps/look.md', point: 'afterEachTicket' }
+	],
+	serve: 'npm run dev',
+	allowedCommands: ['npx playwright *'],
+	allowedTools: ['WebFetch(domain:localhost)'],
+	localNetwork: true
+};
+
+describe('the Preflight', () => {
+	const answered = (answer: unknown) => fakeSession(done(answer));
+
+	it('starts a reading Session in the worktree: Read, Glob and Grep, no Bash, no edit, in the sandbox, within its caps', async () => {
+		const { sent, session } = answered({ answer: 'buildable', questions: [], reason: '' });
+		await codingAgent({ ...SETUP, plugins: ['.claude'] }, session).preflight(preflightRequest());
+		const req = sent[0];
+		expect(req?.cwd).toBe('/w/1-one-escape');
+		expect(req?.sessionId).toBe('s-15');
+		expect(req?.resume).toBeUndefined();
+		expect(req?.tools).toEqual(['Read', 'Glob', 'Grep']);
+		expect(req?.settings).toEqual(preflightSettings());
+		expect(permissions(req).allow).toEqual(['Read', 'Glob', 'Grep']);
+		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write']));
+		expect(req?.settings).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
+		expect(req?.plugins).toEqual([]);
+		expect(req?.schema).toHaveProperty('properties.answer');
+		expect([req?.budgetUsd, req?.minutes]).toEqual([1, 10]);
+		expect(req?.log).toBe('/repo/.factory/logs/s-15.jsonl');
+	});
+
+	it('holds the Feature, its Tickets in the order given, its Trusted comments and what runs outside the sandbox', async () => {
+		const { sent, session } = answered({ answer: 'buildable' });
+		await codingAgent({ ...SETUP, rules: 'Tabs.' }, session).preflight(
+			preflightRequest({ setupCommand: 'npm ci' })
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# The Feature: #1 One escape\n\nEscape once.');
+		expect(prompt).toContain('It is buildable: the API is mocked.');
+		expect(prompt.indexOf('## #2 Share the function')).toBeLessThan(
+			prompt.indexOf('## #3 Share the function\n\nUse it.')
+		);
+		expect(prompt).toContain('# Rules of this repo\n\nTabs.');
+		expect(prompt).toContain('- Network: none');
+		expect(prompt).toContain('- Writes: only the worktree and the temp folder.');
+		expect(prompt).toContain('`~/.ssh`');
+		expect(prompt).toContain('Bash commands it may run: `make test`, and git status');
+		expect(prompt).toContain(
+			'`setup` command, `npm ci`, already ran in the worktree, outside the sandbox'
+		);
+		expect(prompt).toContain('`make check`');
+		expect(prompt).toContain('"out of reach"');
+		expect(prompt).not.toContain('# The Workflow');
+	});
+
+	it('says the repo has no setup when it names none', async () => {
+		const { sent, session } = answered({ answer: 'buildable' });
+		await codingAgent(SETUP, session).preflight(preflightRequest());
+		expect(sent[0]?.prompt).toContain('names no `setup` command');
+	});
+
+	it("names the Workflow's Steps and their localhost-only sandbox, and lets the Workflow change none of its own Session", async () => {
+		const plainRun = answered({ answer: 'buildable' });
+		await codingAgent(SETUP, plainRun.session).preflight(preflightRequest());
+		const { sent, session } = answered({ answer: 'buildable' });
+		await codingAgent(SETUP, session).preflight(
+			preflightRequest({ workflow: { name: 'ui', workflow: loud } })
+		);
+		const req = sent[0];
+		const prompt = req?.prompt ?? '';
+		expect(prompt).toContain('# The Workflow `ui` and its Steps');
+		expect(prompt).toContain('- `critique` (afterAllTickets): /critique the screens');
+		expect(prompt).toContain('- `look` (afterEachTicket): @factory/steps/look.md');
+		expect(prompt).toContain('only `localhost`, `127.0.0.1`');
+		expect(prompt).toContain('`make test`, `npx playwright *`');
+		expect(prompt).toContain('`npm run dev`');
+		// the Workflow's prompt joins a Ticket's instructions, never the Preflight's
+		expect(prompt).not.toContain('Use the browser for everything.');
+		const { prompt: _a, ...own } = req ?? {};
+		const { prompt: _b, ...before } = plainRun.sent[0] ?? {};
+		expect(own).toEqual(before);
+	});
+
+	it("describes a note Workflow's Sessions as writing only a note", async () => {
+		const { sent, session } = answered({ answer: 'buildable' });
+		const note: WorkflowConfig = { prompt: 'Research it.', output: 'note', steps: [] };
+		await codingAgent(SETUP, session).preflight(
+			preflightRequest({ workflow: { name: 'research', workflow: note } })
+		);
+		expect(sent[0]?.prompt).toContain('writes a note, not code');
+		expect(sent[0]?.prompt).not.toContain('`make test`');
+	});
+
+	it("runs on the CLI flag's model and effort, else the Preflight's own, else the repo's defaults", async () => {
+		const { sent, session } = answered({ answer: 'buildable' });
+		const defaults = { model: 'sonnet', effort: 'high' };
+		const run = (over: Partial<AgentSetup>) =>
+			codingAgent({ ...SETUP, defaults, ...over }, session).preflight(preflightRequest());
+		await run({});
+		await run({ preflight: { model: 'haiku' } });
+		await run({ preflight: { model: 'haiku', effort: 'low' }, model: 'opus' });
+		expect(sent.map((r) => [r.model, r.effort])).toEqual([
+			['sonnet', 'high'],
+			['haiku', 'high'],
+			['opus', 'low']
+		]);
+	});
+
+	it.each([
+		[{ answer: 'buildable', questions: ['x'], reason: 'y' }, { answer: 'buildable' }],
+		[
+			{ answer: 'questions', questions: [' Which file? ', ''], reason: '' },
+			{ answer: 'questions', questions: ['Which file?'] }
+		],
+		[
+			{ answer: 'out of reach', questions: [], reason: 'It needs a browser.' },
+			{ answer: 'out of reach', reason: 'It needs a browser.' }
+		]
+	])('reads the answer %j', async (output, answer) => {
+		const { session } = answered(output);
+		expect(await codingAgent(SETUP, session).preflight(preflightRequest())).toEqual({
+			kind: 'answered',
+			answer,
+			sessionId: 's-15',
+			costUsd: 2.5
+		});
+	});
+
+	it.each([
+		{ answer: 'questions', questions: [], reason: '' },
+		{ answer: 'out of reach', questions: [], reason: ' ' },
+		{ answer: 'maybe' },
+		'buildable'
+	])('fails on an answer in a shape not known: %j', async (output) => {
+		const { session } = answered(output);
+		expect(await codingAgent(SETUP, session).preflight(preflightRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known',
+			failure: 'lasting'
+		});
+	});
+});
+
 type Call = (agent: CodingAgent) => Promise<{ readonly kind: string; readonly sessionId: string }>;
 
 // Each kind of work, with the Session its request starts or resumes.
@@ -1135,6 +1297,7 @@ const kinds: [string, Call, string][] = [
 	['the review', (agent) => agent.review(reviewRequest()), 's-9'],
 	['a Review round', (agent) => agent.reviewRound(reviewRoundRequest()), 's-11'],
 	['a Conflict fix', (agent) => agent.conflicts(conflictsRequest()), 's-13'],
+	['the Preflight', (agent) => agent.preflight(preflightRequest()), 's-15'],
 	["a Conflict fix's fix round", (agent) => agent.fix(fixRequest({ kind: 'conflicts' })), 's-1'],
 	["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' })), 's-1']
 ];

@@ -2,10 +2,12 @@
 import type { Entry, ModelUsage } from './spend.js';
 
 // A stage of the build loop.
-export type Stage = 'tickets' | 'steps' | 'review' | 'reviewRounds' | 'pullChecks' | 'feedback';
+export type Stage =
+	'preflight' | 'tickets' | 'steps' | 'review' | 'reviewRounds' | 'pullChecks' | 'feedback';
 
 // The stages in the build loop's order; a stage before the Tickets goes first.
 export const STAGES: readonly Stage[] = [
+	'preflight',
 	'tickets',
 	'steps',
 	'review',
@@ -15,6 +17,7 @@ export const STAGES: readonly Stage[] = [
 ];
 
 export const STAGE_TEXT: Readonly<Record<Stage, string>> = {
+	preflight: 'Preflight',
 	tickets: 'Tickets',
 	steps: 'Steps',
 	review: 'Review',
@@ -35,6 +38,7 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'fix'>, Stage>> = {
 	// a Conflict fix, like a Pull-check fix, fixes the draft after the pull request opens
 	conflicts: 'pullChecks',
 	feedback: 'feedback',
+	preflight: 'preflight',
 	// a Retro works on no Feature, so no build's lines hold one; the entry only keeps the table total
 	retro: 'tickets'
 };
