@@ -6,6 +6,21 @@ Nightjar builds a repo's Features with nobody at the keyboard. It reads a Featur
 
 Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
+## Get started
+
+You need Node 24, git, `gh` or `az` signed in, and `claude` signed in; `init` checks the rest. In the repo you want built:
+
+```bash
+npm i -g @nonameolsson/nightjar
+nightjar init
+```
+
+`init` checks your machine, guesses the setup from `origin` and asks you to confirm it once, makes a first Feature with one Ticket from a sentence you type, waits while you assign it to yourself and give it the Go on the Tracker, builds it while you watch, and ends at the draft pull request with a recap of how to go on.
+
+In Claude Code, install the plugin and let it walk you through the same path: `/plugin marketplace add nonameolsson/nightjar`, then `/plugin install nightjar@nightjar`, then `/nightjar:setup`.
+
+The rest of this README is the reference.
+
 ## Platforms and requirements
 
 - macOS, Linux, or WSL2 on Windows. On native Windows every command stops with a message saying so. WSL1 is not supported: Claude Code cannot sandbox there, so Nightjar refuses to build.
@@ -73,7 +88,7 @@ nightjar init
 
 Before it asks or writes anything, `init` checks this machine with `doctor`'s own checks: the platform, the sandbox, Node, `ANTHROPIC_API_KEY` without `--use-api-key`, a git checkout with an `origin`, `claude` installed and signed in, and the logins of the Tracker and Code host that your flags and `origin` name (with answers piped in, a GitHub `origin` only). It lists every check that fails with how to fix it, writes nothing and exits 2. When your answers choose the Tracker and Code host, it checks their logins too, before it writes.
 
-**On a terminal**, in a repo with no `factory.json` and an `origin` on GitHub or Azure DevOps, `init` guesses the setup: the Tracker and Code host on the repo `origin` names (GitHub Issues and GitHub, or Azure DevOps Boards and Azure Repos), the check command the repo names, and the commands the Coding agent may run. It asks for the check command only when the repo names none or several.
+**On a terminal**, in a repo with no `factory.json` and an `origin` on GitHub or Azure DevOps, `init` runs the tour: the setup, a first Feature, its build and a recap. It does not run with `--yes`, with `--no-tour`, with answers piped in, or when `factory.json` is already there; those behave as described below. It starts by guessing the setup: the Tracker and Code host on the repo `origin` names (GitHub Issues and GitHub, or Azure DevOps Boards and Azure Repos), the check command the repo names, and the commands the Coding agent may run. It asks for the check command only when the repo names none or several.
 
 An **Azure DevOps `origin`** is any of `https://dev.azure.com/<org>/<project>/_git/<repo>`, `git@ssh.dev.azure.com:v3/<org>/<project>/<repo>`, `<org>@vs-ssh.visualstudio.com:v3/<org>/<project>/<repo>` and `https://<org>.visualstudio.com/<project>/_git/<repo>`. It gives the organization, project and repo. Once the sign-in is checked, `init` reads the project's process and takes the work item types of a Feature and a Ticket from it, or from the system process it inherits from, and always writes both:
 
