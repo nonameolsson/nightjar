@@ -1,5 +1,5 @@
 // The page's one stylesheet, inlined by the Board, the Session page and the Logbook page.
-// A Board of cards under each state, a Table of one line per Feature, a 13px platform face with tabular figures, warm paper greys and one hairline for every rule.
+// A Board of cards under each Standing (six columns where the Board is wide, stacked where it is not), a Table of one line per Feature, a 13px platform face with tabular figures, warm paper greys and one hairline for every rule.
 // Hue lives in small objects (a status icon, a group's dot, a state's words), never in a field; one blue for focus and selection.
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
@@ -56,18 +56,31 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .legend span { align-items: center; display: inline-flex; gap: 6px; }
 .cols { display: block; }
 .cols.has-detail { align-items: start; display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) 340px; }
-.left { min-width: 0; }
+.left { container: board / inline-size; min-width: 0; }
 .head { display: none; }
+.mats { display: flex; flex-direction: column; }
 .mat { --h: var(--blue); margin-bottom: 20px; }
 .mat[data-state="waiting"] { --h: var(--ask); }
 .mat[data-state="queue"] { --h: var(--purple); }
 .mat[data-state="shelf"] { --h: var(--gray); }
 .mat[data-state="pull"] { --h: var(--built); }
 .mat[data-state="merged"] { --h: var(--ink); }
-.tab { align-items: center; display: flex; gap: 8px; height: 28px; padding: 0 2px; }
-.tab::before { background: var(--h); border-radius: 50%; content: ""; height: 8px; width: 8px; }
+.tab { align-items: center; display: flex; gap: 8px; min-height: 28px; padding: 0 2px; }
+.tab::before { background: var(--h); border-radius: 50%; content: ""; flex: none; height: 10px; width: 10px; }
+.mat[data-state="shelf"] .tab::before { background: none; border: 1.5px solid var(--h); }
+.mat[data-state="queue"] .tab::before { border-radius: 2px; }
+.mat[data-state="building"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
+.mat[data-state="waiting"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+.mat[data-state="pull"] .tab::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .tab h2 { font-size: 13px; font-weight: 600; }
 .tally { color: var(--muted); font-size: 12px; font-style: normal; font-weight: 500; }
+.sentence { color: var(--muted); font-size: 12px; margin: 0; padding: 0 2px 4px; }
+button.fold { align-items: center; background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; margin-left: auto; min-height: 24px; min-width: 24px; padding: 0; width: 24px; }
+button.fold:hover { background: var(--surface-2); color: var(--ink); }
+button.fold::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; margin-top: -3px; transform: rotate(45deg); width: 6px; }
+button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-45deg); }
+.mat[data-folded="true"] :is(.sentence, .lines) { display: none; }
+.mat[data-folded="true"] { margin-bottom: 8px; }
 .lines { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); padding: 6px 0 0; }
 .mat[data-state="waiting"] .lines { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
 .lines > :not(.entry) { grid-column: 1 / -1; }
@@ -306,10 +319,29 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 	.cols.has-detail { grid-template-columns: 1fr; }
 	.detail { order: -1; position: static; }
 }
+@container board (min-width: 1200px) {
+	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
+	.mat { flex: 1 1 0; margin-bottom: 0; min-width: 0; }
+	.mat[data-state="shelf"] { order: 1; }
+	.mat[data-state="queue"] { order: 2; }
+	.mat[data-state="building"] { order: 3; }
+	.mat[data-state="waiting"] { order: 4; }
+	.mat[data-state="pull"] { order: 5; }
+	.mat[data-state="merged"] { order: 6; }
+	.mat[data-folded="true"] { flex: none; margin-bottom: 0; width: 44px; }
+	.mat[data-folded="true"] .tab { flex-direction: column; padding: 6px 0; }
+	.mat[data-folded="true"] button.fold { order: -1; }
+	.mat[data-folded="true"] .tab h2 { writing-mode: vertical-rl; }
+	.lines, .mat[data-state="waiting"] .lines { grid-template-columns: minmax(0, 1fr); }
+	.entry, .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; grid-template-columns: minmax(0, 1fr); }
+	.clock { text-align: left; }
+	.stepsbar { flex-wrap: wrap; }
+}
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
-	.tab { height: 40px; }
+	button.fold { height: 44px; min-width: 44px; width: 44px; }
+	.tab { min-height: 44px; }
 }
 @media (max-height: 480px), (max-width: 400px) {
 	body { height: auto; overflow: visible; }

@@ -1318,13 +1318,30 @@ function shelfEmpty(all: Features, lists: Lists): string | null {
 	if (all.shelfCannotList) return `<p class="empty">${SHELF_CANNOT}</p>`;
 	if (all.shelf === undefined) return '<p class="empty">not read yet</p>';
 	if (all.shelf.length === 0)
-		return `<p class="empty">empty${hint('Features assigned to you that carry no Signal show here.')}</p>`;
+		return `<p class="empty">none${hint('Features assigned to you that carry no Signal show here.')}</p>`;
 	return null;
 }
 
+// One sentence under each Mat's name: what puts a Feature there
+const STANDING_SENTENCES: Readonly<Record<Standing, string>> = {
+	shelf: 'Yours, with no Go yet. Give the Go to build it.',
+	queue: 'Has the Go. Waits for a free Slot.',
+	building: 'A Slot holds it. Nightjar is building it now.',
+	waiting: 'Needs info, needs a person, or its last build failed.',
+	pull: 'Its pull request is open, draft or published.',
+	merged: 'Its pull request merged in the last 7 days.'
+};
+
+// Merged starts folded; the page's script keeps what the person chose in the browser
+const STARTS_FOLDED: Standing = 'merged';
+
+// A Mat: its dot, name, count and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
 function group(state: Standing, count: number | null, body: string): string {
+	const word = STANDING_WORDS[state];
+	const folded = state === STARTS_FOLDED;
 	const shown = count === null ? '' : `<i class="tally">${String(count)}</i>`;
-	return `<section class="mat" data-state="${state}"><div class="tab"><h2>${STANDING_WORDS[state]}</h2>${shown}</div><div class="lines">${body}</div></section>`;
+	const fold = `<button type="button" class="fold" data-mat="${state}" aria-expanded="${String(!folded)}" aria-controls="mat-${state}" aria-label="${word} Features"></button>`;
+	return `<section class="mat" data-state="${state}" data-folded="${String(folded)}"><div class="tab"><h2>${word}</h2>${shown}${fold}</div><p class="sentence">${STANDING_SENTENCES[state]}</p><div class="lines" id="mat-${state}">${body}</div></section>`;
 }
 
 const copyable = (command: string) =>
@@ -1339,7 +1356,7 @@ function emptyQueue(links: Links): string {
 		links.issues === null
 			? ''
 			: ` <a class="ext" href="${escape(links.issues)}" ${EXTERNAL}>Open the Tracker</a>.`;
-	return `<p class="empty">empty${hint(`Assign a Feature to yourself and give it the Go (<code>${escape(links.signals.go)}</code>).${where}`)}</p>`;
+	return `<p class="empty">none${hint(`Assign a Feature to yourself and give it the Go (<code>${escape(links.signals.go)}</code>).${where}`)}</p>`;
 }
 
 // What a waiting Feature needs from the person: which kind of help, and the page to give it on
@@ -1414,14 +1431,14 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 				: all.queue.map((q) => queuedCard(q, links)).join('');
 	const building =
 		all.building.length === 0
-			? none('nothing is being built')
+			? none('none')
 			: all.building.map((b) => buildingCard(b, links)).join('');
 	const cards = all.waiting.map((c) => waitingCard(c, links)).join('');
 	let note = '';
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = none('not read yet');
 	else if (all.trackerCannotList) note = none('not available from this Tracker');
-	else if (cards === '') note = none('nothing');
+	else if (cards === '') note = none('none');
 	const pulls = all.pull.map((c) => pullRequestCard(c, links)).join('');
 	const shelfCards = (all.shelf ?? []).map((c) => shelfCard(c, links)).join('');
 	const shelf = shelfEmpty(all, lists) ?? shelfCards + shelfMore(all, lists, links);
@@ -1441,7 +1458,7 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 	return (
 		`<div class="board">${LEGEND}${STEPS_LEGEND}<div class="cols${side === '' ? '' : ' has-detail'}"><div class="left">` +
 		'<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>' +
-		BOARD_ORDER.map((s) => mats[s]).join('') +
+		`<div class="mats">${BOARD_ORDER.map((s) => mats[s]).join('')}</div>` +
 		`</div>${side}</div></div>`
 	);
 }
@@ -1876,6 +1893,26 @@ function applyHelp() {
 		if (panel) panel.hidden = !open;
 	}
 }
+// the Mats the person folded or unfolded, kept in local storage (every read and write wrapped, so the page works without it); a Mat nobody chose for starts as the server drew it
+const STARTS_FOLDED = ${JSON.stringify(STARTS_FOLDED)};
+let folds = {};
+try {
+	const kept = JSON.parse(localStorage.getItem('nightjar-folds'));
+	if (kept && typeof kept === 'object' && !Array.isArray(kept)) for (const k of Object.keys(kept)) if (typeof kept[k] === 'boolean') folds[k] = kept[k];
+} catch {}
+const folded = (state) => (state in folds ? folds[state] : state === STARTS_FOLDED);
+function saveFolds() {
+	try { localStorage.setItem('nightjar-folds', JSON.stringify(folds)); } catch {}
+}
+function applyFolds() {
+	for (const b of document.querySelectorAll('button[data-mat]')) {
+		if (!b.dataset || !b.dataset.mat) continue;
+		const on = folded(b.dataset.mat);
+		attr(b, 'aria-expanded', String(!on));
+		const mat = b.closest ? b.closest('.mat') : null;
+		if (mat && mat.dataset) mat.dataset.folded = String(on);
+	}
+}
 function copied(button) {
 	const was = button.textContent;
 	button.textContent = 'copied';
@@ -1889,6 +1926,14 @@ panels.onclick = (e) => {
 	const go = t && t.closest('[data-goto]');
 	const help = t && t.closest('[data-help]');
 	const copy = t && t.closest('[data-copy]');
+	const fold = t && t.closest('button[data-mat]');
+	if (fold) {
+		const state = fold.dataset.mat;
+		folds[state] = !folded(state);
+		saveFolds();
+		applyFolds();
+		return;
+	}
 	if (help) {
 		const id = help.dataset.help;
 		if (helpOpen.has(id)) helpOpen.delete(id); else helpOpen.add(id);
@@ -1967,7 +2012,7 @@ new EventSource('/events').onmessage = (e) => {
 	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'help', 'copy', 'feature', 'fold'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -1995,10 +2040,12 @@ new EventSource('/events').onmessage = (e) => {
 	applyTable();
 	announce();
 	applyHelp();
+	applyFolds();
 	tick();
 };
 applyTable();
 announce();
+applyFolds();
 tick();
 setInterval(tick, 1000);
 `;

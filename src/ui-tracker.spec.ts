@@ -435,7 +435,7 @@ describe('the page over what it read of the Tracker', () => {
 			const whole = mat(panels({ last: await read(shelfTracker()), fault: null }), 'shelf');
 			expect(whole).not.toContain('more in the Tracker');
 			const empty = mat(panels({ last: await read(), fault: null }), 'shelf');
-			expect(empty).toContain('empty');
+			expect(empty).toContain('<p class="empty">none');
 			expect(empty).toContain('<i class="tally">0</i>');
 		});
 

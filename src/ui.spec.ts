@@ -1375,7 +1375,7 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('<section class="mat" data-state="queue"');
 		for (const state of ['waiting', 'building', 'queue'])
 			expect(page).toMatch(
-				new RegExp(`data-state="${state}"><div class="tab"><h2>[^<]*</h2></div>`)
+				new RegExp(`data-state="${state}" data-folded="false"><div class="tab"><h2>[^<]*</h2><button`)
 			);
 	});
 
@@ -2262,7 +2262,186 @@ describe('nightjar ui audit fixes', () => {
 		expect(rule(style, '.head')).toContain('display: none');
 		expect(rule(style, '.lines')).toContain('grid-template-columns: repeat(auto-fill');
 		expect(rule(style, '.entry')).toContain('border: 1px solid var(--line)');
-		expect(style).not.toContain('@container board');
+	});
+
+	// the rules inside the Board's container query, as lines
+	const wide = (style: string) =>
+		style.split('@container board (min-width: 1200px) {\n')[1]?.split('\n}')[0] ?? '';
+
+	it('stands the six Mats side by side from 1200px of Board width, in flow order, and stacks them below it', async () => {
+		const { page, style } = await css();
+		// the container is the Board's own area, so what stands beside it counts
+		expect(rule(style, '.left')).toContain('container: board / inline-size');
+		expect(rule(style, '.mats')).toContain('flex-direction: column');
+		const block = wide(style);
+		expect(block).toContain('.mats { align-items: flex-start; flex-direction: row;');
+		const placed = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((s) =>
+			Number(new RegExp(`\\.mat\\[data-state="${s}"\\] \\{ order: (\\d+);`).exec(block)?.[1])
+		);
+		expect(placed).toEqual([1, 2, 3, 4, 5, 6]);
+		// equal widths, top-aligned, and nothing in a column that scrolls on its own
+		expect(block).toContain('.mat { flex: 1 1 0;');
+		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines'), block])
+			expect(l).not.toMatch(/overflow(-[xy])?: (auto|scroll)/);
+		// below it they stack in the page's own order, what needs the person first
+		const order = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((s) =>
+			page.indexOf(`<section class="mat" data-state="${s}"`)
+		);
+		expect(order.every((i) => i >= 0)).toBe(true);
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+		expect(page).toContain('<div class="mats"><section class="mat" data-state="waiting"');
+	});
+
+	it("gives each Mat's heading a dot, its name, its count and one sentence, and an empty one says none", async () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		await open();
+		const page = (await get('/')).text;
+		const board = page.split('<div class="table">')[0] ?? '';
+		const sentences: Record<string, string> = {
+			shelf: 'Yours, with no Go yet. Give the Go to build it.',
+			queue: 'Has the Go. Waits for a free Slot.',
+			building: 'A Slot holds it. Nightjar is building it now.',
+			waiting: 'Needs info, needs a person, or its last build failed.',
+			pull: 'Its pull request is open, draft or published.',
+			merged: 'Its pull request merged in the last 7 days.'
+		};
+		for (const [state, sentence] of Object.entries(sentences)) {
+			const mat =
+				board.split(`<section class="mat" data-state="${state}"`)[1]?.split('</section>')[0] ?? '';
+			expect(mat, state).toMatch(
+				/<div class="tab"><h2>[^<]+<\/h2>(<i class="tally">\d+<\/i>)?<button/
+			);
+			expect(mat, state).toContain(`<p class="sentence">${sentence}</p>`);
+		}
+		// the dot is drawn in the Mat's hue
+		const sheet = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		expect(rule(sheet, '.tab::before')).toContain('background: var(--h)');
+		const building = board.split('<section class="mat" data-state="building"')[1] ?? '';
+		expect(building.split('</section>')[0]).toContain('<p class="empty">none</p>');
+	});
+
+	it('tells the Standings apart by the shape of their dot as well as its hue', async () => {
+		const { style: sheet } = await css();
+		const forms = ['shelf', 'queue', 'building', 'waiting', 'pull'].map((s) =>
+			rule(sheet, `.mat[data-state="${s}"] .tab::before`)
+				.split(' {')[1]
+				?.replace(/var\(--[a-z0-9-]+\)/g, 'C')
+		);
+		// the five differ from each other, and from Merged's plain dot
+		expect(new Set([...forms, rule(sheet, '.tab::before')]).size).toBe(6);
+		for (const f of forms) expect(f).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
+	});
+
+	it('folds a Mat with a button that shows its state in aria-expanded, and starts Merged folded', async () => {
+		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		await open();
+		const board = ((await get('/')).text.split('<div class="table">')[0] ?? '');
+		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
+			expect(board).toContain(
+				`<button type="button" class="fold" data-mat="${state}" aria-expanded="true" aria-controls="mat-${state}"`
+			);
+		expect(board).toContain('class="fold" data-mat="merged" aria-expanded="false" aria-controls="mat-merged"');
+		expect(board).toContain('<section class="mat" data-state="merged" data-folded="true">');
+		expect(board).toContain('<section class="mat" data-state="queue" data-folded="false">');
+		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'])
+			expect(board).toContain(`<div class="lines" id="mat-${state}">`);
+		const { style: sheet } = await css();
+		expect(sheet).toContain('.mat[data-folded="true"] :is(.sentence, .lines) { display: none; }');
+	});
+
+	it('gives the fold control a 24px hit area, 44px on touch, and the page focus ring', async () => {
+		const { style: sheet } = await css();
+		const fold = rule(sheet, 'button.fold');
+		expect(fold).toContain('min-height: 24px');
+		expect(fold).toContain('min-width: 24px');
+		const coarse = sheet.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(coarse).toContain('button.fold, a.act');
+		expect(coarse).toContain('button.fold { height: 44px; min-width: 44px; width: 44px; }');
+		// the one focus rule covers every button
+		expect(rule(sheet, 'a:focus-visible, button:focus-visible')).toContain('outline: 2px solid var(--accent)');
+		expect(rule(sheet, 'button.fold')).not.toContain('outline');
+	});
+
+	describe("the Mats' folds in the browser", () => {
+		type El = { dataset: Record<string, string>; setAttribute: (k: string, v: string) => void; attrs: Record<string, string>; closest: (s: string) => unknown };
+		// the page's script over a Board of two Mats, a stand-in storage and one click on a fold button
+		const run = async (storage: { getItem: (k: string) => string | null; setItem: (k: string, v: string) => void }) => {
+			await open();
+			const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+			const mat = (name: string, folded: boolean) => {
+				const section = { dataset: { folded: String(folded) } as Record<string, string> };
+				const attrs: Record<string, string> = { 'aria-expanded': String(!folded) };
+				const button: El = {
+					dataset: { mat: name },
+					attrs,
+					setAttribute: (k, v) => {
+						attrs[k] = v;
+					},
+					closest: (s) => (s === '.mat' ? section : null)
+				};
+				return { section, button };
+			};
+			const mats = { queue: mat('queue', false), merged: mat('merged', true) };
+			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = { dataset: {} };
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				requestAnimationFrame: (f: () => void) => f(),
+				document: {
+					getElementById: (id: string) => (id === 'panels' ? panels : { dataset: {}, innerHTML: '', textContent: '' }),
+					querySelectorAll: (sel: string) => (sel === 'button[data-mat]' ? [mats.queue.button, mats.merged.button] : [])
+				},
+				localStorage: storage,
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const click = (name: 'queue' | 'merged') =>
+				panels.onclick?.({ target: { closest: (s: string) => (s === 'button[data-mat]' ? mats[name].button : null) } });
+			return { mats, click };
+		};
+
+		it('folds and unfolds on a click, keeps the choice in local storage and draws it again on a reload', async () => {
+			const kept: Record<string, string> = {};
+			const storage = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => { kept[k] = v; } };
+			const first = await run(storage);
+			expect(first.mats.merged.section.dataset.folded).toBe('true');
+			expect(first.mats.merged.button.attrs['aria-expanded']).toBe('false');
+			first.click('queue');
+			first.click('merged');
+			expect(first.mats.queue.section.dataset.folded).toBe('true');
+			expect(first.mats.queue.button.attrs['aria-expanded']).toBe('false');
+			expect(first.mats.merged.section.dataset.folded).toBe('false');
+			expect(first.mats.merged.button.attrs['aria-expanded']).toBe('true');
+			const saved: unknown = JSON.parse(kept['nightjar-folds'] ?? 'null');
+			expect(saved).toEqual({ queue: true, merged: false });
+			// a reload: the page comes as the server drew it, and the script puts the choices back
+			const again = await run(storage);
+			expect(again.mats.queue.section.dataset.folded).toBe('true');
+			expect(again.mats.merged.section.dataset.folded).toBe('false');
+			again.click('queue');
+			expect(again.mats.queue.section.dataset.folded).toBe('false');
+		});
+
+		it('works with local storage unavailable: Merged folded, and a fold still folds', async () => {
+			const broken = {
+				getItem: (): string | null => {
+					throw new Error('denied');
+				},
+				setItem: () => {
+					throw new Error('denied');
+				}
+			};
+			const page = await run(broken);
+			expect(page.mats.merged.section.dataset.folded).toBe('true');
+			page.click('queue');
+			expect(page.mats.queue.section.dataset.folded).toBe('true');
+			// a kept value that is not what the page wrote is ignored
+			const junk = await run({ getItem: () => '{"queue":"yes","merged":[1]}', setItem: () => {} });
+			expect(junk.mats.queue.section.dataset.folded).toBe('false');
+			expect(junk.mats.merged.section.dataset.folded).toBe('true');
+		});
 	});
 
 	it('keeps the Table to one line per Feature, cutting the title and outcome short but never the action', async () => {
