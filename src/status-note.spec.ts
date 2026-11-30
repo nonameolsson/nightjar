@@ -269,7 +269,7 @@ describe('statusNoteText', () => {
 			building: 'Building',
 			waiting: 'Waiting on you',
 			paused: 'Paused',
-			pull: 'Draft PR open',
+			pull: 'Pull request',
 			merged: 'Merged',
 			stopped: 'Stopped'
 		};
@@ -360,7 +360,7 @@ describe('statusNoteText', () => {
 			[
 				'**Earlier runs**',
 				'',
-				'- 2026-11-20 · **Draft PR open**: Nightjar opened a draft pull request.',
+				'- 2026-11-20 · **Pull request**: Nightjar opened a draft pull request.',
 				'- 2026-11-22 · **Stopped**: A person stopped the run.'
 			].join('\n')
 		);
@@ -390,9 +390,9 @@ describe('statusNoteText', () => {
 			logbook: { feature: '12', session: 'abc123' }
 		});
 		const order = [
-			'**Draft PR open**',
+			'**Pull request**: Nightjar opened',
 			'**Tickets**',
-			'**Pull request**',
+			'**Pull request**: https://',
 			'**Next step**',
 			'**Earlier runs**',
 			'Logbook:',

@@ -3703,7 +3703,7 @@ describe('what a person sees of a Pull-check fix round', () => {
 			const headline = world.tracker.note('1')?.split('\n')[1];
 			expect(headline).toMatch(/^\*\*Waiting on you\*\*: Nightjar could not make the Pull/);
 			expect(body(world).split('\n')[0]).toBe(headline);
-			expect(body(world).match(/^\*\*(Waiting on you|Draft PR open)\*\*/gm)).toHaveLength(1);
+			expect(body(world).match(/^\*\*(Waiting on you|Pull request)\*\*/gm)).toHaveLength(1);
 		});
 
 		it('writes no round when none ran: a pause leaves the body as it was', async () => {
@@ -6837,7 +6837,7 @@ describe('the Status note', () => {
 	const all = (world: World, id: string) =>
 		world.tracker.items.get(id)?.comments.map((c) => c.body) ?? [];
 
-	it('reads Building while the build runs, then Draft PR open with the link, and stays one comment', async () => {
+	it('reads Building while the build runs, then Pull request with the link, and stays one comment', async () => {
 		const world = makeWorld();
 		const seen = watch(world, '1');
 		await buildFeature(deps(world), setup(world), '1');
@@ -6848,7 +6848,7 @@ describe('the Status note', () => {
 		}
 		const note = world.tracker.note('1') ?? '';
 		const url = world.host.pulls[0]?.url ?? 'no draft';
-		expect(note.startsWith('<!-- nightjar:status -->\n**Draft PR open**: ')).toBe(true);
+		expect(note.startsWith('<!-- nightjar:status -->\n**Pull request**: ')).toBe(true);
 		expect(note).toContain('Nightjar built 2 of 2 Tickets into a draft pull request.');
 		expect(note).toContain(`**Pull request**: ${url}`);
 		// in Build order: #3 waits for #2, though the Feature lists it first
@@ -6902,7 +6902,7 @@ describe('the Status note', () => {
 		const note = world.tracker.note('1') ?? '';
 		// the note is the same one, and every write of the second run left the one line, not one for each
 		expect(all(world, '1').filter((body) => body.includes('nightjar:status'))).toHaveLength(1);
-		expect(note.split('\n')[1]).toMatch(/^\*\*Draft PR open\*\*: /);
+		expect(note.split('\n')[1]).toMatch(/^\*\*Pull request\*\*: /);
 		expect(note).toMatch(/\*\*Earlier runs\*\*\n\n- \d{4}-\d\d-\d\d · \*\*Waiting on you\*\*/);
 		expect(note).toContain(` · ${firstHeadline ?? ''}\n\nLogbook:`);
 	});
@@ -6914,7 +6914,7 @@ describe('the Status note', () => {
 		expect(world.tracker.note('1')).toContain(`<!-- nightjar:at ${wrote}`);
 		await world.tracker.addSignal('1', 'go');
 		await buildFeature(deps(world), setup(world), '1');
-		expect(world.tracker.note('1')).toContain(`- ${wrote} · **Draft PR open**: `);
+		expect(world.tracker.note('1')).toContain(`- ${wrote} · **Pull request**: `);
 	});
 
 	it('says Waiting on you when a Ticket waits, with the same Next step as the comment that asks', async () => {
@@ -6954,7 +6954,7 @@ describe('the Status note', () => {
 		expect(seen[0]).toContain('**Building**');
 		const note = world.tracker.note('9') ?? '';
 		expect(note).toContain(
-			'**Draft PR open**: Nightjar built this issue into a draft pull request.'
+			'**Pull request**: Nightjar built this issue into a draft pull request.'
 		);
 		expect(note).not.toContain('**Tickets**');
 		expect(all(world, '9')).toEqual([note]);
@@ -6964,11 +6964,11 @@ describe('the Status note', () => {
 		const firstLine = (text: string | undefined) => text?.split('\n')[0] ?? '';
 		const noteHeadline = (world: World, id: string) => world.tracker.note(id)?.split('\n')[1];
 
-		it('says Draft PR open, as the note does', async () => {
+		it('says Pull request, as the note does', async () => {
 			const world = makeWorld();
 			await buildFeature(deps(world), setup(world), '1');
 			expect(firstLine(world.host.pulls[0]?.body)).toBe(
-				'**Draft PR open**: Nightjar built 2 of 2 Tickets into a draft pull request.'
+				'**Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request.'
 			);
 			expect(firstLine(world.host.pulls[0]?.body)).toBe(noteHeadline(world, '1'));
 		});
@@ -6979,7 +6979,7 @@ describe('the Status note', () => {
 			await buildFeature(deps(world), setup(world), '9');
 			const body = world.host.pulls.at(-1)?.body;
 			expect(firstLine(body)).toBe(
-				'**Draft PR open**: Nightjar built this issue into a draft pull request.'
+				'**Pull request**: Nightjar built this issue into a draft pull request.'
 			);
 			expect(firstLine(body)).toBe(noteHeadline(world, '9'));
 		});
@@ -7008,9 +7008,9 @@ describe('the Status note', () => {
 			await buildFeature(deps(world), setup(world), '1');
 
 			const body = world.host.pulls[0]?.body;
-			expect(firstLine(body)).toMatch(/^\*\*Draft PR open\*\*: /);
+			expect(firstLine(body)).toMatch(/^\*\*Pull request\*\*: /);
 			expect(firstLine(body)).toBe(noteHeadline(world, '1'));
-			expect(body?.match(/^\*\*(Waiting on you|Draft PR open)\*\*/gm)).toHaveLength(1);
+			expect(body?.match(/^\*\*(Waiting on you|Pull request)\*\*/gm)).toHaveLength(1);
 		});
 
 		it('says Paused, until when, as the note does', async () => {
@@ -7117,7 +7117,7 @@ describe('the Status note', () => {
 				'**Building**: Ticket 2 of 3 built: Use it in marks',
 				'**Building**: Ticket 3 of 3: Name it',
 				'**Building**: Ticket 3 of 3 built: Name it',
-				expect.stringContaining('**Draft PR open**: ')
+				expect.stringContaining('**Pull request**: ')
 			]);
 			// never a comment of its own: the note is the Feature's only comment
 			expect(all(world, '1')).toEqual([world.tracker.note('1')]);

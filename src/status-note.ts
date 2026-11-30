@@ -12,7 +12,7 @@ export const STATE_WORDS = {
 	building: 'Building',
 	waiting: 'Waiting on you',
 	paused: 'Paused',
-	pull: 'Draft PR open',
+	pull: 'Pull request',
 	merged: 'Merged',
 	stopped: 'Stopped'
 } as const;

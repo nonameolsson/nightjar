@@ -75,8 +75,8 @@ export const statusNoteContract: readonly ContractCase<TrackerHarness>[] = [
 		async ({ tracker, id }) => {
 			await tracker.statusNote(id('feature'), note('Building'));
 			const made = (await tracker.comments(id('feature')))[0]?.at;
-			await tracker.statusNote(id('feature'), note('Draft PR open'));
-			assert.deepEqual(await said(tracker, id('feature')), [[ANN, note('Draft PR open')]]);
+			await tracker.statusNote(id('feature'), note('Pull request'));
+			assert.deepEqual(await said(tracker, id('feature')), [[ANN, note('Pull request')]]);
 			const after = (await tracker.comments(id('feature')))[0]?.at;
 			assert.equal(after, made, 'the edited note keeps when it was made');
 		}
@@ -90,7 +90,7 @@ export const statusNoteContract: readonly ContractCase<TrackerHarness>[] = [
 			{ author: BOB, body: 'In between.' }
 		]),
 		async ({ tracker, id }) => {
-			await tracker.statusNote(id('feature'), note('Draft PR open'));
+			await tracker.statusNote(id('feature'), note('Pull request'));
 			await tracker.statusNote(id('feature'), note('Stopped'));
 			assert.deepEqual(await said(tracker, id('feature')), [
 				[ANN, 'A comment of my own.'],
@@ -105,10 +105,10 @@ export const statusNoteContract: readonly ContractCase<TrackerHarness>[] = [
 		feature([{ author: BOB, body: note('Copied') }]),
 		async ({ tracker, id }) => {
 			await tracker.statusNote(id('feature'), note('Building'));
-			await tracker.statusNote(id('feature'), note('Draft PR open'));
+			await tracker.statusNote(id('feature'), note('Pull request'));
 			assert.deepEqual(await said(tracker, id('feature')), [
 				[BOB, note('Copied')],
-				[ANN, note('Draft PR open')]
+				[ANN, note('Pull request')]
 			]);
 		}
 	),
@@ -124,8 +124,8 @@ export const statusNoteContract: readonly ContractCase<TrackerHarness>[] = [
 		async ({ tracker, id }) => {
 			await tracker.statusNote(id('feature'), note('Building'));
 			await tracker.statusNote(id('lone'), note('Paused'));
-			await tracker.statusNote(id('feature'), note('Draft PR open'));
-			assert.deepEqual(await said(tracker, id('feature')), [[ANN, note('Draft PR open')]]);
+			await tracker.statusNote(id('feature'), note('Pull request'));
+			assert.deepEqual(await said(tracker, id('feature')), [[ANN, note('Pull request')]]);
 			assert.deepEqual(await said(tracker, id('lone')), [[ANN, note('Paused')]]);
 			assert.deepEqual(await tracker.comments(id('other')), []);
 		}
