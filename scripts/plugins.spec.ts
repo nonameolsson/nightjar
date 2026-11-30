@@ -77,6 +77,7 @@ describe('the nightjar plugin', () => {
 				'--yes',
 				'--use-api-key',
 				'--check',
+				'--setup',
 				'--allowed-commands',
 				'--tracker',
 				'--code-host',
