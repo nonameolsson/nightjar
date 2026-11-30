@@ -1089,7 +1089,8 @@ describe('nightjar ui reads the Tracker', () => {
 		it('has no route when the page reads no Feature', async () => {
 			await openOn(readsOf(fakeTracker()));
 			const html = await read();
-			expect(html).not.toContain('data-feature=');
+			// a title may still open the drawer (its Standing needs no Tracker), but reads no spec or Tickets
+			expect(html).not.toContain('data-read');
 			expect((await get('/feature?id=1')).status).toBe(404);
 		});
 	});
@@ -1219,7 +1220,9 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = page.split('<div class="table">');
-		const [table = '', overview = ''] = rest.split('<div class="overview">');
+		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
+		// the drawers' content follows the Overview
+		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
 		const cards = board.split('<article').filter((a) => a.includes('Retries'));
 		expect(cards).toHaveLength(1);
 		expect(cards[0]).toContain('pull/42"');
@@ -1260,7 +1263,9 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = page.split('<div class="table">');
-		const [table = '', overview = ''] = rest.split('<div class="overview">');
+		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
+		// the drawers' content follows the Overview
+		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
 		const cards = (title: string) =>
 			board
 				.split('<article')
@@ -1466,7 +1471,9 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const panel = page.split('<aside class="detail"')[1]?.split('</aside>')[0] ?? '';
-		expect(page).toContain('<div class="cols has-detail">');
+		// the build in flight sits in the drawer's content, not in a column beside the Mats
+		expect(page).not.toContain('has-detail');
+		expect(page).toContain('<div data-drawer="272">');
 		expect(panel).toContain('Building now');
 		expect(panel).toContain('Custom views');
 		expect(panel).toContain('<li class="built">');
@@ -1566,7 +1573,7 @@ describe('nightjar ui board', () => {
 			expect(two).toContain('Feature 15');
 			expect(two).toContain('tail of the second');
 			expect(two).not.toContain('tail of the first');
-			expect(page).toContain('<div class="cols has-detail">');
+			expect(page).not.toContain('has-detail');
 			// the overview's blocks follow the same order
 			const overview = page.split('<section id="current">')[1] ?? '';
 			expect(overview.indexOf('Feature 12')).toBeLessThan(overview.indexOf('Feature 15'));
@@ -1666,7 +1673,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).not.toContain('<aside class="detail"');
-		expect(page).not.toContain('<div class="cols has-detail">');
+		expect(page).not.toContain('has-detail');
 	});
 
 	it('records a session duration in the ledger, and still reads a line without one', () => {
@@ -3175,7 +3182,7 @@ describe('nightjar ui Logbook page', () => {
 			expect(cards.find((c) => c.includes(`#${id}`))).toContain(link(id));
 			expect(table.split('<tr ').find((r) => r.includes(`data-id="${id}"`))).toContain(link(id));
 		}
-		const panel = (board.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
+		const panel = (page.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
 		expect(panel).toContain('<a class="open" href="/features/261">Open its Logbook</a>');
 	});
 

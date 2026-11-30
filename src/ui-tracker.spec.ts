@@ -563,8 +563,8 @@ describe('the page over what it read of the Tracker', () => {
 		expect(mat(html, 'queue')).toContain('aria-haspopup="dialog" aria-controls="feature"');
 		// the title is still text, never markup
 		expect(mat(html, 'pull')).toContain('>Reports &#60;b&#62;</button>');
-		// without a reader for the panel, a title is plain text
-		expect(renderPanels(root, view, NO_LINKS, lists)).not.toContain('data-feature');
+		// without a reader for the panel, a title opens the drawer but reads no spec or Tickets from the Tracker
+		expect(renderPanels(root, view, NO_LINKS, lists)).not.toContain('data-read');
 	});
 
 	// Each Feature in its one Standing, by the one rule, over a FakeTracker and mock .factory/ files

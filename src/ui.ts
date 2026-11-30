@@ -132,7 +132,7 @@ type Lists =
 			readonly person: string | undefined;
 			// when they were read
 			readonly at: string | undefined;
-			// whether a Feature listed opens its detail panel, read from the Tracker
+			// whether a Feature's drawer also reads its spec and Tickets from the Tracker
 			readonly opens: boolean;
 	  }
 	// what the page says in their place
@@ -281,7 +281,7 @@ const overviewSection = (s: Standing, count: number | null, body: string, more =
 	`<section id="${s}"><h2>${STANDING_WORDS[s]}${count === null ? '' : ` <small>${String(count)}</small>`}${more}</h2>${body}</section>`;
 
 const overviewItem = (card: FeatureCard, links: Links, rest = '') =>
-	`<li>${card.id === '' ? '' : idHtml(card.id, links)} ${cardTitle(card)}${rest}</li>`;
+	`<li>${card.id === '' ? '' : idHtml(card.id, links)} ${titleHtml(card)}${rest}</li>`;
 
 function overviewQueue(all: Features, lists: Lists, links: Links): string {
 	let body: string;
@@ -485,7 +485,7 @@ interface FeatureCard {
 	readonly waitingTickets: readonly WaitingTicket[];
 	// Tickets built of the Feature's Tickets; null when there is no count to show
 	readonly progress: Progress | null;
-	// its title opens the Feature detail panel: a Feature on Waiting on you, the Queue or the Shelf, when the page reads the Tracker
+	// its title opens the drawer with the Feature's spec and Tickets, read from the Tracker, when the page reads the Tracker; without it the drawer holds only what the page knows
 	readonly opens?: true;
 	// the Feature's finished runs, on a card whose Standing is not the one a run left it in
 	readonly earlier?: Earlier;
@@ -842,6 +842,8 @@ function features(
 ): Features {
 	const on = running(view);
 	const finishing = pauseOf(view) !== null;
+	// when the page reads the Tracker, every title opens a drawer that also reads the Feature's spec and Tickets
+	const opens = lists.known && lists.opens ? { opens: true as const } : {};
 	let building = (on ? buildViews(view) : []).map(
 		({ build: doing, tail, costUsd, cost, stages }) => {
 			const tickets = doing.tickets ?? [];
@@ -849,6 +851,7 @@ function features(
 				state: 'building',
 				id: doing.feature,
 				...(doing.title === undefined ? {} : { title: doing.title }),
+				...(doing.feature === '' ? {} : opens),
 				waitingTickets: tickets
 					.filter((t) => t.state === 'waiting')
 					.map((t) => ({ kind: 'ticket', id: t.id, title: t.title, why: t.why ?? '' })),
@@ -873,7 +876,6 @@ function features(
 	);
 	const found = lists.known ? lists.waitingOnYou : undefined;
 	const listed = lists.known ? lists.queue : undefined;
-	const opens = lists.known && lists.opens ? { opens: true as const } : {};
 	// a failure's total is known only while the Queue or Waiting on you counts that Feature again
 	const totals = new Map<string, number>();
 	for (const q of listed ?? []) if (q.ticketCounts) totals.set(q.id, q.ticketCounts.total);
@@ -1049,10 +1051,10 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
-	// a card the rule moved off the Shelf keeps its title, and opens as a Shelf card does
+	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
 		const title = shelfCards?.find((c) => c.id === id)?.title ?? titles.get(id);
-		return { ...(title === undefined ? {} : { title }), ...(shelfIds.has(id) ? opens : {}) };
+		return { ...(title === undefined ? {} : { title }), ...opens };
 	};
 	const failedCard = (id: string, answer: StandingAnswer): WaitingCard => {
 		const run = latest.get(id);
@@ -1169,17 +1171,19 @@ function features(
 	};
 }
 
-// A Feature's title; one that opens the Feature detail panel is a button, so a mouse and a keyboard both reach it
-function titleHtml(id: string, title: string | undefined, opens: boolean): string {
-	if (!opens) return title === undefined ? '' : escape(title);
+// A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
+function titleHtml(card: FeatureCard): string {
+	const { id, title } = card;
+	const reads = card.opens === true;
+	if (id === '' || (!reads && card.answer === undefined))
+		return title === undefined ? '' : escape(title);
 	const text = escape(title ?? idText(id));
-	return `<button type="button" class="open" data-feature="${escape(id)}" aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: its spec and Tickets">${text}</button>`;
+	const shows = reads ? 'its spec and Tickets' : 'where it is';
+	return `<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
 }
 
-const cardTitle = (card: FeatureCard) => titleHtml(card.id, card.title, card.opens === true);
-
 const feature = (card: FeatureCard, links: Links) =>
-	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${cardTitle(card)}`;
+	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
 // A Next step as the Tracker comment numbers it, a Signal's `name` set as code
 function nextStepHtml(back: HandBack | undefined): string {
@@ -1284,6 +1288,98 @@ function detail(card: BuildingCard, links: Links): string {
 		`<p class="more">${sessionLink(doing.session)}<a class="open" href="${featureHref(doing.feature)}">Open its Logbook</a></p>` +
 		'</aside>'
 	);
+}
+
+// What happens next on a card, in words, with the card's own action link where it has one; the same answer the card's next mover comes from
+function moveAction(card: FeatureCard, links: Links): string {
+	const a = card.answer;
+	if (a === undefined) return '';
+	switch (a.standing) {
+		case 'shelf':
+			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card as ShelfCard, links)}`;
+		case 'queue': {
+			if (a.paused !== undefined)
+				return '<p>Waits for the pause to end, then Nightjar builds it.</p>';
+			const { place } = card as QueuedCard;
+			return `<p>Nightjar builds it when a Slot is free${place === undefined ? '' : `: ${ordinal(place)} in the Queue`}.</p>`;
+		}
+		case 'building':
+			return '<p>Nightjar is building it now.</p>';
+		case 'waiting': {
+			const u = unblock(card as WaitingCard, links);
+			const said =
+				u === null
+					? 'Look into why the last build failed, then give the Go again.'
+					: u.kind === 'info'
+						? 'Answer what Nightjar asked, then give the Go again.'
+						: 'Do what Nightjar asked of a person, then give the Go again.';
+			return `<p>${said}</p>${actionLink(u, links)}`;
+		}
+		case 'pull': {
+			const p = card as PullCard;
+			const link = pullLinkHtml(p.url, 'Open pull request');
+			if (a.next === 'nightjar')
+				return `<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}`;
+			if (p.open?.changes === true) return `<p>${CHANGES_REQUESTED}</p>${link}`;
+			return `<p>Review the pull request, then merge it.</p>${link}`;
+		}
+		case 'merged':
+			return '<p>Its pull request merged.</p>';
+	}
+}
+
+// The drawer's box saying whose move it is: "Your move" or "Nightjar's move" with the action, or that nothing is left. The mark differs in shape, as the card's does.
+function moveHtml(card: FeatureCard, links: Links): string {
+	const next = card.answer?.next;
+	const head =
+		next === undefined
+			? '<p class="mover done">Nothing left to do</p>'
+			: `<p class="mover ${next}"><i class="mv"></i>${next === 'you' ? 'Your move' : "Nightjar's move"}</p>`;
+	return `<div class="move">${head}${moveAction(card, links)}</div>`;
+}
+
+// "Where it is": the six Standings in the order a Feature moves, the current one marked. The ones passed and the ones ahead differ in form (a checked disc, a dashed ring) as well as in hue; a screen reader hears each one's place.
+function trackHtml(standing: Standing): string {
+	const here = STANDINGS.indexOf(standing);
+	const item = (s: Standing, i: number) => {
+		const place = i < here ? 'passed' : i === here ? 'here' : 'ahead';
+		const said = place === 'passed' ? 'passed' : place === 'here' ? 'where it is now' : 'ahead';
+		return `<li class="${place}"${place === 'here' ? ' aria-current="step"' : ''}><i class="tm"></i>${STANDING_WORDS[s]}<span class="sr">: ${said}</span></li>`;
+	};
+	return `<section class="where"><h3>Where it is</h3><ol class="track" aria-label="Where it is">${STANDINGS.map(item).join('')}</ol></section>`;
+}
+
+// What the drawer shows of one Feature, from what the page already holds: its title, whose move it is, where it is, and the build in flight when a Slot holds it. A Feature the page reads from the Tracker (`data-read`) has its spec and Tickets added when the drawer opens; any other has a link to its Logbook instead.
+function drawerHtml(card: FeatureCard, links: Links): string {
+	const a = card.answer;
+	if (card.id === '' || a === undefined) return '';
+	const title = `<h2 class="dt"><b>${idHtml(card.id, links)}</b> ${card.title === undefined ? '' : escape(card.title)}</h2>`;
+	const build = a.standing === 'building' ? detail(card as BuildingCard, links) : '';
+	const book =
+		build !== '' || card.opens === true
+			? ''
+			: `<p class="more"><a class="open" href="${featureHref(card.id)}">Open its Logbook</a></p>`;
+	return `<div data-drawer="${escape(card.id)}">${title}${moveHtml(card, links)}${trackHtml(a.standing)}${build}${book}</div>`;
+}
+
+// The drawer's content for every Feature on the Board, kept out of sight in the page. Each event brings it again, so the build in flight stays live; the page's script copies the one a title opens into the drawer.
+function drawers(all: Features, links: Links): string {
+	const cards: FeatureCard[] = [
+		...all.building,
+		...all.waiting,
+		...all.pull,
+		...(typeof all.merged === 'string' ? [] : all.merged),
+		...(all.queue ?? []),
+		...(all.shelf ?? [])
+	];
+	const seen = new Set<string>();
+	let out = '';
+	for (const card of cards) {
+		if (seen.has(card.id)) continue;
+		seen.add(card.id);
+		out += drawerHtml(card, links);
+	}
+	return `<div class="drawers" hidden>${out}</div>`;
 }
 
 // A link to a Session's own page; nothing for a build that has no Session yet
@@ -1570,11 +1666,6 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 	const pulls = all.pull.map((c) => pullRequestCard(c, links)).join('');
 	const shelfCards = (all.shelf ?? []).map((c) => shelfCard(c, links)).join('');
 	const shelf = shelfEmpty(all, lists) ?? shelfCards + shelfMore(all, lists, links);
-	// one panel per build, oldest first, stacked in one column beside the Mats
-	const side =
-		all.building.length === 0
-			? ''
-			: `<div class="details">${all.building.map((b) => detail(b, links)).join('')}</div>`;
 	const mats: Record<Standing, string> = {
 		waiting: group('waiting', waitingTally(all, lists), note + cards),
 		building: group('building', on ? all.building.length : null, building),
@@ -1584,10 +1675,10 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
 	};
 	return (
-		`<div class="board">${LEGEND}${STEPS_LEGEND}<div class="cols${side === '' ? '' : ' has-detail'}"><div class="left">` +
+		`<div class="board">${LEGEND}${STEPS_LEGEND}<div class="cols"><div class="left">` +
 		'<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>' +
 		`<div class="mats">${BOARD_ORDER.map((s) => mats[s]).join('')}</div>` +
-		`</div>${side}</div></div>`
+		'</div></div></div>'
 	);
 }
 
@@ -1761,7 +1852,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 		.map(
 			(r, i) =>
 				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(STANDINGS.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}">` +
-				`<td>${r.card.id === '' ? '' : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${cardTitle(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${label(r.state)}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : ` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? '' : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				`<td>${r.card.id === '' ? '' : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${label(r.state)}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : ` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? '' : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 		)
 		.join('');
 	let note = '';
@@ -1854,7 +1945,7 @@ const stampHtml = (iso: string) => {
 const MAIN = '<!--main-->';
 
 // The panels, which the page replaces whole each time an event brings new ones.
-// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature on Waiting on you, the Queue or the Shelf opens its detail panel. `measures`: the Measures panel; left out, the page has none.
+// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none.
 export function renderPanels(
 	root: string,
 	view: FactoryView,
@@ -1887,7 +1978,9 @@ export function renderPanels(
 		MAIN,
 		board(view, all, lists, links),
 		table(all, lists, links),
-		`<div class="overview">${overview}</div>`
+		`<div class="overview">${overview}</div>`,
+		// the drawer's content for every Feature, after the views, so it takes no room from the columns
+		drawers(all, links)
 	].join('\n');
 }
 
@@ -2159,6 +2252,8 @@ new EventSource('/events').onmessage = (e) => {
 	document.getElementById('top').innerHTML = top;
 	panels.innerHTML = main;
 	for (const d of document.querySelectorAll('details[data-key]')) if (opened.includes(foldOf(d))) d.open = true;
+	// the open drawer shows its Feature as this event drew it (the panel script defines this)
+	if (typeof refreshDrawer === 'function') refreshDrawer();
 	for (const [sel, i, top, left] of kept) {
 		const n = document.querySelectorAll(sel)[i];
 		if (n) { n.scrollTop = top; n.scrollLeft = left; }
