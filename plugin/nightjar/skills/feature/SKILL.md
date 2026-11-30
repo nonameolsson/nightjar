@@ -1,5 +1,5 @@
 ---
-name: nightjar-feature
+name: feature
 description: Write an idea onto the repo's Tracker as a Nightjar Feature and its Tickets, through `nightjar create`. Use when a spec, plan or grilled idea should become a Feature, when existing issues on the Tracker should be rewritten as a Feature, or when asked to spec, file or ticket work for Nightjar to build.
 ---
 

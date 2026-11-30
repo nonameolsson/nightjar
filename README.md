@@ -6,6 +6,21 @@ Nightjar builds a repo's Features with nobody at the keyboard. It reads a Featur
 
 Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
+## Get started
+
+You need Node 24, git, `gh` or `az` signed in, and `claude` signed in; `init` checks the rest. In the repo you want built:
+
+```bash
+npm i -g @nonameolsson/nightjar
+nightjar init
+```
+
+`init` checks your machine, guesses the setup from `origin` and asks you to confirm it once, makes a first Feature with one Ticket from a sentence you type, waits while you assign it to yourself and give it the Go on the Tracker, builds it while you watch, and ends at the draft pull request with a recap of how to go on.
+
+In Claude Code, install the plugin and let it walk you through the same path: `/plugin marketplace add nonameolsson/nightjar`, then `/plugin install nightjar@nightjar`, then `/nightjar:setup`.
+
+The rest of this README is the reference.
+
 ## Platforms and requirements
 
 - macOS, Linux, or WSL2 on Windows. On native Windows every command stops with a message saying so. WSL1 is not supported: Claude Code cannot sandbox there, so Nightjar refuses to build.
@@ -48,7 +63,7 @@ The commands below are written as `nightjar …`; with `npx`, put `npx @nonameol
 npm i -D @nonameolsson/nightjar
 ```
 
-Whichever you pick, commit `factory.json` and add `.factory/` to `.gitignore`.
+Whichever you pick, commit `factory.json`, with `.factory/` in `.gitignore` (`init` adds it when run on a terminal).
 
 From a tarball, built from a clone of this repo:
 
@@ -71,31 +86,53 @@ In the repo you want built, run:
 nightjar init
 ```
 
-It asks for:
+Before it asks or writes anything, `init` checks this machine with `doctor`'s own checks: the platform, the sandbox, Node, `ANTHROPIC_API_KEY` without `--use-api-key`, a git checkout with an `origin`, `claude` installed and signed in, and the logins of the Tracker and Code host that your flags and `origin` name (with answers piped in, a GitHub `origin` only). It lists every check that fails with how to fix it, writes nothing and exits 2. When your answers choose the Tracker and Code host, it checks their logins too, before it writes.
+
+**On a terminal**, in a repo with no `factory.json` and an `origin` on GitHub or Azure DevOps, `init` runs the tour: the setup, a first Feature, its build and a recap. It does not run with `--yes`, with `--no-tour`, with answers piped in, or when `factory.json` is already there; those behave as described below. It starts by guessing the setup: the Tracker and Code host on the repo `origin` names (GitHub Issues and GitHub, or Azure DevOps Boards and Azure Repos), the check command the repo names, and the commands the Coding agent may run. It asks for the check command only when the repo names none or several.
+
+An **Azure DevOps `origin`** is any of `https://dev.azure.com/<org>/<project>/_git/<repo>`, `git@ssh.dev.azure.com:v3/<org>/<project>/<repo>`, `<org>@vs-ssh.visualstudio.com:v3/<org>/<project>/<repo>` and `https://<org>.visualstudio.com/<project>/_git/<repo>`. It gives the organization, project and repo. Once the sign-in is checked, `init` reads the project's process and takes the work item types of a Feature and a Ticket from it, or from the system process it inherits from, and always writes both:
+
+| Process | Feature | Ticket               |
+| ------- | ------- | -------------------- |
+| Agile   | Feature | User Story           |
+| Scrum   | Feature | Product Backlog Item |
+| Basic   | Epic    | Issue                |
+| CMMI    | Feature | Requirement          |
+
+For any other process, or one it cannot read, it says so and asks for the two types; under `--yes` it stops, naming `--tracker-feature-type` and `--tracker-ticket-type`. A flag wins over what `origin` or the process says. A flag that pairs one of the two with another service leaves the types as asked below. Answers piped in take nothing from an Azure DevOps `origin`. One summary shows the guesses, the files it will write, the Signal labels it will create and the logins it checked, and asks one yes or no. On no it asks each question below, with the guesses as the defaults. With another `origin`, or flags that name a pair other than the one `origin`'s service gives, it asks the questions straight away, then shows the same summary. On yes it writes `factory.json` and adds `.factory/` to `.gitignore` (creating the file when there is none), unless that already ignores it. It never commits.
+
+**Your first Feature.** On a terminal, once a new setup is written and every check passes, `init` asks for one sentence and offers one that Enter takes: "Add a short 'Built with Nightjar' note to the README", or "Create a README with one line about this repo" where the root has no README. From it comes a Feature titled by the sentence, with the sentence as its spec, and one Ticket with the sentence as its body and acceptance criteria of the sentence and "the check passes". `init` shows both and asks yes or no. On yes it makes them as [`nightjar create`](#write-a-feature) does: the Feature with no Signal, the Ticket ready. On no it makes nothing on the Tracker. Where the Tracker cannot make Features, such as Azure DevOps Boards without a `ticketType`, it says why and makes none.
+
+**Its build.** Once the Feature is made, `init` gives its link and asks you to assign it to yourself and add the Go (`factory-go`, or the name `signals` gives it) on the Tracker; it never does either itself. It says the build takes a few minutes, bills your Claude plan, and works in a worktree of its own outside your checkout. Then it reads the Feature every few seconds, with no timeout, until it is assigned to you and carries the Go. It says once if the Go is there but the Feature is not assigned to you, and once if the Go is on the Ticket instead of the Feature. Ctrl-C while it waits ends it with exit 0, and the Feature stays as it is: add the Go and run `nightjar --once` later. Once it sees the Go, `init` builds the Feature exactly as [`nightjar FEATURE`](#run) does, in the same live view, and the recap opens with the link to the draft pull request. If the build hands the Ticket back instead, `init` prints the Next step Nightjar posted on it and how to give the Go again, and does not try again. `--no-tour` stops `init` once the files are written and the setup is checked, with no first Feature; piped answers, `--yes`, `--dry-run` and a `factory.json` that is already there make none either.
+
+Otherwise, with answers piped in, or to change a guess, it asks for:
 
 - the Tracker: `github`, `azure-devops` or `module` (your own, see [Another Tracker or Code host](#another-tracker-or-code-host)), and what that one needs: the `owner/name` repo on GitHub (it offers the one `origin` names), the organization, project and Feature type on Azure DevOps (and the type of a Ticket, which `nightjar create` needs), or the module's path;
 - the Code host, the same way (on Azure Repos: organization, project and repo);
 - the **check command**: it offers what the repo names (a `Makefile` or `justfile` target, a `package.json` script run by the package manager its lockfile names, `pyproject.toml`, `Cargo.toml`, `go.mod`, `mise.toml`, `deno.json`, a workflow under `.github/workflows/`, a `*.test.sh`), as a numbered list when there are several, and asks for one when it finds none. It warns about a check that can never fail, such as `true`;
 - the commands the Coding agent may run, which it offers as the check command and the test, lint and build commands it found.
 
-Each question prints a line of help, and `?` prints more. Before it writes, `init` shows the `factory.json` it will write, the Signal labels it will create and the logins it will check, and asks to go on; on no it writes nothing. Then it writes `factory.json` (below), which you commit, names the optional settings it left out, and:
+Each question prints a line of help, and `?` prints more. With answers piped in or under `--yes`, before it writes, `init` shows the `factory.json` it will write, the Signal labels it will create and the logins it will check, and asks to go on; on no it writes nothing. Then it writes `factory.json` (below), which you commit, names the optional settings it left out, and:
 
 - **on GitHub** creates the Signal labels (`factory-go`, `ready-for-agent`, `agent-working`, `needs-info`, `ready-for-human`, or the names `factory.json` gives them), leaving any that exist as they are;
 - **on Azure DevOps** says tags appear on first use, so there is nothing to create;
-- checks every login it needs and says how to fix each one that is missing: `gh auth login`, `az login` or a token in `AZURE_DEVOPS_EXT_PAT`, and `claude auth login`;
+- lists every check `doctor` makes, now with that file, so commit signing, Workflows and Sources are checked too;
 - runs the check once on this checkout and says whether it passes: one that fails now will stop every Ticket.
 
-It ends with the next step, run `nightjar doctor`, then assign a Feature to yourself and give it the Go, and offers to run `doctor` straight away.
+It ends with a recap of how to go on: commit `factory.json` and `.gitignore`, write Features and give each the Go, then `nightjar --watch`, `nightjar ui` and `nightjar doctor`.
 
-It reads its answers from standard input, line by line, so a script can pipe them in; there is no need for a terminal. A script or an agent can instead give the answers as flags, and `--yes` takes every default and asks nothing:
+Without a terminal it reads its answers from standard input, line by line, so a script can pipe them in; piped answers and `--yes` leave `.gitignore` alone, and `init` says to add `.factory/` to it. A script or an agent can instead give the answers as flags, and `--yes` takes every default and asks nothing:
 
 ```bash
 nightjar init --yes --check 'make check'
+# only where origin does not already say it is on Azure DevOps
 nightjar init --yes --check 'make check' --tracker azure-devops --tracker-organization contoso \
   --tracker-project Fabrikam --code-host-repo fabrikam-app
 ```
 
-Each answer has its flag: `--check`, `--allowed-commands` (comma separated, or `none`), `--tracker` and `--code-host` (the type), and a field of either, as `--tracker-` or `--code-host-` then the field: `repo`, `organization`, `project`, `path`, and on the Tracker `feature-type` and `ticket-type`. Under `--yes`, a value with no default and no flag stops `init` before it writes anything, naming the flag to pass. If `factory.json` is already there, `init` keeps it, asks nothing, runs no check, and only creates the labels and checks the logins: run it that way after you have fixed a login, or when you join a repo that has one.
+Each answer has its flag: `--check`, `--allowed-commands` (comma separated, or `none`), `--tracker` and `--code-host` (the type), and a field of either, as `--tracker-` or `--code-host-` then the field: `repo`, `organization`, `project`, `path`, and on the Tracker `feature-type` and `ticket-type`. Under `--yes`, a value with no default and no flag stops `init` before it writes anything, naming the flag to pass. If `factory.json` is already there, `init` checks the machine first, with the logins that file names, then keeps it, asks nothing, does not run your check command, and only creates the labels, lists the checks and prints the recap: run it that way when you join a repo that has one.
+
+`nightjar init --dry-run` shows the setup first. It checks the machine, then prints the Tracker and Code host, the check command, the commands the Coding agent may run, the `factory.json` and `.gitignore` line it would write, the Signal labels it would create and the logins it checked. It asks nothing, writes and creates nothing, and does not run your check command. It takes `--yes` and every flag above, and answers as `--yes` would, so what it shows with those flags is what `init --yes` with them does. A value with no default and no flag shows as `<missing>`, is named with the flag to pass, and the rest is still shown; while one the Tracker or Code host needs is missing, their logins are not checked. It exits 0, or 2 when a check fails or a flag's value is refused. At a terminal and without `--yes`, it also shows the `.gitignore` line that run would add.
 
 ## Configure: `factory.json`
 
@@ -364,14 +401,14 @@ Nightjar ignores every issue until a person promotes it. A Feature is built only
 
 To start on a repo:
 
-1. Run `nightjar init`, commit `factory.json`, and add `.factory/` to `.gitignore` ([Set up](#set-up-nightjar-init)).
+1. Run `nightjar init`, then commit `factory.json` and a `.gitignore` that lists `.factory/` ([Set up](#set-up-nightjar-init)).
 2. Run `nightjar doctor` and fix each `FAIL`.
 3. Pick the few issues worth automating. Leave the rest alone.
-4. Turn each pick into a Feature with Tickets that meet the [Ticket contract](#the-ticket-contract). An old issue rarely does: it has no acceptance criteria and no blocking links. Write it as a Feature file, link the old issue from the spec, and make it with `nightjar create --dry-run FILE`, then `nightjar create FILE` ([Write a Feature](#write-a-feature)). The `nightjar-feature` skill can start from the old issue's references: it reads each issue and its comments, writes `Replaces <reference>.` into the spec, and after `nightjar create` offers to comment on the old issue and close it as not planned. Close the old issue once the Feature carries its work.
+4. Turn each pick into a Feature with Tickets that meet the [Ticket contract](#the-ticket-contract). An old issue rarely does: it has no acceptance criteria and no blocking links. Write it as a Feature file, link the old issue from the spec, and make it with `nightjar create --dry-run FILE`, then `nightjar create FILE` ([Write a Feature](#write-a-feature)). The `/nightjar:feature` skill can start from the old issue's references: it reads each issue and its comments, writes `Replaces <reference>.` into the spec, and after `nightjar create` offers to comment on the old issue and close it as not planned. Close the old issue once the Feature carries its work.
 5. Run `nightjar doctor FEATURE` before the Go. It prints each open Ticket as `ok` or with what it lacks (an `Acceptance criteria` checklist, a value on each `Model` and `Effort` line), changes nothing on the Tracker, and exits 1 when any Ticket fails. It also says what sits across the Tickets: an open blocker outside the Feature, a blocking loop, an open Ticket without the ready Signal, no open Ticket, a `**Workflow:**` line no Workflow answers to. Link the blockers and put the ready Signal on each Ticket yourself.
 6. Assign the Feature to yourself and add the Go ([Give the Go](#give-the-go)).
 
-Never let an agent that does not know Nightjar add the Signal labels. If an agent files issues in this repo, have it write a Feature file and run `nightjar create` instead, or copy the `nightjar-feature` skill into the repo for it to use.
+Never let an agent that does not know Nightjar add the Signal labels. If an agent files issues in this repo, have it write a Feature file and run `nightjar create` instead, or install the `nightjar` plugin for it to use `/nightjar:feature` ([Write a Feature](#write-a-feature)).
 
 ## See your Features in a GitHub Project
 
@@ -400,13 +437,20 @@ nightjar create plans/escape.md
 
 `nightjar create` makes the Feature with no Signal and each Ticket ready, linked to its blockers. It works with GitHub Issues, with Azure DevOps Boards once `tracker.ticketType` is set, and with a Tracker module that makes Features ([docs/custom-adapters.md](docs/custom-adapters.md)).
 
-The package ships two Claude Code skills. `nightjar-feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `nightjar-setup` finds the answers `nightjar init` needs from the repo, runs it with them as flags and walks the person through any login left to fix, ending on a green `nightjar doctor`. Copy both into the repo's `.claude/skills` with one command, which asks nothing, writes no `factory.json`, and keeps a skill that is there already:
+This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds two skills. `/nightjar:feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself. Install them from inside Claude Code:
+
+```
+/plugin marketplace add nonameolsson/nightjar
+/plugin install nightjar@nightjar
+```
+
+To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead, here and below.
+
+Without the plugin, `nightjar init --skills` copies both skills into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`. It asks nothing, writes no `factory.json`, and keeps a skill that is there already:
 
 ```bash
 nightjar init --skills
 ```
-
-With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead, here and below.
 
 ## Make Features from Sources
 
@@ -663,7 +707,14 @@ Also:
 
 ## Status line plugin (optional)
 
-The package ships `nightjar-status`, a Claude Code plugin that shows Nightjar in the status line (what it builds now, the day's spend) and toasts when it builds a Ticket, opens a pull request or needs a person. It reads `.factory/status.json`, so it works in any session opened in a checkout Nightjar runs in, and Nightjar works the same without it. Load it from the installed package:
+The package ships `nightjar-status`, a Claude Code plugin that shows Nightjar in the status line (what it builds now, the day's spend) and toasts when it builds a Ticket, opens a pull request or needs a person. It reads `.factory/status.json`, so it works in any session opened in a checkout Nightjar runs in, and Nightjar works the same without it. It is a plugin of its own, so installing `nightjar` does not turn it on. Install it from the same marketplace, from inside Claude Code:
+
+```
+/plugin marketplace add nonameolsson/nightjar
+/plugin install nightjar-status@nightjar
+```
+
+Or load it from the installed package:
 
 ```bash
 claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar-status"

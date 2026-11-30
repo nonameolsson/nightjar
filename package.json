@@ -36,9 +36,10 @@
 		"dist",
 		"!dist/**/*.spec.*",
 		"schema",
-		"skills",
 		"templates",
+		".claude-plugin",
 		"docs/ticket-contract.md",
+		"plugin/nightjar",
 		"plugin/nightjar-status",
 		"!plugin/**/*.spec.ts",
 		"src/status-shape.ts"

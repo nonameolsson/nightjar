@@ -17,7 +17,7 @@ export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEAT
   --effort LEVEL the effort of every session, over a Ticket's own line and factory.json
   --version, -v  print the installed version
 
-       nightjar init [--yes] [--check CMD] ...   ask for the Tracker and Code host, write factory.json, create the Signal labels, check the logins; --yes asks nothing
+       nightjar init [--yes] [--dry-run] [--no-tour] [--check CMD] ...   write factory.json, create the Signal labels, check the logins; asks for the Tracker and Code host, or on a terminal confirms what it guessed and then makes your first Feature and builds it once you give it the Go (--no-tour does not); --yes asks nothing; --dry-run only shows what it would do; --skills only copies the nightjar plugin's skills into .claude/skills
        nightjar create [--dry-run] FILE   make a Feature and its Tickets on the Tracker from a Feature file
        nightjar ui [--port PORT]  serve a read-only page about this repo's builds on http://127.0.0.1:4545 (127.0.0.1 only), read from .factory/
        nightjar retro [--create]  read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/; --create makes it on the Tracker, with no Signal

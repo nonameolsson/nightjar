@@ -1,0 +1,21 @@
+{
+	"name": "nightjar",
+	"owner": {
+		"name": "nonameolsson"
+	},
+	"metadata": {
+		"description": "Claude Code plugins for Nightjar, which builds a repo's Features with nobody at the keyboard."
+	},
+	"plugins": [
+		{
+			"name": "nightjar",
+			"source": "./plugin/nightjar",
+			"description": "Nightjar's skills: /nightjar:setup walks first use to a draft pull request, and /nightjar:feature writes an idea onto the repo's Tracker as a Feature and its Tickets."
+		},
+		{
+			"name": "nightjar-status",
+			"source": "./plugin/nightjar-status",
+			"description": "Nightjar in the Claude Code status line, and a toast when it builds a Ticket, opens a pull request or needs a person."
+		}
+	]
+}

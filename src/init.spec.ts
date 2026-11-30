@@ -1,14 +1,22 @@
 // `nightjar init` over a machine of stand-ins and scripted answers, so it needs no terminal.
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
+import { AzureDevOpsApi } from './azure-devops/api.js';
+import { FakeAzureDevOps, type FakeProcess } from './azure-devops/fake-azure-devops.js';
+import { AzureBoardsTracker } from './azure-devops/tracker.js';
 import { loadConfig } from './config.js';
 import { oneEscape } from './fakes/github.js';
 import { machine, type Machine } from './fakes/machine.js';
+import type { GhRunner } from './github/api.js';
+import type { GhCall } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
-import { runNightjar } from './main.js';
+import { GitHubTracker } from './github/tracker.js';
+import { runNightjar, type Host } from './main.js';
 import type { Prompter } from './prompter.js';
+import { recap } from './recap.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 let out: string[];
 let err: string[];
@@ -36,16 +44,22 @@ afterEach(() => {
 });
 
 // The answers in order; once they run out the input has ended.
-function init(answers: string[], env: Record<string, string> = {}, argv: string[] = ['init']) {
+function init(
+	answers: string[],
+	env: Record<string, string> = {},
+	argv: string[] = ['init'],
+	// a machine without gh has none to answer, so `realGh` leaves the fake GitHub out
+	over: { kernel?: string; cwd?: string; realGh?: boolean } = {}
+) {
 	const left = [...answers];
 	const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
 	ado.repository('fabrikam-app');
 	return runNightjar(argv, {
-		os: { platform: 'linux', kernel: '' },
-		cwd: m.root,
+		os: { platform: 'linux', kernel: over.kernel ?? '' },
+		cwd: over.cwd ?? m.root,
 		env: { ...m.env, ...env },
 		request: ado.request,
-		gh: github.gh,
+		...(over.realGh === true ? {} : { gh: github.gh }),
 		ask: (question) => {
 			asked.push(question);
 			const next = left.shift() ?? null;
@@ -56,6 +70,172 @@ function init(answers: string[], env: Record<string, string> = {}, argv: string[
 }
 
 const written = () => join(m.root, 'factory.json');
+
+// A module Tracker that has every method, and answers only who is signed in.
+function writeTrackerModule() {
+	const methods = [
+		'me',
+		'assignedFeatures',
+		'feature',
+		'standing',
+		'tickets',
+		'comments',
+		'addSignal',
+		'removeSignal',
+		'comment',
+		'reference'
+	];
+	const body = methods
+		.map((name) => (name === 'me' ? "me: async () => 'zed'" : `${name}: () => {}`))
+		.join(', ');
+	writeFileSync(join(m.root, 'tracker.mjs'), `export const createTracker = () => ({ ${body} });`);
+}
+
+describe('nightjar init checks the machine before it writes', () => {
+	const lacking = (without: Parameters<typeof machine>[0]) => {
+		m.remove();
+		m = machine(without);
+	};
+	const failed = () => err.filter((l) => l.startsWith('  FAIL  '));
+	const expectNothingDone = () => {
+		expect(asked).toEqual([]);
+		expect(existsSync(written())).toBe(false);
+		expect(existsSync(join(m.root, '.gitignore'))).toBe(false);
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+	};
+
+	it.each([
+		['with piped answers', ['init']],
+		['under --yes', ['init', '--yes', '--check', 'make check']],
+		['under --yes with a value missing', ['init', '--yes']]
+	])('lists every failing check with its fix, and writes nothing, %s', async (_how, argv) => {
+		lacking(['bwrap', 'socat']);
+		github.signOut();
+		const env = { ANTHROPIC_API_KEY: 'sk-test', FAKE_CLAUDE_SIGNED_OUT: '1' };
+		expect(await init(['github', '', 'github', '', 'make check', '', ''], env, argv)).toBe(2);
+		const said = failed().join('\n');
+		expect(said).toMatch(/FAIL {2}API key: .*Unset it, or pass --use-api-key/);
+		expect(said).toMatch(/FAIL {2}sandbox: bubblewrap and socat .*sudo apt-get install/);
+		expect(said).toMatch(/FAIL {2}Tracker: .*run `gh auth login`/);
+		expect(said).toMatch(/FAIL {2}Code host: .*run `gh auth login`/);
+		expect(said).toMatch(/FAIL {2}claude: .*not signed in.*type \/login/);
+		expect(failed()).toHaveLength(5);
+		expect(err.at(-1)).toBe(
+			'nightjar: 5 problems above, and nothing was written; fix it, then run `nightjar init` again.'
+		);
+		expectNothingDone();
+	});
+
+	it('puts no prompt on a terminal', async () => {
+		lacking(['bwrap']);
+		const prompted = () => Promise.reject(new Error('a prompt was shown'));
+		const code = await runNightjar(['init'], {
+			os: { platform: 'linux', kernel: '' },
+			cwd: m.root,
+			env: m.env,
+			gh: github.gh,
+			prompter: {
+				text: prompted,
+				select: prompted,
+				multiselect: prompted,
+				confirm: prompted,
+				note: () => {
+					throw new Error('a note was shown');
+				}
+			}
+		});
+		expect(code).toBe(2);
+		expect(failed()).toHaveLength(1);
+		expectNothingDone();
+	});
+
+	it('says where to get gh and claude when they are not installed', async () => {
+		lacking(['gh', 'claude']);
+		expect(await init([], {}, ['init'], { realGh: true })).toBe(2);
+		const said = failed().join('\n');
+		expect(said).toMatch(/FAIL {2}Tracker: gh is not on the PATH.*https:\/\/cli\.github\.com/);
+		expect(said).toMatch(/FAIL {2}claude: claude is not on the PATH.*https:\/\/claude\.com/);
+		expectNothingDone();
+	});
+
+	it('stops on WSL1, which cannot sandbox', async () => {
+		expect(await init([], {}, ['init'], { kernel: '4.4.0-19041-Microsoft' })).toBe(2);
+		expect(failed().join('\n')).toMatch(/FAIL {2}sandbox: .*move the distribution to WSL2/);
+		expectNothingDone();
+	});
+
+	it('stops in a checkout with no origin, and says how to add one', async () => {
+		spawnSync('git', ['remote', 'remove', 'origin'], { cwd: m.root, env: m.env });
+		expect(await init([])).toBe(2);
+		expect(failed().join('\n')).toMatch(/FAIL {2}git origin: .*git remote add origin/);
+		expectNothingDone();
+	});
+
+	it('lists a missing checkout with whatever else is missing', async () => {
+		const code = await init([], { FAKE_CLAUDE_SIGNED_OUT: '1' }, ['init'], { cwd: m.base });
+		expect(code).toBe(2);
+		const said = failed().join('\n');
+		expect(said).toMatch(/FAIL {2}git checkout: not inside a git checkout; run Nightjar in/);
+		expect(said).toMatch(/FAIL {2}claude: .*not signed in/);
+		expectNothingDone();
+	});
+
+	it('says to install git when there is none', async () => {
+		expect(await init([], { PATH: join(m.base, 'nothing') })).toBe(2);
+		expect(failed().join('\n')).toMatch(/FAIL {2}git checkout: git is not on the PATH\. Install/);
+		expectNothingDone();
+	});
+
+	it('checks the logins of the pair its flags name, under --yes', async () => {
+		const argv = ['init', '--yes', '--check', 'make check', '--tracker', 'azure-devops'];
+		const where = ['--tracker-organization', 'contoso', '--tracker-project', 'Fabrikam'];
+		const repo = ['--code-host-repo', 'fabrikam-app'];
+		const env = { FAKE_AZ_SIGNED_OUT: '1' };
+		expect(await init([], env, [...argv, ...where, ...repo])).toBe(2);
+		const said = failed().join('\n');
+		expect(said).toMatch(/FAIL {2}Tracker: .*az login/);
+		expect(said).toMatch(/FAIL {2}Code host: .*az login/);
+		expectNothingDone();
+	});
+
+	it.each([
+		['a new repo', false],
+		['a repo that has a factory.json', true]
+	])('reports what doctor reports on the same machine, in %s', async (_where, kept) => {
+		lacking(['bwrap']);
+		github.signOut();
+		const env = { FAKE_CLAUDE_SIGNED_OUT: '1' };
+		const config = {
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		};
+		if (kept) m.writeConfig(config);
+		expect(await init([], env)).toBe(2);
+		const fromInit = failed();
+		expect(fromInit).toHaveLength(4);
+		err.length = 0;
+		m.writeConfig(config);
+		expect(await init([], env, ['doctor'])).toBe(2);
+		expect(failed()).toEqual(fromInit);
+	});
+
+	it('keeps a factory.json and creates no label when a check fails', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		});
+		const before = readFileSync(written(), 'utf8');
+		expect(await init([], { FAKE_CLAUDE_SIGNED_OUT: '1' })).toBe(2);
+		expect(failed().join('\n')).toMatch(/FAIL {2}claude: .*not signed in/);
+		expect(readFileSync(written(), 'utf8')).toBe(before);
+		expect(github.repoLabelNames()).toEqual([]);
+		expect(out.join('\n')).not.toContain('keeping it');
+	});
+});
 
 describe('nightjar init on GitHub', () => {
 	it('writes a factory.json that passes the schema, from the answers', async () => {
@@ -110,22 +290,6 @@ describe('nightjar init on GitHub', () => {
 		expect(out).toContain(
 			`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude`
 		);
-	});
-
-	it('says how to fix a login that is missing, and creates no label with it', async () => {
-		github.signOut();
-		const code = await init(['github', '', 'github', '', 'make check', '', ''], {
-			FAKE_CLAUDE_SIGNED_OUT: '1'
-		});
-		expect(code).toBe(2);
-		expect(err.join('\n')).toMatch(/FAIL {2}Tracker: .*run `gh auth login`/);
-		expect(err.join('\n')).toMatch(
-			/FAIL {2}claude: .*not signed in.*type \/login, or pass another --profile/
-		);
-		expect(out.join('\n')).toContain('Signal labels not created');
-		expect(github.repoLabelNames()).toEqual([]);
-		// the file is written all the same, and init can be run again
-		expect(existsSync(written())).toBe(true);
 	});
 
 	it('says what to do when the labels cannot be created', async () => {
@@ -293,7 +457,8 @@ describe('nightjar init on Azure DevOps', () => {
 		expect(out).toContain(
 			'nightjar: Azure DevOps shows Signals as tags, which appear on first use: there is nothing to create.'
 		);
-		expect(github.calls).toEqual([]);
+		// the gh login origin points to is read before the first question; nothing is made there
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 		expect(out).toContain(
 			'  ok    Tracker: Azure DevOps as ann@contoso.com on contoso/Fabrikam, Azure Repos contoso/Fabrikam/fabrikam-app'
 		);
@@ -305,30 +470,18 @@ describe('nightjar init on Azure DevOps', () => {
 		expect(JSON.stringify(m.readConfig())).not.toContain('ticketType');
 	});
 
-	it('says to run az login when the Azure CLI is signed out', async () => {
+	it('checks the logins of the pair the answers choose before it writes', async () => {
 		expect(await init(answers, { FAKE_AZ_SIGNED_OUT: '1' })).toBe(2);
 		expect(err.join('\n')).toMatch(/FAIL {2}Tracker: .*az login/);
+		expect(err.at(-1)).toContain('nothing was written');
+		expect(out.join('\n')).not.toContain('this is what init will do');
+		expect(existsSync(written())).toBe(false);
 	});
 });
 
 describe('nightjar init with a module', () => {
 	it('asks for the module path, and leaves the Signals to it', async () => {
-		const methods = [
-			'me',
-			'assignedFeatures',
-			'feature',
-			'standing',
-			'tickets',
-			'comments',
-			'addSignal',
-			'removeSignal',
-			'comment',
-			'reference'
-		];
-		const body = methods
-			.map((name) => (name === 'me' ? "me: async () => 'zed'" : `${name}: () => {}`))
-			.join(', ');
-		writeFileSync(join(m.root, 'tracker.mjs'), `export const createTracker = () => ({ ${body} });`);
+		writeTrackerModule();
 		await init(['module', './tracker.mjs', 'github', '', 'make check', '', '']);
 		expect(m.readConfig()).toMatchObject({ tracker: { type: 'module', path: './tracker.mjs' } });
 		expect(out).toContain(
@@ -371,8 +524,8 @@ describe('nightjar init explains each prompt', () => {
 	});
 
 	it('prints help before the module path prompt', async () => {
-		writeFileSync(join(m.root, 'tracker.mjs'), 'export const createTracker = () => ({});');
-		await init(['module', './tracker.mjs', 'github', '', 'make check', '', '']);
+		writeTrackerModule();
+		await init(['module', './tracker.mjs', 'github', '', 'make check', '', 'y', 'n']);
 		expect(promptsOnly().join('\n')).toMatchSnapshot();
 	});
 
@@ -435,10 +588,10 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 		expect(shown).toContain('    claude, billing ANTHROPIC_API_KEY');
 	});
 
-	it('writes nothing, creates no label and checks no login on no', async () => {
+	it('writes nothing and creates no label on no', async () => {
 		expect(await init(['github', '', 'github', '', 'make check', '', 'n'])).toBe(1);
 		expect(existsSync(written())).toBe(false);
-		expect(m.calls('gh')).not.toContain('POST');
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 		expect(out).toContain('nightjar: wrote nothing; run `nightjar init` again to start over');
 		expect(out.join('\n')).not.toContain('Tracker: gh as');
 	});
@@ -455,44 +608,45 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 	});
 });
 
-describe('nightjar init ends with the next step', () => {
+// the recap as it is read where nothing draws bold
+const markdownRecap = (go = 'factory-go') => recap({ go, bold: (words) => `**${words}**` });
+
+describe('nightjar init ends with the recap', () => {
 	const answers = ['github', '', 'github', '', 'make check', '', ''];
 
-	it('says to run doctor, then to assign a Feature and give it the Go', async () => {
-		expect(await init(answers)).toBe(0);
-		expect(out).toEqual(
-			expect.arrayContaining([
-				'nightjar: ready. Commit factory.json, then:',
-				'  1. run `nightjar doctor` to see what would build',
-				'  2. assign a Feature to yourself and give it the Go'
-			])
-		);
-	});
-
-	it('offers to run doctor, and runs it on yes', async () => {
-		expect(await init([...answers, ''])).toBe(0);
-		expect(asked.at(-1)).toBe('Run `nightjar doctor` now, y or n [y]: ');
-		expect(out).toContain('nightjar: would build #1 One escape');
-	});
-
-	it('prints a line of help before it offers doctor', async () => {
-		await init([...answers, 'n']);
-		const offer = transcript.findIndex((line) => line.startsWith('Run `nightjar doctor` now'));
-		expect(transcript[offer - 1]).toBe(
-			'  Doctor reads the Tracker and lists the Features it would build; it changes nothing.'
-		);
-	});
-
-	it('runs no doctor on no', async () => {
-		expect(await init([...answers, 'n'])).toBe(0);
-		expect(out).not.toContain('nightjar: running `nightjar doctor`:');
+	it.each([
+		['after piped answers', answers, ['init']],
+		['under --yes', [], ['init', '--yes', '--check', 'make check']]
+	])('prints it last, %s, and offers nothing more', async (_how, given, argv) => {
+		expect(await init(given, {}, argv)).toBe(0);
+		expect(out.at(-1)).toBe(markdownRecap());
+		expect(asked.filter((q) => q.includes('nightjar doctor'))).toEqual([]);
 		expect(out.join('\n')).not.toContain('would build #1');
+		expect(out.join('\n')).not.toContain('Your draft pull request');
+		// off a terminal, .gitignore is left to the person
+		expect(existsSync(join(m.root, '.gitignore'))).toBe(false);
+		expect(out).toContain(
+			'nightjar: add `.factory/` to .gitignore: Nightjar keeps its status and logs there'
+		);
 	});
 
-	it('asks again for an answer that is neither yes nor no', async () => {
-		expect(await init([...answers, 'maybe', 'y'])).toBe(0);
-		expect(out).toContain('  answer y or n');
-		expect(out).toContain('nightjar: would build #1 One escape');
+	it('prints it over a factory.json that is there, with the name that file gives the Go', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: [],
+			signals: { go: 'build-me' }
+		});
+		expect(await init([])).toBe(0);
+		expect(out.at(-1)).toBe(markdownRecap('build-me'));
+		expect(existsSync(join(m.root, '.gitignore'))).toBe(false);
+	});
+
+	it('prints none when something is left to fix', async () => {
+		github.refuseLabels();
+		expect(await init(answers)).toBe(2);
+		expect(out.join('\n')).not.toContain('From here on');
 	});
 
 	it('names the optional settings once, in one line, with the README link and the review.model recommendation', async () => {
@@ -514,12 +668,6 @@ describe('nightjar init ends with the next step', () => {
 		});
 		expect(await init([])).toBe(0);
 		expect(out.join('\n')).not.toContain('optional settings');
-	});
-
-	it('offers nothing under --yes, but still says the next step', async () => {
-		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
-		expect(asked).toEqual([]);
-		expect(out).toContain('  1. run `nightjar doctor` to see what would build');
 	});
 });
 
@@ -662,11 +810,11 @@ describe('nightjar init with --yes and flags', () => {
 		github = new FakeGitHub('acme/widgets', 'ann');
 		const argv = ['init', '--tracker', 'github', '--code-host', 'github', '--check', 'make check'];
 		expect(await init(['', '', ''], {}, [...argv, '--tracker-repo', 'acme/widgets'])).toBe(0);
+		// piped answers are no terminal, so nothing is guessed
 		expect(asked).toEqual([
 			'GitHub repo the branch is pushed to, owner/name [o/r]: ',
 			'Commands the Coding agent may run, separated by commas, or none (? for more) [make check]: ',
-			'Write factory.json and go on, y or n [y]: ',
-			'Run `nightjar doctor` now, y or n [y]: '
+			'Write factory.json and go on, y or n [y]: '
 		]);
 		expect(m.readConfig()).toMatchObject({
 			tracker: { repo: 'acme/widgets' },
@@ -675,19 +823,193 @@ describe('nightjar init with --yes and flags', () => {
 	});
 });
 
-describe('nightjar init on a terminal, with select prompts', () => {
+describe('nightjar init --dry-run', () => {
+	const OPENING =
+		'nightjar: dry run, so nothing is written or created; this is what init would do:';
+	const expectNothingMade = () => {
+		expect(asked).toEqual([]);
+		expect(existsSync(written())).toBe(false);
+		expect(existsSync(join(m.root, '.gitignore'))).toBe(false);
+		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		expect(out.join('\n')).not.toContain('running the check');
+		expect(out.join('\n')).not.toContain('From here on');
+	};
+
+	it('prints the summary and the preview, asks nothing and writes nothing', async () => {
+		writeFileSync(join(m.root, 'Makefile'), 'check:\n\techo ok\n');
+		expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+		expect(err).toEqual([]);
+		expect(out).toEqual([
+			'nightjar: detected `make check` from Makefile "check"',
+			OPENING,
+			'  GitHub Issues + GitHub, repo o/r',
+			'  check: make check',
+			'  commands the Coding agent may run: make check',
+			'  write:',
+			'    factory.json:',
+			'      {',
+			'      \t"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",',
+			'      \t"tracker": {',
+			'      \t\t"type": "github"',
+			'      \t},',
+			'      \t"codeHost": {',
+			'      \t\t"type": "github"',
+			'      \t},',
+			'      \t"check": "make check",',
+			'      \t"allowedCommands": [',
+			'      \t\t"make check"',
+			'      \t]',
+			'      }',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  logins checked:',
+			'    GitHub CLI for the Tracker, on o/r',
+			'    GitHub CLI for the Code host, on o/r',
+			'    claude, signed in to your Claude plan',
+			'nightjar: add `.factory/` to .gitignore: Nightjar keeps its status and logs there'
+		]);
+		expectNothingMade();
+	});
+
+	it('shows the values its flags set, under --yes', async () => {
+		const argv = [
+			'init',
+			'--dry-run',
+			'--yes',
+			'--check',
+			'make verify',
+			'--allowed-commands',
+			'make verify, make lint *',
+			'--tracker',
+			'azure-devops',
+			'--tracker-organization',
+			'contoso',
+			'--tracker-project',
+			'Fabrikam',
+			'--tracker-feature-type',
+			'Epic',
+			'--tracker-ticket-type',
+			'Issue',
+			'--code-host-repo',
+			'fabrikam-app'
+		];
+		expect(await init([], {}, argv)).toBe(0);
+		expect(err).toEqual([]);
+		const shown = out.join('\n');
+		expect(shown).toContain(
+			'  Azure DevOps Boards + Azure Repos, repo contoso/Fabrikam/fabrikam-app'
+		);
+		expect(shown).toContain('  check: make verify');
+		expect(shown).toContain('  commands the Coding agent may run: make verify, make lint *');
+		expect(shown).toContain('"featureType": "Epic"');
+		expect(shown).toContain('"ticketType": "Issue"');
+		expect(shown).toContain('create no Signal labels');
+		expect(shown).toContain('  logins checked:');
+		expect(shown).not.toContain('<missing>');
+		expectNothingMade();
+	});
+
+	it('names each value that has no default and no flag, and shows the rest', async () => {
+		const argv = ['init', '--dry-run', '--tracker', 'azure-devops'];
+		expect(await init([], {}, [...argv, '--tracker-organization', 'contoso'])).toBe(0);
+		expect(err).toEqual([]);
+		const shown = out.join('\n');
+		expect(shown).toContain(
+			'  Azure DevOps Boards + Azure Repos, repo contoso/<missing>/<missing>'
+		);
+		expect(shown).toContain('  check: <missing>');
+		expect(shown).toContain('"featureType": "Feature"');
+		expect(shown).toContain(
+			'logins (only claude is checked until the Tracker and Code host lack no value):'
+		);
+		expect(out.filter((l) => l.includes('found no default for'))).toEqual([
+			'nightjar: --yes found no default for: Project that holds the Features; pass --tracker-project',
+			'nightjar: --yes found no default for: Git repo on Azure Repos, by name; pass --code-host-repo',
+			'nightjar: --yes found no default for: Command that checks the work, run after each Ticket; pass --check'
+		]);
+		expect(out.at(-1)).toBe(
+			'nightjar: `init --yes` would write nothing until each of these is given'
+		);
+		expectNothingMade();
+	});
+
+	it('goes on past a GitHub repo that origin does not name', async () => {
+		spawnSync('git', ['remote', 'set-url', 'origin', 'https://example.com/o/app.git'], {
+			cwd: m.root,
+			env: m.env
+		});
+		expect(await init([], {}, ['init', '--dry-run', '--check', 'make check'])).toBe(0);
+		expect(out).toContain('  GitHub Issues + GitHub, repo <missing>');
+		expect(out.filter((l) => l.includes('pass --tracker-repo'))).toHaveLength(1);
+		expect(out.filter((l) => l.includes('pass --code-host-repo'))).toHaveLength(1);
+		expectNothingMade();
+	});
+
+	it('refuses a flag whose value the schema does not take, as --yes does', async () => {
+		const argv = ['init', '--dry-run', '--tracker-repo', 'nope', '--check', 'make check'];
+		expect(await init([], {}, argv)).toBe(2);
+		expect(err.join('\n')).toContain('--tracker-repo nope: must be owner/name');
+		expectNothingMade();
+	});
+
+	it('exits 2 and lists the failures of the machine check', async () => {
+		github.signOut();
+		const env = { FAKE_CLAUDE_SIGNED_OUT: '1' };
+		expect(await init([], env, ['init', '--dry-run'])).toBe(2);
+		expect(err.join('\n')).toMatch(/FAIL {2}Tracker: .*run `gh auth login`/);
+		expect(err.join('\n')).toMatch(/FAIL {2}claude: .*not signed in/);
+		expect(err.at(-1)).toContain('3 problems above, and nothing was written');
+		expect(out.join('\n')).not.toContain(OPENING);
+		expectNothingMade();
+	});
+
+	it('shows a factory.json that is there, with its Signal names, and creates no label', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: [],
+			signals: { go: 'build-me' }
+		});
+		const before = readFileSync(written(), 'utf8');
+		expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+		expect(out).toContain('nightjar: factory.json is there already; init would keep it');
+		expect(out).toContain('  commands the Coding agent may run: none');
+		expect(out.join('\n')).toContain('create the Signal labels on o/r: build-me, ');
+		expect(out).not.toContain('  write:');
+		expect(out.join('\n')).not.toContain('From here on');
+		expect(readFileSync(written(), 'utf8')).toBe(before);
+		expect(github.repoLabelNames()).toEqual([]);
+	});
+
+	it('is listed in the usage, with --no-tour', async () => {
+		expect(await init([], {}, ['init', 'now'])).toBe(2);
+		expect(err.join('\n')).toContain('usage: nightjar init [--yes] [--dry-run] [--no-tour]');
+	});
+});
+
+describe('nightjar init on a terminal', () => {
+	type Picks = (string | string[] | boolean | null)[];
+	const SUMMARY_QUESTION = 'Set up Nightjar like this?';
+	// each prompt shown, with the answer it offered
+	let offered: [string, unknown][];
+	beforeEach(() => {
+		offered = [];
+	});
+
 	// scripted picks; a pick is a value, or a list of values for a multi-select
-	function withUi(picks: (string | string[] | boolean | null)[]): Prompter {
+	function withUi(picks: Picks): Prompter {
 		const left = [...picks];
-		const next = (message: string) => {
+		const next = (message: string, initial: unknown) => {
+			if (left.length === 0) throw new Error(`no pick left for: ${message}`);
 			transcript.push(message);
+			offered.push([message, initial]);
 			return left.shift();
 		};
 		return {
 			// like a terminal, a refused answer is shown and asked again
 			text: (message, fallback, accept) => {
 				for (;;) {
-					const got = (next(message) as string) || (fallback ?? '');
+					const got = (next(message, fallback) as string) || (fallback ?? '');
 					const printed = out.length;
 					const problem = accept(got);
 					// a line printed while a prompt is drawn garbles it
@@ -696,36 +1018,292 @@ describe('nightjar init on a terminal, with select prompts', () => {
 					transcript.push(problem);
 				}
 			},
-			select: (message) => Promise.resolve(next(message) as string),
-			multiselect: (message, choices) => {
+			select: (message, _choices, initial) => Promise.resolve(next(message, initial) as string),
+			multiselect: (message, choices, initial) => {
 				transcript.push(`${message} [${choices.map((c) => c.value).join(' | ')}]`);
+				offered.push([message, initial]);
 				return Promise.resolve(left.shift() as string[]);
 			},
-			confirm: (message) => Promise.resolve(next(message) as boolean | null),
-			note: () => undefined
+			confirm: (message, initial) => Promise.resolve(next(message, initial) as boolean | null),
+			note: (text) => void transcript.push(text)
 		};
 	}
-	const initUi = (picks: (string | string[] | boolean | null)[]) =>
-		runNightjar(['init'], {
+	// the wait for the Go is stopped at once, as by Ctrl-C, unless `wait` waits its own way
+	const tourUi = (
+		picks: Picks,
+		argv: string[] = ['init'],
+		prompter = withUi(picks),
+		ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com'),
+		wait: Partial<Pick<Host, 'stop' | 'tourPoll' | 'env'>> = {}
+	) => {
+		return runNightjar(argv, {
 			os: { platform: 'linux', kernel: '' },
 			cwd: m.root,
 			env: m.env,
 			gh: github.gh,
-			prompter: withUi(picks)
+			request: ado.request,
+			prompter,
+			stop: AbortSignal.abort(),
+			...wait
 		});
+	};
+	// the setup alone, which stops before the tour's first Feature; that has specs of its own
+	const initUi = (
+		picks: Picks,
+		argv: string[] = ['init'],
+		prompter?: Prompter,
+		ado?: FakeAzureDevOps
+	) => tourUi(picks, [...argv, '--no-tour'], prompter, ado);
+
+	const gitignore = () => join(m.root, '.gitignore');
+	const makefile = (...targets: string[]) =>
+		writeFileSync(join(m.root, 'Makefile'), targets.map((t) => `${t}:\n\techo ok\n`).join(''));
+	const twoChecks = () => {
+		makefile('test');
+		writeFileSync(join(m.root, 'go.mod'), 'module x\n');
+	};
+	const summary = () => {
+		const start = transcript.indexOf('nightjar: this is what init will do:');
+		return transcript.slice(start, transcript.indexOf(SUMMARY_QUESTION) + 1);
+	};
+	const ansiRecap = () => recap({ go: 'factory-go', bold: (words) => `\x1b[1m${words}\x1b[22m` });
+	const issuesOpened = () =>
+		github.calls.filter((c) => c.method === 'POST' && c.path === 'repos/o/r/issues');
+	// the Tracker and Code host questions on GitHub, taking the repo each offers
+	const github4 = ['github', '', 'github', ''];
+
+	it('asks one yes or no when the repo names one check, then writes and ends with the recap', async () => {
+		makefile('check');
+		expect(await initUi([true])).toBe(0);
+		expect(err).toEqual([]);
+		expect(offered).toEqual([[SUMMARY_QUESTION, true]]);
+		expect(m.readConfig()).toEqual({
+			$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: ['make check']
+		});
+		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
+		expect(out).toContain('nightjar: added `.factory/` to .gitignore');
+		expect(out.join('\n')).not.toContain('add `.factory/` to .gitignore: Nightjar');
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out).toContain('nightjar: running the check once on this checkout: make check');
+		expect(out.at(-1)).toBe(ansiRecap());
+		expect(out.join('\n')).not.toContain('Your draft pull request');
+		const commits = spawnSync('git', ['rev-list', '--all', '--count'], {
+			cwd: m.root,
+			env: m.env,
+			encoding: 'utf8'
+		});
+		expect(commits.stdout.trim()).toBe('0');
+	});
+
+	it('shows one summary of the guesses and of what it will do, before it writes', async () => {
+		makefile('check');
+		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"lint":"x"}}');
+		await initUi([true]);
+		expect(summary()).toEqual([
+			'nightjar: this is what init will do:',
+			'  GitHub Issues + GitHub, repo o/r',
+			'  check: make check',
+			'  commands the Coding agent may run: make check, npm run lint',
+			'  write:',
+			'    factory.json',
+			'    .gitignore, adding the line .factory/',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  logins checked:',
+			'    GitHub CLI for the Tracker, on o/r',
+			'    GitHub CLI for the Code host, on o/r',
+			'    claude, signed in to your Claude plan',
+			'No asks each question, with these as the defaults. Any answer can be edited later in factory.json.',
+			SUMMARY_QUESTION
+		]);
+		expect(transcript.indexOf('nightjar: wrote factory.json')).toBeGreaterThan(
+			transcript.indexOf(SUMMARY_QUESTION)
+		);
+	});
+
+	it.each([
+		['appends to one that lacks it', 'node_modules', 'node_modules\n.factory/\n'],
+		['leaves one that has it', 'node_modules\n.factory/\n', null],
+		['leaves one that has it from the root', '/.factory\n', null],
+		['leaves one that has it at any depth', '**/.factory/\n', null],
+		['leaves one that ignores what it holds', '.factory/*\n', null]
+	])('.gitignore: %s', async (_what, before, after) => {
+		makefile('check');
+		writeFileSync(gitignore(), before);
+		expect(await initUi([true])).toBe(0);
+		expect(readFileSync(gitignore(), 'utf8')).toBe(after ?? before);
+		expect(summary().some((l) => l.includes('.gitignore'))).toBe(after !== null);
+	});
+
+	it('takes the commands of --allowed-commands over its guess', async () => {
+		makefile('check');
+		expect(await initUi([true], ['init', '--allowed-commands', 'make lint *'])).toBe(0);
+		expect(m.readConfig()).toMatchObject({ allowedCommands: ['make lint *'] });
+	});
+
+	it('asks which check when the repo names several, then the one yes or no', async () => {
+		twoChecks();
+		expect(await initUi(['go test ./...', true])).toBe(0);
+		expect(offered.map(([q]) => q)).toEqual([
+			'Command that checks the work, run after each Ticket',
+			SUMMARY_QUESTION
+		]);
+		expect(m.readConfig()).toMatchObject({ check: 'go test ./...' });
+	});
+
+	it('asks for the check when the repo names none, then the one yes or no', async () => {
+		expect(await initUi(['make verify', true])).toBe(0);
+		expect(out.join('\n')).toContain('no check command detected');
+		expect(offered.map(([q]) => q)).toEqual([
+			'Command that checks the work, run after each Ticket (? for more)',
+			SUMMARY_QUESTION
+		]);
+		expect(m.readConfig()).toMatchObject({ check: 'make verify' });
+	});
+
+	it('asks each question on no, offering the guesses, then asks again before it writes', async () => {
+		makefile('check');
+		const picks = [false, ...github4, '', ['make check'], '', true];
+		expect(await initUi(picks)).toBe(0);
+		expect(offered).toEqual([
+			[SUMMARY_QUESTION, true],
+			['Tracker', 'github'],
+			['GitHub repo whose issues are the Features, owner/name', 'o/r'],
+			['Code host', 'github'],
+			['GitHub repo the branch is pushed to, owner/name', 'o/r'],
+			['Command that checks the work, run after each Ticket (? for more)', 'make check'],
+			['Commands the Coding agent may run', ['make check']],
+			['Others, separated by commas (empty for none)', ''],
+			[SUMMARY_QUESTION, true]
+		]);
+		expect(transcript).toContain(
+			'No writes nothing. Any answer can be edited later in factory.json.'
+		);
+		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
+	});
+
+	it.each([
+		['a picked check', ['go test ./...'], 'go test ./...', [['go test ./...']]],
+		['a typed check', ['\0own', 'make verify'], 'make verify', [['\0own'], ['make verify']]]
+	])('offers %s again after no, among several', async (_what, first, check, defaults) => {
+		twoChecks();
+		const again = first.map(() => '');
+		again[0] = first[0] ?? '';
+		const picks = [...first, false, ...github4, ...again, [check], '', true];
+		expect(await initUi(picks)).toBe(0);
+		const start = offered.findIndex(([q]) => q === 'Code host') + 2;
+		expect(offered.slice(start, start + defaults.length).map(([, d]) => [d])).toEqual(defaults);
+		expect(m.readConfig()).toMatchObject({ check });
+	});
+
+	it('offers a typed check again after no, when the repo names none', async () => {
+		const picks = ['make verify', false, ...github4, '', ['make verify'], '', true];
+		expect(await initUi(picks)).toBe(0);
+		expect(offered).toContainEqual([
+			'Command that checks the work, run after each Ticket (? for more)',
+			'make verify'
+		]);
+		expect(m.readConfig()).toMatchObject({ check: 'make verify' });
+	});
+
+	it('writes nothing on no to what the questions came to', async () => {
+		makefile('check');
+		expect(await initUi([false, ...github4, '', ['make check'], '', false])).toBe(1);
+		expect(existsSync(written())).toBe(false);
+		expect(existsSync(gitignore())).toBe(false);
+		expect(github.repoLabelNames()).toEqual([]);
+		expect(out).toContain('nightjar: wrote nothing; run `nightjar init` again to start over');
+		expect(out.join('\n')).not.toContain('From here on');
+	});
+
+	it('writes nothing when the person cancels at the summary', async () => {
+		makefile('check');
+		expect(await initUi([null])).toBe(2);
+		expect(err.join('\n')).toContain(`cancelled at: ${SUMMARY_QUESTION}`);
+		expect(existsSync(written())).toBe(false);
+		expect(existsSync(gitignore())).toBe(false);
+	});
+
+	it('asks the questions at once when a flag names another pair', async () => {
+		const argv = [
+			'init',
+			'--tracker',
+			'azure-devops',
+			'--tracker-organization',
+			'contoso',
+			'--tracker-project',
+			'Fabrikam',
+			'--code-host',
+			'github',
+			'--check',
+			'make check'
+		];
+		expect(await initUi(['', '', '', ['make check'], '', true], argv)).toBe(0);
+		expect(offered[0]?.[0]).toContain('Work item type that plays the Feature');
+		expect(offered.filter(([q]) => q === SUMMARY_QUESTION)).toHaveLength(1);
+		expect(summary()).toContain(
+			'  Azure DevOps Boards + GitHub, Tracker on contoso/Fabrikam, repo o/r'
+		);
+		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
+	});
+
+	it('asks the questions at once when origin is not on GitHub', async () => {
+		spawnSync('git', ['remote', 'set-url', 'origin', 'https://example.com/o/app.git'], {
+			cwd: m.root,
+			env: m.env
+		});
+		const picks = ['github', 'o/r', 'github', 'o/r', 'make check', ['make check'], '', true];
+		expect(await initUi(picks)).toBe(0);
+		expect(offered[0]?.[0]).toBe('Tracker');
+		expect(summary()).toContain('  GitHub Issues + GitHub, repo o/r');
+	});
+
+	it('stops after the writes under --no-tour, with the recap', async () => {
+		makefile('check');
+		expect(await tourUi([true], ['init', '--no-tour'])).toBe(0);
+		expect(offered).toEqual([[SUMMARY_QUESTION, true]]);
+		expect(existsSync(written())).toBe(true);
+		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
+		expect(issuesOpened()).toEqual([]);
+		expect(out.at(-1)).toBe(ansiRecap());
+	});
+
+	it('guesses nothing and leaves .gitignore alone under --yes', async () => {
+		expect(await initUi([], ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(offered).toEqual([]);
+		expect(existsSync(gitignore())).toBe(false);
+		expect(out.at(-1)).toBe(markdownRecap());
+	});
+
+	it.each([
+		['the .gitignore line the tour would write', ['init', '--dry-run'], true],
+		['no .gitignore write under --yes, which makes none', ['init', '--dry-run', '--yes'], false]
+	])('shows %s in a dry run, prompting for nothing', async (_what, argv, writes) => {
+		twoChecks();
+		expect(await initUi([], argv)).toBe(0);
+		expect(offered).toEqual([]);
+		expect(out).toContain(
+			'nightjar: detected several check commands; taking the first, `make test`'
+		);
+		expect(out.includes('    .gitignore, adding the line .factory/')).toBe(writes);
+		expect(out.some((l) => l.startsWith('nightjar: add `.factory/`'))).toBe(!writes);
+		expect(existsSync(written())).toBe(false);
+		expect(existsSync(gitignore())).toBe(false);
+	});
 
 	it('takes a picked check and the ticked allowed commands', async () => {
-		writeFileSync(join(m.root, 'Makefile'), 'test:\n\techo ok\n');
-		writeFileSync(join(m.root, 'go.mod'), 'module x\n');
+		twoChecks();
 		const code = await initUi([
-			'github',
-			'',
-			'github',
-			'',
+			'go test ./...',
+			false,
+			...github4,
 			'go test ./...',
 			['make test'],
 			'make lint',
-			false
+			true
 		]);
 		expect(code).toBe(0);
 		expect(m.readConfig()).toMatchObject({
@@ -736,47 +1314,645 @@ describe('nightjar init on a terminal, with select prompts', () => {
 	});
 
 	it('refuses a list of numbers typed as my own check', async () => {
-		writeFileSync(join(m.root, 'Makefile'), 'test:\n\techo ok\n');
-		writeFileSync(join(m.root, 'go.mod'), 'module x\n');
-		const own = '\0own';
-		const picks = ['github', '', 'github', '', own, '1,2', 'make check', [], '', false];
-		expect(await initUi(picks)).toBe(0);
+		twoChecks();
+		expect(await initUi(['\0own', '1,2', 'make check', true])).toBe(0);
 		expect(transcript.join('\n')).toContain('the check is a single command');
 		expect(m.readConfig()).toMatchObject({ check: 'make check' });
 	});
 
 	it('shows the longer help for ?, and takes the answer after it', async () => {
-		const picks = ['github', '', 'github', '', '?', 'make check', ['make check'], '', false];
-		expect(await initUi(picks)).toBe(0);
+		expect(await initUi(['?', 'make check', true])).toBe(0);
 		expect(transcript.join('\n')).toContain('Keep it fast and deterministic');
 		expect(m.readConfig()).toMatchObject({ check: 'make check' });
 	});
 
 	it('warns about a check that can never fail after the prompt, not inside it', async () => {
-		expect(await initUi(['github', '', 'github', '', 'true', ['true'], '', false])).toBe(0);
+		expect(await initUi(['true', true])).toBe(0);
 		expect(out.join('\n')).toContain('`true` can never fail');
 		expect(transcript).not.toContain('<printed during a prompt>');
 	});
 
-	it('says it was cancelled when the person cancels the doctor question', async () => {
-		const picks = ['github', '', 'github', '', 'make check', ['make check'], '', 'y', null];
-		expect(await initUi(picks)).toBe(0);
-		expect(out.join('\n')).toContain('cancelled at: Run `nightjar doctor` now?');
-		expect(existsSync(written())).toBe(true);
+	it('writes nothing when the person cancels a question', async () => {
+		const prompter = { ...withUi([]), text: () => Promise.resolve(null) };
+		expect(await initUi([], ['init'], prompter)).toBe(2);
+		expect(err.join('\n')).toContain('cancelled');
+		expect(existsSync(written())).toBe(false);
 	});
 
-	it('writes nothing when the person cancels', async () => {
-		const prompter = withUi([]);
-		const code = await runNightjar(['init'], {
+	describe('with an Azure DevOps origin', () => {
+		const FEATURE_QUESTION =
+			'Work item type that plays the Feature, such as Feature, Epic or Product Backlog Item';
+		const TICKET_QUESTION = 'Work item type of a Ticket, for `nightjar create`';
+		let ado: FakeAzureDevOps;
+		beforeEach(() => {
+			ado = azureProject();
+			setOrigin('https://dev.azure.com/contoso/Fabrikam/_git/fabrikam-app');
+			makefile('check');
+		});
+
+		it('asks one yes or no, and writes a factory.json with ticketType', async () => {
+			expect(await initUi([true], ['init'], undefined, ado)).toBe(0);
+			expect(err).toEqual([]);
+			expect(offered).toEqual([[SUMMARY_QUESTION, true]]);
+			expect(summary()).toEqual([
+				'nightjar: this is what init will do:',
+				'  Azure DevOps Boards + Azure Repos, repo contoso/Fabrikam/fabrikam-app',
+				'  check: make check',
+				'  commands the Coding agent may run: make check',
+				'  write:',
+				'    factory.json',
+				'    .gitignore, adding the line .factory/',
+				'  create no Signal labels: Azure DevOps shows Signals as tags on first use',
+				'  logins checked:',
+				'    Azure CLI for the Tracker, on contoso/Fabrikam',
+				'    Azure CLI for the Code host, on contoso/Fabrikam/fabrikam-app',
+				'    claude, signed in to your Claude plan',
+				'No asks each question, with these as the defaults. Any answer can be edited later in factory.json.',
+				SUMMARY_QUESTION
+			]);
+			expect(m.readConfig()).toEqual({
+				$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
+				...azurePair('Feature', 'User Story'),
+				check: 'make check',
+				allowedCommands: ['make check']
+			});
+		});
+
+		it('asks for the two types of a custom process, then the one yes or no', async () => {
+			ado.process = { custom: 'Contoso XML' };
+			expect(await initUi(['Epic', 'Task', true], ['init'], undefined, ado)).toBe(0);
+			expect(offered).toEqual([
+				[FEATURE_QUESTION, 'Feature'],
+				[TICKET_QUESTION, undefined],
+				[SUMMARY_QUESTION, true]
+			]);
+			expect(out.join('\n')).toContain('the process of contoso/Fabrikam, Contoso XML, is not');
+			expect(m.readConfig()).toMatchObject(azurePair('Epic', 'Task'));
+		});
+
+		it('takes no empty Ticket type where the process names none', async () => {
+			ado.process = { custom: 'Contoso XML' };
+			expect(await initUi(['', '', 'Task', true], ['init'], undefined, ado)).toBe(0);
+			expect(transcript).toContain('name the work item type of a Ticket, such as User Story');
+			expect(m.readConfig()).toMatchObject(azurePair('Feature', 'Task'));
+		});
+
+		it('asks each question on no, with the guesses as the defaults', async () => {
+			ado.process = { system: 'Scrum' };
+			const azure = ['azure-devops', '', ''];
+			const picks = [false, ...azure, '', '', ...azure, '', '', ['make check'], '', true];
+			expect(await initUi(picks, ['init'], undefined, ado)).toBe(0);
+			expect(offered.slice(1, 10)).toEqual([
+				['Tracker', 'azure-devops'],
+				['Azure DevOps organization, as in dev.azure.com/<organization>', 'contoso'],
+				['Project that holds the Features', 'Fabrikam'],
+				[FEATURE_QUESTION, 'Feature'],
+				[TICKET_QUESTION, 'Product Backlog Item'],
+				['Code host', 'azure-devops'],
+				['Azure DevOps organization, as in dev.azure.com/<organization>', 'contoso'],
+				['Project that holds the repo', 'Fabrikam'],
+				['Git repo on Azure Repos, by name', 'fabrikam-app']
+			]);
+			expect(m.readConfig()).toMatchObject(azurePair('Feature', 'Product Backlog Item'));
+		});
+	});
+
+	describe('the tour makes the first Feature', () => {
+		const SENTENCE_QUESTION = 'What should your first Feature do, in one sentence?';
+		const MAKE_QUESTION = 'Make this Feature and its Ticket on the Tracker?';
+		const NOTE = "Add a short 'Built with Nightjar' note to the README";
+		const CREATE = 'Create a README with one line about this repo';
+		const bodyOf = (sentence: string) =>
+			`${sentence}\n\n## Acceptance criteria\n\n- [ ] ${sentence}\n- [ ] the check passes`;
+		const tracked = () => new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		const doctor = (ado?: FakeAzureDevOps) =>
+			runNightjar(['doctor', '1'], {
+				os: { platform: 'linux', kernel: '' },
+				cwd: m.root,
+				env: m.env,
+				gh: github.gh,
+				...(ado === undefined ? {} : { request: ado.request })
+			});
+		// what is shown between the line that introduces the Feature and the question to make it
+		const shown = () =>
+			transcript.slice(
+				transcript.indexOf('nightjar: this is your first Feature and its one Ticket:') + 1,
+				transcript.indexOf(MAKE_QUESTION)
+			);
+
+		beforeEach(() => {
+			// no issue yet, so the Feature is #1 and its Ticket #2
+			github = new FakeGitHub('o/r', 'ann');
+			makefile('check');
+		});
+
+		it.each([
+			['the README note in a repo with a README', 'README.md', NOTE],
+			['a README of any extension', 'readme.rst', NOTE],
+			['a new README in a repo without one', null, CREATE]
+		])('offers %s, and takes it with Enter', async (_what, readme, sentence) => {
+			if (readme !== null) writeFileSync(join(m.root, readme), 'hello\n');
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(offered).toEqual([
+				[SUMMARY_QUESTION, true],
+				[SENTENCE_QUESTION, sentence],
+				[MAKE_QUESTION, true]
+			]);
+			expect((await tracked().feature('1')).title).toBe(sentence);
+		});
+
+		it('makes a Feature with no Signal and its one Ticket ready, as shown, then the recap', async () => {
+			const sentence = 'Say hello in the README';
+			expect(await tourUi([true, sentence, true])).toBe(0);
+			expect(err).toEqual([]);
+			expect(shown()).toEqual([
+				`  Feature: ${sentence}`,
+				`    ${sentence}`,
+				`  Ticket: ${sentence}`,
+				`    ${sentence}`,
+				'',
+				'    ## Acceptance criteria',
+				'',
+				`    - [ ] ${sentence}`,
+				'    - [ ] the check passes'
+			]);
+			expect(await tracked().feature('1')).toEqual({
+				id: '1',
+				title: sentence,
+				body: sentence
+			});
+			expect((await tracked().standing('1')).signals).toEqual([]);
+			const tickets = await tracked().tickets('1');
+			expect(tickets).toMatchObject([
+				{ id: '2', title: sentence, body: bodyOf(sentence), signals: ['ready'] }
+			]);
+			expect(out).toContain(`nightjar: made the Feature #1 ${sentence}`);
+			expect(out).toContain(`nightjar: made Ticket 1 as #2 ${sentence}, ready`);
+			expect(out.at(-2)).toBe(ansiRecap());
+
+			out.length = 0;
+			expect(await doctor()).toBe(0);
+			expect(out).toEqual(['nightjar: #2: ok']);
+		});
+
+		it('creates nothing on no, and ends with the recap', async () => {
+			expect(await tourUi([true, '', false])).toBe(0);
+			expect(issuesOpened()).toEqual([]);
+			expect(out).toContain('nightjar: made nothing on the Tracker');
+			expect(out.at(-1)).toBe(ansiRecap());
+		});
+
+		it.each([
+			['the sentence', [true, null], SENTENCE_QUESTION],
+			['the yes or no', [true, '', null], MAKE_QUESTION]
+		])('ends on a cancel at %s, keeping the setup', async (_what, picks, question) => {
+			// a cancelled text prompt answers null, which the scripted one would read as Enter
+			const scripted = withUi(picks);
+			const prompter: Prompter = {
+				...scripted,
+				text: (message, fallback, accept) =>
+					picks[1] === null ? Promise.resolve(null) : scripted.text(message, fallback, accept)
+			};
+			expect(await tourUi(picks, ['init'], prompter)).toBe(2);
+			expect(err.join('\n')).toContain(`cancelled at: ${question}`);
+			expect(existsSync(written())).toBe(true);
+			expect(issuesOpened()).toEqual([]);
+		});
+
+		it.each([
+			['that opens a code block', '```'],
+			['that reads as a Model line', 'Model: opus'],
+			['too long for a title', 'a'.repeat(256)]
+		])('asks again for a sentence %s', async (_what, refused) => {
+			expect(await tourUi([true, refused, 'Say hello', true])).toBe(0);
+			expect((await tracked().feature('1')).title).toBe('Say hello');
+		});
+
+		it('says what it made before a fault of the Tracker, and exits 1', async () => {
+			const real = github.gh;
+			const failing: GhRunner = (args) =>
+				args.some((a) => a.endsWith('/sub_issues'))
+					? Promise.resolve({
+							ok: false,
+							out: '',
+							err: 'gh: Server Error (HTTP 500)',
+							missing: false
+						})
+					: real(args);
+			Object.assign(github, { gh: failing });
+			expect(await tourUi([true, '', true])).toBe(1);
+			expect(err.join('\n')).toContain('made before it: #1. Nothing was undone.');
+			expect(err.join('\n')).toContain('nightjar create');
+			expect(out.join('\n')).toContain('From here on');
+		});
+
+		it('says why a Tracker without a Ticket type makes none, and ends with the recap', async () => {
+			const argv = [
+				'init',
+				'--tracker',
+				'azure-devops',
+				'--tracker-organization',
+				'contoso',
+				'--tracker-project',
+				'Fabrikam',
+				'--code-host',
+				'github',
+				'--check',
+				'make check'
+			];
+			expect(await tourUi(['', '', '', ['make check'], '', true], argv)).toBe(0);
+			expect(out.join('\n')).toContain(
+				'nightjar: no first Feature made: factory.json: tracker.ticketType: name the work item type'
+			);
+			expect(offered.map(([q]) => q)).not.toContain(SENTENCE_QUESTION);
+			expect(out.at(-1)).toBe(ansiRecap());
+		});
+
+		it('makes a Feature and a child Ticket with the ready tag on Azure DevOps', async () => {
+			const ado = azureProject();
+			setOrigin('https://dev.azure.com/contoso/Fabrikam/_git/fabrikam-app');
+			expect(await tourUi([true, '', true], ['init'], undefined, ado)).toBe(0);
+			expect(err).toEqual([]);
+			const made = ado.asked.filter((c) => c.url.includes('/_apis/wit/workitems/$'));
+			expect(made.map((c) => /workitems\/\$([^?]+)/.exec(c.url)?.[1])).toEqual([
+				'Feature',
+				'User%20Story'
+			]);
+			const api = new AzureDevOpsApi('contoso', ado.signIn(), ado.request);
+			const settings = { project: 'Fabrikam', featureType: 'Feature', ticketType: 'User Story' };
+			const boards = new AzureBoardsTracker(api, settings, DEFAULT_SIGNAL_NAMES);
+			expect(await boards.tickets('1')).toMatchObject([
+				{ id: '2', title: CREATE, body: bodyOf(CREATE), signals: ['ready'] }
+			]);
+			expect(ado.tagsOf(1)).toEqual([]);
+			expect(ado.tagsOf(2)).toEqual(['ready-for-agent']);
+
+			out.length = 0;
+			expect(await doctor(ado)).toBe(0);
+			// Azure Repos of the same organization links a work item as #N
+			expect(out).toEqual(['nightjar: #2: ok']);
+		});
+
+		it.each([
+			['under --yes', ['init', '--yes', '--check', 'make check']],
+			['in a dry run', ['init', '--dry-run']]
+		])('is not taken %s', async (_how, argv) => {
+			expect(await tourUi([], argv)).toBe(0);
+			expect(offered).toEqual([]);
+			expect(issuesOpened()).toEqual([]);
+		});
+
+		it('is not taken over a factory.json that is there', async () => {
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+			expect(await tourUi([])).toBe(0);
+			expect(offered).toEqual([]);
+			expect(out.at(-1)).toBe(ansiRecap());
+		});
+	});
+
+	describe('the tour waits for the Go, then builds the first Feature', () => {
+		const SENTENCE = 'Say hello in the README';
+		const BRANCH = 'factory/1-say-hello-in-the-readme';
+		const tracked = () => new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		let env: Record<string, string>;
+		let origin: string;
+		const git = (cwd: string, ...args: string[]) =>
+			spawnSync('git', args, { cwd, env, encoding: 'utf8' }).stdout.trim();
+		// the calls the person made on the Tracker between two polls, as against init's own
+		let byPerson: Set<GhCall>;
+		const asPerson = async (act: () => Promise<void>) => {
+			const before = github.calls.length;
+			await act();
+			for (const call of github.calls.slice(before)) byPerson.add(call);
+		};
+		const initCalls = () => github.calls.filter((c) => !byPerson.has(c));
+		const pullsOpened = () =>
+			initCalls().filter((c) => c.method === 'POST' && c.path === 'repos/o/r/pulls');
+		const assign = () => asPerson(() => tracked().assign('1', 'ann'));
+		const giveGo = (id = '1') => asPerson(() => tracked().addSignal(id, 'go'));
+		// each poll does what the person does by then, the first poll's at [0]
+		const polls = (...steps: ((() => Promise<void>) | null)[]) => {
+			let n = 0;
+			const stop = new AbortController();
+			return {
+				count: () => n,
+				stop,
+				tourPoll: async () => {
+					n += 1;
+					const step = steps[n - 1];
+					if (step === undefined) stop.abort();
+					else if (step !== null) await step();
+				}
+			};
+		};
+		const tour = (wait: ReturnType<typeof polls>, extra: Record<string, string> = {}) =>
+			tourUi([true, SENTENCE, true], ['init'], undefined, undefined, {
+				env: { ...env, ...extra },
+				tourPoll: wait.tourPoll,
+				stop: wait.stop.signal
+			});
+		const goLine = 'nightjar: #1 is assigned and carries the Go: building it';
+		const readyLine = 'nightjar: your Feature #1 is ready; add the Go and run `nightjar --once`';
+
+		beforeEach(() => {
+			github = new FakeGitHub('o/r', 'ann');
+			byPerson = new Set();
+			env = {
+				...m.env,
+				// the stand-ins first; the real PATH after them holds make, which the check runs
+				PATH: `${m.env.PATH ?? ''}:${process.env.PATH ?? ''}`,
+				GIT_AUTHOR_NAME: 'Test',
+				GIT_AUTHOR_EMAIL: 'test@example.com',
+				GIT_COMMITTER_NAME: 'Test',
+				GIT_COMMITTER_EMAIL: 'test@example.com'
+			};
+			// a bare origin on a path that names github.com/o/r, so init guesses the repo and the build pushes there
+			origin = join(m.base, 'github.com', 'o', 'r.git');
+			mkdirSync(dirname(origin), { recursive: true });
+			git(m.base, 'init', '-q', '--bare', '-b', 'main', origin);
+			git(m.root, 'remote', 'set-url', 'origin', origin);
+			makefile('check');
+			writeFileSync(join(m.root, 'README.md'), 'hello\n');
+			git(m.root, 'add', '.');
+			git(m.root, 'commit', '-q', '-m', 'first');
+			git(m.root, 'push', '-q', 'origin', 'main');
+			git(m.root, 'remote', 'set-head', 'origin', 'main');
+		});
+
+		it('builds the Feature once it is assigned and carries the Go, and the recap opens with the draft pull request', async () => {
+			const wait = polls(null, assign, giveGo);
+			expect(await tour(wait)).toBe(0);
+			expect(err).toEqual([]);
+			expect(wait.count()).toBe(3);
+			expect(out).toContain('nightjar: your first Feature: https://github.com/o/r/issues/1');
+			expect(out).toContain(
+				'nightjar: to build it, assign it to yourself and add `factory-go` on the Tracker'
+			);
+			expect(out).toContain('nightjar: the build takes a few minutes and bills your Claude plan');
+			expect(out).toContain(
+				'nightjar: it works in a worktree of its own, outside this checkout, which it leaves as it is'
+			);
+			expect(out.indexOf(goLine)).toBeGreaterThan(-1);
+			const [opening] = (out.at(-1) ?? '').split('\n');
+			expect(opening).toMatch(/^Your draft pull request: https:\/\/github\.com\/o\/r\/pull\/\d+$/);
+			const pull = opening?.replace('Your draft pull request: ', '') ?? '';
+			expect(out.at(-1)).toBe(
+				recap({ go: 'factory-go', pullRequest: pull, bold: (w) => `\x1b[1m${w}\x1b[22m` })
+			);
+
+			// the build `nightjar 1` makes: its branch and commit, its pull request, its records
+			expect(git(origin, 'log', '--format=%s', BRANCH)).toContain(`${SENTENCE} (#2)`);
+			expect(pullsOpened()).toHaveLength(1);
+			expect(out).toContain(`nightjar: #1: draft pull request ${pull}`);
+			const factory = join(m.root, '.factory');
+			const ledger = readFileSync(join(factory, 'runs.jsonl'), 'utf8');
+			expect(ledger.trim().split('\n')).toHaveLength(2);
+			const logbook = readFileSync(join(factory, 'logbook', '1.jsonl'), 'utf8')
+				.trim()
+				.split('\n')
+				.map((l) => (JSON.parse(l) as { kind: string }).kind);
+			expect(logbook[0]).toBe('buildStarted');
+			expect(logbook).toContain('pullOpened');
+			const status = JSON.parse(readFileSync(join(factory, 'status.json'), 'utf8')) as {
+				doing: unknown;
+				recent: unknown[];
+			};
+			expect(status.doing).toEqual({ kind: 'off' });
+			expect(status.recent).toMatchObject([
+				{ kind: 'built', feature: '1', ticket: '2' },
+				{ kind: 'pull', feature: '1', url: pull }
+			]);
+			// the checkout holds only what init wrote; the work is on the branch
+			expect(git(m.root, 'status', '--porcelain')).toBe('?? .gitignore\n?? factory.json');
+		}, 30_000);
+
+		it('never gives the Go or assigns the Feature itself', async () => {
+			expect(await tour(polls(assign, giveGo))).toBe(0);
+			// creating the Signal labels on the repo is no Go given to an issue
+			const onIssues = initCalls().filter(
+				(c) => c.method !== 'GET' && /^repos\/o\/r\/issues\/\d+\//.test(c.path)
+			);
+			expect(onIssues.length).toBeGreaterThan(0);
+			const given = onIssues.filter(
+				(c) => c.path.endsWith('/assignees') || JSON.stringify(c.fields).includes('factory-go')
+			);
+			expect(given).toEqual([]);
+		}, 30_000);
+
+		it('says once each that the Go lacks the assignment and that it is on the Ticket, and waits on', async () => {
+			const wait = polls(() => giveGo('2'), null, giveGo, null, null);
+			expect(await tour(wait)).toBe(0);
+			expect(wait.count()).toBe(6);
+			const onTicket =
+				'nightjar: the Go is on the Ticket #2, not on the Feature; take it off #2 and add it to #1';
+			const unassigned = 'nightjar: #1 carries the Go but is not assigned to you; assign it to you';
+			expect(out.filter((l) => l === onTicket)).toHaveLength(1);
+			expect(out.filter((l) => l === unassigned)).toHaveLength(1);
+			expect(out.indexOf(onTicket)).toBeLessThan(out.indexOf(unassigned));
+			expect(out).not.toContain(goLine);
+			expect(out.at(-1)).toBe(readyLine);
+		});
+
+		it('ends on Ctrl-C with exit 0, naming the Feature and `nightjar --once`, and builds nothing', async () => {
+			const wait = polls(assign);
+			expect(await tour(wait)).toBe(0);
+			expect(err).toEqual([]);
+			expect(out.at(-2)).toBe(ansiRecap());
+			expect(out.at(-1)).toBe(readyLine);
+			expect(m.calls('claude')).not.toContain('--session-id');
+			expect(git(origin, 'branch', '--list', BRANCH)).toBe('');
+			expect(pullsOpened()).toEqual([]);
+			expect((await tracked().standing('1')).signals).toEqual([]);
+		});
+
+		it('ends with the Next step of a Ticket handed back, and how to give the Go again', async () => {
+			// `nightjar 1` exits 0 on a Feature that built nothing, and so does the tour
+			expect(await tour(polls(assign, giveGo), { FAKE_CLAUDE_QUESTIONS: '1' })).toBe(0);
+			expect((await tracked().standing('2')).signals).toContain('needsInfo');
+			const said = github.said(2).at(-1) ?? '';
+			const step = said.slice(0, said.indexOf('\n\n---\n_Built by Nightjar._'));
+			expect(step).toContain('**Next step**');
+			const at = out.indexOf('nightjar: Nightjar handed back the Ticket #2, and said on it:');
+			expect(at).toBeGreaterThan(out.indexOf(ansiRecap()));
+			expect(out.slice(at + 1, -1)).toEqual(
+				step.split('\n').map((line) => (line === '' ? '' : `  ${line}`))
+			);
+			expect(out.at(-1)).toBe(
+				'nightjar: to build it again, give the Go again: on #1, remove `needs-info` and add `factory-go` (keep it assigned to you), then run `nightjar --once`'
+			);
+			expect(out.join('\n')).not.toContain('Your draft pull request');
+		}, 30_000);
+	});
+});
+
+// a project as the origins below name it, with its repo
+function azureProject() {
+	const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+	ado.repository('fabrikam-app');
+	return ado;
+}
+
+const setOrigin = (url: string) =>
+	spawnSync('git', ['remote', 'set-url', 'origin', url], { cwd: m.root, env: m.env });
+
+const azurePair = (featureType: string, ticketType: string) => {
+	const where = { type: 'azure-devops', organization: 'contoso', project: 'Fabrikam' };
+	return {
+		tracker: { ...where, featureType, ticketType },
+		codeHost: { ...where, repo: 'fabrikam-app' }
+	};
+};
+
+describe('nightjar init from an Azure DevOps origin', () => {
+	let ado: FakeAzureDevOps;
+	beforeEach(() => {
+		ado = azureProject();
+		setOrigin('https://dev.azure.com/contoso/Fabrikam/_git/fabrikam-app');
+	});
+
+	const yes = (...flags: string[]) =>
+		runNightjar(['init', '--yes', '--check', 'make check', ...flags], {
 			os: { platform: 'linux', kernel: '' },
 			cwd: m.root,
 			env: m.env,
 			gh: github.gh,
-			prompter: { ...prompter, select: () => Promise.resolve(null) }
+			request: ado.request
 		});
-		expect(code).toBe(2);
-		expect(err.join('\n')).toContain('cancelled');
+	const dryRun = () =>
+		runNightjar(['init', '--dry-run', '--check', 'make check'], {
+			os: { platform: 'linux', kernel: '' },
+			cwd: m.root,
+			env: m.env,
+			gh: github.gh,
+			request: ado.request
+		});
+	const processReads = () => ado.asked.filter((c) => c.url.includes('/_apis/projects/'));
+
+	it.each([
+		'https://dev.azure.com/contoso/Fabrikam/_git/fabrikam-app',
+		'git@ssh.dev.azure.com:v3/contoso/Fabrikam/fabrikam-app',
+		'contoso@vs-ssh.visualstudio.com:v3/contoso/Fabrikam/fabrikam-app',
+		'https://contoso.visualstudio.com/Fabrikam/_git/fabrikam-app'
+	])('takes the organization, project and repo from %s', async (url) => {
+		setOrigin(url);
+		expect(await yes()).toBe(0);
+		expect(err).toEqual([]);
+		expect(m.readConfig()).toMatchObject(azurePair('Feature', 'User Story'));
+	});
+
+	it.each<[string, FakeProcess, string, string]>([
+		['Agile', { system: 'Agile' }, 'Feature', 'User Story'],
+		['Scrum', { system: 'Scrum' }, 'Feature', 'Product Backlog Item'],
+		['Basic', { system: 'Basic' }, 'Epic', 'Issue'],
+		['CMMI', { system: 'CMMI' }, 'Feature', 'Requirement'],
+		[
+			'one that inherits from Scrum',
+			{ inherited: 'Contoso Scrum', from: 'Scrum' },
+			'Feature',
+			'Product Backlog Item'
+		]
+	])('takes the types of the process: %s', async (_name, process, feature, ticket) => {
+		ado.process = process;
+		expect(await yes()).toBe(0);
+		expect(m.readConfig()).toMatchObject(azurePair(feature, ticket));
+	});
+
+	it('names both types as missing under --yes on a custom process, and writes nothing', async () => {
+		ado.process = { custom: 'Contoso XML' };
+		expect(await yes()).toBe(2);
+		expect(err.join('\n')).toContain('pass --tracker-feature-type');
+		expect(err.join('\n')).toContain('pass --tracker-ticket-type');
 		expect(existsSync(written())).toBe(false);
+	});
+
+	it('names only the type no flag gives on a custom process', async () => {
+		ado.process = { custom: 'Contoso XML' };
+		expect(await yes('--tracker-feature-type', 'Epic')).toBe(2);
+		expect(err.join('\n')).not.toContain('pass --tracker-feature-type');
+		expect(err.join('\n')).toContain('pass --tracker-ticket-type');
+	});
+
+	it('reads no process when flags name both types', async () => {
+		ado.process = { custom: 'Contoso XML' };
+		const types = ['--tracker-feature-type', 'Epic', '--tracker-ticket-type', 'Task'];
+		expect(await yes(...types)).toBe(0);
+		expect(m.readConfig()).toMatchObject(azurePair('Epic', 'Task'));
+		expect(processReads()).toEqual([]);
+	});
+
+	it('says why a process cannot be read, and takes it as one that names no types', async () => {
+		ado.failNext(/_apis\/projects\//, 403);
+		expect(await yes()).toBe(2);
+		expect(out.join('\n')).toContain('could not read the process of contoso/Fabrikam: ');
+		expect(err.join('\n')).toContain('pass --tracker-ticket-type');
+		expect(existsSync(written())).toBe(false);
+	});
+
+	it('lets field flags win over the guesses', async () => {
+		ado.repository('other-app');
+		const flags = ['--tracker-ticket-type', 'Bug', '--code-host-repo', 'other-app'];
+		expect(await yes(...flags)).toBe(0);
+		expect(m.readConfig()).toMatchObject({
+			tracker: { featureType: 'Feature', ticketType: 'Bug' },
+			codeHost: { repo: 'other-app' }
+		});
+	});
+
+	it('refuses an empty Ticket type, which is always written here', async () => {
+		expect(await yes('--tracker-ticket-type', '')).toBe(2);
+		expect(err.join('\n')).toContain('name the work item type of a Ticket');
+		expect(existsSync(written())).toBe(false);
+	});
+
+	it('keeps the mixed pair a flag names, with the other half from origin', async () => {
+		expect(await yes('--code-host', 'github', '--code-host-repo', 'o/r')).toBe(0);
+		expect(m.readConfig()).toMatchObject({
+			tracker: { organization: 'contoso', project: 'Fabrikam', featureType: 'Feature' },
+			codeHost: { type: 'github', repo: 'o/r' }
+		});
+		expect(JSON.stringify(m.readConfig())).not.toContain('ticketType');
+		expect(processReads()).toEqual([]);
+	});
+
+	it('reads no process before the sign-in is checked', async () => {
+		m.env.FAKE_AZ_SIGNED_OUT = '1';
+		expect(await yes()).toBe(2);
+		expect(err.join('\n')).toMatch(/FAIL {2}Tracker: .*az login/);
+		expect(processReads()).toEqual([]);
+	});
+
+	it('shows the guesses in a dry run, and writes nothing', async () => {
+		ado.process = { system: 'Basic' };
+		expect(await dryRun()).toBe(0);
+		const shown = out.join('\n');
+		expect(shown).toContain(
+			'  Azure DevOps Boards + Azure Repos, repo contoso/Fabrikam/fabrikam-app'
+		);
+		expect(shown).toContain('"featureType": "Epic"');
+		expect(shown).toContain('"ticketType": "Issue"');
+		expect(shown).not.toContain('<missing>');
+		expect(existsSync(written())).toBe(false);
+	});
+
+	it('shows both types as missing in a dry run on a custom process', async () => {
+		ado.process = { custom: 'Contoso XML' };
+		expect(await dryRun()).toBe(0);
+		const shown = out.join('\n');
+		expect(shown).toContain('"featureType": "<missing>"');
+		expect(shown).toContain('"ticketType": "<missing>"');
+		expect(shown).toContain('pass --tracker-feature-type');
+		expect(shown).toContain('pass --tracker-ticket-type');
+	});
+
+	it('guesses nothing from it for piped answers', async () => {
+		expect(await init([])).toBe(2);
+		expect(asked).toEqual(['Tracker: github, azure-devops, module [github]: ']);
+		expect(processReads()).toEqual([]);
 	});
 });
 
@@ -787,6 +1963,13 @@ describe('nightjar init --skills', () => {
 		expect(await init([], {}, ['init', '--skills'])).toBe(0);
 		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
 		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
+		// the nightjar plugin's skills, each renamed as the folder it is copied to
+		expect(readFileSync(skillFile('nightjar-setup'), 'utf8')).toMatch(
+			/^---\nname: nightjar-setup\n/
+		);
+		expect(readFileSync(skillFile('nightjar-feature'), 'utf8')).toMatch(
+			/^---\nname: nightjar-feature\n/
+		);
 		expect(asked).toEqual([]);
 		expect(existsSync(written())).toBe(false);
 		expect(out.join('\n')).toContain('installed the skill nightjar-setup');

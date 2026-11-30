@@ -1,21 +1,49 @@
-// `nightjar init`: a repo with a factory.json is not asked again; else it asks, offering what the repo holds, and shows what it will write before it writes.
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour. --skills only copies the nightjar plugin's skills into .claude/skills.
+import {
+	appendFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { askOnStdin, type Ask } from './ask.js';
-import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import {
+	azureRepoFromRemote,
+	openAzureDevOps,
+	projectProcess,
+	type AzureDevOpsRequest,
+	type AzureRepo,
+	type WorkItemTypes
+} from './azure-devops/index.js';
 import { runCheck } from './check.js';
-import { checkMachine, Refusal } from './checks.js';
+import {
+	checkLogins,
+	checkMachine,
+	checkPrerequisites,
+	Refusal,
+	type CheckOptions,
+	type Line
+} from './checks.js';
 import { CONFIG_FILE, ConfigError, ConfigSchema, loadConfig, type Config } from './config.js';
+import { makeFeature, type Made } from './create.js';
 import { detectChecks, detectTools, type Detected } from './detect-check.js';
-import { dryRunReady, failures, printLines } from './doctor.js';
+import { failures, printLines } from './doctor.js';
+import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
 import { repoFromRemote, type GhRunner } from './github/api.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { clackPrompter, type Prompter } from './prompter.js';
+import { recap } from './recap.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
+import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
+import type { FeatureOutcome } from './build.js';
+import { endsWithFooter, FOOTER } from './footer.js';
+import { linksFor } from './ui-links.js';
 
 // How each question is answered: by its flag, else by its default under --yes, else by asking.
 interface Answering {
@@ -25,6 +53,8 @@ interface Answering {
 	readonly yes: boolean;
 	// each flag's value, by its name without the dashes, such as `check` or `tracker-repo`
 	readonly flags: ReadonlyMap<string, string>;
+	// a dry run's: told of each value --yes would refuse at for want of a default, so the rest is still answered
+	readonly missing?: (line: string) => void;
 }
 
 export interface InitOptions extends Answering {
@@ -32,10 +62,31 @@ export interface InitOptions extends Answering {
 	readonly env: Env;
 	readonly os: Os;
 	readonly useApiKey: boolean;
+	readonly dryRun: boolean;
+	readonly noTour: boolean;
 	readonly profile?: string;
 	readonly request?: AzureDevOpsRequest;
 	readonly gh?: GhRunner;
+	// what an Azure DevOps origin names, the default of each Azure DevOps question
+	readonly azure?: AzureRepo;
+	// set when that origin sets up Boards and Azure Repos: the Tracker project's types, null where its process names none
+	readonly process?: { readonly types: WorkItemTypes | null };
+	// builds the tour's first Feature as `nightjar <id>` does; left out, the tour ends once the Feature is made
+	readonly build?: TourBuild;
+	// waited between two reads of the first Feature; a few seconds unless a spec passes its own
+	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
+	// ends the wait for the Go; Ctrl-C unless a spec passes its own
+	readonly stop?: AbortSignal;
 }
+
+// A build of one Feature, as `nightjar <id>` runs it: its exit code, and how the Feature ended, null when nothing was built or a fault ended it.
+export type TourBuild = (
+	feature: ItemId,
+	how: { readonly useApiKey: boolean; readonly profile?: string }
+) => Promise<{ readonly code: number; readonly outcome: FeatureOutcome | null }>;
+
+// stands in a dry run for a value nothing gives; the schema takes it as an organization or project, which the Code host takes from the Tracker
+const MISSING = '<missing>';
 
 // the published schema, so a repo that is no npm project gets editor completion too
 const SCHEMA_URL = 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json';
@@ -78,8 +129,12 @@ async function answer(
 		return text;
 	}
 	if (o.yes) {
-		if (fallback === undefined)
-			throw new Refusal(`--yes found no default for: ${question}; pass --${flag}`);
+		if (fallback === undefined) {
+			const lacking = `--yes found no default for: ${question}; pass --${flag}`;
+			if (o.missing === undefined) throw new Refusal(lacking);
+			o.missing(lacking);
+			return MISSING;
+		}
 		const problem = accept(fallback);
 		if (problem !== null) throw new Refusal(`--yes: ${fallback} will not do: ${problem}`);
 		return fallback;
@@ -132,9 +187,9 @@ const probing = (
 		)
 });
 
-async function origin(root: string, env: Env): Promise<string | null> {
+async function originUrl(root: string, env: Env): Promise<string | null> {
 	const got = await run('git', ['remote', 'get-url', 'origin'], root, env);
-	return got.ok ? repoFromRemote(got.out) : null;
+	return got.ok ? got.out : null;
 }
 
 const kindOf = (text: string): string | null =>
@@ -195,12 +250,57 @@ async function askTicketType(o: Answering): Promise<string> {
 	return ticket.trim();
 }
 
+const FEATURE_TYPE_QUESTION =
+	'Work item type that plays the Feature, such as Feature, Epic or Product Backlog Item';
+const FEATURE_TYPE_HELP =
+	'The work item type Nightjar reads as a Feature; its children are the Tickets.';
+
+// The two types where an Azure DevOps origin sets up the pair: the process's as the defaults, and a Ticket's always written.
+async function processTypes(o: Answering, read: WorkItemTypes | null): Promise<WorkItemTypes> {
+	const lacking: string[] = [];
+	// --yes names every type it lacks at once, not the first alone
+	const asking =
+		o.yes && o.missing === undefined
+			? { ...o, missing: (line: string) => void lacking.push(line) }
+			: o;
+	const interview = probing(asking, 'tracker', ConfigSchema.shape.tracker, {
+		type: 'azure-devops',
+		organization: 'x',
+		project: 'x'
+	});
+	const featureType = await interview.field(
+		'featureType',
+		FEATURE_TYPE_QUESTION,
+		FEATURE_TYPE_HELP,
+		// --yes takes no type the process does not name
+		read?.featureType ?? (o.yes ? undefined : 'Feature')
+	);
+	const ticketType = await answer(
+		asking,
+		'tracker-ticket-type',
+		'Work item type of a Ticket, for `nightjar create`',
+		read?.ticketType,
+		(text) => (/\S/.test(text) ? null : 'name the work item type of a Ticket, such as User Story'),
+		{ short: 'The type `nightjar create` gives the Tickets it makes, such as User Story.' }
+	);
+	if (lacking.length > 0) throw new Refusal(lacking.join('\nnightjar: '));
+	return { featureType, ticketType };
+}
+
+// What a section's questions offer: its kind, and what is known of where it is.
+interface SectionGuess {
+	readonly kind: Kind;
+	readonly organization?: string;
+	readonly project?: string;
+	readonly repo?: string;
+}
+
 // One of Tracker and Code host: its type, then what that type needs.
 async function section(
 	o: InitOptions,
 	which: 'tracker' | 'codeHost',
 	fromOrigin: string | null,
-	guess: { kind: Kind; organization?: string; project?: string }
+	guess: SectionGuess
 ): Promise<{ section: Section; organization?: string; project?: string }> {
 	const schema = ConfigSchema.shape[which];
 	const label = which === 'tracker' ? 'Tracker' : 'Code host';
@@ -256,7 +356,8 @@ async function section(
 		const repo = await interview.field(
 			'repo',
 			'Git repo on Azure Repos, by name',
-			'The name of the repo in Azure Repos that the branch is pushed to.'
+			'The name of the repo in Azure Repos that the branch is pushed to.',
+			guess.repo
 		);
 		return {
 			section: { type: 'azure-devops', organization, project, repo },
@@ -264,13 +365,19 @@ async function section(
 			project
 		};
 	}
-	const featureType = await interview.field(
-		'featureType',
-		'Work item type that plays the Feature, such as Feature, Epic or Product Backlog Item',
-		'The work item type Nightjar reads as a Feature; its children are the Tickets.',
-		'Feature'
-	);
-	const ticketType = await askTicketType(o);
+	const types =
+		o.process === undefined
+			? {
+					featureType: await interview.field(
+						'featureType',
+						FEATURE_TYPE_QUESTION,
+						FEATURE_TYPE_HELP,
+						'Feature'
+					),
+					ticketType: await askTicketType(o)
+				}
+			: await processTypes(o, o.process.types);
+	const { featureType, ticketType } = types;
 	return {
 		section: {
 			type: 'azure-devops',
@@ -309,15 +416,15 @@ const ALLOWED_HELP: Help = {
 	]
 };
 
-// The check command: offered from what the repo holds, else asked for with a placeholder to go by.
-async function askCheck(o: InitOptions): Promise<string> {
+// The check command: offered from what the repo holds, else asked for with a placeholder to go by. A `guess` taken before is offered over what is found.
+async function askCheck(o: InitOptions, guess?: string): Promise<string> {
 	const found = detectChecks(o.root);
 	const question = 'Command that checks the work, run after each Ticket';
 	const named = o.flags.has('check');
 	if (found.length === 0 || named) {
 		const hint = o.yes ? '' : '; try a placeholder such as `make check`';
 		if (!named) say(`no check command detected in this repo${hint}`);
-		return answer(o, 'check', question, undefined, checkProblem, CHECK_HELP);
+		return answer(o, 'check', question, guess, checkProblem, CHECK_HELP);
 	}
 	if (found.length === 1) {
 		const [only] = found;
@@ -325,7 +432,7 @@ async function askCheck(o: InitOptions): Promise<string> {
 	} else if (o.yes) {
 		say(`detected several check commands; taking the first, \`${found[0]?.command ?? ''}\``);
 	} else if (o.prompter !== undefined) {
-		return pickCheck(o.prompter, found, o, question);
+		return pickCheck(o.prompter, found, o, question, guess ?? found[0]?.command);
 	} else {
 		say('detected several check commands; pick one number, or type your own command:');
 		found.forEach((d, i) => {
@@ -336,7 +443,7 @@ async function askCheck(o: InitOptions): Promise<string> {
 		o,
 		'check',
 		question,
-		found[0]?.command,
+		guess ?? found[0]?.command,
 		(t) => {
 			// A list such as `1,2` is not a command; the check is one command.
 			if (/^[\d\s,]+$/.test(t) && !/^\d+$/.test(t))
@@ -358,20 +465,23 @@ async function pickCheck(
 	prompter: Prompter,
 	found: readonly Detected[],
 	o: Answering,
-	question: string
+	question: string,
+	initial: string | undefined
 ): Promise<string> {
 	prompter.note(CHECK_HELP.short);
+	// a command that was typed, not detected, is offered again where it was typed
+	const own = found.some((d) => d.command === initial) ? undefined : initial;
 	const got = await prompter.select(
 		question,
 		[
 			...found.map((d) => ({ value: d.command, label: d.command, hint: `from ${d.source}` })),
 			{ value: OWN_CHECK, label: 'Type my own command' }
 		],
-		found[0]?.command
+		own === undefined ? initial : OWN_CHECK
 	);
 	const picked = orCancel(got, question);
 	if (picked !== OWN_CHECK) return picked;
-	return answer(o, 'check', 'Command that checks the work', undefined, checkProblem, CHECK_HELP);
+	return answer(o, 'check', 'Command that checks the work', own, checkProblem, CHECK_HELP);
 }
 
 // A typed check command, or why it will not do; a list such as `1,2` is not one command.
@@ -434,25 +544,88 @@ async function askAllowed(o: Answering, suggested: readonly string[]): Promise<s
 	return [...new Set([...picked, ...splitCommands(more)])];
 }
 
-async function interview(o: InitOptions, fromOrigin: string | null): Promise<Answers> {
-	const tracker = await section(o, 'tracker', fromOrigin, { kind: 'github' });
+// The Tracker, then the Code host. An Azure DevOps origin says where both are; else the Code host is guessed to be on the Tracker's own service.
+async function askPair(o: InitOptions, fromOrigin: string | null) {
+	const azure: SectionGuess | undefined =
+		o.azure === undefined ? undefined : { kind: 'azure-devops', ...o.azure };
+	const tracker = await section(o, 'tracker', fromOrigin, azure ?? { kind: 'github' });
 	const kind = tracker.section.type as Kind;
-	const codeHost = await section(o, 'codeHost', fromOrigin, {
-		kind: kind === 'module' ? 'github' : kind,
-		...(tracker.organization === undefined ? {} : { organization: tracker.organization }),
-		...(tracker.project === undefined ? {} : { project: tracker.project })
-	});
-	const check = await askCheck(o);
-	warnIfNeverFails(check);
-	const suggested = [...new Set([check, ...detectTools(o.root).map((d) => d.command)])];
-	const allowedCommands = await askAllowed(o, suggested);
-	const config = {
-		$schema: SCHEMA_URL,
-		tracker: tracker.section,
-		codeHost: codeHost.section,
-		check,
-		allowedCommands
-	};
+	const codeHost = await section(
+		o,
+		'codeHost',
+		fromOrigin,
+		azure ?? {
+			kind: kind === 'module' ? 'github' : kind,
+			...(tracker.organization === undefined ? {} : { organization: tracker.organization }),
+			...(tracker.project === undefined ? {} : { project: tracker.project })
+		}
+	);
+	return { tracker: tracker.section, codeHost: codeHost.section };
+}
+
+// The pair init knows before it asks anything: what --yes would take from the flags and origin; null when only a question or a flag can tell.
+async function knownPair(o: InitOptions, fromOrigin: string | null): Promise<Config | null> {
+	try {
+		const pair = await askPair({ ...o, yes: true }, fromOrigin);
+		// the logins read the pair alone, so the check stands in for the one asked later
+		const parsed = ConfigSchema.safeParse({ ...pair, check: 'true', allowedCommands: [] });
+		return parsed.success ? parsed.data : null;
+	} catch (fault) {
+		// the interview refuses the same value again, after the machine is checked
+		if (fault instanceof Refusal) return null;
+		throw fault;
+	}
+}
+
+// Where an Azure DevOps origin sets up Boards and Azure Repos, the options with the types the Tracker project's process names; else as they are.
+async function readProcess(o: InitOptions, known: Config | null): Promise<InitOptions> {
+	if (o.azure === undefined || known === null) return o;
+	const { tracker, codeHost } = known;
+	if (tracker.type !== 'azure-devops' || codeHost.type !== 'azure-devops') return o;
+	// flags that name both types leave nothing to read
+	if (o.flags.has('tracker-feature-type') && o.flags.has('tracker-ticket-type'))
+		return { ...o, process: { types: null } };
+	const { organization, project } = tracker;
+	const where = `${organization}/${project}`;
+	try {
+		const api = openAzureDevOps(organization, o.root, o.env, undefined, o.request);
+		const { name, types } = await projectProcess(api, project);
+		if (types === null) {
+			say(
+				`the process of ${where}, ${name}, is not Agile, Scrum, Basic or CMMI and inherits from none, so its work item types cannot be guessed`
+			);
+		}
+		return { ...o, process: { types } };
+	} catch (fault) {
+		say(`could not read the process of ${where}: ${why(fault)}`);
+		return { ...o, process: { types: null } };
+	}
+}
+
+// A process that names no types leaves its two questions, asked first; the answers are then guesses like the rest.
+async function askUnguessedTypes(o: InitOptions): Promise<InitOptions> {
+	if (o.process === undefined || o.process.types !== null) return o;
+	return { ...o, process: { types: await processTypes(o, null) } };
+}
+
+// The commands offered to the Coding agent: the check, then the tools the repo's files name.
+const suggestedCommands = (root: string, check: string) => [
+	...new Set([check, ...detectTools(root).map((d) => d.command)])
+];
+
+type Pair = Awaited<ReturnType<typeof askPair>>;
+
+// factory.json as the answers write it
+const factoryJson = (pair: Pair, check: string, allowedCommands: readonly string[]) => ({
+	$schema: SCHEMA_URL,
+	...pair,
+	check,
+	allowedCommands
+});
+
+// The answers put together as factory.json, refused when the schema does not take them.
+function answersFrom(pair: Pair, check: string, allowedCommands: readonly string[]): Answers {
+	const config = factoryJson(pair, check, allowedCommands);
 	const checked = ConfigSchema.safeParse(config);
 	if (!checked.success) {
 		throw new ConfigError(
@@ -462,6 +635,36 @@ async function interview(o: InitOptions, fromOrigin: string | null): Promise<Ans
 		);
 	}
 	return { written: config, parsed: checked.data };
+}
+
+// Every question in turn: the pair, the check, then the commands the Coding agent may run.
+async function askAll(o: InitOptions, fromOrigin: string | null, guessedCheck?: string) {
+	const pair = await askPair(o, fromOrigin);
+	const check = await askCheck(o, guessedCheck);
+	warnIfNeverFails(check);
+	const allowed = await askAllowed(o, suggestedCommands(o.root, check));
+	return { pair, check, allowed };
+}
+
+async function interview(
+	o: InitOptions,
+	fromOrigin: string | null,
+	guessedCheck?: string
+): Promise<Answers> {
+	const { pair, check, allowed } = await askAll(o, fromOrigin, guessedCheck);
+	return answersFrom(pair, check, allowed);
+}
+
+// The setup taken from origin and the repo's files, asking for the check alone, and only when the repo names none or several.
+async function guessAnswers(o: InitOptions, fromOrigin: string | null): Promise<Answers> {
+	const pair = await askPair({ ...o, yes: true }, fromOrigin);
+	const found = detectChecks(o.root);
+	const only = found.length === 1 && !o.flags.has('check') ? found[0] : undefined;
+	const check = only?.command ?? (await askCheck(o));
+	warnIfNeverFails(check);
+	const suggested = suggestedCommands(o.root, check);
+	const allowed = o.flags.has('allowed-commands') ? await askAllowed(o, suggested) : suggested;
+	return answersFrom(pair, check, allowed);
 }
 
 // Where a section of factory.json is: the repo on GitHub, the project on Azure DevOps, the path of a module.
@@ -478,32 +681,99 @@ const LOGIN_TOOL: Record<Kind, string> = {
 	module: 'the module'
 };
 
+type Chosen = Pick<Config, 'tracker' | 'codeHost'>;
+
+// What a summary shows of a setup; one that lacks a value has not been through the schema, so it names no Signals.
+type Shown = Chosen & Pick<Config, 'check' | 'allowedCommands'> & Partial<Pick<Config, 'signals'>>;
+
+// What becomes of the Signal labels on the Tracker the answers chose.
+function labelsLine({ tracker, signals }: Shown, fromOrigin: string | null): string {
+	if (tracker.type === 'github') {
+		const names = SIGNALS.map((s) => (signals ?? DEFAULT_SIGNAL_NAMES)[s]).join(', ');
+		return `create the Signal labels on ${place(tracker, fromOrigin)}: ${names}`;
+	}
+	if (tracker.type === 'azure-devops')
+		return 'create no Signal labels: Azure DevOps shows Signals as tags on first use';
+	return `create no Signal labels: ${tracker.path} shows Signals its own way`;
+}
+
+function loginLines(o: InitOptions, config: Chosen, fromOrigin: string | null): string[] {
+	const { tracker, codeHost } = config;
+	const profile = o.profile === undefined ? '' : ` under the profile ${o.profile}`;
+	return [
+		`${LOGIN_TOOL[tracker.type]} for the Tracker, on ${place(tracker, fromOrigin)}`,
+		`${LOGIN_TOOL[codeHost.type]} for the Code host, on ${place(codeHost, fromOrigin)}`,
+		o.useApiKey
+			? 'claude, billing ANTHROPIC_API_KEY'
+			: `claude, signed in to your Claude plan${profile}`
+	];
+}
+
+const SUMMARY_OPENING = 'this is what init will do:';
+
+const jsonLines = (value: unknown) => JSON.stringify(value, null, '\t').split('\n');
+
 // What init is about to do with the answers: the file it writes, the labels it creates, the logins it checks.
 function printSummary(o: InitOptions, answers: Answers, fromOrigin: string | null): void {
-	say('this is what init will do:');
+	say(SUMMARY_OPENING);
 	console.log(`  write ${CONFIG_FILE}:`);
-	for (const line of JSON.stringify(answers.written, null, '\t').split('\n'))
-		console.log(`    ${line}`);
-	const { tracker, codeHost } = answers.parsed;
-	if (tracker.type === 'github') {
-		const names = SIGNALS.map((s) => DEFAULT_SIGNAL_NAMES[s]).join(', ');
-		console.log(`  create the Signal labels on ${place(tracker, fromOrigin)}: ${names}`);
-	} else if (tracker.type === 'azure-devops') {
-		console.log('  create no Signal labels: Azure DevOps shows Signals as tags on first use');
-	} else {
-		console.log(`  create no Signal labels: ${tracker.path} shows Signals its own way`);
-	}
+	for (const line of jsonLines(answers.written)) console.log(`    ${line}`);
+	console.log(`  ${labelsLine(answers.parsed, fromOrigin)}`);
 	console.log('  check the logins:');
-	console.log(`    ${LOGIN_TOOL[tracker.type]} for the Tracker, on ${place(tracker, fromOrigin)}`);
-	console.log(
-		`    ${LOGIN_TOOL[codeHost.type]} for the Code host, on ${place(codeHost, fromOrigin)}`
-	);
-	const profile = o.profile === undefined ? '' : ` under the profile ${o.profile}`;
-	console.log(
-		o.useApiKey
-			? '    claude, billing ANTHROPIC_API_KEY'
-			: `    claude, signed in to your Claude plan${profile}`
-	);
+	for (const line of loginLines(o, answers.parsed, fromOrigin)) console.log(`    ${line}`);
+}
+
+const GITIGNORE_WRITE = '.gitignore, adding the line .factory/';
+
+const serviceName = (
+	section: Config['tracker'] | Config['codeHost'],
+	github: string,
+	azureDevOps: string
+) =>
+	section.type === 'github'
+		? github
+		: section.type === 'azure-devops'
+			? azureDevOps
+			: `the module ${section.path}`;
+
+// The pair and where it is, as one line: `GitHub Issues + GitHub, repo o/app`. A module is named by its path alone.
+function pairLine({ tracker, codeHost }: Chosen, fromOrigin: string | null): string {
+	const issues = place(tracker, fromOrigin);
+	const repo = place(codeHost, fromOrigin);
+	// the repo's place says where the Tracker is too, when that is the same or holds it
+	const covered =
+		tracker.type === codeHost.type && (repo === issues || repo.startsWith(`${issues}/`));
+	return [
+		`${serviceName(tracker, 'GitHub Issues', 'Azure DevOps Boards')} + ${serviceName(codeHost, 'GitHub', 'Azure Repos')}`,
+		...(tracker.type === 'module' || covered ? [] : [`Tracker on ${issues}`]),
+		...(codeHost.type === 'module' ? [] : [`repo ${repo}`])
+	].join(', ');
+}
+
+// How one summary differs from another: its first line, the lines of what it writes, and what it says of the logins.
+interface Wording {
+	readonly opening: string;
+	// none leaves the writes out
+	readonly writes: readonly string[];
+	readonly logins: string;
+}
+
+// The summary a person at a terminal says yes or no to, which a dry run shows too.
+function printTerminalSummary(
+	o: InitOptions,
+	shown: Shown,
+	fromOrigin: string | null,
+	{ opening, writes, logins }: Wording
+): void {
+	say(opening);
+	console.log(`  ${pairLine(shown, fromOrigin)}`);
+	console.log(`  check: ${shown.check}`);
+	console.log(`  commands the Coding agent may run: ${shown.allowedCommands.join(', ') || 'none'}`);
+	if (writes.length > 0) console.log('  write:');
+	for (const line of writes) console.log(`    ${line}`);
+	console.log(`  ${labelsLine(shown, fromOrigin)}`);
+	console.log(`  ${logins}`);
+	for (const line of loginLines(o, shown, fromOrigin)) console.log(`    ${line}`);
 }
 
 const yesOrNo = (text: string): string | null =>
@@ -521,10 +791,19 @@ function ignoresFactory(root: string): boolean {
 	try {
 		return readFileSync(join(root, '.gitignore'), 'utf8')
 			.split('\n')
-			.some((l) => /^\/?\.factory\/?$/.test(l.trim()));
+			.some((l) => /^(\/|\*\*\/)?\.factory(\/\*{0,2})?$/.test(l.trim()));
 	} catch {
 		return false;
 	}
+}
+
+const ADD_FACTORY = 'add `.factory/` to .gitignore: Nightjar keeps its status and logs there';
+
+function ignoreFactory(root: string): void {
+	const file = join(root, '.gitignore');
+	const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+	const gap = text === '' || text.endsWith('\n') ? '' : '\n';
+	appendFileSync(file, `${gap}.factory/\n`);
 }
 
 // Runs the check once on the checkout as it is, and says whether it passes; it never fails init.
@@ -541,37 +820,358 @@ const README_CONFIG = 'https://github.com/nonameolsson/nightjar#configure-factor
 const README_REVIEW_MODEL = 'https://github.com/nonameolsson/nightjar#review-model';
 const OPTIONAL_SETTINGS = `optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see ${README_CONFIG}. Set review.model to a stronger model than model: ${README_REVIEW_MODEL}`;
 
-export async function runInit(o: InitOptions): Promise<number> {
-	const file = join(o.root, CONFIG_FILE);
+const checkOptions = (o: InitOptions): Omit<CheckOptions, 'failFast'> => ({
+	os: o.os,
+	useApiKey: o.useApiKey,
+	...(o.profile === undefined ? {} : { profile: o.profile }),
+	env: o.env,
+	cwd: o.root,
+	...(o.request === undefined ? {} : { request: o.request }),
+	...(o.gh === undefined ? {} : { gh: o.gh })
+});
+
+const problemCount = (count: number) => (count === 1 ? '1 problem' : `${String(count)} problems`);
+
+// Lists each check that failed, with its fix; true when one did, and init is to write nothing.
+function stopsAt(lines: readonly Line[]): boolean {
+	const failed = lines.filter((l) => l.status === 'fail');
+	if (failed.length === 0) return false;
+	printLines(failed);
+	console.error(
+		`nightjar: ${problemCount(failed.length)} above, and nothing was written; fix it, then run \`nightjar init\` again.`
+	);
+	return true;
+}
+
+// The answers to write, or the exit code of a run that writes nothing.
+type Settled = Answers | number;
+
+function declined(): number {
+	say(`wrote nothing; run \`nightjar init\` again to start over`);
+	return 1;
+}
+
+// Piped answers and --yes: the interview, what init will do, and the go-ahead.
+async function settleByAnswers(o: InitOptions, fromOrigin: string | null): Promise<Settled> {
+	const answers = await interview(o, fromOrigin);
+	if (stopsAt(await checkLogins(checkOptions(o), answers.parsed))) return 2;
+	printSummary(o, answers, fromOrigin);
+	return (await confirm(o)) ? answers : declined();
+}
+
+// A person at a terminal says yes or no to what was guessed from origin; on no, and where the pair is not the one origin's service gives, each question is asked first.
+async function settleAtTerminal(
+	given: InitOptions,
+	prompter: Prompter,
+	fromOrigin: string | null,
+	known: Config | null
+): Promise<Settled> {
+	let o = given;
+	const propose = async (answers: Answers, onNo: string) => {
+		if (stopsAt(await checkLogins(checkOptions(o), answers.parsed))) return 2;
+		printTerminalSummary(o, answers.parsed, fromOrigin, {
+			opening: SUMMARY_OPENING,
+			writes: [CONFIG_FILE, ...(ignoresFactory(o.root) ? [] : [GITIGNORE_WRITE])],
+			logins: 'logins checked:'
+		});
+		prompter.note(`${onNo} Any answer can be edited later in ${CONFIG_FILE}.`);
+		const question = 'Set up Nightjar like this?';
+		return orCancel(await prompter.confirm(question, true), question) ? answers : 'no';
+	};
+	let guessedCheck: string | undefined;
+	const onGitHub =
+		fromOrigin !== null && known?.tracker.type === 'github' && known.codeHost.type === 'github';
+	if (onGitHub || o.process !== undefined) {
+		o = await askUnguessedTypes(o);
+		const guessed = await guessAnswers(o, fromOrigin);
+		const got = await propose(guessed, 'No asks each question, with these as the defaults.');
+		if (got !== 'no') return got;
+		guessedCheck = guessed.parsed.check;
+	}
+	const got = await propose(await interview(o, fromOrigin, guessedCheck), 'No writes nothing.');
+	return got === 'no' ? declined() : got;
+}
+
+// What this run would do without --dry-run, each answer taken as --yes takes it: nothing is asked, written or created. `known` is the pair whose logins were checked.
+async function showDryRun(
+	o: InitOptions,
+	fromOrigin: string | null,
+	wrote: boolean,
+	known: Config | null
+): Promise<number> {
+	// only a run at a terminal writes .gitignore
+	const gitignore = wrote && !o.yes && o.prompter !== undefined && !ignoresFactory(o.root);
+	const missing: string[] = [];
+	let shown: Shown;
+	let writes: string[] = [];
+	if (wrote) {
+		const asking = { ...o, yes: true, missing: (line: string) => void missing.push(line) };
+		const { pair, check, allowed } = await askAll(asking, fromOrigin);
+		const written = factoryJson(pair, check, allowed);
+		// the schema judges a setup only once it lacks nothing
+		shown =
+			missing.length === 0
+				? answersFrom(pair, check, allowed).parsed
+				: ({ ...pair, check, allowedCommands: allowed } as Shown);
+		writes = [
+			`${CONFIG_FILE}:`,
+			...jsonLines(written).map((line) => `  ${line}`),
+			...(gitignore ? [GITIGNORE_WRITE] : [])
+		];
+	} else {
+		say(`${CONFIG_FILE} is there already; init would keep it`);
+		shown = loadConfig(o.root);
+	}
+	printTerminalSummary(o, shown, fromOrigin, {
+		opening: 'dry run, so nothing is written or created; this is what init would do:',
+		writes,
+		logins:
+			!wrote || known !== null
+				? 'logins checked:'
+				: 'logins (only claude is checked until the Tracker and Code host lack no value):'
+	});
+	if (!gitignore && !ignoresFactory(o.root)) say(ADD_FACTORY);
+	for (const line of missing) say(line);
+	if (missing.length > 0) say('`init --yes` would write nothing until each of these is given');
+	return 0;
+}
+
+const SENTENCE_QUESTION = 'What should your first Feature do, in one sentence?';
+const MAKE_QUESTION = 'Make this Feature and its Ticket on the Tracker?';
+
+// The tour's first Feature: shown as it will be made, and made on a yes as `nightjar create` makes one. What was made, null when nothing was, or 1 when the Tracker failed part way.
+async function makeFirstFeature(
+	o: InitOptions,
+	prompter: Prompter,
+	writer: (Tracker & FeatureWriter) | string
+): Promise<Made | null | 1> {
+	if (typeof writer === 'string') {
+		say(`no first Feature made: ${writer}`);
+		return null;
+	}
+	const suggested = suggestedSentence(o.root);
+	prompter.note('Now your first Feature. Press Enter to take the suggested sentence.');
+	const got = orCancel(
+		await prompter.text(SENTENCE_QUESTION, suggested, sentenceProblem),
+		SENTENCE_QUESTION
+	);
+	const plan = firstFeature(got.trim() || suggested);
+	say('this is your first Feature and its one Ticket:');
+	for (const line of shownFeature(plan)) console.log(line);
+	if (!orCancel(await prompter.confirm(MAKE_QUESTION, true), MAKE_QUESTION)) {
+		say('made nothing on the Tracker');
+		return null;
+	}
+	try {
+		return await makeFeature(writer, plan, say);
+	} catch (fault) {
+		console.error(`nightjar: ${why(fault)}`);
+		return 1;
+	}
+}
+
+// how long the tour waits between two reads of the first Feature
+const TOUR_POLL_MS = 5000;
+
+const pause = (stop: AbortSignal) =>
+	new Promise<void>((done) => {
+		if (stop.aborted) {
+			done();
+			return;
+		}
+		const timer = setTimeout(done, TOUR_POLL_MS);
+		stop.addEventListener(
+			'abort',
+			() => {
+				clearTimeout(timer);
+				done();
+			},
+			{ once: true }
+		);
+	});
+
+const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+// What the tour knows of the first Feature while it waits and builds.
+interface FirstFeature {
+	readonly made: Made;
+	readonly tracker: Tracker;
+	readonly signals: Config['signals'];
+	// whose Features a run builds, and whether that is the signed-in person
+	readonly person: string;
+	readonly me: boolean;
+}
+
+const refOf = ({ tracker }: FirstFeature, id: ItemId) => tracker.reference(id).text;
+
+// Reads the Feature until it is assigned to the person a run builds for and carries the Go, saying once each of the ways it is given wrong; false when the person stops the wait. It never writes to the Tracker: the Go is the person's.
+async function waitForGo(
+	first: FirstFeature,
+	poll: (stop: AbortSignal) => Promise<void>,
+	stop: AbortSignal
+): Promise<boolean> {
+	const { made, tracker, person } = first;
+	const ref = refOf(first, made.feature);
+	const who = first.me ? 'you' : person;
+	const said = new Set<string>();
+	const once = (line: string) => {
+		if (said.has(line)) return;
+		said.add(line);
+		say(line);
+	};
+	for (;;) {
+		if (stop.aborted) return false;
+		try {
+			const { assignees, signals } = await tracker.standing(made.feature);
+			const go = signals.includes('go');
+			if (go && assignees.some((a) => samePerson(a, person))) return true;
+			if (go) once(`${ref} carries the Go but is not assigned to ${who}; assign it to ${who}`);
+			for (const ticket of await tracker.tickets(made.feature)) {
+				if (ticket.id === made.feature || !ticket.signals.includes('go')) continue;
+				const on = refOf(first, ticket.id);
+				once(
+					`the Go is on the Ticket ${on}, not on the Feature; take it off ${on} and add it to ${ref}`
+				);
+			}
+		} catch (fault) {
+			once(`could not read ${ref}, still waiting: ${why(fault)}`);
+		}
+		await poll(stop);
+	}
+}
+
+// Ctrl-C, for as long as the wait lasts; given, a spec's own.
+function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: () => void } {
+	if (given !== undefined) return { signal: given, end: () => undefined };
+	const stop = new AbortController();
+	const abort = () => stop.abort();
+	process.once('SIGINT', abort);
+	return { signal: stop.signal, end: () => process.removeListener('SIGINT', abort) };
+}
+
+const NEXT_STEP = '**Next step**';
+const SIGNATURE = FOOTER.trim();
+
+// The last comment Nightjar posted on the item with a Next step, without its signature; null when there is none.
+async function lastStep(tracker: Tracker, id: ItemId): Promise<string | null> {
+	const comments = await tracker.comments(id);
+	const step = comments.findLast((c) => c.body.includes(NEXT_STEP) && endsWithFooter(c.body));
+	if (step === undefined) return null;
+	const body = step.body.replace(/\r\n/g, '\n').trimEnd();
+	return body.slice(0, -SIGNATURE.length).trimEnd();
+}
+
+// After a build that opened no pull request: the Next step Nightjar posted on each Ticket it handed back, else on the Feature, and how to give the Go again.
+async function printHandedBack(first: FirstFeature): Promise<void> {
+	const { made, tracker, signals } = first;
+	const ref = refOf(first, made.feature);
+	const steps: { on: ItemId; text: string }[] = [];
+	try {
+		for (const ticket of made.tickets) {
+			const { signals: on } = await tracker.standing(ticket);
+			if (!on.includes('needsInfo') && !on.includes('human')) continue;
+			const text = await lastStep(tracker, ticket);
+			if (text !== null) steps.push({ on: ticket, text });
+		}
+		if (steps.length === 0) {
+			const text = await lastStep(tracker, made.feature);
+			if (text !== null) steps.push({ on: made.feature, text });
+		}
+	} catch (fault) {
+		say(`could not read what Nightjar said on ${ref}: ${why(fault)}`);
+	}
+	if (steps.length === 0) say(`the build of ${ref} opened no draft pull request; see why above`);
+	for (const { on, text } of steps) {
+		const what = on === made.feature ? 'the Feature' : 'the Ticket';
+		say(`Nightjar handed back ${what} ${refOf(first, on)}, and said on it:`);
+		for (const line of text.split('\n')) console.log(line === '' ? '' : `  ${line}`);
+	}
+	say(
+		`to build it again, give the Go again: on ${ref}, remove \`${signals.needsInfo}\` and add \`${signals.go}\` (keep it assigned to ${first.me ? 'you' : first.person}), then run \`nightjar --once\``
+	);
+}
+
+// The tour's end: wait for the person to give the first Feature the Go, build it as `nightjar <id>` does, then the recap with its pull request, or the Next step of what was handed back.
+async function buildFirstFeature(
+	o: InitOptions,
+	build: TourBuild,
+	first: FirstFeature,
+	origin: string | null,
+	recapOf: (pullRequest?: string) => string
+): Promise<number> {
+	const { made, signals } = first;
+	const ref = refOf(first, made.feature);
+	const link = linksFor(o.root, origin).issue(made.feature);
+	const who = first.me ? 'yourself' : first.person;
+	say(`your first Feature: ${link ?? ref}`);
+	say(`to build it, assign it to ${who} and add \`${signals.go}\` on the Tracker`);
+	say(
+		`the build takes a few minutes and bills ${o.useApiKey ? 'ANTHROPIC_API_KEY' : 'your Claude plan'}`
+	);
+	say('it works in a worktree of its own, outside this checkout, which it leaves as it is');
+	say(`waiting for the Go on ${ref} (Ctrl-C to stop; nothing is lost)`);
+	const stop = waitStop(o.stop);
+	let go: boolean;
+	try {
+		go = await waitForGo(first, o.tourPoll ?? pause, stop.signal);
+	} finally {
+		stop.end();
+	}
+	if (!go) {
+		console.log(recapOf());
+		say(`your Feature ${ref} is ready; add the Go and run \`nightjar --once\``);
+		return 0;
+	}
+	say(`${ref} is assigned and carries the Go: building it`);
+	const { code, outcome } = await build(made.feature, {
+		useApiKey: o.useApiKey,
+		...(o.profile === undefined ? {} : { profile: o.profile })
+	});
+	if (outcome?.kind === 'pull') {
+		console.log(recapOf(outcome.pull.url));
+		return code;
+	}
+	console.log(recapOf());
+	await printHandedBack(first);
+	return code;
+}
+
+export async function runInit(given: InitOptions): Promise<number> {
+	const file = join(given.root, CONFIG_FILE);
 	const wrote = !existsSync(file);
+	const url = await originUrl(given.root, given.env);
+	const fromOrigin = url === null ? null : repoFromRemote(url);
+	// piped answers come in the order asked, so an Azure DevOps origin changes no default of theirs
+	const guesses = given.yes || given.dryRun || given.prompter !== undefined;
+	const azure = guesses && url !== null ? azureRepoFromRemote(url) : null;
+	const located = azure === null ? given : { ...given, azure };
+	const known = wrote ? await knownPair(located, fromOrigin) : null;
+	if (stopsAt(await checkPrerequisites(checkOptions(located), wrote ? known : CONFIG_FILE)))
+		return 2;
+	// read only now that the sign-in is checked
+	const o = await readProcess(located, known);
+	if (o.dryRun) return showDryRun(o, fromOrigin, wrote, known);
+	// a person at a terminal, as against piped answers and --yes
+	const terminal = o.yes ? undefined : o.prompter;
 	if (!wrote) {
-		loadConfig(o.root);
 		say(`${CONFIG_FILE} is there already; keeping it`);
 	} else {
-		const fromOrigin = await origin(o.root, o.env);
-		const answers = await interview(o, fromOrigin);
-		printSummary(o, answers, fromOrigin);
-		if (!(await confirm(o))) {
-			say(`wrote nothing; run \`nightjar init\` again to start over`);
-			return 1;
-		}
-		writeFileSync(file, `${JSON.stringify(answers.written, null, '\t')}\n`);
+		const settled =
+			terminal === undefined
+				? await settleByAnswers(o, fromOrigin)
+				: await settleAtTerminal(o, terminal, fromOrigin, known);
+		if (typeof settled === 'number') return settled;
+		writeFileSync(file, `${JSON.stringify(settled.written, null, '\t')}\n`);
 		say(`wrote ${CONFIG_FILE}`);
+		if (terminal !== undefined && !ignoresFactory(o.root)) {
+			ignoreFactory(o.root);
+			say('added `.factory/` to .gitignore');
+		}
 		say(OPTIONAL_SETTINGS);
 	}
-	if (!ignoresFactory(o.root))
-		say('add `.factory/` to .gitignore: Nightjar keeps its status and logs there');
+	if (!ignoresFactory(o.root)) say(ADD_FACTORY);
 
-	const checked = await checkMachine({
-		os: o.os,
-		useApiKey: o.useApiKey,
-		...(o.profile === undefined ? {} : { profile: o.profile }),
-		env: o.env,
-		cwd: o.root,
-		failFast: false,
-		...(o.request === undefined ? {} : { request: o.request }),
-		...(o.gh === undefined ? {} : { gh: o.gh })
-	});
+	const checked = await checkMachine({ ...checkOptions(o), failFast: false });
 	printLines(checked.lines);
 	let problems = failures(checked.lines);
 	if (checked.adapters !== null && checked.trackerOk) {
@@ -589,46 +1189,42 @@ export async function runInit(o: InitOptions): Promise<number> {
 	// a kept file's check was reported when it was written, and a re-run after a login fix needs none
 	if (wrote) await reportCheck(o);
 	if (problems > 0) {
-		const count = problems === 1 ? '1 problem' : `${String(problems)} problems`;
-		console.error(`nightjar: ${count} above; fix it, then run \`nightjar init\` again.`);
-		return 2;
-	}
-	say(`ready. Commit ${CONFIG_FILE}, then:`);
-	console.log('  1. run `nightjar doctor` to see what would build');
-	console.log('  2. assign a Feature to yourself and give it the Go');
-	// only a person who just answered the interview is asked; --yes and a kept file ask nothing
-	if (!wrote || o.yes || checked.ready === null || !(await offerDoctor(o))) return 0;
-	say('running `nightjar doctor`:');
-	try {
-		await dryRunReady(checked.ready);
-	} catch (fault) {
-		console.error(`  FAIL  Features: ${why(fault)}`);
-		return 2;
-	}
-	return 0;
-}
-
-// Whether to run doctor now; an empty answer is yes, and an input that has ended is no.
-async function offerDoctor(o: InitOptions): Promise<boolean> {
-	if (o.prompter !== undefined) {
-		o.prompter.note(
-			'Doctor reads the Tracker and lists the Features it would build; it changes nothing.'
+		console.error(
+			`nightjar: ${problemCount(problems)} above; fix it, then run \`nightjar init\` again.`
 		);
-		const question = 'Run `nightjar doctor` now?';
-		const run = await o.prompter.confirm(question, true);
-		if (run === null) say(`cancelled at: ${question}`);
-		return run ?? false;
+		return 2;
 	}
-	printHelp([
-		'Doctor reads the Tracker and lists the Features it would build; it changes nothing.'
-	]);
-	for (;;) {
-		const got = await o.ask('Run `nightjar doctor` now, y or n [y]: ');
-		if (got === null) return false;
-		const text = got.trim() === '' ? 'y' : got.trim();
-		if (yesOrNo(text) === null) return /^y/i.test(text);
-		console.log('  answer y or n');
+	// a terminal shows bold itself; elsewhere the output is read as Markdown, as Claude Code does
+	const bold = (words: string) =>
+		terminal === undefined ? `**${words}**` : `\x1b[1m${words}\x1b[22m`;
+	const { signals } = loadConfig(o.root);
+	const recapOf = (pullRequest?: string) =>
+		recap({ go: signals.go, bold, ...(pullRequest === undefined ? {} : { pullRequest }) });
+	// the tour: a person at a terminal, in a repo this run set up
+	if (wrote && terminal !== undefined && !o.noTour && checked.adapters !== null) {
+		const made = await makeFirstFeature(o, terminal, checked.adapters.writer);
+		if (made === 1) {
+			// the lines above name whatever was made before the fault; the setup itself is done
+			console.error(
+				'nightjar: your setup is written, but the first Feature was not made in full: keep or remove what is named above on the Tracker, then write one with `nightjar create`.'
+			);
+			console.log(recapOf());
+			return 1;
+		}
+		const { ready } = checked;
+		if (made !== null && ready !== null && o.build !== undefined) {
+			const first: FirstFeature = {
+				made,
+				tracker: ready.adapters.tracker,
+				signals,
+				person: ready.assignee,
+				me: samePerson(ready.assignee, ready.me)
+			};
+			return buildFirstFeature(o, o.build, first, url, recapOf);
+		}
 	}
+	console.log(recapOf());
+	return 0;
 }
 
 export interface InitHost {
@@ -639,16 +1235,24 @@ export interface InitHost {
 	readonly gh?: GhRunner;
 	readonly ask?: Ask;
 	readonly prompter?: Prompter;
+	readonly build?: TourBuild;
+	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
+	readonly stop?: AbortSignal;
 }
 
-const INIT_USAGE = `usage: nightjar init [--yes] [--skills] [--use-api-key] [--profile NAME] [--check CMD] [--allowed-commands LIST]
+const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
+                     [--check CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
                      [--tracker-feature-type T] [--tracker-ticket-type T] [--tracker-path PATH]
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
-  --skills   copy the skills nightjar-setup and nightjar-feature into .claude/skills, and stop
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup and nightjar-feature, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
+  --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
+             and name each value that lacks a flag; asks, writes and creates nothing
+  --no-tour  stop once factory.json and .gitignore are written, with the recap of how to go on,
+             making no first Feature
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none`;
 
 // the flags that take a value, each named as Answering.flags names it
@@ -673,6 +1277,8 @@ const VALUE_FLAGS = new Set([
 interface InitArgs {
 	readonly skills: boolean;
 	readonly yes: boolean;
+	readonly dryRun: boolean;
+	readonly noTour: boolean;
 	readonly useApiKey: boolean;
 	readonly flags: ReadonlyMap<string, string>;
 }
@@ -680,6 +1286,8 @@ interface InitArgs {
 // The arguments of `init`, or the line that says what is wrong with them.
 function parseInitArgs(argv: readonly string[]): InitArgs | string {
 	let yes = false;
+	let dryRun = false;
+	let noTour = false;
 	let skills = false;
 	let useApiKey = false;
 	const flags = new Map<string, string>();
@@ -687,8 +1295,10 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 		const a = argv[i] ?? '';
 		const name = a.replace(/^--/, '');
 		if (a === '--yes' || a === '-y') yes = true;
+		else if (a === '--dry-run') dryRun = true;
 		else if (a === '--skills') skills = true;
 		else if (a === '--use-api-key') useApiKey = true;
+		else if (a === '--no-tour') noTour = true;
 		else if (a.startsWith('--') && VALUE_FLAGS.has(name)) {
 			const value = argv[i + 1];
 			if (value === undefined || value.startsWith('--')) return `${a} needs a value`;
@@ -696,13 +1306,14 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 			i += 1;
 		} else return `unknown argument ${a}`;
 	}
-	return { skills, yes, useApiKey, flags };
+	return { skills, yes, dryRun, noTour, useApiKey, flags };
 }
 
-const SHIPPED_SKILLS = fileURLToPath(new URL('../skills/', import.meta.url));
-const SKILLS = ['nightjar-setup', 'nightjar-feature'];
+// the nightjar plugin's skills, each copied as nightjar-<folder> so the copy is named as in the plugin's /nightjar:<folder>
+const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
+const SKILLS = ['setup', 'feature'];
 
-// Copies the shipped skills into the checkout's .claude/skills; one that is there is kept as it is.
+// Copies the nightjar plugin's skills into the checkout's .claude/skills, for a person who does not install the plugin; one that is there is kept as it is.
 async function installSkills(cwd: string, env: Env): Promise<number> {
 	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
 		...env,
@@ -714,12 +1325,16 @@ async function installSkills(cwd: string, env: Env): Promise<number> {
 	}
 	const target = join(top.out.trim(), '.claude', 'skills');
 	mkdirSync(target, { recursive: true });
-	for (const name of SKILLS) {
+	for (const folder of SKILLS) {
+		const name = `nightjar-${folder}`;
 		if (existsSync(join(target, name))) {
 			say(`kept the skill ${name}: it is in .claude/skills already`);
 			continue;
 		}
-		cpSync(join(SHIPPED_SKILLS, name), join(target, name), { recursive: true });
+		cpSync(join(SHIPPED_SKILLS, folder), join(target, name), { recursive: true });
+		// a skill is named as its folder
+		const skill = join(target, name, 'SKILL.md');
+		writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^(---\nname: )\S+/, `$1${name}`));
 		say(`installed the skill ${name} in .claude/skills`);
 	}
 	say('next: ask Claude Code to set up Nightjar, or run `nightjar init`');
@@ -734,7 +1349,7 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 		return 2;
 	}
 	if (parsed.skills) return installSkills(host.cwd, host.env);
-	const { flags, yes } = parsed;
+	const { flags, yes, dryRun } = parsed;
 	const profile = flags.get('profile');
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };
 	// --yes asks nothing, so it leaves standard input alone
@@ -743,25 +1358,28 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 		(host.ask === undefined && !yes && process.stdin.isTTY && process.stdout.isTTY
 			? clackPrompter()
 			: undefined);
-	const asker = host.ask === undefined && !yes && prompter === undefined ? askOnStdin() : null;
+	const asks = !yes && !dryRun;
+	const asker = host.ask === undefined && asks && prompter === undefined ? askOnStdin() : null;
 	try {
 		const top = await run('git', ['rev-parse', '--show-toplevel'], host.cwd, env);
-		if (!top.ok) {
-			console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
-			return 2;
-		}
 		return await runInit({
-			root: top.out.trim(),
+			// outside a checkout the machine check refuses, and lists that with whatever else is missing
+			root: top.ok ? top.out.trim() : host.cwd,
 			env,
 			os: host.os,
 			useApiKey: parsed.useApiKey,
+			dryRun,
+			noTour: parsed.noTour,
 			...(profile === undefined ? {} : { profile }),
 			yes,
 			flags,
 			ask: host.ask ?? asker?.ask ?? (() => Promise.resolve(null)),
 			...(prompter === undefined ? {} : { prompter }),
 			...(host.request === undefined ? {} : { request: host.request }),
-			...(host.gh === undefined ? {} : { gh: host.gh })
+			...(host.gh === undefined ? {} : { gh: host.gh }),
+			...(host.build === undefined ? {} : { build: host.build }),
+			...(host.tourPoll === undefined ? {} : { tourPoll: host.tourPoll }),
+			...(host.stop === undefined ? {} : { stop: host.stop })
 		});
 	} catch (fault) {
 		if (!(fault instanceof Refusal) && !(fault instanceof ConfigError)) throw fault;

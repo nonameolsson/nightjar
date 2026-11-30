@@ -257,7 +257,7 @@ say "✓ check passed"
 pause
 
 stage "Review what goes in the package"
-say "Read the file list. Expect dist/, schema/, skills/, plugin/nightjar-status/, docs/ticket-contract.md, src/status-shape.ts, README.md, LICENSE, package.json."
+say "Read the file list. Expect dist/, schema/, .claude-plugin/, plugin/nightjar/, plugin/nightjar-status/, docs/ticket-contract.md, src/status-shape.ts, README.md, LICENSE, package.json."
 pause "Press Enter to show the list"
 npm pack --dry-run 2>&1 | less -FRX || true
 confirm "Does the file list look right?" || exit 1
