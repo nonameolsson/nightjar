@@ -7,7 +7,7 @@
 		"type": "github"
 	},
 	"check": "npm run check",
-	"allowedCommands": ["npm run check", "npm test"],
+	"allowedCommands": ["npm run check", "npm test", "npm run format"],
 	"setup": "npm install",
 	"ports": { "count": 1, "env": ["PORT"] },
 	"workflows": {
