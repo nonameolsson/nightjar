@@ -44,6 +44,24 @@ describe('buildStages', () => {
 		]);
 	});
 
+	it('shows the Preflight first only on a build it ran in: passed when buildable, failed when it gave no answer', () => {
+		const built = line('build', 'built', { ticket: '2', session: 'a' });
+		const ran = [line('preflight', 'buildable', { costUsd: 0.4 }), built];
+		expect(buildStages(ran, { end: 'pull' })[0]).toEqual({
+			stage: 'preflight',
+			state: 'passed',
+			sessions: 1,
+			usd: 0.4
+		});
+		const none = line('preflight', 'failed: it reached its budget', { failure: 'budget' });
+		expect(states([none, built], { end: 'pull' })[0]).toEqual(['preflight', 'failed']);
+		expect(states([built], { end: 'pull' }).map(([stage]) => stage)).not.toContain('preflight');
+		expect(states([], { end: 'building', running: 'preflight' })[0]).toEqual([
+			'preflight',
+			'running'
+		]);
+	});
+
 	it('marks a Ticket that needed a fix round as passed after a retry or a round', () => {
 		const lines = [
 			line('build', 'built', { session: 'a' }),
@@ -224,6 +242,7 @@ describe('runningStage', () => {
 		expect(runningStage({ step: 'reviewRound', ticket: null })).toBe('reviewRounds');
 		expect(runningStage({ step: 'pullChecks', ticket: null })).toBe('pullChecks');
 		expect(runningStage({ step: 'feedback', ticket: null })).toBe('feedback');
+		expect(runningStage({ step: 'preflight', ticket: null })).toBe('preflight');
 	});
 });
 

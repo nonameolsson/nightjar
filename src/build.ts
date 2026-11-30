@@ -20,6 +20,7 @@ import {
 	type FaultRun
 } from './fault.js';
 import { pullChecksReport } from './gate.js';
+import { PREFLIGHT_SENTENCE, preflight, preflightMissText } from './preflight.js';
 import {
 	feedbackRound,
 	feedbackRounds,
@@ -92,6 +93,7 @@ import {
 	statusNoteText,
 	waitingCommentText,
 	withHeadline,
+	type NoteState,
 	type NoteTicket,
 	type StatusNote,
 	type WaitingComment
@@ -249,6 +251,15 @@ export interface Setup extends WorkflowSettings {
 		// how many Review rounds a build gets; DEFAULT_REVIEW_FIX_ROUNDS when it says nothing
 		readonly fixRounds?: number;
 	};
+	// factory.json's preflight settings; the Preflight is off unless `enabled` is true, and no Workflow reaches them
+	readonly preflight?: {
+		readonly enabled?: boolean;
+		// DEFAULT_PREFLIGHT's when it says nothing
+		readonly usd?: number;
+		readonly minutes?: number;
+		readonly model?: string;
+		readonly effort?: string;
+	};
 	readonly signals: SignalNames;
 	readonly limits: Limits;
 	readonly signal?: AbortSignal;
@@ -288,7 +299,15 @@ const hash = (id: ItemId) => `#${id}`;
 
 // The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'.
 type Work =
-	'build' | 'fix' | 'steps' | 'review' | 'pullChecks' | 'conflicts' | 'feedback' | 'reviewRound';
+	| 'build'
+	| 'fix'
+	| 'steps'
+	| 'review'
+	| 'pullChecks'
+	| 'conflicts'
+	| 'feedback'
+	| 'reviewRound'
+	| 'preflight';
 
 // What this run spent on one kind of work, after one Ticket or, with no Ticket, after all of them.
 interface Cost {
@@ -723,6 +742,8 @@ class FeatureRun {
 	private feedbackAsk: Ask | null = null;
 	// where in the build the run is, which a fault that escapes it names
 	private place: FaultPlace = SETUP;
+	// why the run's Preflight gave no answer, once it gave none
+	private preflightMiss: string | null = null;
 	// the Feature's draft pull request, once the run has opened or updated it
 	private pullUrl: string | null = null;
 	// the Tickets handed back in a row with a lasting failure, and why; any other end of a Ticket clears it
@@ -782,7 +803,7 @@ class FeatureRun {
 	async build(): Promise<FeatureOutcome> {
 		this.featureComments = await this.trusted(this.feature.id);
 		if (this.workflow !== null) this.steps = await this.openSteps(this.workflow);
-		let last: Step = NEXT;
+		let last: Step = await this.runPreflight();
 		while (last.kind === 'next' && !this.aborted) {
 			const paused = this.dailyPause();
 			if (paused !== null) {
@@ -801,6 +822,65 @@ class FeatureRun {
 		}
 		if (last.kind === 'next' && !this.aborted) last = await this.answerFeedback();
 		return this.finish(last);
+	}
+
+	// The Preflight, when factory.json switches it on, before the Feature's first Ticket: a rebuild with a Ticket built on the branch goes straight to building. The day's limit holds it as it holds any Session. It fails open: one that gives no answer lets the build go on, and the run's Status note line and pull request say why.
+	private async runPreflight(): Promise<Step> {
+		const on = this.setup.preflight;
+		if (on?.enabled !== true || this.built.size > 0) return NEXT;
+		const day = this.dailyPause();
+		if (day !== null) return { kind: 'paused', why: day };
+		this.place = { kind: 'preflight' };
+		await writeStatusNote(this.deps, this.feature, {
+			state: 'building',
+			sentence: PREFLIGHT_SENTENCE,
+			tickets: this.listed(),
+			pull: null,
+			next: null,
+			session: this.session
+		});
+		const end = await preflight({
+			codingAgent: this.deps.codingAgent,
+			newId: this.deps.newId,
+			say: this.deps.say,
+			caps: {
+				...(on.usd === undefined ? {} : { usd: on.usd }),
+				...(on.minutes === undefined ? {} : { minutes: on.minutes })
+			},
+			...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand }),
+			feature: this.feature,
+			tickets: buildOrder(this.tickets),
+			featureComments: this.featureComments,
+			workflow:
+				this.workflow === null
+					? null
+					: { name: this.workflow.name, workflow: this.workflow.workflow },
+			tree: this.tree,
+			log: (entry) => this.log(entry),
+			note: this.note,
+			building: (session) => this.building(null, 'preflight', session, NO_ROUND)
+		});
+		switch (end.kind) {
+			case 'paused':
+			case 'aborted':
+				return end;
+			case 'none':
+				this.preflightMiss = end.why;
+				return NEXT;
+			case 'answered':
+				// questions and out of reach do not stop a build yet: the build goes on as for no answer
+				if (end.answer.answer !== 'buildable') {
+					this.preflightMiss = `it answered ${end.answer.answer}, which does not stop a build yet`;
+				}
+				return NEXT;
+		}
+	}
+
+	// A sentence of the run's Status note or its pull request's headline, with why the Preflight gave no answer once it gave none.
+	private said(sentence: string): string {
+		return this.preflightMiss === null
+			? sentence
+			: `${sentence} ${preflightMissText(this.preflightMiss)}`;
 	}
 
 	// One Feedback round when the branch's open pull request has trusted feedback no commit answers yet; one that fails is thrown away and handed to a person, and the run goes on.
@@ -1032,7 +1112,7 @@ class FeatureRun {
 		const listing = place > 0 ? { place, of: listed.length, title: ticket.title } : null;
 		await writeStatusNote(this.deps, this.feature, {
 			state: 'building',
-			sentence: buildingSentence({ ticket: listing, ...at }),
+			sentence: this.said(buildingSentence({ ticket: listing, ...at })),
 			tickets: listed,
 			pull: null,
 			next: null,
@@ -1306,7 +1386,7 @@ class FeatureRun {
 
 	private building(
 		ticket: ItemId | null,
-		step: 'build' | 'fix' | 'step' | 'feedback' | 'reviewRound',
+		step: 'build' | 'fix' | 'step' | 'feedback' | 'reviewRound' | 'preflight',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
 		attempt = 1
@@ -1348,15 +1428,17 @@ class FeatureRun {
 			this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 			this.note({ kind: 'handed', to: 'needsInfo', why });
 			await this.signals.on('needsInfo');
-			await askAPerson(this.deps, this.feature, {
-				ask: {
-					sentence:
-						last.kind === 'repeated'
-							? 'Nightjar stopped building this Feature and built nothing.'
-							: 'Nightjar built nothing for this Feature.',
-					cause: `${repeated}${waitingList(left)}`,
-					next
-				},
+			const nothing: Ask = {
+				sentence:
+					last.kind === 'repeated'
+						? 'Nightjar stopped building this Feature and built nothing.'
+						: 'Nightjar built nothing for this Feature.',
+				cause: `${repeated}${waitingList(left)}`,
+				next
+			};
+			await postAsk(tracker, { to: id, feature: id, ask: nothing, session: this.session });
+			await noteWaiting(this.deps, this.feature, {
+				ask: { ...nothing, sentence: this.said(nothing.sentence) },
 				tickets: this.listed(),
 				session: this.session
 			});
@@ -1518,7 +1600,7 @@ class FeatureRun {
 		const waits = ask ?? this.feedbackAsk;
 		if (waits !== null) {
 			await noteWaiting(this.deps, this.feature, {
-				ask: waits,
+				ask: { ...waits, sentence: this.said(waits.sentence) },
 				tickets: this.listed(),
 				session: this.session
 			});
@@ -1528,7 +1610,7 @@ class FeatureRun {
 		} else {
 			await writeStatusNote(this.deps, this.feature, {
 				state: 'pull',
-				sentence: this.builtSentence(),
+				sentence: this.said(this.builtSentence()),
 				tickets: this.listed(),
 				pull: { url: pull.url },
 				next: draftStep(pull.url),
@@ -1556,7 +1638,7 @@ class FeatureRun {
 		} else {
 			await writeStatusNote(this.deps, this.feature, {
 				state: 'stopped',
-				sentence: 'by a person.',
+				sentence: this.said('by a person.'),
 				tickets: this.listed(),
 				pull: this.pullUrl === null ? null : { url: this.pullUrl },
 				next,
@@ -1592,12 +1674,14 @@ class FeatureRun {
 		readonly handsNote: boolean;
 	}): string {
 		const asks = !o.paused && (o.left.length > 0 || o.red !== null || o.repeated !== '');
-		if (asks) return headline('waiting', STILL_NEEDS_A_PERSON);
-		if (o.handsReview) return headline('waiting', REVIEW_ASKS);
-		if (o.handsNote) return headline('waiting', NOTE_WAITS);
-		if (this.feedbackAsk !== null) return headline('waiting', this.feedbackAsk.sentence);
-		if (o.paused !== null) return headline('paused', pausedSentence(o.paused), o.pausedUntil);
-		return headline('pull', this.builtSentence());
+		const said = (state: NoteState, sentence: string, until?: string) =>
+			headline(state, this.said(sentence), until);
+		if (asks) return said('waiting', STILL_NEEDS_A_PERSON);
+		if (o.handsReview) return said('waiting', REVIEW_ASKS);
+		if (o.handsNote) return said('waiting', NOTE_WAITS);
+		if (this.feedbackAsk !== null) return said('waiting', this.feedbackAsk.sentence);
+		if (o.paused !== null) return said('paused', pausedSentence(o.paused), o.pausedUntil);
+		return said('pull', this.builtSentence());
 	}
 
 	// The Status note of a paused run: Paused, until the run tries the Feature again when it does so on its own, and why. It notifies no one.
@@ -1605,7 +1689,7 @@ class FeatureRun {
 		return writeStatusNote(this.deps, this.feature, {
 			state: 'paused',
 			...(until === undefined ? {} : { until }),
-			sentence: pausedSentence(why),
+			sentence: this.said(pausedSentence(why)),
 			tickets: this.listed(),
 			pull: this.pullUrl === null ? null : { url: this.pullUrl },
 			next: pausedStep(until !== undefined),
@@ -3109,6 +3193,8 @@ function costSection(
 		const title = titleOf(id);
 		return `- ${ref(id)}${title === undefined ? '' : ` ${title}`}: ${parts.join(', ')}`;
 	});
+	// the Preflight runs before every Ticket
+	if (has(null, 'preflight')) lines.unshift(`- Preflight: ${dollars(sum(null, 'preflight'))}`);
 	lines.push(...stepLines(costs));
 	if (has(null, 'feedback')) lines.push(`- Feedback round: ${dollars(sum(null, 'feedback'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);

@@ -21,7 +21,8 @@ const STEP_TEXT: Readonly<Record<string, string>> = {
 	pullChecks: 'Pull-check fix',
 	conflicts: 'Conflict fix',
 	feedback: 'Feedback round',
-	reviewRound: 'Review round'
+	reviewRound: 'Review round',
+	preflight: 'Preflight'
 };
 
 // How a view names a build's step: the step as it is, but for a Pull-check fix round, a Conflict fix, a Feedback round and a Review round.
@@ -36,6 +37,7 @@ export const KIND_TEXT: Readonly<Record<string, string>> = {
 	pullChecks: 'Pull-check fix',
 	conflicts: 'Conflict fix',
 	feedback: 'Feedback round',
+	preflight: 'Preflight',
 	retro: 'Retro'
 };
 

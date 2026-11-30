@@ -15,6 +15,9 @@ export const BUILD_TOOLS = [
 // The reviewer only reads: no Edit, no Write, and Bash only for git's read commands.
 export const REVIEW_TOOLS = ['Read', 'Glob', 'Grep', 'Bash'];
 
+// The Preflight reads and nothing more: no Bash, no Edit, no Write.
+export const PREFLIGHT_TOOLS = ['Read', 'Glob', 'Grep'];
+
 // Credentials, denied to sandboxed commands and the Read tool alike; the rest of home stays readable for nvm, mise, pyenv or ~/.cargo.
 const CREDENTIAL_PATHS = [
 	'~/.ssh',
@@ -152,6 +155,41 @@ export function noteSettings(): object {
 			],
 			deny: [...DENY, NOTE_DENY]
 		}
+	};
+}
+
+// The Preflight's settings take no argument, so nothing of a Workflow or factory.json can reach them: Read, Glob and Grep, in the sandbox every Session runs in.
+export function preflightSettings(): object {
+	return sessionSettings(
+		{
+			defaultMode: 'dontAsk',
+			allow: ['Read', 'Glob', 'Grep'],
+			deny: [...DENY, 'Bash', 'Edit', 'Write']
+		},
+		SANDBOX
+	);
+}
+
+// What a Session's sandbox lets it do, read from the same constants its settings are made of, for the Preflight's prompt to judge a Feature against.
+export interface SandboxFacts {
+	// the hosts its commands may reach; none for the sealed sandbox
+	readonly hosts: readonly string[];
+	// the paths it may not read
+	readonly unreadable: readonly string[];
+	// the Bash permission patterns it may run, besides git's read commands
+	readonly commands: readonly string[];
+	// the tools a Workflow adds
+	readonly tools: readonly string[];
+}
+
+// The sandbox of a Session with `buildSettings(allowed, extras)`; with no `extras`, a Ticket's.
+export function sandboxFacts(allowed: readonly string[], extras: StepExtras = {}): SandboxFacts {
+	const sandbox = extras.localNetwork === true ? LOCAL_ONLY : SANDBOX;
+	return {
+		hosts: sandbox.network.allowedDomains,
+		unreadable: sandbox.filesystem.denyRead,
+		commands: [...allowed, ...(extras.allowedCommands ?? [])],
+		tools: extras.allowedTools ?? []
 	};
 }
 

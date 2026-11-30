@@ -248,6 +248,7 @@ export async function runNightjar(
 		...(config.plugins === undefined ? {} : { plugins: config.plugins }),
 		defaults: { model: config.model, effort: config.effort },
 		review: config.review,
+		preflight: config.preflight,
 		...(config.setup === undefined ? {} : { setupCommand: config.setup }),
 		...(config.workflows === undefined ? {} : { workflows: config.workflows }),
 		...(config.defaultWorkflow === undefined ? {} : { defaultWorkflow: config.defaultWorkflow }),

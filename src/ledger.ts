@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { PREFLIGHT_ANSWERS } from './prompt.js';
 import { localDay, spendOver, type Entry, type Spend } from './spend.js';
 
 export const ledgerPath = (root: string) => join(root, '.factory', 'runs.jsonl');
@@ -22,6 +23,7 @@ const EntrySchema = z.looseObject({
 		'conflicts',
 		'feedback',
 		'reviewRound',
+		'preflight',
 		'retro'
 	]),
 	session: z.string(),
@@ -44,7 +46,9 @@ const EntrySchema = z.looseObject({
 			})
 		)
 		.optional()
-		.catch(undefined)
+		.catch(undefined),
+	// a Preflight's answer; a word not known is read as absent, so the line still counts
+	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined)
 });
 
 export function record(path: string, entry: Entry): void {

@@ -69,7 +69,8 @@ export interface Building {
 		| 'pullChecks'
 		| 'conflicts'
 		| 'feedback'
-		| 'reviewRound';
+		| 'reviewRound'
+		| 'preflight';
 	// a build's question round or a fix round, of how many there may be; for a Pull-check fix or a Conflict fix, its round of the pull request's; for a Review round, its round of the build's
 	readonly round: number | null;
 	readonly rounds: number | null;

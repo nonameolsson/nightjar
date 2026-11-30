@@ -37,6 +37,7 @@ export interface BuildEnd {
 
 // The stages in the order a build reaches them, which is not the order the bar shows: a Feedback round runs after the Steps and before the Review, and a Pull-check fix after the pull request opens.
 const IN_TIME: readonly Stage[] = [
+	'preflight',
 	'tickets',
 	'steps',
 	'feedback',
@@ -57,7 +58,8 @@ export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, '
 		pullChecks: 'pullChecks',
 		// a Conflict fix, like a Pull-check fix, fixes the draft after the pull request opens
 		conflicts: 'pullChecks',
-		feedback: 'feedback'
+		feedback: 'feedback',
+		preflight: 'preflight'
 	};
 	return of[doing.step];
 }
@@ -102,13 +104,15 @@ function stateOf(stage: Stage, lines: readonly StageLine[]): 'passed' | 'retried
 
 // Each stage of one build, in the bar's order, from the build's ledger lines in the order they were written.
 // A stage with no line is not needed when the config never runs it, or the build went past it or ended with a pull request; else it is not reached.
+// The Preflight is shown only on a build it ran in: it is off unless the repo switches it on, and runs only before a Feature's first Ticket.
 export function buildStages(lines: readonly StageLine[], how: BuildEnd): BuildStage[] {
 	const of = stagesOf(lines);
 	const own = (stage: Stage) => lines.filter((_, i) => of[i] === stage);
 	const running = how.end === 'building' ? (how.running ?? null) : null;
 	const reached = IN_TIME.filter((s) => s === running || own(s).length > 0);
 	const furthest = Math.max(-1, ...reached.map((s) => IN_TIME.indexOf(s)));
-	return STAGES.map((stage): BuildStage => {
+	const shown = STAGES.filter((s) => s !== 'preflight' || reached.includes(s));
+	return shown.map((stage): BuildStage => {
 		const mine = own(stage);
 		const usd = mine.reduce((n, l) => n + l.costUsd, 0);
 		const at = (state: StageState) => ({ stage, state, sessions: mine.length, usd });
