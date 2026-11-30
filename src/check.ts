@@ -8,7 +8,12 @@ import type { Env } from './git.js';
 export interface CheckResult {
 	readonly ok: boolean;
 	readonly tail: string;
+	// the check never ran: the shell could not start it, or could not find or run a command it names (exit 126 or 127). A Session cannot fix the machine, so no fix round is spent on it.
+	readonly broken?: true;
 }
+
+// The shell's own exit codes for a command it could not run, and one it could not find.
+const COULD_NOT_RUN = new Set([126, 127]);
 
 // Also runs the worktree setup command, with the environment the run hands every command.
 export type RunCheck = (command: string, cwd: string, env: Env) => Promise<CheckResult>;
@@ -41,12 +46,18 @@ export function runCheck(
 		};
 		child.stdout.on('data', keep);
 		child.stderr.on('data', keep);
-		child.on('error', (fault) => done({ ok: false, tail: `sh could not start: ${fault.message}` }));
+		child.on('error', (fault) =>
+			done({ ok: false, tail: `sh could not start: ${fault.message}`, broken: true })
+		);
 		child.on('close', (code) =>
 			done(
 				code === 0
 					? { ok: true, tail: '' }
-					: { ok: false, tail: gateReport(output, gate, readIn(cwd)) }
+					: {
+							ok: false,
+							tail: gateReport(output, gate, readIn(cwd)),
+							...(code !== null && COULD_NOT_RUN.has(code) ? { broken: true as const } : {})
+						}
 			)
 		);
 	});

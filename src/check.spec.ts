@@ -24,6 +24,16 @@ describe('runCheck', () => {
 		expect(got.tail).toContain('broken');
 	});
 
+	it('marks a check that could not run: a command the shell cannot find, or cannot run', async () => {
+		const missing = await runCheck('no-such-command-here', dir, env);
+		expect(missing).toMatchObject({ ok: false, broken: true });
+		expect(missing.tail).toContain('no-such-command-here');
+		expect(await runCheck('exit 126', dir, env)).toMatchObject({ ok: false, broken: true });
+		// a check that ran and went red is the code's to fix
+		expect(await runCheck('exit 1', dir, env)).not.toHaveProperty('broken');
+		expect(await runCheck('true', dir, env)).not.toHaveProperty('broken');
+	});
+
 	it('hands on the end of the output without colour codes, and says it was cut', async () => {
 		const got = await runCheck(
 			"for i in $(seq 1 500); do echo line $i; done; printf '\\033[31mred\\033[0m\\n'; exit 1",
