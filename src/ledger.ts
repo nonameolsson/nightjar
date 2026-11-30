@@ -122,6 +122,8 @@ export interface Spent {
 	// how the session ended, and why a failed one failed, which the stages of a build read
 	readonly outcome: string;
 	readonly failure?: Entry['failure'];
+	// what a Preflight answered, when its line says; absent in an older line and in every other kind
+	readonly answer?: Entry['answer'];
 }
 
 // The median time a built Ticket took, or null with none recorded: its build, fix and Step sessions,
@@ -175,7 +177,8 @@ export function spentFrom(entries: readonly Entry[]): Spent[] {
 		session: e.session,
 		...(e.models === undefined ? {} : { models: e.models }),
 		outcome: e.outcome,
-		...(e.failure === undefined ? {} : { failure: e.failure })
+		...(e.failure === undefined ? {} : { failure: e.failure }),
+		...(e.answer === undefined ? {} : { answer: e.answer })
 	}));
 }
 

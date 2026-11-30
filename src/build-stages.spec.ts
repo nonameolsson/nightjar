@@ -11,6 +11,7 @@ const line = (
 		readonly session?: string;
 		readonly costUsd?: number;
 		readonly failure?: Entry['failure'];
+		readonly answer?: Entry['answer'];
 	} = {}
 ): StageLine => ({
 	step,
@@ -18,7 +19,8 @@ const line = (
 	ticket: o.ticket === undefined ? (step === 'build' || step === 'fix' ? '2' : null) : o.ticket,
 	session: o.session ?? `s-${step}`,
 	costUsd: o.costUsd ?? 1,
-	...(o.failure === undefined ? {} : { failure: o.failure })
+	...(o.failure === undefined ? {} : { failure: o.failure }),
+	...(o.answer === undefined ? {} : { answer: o.answer })
 });
 
 // each stage's state, by name, in the bar's order
@@ -51,15 +53,127 @@ describe('buildStages', () => {
 			stage: 'preflight',
 			state: 'passed',
 			sessions: 1,
-			usd: 0.4
+			usd: 0.4,
+			answer: 'buildable'
 		});
 		const none = line('preflight', 'failed: it reached its budget', { failure: 'budget' });
-		expect(states([none, built], { end: 'pull' })[0]).toEqual(['preflight', 'failed']);
+		// no answer is failed, and names none, though the build went on to its pull request
+		expect(buildStages([none, built], { end: 'pull' })[0]).toEqual({
+			stage: 'preflight',
+			state: 'failed',
+			sessions: 1,
+			usd: 1
+		});
 		expect(states([built], { end: 'pull' }).map(([stage]) => stage)).not.toContain('preflight');
 		expect(states([], { end: 'building', running: 'preflight' })[0]).toEqual([
 			'preflight',
 			'running'
 		]);
+	});
+
+	describe('the Preflight stage', () => {
+		const built = line('build', 'built', { ticket: '2', session: 'a' });
+		const first = (lines: StageLine[], how: Parameters<typeof buildStages>[1]) =>
+			buildStages(lines, how)[0];
+
+		it('maps each answer to a state and keeps the answer: buildable passed, questions and out of reach stopped the build', () => {
+			const buildable = line('preflight', 'buildable', { answer: 'buildable' });
+			expect(first([buildable, built], { end: 'pull' })).toMatchObject({
+				state: 'passed',
+				answer: 'buildable'
+			});
+			for (const answer of ['questions', 'out of reach'] as const) {
+				const stopped = line('preflight', answer, { answer, costUsd: 0.3 });
+				expect(first([stopped], { end: 'failed' })).toEqual({
+					stage: 'preflight',
+					state: 'stopped',
+					sessions: 1,
+					usd: 0.3,
+					answer
+				});
+			}
+		});
+
+		it('puts the stage first and leaves every Ticket stage not reached after a stop', () => {
+			const stopped = line('preflight', 'questions', { answer: 'questions' });
+			expect(states([stopped], { end: 'failed' })).toEqual([
+				['preflight', 'stopped'],
+				['tickets', 'notReached'],
+				['steps', 'notReached'],
+				['review', 'notReached'],
+				['reviewRounds', 'notReached'],
+				['pullChecks', 'notReached'],
+				['feedback', 'notReached']
+			]);
+		});
+
+		it('reads an older line with no `answer` from its outcome, which was the answer', () => {
+			expect(first([line('preflight', 'buildable'), built], { end: 'pull' })).toMatchObject({
+				state: 'passed',
+				answer: 'buildable'
+			});
+			expect(first([line('preflight', 'out of reach')], { end: 'failed' })).toMatchObject({
+				state: 'stopped',
+				answer: 'out of reach'
+			});
+			// an outcome that is no answer, with no `answer` either, gave none
+			const odd = first([line('preflight', 'something else')], { end: 'failed' });
+			expect(odd).toMatchObject({ state: 'failed' });
+			expect(odd).not.toHaveProperty('answer');
+		});
+
+		it('counts a Preflight that gave no answer as failed, whether it failed, was paused or was stopped by a person', () => {
+			for (const [outcome, failure] of [
+				['failed: it reached its budget', 'budget'],
+				['failed: it changed a file, which was thrown away', 'lasting'],
+				['paused: the day is over $8.00', undefined],
+				['stopped by a person', undefined]
+			] as const) {
+				const none = line('preflight', outcome, failure === undefined ? {} : { failure });
+				const stage = first([none], { end: 'failed' });
+				expect(stage).toMatchObject({ state: 'failed', sessions: 1 });
+				expect(stage).not.toHaveProperty('answer');
+			}
+		});
+
+		it('follows the last Preflight of the build: questions then buildable passed after a round, buildable then a later stop is stopped', () => {
+			const asked = line('preflight', 'questions', { answer: 'questions', session: 'p1' });
+			const ok = line('preflight', 'buildable', { answer: 'buildable', session: 'p2' });
+			expect(first([asked, ok, built], { end: 'pull' })).toMatchObject({
+				state: 'retried',
+				sessions: 2,
+				usd: 2,
+				answer: 'buildable'
+			});
+			const failedOnce = line('preflight', 'failed: overloaded', {
+				failure: 'passing',
+				session: 'p1'
+			});
+			expect(first([failedOnce, ok, built], { end: 'pull' })).toMatchObject({ state: 'retried' });
+			expect(first([ok, asked], { end: 'failed' })).toMatchObject({
+				state: 'stopped',
+				answer: 'questions'
+			});
+		});
+
+		it('is running while the Preflight runs, whatever an earlier try answered', () => {
+			const asked = line('preflight', 'questions', { answer: 'questions' });
+			const running = first([asked], { end: 'building', running: 'preflight' });
+			expect(running).toMatchObject({ state: 'running', sessions: 1 });
+			expect(running).not.toHaveProperty('answer');
+		});
+
+		it('is not shown on a build that has no Preflight line, while it is not running', () => {
+			const shown = (how: Parameters<typeof buildStages>[1]) =>
+				buildStages([built], how).map((s) => s.stage);
+			expect(shown({ end: 'failed' })).not.toContain('preflight');
+			expect(shown({ end: 'building', running: 'tickets' })).not.toContain('preflight');
+		});
+
+		it('does not count a Ticket Session that asked questions as a Preflight stop', () => {
+			const asked = line('build', 'questions', { ticket: '2' });
+			expect(states([asked], { end: 'failed' })[0]).toEqual(['tickets', 'failed']);
+		});
 	});
 
 	it('marks a Ticket that needed a fix round as passed after a retry or a round', () => {
@@ -258,6 +372,14 @@ describe('stoppedAt', () => {
 		expect(of([built, lint, approved], 'failed')).toBe('steps');
 		expect(of([built, approved], 'pull')).toBe('review');
 		expect(of([built], 'failed')).toBe('tickets');
+	});
+
+	it('names the Preflight for a build it stopped, and for none it only passed', () => {
+		const asked = line('preflight', 'questions', { answer: 'questions' });
+		expect(of([asked], 'failed')).toBe('preflight');
+		expect(of([line('preflight', 'buildable', { answer: 'buildable' }), built], 'failed')).toBe(
+			'tickets'
+		);
 	});
 
 	it('puts a Feedback round before the Review, as the build loop does, and Pull checks last', () => {

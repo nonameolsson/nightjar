@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { builtOn, fileSpend, record } from './ledger.js';
+import { builtOn, fileSpend, record, spends } from './ledger.js';
 import type { Entry } from './spend.js';
 
 let dir: string;
@@ -112,6 +112,27 @@ describe('fileSpend', () => {
 		expect(fileSpend(path).entries()).toEqual([withModels, older]);
 		expect(fileSpend(path).entries()[1]?.models).toBeUndefined();
 		expect(fileSpend(path).today(morning)).toBe(3.5);
+	});
+
+	it("passes a Preflight line's answer on to the sessions the Steps bar reads, and none from an older line", () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		const base: Entry = {
+			...entry(morning, 0.4),
+			ticket: null,
+			step: 'preflight',
+			outcome: 'buildable'
+		};
+		record(path, { ...base, outcome: 'questions', answer: 'questions' });
+		// a line from before the ledger kept `answer`, and one with a word it does not know
+		record(path, base);
+		appendFileSync(path, `${JSON.stringify({ ...base, answer: 'maybe' })}\n`);
+		const [asked, older, unknown] = spends(path);
+		expect(asked?.answer).toBe('questions');
+		expect(older?.answer).toBeUndefined();
+		expect(older).not.toHaveProperty('answer');
+		expect(unknown).not.toHaveProperty('answer');
+		expect(unknown?.step).toBe('preflight');
 	});
 
 	it('still counts a line whose models are not in the shape', () => {

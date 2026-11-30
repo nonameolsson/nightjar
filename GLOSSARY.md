@@ -85,7 +85,7 @@ One Ticket's status mark on the Board: built, building, needs a person, or waiti
 _Avoid_: dot, pip, bar
 
 **Steps bar**:
-A row of segments beside a Feature's Eggs, on its Board card and its Table row: one per stage of its latest build, in the loop's order (Tickets, Steps, Review, Review rounds, Pull checks, Feedback), each marked passed, passed after a retry or a round, failed, running, not reached or not needed. It is read from the ledger lines of that build, so a hard build shows without opening it.
+A row of segments beside a Feature's Eggs, on its Board card and its Table row: one per stage of its latest build, in the loop's order (Preflight, Tickets, Steps, Review, Review rounds, Pull checks, Feedback), each marked passed, passed after a retry or a round, failed, running, stopped the build, not reached or not needed. The Preflight is its first stage, shown only on a build it ran in: its answer buildable is passed, questions and out of reach are stopped the build (a shape of its own, as it is no failure), and no answer is failed, though the build went on. It is read from the ledger lines of that build, so a hard build shows without opening it; a Feature the Preflight stopped has no pull request or failure to read, so its bar is read from its last Sessions.
 _Avoid_: pipeline, progress bar, timeline, stepper
 
 ### Where things are
