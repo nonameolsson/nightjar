@@ -18,6 +18,7 @@ import {
 	type MergeOutcome,
 	type OpenWorktree,
 	type PushOutcome,
+	type SetupStatus,
 	type StepCommit,
 	type Worktree
 } from '../worktree.js';
@@ -41,7 +42,8 @@ interface Folder {
 	commits: Commit[];
 	// what is written and not yet committed
 	dirty: Map<string, string>;
-	setUp: boolean;
+	// 'lost': set up once, and a folder the setup left has gone since
+	setUp: 'none' | 'done' | 'lost';
 	// the base's commits when the branch was made, which the branch holds from the start
 	forkedAt: number | null;
 	merge: PendingMerge | null;
@@ -53,6 +55,7 @@ type BaseCommit = ReadonlyMap<string, string>;
 export interface MemoryWorktrees {
 	readonly open: OpenWorktree;
 	// A Session writing a file in the worktree at `folder`.
+	loseSetup(folder: string): void;
 	write(folder: string, file: string, text?: string): void;
 	// Whether the file is in the worktree now, committed or not.
 	has(folder: string, file: string): boolean;
@@ -89,7 +92,7 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 	const state = (folder: string): Folder => {
 		let got = folders.get(folder);
 		if (got === undefined) {
-			got = { commits: [], dirty: new Map(), setUp: false, forkedAt: null, merge: null };
+			got = { commits: [], dirty: new Map(), setUp: 'none', forkedAt: null, merge: null };
 			folders.set(folder, got);
 		}
 		return got;
@@ -112,6 +115,11 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 
 	return {
 		open,
+		// a folder the setup left, such as node_modules, is gone from the worktree
+		loseSetup: (folder) => {
+			const got = state(folder);
+			if (got.setUp === 'done') got.setUp = 'lost';
+		},
 		write: (folder, file, text = 'work\n') => {
 			state(folder).dirty.set(file, text);
 		},
@@ -148,10 +156,11 @@ class MemoryWorktree implements Worktree {
 		this.seen = base.length;
 	}
 
-	isSetUp = () => Promise.resolve(this.folder.setUp);
+	setupStatus = (): Promise<SetupStatus> =>
+		Promise.resolve(this.folder.setUp === 'none' ? 'fresh' : this.folder.setUp);
 
 	markSetUp = () => {
-		this.folder.setUp = true;
+		this.folder.setUp = 'done';
 		return Promise.resolve();
 	};
 

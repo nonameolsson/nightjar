@@ -613,6 +613,40 @@ describe('worktree setup', () => {
 		expect(world.setups).toHaveLength(1);
 	});
 
+	it('runs it again when a reused worktree lost what the setup left, before any Session', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
+		expect(world.setups).toHaveLength(1);
+
+		world.trees.loseSetup(tree());
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
+		expect(world.setups).toHaveLength(2);
+		expect(world.host.pulls).toHaveLength(1);
+	});
+
+	it('stops with no fix round when the rerun setup fails, saying it could not run', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
+		world.trees.loseSetup(tree());
+		world.setupOk = false;
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		const checks = world.checks.length;
+		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
+
+		expect(world.checks).toHaveLength(checks);
+		expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+		expect(world.tracker.said('1').at(-1)).toContain('could not run');
+		expect(world.tracker.said('1').at(-1)).toContain('was gone');
+		expect(world.host.pulls).toEqual([]);
+	});
+
 	it('stops the Feature with a comment saying why when it fails, and runs it again next time', async () => {
 		const world = makeWorld();
 		world.setupOk = false;
