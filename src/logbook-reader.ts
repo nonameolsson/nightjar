@@ -166,6 +166,24 @@ export function everyLogbook(root: string): Map<ItemId, readonly LogbookEntry[]>
 	return books;
 }
 
+// What a Feature's Sessions in the ledger took in all: their dollars and the time they ran. `ms` is null when no line of the Feature says how long its Session ran (older lines lack it).
+export interface FeatureTotal {
+	readonly costUsd: number;
+	readonly ms: number | null;
+}
+
+// Every Feature's total, from the ledger. A Retro works on no Feature, so it is no part of one.
+export function featureTotals(root: string): Map<ItemId, FeatureTotal> {
+	const totals = new Map<ItemId, FeatureTotal>();
+	for (const e of readEntries(ledgerPath(root))) {
+		if (e.step === 'retro') continue;
+		const was = totals.get(e.feature);
+		const ms = e.durationMs === undefined ? (was?.ms ?? null) : (was?.ms ?? 0) + e.durationMs;
+		totals.set(e.feature, { costUsd: (was?.costUsd ?? 0) + e.costUsd, ms });
+	}
+	return totals;
+}
+
 // Every Feature with a Logbook file or ledger lines, the one touched last first.
 export function listLogbooks(root: string): LogbookListing[] {
 	const found = new Map<ItemId, Omit<LogbookListing, 'feature'>>();

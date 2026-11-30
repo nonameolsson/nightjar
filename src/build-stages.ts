@@ -119,6 +119,18 @@ export function buildStages(lines: readonly StageLine[], how: BuildEnd): BuildSt
 	});
 }
 
+// Where a build stopped: the last stage of those that failed, else the furthest it got in the order it runs the stages; null when no stage has a Session.
+export function stoppedAt(stages: readonly BuildStage[]): Stage | null {
+	const ran = stages.filter((s) => s.sessions > 0 || s.state === 'failed');
+	const failed = ran.filter((s) => s.state === 'failed');
+	const pool = failed.length > 0 ? failed : ran;
+	let far: Stage | null = null;
+	for (const { stage } of pool) {
+		if (far === null || IN_TIME.indexOf(stage) > IN_TIME.indexOf(far)) far = stage;
+	}
+	return far;
+}
+
 // The stages a repo's config never runs on a build: Steps when the build's Workflow has none (with no Workflow, or one the config does not name, none; when the Workflow is not known, when no Workflow has one), the Review and its rounds when it is off, its rounds when it has none, and Pull checks unless they are on.
 export function neverRun(
 	config: {

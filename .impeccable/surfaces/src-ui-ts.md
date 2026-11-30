@@ -13,10 +13,10 @@ Constraints: single self-contained page, no network or CDN (CSP is default-src '
 
 ## Direction contract
 
-THESIS: A quiet ledger. One line per Feature on warm paper greys; hue lives only in small objects (a Ticket's status mark, a group's dot, a state's words), never in a field.
+THESIS: A quiet ledger. One card or line per Feature on warm paper greys; hue lives only in small objects (a Ticket's status mark, a Mat's mark, the next-mover mark, a Standing's words), never in a field.
 OWN-WORLD: The platform sans at 13px with tabular figures, one hairline for every rule, a 6px radius, light or dark by the machine's scheme; blue for focus and selection.
-STORY: The person sees in seconds what is done, what is building and what needs them from the status marks and the state's words, then reads the text to confirm; a running Ticket opens a sticky Building-now panel with its Steps, elapsed time, cost and Session log.
-FIRST VIEWPORT: The bar (mark, Board / Table / Overview, links to the Tracker and pull requests), the run header and its numbers, then each Mat under a grey label with its dot, name and count. No banner.
-FORM: State hue is set once per Mat through `--h`; one 14px mark per Ticket, marks differ in form as well as colour (solid built, half-filled building, a bang for needs a person, dashed for waiting).
+STORY: The person sees in seconds where each Feature stands and whose move it is from the Mats, the marks and the Standing's words, then reads the text to confirm; a Feature's title opens the drawer with whose move it is, where it is among the six Standings and, while it builds, Building now with its Steps, elapsed time, cost and Session log.
+FIRST VIEWPORT: The bar (mark, Board / Table / Overview, links to the Tracker and pull requests), the run header and its numbers, then the six Mats, one per Standing: Shelf, Queue, Building, Waiting on you, Pull request, Merged, side by side as columns when the Board is at least 1200px wide, stacked below that with Waiting on you first (then Building, Pull request, Queue, Shelf, Merged). Each Mat's head holds its mark, name, count and fold button over one sentence; Merged starts folded. No banner.
+FORM: State hue is set once per Mat through `--h`, and each Mat's mark has its own shape; one 14px mark per Ticket, marks differ in form as well as colour (solid built, half-filled building, a bang for needs a person, dashed for waiting); the next mover is a disc (you) or a hexagon (Nightjar).
 SIGNATURE: 14px status marks that keep the Hue-Plus-Shape Rule; the one motion is a 2s blip on the live dot, off under reduced motion.
 FINISH: DESIGN.md and `.impeccable/design.json` are regenerated from the shipped CSS (`src/ui-style.ts`) whenever it changes; known drift is listed in DESIGN.md, not hidden.

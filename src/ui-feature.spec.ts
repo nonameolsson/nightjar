@@ -312,16 +312,23 @@ describe('the Feature detail panel', () => {
 
 describe('the panel script', () => {
 	// a stand-in page: one Feature title on the Board, the dialog, and a fetch that answers `answer`
-	const page = (answer: () => Promise<string>) => {
+	// `drawers`: what the page holds for each Feature's drawer, as [id, markup]; `read`: whether the title carries `data-read`
+	const page = (
+		answer: () => Promise<string>,
+		drawers: ReadonlyArray<readonly [string, string]> = [],
+		read = true
+	) => {
 		const on: Record<string, ((e: unknown) => void)[]> = {};
 		const listen = (name: string) => (type: string, f: (e: unknown) => void) => {
 			(on[`${name}:${type}`] ??= []).push(f);
 		};
 		const content = { innerHTML: '', textContent: '', appendChild: vi.fn() };
+		const top = { innerHTML: '', contains: () => false };
+		const held = drawers.map(([id, innerHTML]) => ({ dataset: { drawer: id }, innerHTML }));
 		const link = { getAttribute: () => 'https://github.com/o/app/issues/1' };
 		const row = { querySelector: () => link };
 		const title = {
-			dataset: { feature: '1' },
+			dataset: read ? { feature: '1', read: '' } : { feature: '1' },
 			offsetParent: {},
 			focus: vi.fn(),
 			closest: (sel: string) => (sel.includes('data-feature') ? title : row)
@@ -342,21 +349,25 @@ describe('the panel script', () => {
 		const byId: Record<string, unknown> = {
 			feature: dialog,
 			'feature-body': content,
+			'feature-top': top,
 			panels: { addEventListener: listen('panels') }
 		};
-		runInNewContext(FEATURE_SCRIPT, {
+		const context: Record<string, unknown> = {
 			document: {
 				getElementById: (id: string) => byId[id],
-				querySelectorAll: () => [title],
+				querySelectorAll: (sel: string) => (sel === '[data-drawer]' ? held : [title]),
 				createElement: () => ({ setAttribute: () => {}, appendChild: () => {} })
 			},
 			fetch,
 			encodeURIComponent
-		});
+		};
+		runInNewContext(FEATURE_SCRIPT, context);
 		const fire = (name: string, type: string, e: unknown = {}) => {
 			for (const f of on[`${name}:${type}`] ?? []) f(e);
 		};
-		return { fire, title, dialog, content, fetch };
+		// the page's script calls this after each event
+		const refresh = () => (context.refreshDrawer as () => void)();
+		return { fire, title, dialog, content, fetch, top, held, refresh };
 	};
 
 	it('opens the panel from a Feature title, reads it through the GET route, and closes it back to the title', async () => {
@@ -370,6 +381,41 @@ describe('the panel script', () => {
 		p.fire('close-button', 'click');
 		expect(p.dialog.open).toBe(false);
 		expect(p.title.focus).toHaveBeenCalled();
+	});
+
+	it("copies the Feature's drawer content from the page into the top as it opens, and empties it on close", () => {
+		const held = [
+			['2', '<p>other</p>'],
+			['1', '<p class="move">Your move</p>']
+		] as const;
+		const p = page(() => Promise.resolve('<h2>Saved views</h2>'), held);
+		p.fire('panels', 'click', { target: p.title });
+		// the drawer of the Feature opened, not another's
+		expect(p.top.innerHTML).toBe('<p class="move">Your move</p>');
+		p.fire('close-button', 'click');
+		expect(p.top.innerHTML).toBe('');
+	});
+
+	it('opens a title that carries no data-read without asking the Tracker', () => {
+		const p = page(() => Promise.resolve('never'), [['1', '<p>where it is</p>']], false);
+		p.fire('panels', 'click', { target: p.title });
+		expect(p.dialog.showModal).toHaveBeenCalled();
+		expect(p.top.innerHTML).toBe('<p>where it is</p>');
+		expect(p.content.innerHTML).toBe('');
+		expect(p.fetch).not.toHaveBeenCalled();
+	});
+
+	it('draws the open drawer again after an event, and leaves a shut one alone', () => {
+		const p = page(() => Promise.resolve(''), [['1', '<p>Ticket 1 of 3</p>']], false);
+		// shut: an event copies nothing
+		p.refresh();
+		expect(p.top.innerHTML).toBe('');
+		p.fire('panels', 'click', { target: p.title });
+		expect(p.top.innerHTML).toBe('<p>Ticket 1 of 3</p>');
+		const [held] = p.held;
+		if (held !== undefined) held.innerHTML = '<p>Ticket 2 of 3</p>';
+		p.refresh();
+		expect(p.top.innerHTML).toBe('<p>Ticket 2 of 3</p>');
 	});
 
 	it('says so in the panel, with a link to the Feature on the Tracker, when nightjar ui cannot be reached', async () => {

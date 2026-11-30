@@ -61,6 +61,8 @@ const PullSchema = z.looseObject({
 	mergeStatus: z.string().nullish(),
 	// active, abandoned or completed; a completed pull request was merged
 	status: z.string().nullish(),
+	// when a completed or abandoned pull request was closed
+	closedDate: z.string().nullish(),
 	repository: z.looseObject({
 		id: z.string(),
 		project: z.looseObject({ id: z.string() }).nullish()
@@ -529,8 +531,13 @@ export class AzureReposCodeHost implements CodeHost {
 
 	// Azure Repos calls a merged pull request completed; an abandoned one was closed without merging.
 	async pullState(pull: Pull): Promise<PullState> {
-		const { status } = await this.read(pull);
-		return { merged: status === 'completed', commits: await this.commits(pull) };
+		const { status, closedDate } = await this.read(pull);
+		const merged = status === 'completed';
+		return {
+			merged,
+			...(merged && closedDate != null ? { mergedAt: closedDate } : {}),
+			commits: await this.commits(pull)
+		};
 	}
 
 	async placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void> {
