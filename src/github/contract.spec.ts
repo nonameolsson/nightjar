@@ -16,6 +16,7 @@ import {
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
@@ -25,6 +26,7 @@ import {
 	waitingOnContract,
 	type Given,
 	type Pull,
+	type ReviewBench,
 	type SignalNames,
 	type TrackerWorld
 } from '../index.js';
@@ -173,11 +175,38 @@ async function gitHubCodeHost() {
 			give: (pull: Pull, given: Given) => Promise.resolve(giveOnGitHub(github, pull, given)),
 			thread: (_pull: Pull, id: string) => Promise.resolve(github.thread(numberOf(id)))
 		},
+		reviews: gitHubReviews(github),
 		close: () => rm(base, { recursive: true, force: true })
 	};
 }
 
 const numberOf = (id: string) => Number(id.slice(id.indexOf(':') + 1));
+
+// A pull request's diff, reviews and line threads as GitHub shows them; a person who replies trusted has write access.
+function gitHubReviews(github: FakeGitHub): ReviewBench {
+	return {
+		diff: (pull, files) => {
+			github.files(pull.id, files);
+			return Promise.resolve();
+		},
+		reviews: (pull) => Promise.resolve(github.postedReviews(pull.id)),
+		threads: (pull) =>
+			Promise.resolve(
+				github.lineThreads(pull.id).map((t) => ({
+					id: String(t.id),
+					path: t.path,
+					line: t.line ?? 0,
+					comments: t.comments.map((c) => ({ author: c.login, body: c.body })),
+					resolved: t.resolved
+				}))
+			),
+		reply: (_pull, thread, said) => {
+			if (said.trusted) github.grant(said.author, 'write');
+			const id = github.replyTo(Number(thread), said.author, said.body);
+			return Promise.resolve(`comment:${String(id)}`);
+		}
+	};
+}
 
 // Feedback as GitHub shows it: a person who is trusted has write access, and a check app is trusted when it is GitHub Actions.
 function giveOnGitHub(github: FakeGitHub, pull: Pull, given: Given): string {
@@ -303,4 +332,8 @@ describe('GitHubCodeHost meets the botPulls contract', { timeout: 30_000 }, () =
 
 describe('GitHubCodeHost meets the pullState contract', { timeout: 30_000 }, () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the reviewThreads contract', { timeout: 30_000 }, () => {
+	for (const c of reviewThreadsContract) it(c.name, () => c.run(gitHubCodeHost));
 });

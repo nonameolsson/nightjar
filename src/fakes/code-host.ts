@@ -10,15 +10,53 @@ import type {
 	Feedback,
 	NightjarDraft,
 	OpenPull,
+	PostedReview,
 	Pull,
 	PullChecks,
 	PullCommit,
-	PullState
+	PullState,
+	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { publishedByNightjar } from '../publish.js';
+import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
+import type { DiffFile } from '../contract/code-host.js';
+
+// A Review the fake posted as a code review.
+export interface FakeReview {
+	readonly pull: number;
+	// the Review it was given
+	readonly review: Review;
+	readonly url: string;
+	// its top text
+	readonly body: string;
+}
+
+// A comment in a Review thread, with the feedback id the fake reads it back by.
+export interface FakeThreadComment {
+	readonly id: string;
+	readonly author: string;
+	readonly body: string;
+}
+
+// A thread on a line of the diff: a Review thread, one issue of a posted Review, or one a person's line comment started; and the replies in it.
+export interface FakeLineThread {
+	readonly pull: number;
+	// the url of the review that started it; none for a thread a person started
+	readonly review?: string;
+	readonly path: string;
+	// null for a line the head commit lost
+	readonly line: number | null;
+	// the comment that started it, then each reply, oldest first
+	readonly comments: FakeThreadComment[];
+	// set once a later Review resolves it
+	resolved: boolean;
+}
+
+// The login the fake is signed in as: Nightjar's own words are written as it.
+const SIGNED_IN = 'ann';
 
 export interface FakePull extends Pull, DraftRequest {
 	// false once a person marks it ready for review, or Nightjar publishes it
@@ -307,8 +345,22 @@ export class FakeCodeHost implements CodeHost {
 	// the reviews that requested changes, by pull request
 	private readonly asked = new Map<number, ChangeRequest[]>();
 
-	// Puts feedback on a pull request, with the next id of its kind; a comment in the conversation shows there too, and a review with `changes` requests changes.
+	// Puts feedback on a pull request, with the next id of its kind; a comment in the conversation shows there too, a line comment starts a thread, and a review with `changes` requests changes.
 	give = (pull: Pull, feedback: Omit<Feedback, 'id' | 'at'>, changes = false): string => {
+		const id = this.record(pull, feedback, changes);
+		if (feedback.kind === 'comment' && feedback.path !== undefined) {
+			this.lineThreads.push({
+				pull: pull.id,
+				path: feedback.path,
+				line: feedback.line ?? null,
+				comments: [{ id, author: feedback.author, body: feedback.body }],
+				resolved: false
+			});
+		}
+		return id;
+	};
+
+	private record(pull: Pull, feedback: Omit<Feedback, 'id' | 'at'>, changes = false): string {
 		const at = this.tick();
 		const id = `${feedback.kind}:${String(this.lastId)}`;
 		this.given.set(pull.id, [...(this.given.get(pull.id) ?? []), { ...feedback, id, at }]);
@@ -320,7 +372,7 @@ export class FakeCodeHost implements CodeHost {
 			this.asked.set(pull.id, [...(this.asked.get(pull.id) ?? []), { id, author, at, trusted }]);
 		}
 		return id;
-	};
+	}
 
 	// A review by `author` that requests changes; gives its id.
 	requestChanges = (
@@ -366,13 +418,97 @@ export class FakeCodeHost implements CodeHost {
 		const reply: Feedback = {
 			id: `comment:${String(this.lastId)}`,
 			kind: 'comment',
-			author: 'ann',
+			author: SIGNED_IN,
 			body: said,
 			at,
 			trusted: true,
 			...(answered.path === undefined ? {} : { path: answered.path })
 		};
 		this.given.set(pull.id, [...(this.given.get(pull.id) ?? []), reply]);
+		// a reply to a comment in a Review thread lands in that thread
+		this.threadOf(pull, feedbackId)?.comments.push({ id: reply.id, author: SIGNED_IN, body: said });
 		return Promise.resolve();
 	};
+
+	// the diff of each pull request, by its id; none until a spec sets one
+	private readonly diffs = new Map<number, readonly DiffFile[]>();
+	// every Review posted as a code review, oldest first
+	readonly reviews: FakeReview[] = [];
+	// every thread on a line of a diff, Review threads and those a person started, oldest first
+	readonly lineThreads: FakeLineThread[] = [];
+
+	// the pull request's diff, as the host shows it
+	setDiff(pull: Pull, files: readonly DiffFile[]): void {
+		if (!this.pulls.some((p) => p.id === pull.id)) {
+			throw new Error(`the fake Code host has no pull request ${String(pull.id)}`);
+		}
+		this.diffs.set(pull.id, files);
+	}
+
+	postReview = (pull: Pull, review: Review): Promise<PostedReview> => {
+		const found = this.pulls.find((p) => p.id === pull.id);
+		if (found === undefined) {
+			return Promise.reject(new Error(`the fake Code host has no pull request ${String(pull.id)}`));
+		}
+		const files = this.diffs.get(pull.id) ?? [];
+		const onDiff = (file: string, line: number) =>
+			files.some((f) => f.path === file && f.hunks.some((h) => h.from <= line && line <= h.to));
+		const { threads, apart } = placeIssues(review.issues, onDiff);
+		// the new review replaces the earlier one: the earlier Review's threads no person replied in are resolved, with no reply in them
+		const earlier = this.reviews.findLast((r) => r.pull === pull.id);
+		for (const t of this.lineThreads) {
+			if (t.pull === pull.id && !t.resolved && resolvedByLaterReview(t.comments, SIGNED_IN)) {
+				t.resolved = true;
+			}
+		}
+		const url = `${found.url}#review-${String(this.reviews.length + 1)}`;
+		const top = reviewText(review, apart, earlier?.url);
+		this.reviews.push({ pull: pull.id, review, url, body: top });
+		for (const issue of threads) {
+			const body = threadText(issue);
+			// a real Code host lists the thread's first comment among the line comments, as the signed-in person's, so only its footer keeps it out of the feedback
+			const id = this.record(pull, {
+				kind: 'comment',
+				author: SIGNED_IN,
+				body,
+				trusted: true,
+				path: issue.file,
+				line: issue.line
+			});
+			this.lineThreads.push({
+				pull: pull.id,
+				review: url,
+				path: issue.file,
+				line: issue.line,
+				comments: [{ id, author: SIGNED_IN, body }],
+				resolved: false
+			});
+		}
+		return Promise.resolve({ url });
+	};
+
+	// A person replies in a thread on a line, which engages them in the pull request; gives the reply's feedback id.
+	replyInThread(
+		pull: Pull,
+		thread: FakeLineThread,
+		said: { author: string; body: string; trusted: boolean }
+	): string {
+		const id = this.record(pull, {
+			kind: 'comment',
+			author: said.author,
+			body: said.body,
+			trusted: said.trusted,
+			path: thread.path,
+			...(thread.line === null ? { outdated: true as const } : { line: thread.line })
+		});
+		thread.comments.push({ id, author: said.author, body: said.body });
+		if (said.author !== SIGNED_IN) this.engage(pull);
+		return id;
+	}
+
+	private threadOf(pull: Pull, commentId: string): FakeLineThread | undefined {
+		return this.lineThreads.find(
+			(t) => t.pull === pull.id && t.comments.some((c) => c.id === commentId)
+		);
+	}
 }

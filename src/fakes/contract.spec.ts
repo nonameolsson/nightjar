@@ -9,6 +9,7 @@ import {
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
@@ -93,4 +94,8 @@ describe('FakeCodeHost meets the botPulls contract', () => {
 
 describe('FakeCodeHost meets the pullState contract', () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(fakeCodeHostHarness));
+});
+
+describe('FakeCodeHost meets the reviewThreads contract', () => {
+	for (const c of reviewThreadsContract) it(c.name, () => c.run(fakeCodeHostHarness));
 });

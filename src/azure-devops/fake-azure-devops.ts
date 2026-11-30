@@ -114,6 +114,24 @@ interface PullThread {
 	readonly on: { readonly path: string; readonly line: number | null } | null;
 	// set on the thread Azure Repos writes when a reviewer votes: the vote
 	readonly vote?: number;
+	// active, pending, fixed, wontFix, closed or byDesign; none shows a line comment as active and any other as unknown
+	status?: string;
+}
+
+// A file of a diff: the lines of its new side that its hunks hold, `from` to `to`.
+export interface FakeDiffFile {
+	readonly path: string;
+	readonly hunks: readonly { readonly from: number; readonly to: number }[];
+}
+
+// A thread on a pull request as a person sees it.
+export interface ShownPullThread {
+	// as the API numbers it
+	readonly id: number;
+	readonly on: { readonly path: string; readonly line: number | null } | null;
+	// as renderThreads shows it
+	readonly status: string;
+	readonly comments: readonly { readonly author: string; readonly content: string }[];
 }
 
 interface StoredStatus extends Omit<NewPullStatus, 'iteration'> {
@@ -129,11 +147,29 @@ interface PushedCommit {
 	readonly date: string;
 }
 
+// Where a thread Nightjar starts sits in a file, as it sends it.
+interface LineContext {
+	readonly filePath?: unknown;
+	readonly rightFileStart?: { readonly line?: unknown };
+	readonly rightFileEnd?: { readonly line?: unknown };
+}
+
+// Which change and which pushes a thread Nightjar starts on a line is about, as it sends it.
+interface IterationContext {
+	readonly changeTrackingId?: unknown;
+	readonly iterationContext?: {
+		readonly firstComparingIteration?: unknown;
+		readonly secondComparingIteration?: unknown;
+	};
+}
+
 interface SaidOnPull {
 	// a note Azure Repos writes for a person's action, not a person's comment
 	readonly system?: boolean;
 	// a comment on a line of a file's diff; a null line is one the head push no longer has
 	readonly on?: { readonly path: string; readonly line: number | null } | null;
+	// the thread's status, when it is started with one
+	readonly status?: string;
 }
 
 // what a reviewer's vote is called
@@ -233,6 +269,8 @@ export class FakeAzureDevOps {
 	// the commit of each push to a pull request: iteration n is at n - 1
 	private readonly iterations = new Map<number, string[]>();
 	private readonly threads = new Map<number, PullThread[]>();
+	// the diff from the commit a pull request's branch shares with its base to each pushed commit; none until a spec sets one
+	private readonly diffs = new Map<string, readonly FakeDiffFile[]>();
 	// each pull request's reviewers by id, with their vote
 	private readonly votes = new Map<number, Map<string, { person: Person; vote: number }>>();
 	private readonly statuses = new Map<number, StoredStatus[]>();
@@ -401,13 +439,40 @@ export class FakeAzureDevOps {
 		text: string,
 		options: SaidOnPull = {}
 	): { thread: number; comment: number } {
-		const { system = false, on = null } = options;
+		const { system = false, on = null, status } = options;
 		const pull = this.pullRequestAt(id);
 		const threads = this.threadsOf(id);
 		const comments = [{ author: this.who(author), content: text, system, at: this.tick() }];
-		threads.push({ comments, on });
+		threads.push({ comments, on, ...(status === undefined ? {} : { status }) });
 		this.replacePull({ ...pull, comments: [...pull.comments, text] });
 		return { thread: threads.length, comment: 1 };
+	}
+
+	// The diff of the pull request's latest push becomes `files`, as Azure Repos shows it.
+	diff(id: number, files: readonly FakeDiffFile[]): void {
+		this.diffs.set(this.headOf(id), files);
+	}
+
+	// Every thread on the pull request, oldest first, as a person sees it.
+	pullThreads(id: number): ShownPullThread[] {
+		this.pullRequestAt(id);
+		return this.threadsOf(id).map((t, i) => {
+			const typed = t.comments.filter((c) => !c.system);
+			return {
+				id: i + 1,
+				on: t.on,
+				status: statusOf(t),
+				comments: typed.map((c) => ({ author: c.author.uniqueName, content: c.content }))
+			};
+		});
+	}
+
+	// The link that opens the pull request at one of its threads.
+	threadUrl(id: number, thread: number): string {
+		const pull = this.pullRequestAt(id);
+		const repo = [...this.repositories.values()].find((r) => r.id === pull.repository);
+		if (repo === undefined) throw fault('a pull request without its repo');
+		return `${this.renderRepository(repo).webUrl}/pullrequest/${String(id)}?discussionId=${String(thread)}`;
 	}
 
 	// A person answers in a thread already on the pull request. Gives the comment's id.
@@ -654,8 +719,18 @@ export class FakeAzureDevOps {
 			this.query(url, { 'api-version': API });
 			return this.renderWholeCommit(commit[2] ?? '');
 		}
+		const diffsAt = `^${project}/_apis/git/repositories/([^/]+)/FileDiffs$`;
+		const fileDiffs = new RegExp(diffsAt).exec(url.pathname);
+		if (fileDiffs && call.method === 'POST') {
+			this.query(url, { 'api-version': '7.1-preview.1' });
+			const name = decodeURIComponent(fileDiffs[1] ?? '');
+			if (!this.repositories.has(name.toLowerCase())) {
+				return refusal(404, `TF401019: The Git repository ${name} does not exist.`);
+			}
+			return this.renderFileDiffs(body);
+		}
 		const shape = new RegExp(
-			`^${project}/_apis/git/repositories/([^/]+)(?:/(pullrequests)(?:/(\\d+)(?:/(workitems|threads|statuses|iterations|commits)(?:/(\\d+)(?:/(comments))?)?)?)?)?$`,
+			`^${project}/_apis/git/repositories/([^/]+)(?:/(pullrequests)(?:/(\\d+)(?:/(workitems|threads|statuses|iterations|commits)(?:/(\\d+)(?:/(comments|changes))?)?)?)?)?$`,
 			'i'
 		).exec(url.pathname);
 		if (!shape) return null;
@@ -699,15 +774,18 @@ export class FakeAzureDevOps {
 			return json(200, { count: value.length, value });
 		} else if (part.toLowerCase() === 'threads' && threadText === undefined) {
 			if (call.method === 'GET') return this.renderThreads(pull.pullRequestId);
-			if (call.method === 'POST') {
-				const content = (body as { comments?: { content?: unknown }[] } | null)?.comments?.[0]
-					?.content;
-				if (typeof content !== 'string')
-					throw fault('a thread carries { comments: [{ content }] }');
-				const made = this.sayOnPull(pull.pullRequestId, this.person, content);
-				return json(200, { id: made.thread, comments: [{ id: made.comment, content }] });
-			}
-		} else if (part.toLowerCase() === 'threads' && answer !== undefined && call.method === 'POST') {
+			if (call.method === 'POST') return this.startThread(pull.pullRequestId, body);
+		} else if (
+			part.toLowerCase() === 'threads' &&
+			answer === undefined &&
+			call.method === 'PATCH'
+		) {
+			return this.setThreadStatus(pull.pullRequestId, Number(threadText), body);
+		} else if (
+			part.toLowerCase() === 'threads' &&
+			answer?.toLowerCase() === 'comments' &&
+			call.method === 'POST'
+		) {
 			const thread = Number(threadText);
 			if (this.threadsOf(pull.pullRequestId)[thread - 1] === undefined) {
 				return refusal(404, `TF401081: The thread ${String(thread)} was not found.`);
@@ -730,10 +808,22 @@ export class FakeAzureDevOps {
 				createdBy: this.identity(this.person)
 			}));
 			return json(200, { count: value.length, value });
-		} else if (part.toLowerCase() === 'iterations' && call.method === 'GET') {
+		} else if (
+			part.toLowerCase() === 'iterations' &&
+			answer?.toLowerCase() === 'changes' &&
+			call.method === 'GET'
+		) {
+			return this.renderChanges(pull.pullRequestId, Number(threadText), url.searchParams);
+		} else if (
+			part.toLowerCase() === 'iterations' &&
+			threadText === undefined &&
+			call.method === 'GET'
+		) {
 			const value = this.pushesTo(pull.pullRequestId).map((commitId, i) => ({
 				id: i + 1,
-				sourceRefCommit: { commitId }
+				sourceRefCommit: { commitId },
+				commonRefCommit: { commitId: BASE_COMMIT },
+				targetRefCommit: { commitId: BASE_COMMIT }
 			}));
 			return json(200, { count: value.length, value });
 		}
@@ -746,7 +836,7 @@ export class FakeAzureDevOps {
 			id: i + 1,
 			publishedDate: t.comments[0]?.at,
 			isDeleted: false,
-			status: t.on === null ? 'unknown' : 'active',
+			status: statusOf(t),
 			threadContext:
 				t.on === null
 					? null
@@ -777,6 +867,128 @@ export class FakeAzureDevOps {
 				isDeleted: false
 			}))
 		}));
+		return json(200, { count: value.length, value });
+	}
+
+	// Nightjar starts a thread in the conversation, or on a line of the latest push's diff with the status active: never on a line off the diff, nor on an earlier push.
+	private startThread(id: number, body: unknown): AzureDevOpsReply {
+		const got = (body ?? {}) as {
+			comments?: { content?: unknown }[];
+			status?: unknown;
+			threadContext?: unknown;
+			pullRequestThreadContext?: unknown;
+		};
+		const content = got.comments?.[0]?.content;
+		if (typeof content !== 'string') throw fault('a thread carries { comments: [{ content }] }');
+		if (got.status !== undefined && got.status !== 'active') {
+			throw fault(`a thread Nightjar starts with status ${JSON.stringify(got.status)}`);
+		}
+		const on =
+			got.threadContext === undefined
+				? null
+				: this.lineOf(id, got.threadContext, got.pullRequestThreadContext);
+		const made = this.sayOnPull(id, this.person, content, {
+			on,
+			...(got.status === 'active' ? { status: 'active' } : {})
+		});
+		const thread = this.threadAt(id, made.thread);
+		return json(200, {
+			id: made.thread,
+			status: statusOf(thread),
+			comments: [{ id: made.comment, content }]
+		});
+	}
+
+	// Where a line thread sits: a file of the latest push's diff against the base, as its change names it, on one line of the new side.
+	private lineOf(
+		id: number,
+		context: unknown,
+		pullContext: unknown
+	): { path: string; line: number } {
+		const where = context as LineContext;
+		const on = pullContext as IterationContext | undefined;
+		const pushes = this.pushesTo(id).length;
+		const compared = on?.iterationContext;
+		if (compared?.firstComparingIteration !== 1 || compared.secondComparingIteration !== pushes) {
+			throw fault(
+				`a line thread is on the diff of iterations 1 to ${String(pushes)}: ${JSON.stringify(pullContext)}`
+			);
+		}
+		const files = this.diffs.get(this.headOf(id)) ?? [];
+		const at = files.findIndex((f) => `/${f.path}` === where.filePath);
+		const file = files[at];
+		const line = where.rightFileStart?.line;
+		if (file === undefined || on?.changeTrackingId !== at + 1) {
+			throw fault(`a line thread on a file the diff lacks: ${JSON.stringify(context)}`);
+		}
+		if (typeof line !== 'number' || where.rightFileEnd?.line !== line || !holds(file, line)) {
+			throw fault(`a line thread on a line the diff lacks: ${JSON.stringify(context)}`);
+		}
+		return { path: file.path, line };
+	}
+
+	// Nightjar only closes a thread: any other change to one is a fault.
+	private setThreadStatus(id: number, thread: number, body: unknown): AzureDevOpsReply {
+		const found = this.threadsOf(id)[thread - 1];
+		if (found === undefined) {
+			return refusal(404, `TF401081: The thread ${String(thread)} was not found.`);
+		}
+		const got = (body ?? {}) as Record<string, unknown>;
+		if (Object.keys(got).join() !== 'status' || got.status !== 'closed') {
+			throw fault(`a thread update Nightjar may not send: ${JSON.stringify(body)}`);
+		}
+		found.status = 'closed';
+		return json(200, { id: thread, status: found.status });
+	}
+
+	// The files a push changed against the commit its branch shares with the base, a page at a time.
+	private renderChanges(id: number, iteration: number, search: URLSearchParams): AzureDevOpsReply {
+		const commit = this.pushesTo(id)[iteration - 1];
+		if (commit === undefined) {
+			return refusal(404, `TF401178: The iteration ${String(iteration)} was not found.`);
+		}
+		const all = this.diffs.get(commit) ?? [];
+		const skip = Number(search.get('$skip') ?? '0');
+		const top = Number(search.get('$top') ?? '100');
+		const more = skip + top < all.length;
+		return json(200, {
+			changeEntries: all.slice(skip, skip + top).map((f, i) => ({
+				changeTrackingId: skip + i + 1,
+				changeId: skip + i + 1,
+				item: { path: `/${f.path}` },
+				changeType: 'edit'
+			})),
+			...(more ? { nextSkip: skip + top, nextTop: top } : {})
+		});
+	}
+
+	// The blocks of lines that differ in each file asked for, from the commit the branch shares with its base to a pushed one.
+	private renderFileDiffs(body: unknown): AzureDevOpsReply {
+		const got = (body ?? {}) as {
+			baseVersionCommit?: unknown;
+			targetVersionCommit?: unknown;
+			fileDiffParams?: { path?: unknown; originalPath?: unknown }[];
+		};
+		if (got.baseVersionCommit !== BASE_COMMIT) {
+			throw fault(`a diff from ${String(got.baseVersionCommit)}, not from the base`);
+		}
+		const target = got.targetVersionCommit;
+		const files = typeof target === 'string' ? this.diffs.get(target) : undefined;
+		if (files === undefined) throw fault(`no diff to ${String(target)}`);
+		const value = (got.fileDiffParams ?? []).map((p) => {
+			const file = files.find((f) => `/${f.path}` === p.path);
+			return {
+				path: p.path,
+				originalPath: p.originalPath,
+				lineDiffBlocks: (file?.hunks ?? []).map((h) => ({
+					changeType: 'edit',
+					originalLineNumberStart: h.from,
+					originalLinesCount: h.to - h.from + 1,
+					modifiedLineNumberStart: h.from,
+					modifiedLinesCount: h.to - h.from + 1
+				}))
+			};
+		});
 		return json(200, { count: value.length, value });
 	}
 
@@ -1474,6 +1686,16 @@ const POLICY_TYPES = {
 };
 // the most characters Azure Repos keeps in a pull request's description
 const DESCRIPTION_LIMIT = 4000;
+
+// A thread's status: the one it was started with or set to, else active for a line comment and unknown for any other.
+const statusOf = (t: PullThread) => t.status ?? (t.on === null ? 'unknown' : 'active');
+
+// the commit every pull request's branch shares with its base, as this fake has it
+const BASE_COMMIT = 'ba5e'.padEnd(40, '0');
+
+// Whether the new side of a file's diff holds the line.
+const holds = (file: FakeDiffFile, line: number) =>
+	file.hunks.some((h) => h.from <= line && line <= h.to);
 
 function tagList(value: unknown): string[] {
 	if (typeof value !== 'string') return [];

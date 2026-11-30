@@ -14,6 +14,7 @@ import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
 import { publishContract } from './publish.js';
 import { pullStateContract } from './pull-state.js';
+import { reviewThreadsContract } from './review-threads.js';
 import { ContractRefusal, formatReport, runContract } from './run.js';
 import { featureWriterContract } from './feature-writer.js';
 import { trackerContract } from './tracker.js';
@@ -25,6 +26,7 @@ import { waitingOnContract } from './waiting-on.js';
 import type { TrackerHarness } from './tracker.js';
 import type { FakeTracker } from '../fakes/tracker.js';
 import { isStatusNote } from '../tracker.js';
+import type { Pull, Review } from '../code-host.js';
 
 // A Tracker that never knows who is signed in.
 const forgetful: TrackerHarness = async (world) => {
@@ -53,7 +55,8 @@ describe('runContract', () => {
 			'Code host open pull requests',
 			'Code host publish',
 			'Code host bot pull requests',
-			'Code host pull state'
+			'Code host pull state',
+			'Code host Review threads'
 		]);
 		expect(report.suites[0]?.results.map((r) => r.name)).toEqual(
 			trackerContract.map((c) => c.name)
@@ -96,6 +99,9 @@ describe('runContract', () => {
 		expect(report.suites[14]?.results.map((r) => r.name)).toEqual(
 			pullStateContract.map((c) => c.name)
 		);
+		expect(report.suites[15]?.results.map((r) => r.name)).toEqual(
+			reviewThreadsContract.map((c) => c.name)
+		);
 		expect(report.failed).toBe(0);
 	});
 
@@ -109,6 +115,7 @@ describe('runContract', () => {
 				publish: _d,
 				botPulls: _e,
 				pullState: _f,
+				postReview: _g,
 				...only
 			} = asFakeCodeHost(codeHost);
 			return { ...rest, codeHost: only };
@@ -131,7 +138,8 @@ describe('runContract', () => {
 			'Code host open pull requests',
 			'Code host publish',
 			'Code host bot pull requests',
-			'Code host pull state'
+			'Code host pull state',
+			'Code host Review threads'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -149,7 +157,8 @@ describe('runContract', () => {
 			'Code host feedback',
 			'Code host publish',
 			'Code host bot pull requests',
-			'Code host pull state'
+			'Code host pull state',
+			'Code host Review threads'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -167,7 +176,8 @@ describe('runContract', () => {
 			'Code host feedback',
 			'Code host open pull requests',
 			'Code host bot pull requests',
-			'Code host pull state'
+			'Code host pull state',
+			'Code host Review threads'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -475,7 +485,8 @@ describe('runContract', () => {
 			'Code host feedback',
 			'Code host open pull requests',
 			'Code host publish',
-			'Code host pull state'
+			'Code host pull state',
+			'Code host Review threads'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -493,9 +504,43 @@ describe('runContract', () => {
 			'Code host feedback',
 			'Code host open pull requests',
 			'Code host publish',
-			'Code host bot pull requests'
+			'Code host bot pull requests',
+			'Code host Review threads'
 		]);
 		expect(report.failed).toBe(0);
+	});
+
+	it('runs no reviewThreads suite over a Code host without postReview, as a module written before it', async () => {
+		const lacks: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			const { postReview: _gone, ...without } = asFakeCodeHost(subject.codeHost);
+			return { ...subject, codeHost: without };
+		};
+		const report = await runContract({ codeHostHarness: lacks });
+		expect(report.suites.map((s) => s.title)).not.toContain('Code host Review threads');
+		expect(report.failed).toBe(0);
+	});
+
+	it('names a postReview that puts every issue in the top text', async () => {
+		const wrong: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			const host = asFakeCodeHost(subject.codeHost);
+			const post = host.postReview;
+			return {
+				...subject,
+				codeHost: Object.assign(host, {
+					postReview: (pull: Pull, review: Review) =>
+						post(pull, {
+							...review,
+							issues: review.issues.map(({ file, problem }) => ({ file, problem }))
+						})
+				})
+			};
+		};
+		const report = await runContract({ codeHostHarness: wrong });
+		const suite = report.suites.find((s) => s.title === 'Code host Review threads')?.results ?? [];
+		expect(suite).toHaveLength(reviewThreadsContract.length);
+		expect(suite.filter((r) => !r.ok).length).toBeGreaterThan(0);
 	});
 
 	it('names a pullState that is wrong', async () => {
@@ -523,7 +568,8 @@ describe('runContract', () => {
 			'Code host open pull requests',
 			'Code host publish',
 			'Code host bot pull requests',
-			'Code host pull state'
+			'Code host pull state',
+			'Code host Review threads'
 		]);
 	});
 

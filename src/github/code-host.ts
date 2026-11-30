@@ -1,4 +1,7 @@
 // GitHub as a Code host: the branch goes to origin and each Ticket reference into the draft pull request.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { z } from 'zod';
 import { failedCheckBody } from '../check-output.js';
 import type {
@@ -12,18 +15,22 @@ import type {
 	Feedback,
 	NightjarDraft,
 	OpenPull,
+	PostedReview,
 	Pull,
 	PullChecks,
 	PullCommit,
-	PullState
+	PullState,
+	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
+import { newSideLines } from './diff.js';
 import { GitHubTrust } from './trust.js';
 
 export type GitRunner = (args: readonly string[], cwd: string) => Promise<Run>;
@@ -111,6 +118,87 @@ const lines = (...texts: (string | null | undefined)[]) =>
 	texts.filter((t): t is string => typeof t === 'string' && t.trim() !== '').join('\n');
 
 const HeadSchema = z.looseObject({ head: z.looseObject({ sha: z.string() }) });
+
+// A file of a pull request; its patch is left out for a binary file or one too large to show.
+const PullFileSchema = z.looseObject({ filename: z.string(), patch: z.string().nullish() });
+
+const PostedReviewSchema = z.looseObject({ html_url: z.string() });
+
+// A review as the list of a pull request's reviews gives it, with its link.
+const ListedReviewSchema = z.looseObject({
+	html_url: z.string(),
+	body: z.string().nullable(),
+	// a deleted account is null
+	user: z.looseObject({ login: z.string() }).nullable(),
+	state: z.string()
+});
+
+// The line threads of a pull request, which only GitHub's GraphQL API says are resolved, a hundred at a time; `viewer` is the signed-in account as GraphQL names it.
+const REVIEW_THREADS = `query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved comments(first: 100) { totalCount nodes { author { login } body } } }
+      }
+    }
+  }
+}`;
+
+const ThreadsSchema = z.looseObject({
+	data: z.looseObject({
+		viewer: z.looseObject({ login: z.string() }),
+		repository: z
+			.looseObject({
+				pullRequest: z
+					.looseObject({
+						reviewThreads: z.looseObject({
+							pageInfo: z.looseObject({
+								hasNextPage: z.boolean(),
+								endCursor: z.string().nullish()
+							}),
+							nodes: z.array(
+								z.looseObject({
+									id: z.string(),
+									isResolved: z.boolean(),
+									comments: z.looseObject({
+										totalCount: z.int(),
+										nodes: z.array(
+											z.looseObject({
+												// a deleted account is null
+												author: z.looseObject({ login: z.string() }).nullable(),
+												body: z.string()
+											})
+										)
+									})
+								})
+							)
+						})
+					})
+					.nullable()
+			})
+			.nullable()
+	})
+});
+
+const RESOLVE_THREAD =
+	'mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }';
+
+// A pull request with more line threads than this is no pull request one build reads.
+const MAX_THREAD_PAGES = 100;
+
+// `gh api` takes an array of objects, as a review's line comments are, only as a JSON body, which it reads from a file.
+async function withJsonFile<T>(value: unknown, use: (file: string) => Promise<T>): Promise<T> {
+	const folder = await mkdtemp(joinPath(tmpdir(), 'nightjar-gh-'));
+	const file = joinPath(folder, 'body.json');
+	try {
+		await writeFile(file, JSON.stringify(value));
+		return await use(file);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+}
 
 // A deleted account comes back as null.
 const UserSchema = z.looseObject({ login: z.string() }).nullable();
@@ -350,6 +438,118 @@ export class GitHubCodeHost implements CodeHost {
 			'-f',
 			`body=${body}`
 		]);
+	}
+
+	// One review on the head commit, its event COMMENT: the pull request's author and its reviewer are the same account, which GitHub lets neither approve nor request changes. GitHub refuses a whole review when one line comment is off the diff, so the issues are sorted by the diff first.
+	async postReview(pull: Pull, review: Review): Promise<PostedReview> {
+		const n = String(pull.id);
+		const head = await this.api.parse(
+			`read pull request #${n}`,
+			[`repos/${this.repo}/pulls/${n}`],
+			HeadSchema
+		);
+		const files = await this.api.everyPage(
+			`list the files of pull request #${n}`,
+			`repos/${this.repo}/pulls/${n}/files`,
+			z.array(PullFileSchema),
+			(page) => page
+		);
+		const lines = new Map(files.map((f) => [f.filename, newSideLines(f.patch)]));
+		const onDiff = (file: string, line: number) => lines.get(file)?.has(line) === true;
+		const { threads, apart } = placeIssues(review.issues, onDiff);
+		// the new review replaces the earlier one, which stays as it was: its threads no person replied in are resolved first, with no reply in them
+		const earlier = await this.earlierReview(pull);
+		await this.resolveEarlierThreads(pull);
+		const body = {
+			commit_id: head.head.sha,
+			event: 'COMMENT',
+			body: reviewText(review, apart, earlier),
+			comments: threads.map((issue) => ({
+				path: issue.file,
+				line: issue.line,
+				side: 'RIGHT',
+				body: threadText(issue)
+			}))
+		};
+		const posted = await withJsonFile(body, (file) =>
+			this.api.parse(
+				`post the Review on pull request #${n}`,
+				['-X', 'POST', `repos/${this.repo}/pulls/${n}/reviews`, '--input', file],
+				PostedReviewSchema
+			)
+		);
+		return { url: posted.html_url };
+	}
+
+	// The link of the last review postReview posted on the pull request: the signed-in account's, with a top text that ends with the footer. A reply Nightjar made in a thread is a review of its own too, with no body.
+	private async earlierReview(pull: Pull): Promise<string | undefined> {
+		const me = await this.login();
+		const n = String(pull.id);
+		const raw = await this.api.everyPage(
+			`list the reviews of pull request #${n}`,
+			`repos/${this.repo}/pulls/${n}/reviews`,
+			z.array(ListedReviewSchema),
+			(page) => page
+		);
+		const own = raw.filter(
+			(r) => r.user?.login === me && r.state !== 'PENDING' && endsWithFooter(r.body ?? '')
+		);
+		return own.at(-1)?.html_url;
+	}
+
+	// Resolves each unresolved Review thread on the pull request that no person replied in, through GraphQL, as only it can.
+	private async resolveEarlierThreads(pull: Pull): Promise<void> {
+		const n = String(pull.id);
+		const [owner = '', name = ''] = this.repo.split('/');
+		let cursor: string | null = null;
+		for (let page = 1; page <= MAX_THREAD_PAGES; page += 1) {
+			const got: z.infer<typeof ThreadsSchema> = await this.api.parse(
+				`list the line threads of pull request #${n}`,
+				[
+					'-X',
+					'POST',
+					'graphql',
+					'-f',
+					`query=${REVIEW_THREADS}`,
+					'-f',
+					`owner=${owner}`,
+					'-f',
+					`name=${name}`,
+					'-F',
+					`number=${n}`,
+					...(cursor === null ? [] : ['-f', `cursor=${cursor}`])
+				],
+				ThreadsSchema
+			);
+			const me = got.data.viewer.login;
+			const listed = got.data.repository?.pullRequest?.reviewThreads;
+			if (listed === undefined) throw new GitHubFailure(`GitHub has no pull request #${n}.`);
+			for (const thread of listed.nodes) {
+				if (thread.isResolved) continue;
+				// a thread with more comments than one page holds has replies past it, so it is left open
+				if (thread.comments.totalCount > thread.comments.nodes.length) continue;
+				const comments = thread.comments.nodes.map((c) => ({
+					author: c.author?.login ?? '',
+					body: c.body
+				}));
+				if (!resolvedByLaterReview(comments, me)) continue;
+				await this.api.call(`resolve a Review thread on pull request #${n}`, [
+					'-X',
+					'POST',
+					'graphql',
+					'-f',
+					`query=${RESOLVE_THREAD}`,
+					'-f',
+					`id=${thread.id}`
+				]);
+			}
+			const next = listed.pageInfo.endCursor;
+			if (!listed.pageInfo.hasNextPage || next == null) return;
+			cursor = next;
+		}
+		throw new GitHubFailure(
+			`gh could not list the line threads of pull request #${n}: more than ${String(MAX_THREAD_PAGES)} pages.`
+		);
 	}
 
 	// GitHub's REST API cannot take a pull request out of draft, so this asks its GraphQL API to mark it ready for review.

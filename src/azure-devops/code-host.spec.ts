@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { NightjarDraft, Pull } from '../code-host.js';
+import { withFooter } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
 import {
@@ -440,5 +441,70 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 		await open('factory/1-a');
 		ado.failNext(/pullrequests\?/, 503);
 		await expect(host.nightjarDrafts()).rejects.toThrow(AzureDevOpsFailure);
+	});
+});
+
+describe('AzureReposCodeHost.postReview', () => {
+	const asked = (ado: FakeAzureDevOps, part: RegExp) =>
+		ado.asked.filter((a) => part.test(new URL(a.url).pathname));
+
+	it('reads every page of the changed files, and the diff of only the files an issue names', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		const files = Array.from({ length: 105 }, (_, i) => ({
+			path: `src/f${String(i + 1)}.ts`,
+			hunks: [{ from: 1, to: 5 }]
+		}));
+		ado.diff(pull.id, files);
+		await host.postReview(pull, {
+			verdict: 'changes',
+			summary: 'One bug.',
+			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.' }]
+		});
+		const threads = ado.pullThreads(pull.id).filter((t) => t.on !== null);
+		expect(threads.map((t) => [t.on, t.status])).toEqual([
+			[{ path: 'src/f105.ts', line: 2 }, 'active']
+		]);
+		expect(asked(ado, /\/changes$/)).toHaveLength(2);
+		const diffs = asked(ado, /\/FileDiffs$/);
+		expect(diffs.map((a) => a.body)).toEqual([
+			{
+				baseVersionCommit: expect.any(String) as unknown,
+				targetVersionCommit: ado.headOf(pull.id),
+				fileDiffParams: [{ path: '/src/f105.ts', originalPath: '/src/f105.ts' }]
+			}
+		]);
+	});
+
+	it('reads no diff for a Review with no issue on a line', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 5 }] }]);
+		await host.postReview(pull, {
+			verdict: 'approve',
+			summary: 'Reads well.',
+			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.' }]
+		});
+		expect(asked(ado, /\/(changes|FileDiffs)$/)).toEqual([]);
+		expect(ado.conversation(pull.id)).toEqual([
+			expect.stringContaining('`src/a.ts`: The whole file could be shorter.')
+		]);
+	});
+
+	it('closes only an open Review thread: not one already resolved, nor a comment of its own in the conversation', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 9 }] }]);
+		const on = { path: 'src/a.ts', line: 3 };
+		ado.sayOnPull(pull.id, ado.person, withFooter('Fixed already.'), { on, status: 'fixed' });
+		ado.sayOnPull(pull.id, ado.person, withFooter('Still open.'), { on, status: 'pending' });
+		await host.comment(pull, withFooter('A note of its own.'));
+		await host.postReview(pull, { verdict: 'approve', summary: 'Reads well.', issues: [] });
+		expect(ado.pullThreads(pull.id).map((t) => t.status)).toEqual([
+			'fixed',
+			'closed',
+			'unknown',
+			'unknown'
+		]);
 	});
 });

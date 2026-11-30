@@ -1,6 +1,6 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
 import type { CheckResult, RunCheck } from './check.js';
-import type { CodeHost, NightjarDraft, Pull } from './code-host.js';
+import type { CodeHost, NightjarDraft, PostedReview, Pull } from './code-host.js';
 import {
 	envOf,
 	resetOf,
@@ -53,7 +53,6 @@ import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
 	QUESTIONS_MARK,
-	issueLine,
 	questionList,
 	questionRounds,
 	type Declined,
@@ -89,6 +88,7 @@ import { ticketFaults } from './ticket-contract.js';
 import { retryPassing, TRIES } from './retry.js';
 import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
+import { reviewText } from './review-threads.js';
 import { byModel } from './build-cost.js';
 import { modelsOf, type Allowance, type LogEntry, type ModelUsage, type Spend } from './spend.js';
 import type { Doing, StatusReport, TicketProgress } from './status.js';
@@ -1594,8 +1594,8 @@ class FeatureRun {
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			})
 		});
-		const pull = await this.openDraft(body);
-		await noteConflicts(this.deps, this.setup, pull, body);
+		const { pull, written } = await this.openDraft(body);
+		const standing = await noteConflicts(this.deps, this.setup, pull, written);
 		// a lone issue is its own Ticket, so it is named once
 		const linked = [...new Set([...(complete ? [id] : []), ...done.map((t) => t.id)])];
 		await codeHost.placeReferences(
@@ -1603,7 +1603,16 @@ class FeatureRun {
 			linked.map((n) => tracker.reference(n))
 		);
 		await this.replyToFeedback(pull);
-		if (review !== 'off' && review) await codeHost.comment(pull, reviewComment(review));
+		if (review !== 'off' && review) {
+			const posted = await postReview(codeHost, pull, review);
+			// the body was written before the review was posted, so it links the review now
+			if (posted !== null && reviewSessions !== 'off') {
+				const plain = reviewSection(reviewSessions, declined);
+				const section = reviewSection(reviewSessions, declined, posted.url);
+				const linkedBody = standing.replace(plain, () => section);
+				if (linkedBody !== standing) await codeHost.editBody(pull, linkedBody);
+			}
+		}
 		this.deps.say(`${hash(id)}: draft pull request ${pull.url}`);
 		this.deps.status.happened({
 			kind: 'pull',
@@ -1937,17 +1946,16 @@ class FeatureRun {
 		return publishedByNightjar(body);
 	}
 
-	private async openDraft(body: string): Promise<Pull> {
+	// The pull request, and the body it was left with.
+	private async openDraft(body: string): Promise<{ pull: Pull; written: string }> {
 		const { codeHost } = this.deps;
 		const open = await codeHost.openPull(this.tree.at.branch);
 		if (open) {
-			await codeHost.editBody(
-				open,
-				(await this.publishedBefore(open)) ? markPublished(body) : body
-			);
+			const written = (await this.publishedBefore(open)) ? markPublished(body) : body;
+			await codeHost.editBody(open, written);
 			this.note({ kind: 'pullOpened', url: open.url, created: false });
 			this.pullUrl = open.url;
-			return open;
+			return { pull: open, written };
 		}
 		const made = await codeHost.createDraft({
 			title: this.feature.title,
@@ -1958,7 +1966,7 @@ class FeatureRun {
 		this.note({ kind: 'pullOpened', url: made.url, created: true });
 		this.pullUrl = made.url;
 		await this.pointBotAt(made);
-		return made;
+		return { pull: made, written: body };
 	}
 
 	// The bot's pull request a botPulls Source made the Feature for gets one comment, when the draft opens, linking it; Nightjar never pushes to it or closes it.
@@ -2292,7 +2300,8 @@ function revisitEnd(got: RoundEnd<RevisitOutcome<object, object>>) {
 }
 
 // Says in the pull request body whether it conflicts with its base, the base branch it opens against: the section is added when it does and dropped when it does not. Nothing else happens, no Signal and no comment.
-async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string): Promise<void> {
+// Answers the body the pull request is left with.
+async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string): Promise<string> {
 	const { codeHost } = deps;
 	// the draft opens against the base branch, whatever its Feature is built on
 	const base = setup.baseBranch;
@@ -2302,10 +2311,11 @@ async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string)
 	} catch (fault) {
 		// the note is advice for a reviewer, so a read that fails leaves the body as it is and never stops the build
 		deps.say(`could not read whether ${pull.url} conflicts with ${base}: ${why(fault)}`);
-		return;
+		return body;
 	}
 	const wanted = conflicting ? withConflicts(body, base) : withoutConflicts(body);
 	if (wanted !== body) await codeHost.editBody(pull, wanted);
+	return wanted;
 }
 
 const HANDED_OVER = '<!-- nightjar-pull-checks: handed to a person -->';
@@ -3266,8 +3276,6 @@ function costSection(
 	return [head, lines.join('\n'), models ?? ''].filter((part) => part !== '').join('\n\n');
 }
 
-const issueLines = (issues: Review['issues']) => issues.map(issueLine).join('\n');
-
 // Why the Feature needs a person after its Review rounds: one failed and was thrown away, or the rounds ran out with the Review still saying changes.
 type ReviewLeftOpen =
 	| {
@@ -3296,7 +3304,13 @@ export function branchMovedComment(n: SignalNames, branch: string, side: string)
 	);
 }
 
-function reviewComment(review: Review): string {
-	const issues = issueLines(review.issues);
-	return `**Nightjar review: ${review.verdict === 'approve' ? 'approve' : 'changes'}**\n\n${review.summary}${issues ? `\n\n${issues}` : ''}${FOOTER}`;
+// The build's last Review on its pull request: a code review with a Review thread for each issue on a line of the diff, or the plain comment of a Code host without postReview. Answers the posted review, and null for the plain comment, which has no link.
+async function postReview(
+	codeHost: CodeHost,
+	pull: Pull,
+	review: Review
+): Promise<PostedReview | null> {
+	if (codeHost.postReview) return codeHost.postReview(pull, review);
+	await codeHost.comment(pull, reviewText(review));
+	return null;
 }
