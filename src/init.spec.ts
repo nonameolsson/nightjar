@@ -1,6 +1,6 @@
 // `nightjar init` over a machine of stand-ins and scripted answers, so it needs no terminal.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AzureDevOpsApi } from './azure-devops/api.js';
@@ -375,6 +375,56 @@ describe('nightjar init asks, never guesses', () => {
 		await init([], withSh(), ['init', '--yes', '--setup', 'none', '--check', 'true']);
 		expect(out.join('\n')).not.toContain('running the setup');
 		expect(out.join('\n')).toContain('running the check once');
+	});
+
+	describe("the repo's own Prettier", () => {
+		// a stand-in for the repo's installed prettier: it logs its arguments and the file it was given
+		const installPrettier = () => {
+			const bin = join(m.root, 'node_modules', '.bin', 'prettier');
+			mkdirSync(dirname(bin), { recursive: true });
+			writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${join(m.root, 'prettier.log')}"\n`);
+			chmodSync(bin, 0o755);
+		};
+		const logged = () => {
+			try {
+				return readFileSync(join(m.root, 'prettier.log'), 'utf8');
+			} catch {
+				return '';
+			}
+		};
+		const yes = ['init', '--yes', '--check', 'make check'];
+
+		it('formats the factory.json it writes when the repo has a Prettier config and Prettier', async () => {
+			writeFileSync(join(m.root, '.prettierrc'), '{"useTabs":false}');
+			installPrettier();
+			expect(await init([], {}, yes)).toBe(0);
+			expect(logged()).toContain('--write factory.json');
+		});
+
+		it('leaves the file as written when the repo has no Prettier config', async () => {
+			installPrettier();
+			await init([], {}, yes);
+			expect(logged()).toBe('');
+		});
+
+		it('leaves the file as written, and says to format it, when Prettier is not installed', async () => {
+			writeFileSync(join(m.root, '.prettierrc'), '{}');
+			expect(await init([], {}, yes)).toBe(0);
+			expect(out.join('\n')).toContain('prettier --write factory.json');
+		});
+
+		it('does not format a factory.json that is there already', async () => {
+			writeFileSync(join(m.root, '.prettierrc'), '{}');
+			installPrettier();
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+			await init([], {}, ['init', '--yes']);
+			expect(logged()).toBe('');
+		});
 	});
 
 	it('writes the setup command the --setup flag names', async () => {

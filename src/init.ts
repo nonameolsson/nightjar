@@ -4,6 +4,7 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	writeFileSync
 } from 'node:fs';
@@ -858,6 +859,31 @@ function printTail(output: string): void {
 	for (const line of tail) console.log(`  ${line}`);
 }
 
+// A repo's Prettier config: a file of its own, or a "prettier" key in package.json.
+function hasPrettierConfig(root: string): boolean {
+	try {
+		if (readdirSync(root).some((n) => /^(\.prettierrc(\..+)?|prettier\.config\..+)$/.test(n)))
+			return true;
+		const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+			prettier?: unknown;
+		};
+		return pkg.prettier !== undefined;
+	} catch {
+		return false;
+	}
+}
+
+// The factory.json is written with tabs, which a repo that checks its formatting may refuse. Only the repo's installed Prettier is run, never one fetched with npx: init runs no code it did not find there.
+async function formatLikeRepo(o: InitOptions): Promise<void> {
+	if (!hasPrettierConfig(o.root)) return;
+	const bin = join(o.root, 'node_modules', '.bin', 'prettier');
+	const formatted = existsSync(bin) && (await run(bin, ['--write', CONFIG_FILE], o.root, o.env)).ok;
+	if (!formatted)
+		say(
+			`the repo checks its formatting: run \`prettier --write ${CONFIG_FILE}\` once its packages are installed`
+		);
+}
+
 // Runs the setup once, then the check, on the checkout as it is, and says whether each passes; a failed setup skips the check. It never fails init.
 async function reportCheck(o: InitOptions): Promise<void> {
 	const { check, setup } = loadConfig(o.root);
@@ -1235,6 +1261,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 		if (typeof settled === 'number') return settled;
 		writeFileSync(file, `${JSON.stringify(settled.written, null, '\t')}\n`);
 		say(`wrote ${CONFIG_FILE}`);
+		await formatLikeRepo(o);
 		if (terminal !== undefined && !ignoresFactory(o.root)) {
 			ignoreFactory(o.root);
 			say('added `.factory/` to .gitignore');
