@@ -89,6 +89,7 @@ import {
 	type StandingAnswer
 } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
+import { WORKFLOWS_PATH, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -1999,13 +2000,14 @@ export function renderPanels(
 	].join('\n');
 }
 
-// Links to the Tracker and the Code host, always at hand in the bar
-function elsewhere(links: Links): string {
+// Links to the Tracker and the Code host, always at hand in the bar; on the Board (`board`), the Workflows page first
+function elsewhere(links: Links, board = false): string {
 	const link = (href: string | null, text: string, title: string) =>
 		href === null
 			? ''
 			: `<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 	const found =
+		(board ? `<a class="open" href="${WORKFLOWS_PATH}">Workflows</a>` : '') +
 		link(links.issues, 'Tracker', `Open the Features and Tickets on ${onTracker(links)}`) +
 		link(links.pulls, 'Pull requests', 'Open the pull requests on the Code host');
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
@@ -2024,7 +2026,7 @@ const PAGE = (panels: string, links: Links) => {
 <body>
 <a class="skip" href="#panels">Skip to Features</a>
 <p id="live" class="sr" role="status"></p>
-<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="board" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
@@ -2539,6 +2541,11 @@ export function logbookPage(
 	);
 }
 
+// `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
+export function workflowsPage(root: string, links: Links = NO_LINKS): string {
+	return shell('nightjar: Workflows', 'Workflows', workflowsMain(root), links);
+}
+
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
 function featureId(raw: string): string | null {
 	let id: string;
@@ -2708,6 +2715,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		} else if (req.url === '/') {
 			html(res, 200, true);
 			res.end(req.method === 'HEAD' ? undefined : PAGE(panelsNow(), linksFor(o.root, origin)));
+		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
+			html(res, 200, false);
+			const page = workflowsPage(o.root, linksFor(o.root, origin));
+			res.end(req.method === 'HEAD' ? undefined : page);
 		} else if (req.url?.startsWith('/features/')) {
 			// `<id>` or `<id>/events`; the id is decoded, and reaches a file only through logbookPath, which encodes it again
 			const path = req.url.slice('/features/'.length).split(/[?#]/)[0] ?? '';

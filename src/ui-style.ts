@@ -1,4 +1,4 @@
-// The page's one stylesheet, inlined by the Board, the Session page and the Logbook page.
+// The page's one stylesheet, inlined by the Board, the Session page, the Logbook page and the Workflows page.
 // A Board of cards under each Standing (six columns where the Board is wide, stacked where it is not), a Table of one line per Feature, a 13px platform face with tabular figures, warm paper greys and one hairline for every rule.
 // Hue lives in small objects (a status icon, a group's dot, a state's words), never in a field; one blue for focus and selection.
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
@@ -339,6 +339,21 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .book summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 4px 0 2px; }
 .book summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .book pre { max-height: 24rem; }
+.wm { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 12px; }
+.wm h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
+.wm h2 small { font-weight: 400; }
+.wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+.wm-tags, .wm-details { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-tags:empty, .wm-details:empty { display: none; }
+.wm-svg { display: block; height: auto; margin-top: 10px; max-width: 100%; }
+.wm-box { fill: var(--bg); stroke: var(--line); }
+.wm-name { fill: var(--ink); font: 13px var(--sans); }
+.wm-note { fill: var(--muted); font: 12px var(--sans); }
+.wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
+.wm-bracket, .wm-flow { fill: none; stroke: var(--muted); }
+.wm-head { fill: var(--muted); }
+.wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
+.wm-fault { color: var(--fault); }
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } }
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }

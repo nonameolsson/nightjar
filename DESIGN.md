@@ -310,6 +310,10 @@ The Overview opens with one wrapping row of four counts: Features completed, fai
 
 `/features/<id>` follows the build live. Under a `Logbook` heading with the Feature's id and title, one list of entries sits on Hairlines, each with a small mark whose shape tells its kind: a grey dot for a decision, a grey ring for a Session, an amber disc with a bang for a hand-over to a person, a half-filled blue ring for the build in flight (with its state word). A Session is a quiet `.run` block (when, a link to its page, kind, Ticket, outcome, cost and duration) with its summary folded; a decision is one 12.5px line with its time, a Signal's name or a command set as `code`, and what it holds (a red check's gate report, the Review's issues, the Feedback left) folded beneath it as a code block. A fold stays open, and focus stays on its link or summary, across a live swap. A Feature with no Logbook file shows a quiet note above its Sessions.
 
+### Workflows Page
+
+`/workflows` draws one Workflow map per Workflow in the checkout's `factory.json`, read again on every request, with no event stream. The bar has "Back to the Board"; the Board's "Open elsewhere" nav links here. Each map is a Hairline-ruled section at the Workflow's name: a 14px, 600 heading with the `default` pill (Paper Shade, 11.5px, 500) and a Muted line on which Features get it, a tag row, the map, and a list of each box's details. The map is inline SVG, a column of boxes top to bottom in the order a build reaches them: each box on Paper with a Hairline edge and a 6px radius, its name in Ink at 13px and a Step's point in Muted at 12px, joined by Muted arrows; Muted brackets on the left carry the Steps bar's stage names in the 12px, 500 Label. Every word is SVG text, and the map is as wide as its viewBox (360) and narrower where the page is, so it fits a phone with no sideways scroll. A `factory.json` that does not load shows its error in Fault Red in place of the maps.
+
 ## Do's and Don'ts
 
 ### Do:

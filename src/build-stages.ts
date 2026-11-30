@@ -40,8 +40,8 @@ export interface BuildEnd {
 	readonly neverRun?: ReadonlySet<Stage>;
 }
 
-// The stages in the order a build reaches them, which is not the order the bar shows: a Feedback round runs after the Steps and before the Review, and a Pull-check fix after the pull request opens.
-const IN_TIME: readonly Stage[] = [
+// The stages in the order a build reaches them, which is not the order the bar shows: a Feedback round runs after the Steps and before the Review, and a Pull-check fix after the pull request opens. The Steps bar reads it for "not needed", and the Workflow map draws its boxes in it.
+export const STAGES_IN_TIME: readonly Stage[] = [
 	'preflight',
 	'tickets',
 	'steps',
@@ -132,8 +132,8 @@ export function buildStages(lines: readonly StageLine[], how: BuildEnd): BuildSt
 	const of = stagesOf(lines);
 	const own = (stage: Stage) => lines.filter((_, i) => of[i] === stage);
 	const running = how.end === 'building' ? (how.running ?? null) : null;
-	const reached = IN_TIME.filter((s) => s === running || own(s).length > 0);
-	const furthest = Math.max(-1, ...reached.map((s) => IN_TIME.indexOf(s)));
+	const reached = STAGES_IN_TIME.filter((s) => s === running || own(s).length > 0);
+	const furthest = Math.max(-1, ...reached.map((s) => STAGES_IN_TIME.indexOf(s)));
 	const shown = STAGES.filter((s) => s !== 'preflight' || reached.includes(s));
 	return shown.map((stage): BuildStage => {
 		const mine = own(stage);
@@ -145,7 +145,7 @@ export function buildStages(lines: readonly StageLine[], how: BuildEnd): BuildSt
 		}
 		if (mine.length > 0) return at(stateOf(stage, mine));
 		if (how.neverRun?.has(stage) === true || how.end === 'pull') return at('notNeeded');
-		return at(IN_TIME.indexOf(stage) < furthest ? 'notNeeded' : 'notReached');
+		return at(STAGES_IN_TIME.indexOf(stage) < furthest ? 'notNeeded' : 'notReached');
 	});
 }
 
@@ -156,7 +156,7 @@ export function stoppedAt(stages: readonly BuildStage[]): Stage | null {
 	const pool = failed.length > 0 ? failed : ran;
 	let far: Stage | null = null;
 	for (const { stage } of pool) {
-		if (far === null || IN_TIME.indexOf(stage) > IN_TIME.indexOf(far)) far = stage;
+		if (far === null || STAGES_IN_TIME.indexOf(stage) > STAGES_IN_TIME.indexOf(far)) far = stage;
 	}
 	return far;
 }
