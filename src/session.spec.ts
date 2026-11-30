@@ -2,7 +2,16 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runSession, sessionArgs, sessionExists, settle, type SessionRequest } from './session.js';
+import { memorySpend } from './fakes/spend.js';
+import {
+	heldSession,
+	runSession,
+	sessionArgs,
+	sessionExists,
+	settle,
+	type SessionRequest,
+	type SessionResult
+} from './session.js';
 
 const init = (apiKeySource = 'none') => ({ type: 'system', subtype: 'init', apiKeySource });
 const result = (over: Record<string, unknown> = {}) => ({
@@ -27,6 +36,83 @@ describe('settle', () => {
 		expect(settle(init('ANTHROPIC_API_KEY'), false)).toEqual({ kind: 'api-key' });
 		expect(settle(init('ANTHROPIC_API_KEY'), true)).toBeNull();
 		expect(settle(init(), false)).toBeNull();
+	});
+
+	it('names each model of the result with its tokens and dollars', () => {
+		const modelUsage = {
+			'model-a': {
+				inputTokens: 120,
+				outputTokens: 40,
+				cacheReadInputTokens: 900,
+				cacheCreationInputTokens: 300,
+				webSearchRequests: 0,
+				costUSD: 1,
+				contextWindow: 200000
+			},
+			'model-b': {
+				inputTokens: 5,
+				outputTokens: 6,
+				cacheReadInputTokens: 7,
+				cacheCreationInputTokens: 8,
+				costUSD: 0.25
+			}
+		};
+		const models = [
+			{
+				model: 'model-a',
+				inputTokens: 120,
+				outputTokens: 40,
+				cacheReadTokens: 900,
+				cacheWriteTokens: 300,
+				costUsd: 1
+			},
+			{
+				model: 'model-b',
+				inputTokens: 5,
+				outputTokens: 6,
+				cacheReadTokens: 7,
+				cacheWriteTokens: 8,
+				costUsd: 0.25
+			}
+		];
+		expect(settle(result({ modelUsage }), false)).toEqual({
+			kind: 'done',
+			costUsd: 1.25,
+			models,
+			output: { outcome: 'built' }
+		});
+		// a Session that stopped still says what it spent on each model
+		const failed = result({ modelUsage, is_error: true, subtype: 'error_max_turns' });
+		expect(settle(failed, false)).toEqual({
+			kind: 'stopped',
+			costUsd: 1.25,
+			models,
+			why: 'it ended with error_max_turns',
+			failure: 'lasting'
+		});
+	});
+
+	it('gives no models for a result without modelUsage, or with one it cannot read', () => {
+		const unreadable = [undefined, {}, 'none', { 'model-a': 'x' }];
+		for (const modelUsage of unreadable) {
+			expect(settle(result({ modelUsage }), false)).not.toHaveProperty('models');
+		}
+	});
+
+	it('counts a number a model entry lacks as zero', () => {
+		const modelUsage = { 'model-a': { costUSD: 0.5 } };
+		expect(settle(result({ modelUsage }), false)).toMatchObject({
+			models: [
+				{
+					model: 'model-a',
+					inputTokens: 0,
+					outputTokens: 0,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+					costUsd: 0.5
+				}
+			]
+		});
 	});
 
 	it('stops on a rejected usage limit, with when it resets', () => {
@@ -224,5 +310,130 @@ describe('sessionExists', () => {
 		writeFileSync(join(home, '.claude', 'secret.jsonl'), '{}\n');
 		expect(sessionExists('../../secret', {}, home)).toBe(false);
 		expect(sessionExists('', {}, home)).toBe(false);
+	});
+});
+
+describe('heldSession', () => {
+	const morning = new Date(2026, 9, 30, 8);
+	const req = { budgetUsd: 10, sessionId: 's-2' } as SessionRequest;
+
+	const spent = (spend: ReturnType<typeof memorySpend>, costUsd: number) =>
+		spend.record({
+			at: morning.toISOString(),
+			repo: 'o/r',
+			feature: '1',
+			ticket: null,
+			branch: 'factory/1-a',
+			step: 'build',
+			session: 's-0',
+			costUsd,
+			outcome: 'built'
+		});
+	// a stand-in Session that runs until `end` is called, having spent `costUsd`
+	const slow = (spend: ReturnType<typeof memorySpend>) => {
+		const ends: ((costUsd: number) => void)[] = [];
+		const run = (r: SessionRequest): Promise<SessionResult> =>
+			new Promise((resolve) => {
+				ends.push((costUsd) => {
+					spent(spend, costUsd);
+					resolve({ kind: 'done', costUsd, output: {}, sessionId: r.sessionId });
+				});
+			});
+		return { run, ends };
+	};
+	const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	it('holds its cap while it runs, and starts a Session the day has no room for beside another Slot only once that one ends', async () => {
+		const spend = memorySpend();
+		spent(spend, 45);
+		const { run, ends } = slow(spend);
+		const session = heldSession(run, spend, () => morning, 60);
+		// two Slots start a $10 Session at once, at $45 of $60: the first fits, the second waits rather than pause the run
+		const first = session({ ...req, sessionId: 's-1' });
+		const second = session(req);
+		await settled();
+		expect(ends).toHaveLength(1);
+		// the first ends having spent $2, gives its cap back, and the second starts
+		ends[0]?.(2);
+		expect(await first).toMatchObject({ kind: 'done' });
+		await settled();
+		expect(ends).toHaveLength(2);
+		ends[1]?.(1);
+		expect(await second).toMatchObject({ kind: 'done', sessionId: 's-2' });
+	});
+
+	// the build writes a Session's ledger line after the Session returns, so the cap must stay counted until the line is there
+	it('keeps counting what a Session spent until its ledger line is written, so a waiting Session does not start on dollars already spent', async () => {
+		const spend = memorySpend();
+		spent(spend, 35);
+		const ends: ((costUsd: number) => void)[] = [];
+		const run = (r: SessionRequest): Promise<SessionResult> =>
+			new Promise((resolve) => {
+				// no ledger line here: the caller writes it later
+				ends.push((costUsd) =>
+					resolve({ kind: 'done', costUsd, output: {}, sessionId: r.sessionId })
+				);
+			});
+		const session = heldSession(run, spend, () => morning, 60);
+		// $35 of $60: two $10 Sessions fit, the third waits
+		const a = session({ ...req, sessionId: 's-a' });
+		const b = session({ ...req, sessionId: 's-b' });
+		const c = session({ ...req, sessionId: 's-c' });
+		await settled();
+		expect(ends).toHaveLength(2);
+		// the first ends having spent $9, its line not yet in the ledger: $35 + $9 + the second's $10 leaves no room for $10
+		ends[0]?.(9);
+		await a;
+		await settled();
+		expect(ends).toHaveLength(2);
+		// its line lands, and the count is the same: the third still waits
+		spend.record({
+			at: morning.toISOString(),
+			repo: 'o/r',
+			feature: '1',
+			ticket: null,
+			branch: 'factory/1-a',
+			step: 'build',
+			session: 's-a',
+			costUsd: 9,
+			outcome: 'built'
+		});
+		await settled();
+		expect(ends).toHaveLength(2);
+		ends[1]?.(1);
+		await b;
+		await settled();
+		// the second gave back its cap with its line still to come, and nothing runs beside the third now
+		expect(ends).toHaveLength(3);
+		ends[2]?.(1);
+		expect(await c).toMatchObject({ kind: 'done', sessionId: 's-c' });
+	});
+
+	it('starts no Session once the day it waited on is spent, nor once the run stops', async () => {
+		const spend = memorySpend();
+		spent(spend, 45);
+		const { run, ends } = slow(spend);
+		const session = heldSession(run, spend, () => morning, 60);
+		const first = session({ ...req, sessionId: 's-1' });
+		const second = session(req);
+		await settled();
+		// the first spends the rest of the day
+		ends[0]?.(15);
+		await first;
+		expect(await second).toMatchObject({ kind: 'day-over', sessionId: 's-2' });
+		expect(ends).toHaveLength(1);
+
+		const fresh = memorySpend();
+		spent(fresh, 45);
+		const other = slow(fresh);
+		const held = heldSession(other.run, fresh, () => morning, 60);
+		void held({ ...req, sessionId: 's-1' });
+		const stop = new AbortController();
+		const waiting = held({ ...req, signal: stop.signal });
+		await settled();
+		stop.abort();
+		expect(await waiting).toMatchObject({ kind: 'day-over' });
+		expect(other.ends).toHaveLength(1);
+		other.ends[0]?.(1);
 	});
 });

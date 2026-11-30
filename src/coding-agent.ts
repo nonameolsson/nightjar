@@ -4,25 +4,32 @@ import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
 import {
 	BUILD_SCHEMA,
+	CONFLICTS_SCHEMA,
 	FEEDBACK_SCHEMA,
+	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
 	STEP_SCHEMA,
 	buildPrompt,
+	conflictsPrompt,
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
 	pullChecksPrompt,
 	readBuildAnswer,
+	readConflictsAnswer,
 	readFeedbackAnswer,
+	readRetroAnswer,
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
+	retroPrompt,
 	reviewPrompt,
 	reviewRoundPrompt,
 	stepPrompt,
 	stepRoundPrompt,
 	type FeedbackItem,
+	type RetroFailure,
 	type Question,
 	type Declined,
 	type Review
@@ -37,6 +44,7 @@ import {
 	stepTools,
 	type StepExtras
 } from './settings.js';
+import { modelsOf, type ModelUsage } from './spend.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
 import type { StepConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
@@ -111,6 +119,8 @@ export interface BuildRequest extends Work {
 export type Fixing =
 	| { readonly kind: 'build'; readonly output?: 'note' }
 	| { readonly kind: 'feedback' }
+	// a Conflict fix's fix rounds keep its answer's shape
+	| { readonly kind: 'conflicts' }
 	| { readonly kind: 'reviewRound'; readonly output?: 'note' }
 	| { readonly kind: 'step'; readonly step: StepConfig; readonly extras: StepExtras }
 	// `fresh` is given when the head commit's Session is gone: the fix starts a new Session, which has only this to go on
@@ -174,6 +184,20 @@ export interface ReviewRoundRequest extends Work {
 	readonly output?: 'note';
 }
 
+// A Conflict fix: Nightjar's merge of the base into the branch stopped on `files`, which a new Session resolves, or stopped on none and the repo's check fails on it, which the Session fixes.
+export interface ConflictsRequest extends Work {
+	readonly kind: 'conflicts';
+	readonly sessionId: string;
+	readonly feature: Feature;
+	readonly files: readonly string[];
+	// the base's commits since the branch forked or was last merged
+	readonly baseCommits: { readonly text: string; readonly truncated: boolean };
+	// for a merge that stopped on no conflict, with `files` empty: the output of the repo's check, which fails on it
+	readonly report?: string;
+	// the most minutes the Session may run
+	readonly minutes: number;
+}
+
 export interface ReviewRequest extends Work {
 	readonly kind: 'review';
 	readonly sessionId: string;
@@ -183,14 +207,38 @@ export interface ReviewRequest extends Work {
 	readonly declined: readonly Declined[];
 }
 
+// The Retro works on no Feature: it reads the main checkout and writes nothing.
+export interface RetroRequest {
+	readonly kind: 'retro';
+	readonly sessionId: string;
+	// the main checkout, whose .factory/logs/ holds the transcripts it reads
+	readonly folder: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	readonly days: number;
+	// oldest first
+	readonly failures: readonly RetroFailure[];
+	// how many more failed Sessions the window holds than `failures` lists
+	readonly more: number;
+}
+
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
-	// a reason of the machine or the plan: the run goes on later
-	| { readonly kind: 'paused'; readonly why: string }
+	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one
+	| { readonly kind: 'paused'; readonly why: string; readonly resetsAt?: number }
 	| { readonly kind: 'aborted' };
 
-type Outcome<T> = (T | Ended) & { readonly sessionId: string; readonly costUsd: number };
+// The `resetsAt` of a pause, to carry it from one outcome to the next; nothing when the pause has none.
+export const resetOf = (pause: { readonly resetsAt?: number }): { readonly resetsAt?: number } =>
+	pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt };
+
+// `models`: what each model did in the Session, when it reported that
+type Outcome<T> = (T | Ended) & {
+	readonly sessionId: string;
+	readonly costUsd: number;
+	readonly models?: readonly ModelUsage[];
+};
 
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
@@ -227,15 +275,29 @@ export type ReviewRoundOutcome = Outcome<
 	| { readonly kind: 'blocked'; readonly blocker: string }
 >;
 
+export type ConflictsOutcome = Outcome<
+	// `files`: the files the Session says it resolved
+	| { readonly kind: 'resolved'; readonly summary: string; readonly files: readonly string[] }
+	| { readonly kind: 'blocked'; readonly blocker: string }
+>;
+
 export type ReviewOutcome = Outcome<{ readonly kind: 'reviewed'; readonly review: Review }>;
+
+export type RetroOutcome = Outcome<
+	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
+	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
+	| { readonly kind: 'nothing'; readonly summary: string }
+>;
 
 export interface CodingAgent {
 	build(req: BuildRequest): Promise<BuildOutcome>;
 	fix(req: FixRequest): Promise<FixOutcome>;
 	step(req: StepRequest): Promise<StepOutcome>;
 	feedback(req: FeedbackRequest): Promise<FeedbackOutcome>;
+	conflicts(req: ConflictsRequest): Promise<ConflictsOutcome>;
 	review(req: ReviewRequest): Promise<ReviewOutcome>;
 	reviewRound(req: ReviewRoundRequest): Promise<ReviewRoundOutcome>;
+	retro(req: RetroRequest): Promise<RetroOutcome>;
 }
 
 const API_KEY_PAUSE =
@@ -259,7 +321,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	});
 
 	const request = (
-		work: Work,
+		work: Pick<Work, 'budgetUsd'> & { readonly at: Pick<FeatureBranch, 'folder'> },
 		over: Pick<SessionRequest, 'prompt' | 'sessionId'> & Partial<SessionRequest>
 	): SessionRequest => ({
 		cwd: work.at.folder,
@@ -284,11 +346,17 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const result: SessionResult = await session(req);
 		const ended = {
 			sessionId: result.sessionId,
-			costUsd: 'costUsd' in result ? result.costUsd : 0
+			costUsd: 'costUsd' in result ? result.costUsd : 0,
+			...('models' in result ? modelsOf(result) : {})
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
+		if (result.kind === 'day-over') return { kind: 'paused', why: result.why, ...ended };
 		if (result.kind === 'api-key' || result.kind === 'rate-limited') {
-			return { kind: 'paused', why: pauseWhy(result), ...ended };
+			const resets =
+				result.kind === 'rate-limited' && result.resetsAt !== null
+					? { resetsAt: result.resetsAt }
+					: {};
+			return { kind: 'paused', why: pauseWhy(result), ...resets, ...ended };
 		}
 		if (result.kind === 'stopped')
 			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };
@@ -378,6 +446,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...(req.of.kind === 'step' ? stepSession(req.of.step, req.of.extras) : {}),
 				...(req.of.kind === 'feedback' ? { schema: FEEDBACK_SCHEMA } : {}),
+				...(req.of.kind === 'conflicts' ? { schema: CONFLICTS_SCHEMA } : {}),
 				// a Review round's fix rounds name the round's model and effort, as a Step's do
 				...(req.of.kind === 'reviewRound'
 					? { schema: REVIEW_ROUND_SCHEMA, ...pick(setup.review) }
@@ -396,6 +465,13 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					const answer = readFeedbackAnswer(output);
 					if (answer === null) return null;
 					return answer.outcome === 'answered'
+						? { kind: 'fixed' as const, summary: answer.summary }
+						: { kind: 'gaveUp' as const };
+				}
+				if (req.of.kind === 'conflicts') {
+					const answer = readConflictsAnswer(output);
+					if (answer === null) return null;
+					return answer.outcome === 'resolved'
 						? { kind: 'fixed' as const, summary: answer.summary }
 						: { kind: 'gaveUp' as const };
 				}
@@ -479,6 +555,34 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// A Conflict fix starts a Session of its own, on the defaults a build would run on and the Conflict fix's own minutes.
+	const conflicts = (req: ConflictsRequest) =>
+		outcomeOf(
+			request(req, {
+				prompt: conflictsPrompt({
+					feature: req.feature,
+					base: req.at.base,
+					files: req.files,
+					baseCommits: req.baseCommits,
+					...(req.report === undefined ? {} : { report: req.report }),
+					allowed: setup.allowedCommands,
+					check: setup.check,
+					...(setup.rules === undefined ? {} : { rules: setup.rules })
+				}),
+				sessionId: req.sessionId,
+				schema: CONFLICTS_SCHEMA,
+				minutes: req.minutes,
+				...pick()
+			}),
+			(output) => {
+				const answer = readConflictsAnswer(output);
+				if (answer === null) return null;
+				return answer.outcome === 'resolved'
+					? { kind: 'resolved' as const, summary: answer.summary, files: answer.files }
+					: { kind: 'blocked' as const, blocker: answer.blocker };
+			}
+		);
+
 	// A Review round starts a Session of its own, on a Ticket's minutes and the Review's model and effort.
 	const reviewRound = (req: ReviewRoundRequest) =>
 		outcomeOf(
@@ -513,12 +617,43 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// The Retro reads as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
+	const retro = (req: RetroRequest) =>
+		outcomeOf(
+			request(
+				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+				{
+					prompt: retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
+					sessionId: req.sessionId,
+					schema: RETRO_SCHEMA,
+					tools: REVIEW_TOOLS,
+					settings: reviewSettings(),
+					minutes: req.minutes,
+					plugins: [],
+					...pick()
+				}
+			),
+			(output) => {
+				const answer = readRetroAnswer(output);
+				if (answer === null) return null;
+				return answer.outcome === 'proposed'
+					? {
+							kind: 'proposed' as const,
+							summary: answer.summary,
+							featureFile: answer.featureFile
+						}
+					: { kind: 'nothing' as const, summary: answer.summary };
+			}
+		);
+
 	return {
 		build,
 		fix,
 		step,
 		feedback,
+		conflicts,
 		reviewRound,
+		retro,
 		review: (req) =>
 			outcomeOf(
 				request(req, {

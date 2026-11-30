@@ -1,6 +1,14 @@
-// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour. --skills only copies the nightjar plugin's skills into .claude/skills.
+import {
+	appendFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { askOnStdin, type Ask } from './ask.js';
 import {
@@ -808,7 +816,9 @@ async function reportCheck(o: InitOptions): Promise<void> {
 
 // The settings init leaves out, named once after it writes, with where the README explains them.
 const README_CONFIG = 'https://github.com/nonameolsson/nightjar#configure-factoryjson';
-const OPTIONAL_SETTINGS = `optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see ${README_CONFIG}`;
+// review.model is the one we recommend setting: a stronger model than the default reviews better.
+const README_REVIEW_MODEL = 'https://github.com/nonameolsson/nightjar#review-model';
+const OPTIONAL_SETTINGS = `optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see ${README_CONFIG}. Set review.model to a stronger model than model: ${README_REVIEW_MODEL}`;
 
 const checkOptions = (o: InitOptions): Omit<CheckOptions, 'failFast'> => ({
 	os: o.os,
@@ -1230,13 +1240,14 @@ export interface InitHost {
 	readonly stop?: AbortSignal;
 }
 
-const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--use-api-key] [--profile NAME]
+const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
                      [--check CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
                      [--tracker-feature-type T] [--tracker-ticket-type T] [--tracker-path PATH]
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup and nightjar-feature, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
              and name each value that lacks a flag; asks, writes and creates nothing
@@ -1264,6 +1275,7 @@ const VALUE_FLAGS = new Set([
 ]);
 
 interface InitArgs {
+	readonly skills: boolean;
 	readonly yes: boolean;
 	readonly dryRun: boolean;
 	readonly noTour: boolean;
@@ -1276,6 +1288,7 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 	let yes = false;
 	let dryRun = false;
 	let noTour = false;
+	let skills = false;
 	let useApiKey = false;
 	const flags = new Map<string, string>();
 	for (let i = 0; i < argv.length; i += 1) {
@@ -1283,6 +1296,7 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 		const name = a.replace(/^--/, '');
 		if (a === '--yes' || a === '-y') yes = true;
 		else if (a === '--dry-run') dryRun = true;
+		else if (a === '--skills') skills = true;
 		else if (a === '--use-api-key') useApiKey = true;
 		else if (a === '--no-tour') noTour = true;
 		else if (a.startsWith('--') && VALUE_FLAGS.has(name)) {
@@ -1292,7 +1306,39 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 			i += 1;
 		} else return `unknown argument ${a}`;
 	}
-	return { yes, dryRun, noTour, useApiKey, flags };
+	return { skills, yes, dryRun, noTour, useApiKey, flags };
+}
+
+// the nightjar plugin's skills, each copied as nightjar-<folder> so the copy is named as in the plugin's /nightjar:<folder>
+const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
+const SKILLS = ['setup', 'feature'];
+
+// Copies the nightjar plugin's skills into the checkout's .claude/skills, for a person who does not install the plugin; one that is there is kept as it is.
+async function installSkills(cwd: string, env: Env): Promise<number> {
+	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
+		...env,
+		GIT_TERMINAL_PROMPT: '0'
+	});
+	if (!top.ok) {
+		console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
+		return 2;
+	}
+	const target = join(top.out.trim(), '.claude', 'skills');
+	mkdirSync(target, { recursive: true });
+	for (const folder of SKILLS) {
+		const name = `nightjar-${folder}`;
+		if (existsSync(join(target, name))) {
+			say(`kept the skill ${name}: it is in .claude/skills already`);
+			continue;
+		}
+		cpSync(join(SHIPPED_SKILLS, folder), join(target, name), { recursive: true });
+		// a skill is named as its folder
+		const skill = join(target, name, 'SKILL.md');
+		writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^(---\nname: )\S+/, `$1${name}`));
+		say(`installed the skill ${name} in .claude/skills`);
+	}
+	say('next: ask Claude Code to set up Nightjar, or run `nightjar init`');
+	return 0;
 }
 
 // The `init` command: its arguments, the checkout it is run in, and a refusal said as it is.
@@ -1302,6 +1348,7 @@ export async function runInitCommand(argv: readonly string[], host: InitHost): P
 		console.error(`nightjar: ${parsed}\n\n${INIT_USAGE}`);
 		return 2;
 	}
+	if (parsed.skills) return installSkills(host.cwd, host.env);
 	const { flags, yes, dryRun } = parsed;
 	const profile = flags.get('profile');
 	const env: Env = { ...host.env, GIT_TERMINAL_PROMPT: '0' };

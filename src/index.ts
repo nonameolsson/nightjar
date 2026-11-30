@@ -13,7 +13,7 @@ export type {
 	TicketReference,
 	Tracker
 } from './tracker.js';
-export { canCreate, SHELF_MAX } from './tracker.js';
+export { canCreate, SHELF_MAX, STATUS_MARKER, isStatusNote, statusNoteOf } from './tracker.js';
 export { sourceMarker } from './template.js';
 export { featureWriterContract } from './contract/feature-writer.js';
 export { sourcesContract } from './contract/sources.js';
@@ -21,10 +21,12 @@ export { assignContract } from './contract/assign.js';
 export { waitingOnContract } from './contract/waiting-on.js';
 export { ticketCountsContract } from './contract/ticket-counts.js';
 export { shelfContract } from './contract/shelf.js';
+export { statusNoteContract } from './contract/status-note.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';
 export { botPullsContract } from './contract/bot-pulls.js';
+export { pullStateContract } from './contract/pull-state.js';
 export type {
 	BotPull,
 	ChangeRequest,
@@ -39,7 +41,8 @@ export type {
 	OpenPull,
 	Pull,
 	PullChecks,
-	PullCommit
+	PullCommit,
+	PullState
 } from './code-host.js';
 export { FOOTER } from './footer.js';
 export type { AdapterContext, CodeHostFactory, TrackerFactory } from './adapter-module.js';

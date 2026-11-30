@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ledgerPath, record } from './ledger.js';
 import {
+	featureTotals,
 	isSessionId,
 	listLogbooks,
 	readLogbook,
@@ -187,6 +188,42 @@ describe('listLogbooks', () => {
 
 	it('lists nothing when nothing was recorded', () => {
 		expect(listLogbooks(root)).toEqual([]);
+	});
+
+	it('lists no Feature for a Retro, which works on none', () => {
+		const retro = { feature: '', ticket: null, branch: '', step: 'retro' as const };
+		record(ledgerPath(root), session(4, { ...retro, outcome: 'proposed' }));
+		expect(listLogbooks(root)).toEqual([]);
+	});
+});
+
+describe('featureTotals', () => {
+	it("adds up each Feature's dollars and the time its Sessions ran, and leaves a Retro out", () => {
+		record(ledgerPath(root), session(1, { costUsd: 1.5, durationMs: 60_000 }));
+		record(ledgerPath(root), session(2, { costUsd: 2, durationMs: 120_000 }));
+		// an older line, which says nothing of how long its Session ran
+		record(ledgerPath(root), {
+			at: at(3),
+			repo: 'o/r',
+			feature: '7',
+			ticket: '2',
+			branch: 'factory/7-seven',
+			step: 'build',
+			session: 'session-7',
+			costUsd: 3,
+			outcome: 'built'
+		});
+		const retro = { feature: '', ticket: null, branch: '', step: 'retro' as const };
+		record(ledgerPath(root), session(4, { ...retro, outcome: 'proposed' }));
+		const totals = featureTotals(root);
+		expect(totals.get('1')).toEqual({ costUsd: 3.5, ms: 180_000 });
+		// no line of Feature 7 gives a duration, so its time is not known
+		expect(totals.get('7')).toEqual({ costUsd: 3, ms: null });
+		expect([...totals.keys()]).toEqual(['1', '7']);
+	});
+
+	it('has none when nothing was recorded', () => {
+		expect(featureTotals(root).size).toBe(0);
 	});
 });
 

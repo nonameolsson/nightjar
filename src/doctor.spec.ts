@@ -1,6 +1,7 @@
 // `nightjar doctor` by its output, over a machine of stand-ins for gh, az and claude.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { oneEscape } from './fakes/github.js';
@@ -9,6 +10,7 @@ import type { Adapters } from './adapters.js';
 import { FakeTracker } from './fakes/tracker.js';
 import {
 	checkMachine,
+	conflictsCheck,
 	leftWorkingCheck,
 	publishCheck,
 	pullChecksCheck,
@@ -16,7 +18,10 @@ import {
 } from './checks.js';
 import type { PersonConfig } from './person-config.js';
 import { loadConfig, type Config } from './config.js';
-import { failures, printLines } from './doctor.js';
+import { dryRunReady, failures, printLines } from './doctor.js';
+import { featureMarker } from './build.js';
+import { publishMark } from './publish.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import type { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
 import type { Os } from './sandbox.js';
@@ -158,6 +163,24 @@ describe('nightjar doctor', () => {
 		// and --profile beats it
 		expect(await start({ argv: ['doctor', '--profile', 'default'] })).toBe(0);
 		expect(m.calls('claude')).toMatch(/auth status --json \[dir= token=\]/);
+	});
+
+	it("says how many Slots the person's config.json sets", async () => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		const person = (value: unknown) => {
+			mkdirSync(join(m.env.HOME ?? '', '.config', 'nightjar'), { recursive: true });
+			writeFileSync(
+				join(m.env.HOME ?? '', '.config', 'nightjar', 'config.json'),
+				JSON.stringify(value)
+			);
+		};
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).toMatch(/config\.json: .*, 1 Slot,/);
+		out.length = 0;
+		person({ parallel: 3 });
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).toMatch(/config\.json: .*, 3 Slots,/);
 	});
 
 	it('refuses a repo with no check command, reaching no Tracker', async () => {
@@ -652,6 +675,65 @@ describe('nightjar doctor over Workflows', () => {
 		).toBe(true);
 	});
 
+	describe('a Step whose prompt is an @file', () => {
+		const filed = {
+			filed: { steps: [step('critique', '@factory/steps/x.md')] },
+			quick: WORKFLOWS.quick
+		};
+		const setup = () => {
+			m = machine();
+			m.writeConfig({ ...GITHUB, workflows: filed });
+			return { ...m.env, FAKE_CLAUDE_SKILLS: 'tdd' };
+		};
+
+		it('fails the Workflow whose prompt file is missing, and no other', async () => {
+			const env = setup();
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toMatch(
+				/FAIL {2}Workflow filed: step critique's prompt file factory\/steps\/x.md is missing/
+			);
+			expect(err.join('\n')).not.toContain('Workflow quick');
+			expect(out.join('\n')).toContain('  ok    Workflow quick:');
+		});
+
+		it('looks up the skills the file names, and finds the file', async () => {
+			const env = setup();
+			mkdirSync(join(m.root, 'factory/steps'), { recursive: true });
+			writeFileSync(join(m.root, 'factory/steps/x.md'), 'Run /design-critic on the screens.\n');
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toMatch(/FAIL {2}Workflow filed: step critique names \/design-critic/);
+			expect(err.join('\n')).not.toContain('prompt file');
+			expect(out.join('\n')).toContain('  ok    Workflow quick:');
+		});
+
+		it('reports a prompt path that is a folder, or a link out of the checkout, as missing', async () => {
+			const env = setup();
+			mkdirSync(join(m.root, 'factory/steps/x.md'), { recursive: true });
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toMatch(/step critique's prompt file factory\/steps\/x.md is missing/);
+		});
+
+		it('reports a prompt file that is a symlink out of the checkout as missing', async () => {
+			const env = setup();
+			const outside = mkdtempSync(join(tmpdir(), 'outside-'));
+			writeFileSync(join(outside, 'x.md'), 'Run /design-critic.\n');
+			mkdirSync(join(m.root, 'factory/steps'), { recursive: true });
+			symlinkSync(join(outside, 'x.md'), join(m.root, 'factory/steps/x.md'));
+			expect(await start({ env })).toBe(2);
+			expect(err.join('\n')).toMatch(/step critique's prompt file factory\/steps\/x.md is missing/);
+			rmSync(outside, { recursive: true, force: true });
+		});
+
+		it('passes when the file is there and names a skill that is loaded', async () => {
+			const env = setup();
+			env.FAKE_CLAUDE_SKILLS = 'design-critic';
+			mkdirSync(join(m.root, 'factory/steps'), { recursive: true });
+			writeFileSync(join(m.root, 'factory/steps/x.md'), 'Run /design-critic on the screens.\n');
+			expect(await start({ env })).toBe(0);
+			expect(out.join('\n')).toContain('Workflow filed: 1 Step, skills found: /design-critic');
+		});
+	});
+
 	it('fails a Workflow whose output is a note and whose Steps can edit code, and passes one without Steps', async () => {
 		m = machine();
 		m.writeConfig({
@@ -809,5 +891,112 @@ describe('the sandbox every Session runs in', () => {
 		expect(await start({ argv: ['--once'] })).toBe(2);
 		expect(err.join('\n')).toMatch(/nightjar: bubblewrap is not installed/);
 		expect(m.calls('claude')).not.toMatch(/^-p /m);
+	});
+});
+
+describe('nightjar doctor over the Conflict fix pass', () => {
+	const run = (adapters: Adapters, config: Config) =>
+		conflictsCheck.run({ adapters, loaded: { config, rules: null } }, {} as CheckOptions);
+	const on = () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, conflicts: { enabled: true } });
+		return loadConfig(m.root);
+	};
+	const reports = {
+		nightjarDrafts: () => Promise.resolve([]),
+		conflicts: () => Promise.resolve('no')
+	};
+
+	it('says nothing with the pass off, or a Code host that lists drafts and reports conflicts', async () => {
+		expect(await doctor()).toBe(0);
+		expect(out.join('\n')).not.toContain('Conflict');
+		out = [];
+		m.writeConfig({ ...GITHUB, conflicts: { enabled: true } });
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).not.toContain('Conflict');
+		expect(err).toEqual([]);
+		expect(
+			(await run({ codeHost: reports } as unknown as Adapters, loadConfig(m.root))).lines ?? []
+		).toEqual([]);
+		m.writeConfig(GITHUB);
+		const off = loadConfig(m.root);
+		expect((await run({ codeHost: {} } as unknown as Adapters, off)).lines ?? []).toEqual([]);
+	});
+
+	it("warns, without failing, when the pass is on and the Code host cannot list Nightjar's drafts", async () => {
+		const config = on();
+		const lines =
+			(await run({ codeHost: { conflicts: reports.conflicts } } as unknown as Adapters, config))
+				.lines ?? [];
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.status).toBe('warn');
+		expect(lines[0]?.detail).toMatch(/no nightjarDrafts.*will not run/);
+		expect(failures(lines)).toBe(0);
+		printLines(lines);
+		expect(err).toEqual([]);
+		expect(out.join('\n')).toMatch(/warn {2}Conflict fix: .*will not run/);
+	});
+
+	it('warns when the Code host does not report whether a pull request conflicts', async () => {
+		const config = on();
+		const lines =
+			(
+				await run(
+					{ codeHost: { nightjarDrafts: reports.nightjarDrafts } } as unknown as Adapters,
+					config
+				)
+			).lines ?? [];
+		expect(lines).toHaveLength(1);
+		expect(lines[0]?.status).toBe('warn');
+		expect(lines[0]?.detail).toMatch(/no conflicts.*will not run/);
+		const both = (await run({ codeHost: {} } as unknown as Adapters, config)).lines ?? [];
+		expect(both[0]?.detail).toMatch(/no nightjarDrafts and no conflicts/);
+	});
+
+	it('lists a conflicting draft as would resolve conflicts, and resolves nothing', async () => {
+		const config = on();
+		const tracker = new FakeTracker('ann');
+		tracker.add({ id: '20', title: 'Done 20', assignees: ['ann'] });
+		const host = new FakeCodeHost();
+		await host.push('/work/20', 'factory/20-done');
+		const body = `Nightjar built all of it.\n\n${featureMarker('20')}`;
+		const pull = await host.createDraft({
+			title: 'Done',
+			head: 'factory/20-done',
+			base: 'main',
+			body
+		});
+		host.setConflict(pull, 'yes');
+		const adapters = { tracker, codeHost: host } as unknown as Adapters;
+		await dryRunReady({ adapters, assignee: 'ann', config });
+		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
+		expect(host.pulls.map((p) => p.draft)).toEqual([true]);
+		// the pass off: the draft is left out
+		out = [];
+		m.writeConfig(GITHUB);
+		await dryRunReady({ adapters, assignee: 'ann', config: loadConfig(m.root) });
+		expect(out.join('\n')).not.toContain('would resolve');
+	});
+
+	it('lists a ready draft that conflicts as one it would resolve, not one it would publish', async () => {
+		m = machine();
+		m.writeConfig({ ...GITHUB, publish: true, conflicts: { enabled: true } });
+		const config = loadConfig(m.root);
+		const tracker = new FakeTracker('ann');
+		tracker.add({ id: '20', title: 'Done 20', assignees: ['ann'] });
+		const host = new FakeCodeHost();
+		await host.push('/work/20', 'factory/20-done');
+		const body = `Nightjar built all of it.\n\n${featureMarker('20')}\n${publishMark({ complete: true, approved: true })}`;
+		const pull = await host.createDraft({
+			title: 'Done',
+			head: 'factory/20-done',
+			base: 'main',
+			body
+		});
+		host.setChecks(pull, { pending: false, failed: [] });
+		host.setConflict(pull, 'yes');
+		const adapters = { tracker, codeHost: host } as unknown as Adapters;
+		await dryRunReady({ adapters, assignee: 'ann', config });
+		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
 	});
 });

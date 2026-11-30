@@ -16,8 +16,8 @@ import { goFault } from './intake.js';
 import { isLoaded, loadedSkills, type LoadedSkills } from './skills.js';
 import { templateFaults } from './template.js';
 import { sandboxFinding, type Os, type SandboxFinding } from './sandbox.js';
-import { skillsNamed } from './workflow.js';
-import { defaultBranch, signing } from './worktree.js';
+import { promptOf, skillsNamed } from './workflow.js';
+import { defaultBranch, readInside, signing } from './worktree.js';
 import { why } from './say.js';
 
 export type { Line } from './check-runner.js';
@@ -221,7 +221,7 @@ const personCheck = check({
 		const person = loadPersonConfig(o.env);
 		return {
 			found: { person },
-			detail: `$${String(person.dailyUsd)} a day, polling every ${String(person.pollSeconds)}s, building for ${person.assignee ?? 'the signed-in person'}`,
+			detail: `$${String(person.dailyUsd)} a day, polling every ${String(person.pollSeconds)}s, ${String(person.parallel)} ${person.parallel === 1 ? 'Slot' : 'Slots'}, building for ${person.assignee ?? 'the signed-in person'}`,
 			summary: null
 		};
 	}
@@ -285,6 +285,31 @@ export const pullChecksCheck = check({
 					status: 'warn',
 					detail:
 						'pullChecks.enabled is on, but this Code host cannot report Pull checks (its Adapter has no nightjarDrafts), so the pass will not run.',
+					summary: null
+				}
+			]
+		};
+	}
+});
+
+// a warning only: the pass never runs, but every build still does
+export const conflictsCheck = check({
+	name: 'Conflict fix',
+	needs: ['adapters', 'loaded'],
+	unmet: null,
+	run: ({ adapters, loaded }) => {
+		if (loaded.config.conflicts?.enabled !== true) return {};
+		const { codeHost } = adapters;
+		const lacking = (['nightjarDrafts', 'conflicts'] as const).filter(
+			(method) => typeof codeHost[method] !== 'function'
+		);
+		if (lacking.length === 0) return {};
+		return {
+			lines: [
+				{
+					name: 'Conflict fix',
+					status: 'warn',
+					detail: `conflicts.enabled is on, but this Code host cannot say which of Nightjar's drafts conflict (its Adapter has no ${lacking.join(' and no ')}), so the pass will not run.`,
 					summary: null
 				}
 			]
@@ -416,12 +441,24 @@ const workflowsCheck = check({
 	name: 'Workflows',
 	needs: ['root', 'claude'],
 	run: async ({ root, loaded, sandbox }, o) => {
-		const named = Object.entries(loaded?.config.workflows ?? {}).map(([name, w]) => ({
-			name,
-			localNetwork: w.localNetwork === true,
-			note: w.output === 'note',
-			steps: w.steps.map((s) => ({ step: s.name, skills: skillsNamed(s.prompt) }))
-		}));
+		const named = await Promise.all(
+			Object.entries(loaded?.config.workflows ?? {}).map(async ([name, w]) => ({
+				name,
+				localNetwork: w.localNetwork === true,
+				note: w.output === 'note',
+				// the file is read from the checkout; a Feature's own branch may hold another
+				steps: await Promise.all(
+					w.steps.map(async (s) => {
+						const prompt = await promptOf(s.prompt, (file) =>
+							Promise.resolve(readInside(root, file))
+						);
+						return 'missing' in prompt
+							? { step: s.name, skills: [], missing: prompt.missing }
+							: { step: s.name, skills: skillsNamed(prompt.text), missing: null };
+					})
+				)
+			}))
+		);
 		if (named.length === 0) return { found: { workflowProblems: {} } };
 		const wanted = named.some((w) => w.steps.some((s) => s.skills.length > 0));
 		const skills = wanted
@@ -447,7 +484,11 @@ const workflowsCheck = check({
 					.map((k) => `step ${s.step} names /${k}`)
 			);
 			const used = [...new Set(w.steps.flatMap((s) => s.skills))];
-			const faults: string[] = [];
+			const faults: string[] = w.steps.flatMap((s) =>
+				s.missing === null
+					? []
+					: [`step ${s.step}'s prompt file ${s.missing} is missing from the checkout`]
+			);
 			if (skills === null && used.length > 0) {
 				faults.push(
 					'could not list the skills a headless claude session loads, so /skills in its Steps are unchecked'
@@ -562,6 +603,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	trackerCheck,
 	codeHostCheck,
 	pullChecksCheck,
+	conflictsCheck,
 	publishCheck,
 	installsCheck,
 	leftWorkingCheck,

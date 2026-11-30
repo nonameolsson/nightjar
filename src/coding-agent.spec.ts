@@ -4,8 +4,10 @@ import {
 	codingAgent,
 	type AgentSetup,
 	type CodingAgent,
+	type ConflictsRequest,
 	type FeedbackRequest,
 	type FixRequest,
+	type RetroRequest,
 	type ReviewRequest,
 	type ReviewRoundRequest,
 	type StepRequest
@@ -17,7 +19,14 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
-import { BUILD_TOOLS, buildSettings, noteSettings } from './settings.js';
+import { RETRO_SCHEMA } from './prompt.js';
+import {
+	BUILD_TOOLS,
+	REVIEW_TOOLS,
+	buildSettings,
+	noteSettings,
+	reviewSettings
+} from './settings.js';
 import type { Feature, Ticket } from './tracker.js';
 import type { StepConfig } from './workflow.js';
 
@@ -81,6 +90,46 @@ const buildRequest = (over: Partial<{ ticket: Ticket }> = {}) => ({
 });
 
 describe('a build', () => {
+	it('carries the models its Session reported on the outcome, whether it built or failed', async () => {
+		const models = [
+			{
+				model: 'model-a',
+				inputTokens: 10,
+				outputTokens: 20,
+				cacheReadTokens: 30,
+				cacheWriteTokens: 40,
+				costUsd: 2.5
+			}
+		];
+		const built = fakeSession({
+			kind: 'done',
+			costUsd: 2.5,
+			models,
+			output: { outcome: 'built', summary: 'Built it' }
+		});
+		expect(await codingAgent(SETUP, built.session).build(buildRequest())).toMatchObject({
+			kind: 'built',
+			costUsd: 2.5,
+			models
+		});
+		const stopped = fakeSession({
+			kind: 'stopped',
+			costUsd: 2.5,
+			models,
+			why: 'it reached its budget',
+			failure: 'budget'
+		});
+		expect(await codingAgent(SETUP, stopped.session).build(buildRequest())).toMatchObject({
+			kind: 'failed',
+			models
+		});
+		const none = await codingAgent(
+			SETUP,
+			fakeSession(done({ outcome: 'built', summary: 'Built it' })).session
+		).build(buildRequest());
+		expect(none).not.toHaveProperty('models');
+	});
+
 	it('starts a new Session in the worktree on the Ticket, with the build tools and settings', async () => {
 		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
 		await codingAgent({ ...SETUP, rules: 'Tabs.' }, session).build(buildRequest());
@@ -697,6 +746,117 @@ describe('a Feedback round', () => {
 	});
 });
 
+const conflictsRequest = (): ConflictsRequest => ({
+	kind: 'conflicts',
+	at,
+	sessionId: 's-13',
+	feature,
+	files: ['src/marks.ts', 'README.md'],
+	baseCommits: { text: 'abc123 Rename escape\n\n src/marks.ts | 2 +-', truncated: true },
+	budgetUsd: 5,
+	minutes: 30
+});
+
+const resolved = {
+	outcome: 'resolved',
+	summary: 'Kept both renames.',
+	files: ['src/marks.ts', 'README.md'],
+	blocker: ''
+};
+
+describe('a Conflict fix', () => {
+	it("starts a new Session given the conflicting files, the Feature and the base's commits since the fork", async () => {
+		const { sent, session } = fakeSession(done(resolved));
+		await codingAgent({ ...SETUP, rules: 'Tabs.' }, session).conflicts(conflictsRequest());
+		const req = sent[0];
+		expect(req?.cwd).toBe('/w/1-one-escape');
+		expect(req?.sessionId).toBe('s-13');
+		expect(req?.resume).toBeUndefined();
+		expect(req?.prompt).toContain('- `src/marks.ts`\n- `README.md`');
+		expect(req?.prompt).toContain('# The Feature: #1 One escape\n\nEscape once.');
+		expect(req?.prompt).toContain("# The base's commits since the branch forked");
+		expect(req?.prompt).toContain('abc123 Rename escape');
+		expect(req?.prompt).toContain('It is cut here; the rest is in git.');
+		expect(req?.prompt).toContain('`origin/main`');
+		expect(req?.prompt).toContain('# Rules of this repo\n\nTabs.');
+		expect(req?.tools).toEqual(BUILD_TOOLS);
+		expect(req?.settings).toEqual(buildSettings(SETUP.allowedCommands));
+		expect(req?.schema).toHaveProperty('properties.files');
+		expect([req?.budgetUsd, req?.minutes]).toEqual([5, 30]);
+	});
+
+	it("hands on the check's output for a merge that stopped on no conflict", async () => {
+		const { sent, session } = fakeSession(done(resolved));
+		await codingAgent(SETUP, session).conflicts({
+			...conflictsRequest(),
+			files: [],
+			report: 'lint: 1 problem'
+		});
+		expect(sent[0]?.prompt).toContain('lint: 1 problem');
+		expect(sent[0]?.prompt).not.toContain('# The files the merge stopped on');
+		expect(sent[0]?.resume).toBeUndefined();
+	});
+
+	it("runs on the repo's defaults, as a Ticket with no lines of its own, and the CLI flag's over them", async () => {
+		const { sent, session } = fakeSession(done(resolved));
+		const defaults = { model: 'haiku', effort: 'low' };
+		await codingAgent({ ...SETUP, defaults }, session).conflicts(conflictsRequest());
+		await codingAgent({ ...SETUP, defaults, model: 'opus' }, session).conflicts(conflictsRequest());
+		expect([sent[0]?.model, sent[0]?.effort]).toEqual(['haiku', 'low']);
+		expect([sent[1]?.model, sent[1]?.effort]).toEqual(['opus', 'low']);
+	});
+
+	it('reads what it resolved: its summary and the files', async () => {
+		const { session } = fakeSession(done(resolved));
+		expect(await codingAgent(SETUP, session).conflicts(conflictsRequest())).toEqual({
+			kind: 'resolved',
+			summary: 'Kept both renames.',
+			files: ['src/marks.ts', 'README.md'],
+			sessionId: 's-13',
+			costUsd: 2.5
+		});
+	});
+
+	it('reads a Conflict fix that reported itself blocked', async () => {
+		const blocked = {
+			outcome: 'blocked',
+			summary: '',
+			files: [],
+			blocker: 'Both sides rename it.'
+		};
+		const { session } = fakeSession(done(blocked));
+		expect(await codingAgent(SETUP, session).conflicts(conflictsRequest())).toMatchObject({
+			kind: 'blocked',
+			blocker: 'Both sides rename it.'
+		});
+	});
+
+	it('fails on an answer in a shape not known', async () => {
+		const { session } = fakeSession(done({ outcome: 'built', summary: 'x', questions: [] }));
+		expect(await codingAgent(SETUP, session).conflicts(conflictsRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known'
+		});
+	});
+
+	it('resumes its Session for a fix round, keeping its answer shape', async () => {
+		const { sent, session } = fakeSession(done(resolved));
+		const got = await codingAgent(SETUP, session).fix({
+			kind: 'fix',
+			at,
+			of: { kind: 'conflicts' },
+			resume: 's-13',
+			round: 1,
+			tail: 'lint: 1 problem',
+			budgetUsd: 3
+		});
+		expect(got).toMatchObject({ kind: 'fixed', summary: 'Kept both renames.' });
+		expect(sent[0]?.resume).toBe('s-13');
+		expect(sent[0]?.prompt).toContain('This is fix round 1 of 3.');
+		expect(sent[0]?.schema).toHaveProperty('properties.files');
+	});
+});
+
 const reviewRoundRequest = (over: Partial<ReviewRoundRequest> = {}): ReviewRoundRequest => ({
 	kind: 'reviewRound',
 	at,
@@ -858,6 +1018,106 @@ describe('a Review round', () => {
 	});
 });
 
+const retroRequest = (): RetroRequest => ({
+	kind: 'retro',
+	sessionId: 's-13',
+	folder: '/repo',
+	budgetUsd: 3,
+	minutes: 10,
+	days: 30,
+	failures: [
+		{
+			session: 's-1',
+			at: '2026-11-25T10:00:00.000Z',
+			feature: '1',
+			ticket: '2',
+			step: 'build',
+			outcome: 'failed: it ran past 60 minutes',
+			costUsd: 1.5,
+			transcript: '.factory/logs/s-1.jsonl',
+			tail: 'Bash: npm run ```lint```'
+		}
+	],
+	more: 4
+});
+
+const FEATURE_FILE =
+	'# Name the check\n\n## Ticket 1: Name it\n\n### Acceptance criteria\n\n- [ ] named';
+
+describe('the Retro', () => {
+	it("starts a new Session in the main checkout that only reads, on the review's tools and settings", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent({ ...SETUP, plugins: ['plugins/x'] }, session).retro(retroRequest());
+		const req = sent[0];
+		expect(req?.cwd).toBe('/repo');
+		expect(req?.sessionId).toBe('s-13');
+		expect(req?.resume).toBeUndefined();
+		expect(req?.tools).toEqual(REVIEW_TOOLS);
+		expect(req?.settings).toEqual(reviewSettings());
+		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Edit', 'Write']));
+		expect(req?.schema).toEqual(RETRO_SCHEMA);
+		expect(req?.budgetUsd).toBe(3);
+		expect(req?.minutes).toBe(10);
+		expect(req?.plugins).toEqual([]);
+		expect(req?.log).toBe('/repo/.factory/logs/s-13.jsonl');
+	});
+
+	it('hands it each failure with its transcript, fenced so the transcript cannot close the fence', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('the last 30 days');
+		expect(prompt).toContain('## Session s-1');
+		expect(prompt).toContain('Feature #1, Ticket #2, build, $1.50');
+		expect(prompt).toContain('Outcome: failed: it ran past 60 minutes');
+		expect(prompt).toContain('Transcript: `.factory/logs/s-1.jsonl`');
+		expect(prompt).toContain('````text\nBash: npm run ```lint```\n````');
+		expect(prompt).toContain('4 older failed Sessions are not listed');
+		expect(prompt).toContain('Prefer a lint rule or a check');
+		expect(prompt).toContain('1. Navigation');
+		expect(prompt).toContain('7. Information access');
+	});
+
+	it('reads a proposed Feature file', async () => {
+		const answer = { outcome: 'proposed', summary: 'Name it.', featureFile: FEATURE_FILE };
+		const { session } = fakeSession(done(answer));
+		expect(await codingAgent(SETUP, session).retro(retroRequest())).toEqual({
+			kind: 'proposed',
+			summary: 'Name it.',
+			featureFile: FEATURE_FILE,
+			sessionId: 's-13',
+			costUsd: 2.5
+		});
+	});
+
+	it('reads an answer that proposes nothing', async () => {
+		const answer = { outcome: 'nothing', summary: 'Network faults.', featureFile: '' };
+		const { session } = fakeSession(done(answer));
+		expect(await codingAgent(SETUP, session).retro(retroRequest())).toMatchObject({
+			kind: 'nothing',
+			summary: 'Network faults.'
+		});
+	});
+
+	it('fails on a proposal with no Feature file', async () => {
+		const answer = { outcome: 'proposed', summary: 'Name it.', featureFile: ' ' };
+		const { session } = fakeSession(done(answer));
+		expect(await codingAgent(SETUP, session).retro(retroRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known'
+		});
+	});
+
+	it("runs on the CLI flag's model, else the repo's defaults", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const defaults = { model: 'haiku', effort: 'low' };
+		await codingAgent({ ...SETUP, defaults }, session).retro(retroRequest());
+		await codingAgent({ ...SETUP, defaults, model: 'opus' }, session).retro(retroRequest());
+		expect([sent[0]?.model, sent[0]?.effort]).toEqual(['haiku', 'low']);
+		expect([sent[1]?.model, sent[1]?.effort]).toEqual(['opus', 'low']);
+	});
+});
+
 type Call = (agent: CodingAgent) => Promise<{ readonly kind: string; readonly sessionId: string }>;
 
 // Each kind of work, with the Session its request starts or resumes.
@@ -874,6 +1134,8 @@ const kinds: [string, Call, string][] = [
 	["a Feedback round's fix round", (agent) => agent.fix(fixRequest({ kind: 'feedback' })), 's-1'],
 	['the review', (agent) => agent.review(reviewRequest()), 's-9'],
 	['a Review round', (agent) => agent.reviewRound(reviewRoundRequest()), 's-11'],
+	['a Conflict fix', (agent) => agent.conflicts(conflictsRequest()), 's-13'],
+	["a Conflict fix's fix round", (agent) => agent.fix(fixRequest({ kind: 'conflicts' })), 's-1'],
 	["a Review round's fix round", (agent) => agent.fix(fixRequest({ kind: 'reviewRound' })), 's-1']
 ];
 
@@ -892,6 +1154,7 @@ const sandboxed: [string, Call, object][] = [
 		.map(([name, call]): [string, Call, object] => [name, call, SEALED]),
 	['a Pull-check fix', (agent) => agent.fix(pullChecksFix(false)), SEALED],
 	['a fresh Pull-check fix', (agent) => agent.fix(pullChecksFix(true)), SEALED],
+	['the Retro', (agent) => agent.retro(retroRequest()), SEALED],
 	[
 		'a Step round of a Workflow without localNetwork',
 		(agent) => agent.step(stepRequest({ extras: { ...extras, localNetwork: false } })),
@@ -945,6 +1208,17 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		expect(await ended({ kind: 'rate-limited', resetsAt: 1793390400 })).toEqual({
 			kind: 'paused',
 			why: "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z",
+			resetsAt: 1793390400,
+			sessionId,
+			costUsd: 0
+		});
+	});
+
+	it('pauses on a Session the day had no room for beside the other Slots', async () => {
+		const why = 'the day is full';
+		expect(await ended({ kind: 'day-over', why })).toEqual({
+			kind: 'paused',
+			why,
 			sessionId,
 			costUsd: 0
 		});

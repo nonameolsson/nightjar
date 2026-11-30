@@ -48,7 +48,7 @@ Done when `nightjar init --yes` exits 0 and you hold its recap.
 
 The first Feature is one Feature with one Ticket, small enough to build in minutes. Suggest "Add a short 'Built with Nightjar' note to the README", or "Create a README with one line about this repo" when the repo has no README, and let the person take it or give their own.
 
-Read the `feature` skill (`/nightjar:feature`) and use its file shape (its step 4), its dry run (step 5) and its make (step 6). Here the Feature holds exactly one Ticket. Its acceptance criteria are the person's sentence and "the check passes". Leave out `**Model:**` and `**Effort:**`. Write it to `.factory/plans/first.md`.
+Read the `feature` skill (`/nightjar:feature`, or `nightjar-feature` where `nightjar init --skills` copied it) and use its file shape (its step 4), its dry run (step 5) and its make (step 6). Here the Feature holds exactly one Ticket. Its acceptance criteria are the person's sentence and "the check passes". Leave out `**Model:**` and `**Effort:**`. Write it to `.factory/plans/first.md`.
 
 Show the person the Feature and its Ticket. On their yes, run `nightjar create .factory/plans/first.md`. It makes the Feature with no Signal and the Ticket ready, and prints each reference.
 

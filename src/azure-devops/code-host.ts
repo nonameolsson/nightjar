@@ -14,7 +14,8 @@ import type {
 	OpenPull,
 	Pull,
 	PullChecks,
-	PullCommit
+	PullCommit,
+	PullState
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
@@ -58,6 +59,10 @@ const PullSchema = z.looseObject({
 	artifactId: z.string().nullish(),
 	// notSet, queued, conflicts, succeeded, rejectedByPolicy or failure
 	mergeStatus: z.string().nullish(),
+	// active, abandoned or completed; a completed pull request was merged
+	status: z.string().nullish(),
+	// when a completed or abandoned pull request was closed
+	closedDate: z.string().nullish(),
 	repository: z.looseObject({
 		id: z.string(),
 		project: z.looseObject({ id: z.string() }).nullish()
@@ -91,6 +96,12 @@ const DraftSchema = PullSchema.extend({
 });
 
 type Draft = z.infer<typeof DraftSchema>;
+
+// Only `conflicts` and `succeeded` say anything: the other statuses mean Azure Repos has not decided or could not merge for another reason.
+const conflictOf = (mergeStatus: string | null | undefined): ConflictState => {
+	if (mergeStatus === 'conflicts') return 'yes';
+	return mergeStatus === 'succeeded' ? 'no' : 'unknown';
+};
 
 // Each push to a pull request is an iteration; the last one is its head.
 const IterationsSchema = z.looseObject({
@@ -514,11 +525,19 @@ export class AzureReposCodeHost implements CodeHost {
 		await this.setBody(pull, join(body.trimEnd(), lines));
 	}
 
-	// Only `conflicts` and `succeeded` say anything: the other statuses mean Azure Repos has not decided or could not merge for another reason.
 	async conflicts(pull: Pull): Promise<ConflictState> {
-		const { mergeStatus } = await this.read(pull);
-		if (mergeStatus === 'conflicts') return 'yes';
-		return mergeStatus === 'succeeded' ? 'no' : 'unknown';
+		return conflictOf((await this.read(pull)).mergeStatus);
+	}
+
+	// Azure Repos calls a merged pull request completed; an abandoned one was closed without merging.
+	async pullState(pull: Pull): Promise<PullState> {
+		const { status, closedDate } = await this.read(pull);
+		const merged = status === 'completed';
+		return {
+			merged,
+			...(merged && closedDate != null ? { mergedAt: closedDate } : {}),
+			commits: await this.commits(pull)
+		};
 	}
 
 	async placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void> {
@@ -715,6 +734,7 @@ export class AzureReposCodeHost implements CodeHost {
 			personEngaged: await this.personEngaged(raw),
 			...(raw.creationDate == null ? {} : { openedAt: raw.creationDate }),
 			checkCount: count,
+			conflicts: conflictOf(raw.mergeStatus),
 			...(listing.commits === true ? { commits: await this.commits(pull) } : {})
 		};
 	}

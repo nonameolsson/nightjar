@@ -649,12 +649,14 @@ describe('nightjar init ends with the recap', () => {
 		expect(out.join('\n')).not.toContain('From here on');
 	});
 
-	it('names the optional settings once, in one line, with the README link', async () => {
+	it('names the optional settings once, in one line, with the README link and the review.model recommendation', async () => {
 		expect(await init(answers)).toBe(0);
 		const lines = out.filter((l) => l.includes('optional settings'));
 		expect(lines).toEqual([
-			'nightjar: optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see https://github.com/nonameolsson/nightjar#configure-factoryjson'
+			'nightjar: optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see https://github.com/nonameolsson/nightjar#configure-factoryjson. Set review.model to a stronger model than model: https://github.com/nonameolsson/nightjar#review-model'
 		]);
+		// the recommendation is only named: init writes no review block
+		expect(JSON.parse(readFileSync(written(), 'utf8'))).not.toHaveProperty('review');
 	});
 
 	it('names no optional settings when it keeps a factory.json', async () => {
@@ -1951,5 +1953,35 @@ describe('nightjar init from an Azure DevOps origin', () => {
 		expect(await init([])).toBe(2);
 		expect(asked).toEqual(['Tracker: github, azure-devops, module [github]: ']);
 		expect(processReads()).toEqual([]);
+	});
+});
+
+describe('nightjar init --skills', () => {
+	const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
+
+	it('copies the two shipped skills into .claude/skills and stops before the interview', async () => {
+		expect(await init([], {}, ['init', '--skills'])).toBe(0);
+		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
+		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
+		// the nightjar plugin's skills, each renamed as the folder it is copied to
+		expect(readFileSync(skillFile('nightjar-setup'), 'utf8')).toMatch(
+			/^---\nname: nightjar-setup\n/
+		);
+		expect(readFileSync(skillFile('nightjar-feature'), 'utf8')).toMatch(
+			/^---\nname: nightjar-feature\n/
+		);
+		expect(asked).toEqual([]);
+		expect(existsSync(written())).toBe(false);
+		expect(out.join('\n')).toContain('installed the skill nightjar-setup');
+	});
+
+	it('keeps a skill that is there already', async () => {
+		const kept = skillFile('nightjar-setup');
+		mkdirSync(join(m.root, '.claude', 'skills', 'nightjar-setup'), { recursive: true });
+		writeFileSync(kept, 'mine');
+		expect(await init([], {}, ['init', '--skills'])).toBe(0);
+		expect(readFileSync(kept, 'utf8')).toBe('mine');
+		expect(out.join('\n')).toContain('kept the skill nightjar-setup');
+		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
 	});
 });

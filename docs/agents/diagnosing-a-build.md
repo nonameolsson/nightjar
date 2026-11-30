@@ -1,0 +1,40 @@
+# Diagnosing a build
+
+A person asks why a Feature's build went wrong, often from a screenshot of `nightjar ui`, or asks you to fix or rebase a Feature's branch. The build ran on their machine; most of what it knew stays there.
+
+## What you can read
+
+From GitHub (`gh api`, see `issue-tracker.md`):
+
+- **The Status note**: Nightjar's one comment on the Feature, with its state, Tickets and earlier runs.
+- **The draft pull request's body**: Built, Waiting, Review, Conflicts, Cost, and the `nightjar-publish` mark.
+- **The Feature's branch**, `factory/<id>-<slug>`: each commit's `Factory-` trailers say which Ticket, round or fix made it. Fetch it by name and compare it with `main`:
+  - `git merge-base origin/<branch> origin/main`: the release it was cut from.
+  - `git rev-list --count origin/<branch>..origin/main`: how far `main` has moved since.
+  - the branch's pull requests, merged or open: a merged one means the branch's work is already on `main`, squashed, and the branch still holds the originals (#408).
+
+Only on the person's machine:
+
+- **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each gate report a fix round got, each Review's issues, each Signal.
+- **The Session transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
+- **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
+
+When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot.
+
+## Where each command runs
+
+Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). Nightjar's own `setup`, check and `serve` run outside it (`src/check.ts`). A check a Session runs can fail where Nightjar's passes, so "Check red" in the Logbook is Nightjar's own run, and its gate report is the real cause. A "check could not run" comment means the shell found no command or could not start it, which no fix round can mend: look at the worktree (`node_modules`, the Node version), not the code. Before a build or a revisit, Nightjar reruns the repo's `setup` when the worktree was never set up, or when a folder the last setup left (any top-level folder git ignores, such as `node_modules`) is gone; so a "could not run" check on a reused worktree is rarer now. When that rerun itself fails, the Feature stops with a "the setup command … could not run again" comment (a draft's revisit is left alone) before any Session or check, with the end of the setup's output: read that, and fix the machine or the `setup` command.
+
+## What you can't do from a cloud session
+
+A cloud session pushes only to its own branch, or to a Feature's branch when the person says to (below): deleting a Feature's branch, removing a worktree, or stopping a run are the person's to do. Give them the commands.
+
+## Fixing a Feature's branch from a cloud session
+
+A person may ask you to rebase a Feature's branch or fix what its review found. Their worktree keeps the branch's old head, so a branch you rewrite is one their next run builds on top of the old head. Nightjar then fails to push, reads it as "a person has pushed", sets its own work aside on a local `<branch>-attempt-push`, and stops.
+
+1. Tell the person to remove the Feature's worktree before they run Nightjar again: `git worktree list` finds it, `git worktree remove --force <path>` removes it. Their Tickets built on the old head are on the `-attempt-push` branch; ask them to push it under another name, and rebase its commits onto the new head like the rest.
+2. Check out the branch detached, then rebase: `git checkout --detach origin/<branch>`, `git rebase origin/main`. A `git reset --hard` of your own branch is refused here.
+3. Run the whole `npm run check`: a cloud session binds ports, so the `ui` and CLI specs run, which a Nightjar Session's sandbox cannot do. It needs Node 24, and `mise` is not on the machine; the environment's setup script installs Node 24 over the image's Node 22, and `node -v` says which is running.
+4. Push with a lease on the head you rebuilt from, to the Feature's branch and to your own: `git push --force-with-lease=<branch>:<old-sha> origin HEAD:refs/heads/<branch>`. Ask the person first, since this rewrites a branch they and Nightjar build on.
+5. Once pushed, the person hands the Feature back: remove `needs-info` or `ready-for-human`, add the Go, keep it assigned to them.

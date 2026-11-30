@@ -15,9 +15,11 @@ import {
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
+	pullStateContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
+	statusNoteContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract,
@@ -265,6 +267,15 @@ describe('GitHubTracker meets the shelf contract', () => {
 	}
 });
 
+describe('GitHubTracker meets the statusNote contract', () => {
+	for (const trust of ['write access', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of statusNoteContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
 // real git on a busy machine is slow
 describe('GitHubCodeHost meets the Code host contract', { timeout: 30_000 }, () => {
 	for (const c of codeHostContract) it(c.name, () => c.run(gitHubCodeHost));
@@ -288,4 +299,8 @@ describe('GitHubCodeHost meets the publish contract', { timeout: 30_000 }, () =>
 
 describe('GitHubCodeHost meets the botPulls contract', { timeout: 30_000 }, () => {
 	for (const c of botPullsContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the pullState contract', { timeout: 30_000 }, () => {
+	for (const c of pullStateContract) it(c.name, () => c.run(gitHubCodeHost));
 });

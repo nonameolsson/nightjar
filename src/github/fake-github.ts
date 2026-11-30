@@ -179,6 +179,8 @@ export class FakeGitHub {
 	private readonly mergeable = new Map<number, boolean | null>();
 	// the pull requests whose head branch is on a fork, which GitHub names by the fork's repo
 	private readonly forked = new Set<number>();
+	// the pull requests a person merged
+	private readonly merged = new Set<number>();
 	private signedOut = false;
 	private labelsRefused = false;
 	// every call gh was asked, in order
@@ -385,6 +387,12 @@ export class FakeGitHub {
 		this.change(number, () => ({ state: 'closed' }));
 	}
 
+	// A person merges pull request `number`, which closes it.
+	merge(number: number): void {
+		this.change(number, () => ({ state: 'closed' }));
+		this.merged.add(number);
+	}
+
 	// A label the repo has, as one a team made itself.
 	addRepoLabel(name: string): void {
 		this.repoLabels.add(name);
@@ -449,6 +457,8 @@ export class FakeGitHub {
 		if (method === 'GET' && asked) {
 			return ok({ permission: this.permissions.get(decodeURIComponent(asked[1] ?? '')) ?? 'none' });
 		}
+		const edited = new RegExp(`^${repo}/issues/comments/(\\d+)$`).exec(path);
+		if (method === 'PATCH' && edited !== null) return this.editComment(Number(edited[1]), call);
 		const feedback = this.feedbackRoute(call);
 		if (feedback !== undefined) return feedback;
 		const issue = this.issueAt(path, repo);
@@ -603,6 +613,7 @@ export class FakeGitHub {
 			body: issue.body,
 			state: issue.state,
 			draft: issue.pull?.draft ?? false,
+			merged: this.merged.has(issue.number),
 			created_at: this.createdAt(issue.number),
 			head: {
 				ref: head,
@@ -697,6 +708,25 @@ export class FakeGitHub {
 		return ok(labels.map((l) => ({ name: l })));
 	}
 
+	// GitHub lets the signed-in person edit their own comment, which keeps when it was made.
+	private editComment(id: number, call: GhCall): Run {
+		const body = call.fields.body;
+		if (typeof body !== 'string') return INVALID('body is missing');
+		for (const [number, listed] of this.comments) {
+			const at = listed.findIndex((c) => c.id === id);
+			const found = listed[at];
+			if (found === undefined) continue;
+			if (found.login !== this.person) {
+				return failed('gh: Resource not accessible by integration (HTTP 403)');
+			}
+			const changed = { ...found, body };
+			this.comments.set(number, listed.with(at, changed));
+			this.touch(number);
+			return ok(this.renderComment(changed, number));
+		}
+		return NOT_FOUND;
+	}
+
 	// The issue a path such as repos/o/r/issues/7/comments names.
 	private issueAt(path: string, repo: string): Issue | undefined {
 		if (!path.startsWith(`${repo}/`)) return undefined;
@@ -767,6 +797,7 @@ export class FakeGitHub {
 		return {
 			id: comment.id,
 			issue_url: `https://api.github.com/repos/${this.repo}/issues/${String(number)}`,
+			html_url: `https://github.com/${this.repo}/issues/${String(number)}#issuecomment-${String(comment.id)}`,
 			body: comment.body,
 			user: { login: comment.login },
 			created_at: comment.createdAt,

@@ -29,7 +29,14 @@ const PULL_FIX_END = {
 	gaveUp: 'gave up',
 	paused: 'paused',
 	stopped: 'stopped',
-	diverged: 'set its fix aside'
+	diverged: 'set its fix aside',
+	faulted: 'could not push'
+} as const;
+
+const CONFLICT_FIX_END = {
+	...PULL_FIX_END,
+	pushed: 'pushed its merge',
+	diverged: 'set its merge aside'
 } as const;
 
 const why = (text: string | undefined) => (text === undefined || text === '' ? '' : `: ${text}`);
@@ -108,6 +115,18 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				? { line }
 				: { line, more: { label: count(entry.failing.length, 'failing Pull check'), text } };
 		}
+		case 'conflictFix': {
+			const line = `Conflict fix ${String(entry.round)} of ${String(entry.rounds)} ${CONFLICT_FIX_END[entry.end]}${why(entry.why)}`;
+			return entry.conflicting.length === 0
+				? { line }
+				: {
+						line,
+						more: {
+							label: count(entry.conflicting.length, 'conflicting file'),
+							text: entry.conflicting.join('\n')
+						}
+					};
+		}
 		case 'madeBySource':
 			return {
 				line: `Made by the Source ${entry.source}${entry.key === undefined ? '' : ` for ${entry.key}`}`
@@ -124,5 +143,11 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
 			};
+		case 'fault': {
+			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;
+			return entry.stack === undefined
+				? { line }
+				: { line, more: { label: 'Stack trace', text: entry.stack } };
+		}
 	}
 }

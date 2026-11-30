@@ -8,9 +8,11 @@ import {
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
+	pullStateContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
+	statusNoteContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract
@@ -45,7 +47,11 @@ describe('FakeTracker meets the shelf contract', () => {
 	for (const c of shelfContract) it(c.name, () => c.run(fakeTrackerHarness));
 });
 
-describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, featuresFrom, assign, ticketCounts and shelf contracts', () => {
+describe('FakeTracker meets the statusNote contract', () => {
+	for (const c of statusNoteContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
+describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, featuresFrom, assign, ticketCounts, shelf and statusNote contracts', () => {
 	const keyed = keyedTrackerHarness('PROJ-');
 	for (const c of [
 		...trackerContract,
@@ -54,7 +60,8 @@ describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, fe
 		...sourcesContract,
 		...assignContract,
 		...ticketCountsContract,
-		...shelfContract
+		...shelfContract,
+		...statusNoteContract
 	]) {
 		it(c.name, () => c.run(keyed));
 	}
@@ -82,4 +89,8 @@ describe('FakeCodeHost meets the publish contract', () => {
 
 describe('FakeCodeHost meets the botPulls contract', () => {
 	for (const c of botPullsContract) it(c.name, () => c.run(fakeCodeHostHarness));
+});
+
+describe('FakeCodeHost meets the pullState contract', () => {
+	for (const c of pullStateContract) it(c.name, () => c.run(fakeCodeHostHarness));
 });

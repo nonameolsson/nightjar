@@ -7,15 +7,19 @@ import { FakeCodeHost } from '../src/fakes/code-host.js';
 import { featureMarker } from '../src/build.js';
 import { ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
+import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
 import { SHELF_MAX } from '../src/tracker.js';
+import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { detailFrom, listsFrom } from '../src/ui-tracker.js';
 
 const SCENARIOS = [
 	'building',
+	'two-builds',
 	'review-round',
+	'conflict-fix',
 	'idle',
 	'paused',
 	'stopped',
@@ -47,8 +51,35 @@ writeFileSync(
 const now = new Date();
 const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
 const ledger = join(root, '.factory', 'runs.jsonl');
-const session = (feature: string, ticket: string | null, minutes: number, costUsd: number) =>
+// what a Session on two models records: most of its dollars on the stronger one
+const models = (costUsd: number) => [
+	{
+		model: 'claude-opus-5-5',
+		inputTokens: 18_000,
+		outputTokens: 9_400,
+		cacheReadTokens: 1_250_000,
+		cacheWriteTokens: 64_000,
+		costUsd: costUsd * 0.9
+	},
+	{
+		model: 'claude-haiku-5-5',
+		inputTokens: 4_100,
+		outputTokens: 800,
+		cacheReadTokens: 0,
+		cacheWriteTokens: 0,
+		costUsd: costUsd * 0.1
+	}
+];
+// a Session's ledger line; `recorded` lines name their models, as a line written since #337 does
+const session = (
+	feature: string,
+	ticket: string | null,
+	minutes: number,
+	costUsd: number,
+	recorded = true
+) =>
 	record(ledger, {
+		...(recorded ? { models: models(costUsd) } : {}),
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -61,11 +92,51 @@ const session = (feature: string, ticket: string | null, minutes: number, costUs
 		durationMs: 6 * 60_000
 	});
 
-// #268 was built before the Logbook: its Sessions only, and the note that says so
-session('268', '1', 95, 1.4);
-session('268', '2', 80, 2.1);
-session('268', null, 70, 0.6);
+// any ledger line, for the builds the Steps bar draws
+const ran = (
+	feature: string,
+	minutes: number,
+	ticket: string | null,
+	step: Entry['step'],
+	session: string,
+	costUsd: number,
+	outcome: string,
+	failure?: Entry['failure']
+) =>
+	record(ledger, {
+		models: models(costUsd),
+		at: ago(minutes),
+		repo: 'o/app',
+		feature,
+		ticket,
+		branch: `nightjar/${feature}`,
+		step,
+		session,
+		costUsd,
+		outcome,
+		durationMs: 4 * 60_000,
+		...(failure === undefined ? {} : { failure })
+	});
+
+// #268 was built before the Logbook and before the ledger named models: a clean build, its Sessions only, and the notes that say so
+session('268', '1', 95, 1.4, false);
+session('268', '2', 80, 2.1, false);
+session('268', null, 70, 0.6, false);
+// #270 went red: its fix rounds gave up, so its Tickets failed and the Review was not reached
 session('270', '1', 50, 1.9);
+ran('270', 49, '1', 'fix', 's-270-1', 0.4, 'round 1');
+ran('270', 48, '1', 'fix', 's-270-1', 0.4, 'round 2');
+ran('270', 47, '1', 'fix', 's-270-1', 0.5, 'round 3 gave up', 'lasting');
+// #271 was a hard build: a retry after a passing fault, a fix round, a Step's second round and a Review round, each on its Steps bar
+ran('271', 140, '1', 'build', 's-271-1a', 0.3, 'failed: overloaded', 'passing');
+ran('271', 135, '1', 'build', 's-271-1', 1.6, 'built');
+ran('271', 132, '1', 'fix', 's-271-1', 0.5, 'round 1');
+ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built');
+ran('271', 117, null, 'step', 's-271-polish-1', 0.6, 'Polish: round 1');
+ran('271', 114, null, 'step', 's-271-polish-2', 0.6, 'Polish: round 2');
+ran('271', 110, null, 'review', 's-271-r1', 0.8, 'changes');
+ran('271', 105, null, 'reviewRound', 's-271-rr', 1.1, 'fixed');
+ran('271', 100, null, 'review', 's-271-r2', 0.7, 'approve');
 if (scenario === 'review-round') {
 	// the Review that asked for changes, then the Review round that is running
 	session('272', null, 12, 0.7);
@@ -78,8 +149,27 @@ if (scenario === 'review-round') {
 		step: 'reviewRound',
 		session: 's-272-review-round',
 		costUsd: 1.2,
+		models: models(1.2),
 		outcome: 'fixed',
 		durationMs: 3 * 60_000
+	});
+}
+
+if (scenario === 'conflict-fix') {
+	// the build that opened the pull request, then the Conflict fix that is running on it
+	session('272', null, 30, 1.8);
+	record(ledger, {
+		at: ago(3),
+		repo: 'o/app',
+		feature: '272',
+		ticket: null,
+		branch: 'nightjar/272',
+		step: 'conflicts',
+		session: 's-272-conflicts',
+		costUsd: 0.9,
+		models: models(0.9),
+		outcome: 'conflicts 1',
+		durationMs: 2 * 60_000
 	});
 }
 
@@ -143,6 +233,14 @@ const file = new StatusFile({
 	watching: scenario === 'idle'
 });
 
+file.happened({
+	kind: 'pull',
+	feature: '271',
+	title: 'Bulk edit',
+	url: 'https://github.com/o/app/pull/298',
+	startedAt: ago(141),
+	tickets: { built: 2, total: 2 }
+});
 file.happened({ kind: 'built', feature: '268', ticket: '1' });
 file.happened({
 	kind: 'pull',
@@ -207,6 +305,32 @@ tracker
 	.add({ id: '281', title: 'CSV <export>', assignees: ['ann'], signals: ['go'] })
 	.add({ id: '262', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] })
 	.add({ id: '264', title: 'SSO', assignees: ['ann'], signals: ['human'] });
+// Their Status notes: a long reason and a Next step, as a card on the Board shows them
+const waitingNote = (feature: string, sentence: string, next: string[]) =>
+	statusNoteText({
+		state: 'waiting',
+		sentence,
+		tickets: [],
+		pull: null,
+		next,
+		earlier: [],
+		logbook: { feature, session: null }
+	});
+await tracker.statusNote(
+	'262',
+	waitingNote('262', 'git commit failed: error: 1Password: agent returned an error', [
+		'Fix the cause named above.',
+		'On this Feature, remove `needs-info` and add `factory-go` (keep it assigned to you).',
+		'Nightjar builds the Feature again.'
+	])
+);
+await tracker.statusNote(
+	'264',
+	waitingNote('264', 'Its Review still asks for changes.', [
+		"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong.",
+		'To have Nightjar build the Feature on its branch again, remove `ready-for-human` and add `factory-go` on this Feature (keep it assigned to you). A new build gets its Review rounds again.'
+	])
+);
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
 tracker
@@ -221,20 +345,28 @@ if (scenario === 'shelf') {
 	}
 }
 
-if (scenario === 'building' || scenario === 'stopped' || scenario === 'review-round') {
-	const lines = [
+if (
+	scenario === 'building' ||
+	scenario === 'two-builds' ||
+	scenario === 'stopped' ||
+	scenario === 'review-round' ||
+	scenario === 'conflict-fix'
+) {
+	const log = (name: string, texts: readonly string[]) =>
+		writeFileSync(
+			join(root, '.factory', 'logs', `${name}.jsonl`),
+			texts
+				.map((text) =>
+					JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+				)
+				.join('\n')
+		);
+	log('dev', [
 		'Reading src/views.ts',
 		'Edit src/views.ts',
 		'Bash npm test',
 		'The list renders; now the share links.'
-	].map((text) => ({
-		type: 'assistant',
-		message: { content: [{ type: 'text', text }] }
-	}));
-	writeFileSync(
-		join(root, '.factory', 'logs', 'dev.jsonl'),
-		lines.map((l) => JSON.stringify(l)).join('\n')
-	);
+	]);
 	// the build in flight writes its Logbook as it goes: open /features/272 to watch it
 	const building = (minutes: number, entry: Decision & Place) =>
 		logbook.write({ at: ago(minutes), feature: '272', ...entry });
@@ -244,19 +376,22 @@ if (scenario === 'building' || scenario === 'stopped' || scenario === 'review-ro
 	building(11, { kind: 'ticketBuilt', commit: 'a1b2c3d', ticket: '1' });
 	building(11, { kind: 'ticketStarted', ticket: '3' });
 	const reviewing = scenario === 'review-round';
+	// a Conflict fix works on the pull request, so it has no Ticket either
+	const conflicting = scenario === 'conflict-fix';
+	const wholeFeature = reviewing || conflicting;
 	file.doing({
 		kind: 'building',
 		feature: '272',
 		title: 'Custom <views>',
 		// a Review round works on the whole Feature, so it has no Ticket
-		ticket: reviewing ? null : '3',
-		step: reviewing ? 'reviewRound' : 'build',
+		ticket: wholeFeature ? null : '3',
+		step: reviewing ? 'reviewRound' : conflicting ? 'conflicts' : 'build',
 		round: reviewing ? 2 : 1,
 		rounds: reviewing ? 2 : 3,
 		session: 'dev',
 		startedAt: ago(4),
 		featureStartedAt: ago(20),
-		tickets: reviewing
+		tickets: wholeFeature
 			? [
 					{ id: '1', title: 'Models', state: 'built' },
 					{ id: '3', title: 'Views list', state: 'built' },
@@ -268,6 +403,30 @@ if (scenario === 'building' || scenario === 'stopped' || scenario === 'review-ro
 					{ id: '4', title: 'Share links', state: 'waiting', why: 'waits for #3' }
 				]
 	});
+	if (scenario === 'two-builds') {
+		// the second Slot's build, newer than the first, with its own Session
+		log('dev-2', [
+			'Reading src/digest.ts',
+			'Bash npm run check',
+			'Lint is clean; now the digest model.'
+		]);
+		file.doing({
+			kind: 'building',
+			feature: '276',
+			title: 'Weekly digest',
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: 'dev-2',
+			startedAt: ago(2),
+			featureStartedAt: ago(2),
+			tickets: [
+				{ id: '1', title: 'Digest model', state: 'building' },
+				{ id: '2', title: 'Digest email', state: 'waiting', why: 'waits for #1' }
+			]
+		});
+	}
 } else if (scenario === 'idle') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {

@@ -25,6 +25,8 @@ A Ticket is one child of a Feature, built as one commit. It holds:
 
   The first word after the colon is read, in any case; the bold is optional. A Ticket without them runs on `model` and `effort` from `factory.json`; `--model` and `--effort` on the command line win over both.
 
+A Ticket that sets a layout says which order the page's source takes. If it asks for two visual orders (columns on a wide page, stacked on a narrow one), one of them is the source's and CSS moves the other, so the Tab and screen-reader order matches only the first; name that choice in the Ticket, and the review checks the other against [CODING_STANDARDS.md](../CODING_STANDARDS.md) ("One source order"). #388's Board did this: it kept the source in the order a Feature moves and reordered the stacked Board with CSS `order`.
+
 A **lone issue** is an issue assigned to you with the Go and no sub-issues, open or closed. Its body is both the spec and the Ticket, so it must hold what a Ticket holds: acceptance criteria, optional blocking links, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. It needs no ready Signal. It is never built alone while it is a sub-issue of a Feature, because that Feature owns it. A Feature whose sub-issues are all closed is not a lone issue and builds nothing.
 
 A Ticket is built only while it carries the ready Signal (`ready-for-agent` by default). Its Feature carries no Signal until a person assigns it to themselves and gives it the Go (`factory-go` by default). The one exception is a Source with `"go": true` in `factory.json`: intake assigns each Feature it makes to the Source's trusted `owner` and gives it the Go, a standing Go from whoever committed that Source ([docs/adr/0003](adr/0003-a-source-may-give-a-standing-go.md)).
@@ -57,7 +59,7 @@ The pass counts a pull request's rounds from the `Factory-Pull-Fix` trailers on 
 
 Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
 
-Every comment Nightjar leaves for a person ends with a **Next step**: what to answer, which Signal to take off and put on, and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).
+Every comment Nightjar leaves for a person ends with a **Next step**: first the person's task, worded from what was handed back (for example "Answer the questions above"), then, as its last step, "Then hand it back: …", which names the Signal to take off and put on and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).
 
 ## A Feature's Workflow
 
@@ -77,7 +79,7 @@ A Feature may carry a **`**Base:**`** line, on a line of its own, naming the bra
 **Base:** dependabot/npm_and_yarn/left-pad-1.1.0
 ```
 
-A `botPulls` Source writes it, naming the dependency bot's branch, so the build has the new versions to fix against. The draft pull request still opens against the repo's base branch, and the Feature's diff, its Review and its Steps read only what Nightjar added on top of the named branch. Nightjar never pushes to that branch. A name git could read as something else (an option, a range such as `a..b`, a space) marks the Feature as needing info, and nothing is built. A payload value can never write the line: a Source escapes a value that opens as `Base:`.
+A `botPulls` Source writes it, naming the dependency bot's branch, so the build has the new versions to fix against. The draft pull request still opens against the repo's base branch, and the Feature's diff, its Review and its Steps read only what Nightjar added on top of the named branch. A Conflict fix merges the repo's base branch, the one the draft opens against and conflicts with, never the named branch. Nightjar never pushes to that branch. A name git could read as something else (an option, a range such as `a..b`, a space) marks the Feature as needing info, and nothing is built. A payload value can never write the line: a Source escapes a value that opens as `Base:`.
 
 ## The Feature file
 
@@ -147,3 +149,5 @@ The `nightjar` Claude Code plugin ships a skill, `/nightjar:feature`, that write
 /plugin marketplace add nonameolsson/nightjar
 /plugin install nightjar@nightjar
 ```
+
+Without the plugin, `nightjar init --skills` copies it and the `setup` skill into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`.

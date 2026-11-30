@@ -9,3 +9,4 @@ What the reviewer holds a diff to. Each is a judgement call; anything `tsc`, `es
 - **The surrounding style.** New code matches the neighbouring file's naming, comment density and idiom.
 - **Specs read no host state.** A spec never leans on a pid, port, clock or path of the machine it runs on: a pid it calls dead is one that has exited, a port comes from the OS, time is injected.
 - **A comment names no other ticket.** "#36 will add a title" is stale the day #36 merges; say what the code does now.
+- **One source order.** Tab and a screen reader follow the page's source, so a layout that shows another order with CSS `order` or grid placement puts what a person sees out of step with what they reach (WCAG 2.4.3, 1.3.2). A layout that must read in two orders puts the source in one of them and accepts that Tab is out of step in the other; the Ticket that asks for it names which, and the review holds the diff to that.

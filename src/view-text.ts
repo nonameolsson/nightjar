@@ -1,5 +1,6 @@
 // What the terminal view and the web page both say: clocks, money, ids and the run's state.
-import type { FactoryView } from './status-reader.js';
+import type { BuildView, FactoryView } from './status-reader.js';
+import { buildsOf } from './status.js';
 
 export const two = (n: number) => String(n).padStart(2, '0');
 
@@ -18,11 +19,12 @@ export const elapsed = (ms: number) => {
 
 const STEP_TEXT: Readonly<Record<string, string>> = {
 	pullChecks: 'Pull-check fix',
+	conflicts: 'Conflict fix',
 	feedback: 'Feedback round',
 	reviewRound: 'Review round'
 };
 
-// How a view names a build's step: the step as it is, but for a Pull-check fix round, a Feedback round and a Review round.
+// How a view names a build's step: the step as it is, but for a Pull-check fix round, a Conflict fix, a Feedback round and a Review round.
 export const stepText = (step: string) => STEP_TEXT[step] ?? step;
 
 // How a view names the kind of work a ledger line records.
@@ -32,7 +34,9 @@ export const KIND_TEXT: Readonly<Record<string, string>> = {
 	step: 'Step round',
 	review: 'Review',
 	pullChecks: 'Pull-check fix',
-	feedback: 'Feedback round'
+	conflicts: 'Conflict fix',
+	feedback: 'Feedback round',
+	retro: 'Retro'
 };
 
 // The words for a Session tried again after a passing fault.
@@ -41,15 +45,57 @@ export const retryText = (retry: { readonly attempt: number; readonly of: number
 
 export const dollars = (usd: number) => `$${usd.toFixed(2)}`;
 
+// 940, 12.3k or 1.2M tokens, with no `.0`
+export const tokens = (n: number) => {
+	const short = (v: number, unit: string) => `${v.toFixed(1).replace(/\.0$/, '')}${unit}`;
+	if (n < 1000) return String(Math.round(n));
+	if (n < 999_950) return short(n / 1000, 'k');
+	return short(n / 1_000_000, 'M');
+};
+
+// A model's tokens in words: `1.2M in, 34k out, 9.8M cache read, 410k cache write`
+export const tokensText = (m: {
+	readonly inputTokens: number;
+	readonly outputTokens: number;
+	readonly cacheReadTokens: number;
+	readonly cacheWriteTokens: number;
+}) =>
+	`${tokens(m.inputTokens)} in, ${tokens(m.outputTokens)} out, ${tokens(m.cacheReadTokens)} cache read, ${tokens(m.cacheWriteTokens)} cache write`;
+
 // a numeric id reads as #42; another Tracker's (PROJ-123) as it is
 export const idText = (id: string) => (/^\d+$/.test(id) ? `#${id}` : id);
 
 export type RunState = 'off' | 'stopped' | 'idle' | 'watching' | 'paused';
 
+// The pause the run is under, which builds in other Slots may still run through; null when it is not paused.
+export function pauseOf(view: FactoryView): { why: string; until: string | null } | null {
+	const status = view.status;
+	if (status === null) return null;
+	if (status.pause !== undefined) return status.pause;
+	// an older file has no `pause`: its `doing` is the pause
+	return status.doing.kind === 'paused' ? status.doing : null;
+}
+
+// Every busy Slot's build, oldest first. A hand-made view without `builds` gets the one build `doing` holds, with the view's own tail and cost, as an older file's reader would.
+export function buildViews(view: FactoryView): readonly BuildView[] {
+	if (view.builds !== undefined) return view.builds;
+	const status = view.status;
+	return status === null
+		? []
+		: buildsOf(status).map((build, i) => ({
+				build,
+				tail: i === 0 ? view.tail : [],
+				costUsd: i === 0 ? view.featureCostUsd : 0,
+				...(i === 0 && view.featureCost !== undefined ? { cost: view.featureCost } : {}),
+				...(i === 0 && view.featureStages !== undefined ? { stages: view.featureStages } : {})
+			}));
+}
+
 // A dead pid is stopped, whatever status.json says.
 export function runState(view: FactoryView): RunState {
 	if (view.status === null) return 'off';
 	if (view.stopped) return 'stopped';
+	if (pauseOf(view) !== null) return 'paused';
 	switch (view.status.doing.kind) {
 		case 'off':
 			return 'off';
@@ -71,7 +117,10 @@ export const running = (view: FactoryView) => {
 // The Feature the next --watch poll waits for, or null when no Feature is being built under --watch.
 export function pollAfter(view: FactoryView): string | null {
 	const doing = view.status?.doing;
-	return view.status?.watching === true && doing?.kind === 'building' && running(view)
+	return view.status?.watching === true &&
+		doing?.kind === 'building' &&
+		running(view) &&
+		pauseOf(view) === null
 		? idText(doing.feature)
 		: null;
 }

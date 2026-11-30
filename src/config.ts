@@ -105,11 +105,36 @@ const oneLine = (what: string) => z.string().regex(/^[^\r\n]*\S[^\r\n]*$/, `${wh
 // The Pull-check pass's limits when factory.json names none.
 export const DEFAULT_PULL_CHECKS = { fixRounds: 2, fixUsd: 5, fixMinutes: 30 } as const;
 
+// The Conflict fix's limits when factory.json names none: the Pull-check pass's.
+export const DEFAULT_CONFLICTS = DEFAULT_PULL_CHECKS;
+
 // How many Review rounds a build gets when factory.json names none.
 export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 
 // How many rounds a Step with an `until` runs when it names no maxRounds.
 export const DEFAULT_ROUNDS = 3;
+
+// The path after the @ of a Step prompt that names a file, else null.
+export const promptFileOf = (prompt: string): string | null =>
+	prompt.startsWith('@') ? prompt.slice(1).trim() : null;
+
+// Whether a Step prompt's @path is relative and stays inside the repo.
+function promptFileInside(prompt: string): boolean {
+	const path = promptFileOf(prompt) ?? '';
+	if (path === '' || /^([/\\]|[a-zA-Z]:)/.test(path)) return false;
+	let depth = 0;
+	for (const part of path.split(/[/\\]/)) {
+		if (part === '..') depth -= 1;
+		else if (part !== '' && part !== '.') depth += 1;
+		if (depth < 0) return false;
+	}
+	return depth > 0;
+}
+
+const nameOf = (step: unknown): string =>
+	typeof step === 'object' && step !== null && 'name' in step && typeof step.name === 'string'
+		? step.name
+		: '';
 
 const Step = z
 	.strictObject({
@@ -121,7 +146,7 @@ const Step = z
 			.regex(/\S/, 'give the Step a prompt')
 			.meta({
 				description:
-					'What the agent is told to do, such as "/some-skill critique"; it may name any skill. Nightjar adds the rule that nobody is at the keyboard.'
+					'What the agent is told to do, such as "/some-skill critique"; it may name any skill. Starting with @, it is a path from the repo\'s root to a Markdown file that holds the prompt, such as "@factory/steps/design-review.md", read from the Feature\'s worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard.'
 			}),
 		point: z
 			.enum(['afterEachTicket', 'afterAllTickets'], {
@@ -153,6 +178,11 @@ const Step = z
 	.refine((step) => step.maxRounds === undefined || step.until !== undefined, {
 		path: ['maxRounds'],
 		error: 'maxRounds needs an until'
+	})
+	.refine((step) => promptFileOf(step.prompt) === null || promptFileInside(step.prompt), {
+		path: ['prompt'],
+		error: (issue) =>
+			`the prompt of the Step "${nameOf(issue.input)}" must be @ and a path inside the repo, such as @factory/steps/x.md, not absolute and not leaving the repo`
 	});
 
 const Workflow = z
@@ -552,6 +582,41 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					"The pass over Nightjar's own red draft pull requests: it fixes their failed Pull checks until a person engages with the pull request"
+			}),
+		conflicts: z
+			.strictObject({
+				enabled: z.boolean().optional().meta({
+					description:
+						'true has Nightjar, under --watch, merge the base into its own draft pull requests that conflict with it, resolve the conflicts and push one merge commit; off by default'
+				}),
+				fixRounds: z
+					.number()
+					.int()
+					.min(1)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many Conflict fixes one pull request may get, counted from its branch's commits; ${String(DEFAULT_CONFLICTS.fixRounds)} when left out`
+					}),
+				fixUsd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most one Conflict fix may cost in dollars, its check's fix rounds too; ${String(DEFAULT_CONFLICTS.fixUsd)} when left out`
+					}),
+				fixMinutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes one Conflict fix may run, its check's fix rounds too; ${String(DEFAULT_CONFLICTS.fixMinutes)} when left out`
+					})
+			})
+			.optional()
+			.meta({
+				description:
+					"The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone"
 			}),
 		publish: z.boolean().optional().meta({
 			description:

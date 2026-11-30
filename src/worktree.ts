@@ -1,7 +1,14 @@
 // Only Nightjar commits in the worktree or saves a failed attempt; the Code host pushes.
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	writeFileSync
+} from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { firstLine, run, type Env } from './git.js';
 
 // A git command Nightjar cannot go on without.
@@ -15,6 +22,9 @@ export const STEP_TRAILER = 'Factory-Step';
 
 // Counts the Pull-check fixes pushed to a branch, so a later run knows how many rounds it had.
 export const PULL_FIX_TRAILER = 'Factory-Pull-Fix';
+
+// Counts the Conflict fixes pushed to a branch, so a later run knows how many rounds it had.
+export const CONFLICTS_TRAILER = 'Factory-Conflicts';
 
 // Lists the feedback a Feedback round answered, by id; feedback no such trailer names is unanswered.
 export const FEEDBACK_TRAILER = 'Factory-Feedback';
@@ -75,6 +85,20 @@ export function pullFixCommitMessage(round: number, summary: string, session: st
 	return `Fix the Pull checks, round ${String(round)}\n\n${summary.trim()}\n\n${PULL_FIX_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
 }
 
+// The merge commit of one Conflict fix, the `round`th on the branch; `base` is the ref it merged in.
+export function conflictFixCommitMessage(
+	round: number,
+	base: string,
+	summary: string,
+	session: string
+): string {
+	return `Merge ${base} into the branch, conflict fix round ${String(round)}\n\n${summary.trim()}\n\n${CONFLICTS_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
+}
+
+// What merging the base into the branch came to: it completed, or it stopped on the files it names.
+export type MergeOutcome =
+	{ readonly kind: 'clean' } | { readonly kind: 'conflicts'; readonly files: readonly string[] };
+
 // The commit of one Review round, the `round`th of its build.
 export function reviewCommitMessage(round: number, summary: string, session: string): string {
 	return `Answer the Review, round ${String(round)}\n\n${summary.trim()}\n\n${REVIEW_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
@@ -122,11 +146,14 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
+export type SetupStatus = 'fresh' | 'done' | 'lost';
+
 // The git in a Feature's worktree, behind the seam `Deps.openWorktree` hands the build loop.
 export interface Worktree {
 	readonly at: FeatureBranch;
-	// whether the worktree's setup command ran, and a note that it has
-	isSetUp(): Promise<boolean>;
+	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), or run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show.
+	setupStatus(): Promise<SetupStatus>;
+	// A note that setup ran, with the ignored folders it left, which `setupStatus` looks for later.
 	markSetUp(): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
@@ -138,6 +165,8 @@ export interface Worktree {
 	commitTicket(id: string, title: string, summary: string, session: string): Promise<boolean>;
 	// The folder the Steps share, made, and kept out of the branch.
 	notes(): Promise<string>;
+	// A file of the worktree, by its path from the root, or null when there is none.
+	read(path: string): Promise<string | null>;
 	// The Steps the branch's own commits hold, as their trailers name them.
 	stepsDone(): Promise<Set<string>>;
 	// The Feature's diff against its base, cut at `limit` characters.
@@ -155,8 +184,10 @@ export interface Worktree {
 	toRemote(): Promise<boolean>;
 	// After a push that failed, the branch fetched again: the remote holds the commit, each side has commits the other lacks, or neither.
 	pushOutcome(): Promise<PushOutcome>;
-	// Keeps the branch's commits on its -attempt-push side branch, overwriting one kept before, and takes the remote's head; the side branch's name.
-	setAsidePush(): Promise<string>;
+	// Keeps the branch's commits on its -attempt-push side branch, overwriting one kept before, and takes the remote's head; the side branch's name, or null when no remote head is known to go back to.
+	setAsidePush(): Promise<string | null>;
+	// Whether a commit the remote lacks, as of the last fetch, is a Ticket's.
+	holdsUnpushedTicket(): Promise<boolean>;
 	// The trailers of the head commit, by key; the last value of a key given twice.
 	headTrailers(): Promise<ReadonlyMap<string, string>>;
 	// How many Pull-check fixes the branch's own commits hold, from their trailers.
@@ -174,6 +205,18 @@ export interface Worktree {
 	): Promise<string | null>;
 	// One commit of what a Review round left, the `round`th of its build; false when it changed no file.
 	commitReview(round: number, summary: string, session: string): Promise<boolean>;
+	// Merges the base, as the worktree last fetched it, into the branch without committing, never a rebase; the merge is left pending for `commitConflictFix`, with the files it stopped on holding conflict markers. Clean when the merge completed, or when the branch already holds the base.
+	mergeBase(): Promise<MergeOutcome>;
+	// One merge commit of the pending merge and what the Session left, the `round`th Conflict fix, keeping every earlier commit; false when no merge is pending.
+	commitConflictFix(round: number, summary: string, session: string): Promise<boolean>;
+	// How many Conflict fixes the branch's own commits hold, from their trailers.
+	conflictFixes(): Promise<number>;
+	// The base's commits the branch lacks, the ones since it forked or was last merged, each naming the files it writes, as a log cut at `limit` characters; the same while a merge of them is pending.
+	baseCommits(limit: number): Promise<{ text: string; truncated: boolean }>;
+	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
+	behindBase(): Promise<boolean>;
+	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
+	changed(): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -186,6 +229,16 @@ export function trailersOf(message: string): Map<string, string> {
 		if (m?.[1] !== undefined) found.set(m[1], (m[2] ?? '').trim());
 	}
 	return found;
+}
+
+// The Tickets a branch's commits built, from the trailers of their messages, for a pull request's commits as the Code host lists them.
+export function builtOn(commits: readonly { readonly message: string }[]): Set<string> {
+	const built = new Set<string>();
+	for (const { message } of commits) {
+		const ticket = trailersOf(message).get(TICKET_TRAILER);
+		if (ticket?.startsWith('#') === true) built.add(ticket.slice(1));
+	}
+	return built;
 }
 
 // What a push that failed turns out to be: the remote holds the commit after all, a person pushed to the branch, or anything else.
@@ -222,9 +275,30 @@ export class GitWorktree implements Worktree {
 		return resolve(this.at.folder, path);
 	}
 
-	isSetUp = async () => existsSync(await this.setupMarker());
+	// The marker holds one line for each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager. A marker with no lines, as an older run wrote it, checks nothing more than itself.
+	async setupStatus(): Promise<SetupStatus> {
+		const marker = await this.setupMarker();
+		if (!existsSync(marker)) return 'fresh';
+		const left = readFileSync(marker, 'utf8')
+			.split('\n')
+			.filter((l) => l !== '');
+		return left.every((dir) => existsSync(join(this.at.folder, dir))) ? 'done' : 'lost';
+	}
 
-	markSetUp = async () => writeFileSync(await this.setupMarker(), '');
+	async markSetUp(): Promise<void> {
+		const ignored = await this.git([
+			'ls-files',
+			'--others',
+			'--ignored',
+			'--exclude-standard',
+			'--directory'
+		]);
+		const dirs = ignored
+			.split('\n')
+			.filter((l) => l.endsWith('/') && !l.slice(0, -1).includes('/'))
+			.map((l) => l.slice(0, -1));
+		writeFileSync(await this.setupMarker(), dirs.map((d) => `${d}\n`).join(''));
+	}
 
 	head = async () => (await this.git(['rev-parse', 'HEAD'])).trim();
 
@@ -270,6 +344,10 @@ export class GitWorktree implements Worktree {
 		return folder;
 	}
 
+	read(path: string): Promise<string | null> {
+		return Promise.resolve(readInside(this.at.folder, path));
+	}
+
 	// The Steps the branch's own commits hold, as their trailers name them.
 	async stepsDone(): Promise<Set<string>> {
 		const out = await this.git([
@@ -301,16 +379,33 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['write-tree'])).trim();
 	}
 
+	// The commit a pending merge is merging in, or null when none is pending.
+	private async mergeHead(): Promise<string | null> {
+		const got = await run(
+			'git',
+			['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'],
+			this.at.folder,
+			this.env
+		);
+		return got.ok ? got.out.trim() : null;
+	}
+
 	async restore(mark: string): Promise<void> {
+		// `reset --hard` ends a pending merge, which a try of a fix round must not
+		const merging = await this.mergeHead();
 		await this.git(['reset', '-q', '--hard', 'HEAD']);
 		await this.git(['clean', '-q', '-fd']);
 		await this.git(['read-tree', '-u', '--reset', mark]);
+		if (merging !== null) {
+			// git has no command to begin a merge, so the file it keeps the merge in is written
+			const path = (await this.git(['rev-parse', '--git-path', 'MERGE_HEAD'])).trim();
+			writeFileSync(resolve(this.at.folder, path), `${merging}\n`);
+		}
 	}
 
 	// Throws away what a Step left, keeping nothing: the Step is listed as not done.
 	async revert(before: string): Promise<void> {
-		await this.git(['reset', '-q', '--hard', before]);
-		await this.git(['clean', '-q', '-fd']);
+		await this.resetTo(before);
 	}
 
 	// Keeps what the session left on a side branch, which it names; null when it left nothing.
@@ -334,44 +429,60 @@ export class GitWorktree implements Worktree {
 			side = attemptBranch(this.at.branch, ticket);
 			await this.git(['branch', '-f', side, saved]);
 		}
-		await this.git(['reset', '-q', '--hard', before]);
-		await this.git(['clean', '-q', '-fd']);
+		await this.resetTo(before);
 		return side;
+	}
+
+	private get remote() {
+		return `refs/remotes/origin/${this.at.branch}`;
+	}
+
+	// The commit of the remote branch as last fetched, or null when there is none.
+	private async remoteHead(): Promise<string | null> {
+		const found = await run(
+			'git',
+			['rev-parse', '--verify', '--quiet', `${this.remote}^{commit}`],
+			this.at.folder,
+			this.env
+		);
+		return found.ok ? found.out.trim() : null;
+	}
+
+	private async isAncestor(ancestor: string, of: string): Promise<boolean> {
+		const got = await run(
+			'git',
+			['merge-base', '--is-ancestor', ancestor, of],
+			this.at.folder,
+			this.env
+		);
+		return got.ok;
+	}
+
+	// Moves the branch to `commit` and drops what is left in the folder.
+	private async resetTo(commit: string): Promise<void> {
+		await this.git(['reset', '-q', '--hard', commit]);
+		await this.git(['clean', '-q', '-fd']);
 	}
 
 	// The remote branch was fetched when the worktree opened; a branch that is behind it moves on, one ahead of it stays.
 	async toRemote(): Promise<boolean> {
-		const remote = `refs/remotes/origin/${this.at.branch}`;
-		const theirs = await run(
-			'git',
-			['rev-parse', '--verify', '--quiet', `${remote}^{commit}`],
-			this.at.folder,
-			this.env
-		);
-		if (!theirs.ok) return false;
-		if (theirs.out.trim() === (await this.head())) return true;
-		const behind = await run(
-			'git',
-			['merge-base', '--is-ancestor', 'HEAD', remote],
-			this.at.folder,
-			this.env
-		);
-		if (!behind.ok) return false;
-		await this.git(['reset', '-q', '--hard', remote]);
+		const theirs = await this.remoteHead();
+		if (theirs === null) return false;
+		if (theirs === (await this.head())) return true;
+		if (!(await this.isAncestor('HEAD', this.remote))) return false;
+		await this.git(['reset', '-q', '--hard', this.remote]);
 		return true;
 	}
 
 	// A branch with commits of its own and the remote's: the remote's merged in when the two do not clash, else the branch left as it was.
 	async mergeRemote(): Promise<boolean> {
-		const remote = `refs/remotes/origin/${this.at.branch}`;
-		const theirs = await run(
+		if ((await this.remoteHead()) === null) return false;
+		const merged = await run(
 			'git',
-			['rev-parse', '--verify', '--quiet', `${remote}^{commit}`],
+			['merge', '-q', '--no-edit', this.remote],
 			this.at.folder,
 			this.env
 		);
-		if (!theirs.ok) return false;
-		const merged = await run('git', ['merge', '-q', '--no-edit', remote], this.at.folder, this.env);
 		if (merged.ok) return true;
 		await run('git', ['merge', '--abort'], this.at.folder, this.env);
 		return false;
@@ -379,23 +490,30 @@ export class GitWorktree implements Worktree {
 
 	// Sorted by git's view of the two heads, not by what the push said, so it reads alike on every Code host.
 	async pushOutcome(): Promise<PushOutcome> {
-		const remote = `refs/remotes/origin/${this.at.branch}`;
-		const refspec = `+refs/heads/${this.at.branch}:${remote}`;
+		const refspec = `+refs/heads/${this.at.branch}:${this.remote}`;
 		const fetched = await run('git', ['fetch', '-q', 'origin', refspec], this.at.folder, this.env);
 		if (!fetched.ok) return 'fault';
-		const holds = (ancestor: string, of: string) =>
-			run('git', ['merge-base', '--is-ancestor', ancestor, of], this.at.folder, this.env);
-		if ((await holds('HEAD', remote)).ok) return 'pushed';
-		if ((await holds(remote, 'HEAD')).ok) return 'fault';
+		if (await this.isAncestor('HEAD', this.remote)) return 'pushed';
+		if (await this.isAncestor(this.remote, 'HEAD')) return 'fault';
 		return 'diverged';
 	}
 
-	async setAsidePush(): Promise<string> {
+	async setAsidePush(): Promise<string | null> {
+		if ((await this.remoteHead()) === null) return null;
 		const side = pushAttemptBranch(this.at.branch);
 		await this.git(['branch', '-f', side, 'HEAD']);
-		await this.git(['reset', '-q', '--hard', `refs/remotes/origin/${this.at.branch}`]);
-		await this.git(['clean', '-q', '-fd']);
+		await this.resetTo(this.remote);
 		return side;
+	}
+
+	async holdsUnpushedTicket(): Promise<boolean> {
+		const from = (await this.remoteHead()) === null ? this.at.base : this.remote;
+		const out = await this.git([
+			'log',
+			`--format=%(trailers:key=${TICKET_TRAILER},valueonly)`,
+			`${from}..HEAD`
+		]);
+		return out.trim() !== '';
 	}
 
 	async headTrailers(): Promise<ReadonlyMap<string, string>> {
@@ -451,6 +569,71 @@ export class GitWorktree implements Worktree {
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
 		await this.git(['commit', '-q', '-m', reviewCommitMessage(round, summary, session)]);
 		return true;
+	}
+
+	async mergeBase(): Promise<MergeOutcome> {
+		const merged = await run(
+			'git',
+			['merge', '--no-commit', '--no-ff', this.at.base],
+			this.at.folder,
+			this.env
+		);
+		if (merged.missing) throw new GitFailure('git is not on the PATH.');
+		if (merged.ok) return { kind: 'clean' };
+		const out = await this.git(['diff', '--name-only', '--diff-filter=U']);
+		const files = out.split('\n').filter((l) => l !== '');
+		// a merge that stopped on no file did not stop on conflicts: git refused it
+		if (files.length === 0) {
+			const why = firstLine(merged.err) || firstLine(merged.out);
+			throw new GitFailure(`git merge failed: ${why}`);
+		}
+		return { kind: 'conflicts', files };
+	}
+
+	async commitConflictFix(round: number, summary: string, session: string): Promise<boolean> {
+		if ((await this.mergeHead()) === null) return false;
+		await this.git(['add', '-A']);
+		const message = conflictFixCommitMessage(round, this.at.base, summary, session);
+		await this.git(['commit', '-q', '-m', message]);
+		return true;
+	}
+
+	async conflictFixes(): Promise<number> {
+		const out = await this.git([
+			'log',
+			`--format=%(trailers:key=${CONFLICTS_TRAILER},valueonly)`,
+			`${this.at.base}..HEAD`
+		]);
+		return out.split('\n').filter((l) => l.trim() !== '').length;
+	}
+
+	async baseCommits(limit: number): Promise<{ text: string; truncated: boolean }> {
+		const text = await this.git(['log', '--stat', '--format=%h %s%n%n%b', `HEAD..${this.at.base}`]);
+		return text.length > limit
+			? { text: text.slice(0, limit), truncated: true }
+			: { text, truncated: false };
+	}
+
+	async behindBase(): Promise<boolean> {
+		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
+	}
+
+	async changed(): Promise<string[]> {
+		const tracked = await this.git(['diff', '--name-only', 'HEAD']);
+		const untracked = await this.git(['ls-files', '--others', '--exclude-standard']);
+		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
+		return [...new Set(files)].sort();
+	}
+}
+
+// A file under `root`, or null when it is missing, unreadable, or a link leads out of `root`: a Step's prompt file is the repo's, not the machine's.
+export function readInside(root: string, path: string): string | null {
+	try {
+		const base = realpathSync(root);
+		const real = realpathSync(resolve(base, path));
+		return real.startsWith(base + sep) ? readFileSync(real, 'utf8') : null;
+	} catch {
+		return null;
 	}
 }
 

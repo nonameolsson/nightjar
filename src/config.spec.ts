@@ -145,6 +145,30 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/rerun/);
 	});
 
+	it('loads the Conflict fix with its round, dollar and minute limits, and leaves it out, so off, when not set', () => {
+		write({ ...VALID, conflicts: { enabled: true, fixRounds: 3, fixUsd: 2.5, fixMinutes: 20 } });
+		expect(loadConfig(root)).toMatchObject({
+			conflicts: { enabled: true, fixRounds: 3, fixUsd: 2.5, fixMinutes: 20 }
+		});
+		write({ ...VALID, conflicts: { enabled: true } });
+		expect(loadConfig(root)).toMatchObject({ conflicts: { enabled: true } });
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('conflicts');
+	});
+
+	it('refuses Conflict fix limits out of range, and a setting it does not know', () => {
+		write({ ...VALID, conflicts: { fixRounds: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: conflicts\.fixRounds: /m);
+		write({ ...VALID, conflicts: { fixUsd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: conflicts\.fixUsd: /m);
+		write({ ...VALID, conflicts: { fixMinutes: -5 } });
+		expect(refusal()).toMatch(/^factory\.json: conflicts\.fixMinutes: /m);
+		write({ ...VALID, conflicts: { enabled: 'yes' } });
+		expect(refusal()).toMatch(/^factory\.json: conflicts\.enabled: /m);
+		write({ ...VALID, conflicts: { enabled: true, rebase: true } });
+		expect(refusal()).toMatch(/rebase/);
+	});
+
 	it('loads a Tracker and a Code host named as a module path, with their options', () => {
 		const modules = {
 			tracker: { type: 'module', path: './adapters/tracker.js', options: { project: 'x' } },
@@ -657,6 +681,23 @@ describe('workflows', () => {
 		write({ ...VALID, ...over });
 		expect(refusal()).toContain(said);
 	});
+
+	it('loads a Step whose prompt is an @file inside the repo', () => {
+		write({
+			...VALID,
+			workflows: { w: { steps: [{ ...step, prompt: '@factory/steps/x.md' }] } }
+		});
+		expect(loadConfig(root).workflows?.w?.steps[0]?.prompt).toBe('@factory/steps/x.md');
+	});
+
+	it.each(['@../x.md', '@/etc/x', '@a/../../x.md', '@', '@C:\\x.md'])(
+		'refuses the Step prompt %s, naming the Step',
+		(prompt) => {
+			write({ ...VALID, workflows: { w: { steps: [{ ...step, prompt }] } } });
+			expect(refusal()).toContain('the Step "critique"');
+			expect(refusal()).toContain('inside the repo');
+		}
+	);
 
 	it('loads a Workflow with a prompt and no Steps, and one with both', () => {
 		write({

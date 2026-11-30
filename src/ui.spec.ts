@@ -10,11 +10,12 @@ import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
-import { StatusFile } from './status.js';
+import { StatusFile, type Building } from './status.js';
+import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
-import { logbookPage, sessionPage, startUi, type Ui } from './ui.js';
+import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
-import { THEMES, type Theme } from './ui-theme.js';
+import { STYLE } from './ui-style.js';
 import {
 	detailFrom,
 	listsFrom,
@@ -69,8 +70,8 @@ describe('nightjar ui page', () => {
 		const page = await get('/');
 		expect(page.status).toBe(200);
 		expect(page.text).toContain('off');
-		expect(page.text).toContain('Completed');
-		expect(page.text).toContain('nothing has finished yet');
+		expect(page.text).toContain('<h2>Merged</h2>');
+		expect(page.text).toContain('not available from this Code host');
 	});
 
 	it('shows a watching run: next poll, spend against the limit, built today, and the Queue', async () => {
@@ -206,7 +207,7 @@ describe('nightjar ui page', () => {
 		});
 	});
 
-	it('shows progress on Waiting on you and Completed, in the Board and the Table', async () => {
+	it('shows progress on Waiting on you and Pull request, in the Board and the Table', async () => {
 		const built = (feature: string, ticket: string, minute: number) =>
 			record(ledgerFile(), {
 				at: new Date(2026, 9, 30, 8, minute).toISOString(),
@@ -440,6 +441,36 @@ describe('nightjar ui page', () => {
 		expect(page).toContain('$1.50');
 	});
 
+	it('shows a Conflict fix while it runs, and what it has cost so far', async () => {
+		record(ledgerFile(), {
+			at: at.toISOString(),
+			repo: 'o/r',
+			feature: '272',
+			ticket: null,
+			branch: 'b',
+			step: 'conflicts',
+			session: 'sess',
+			costUsd: 1.25,
+			outcome: 'conflicts 1'
+		});
+		status().doing({
+			kind: 'building',
+			feature: '272',
+			title: 'Custom views',
+			ticket: null,
+			step: 'conflicts',
+			round: 1,
+			rounds: 3,
+			session: 'sess',
+			startedAt: '2026-10-30T06:48:00.000Z'
+		});
+		await open();
+		const page = (await get('/')).text;
+		expect(page).toContain('Conflict fix, round 1 of 3');
+		expect(page).not.toContain('>conflicts<');
+		expect(page).toContain('$1.25');
+	});
+
 	it("counts the Feature's elapsed time from its start, not the step's", async () => {
 		status().doing({
 			kind: 'building',
@@ -623,6 +654,107 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(html.split('<div class="overview">')[1]).toContain('Audit log');
 		// read-only: nothing on the Tracker changed
 		expect([...tracker.items.values()]).toEqual(before);
+	});
+
+	describe("a Waiting on you card and the Feature's Status note", () => {
+		const sentences = {
+			waiting: 'The Review still asks for changes.',
+			building: 'Ticket 1 of 2: Model'
+		};
+		const waitingNote = (state: 'waiting' | 'building' = 'waiting') =>
+			statusNoteText({
+				state,
+				sentence: sentences[state],
+				tickets: [],
+				pull: null,
+				next: [
+					'Read the issues above and fix the ones that are right on the branch.',
+					'Then hand it back: add `go`.'
+				],
+				earlier: [],
+				logbook: { feature: '4', session: null }
+			});
+		const cardOf = (html: string) => {
+			const articles = board(html).split('<article');
+			return articles.find((a) => a.includes('Audit log')) ?? '';
+		};
+
+		it("shows the note's reason and Next step when status.json has no hand-back", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			const before = structuredClone([...tracker.items.values()]);
+			const writes = vi.spyOn(tracker, 'comment');
+			const notes = vi.spyOn(tracker, 'statusNote');
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<p>The Review still asks for changes.</p>');
+			expect(card).toContain(
+				'<p>Next step</p><ol><li>Read the issues above and fix the ones that are right on the branch.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
+			);
+			expect(card).not.toContain('no reason recorded');
+			// read-only: the page wrote nothing to the Tracker
+			expect(writes).not.toHaveBeenCalled();
+			expect(notes).not.toHaveBeenCalled();
+			expect([...tracker.items.values()]).toEqual(before);
+		});
+
+		it("takes the note's words over a hand-back in status.json", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({ kind: 'failed', feature: '4', why: 'check red', next: ['Old step.'] });
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('The Review still asks for changes.');
+			expect(card).not.toContain('check red');
+			expect(card).not.toContain('Old step.');
+		});
+
+		const handBack = () =>
+			status().happened({
+				kind: 'failed',
+				feature: '4',
+				why: 'check red',
+				next: ['Fix the check.']
+			});
+
+		it('falls back to status.json when there is no note', async () => {
+			handBack();
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p>check red</p>');
+			expect(card).toContain('Fix the check.');
+		});
+
+		it('falls back to status.json when the note is in another state', async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote('building'));
+			handBack();
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<p>check red</p>');
+			expect(card).not.toContain('Ticket 1 of 2');
+		});
+
+		it('says no reason is recorded when neither the note nor status.json has one', async () => {
+			await openOn(readsOf(fakeTracker()));
+			const html = await read();
+			expect(cardOf(html)).toContain('no reason recorded; see its comments on the Tracker');
+		});
+
+		it("falls back when the Tracker's comments cannot be read", async () => {
+			const fake = fakeTracker();
+			await fake.statusNote('4', waitingNote());
+			const tracker: ReadingTracker = {
+				assignedFeatures: (p) => fake.assignedFeatures(p),
+				waitingOn: (p) => fake.waitingOn(p),
+				me: () => fake.me(),
+				comments: () => Promise.reject(new Error('gh: Bad Gateway (HTTP 502)'))
+			};
+			await openOn(readsOf(tracker));
+			const html = await read();
+			expect(cardOf(html)).toContain('no reason recorded');
+			expect(html).not.toContain('could not read the Tracker');
+		});
 	});
 
 	it('takes a Feature off Waiting on you once it builds, before the next read says so', async () => {
@@ -812,10 +944,153 @@ describe('nightjar ui reads the Tracker', () => {
 			expect((await get('/feature?id=1', 'HEAD')).status).toBe(200);
 		});
 
+		describe('the Logbook section', () => {
+			const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+			const note = (m: number, entry: Decision & Place) =>
+				fileLogbook(root).write({ at: minute(m), feature: '1', ...entry });
+			const ran = (m: number, over: Partial<Parameters<typeof record>[1]> = {}) =>
+				record(ledgerFile(), {
+					at: minute(m),
+					repo: 'o/app',
+					feature: '1',
+					ticket: '3',
+					branch: 'factory/1-saved-filters',
+					step: 'build',
+					session: 'sess-1',
+					costUsd: 1.5,
+					outcome: 'built',
+					durationMs: 125_000,
+					...over
+				});
+			// a build that has ended: a Ticket built after a red check and a fix round, then the Review, then the draft pull request
+			const seed = () => {
+				mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+				writeFileSync(
+					join(root, '.factory', 'logs', 'sess-1.jsonl'),
+					JSON.stringify({
+						type: 'assistant',
+						message: { content: [{ type: 'text', text: 'Reading <script>alert(1)</script>' }] }
+					})
+				);
+				note(0, {
+					kind: 'buildStarted',
+					by: 'go',
+					branch: 'factory/1-saved-filters',
+					workflow: null
+				});
+				ran(4);
+				note(4, {
+					kind: 'checkRed',
+					report: 'lint: 1 problem',
+					round: 1,
+					rounds: 3,
+					ticket: '3',
+					session: 'sess-1'
+				});
+				ran(6, { step: 'fix', outcome: 'round 1', costUsd: 0.5 });
+				note(7, { kind: 'ticketBuilt', commit: 'abc1234', ticket: '3' });
+				ran(9, {
+					ticket: null,
+					step: 'review',
+					session: 'sess-2',
+					outcome: 'approve',
+					costUsd: 1
+				});
+				note(9, {
+					kind: 'review',
+					verdict: 'approve',
+					summary: 'Reads well.',
+					issues: [],
+					session: 'sess-2'
+				});
+				note(10, { kind: 'pullOpened', url: 'https://example.test/pull/9', created: true });
+			};
+			const panel = async (id = '1') => {
+				await openWithPanel(fakeTracker());
+				await read();
+				return get(`/feature?id=${id}`);
+			};
+
+			it("shows a Feature's Sessions and Nightjar's decisions in order, after its Tickets, once its build has ended", async () => {
+				seed();
+				const got = await panel();
+				expect(got.status).toBe(200);
+				const html = got.text;
+				expect(html.indexOf('class="build"')).toBeLessThan(
+					html.indexOf('<section class="logbook">')
+				);
+				expect(html).toContain('<p class="meta">3 Sessions, $3.00</p>');
+				const where = (s: string) => {
+					const i = html.indexOf(s);
+					expect(i, s).toBeGreaterThan(-1);
+					return i;
+				};
+				const order = [
+					'Build started by the Go on factory/1-saved-filters',
+					'Open the build Session',
+					'Check red, so fix round 1 of 3',
+					'Open the fix round Session',
+					'Ticket built in commit abc1234',
+					'Open the Review Session',
+					'Review approved: Reads well.',
+					'Draft pull request opened'
+				].map(where);
+				expect(order).toEqual([...order].sort((a, b) => a - b));
+				// each Session's kind, outcome and cost
+				const build = html.split('<li class="session">')[1] ?? '';
+				for (const field of [
+					'<dt>Kind</dt><dd>build</dd>',
+					'<dt>Outcome</dt><dd>built</dd>',
+					'<dt>Cost</dt><dd>$1.50</dd>'
+				])
+					expect(build).toContain(field);
+				expect(build).toMatch(/<dt>Ticket<\/dt><dd>(<a[^>]*>)?#3/);
+				expect(html).toContain('<dt>Ticket</dt><dd>the whole Feature</dd>');
+				// no transcript text in the panel itself, and a link to the Logbook's own page
+				expect(html).not.toContain('Reading');
+				expect(html).toContain('href="/features/1"');
+			});
+
+			it("opens a Session's transcript from its entry in a tab of its own, escaped, and serves only that Session's log", async () => {
+				seed();
+				const html = (await panel()).text;
+				expect(html).toContain(
+					'<a class="open" href="/sessions/sess-1" target="_blank" rel="noopener">Open the build Session</a>'
+				);
+				const session = await get('/sessions/sess-1');
+				expect(session.status).toBe(200);
+				expect(session.text).toContain('Reading &#60;script&#62;alert(1)&#60;/script&#62;');
+				expect(session.text).not.toContain('<script>alert(1)');
+				// the review Session has no transcript on this machine: not found, and no other file read in its place
+				expect((await get('/sessions/sess-2')).status).toBe(404);
+				expect((await get('/sessions/..%2Fruns')).status).toBe(400);
+			});
+
+			it('shows the Logbook beside a failed read of the Tracker, as it lives on this machine', async () => {
+				// a Feature the Tracker does not have, whose build the ledger still remembers
+				ran(12, { feature: '404', session: 'sess-9' });
+				const got = await panel('404');
+				expect(got.status).toBe(502);
+				expect(got.text).toContain('could not read #404 from the Tracker');
+				expect(got.text).toContain('<section class="logbook">');
+				expect(got.text).toContain('Open the build Session');
+			});
+
+			it('says plainly that nothing is recorded for a Feature with no Sessions', async () => {
+				seed();
+				const got = await panel('4');
+				expect(got.text).toContain(
+					'<section class="logbook"><h3>Logbook</h3><p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>'
+				);
+				expect(got.text).not.toContain('class="book"');
+			});
+		});
+
 		it('has no route when the page reads no Feature', async () => {
 			await openOn(readsOf(fakeTracker()));
 			const html = await read();
-			expect(html).not.toContain('data-feature=');
+			// a title may still open the drawer (its Standing needs no Tracker), but reads no spec or Tickets
+			expect(html).not.toContain('data-read');
 			expect((await get('/feature?id=1')).status).toBe(404);
 		});
 	});
@@ -852,7 +1127,7 @@ describe('nightjar ui events', () => {
 });
 
 describe('nightjar ui board', () => {
-	it('opens on a Board of five Mats with a card per Feature, and keeps Overview', async () => {
+	it('opens on a Board of six Mats with a card per Feature, and keeps Overview', async () => {
 		const file = status();
 		file.doing({
 			kind: 'building',
@@ -880,7 +1155,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain('<main id="panels" data-view="board" tabindex="-1">');
-		for (const name of ['Queue', 'Shelf', 'Building', 'Waiting on you', 'Completed'])
+		for (const name of ['Shelf', 'Queue', 'Building', 'Waiting on you', 'Pull request', 'Merged'])
 			expect(page).toContain(`<h2>${name}</h2>`);
 		expect(page).toContain('Exports');
 		expect(page).toContain('Ticket 2 of 3, build, round 1 of 3');
@@ -934,7 +1209,7 @@ describe('nightjar ui board', () => {
 		expect(rows[0]).toContain('needs info');
 	});
 
-	it('shows one Completed card per Feature: its latest run and how many runs it had', async () => {
+	it('shows one Pull request card per Feature: its latest run and how many runs it had', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		const url = (n: number) => `https://example.test/pull/${String(n)}`;
@@ -945,7 +1220,9 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = page.split('<div class="table">');
-		const [table = '', overview = ''] = rest.split('<div class="overview">');
+		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
+		// the drawers' content follows the Overview
+		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
 		const cards = board.split('<article').filter((a) => a.includes('Retries'));
 		expect(cards).toHaveLength(1);
 		expect(cards[0]).toContain('pull/42"');
@@ -954,7 +1231,7 @@ describe('nightjar ui board', () => {
 		expect(board.split('<article').find((a) => a.includes('Exports'))).toContain('1 recent run');
 		// newest first: the latest run of #132 came after #147's
 		expect(board.indexOf('Retries')).toBeLessThan(board.indexOf('Exports'));
-		expect(page).toContain('<h2>Completed</h2><i class="tally">2</i>');
+		expect(page).toContain('<h2>Pull request</h2><i class="tally">2</i>');
 		expect(table.split('<tr ').filter((r) => r.includes('Retries'))).toHaveLength(1);
 		expect(table).toContain('latest of 3 recent runs');
 		expect(overview.split('<li>').filter((r) => r.includes('Retries'))).toHaveLength(1);
@@ -986,7 +1263,9 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = page.split('<div class="table">');
-		const [table = '', overview = ''] = rest.split('<div class="overview">');
+		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
+		// the drawers' content follows the Overview
+		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
 		const cards = (title: string) =>
 			board
 				.split('<article')
@@ -1001,12 +1280,12 @@ describe('nightjar ui board', () => {
 		expect(cards('Several')[0]).toContain('entry waiting');
 		expect(cards('Several')[0]).toContain('1 earlier run, the latest failed');
 		expect(cards('Exports')[0]).toContain('entry queue');
-		expect(cards('Retries')[0]).toContain('entry pulled');
-		expect(page).toContain('<h2>Completed</h2><i class="tally">1</i>');
+		expect(cards('Retries')[0]).toContain('entry pull');
+		expect(page).toContain('<h2>Pull request</h2><i class="tally">1</i>');
 		for (const title of ['Library', 'Several', 'Exports', 'Retries'])
 			expect(table.split('<tr ').filter((r) => r.includes(title))).toHaveLength(1);
 		expect(table.split('<tr ').find((r) => r.includes('Library'))).toContain('2 earlier runs');
-		const done = overview.split('<section id="completed">')[1] ?? '';
+		const done = overview.split('<section id="pull">')[1] ?? '';
 		expect(done).toContain('Retries');
 		expect(done).not.toContain('Library');
 	});
@@ -1053,7 +1332,7 @@ describe('nightjar ui board', () => {
 			'Facets <small>needs info</small> <span class="reason">it asked 1 question, round 1</span>'
 		);
 		expect(card).toContain(
-			'<p>Next step</p><ol><li>Answer in a comment here.</li><li>On this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>.</li>'
+			'<p>Next step</p><ol><li>Answer the questions above in a comment here.</li><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
 		const deal = card.indexOf('<li>Deal with the waiting Tickets above');
@@ -1076,7 +1355,7 @@ describe('nightjar ui board', () => {
 		expect(card).not.toContain('Next step');
 	});
 
-	it('lists at most ten Completed, newest first, and says when the run is off', async () => {
+	it('lists the failures of the recent events in Waiting on you, newest first, and says when the run is off', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		for (let n = 1; n <= 12; n++)
@@ -1084,7 +1363,7 @@ describe('nightjar ui board', () => {
 		await open();
 		let page = (await get('/')).text;
 		const board = page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
-		expect(board.match(/class="entry failed"/g)).toHaveLength(10);
+		expect(board.match(/class="entry waiting failed"/g)).toHaveLength(10);
 		expect(board.indexOf('#112')).toBeLessThan(board.indexOf('#111'));
 		alive = false;
 		page = (await get('/')).text;
@@ -1101,7 +1380,9 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('<section class="mat" data-state="queue"');
 		for (const state of ['waiting', 'building', 'queue'])
 			expect(page).toMatch(
-				new RegExp(`data-state="${state}"><div class="tab"><h2>[^<]*</h2></div>`)
+				new RegExp(
+					`data-state="${state}" data-folded="false"><div class="tab"><h2>[^<]*</h2><button`
+				)
 			);
 	});
 
@@ -1143,7 +1424,7 @@ describe('nightjar ui board', () => {
 		expect(card).toContain('needs info');
 	});
 
-	it('shows how long a Completed Feature took, and nothing for one with no start', async () => {
+	it('shows how long a finished run took, and nothing for one with no start', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		const start = new Date(at.getTime() - 14 * 60_000).toISOString();
@@ -1162,12 +1443,11 @@ describe('nightjar ui board', () => {
 		expect(board.match(/class="took"/g)).toHaveLength(2);
 	});
 
-	it('labels the ledger columns, inlines the banner under a CSP that allows only data images, and says when a count is unknown', async () => {
+	it('labels the ledger columns under a CSP that allows only data images, and says when a count is unknown', async () => {
 		await open();
 		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/`);
 		const page = await got.text();
 		expect(got.headers.get('content-security-policy')).toContain('img-src data:');
-		expect(page).toContain('.banner { background-image: url(data:image/webp;base64,');
 		expect(page).toContain('<span>Tickets</span><span>State</span>');
 		expect(page).not.toContain('>?<');
 	});
@@ -1191,7 +1471,9 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const panel = page.split('<aside class="detail"')[1]?.split('</aside>')[0] ?? '';
-		expect(page).toContain('<div class="cols has-detail">');
+		// the build in flight sits in the drawer's content, not in a column beside the Mats
+		expect(page).not.toContain('has-detail');
+		expect(page).toContain('<div data-drawer="272">');
 		expect(panel).toContain('Building now');
 		expect(panel).toContain('Custom views');
 		expect(panel).toContain('<li class="built">');
@@ -1247,11 +1529,115 @@ describe('nightjar ui board', () => {
 		expect(panel).toContain('tail line &#60;one&#62;');
 	});
 
-	it('reads the Board with Waiting on you first, then Building, Queue, Shelf and Completed', async () => {
+	describe('several builds', () => {
+		const build = (feature: string, session: string, startedAt: Date): Building => ({
+			kind: 'building',
+			feature,
+			title: `Feature ${feature}`,
+			ticket: '1',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session,
+			startedAt: startedAt.toISOString(),
+			tickets: [{ id: '1', title: 'Only', state: 'building' }]
+		});
+		const log = (session: string, text: string) => {
+			mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+			writeFileSync(
+				join(root, '.factory', 'logs', `${session}.jsonl`),
+				JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+			);
+		};
+		const panels = (page: string) =>
+			page
+				.split('<aside class="detail"')
+				.slice(1)
+				.map((p) => p.split('</aside>')[0] ?? '');
+		const mat = (page: string) =>
+			page.split('<section class="mat" data-state="building"')[1]?.split('</section>')[0] ?? '';
+
+		it('shows one panel per build, oldest first, each with its own Session tail', async () => {
+			log('first', 'tail of the first');
+			log('second', 'tail of the second');
+			const file = status();
+			file.doing(build('12', 'first', new Date(2026, 9, 30, 8, 0)));
+			file.doing(build('15', 'second', new Date(2026, 9, 30, 8, 30)));
+			await open();
+			const page = (await get('/')).text;
+			const [one, two, ...more] = panels(page);
+			expect(more).toEqual([]);
+			expect(one).toContain('Feature 12');
+			expect(one).toContain('tail of the first');
+			expect(one).not.toContain('tail of the second');
+			expect(two).toContain('Feature 15');
+			expect(two).toContain('tail of the second');
+			expect(two).not.toContain('tail of the first');
+			expect(page).not.toContain('has-detail');
+			// the overview's blocks follow the same order
+			const overview = page.split('<section id="current">')[1] ?? '';
+			expect(overview.indexOf('Feature 12')).toBeLessThan(overview.indexOf('Feature 15'));
+			expect(overview).toContain('tail of the second');
+		});
+
+		it('holds a row per build in the Building Mat, tallies them and lists each in the Table', async () => {
+			const file = status();
+			file.doing(build('12', 'first', new Date(2026, 9, 30, 8, 0)));
+			file.doing(build('15', 'second', new Date(2026, 9, 30, 8, 30)));
+			await open();
+			const page = (await get('/')).text;
+			const building = mat(page);
+			expect(building).toContain('<i class="tally">2</i>');
+			expect(building.match(/<article class="entry building">/g)).toHaveLength(2);
+			expect(building.indexOf('Feature 12')).toBeLessThan(building.indexOf('Feature 15'));
+			expect(page.match(/<tr data-state="building"/g)).toHaveLength(2);
+		});
+
+		it("says a paused run's running build is finishing", async () => {
+			const file = status();
+			file.doing(build('12', 'first', new Date(2026, 9, 30, 8, 0)));
+			file.doing({
+				kind: 'paused',
+				why: 'plan usage limit',
+				until: new Date(2026, 9, 30, 12).toISOString()
+			});
+			await open();
+			const page = (await get('/')).text;
+			expect(page).toContain('<span class="state">paused</span>');
+			expect(page).toContain('plan usage limit');
+			expect(panels(page)).toHaveLength(1);
+			expect(panels(page)[0]).toContain('Finishing: ');
+			expect(mat(page)).toContain('Finishing');
+			expect(mat(page)).not.toContain('>Building</p>');
+		});
+
+		it('shows one panel from an older file that lacks builds', async () => {
+			mkdirSync(join(root, '.factory'), { recursive: true });
+			log('old', 'tail of the old one');
+			writeFileSync(
+				join(root, '.factory', 'status.json'),
+				JSON.stringify({
+					at: at.toISOString(),
+					pid: 42,
+					spentTodayUsd: 0,
+					dailyUsd: 8,
+					doing: build('12', 'old', new Date(2026, 9, 30, 8, 0)),
+					recent: []
+				})
+			);
+			await open();
+			const page = (await get('/')).text;
+			expect(panels(page)).toHaveLength(1);
+			expect(panels(page)[0]).toContain('tail of the old one');
+			expect(mat(page)).toContain('<i class="tally">1</i>');
+		});
+	});
+
+	it("puts the Mats in the page's source in the columns' order, so Tab and a screen reader meet them left to right", async () => {
 		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();
 		const page = (await get('/')).text;
-		const order = ['waiting', 'building', 'queue', 'shelf', 'completed'].map((state) =>
+		const order = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((state) =>
 			page.indexOf(`<section class="mat" data-state="${state}"`)
 		);
 		expect(order.every((i) => i >= 0)).toBe(true);
@@ -1287,7 +1673,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).not.toContain('<aside class="detail"');
-		expect(page).not.toContain('<div class="cols has-detail">');
+		expect(page).not.toContain('has-detail');
 	});
 
 	it('records a session duration in the ledger, and still reads a line without one', () => {
@@ -1378,7 +1764,8 @@ describe('nightjar ui Table', () => {
 		const ids = [...table.matchAll(/<tr data-state="(\w+)"[^>]*data-id="(\d+)"/g)].map(
 			(m) => `${m[1] ?? ''}:${m[2] ?? ''}`
 		);
-		expect(ids).toEqual(['queue:9', 'queue:10', 'waiting:3', 'completed:32', 'completed:31']);
+		// #32's last build failed and it carries no Signal, so it waits on the person
+		expect(ids).toEqual(['queue:9', 'queue:10', 'waiting:3', 'waiting:32', 'pull:31']);
 		expect(table).toContain('href="https://example.test/pull/31"');
 		expect(table).toContain('>draft pull request</a>');
 		expect(table).toContain('failed: check red');
@@ -1410,7 +1797,18 @@ describe('nightjar ui Table', () => {
 			dataset: { [attr]: k }
 		});
 		const sorts = ['id', 'title', 'state', 'time', 'cost', 'outcome'].map((k) => item('sort', k));
-		const chips = ['queue', 'building', 'waiting', 'completed'].map((k) => item('chip', k));
+		const chips = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((k) =>
+			item('chip', k)
+		);
+		let focused: string | null = null;
+		const picks = ['any', 'completed', 'failed', 'waiting'].map((k) => ({
+			...item('pick', k),
+			focus: () => {
+				focused = k;
+			}
+		}));
+		// the line under the filters that says how many rows show
+		const shown = { textContent: '' };
 		let message: ((e: { data: string }) => void) | undefined;
 		const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const withRows = rows.map((r) => Object.assign(r, { parentNode: body }));
@@ -1418,6 +1816,9 @@ describe('nightjar ui Table', () => {
 			rows: () => body.list,
 			sorts,
 			chips,
+			picks,
+			shown,
+			focused: () => focused,
 			panels,
 			load: () => {
 				runInNewContext(code, {
@@ -1431,7 +1832,11 @@ describe('nightjar ui Table', () => {
 									? sorts
 									: sel === 'button[data-chip]'
 										? chips
-										: []
+										: sel === 'button[data-pick]'
+											? picks
+											: sel === '[data-shown]'
+												? [shown]
+												: []
 					},
 					localStorage: {
 						getItem: (k: string) => store[k] ?? null,
@@ -1447,7 +1852,7 @@ describe('nightjar ui Table', () => {
 					setInterval: () => 0
 				});
 			},
-			click: (item: { dataset: Record<string, string> }, attr: 'sort' | 'chip') =>
+			click: (item: { dataset: Record<string, string> }, attr: 'sort' | 'chip' | 'pick' | 'goto') =>
 				panels.onclick?.({
 					target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
 				}),
@@ -1474,21 +1879,227 @@ describe('nightjar ui Table', () => {
 		s.click(time, 'sort');
 		// 31 took 5 minutes, 32 took 10; rows with no time come last
 		expect(order(s).slice(0, 2)).toEqual(['31', '32']);
-		s.click(s.chips[3] as (typeof s.chips)[number], 'chip');
-		expect(s.rows().map((r) => r.hidden)).toEqual([false, false, true, true, true]);
-		expect(order(s).filter((_, i) => !s.rows()[i]?.hidden)).toEqual(['31', '32']);
+		s.click(s.chips[4] as (typeof s.chips)[number], 'chip');
+		expect(s.rows().map((r) => r.hidden)).toEqual([false, true, true, true, true]);
+		expect(order(s).filter((_, i) => !s.rows()[i]?.hidden)).toEqual(['31']);
 
 		// a live refresh swaps the panels' content but the arrangement stays
 		s.refresh();
 		expect(order(s).slice(0, 2)).toEqual(['31', '32']);
-		expect(s.rows().filter((r) => r.hidden)).toHaveLength(3);
+		expect(s.rows().filter((r) => r.hidden)).toHaveLength(4);
 
 		// a reload reads it back from local storage
 		const again = sandbox(page, store);
 		again.load();
 		expect(order(again).slice(0, 2)).toEqual(['31', '32']);
-		expect(again.rows().filter((r) => r.hidden)).toHaveLength(3);
-		expect(again.chips.map((c) => c.dataset['on'])).toEqual(['false', 'false', 'false', 'true']);
+		expect(again.rows().filter((r) => r.hidden)).toHaveLength(4);
+		expect(again.chips.map((c) => c.dataset['on'])).toEqual([
+			'false',
+			'false',
+			'false',
+			'false',
+			'true',
+			'false'
+		]);
+	});
+
+	it('offers the outcomes as a labelled group of buttons beside the state chips', async () => {
+		seed();
+		await open();
+		const table = await tableHtml();
+		const after = table.split('<div class="chips" role="group" aria-label="Outcome">')[1] ?? '';
+		const group = after.split('</div>')[0] ?? '';
+		const buttons = [...group.matchAll(/data-pick="(\w+)">([^<]*)</g)];
+		expect(buttons.map((m) => `${m[1] ?? ''}:${m[2] ?? ''}`)).toEqual([
+			'any:Any',
+			'completed:Completed',
+			'failed:Failed',
+			'waiting:Needs a person'
+		]);
+		expect(group).toContain('class="chips-label">Outcome</span>');
+		// they are buttons, so a keyboard reaches and presses them
+		expect(group).not.toContain('<a ');
+	});
+
+	it('filters by outcome, says how many rows show, and keeps the filter over a refresh and a reload', async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const store: Record<string, string> = {};
+		const s = sandbox(page, store);
+		s.load();
+		const visible = (x: ReturnType<typeof sandbox>) => x.rows().filter((r) => !r.hidden);
+		const ids = (x: ReturnType<typeof sandbox>) => visible(x).map((r) => r.dataset['id']);
+		const pick = (i: number) => s.picks[i] as (typeof s.picks)[number];
+		const [any, done, failed, waiting] = [pick(0), pick(1), pick(2), pick(3)];
+		expect(ids(s)).toEqual(['9', '10', '3', '32', '31']);
+		expect(s.shown.textContent).toBe('');
+		expect(s.picks.map((p) => p.dataset['on'])).toEqual(['true', 'false', 'false', 'false']);
+
+		s.click(failed, 'pick');
+		expect(ids(s)).toEqual(['32']);
+		expect(s.shown.textContent).toBe('Showing 1 of 5 Features');
+		expect(s.picks.map((p) => p.dataset['on'])).toEqual(['false', 'false', 'true', 'false']);
+		// a Feature that failed is not a completed one
+		s.click(done, 'pick');
+		expect(ids(s)).toEqual(['31']);
+		// a failed Feature with no Signal waits on the person too
+		s.click(waiting, 'pick');
+		expect(ids(s)).toEqual(['3', '32']);
+		s.click(any, 'pick');
+		expect(ids(s)).toEqual(['9', '10', '3', '32', '31']);
+		expect(s.shown.textContent).toBe('');
+
+		// it works with the state chips and the sort
+		s.click(failed, 'pick');
+		s.click(s.chips[3] as (typeof s.chips)[number], 'chip');
+		expect(ids(s)).toEqual(['32']);
+		s.click(s.chips[3] as (typeof s.chips)[number], 'chip');
+		s.click(s.sorts[0] as (typeof s.sorts)[number], 'sort');
+		expect(ids(s)).toEqual(['32']);
+
+		// a live refresh keeps it
+		s.refresh();
+		expect(ids(s)).toEqual(['32']);
+
+		// a reload reads it back from local storage
+		const again = sandbox(page, store);
+		again.load();
+		expect(ids(again)).toEqual(['32']);
+		expect(again.picks.map((p) => p.dataset['on'])).toEqual(['false', 'false', 'true', 'false']);
+	});
+
+	it('ignores a stored outcome it does not know, and one stored by an older page', async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		for (const kept of [
+			{ states: [], outcome: 'bogus' },
+			{ states: [], sort: 'id' }
+		]) {
+			const s = sandbox(page, { 'nightjar-table': JSON.stringify(kept) });
+			s.load();
+			expect(s.rows().filter((r) => r.hidden)).toHaveLength(0);
+			expect(s.picks.map((p) => p.dataset['on'])).toEqual(['true', 'false', 'false', 'false']);
+		}
+	});
+
+	it('takes a count on the Overview to the Table filtered to it, and focuses the filter', async () => {
+		seed();
+		await open();
+		const page = (await get('/')).text;
+		const store: Record<string, string> = { 'nightjar-view': 'overview' };
+		const s = sandbox(page, store);
+		s.load();
+		s.click({ dataset: { goto: 'failed' } }, 'goto');
+		expect(s.panels.dataset['view']).toBe('table');
+		expect(store['nightjar-view']).toBe('table');
+		expect(JSON.parse(store['nightjar-table'] ?? '{}')).toMatchObject({ outcome: 'failed' });
+		const shown = s.rows().filter((r) => !r.hidden);
+		expect(shown.map((r) => r.dataset['id'])).toEqual(['32']);
+		expect(s.focused()).toBe('failed');
+	});
+});
+
+describe('nightjar ui last seven days', () => {
+	// `at` is Fri 30 Oct 2026, 09:00 local: the week runs from Sat 24 Oct 00:00
+	const day = (d: number, hour = 12) => new Date(2026, 9, d, hour, 0);
+	const statusAt = (when: Date) =>
+		new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerFile()),
+			now: () => when,
+			pid: 42,
+			dailyUsd: 8
+		});
+	const spent = (when: Date, costUsd: number, feature = '1') =>
+		record(ledgerFile(), {
+			at: when.toISOString(),
+			repo: 'o/r',
+			feature,
+			ticket: '2',
+			branch: 'b',
+			step: 'build',
+			session: 's',
+			costUsd,
+			outcome: 'built'
+		});
+	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+	const weekOf = () => panels().split('<section id="week">')[1]?.split('</section>')[0] ?? '';
+
+	it('opens the Overview with the four counts of the week, leaving out the lines outside it', () => {
+		// the evening before the week, and a Session of each day in it
+		spent(day(23, 23), 100);
+		spent(day(24, 0), 1);
+		spent(day(25), 2);
+		spent(day(30, 8), 4.5);
+		statusAt(day(20)).happened({ kind: 'pull', feature: '33', url: 'https://x.test/33' });
+		statusAt(day(25)).happened({ kind: 'pull', feature: '31', url: 'https://x.test/31' });
+		statusAt(day(28)).happened({ kind: 'failed', feature: '32', why: 'check red' });
+		statusAt(day(29)).happened({
+			kind: 'needs-info',
+			feature: '40',
+			ticket: '41',
+			why: 'needs info'
+		});
+		statusAt(at).doing({ kind: 'idle', nextPollAt: at.toISOString() });
+
+		const overview = panels().split('<div class="overview">')[1] ?? '';
+		// it comes first, before the Current build
+		expect(overview.startsWith('<section id="week"><h2>Last seven days</h2>')).toBe(true);
+		const week = weekOf();
+		expect(week).toContain('<b>1</b> Feature completed');
+		expect(week).toContain('<b>1</b> Feature failed');
+		// the failed Feature was handed back too, and counts as failed alone
+		expect(week).toContain('<b>1</b> Feature handed to a person');
+		expect(week).toContain('<li><b>$7.50</b> spent</li>');
+	});
+
+	it('links each count of Features to the Table, and the dollars to nothing', () => {
+		const week = weekOf();
+		for (const pick of ['completed', 'failed', 'waiting'])
+			expect(week).toMatch(new RegExp(`<a class="count" href="#panels" data-goto="${pick}">`));
+		expect(week.match(/<a /g)).toHaveLength(3);
+		// each link says what the Table will show, which is not the week's alone
+		expect(week).toContain('<span class="sr">, show every completed Feature in the Table</span>');
+		expect(week).toContain('<span class="sr">, show every failed Feature in the Table</span>');
+		expect(week).toContain(
+			'<span class="sr">, show the Features that need a person now in the Table</span>'
+		);
+		expect(week).toContain(
+			'which shows every Feature the Table holds with that outcome, of any day'
+		);
+		// words carry the meaning, not a colour
+		expect(week).toContain('Features completed');
+		expect(week).toContain('Features failed');
+	});
+
+	it('shows zeros, not an error, for a repo with no ledger and no status', () => {
+		const week = weekOf();
+		expect(week).toContain('<b>0</b> Features completed');
+		expect(week).toContain('<b>0</b> Features failed');
+		expect(week).toContain('<b>0</b> Features handed to a person');
+		expect(week).toContain('<li><b>$0.00</b> spent</li>');
+	});
+
+	it('counts an old ledger line with no models, and skips a ledger line that does not parse', () => {
+		mkdirSync(join(root, '.factory'), { recursive: true });
+		writeFileSync(ledgerFile(), 'not json\n');
+		spent(day(29), 3);
+		expect(weekOf()).toContain('<li><b>$3.00</b> spent</li>');
+	});
+
+	it('draws the week in a hand-made view that has none as zeros', () => {
+		const { week: _week, ...view } = readFactory(root, { alive: () => true, now: () => at });
+		expect(renderPanels(root, view)).toContain('<li><b>$0.00</b> spent</li>');
+	});
+
+	it('has a style for the counts and the filter, and keeps their targets large on a phone', async () => {
+		await open();
+		const page = (await get('/')).text;
+		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*a\.count[^}]*min-height: 44px/);
+		expect(page).toContain('.week {');
+		expect(page).toContain('.filters {');
 	});
 });
 
@@ -1523,7 +2134,7 @@ describe('nightjar ui page, more', () => {
 			return file;
 		};
 
-		it('labels a failed Feature Failed in the Table, not Completed', async () => {
+		it('gives a failed Feature its Standing in the Table, and says its last build failed', async () => {
 			building();
 			await open();
 			const page = (await get('/')).text;
@@ -1532,7 +2143,9 @@ describe('nightjar ui page, more', () => {
 					.split('<tr ')
 					.slice(1)
 					.find((r) => r.includes('Retry')) ?? '';
-			expect(row).toContain('<td>Failed</td>');
+			expect(row).toContain('<td class="col-state">Waiting on you<span class="mover you">');
+			expect(row).toContain('data-failed="true"');
+			expect(row).toContain('last build failed: it broke');
 		});
 
 		it('names a waiting Ticket needs a person, not waiting', async () => {
@@ -1551,14 +2164,13 @@ describe('nightjar ui page, more', () => {
 			expect(page).not.toContain('<i class="egg waiting"></i>waiting');
 		});
 
-		it('lets a keyboard scroll the Table and names the banner once', async () => {
+		it('lets a keyboard scroll the Table', async () => {
 			building();
 			await open();
 			const page = (await get('/')).text;
 			expect(page).toContain(
 				'<div class="scroll" tabindex="0" role="region" aria-label="Feature table">'
 			);
-			expect(page).toContain('<div class="banner" aria-hidden="true">');
 			expect(page).toContain("'aria-pressed'");
 			expect(page).not.toContain("'aria-current'");
 		});
@@ -1566,32 +2178,33 @@ describe('nightjar ui page, more', () => {
 });
 
 describe('nightjar ui audit fixes', () => {
-	// a theme's own stylesheet; each theme is a whole sheet, so the rules every page needs are checked in each
-	const css = async (theme: Theme = 'nightjar') => {
+	// the page's one stylesheet, as a browser gets it
+	const css = async () => {
 		await open();
 		const page = (await get('/')).text;
-		const style =
-			page.split(new RegExp(`<style data-theme="${theme}"[^>]*>`))[1]?.split('</style>')[0] ?? '';
+		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		return { page, style };
 	};
 	const rule = (style: string, selector: string) =>
 		style.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
 
 	it('has a status region outside the panels that stays out of sight', async () => {
-		for (const theme of THEMES) {
-			const { page, style } = await css(theme);
-			expect(page).toContain('<p id="live" class="sr" role="status"></p>');
-			expect(page.indexOf('id="live"')).toBeLessThan(page.indexOf('<main id="panels"'));
-			expect(style.split('\n').find((l) => l.startsWith('.sr,'))).toContain('clip');
-		}
+		const { page, style } = await css();
+		expect(page).toContain('<p id="live" class="sr" role="status"></p>');
+		expect(page.indexOf('id="live"')).toBeLessThan(page.indexOf('<main id="panels"'));
+		expect(style.split('\n').find((l) => l.startsWith('.sr,'))).toContain('clip');
 	});
 
-	it('announces only when the waiting or failed count rises', async () => {
+	it('announces a Feature that moves into Waiting on you, and no other move', async () => {
 		await open();
 		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const live = { textContent: '' };
 		const panels = { dataset: {} as Record<string, string>, innerHTML: '' };
-		const counts = { waiting: 1, failed: 0 };
+		const row = (id: string, title: string) => ({ dataset: { state: 'waiting', id, title } });
+		const webhooks = row('3', 'Webhooks');
+		const audit = row('4', 'Audit log');
+		// the Table's rows in Waiting on you; a move anywhere else takes a row out of it
+		let waiting = [webhooks];
 		let message: ((e: { data: string }) => void) | undefined;
 		const frames: Array<() => void> = [];
 		const flush = () => frames.splice(0).forEach((f) => f());
@@ -1600,15 +2213,7 @@ describe('nightjar ui audit fixes', () => {
 			requestAnimationFrame: (f: () => void) => frames.push(f),
 			document: {
 				getElementById: (id: string) => (id === 'live' ? live : panels),
-				querySelectorAll: (sel: string) =>
-					Array.from({
-						length:
-							sel === 'tr[data-state="waiting"]'
-								? counts.waiting
-								: sel === 'tr[data-failed]'
-									? counts.failed
-									: 0
-					})
+				querySelectorAll: (sel: string) => (sel === 'tr[data-state="waiting"]' ? waiting : [])
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
 			EventSource: function EventSource() {
@@ -1627,79 +2232,253 @@ describe('nightjar ui audit fixes', () => {
 		expect(live.textContent).toBe('');
 		push();
 		expect(live.textContent).toBe('');
-		counts.waiting = 2;
+		waiting = [webhooks, audit];
 		push();
-		expect(live.textContent).toBe('2 waiting on a person');
-		counts.waiting = 1;
+		expect(live.textContent).toBe('#4 Audit log moved to Waiting on you');
+		// a move out of Waiting on you says nothing
+		waiting = [audit];
 		push();
-		expect(live.textContent).toBe('2 waiting on a person');
-		counts.failed = 1;
-		push();
-		expect(live.textContent).toBe('1 failed');
+		expect(live.textContent).toBe('#4 Audit log moved to Waiting on you');
 		// a repeat of the same text is cleared first, so assistive tech reads it again
-		counts.failed = 0;
+		waiting = [];
 		push();
-		counts.failed = 1;
+		waiting = [audit];
 		message?.({ data: JSON.stringify('') });
 		expect(live.textContent).toBe('');
 		flush();
-		expect(live.textContent).toBe('1 failed');
+		expect(live.textContent).toBe('#4 Audit log moved to Waiting on you');
 	});
 
-	const BUTTONS = [
-		'th button',
-		'#views button',
-		'#themes button',
-		'.chips button',
-		'button.copy',
-		'a.act',
-		'a.open'
-	];
-	it.each(THEMES)(
-		'gives sort buttons, view and theme tabs, chips, copy buttons and links a 24px hit area, 44px on touch (%s)',
-		async (theme) => {
-			const { style } = await css(theme);
-			for (const s of BUTTONS) expect(rule(style, s), s).toContain('min-height: 24px');
-			const coarse = style.split('@media (pointer: coarse)')[1] ?? '';
-			for (const s of BUTTONS) expect(coarse, s).toContain(s);
-			expect(coarse).toContain('min-height: 44px');
-		}
-	);
-	it("gives the Session page's folded results the same hit area in the Nightjar stylesheet", async () => {
-		const { style } = await css('nightjar');
-		expect(rule(style, '.log summary')).toContain('min-height: 24px');
-		const coarse = style.split('@media (pointer: coarse)')[1] ?? '';
-		expect(coarse).toContain('.log summary');
-	});
-
-	it('keeps every font size on the documented ramp, none under 0.75rem', async () => {
+	const BUTTONS = ['th button', '#views button', '.chips button', 'button.copy', 'a.act', 'a.open'];
+	it('gives sort buttons, view tabs, chips, copy buttons and links a 24px hit area, 44px on touch', async () => {
 		const { style } = await css();
-		const sizes = [...style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)(rem|px)/g)].map((m) =>
-			m[2] === 'px' ? `${m[1] ?? ''}px` : Number(m[1])
-		);
-		const ramp = [0.75, 0.85, 1, 1.05, 1.2, 1.6, '15px'];
-		expect(sizes.filter((s) => !ramp.includes(s))).toEqual([]);
+		for (const s of BUTTONS) expect(rule(style, s), s).toContain('min-height: 24px');
+		const coarse = style.split('@media (pointer: coarse)')[1] ?? '';
+		for (const s of BUTTONS) expect(coarse, s).toContain(s);
+		expect(coarse).toContain('min-height: 44px');
 	});
 
-	it("keeps Paper's font sizes on its 11.5px to 16px ramp", async () => {
-		const { style } = await css('paper');
+	it('keeps every font size on the 11.5px to 16px ramp', async () => {
+		const { style } = await css();
 		const sizes = [...style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)px/g)].map((m) => m[1]);
 		expect(sizes.length).toBeGreaterThan(0);
 		const ramp = ['11.5', '12', '12.5', '13', '13.5', '14', '16'];
 		expect(sizes.filter((s) => !ramp.includes(s ?? ''))).toEqual([]);
 	});
 
-	it.each(THEMES)(
-		'collapses entries beside the detail panel only between 1261px and 1400px (%s)',
-		async (theme) => {
-			const { style } = await css(theme);
-			expect(style).not.toContain('@media (max-width: 1400px)');
-			const block =
-				style.split('@media (min-width: 1261px) and (max-width: 1400px)')[1]?.split('\n}')[0] ?? '';
-			expect(block).toContain('.cols.has-detail .entry');
-			expect(block).toContain('.cols.has-detail .head');
+	it("lays the Board out as cards, each state's in a grid that fills the Board's width, with no head row", async () => {
+		const { style } = await css();
+		expect(rule(style, '.head')).toContain('display: none');
+		expect(rule(style, '.lines')).toContain('grid-template-columns: repeat(auto-fill');
+		expect(rule(style, '.entry')).toContain('border: 1px solid var(--line)');
+	});
+
+	// the rules inside the Board's container query, as lines
+	const wide = (style: string) =>
+		style.split('@container board (min-width: 1200px) {\n')[1]?.split('\n}')[0] ?? '';
+
+	it('stands the six Mats side by side from 1200px of Board width, in flow order, and stacks them below it', async () => {
+		const { page, style } = await css();
+		// the container is the Board's own area, so what stands beside it counts
+		expect(rule(style, '.left')).toContain('container: board / inline-size');
+		expect(rule(style, '.mats')).toContain('flex-direction: column');
+		const block = wide(style);
+		expect(block).toContain('.mats { align-items: flex-start; flex-direction: row;');
+		// the columns follow the page's source, so none is moved
+		expect(block).toContain('.mat[data-state] { order: 0; }');
+		// equal widths, top-aligned, and nothing in a column that scrolls on its own
+		expect(block).toContain('.mat { flex: 1 1 0;');
+		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines'), block])
+			expect(l).not.toMatch(/overflow(-[xy])?: (auto|scroll)/);
+		// below it they stack, what needs the person first, by CSS: the source keeps the columns' order
+		const stacked = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((s) =>
+			Number(new RegExp(`\\.mat\\[data-state="${s}"\\] \\{ order: (\\d+); \\}`).exec(style)?.[1])
+		);
+		expect(stacked).toEqual([1, 2, 3, 4, 5, 6]);
+		expect(page).toContain('<div class="mats"><section class="mat" data-state="shelf"');
+	});
+
+	it("gives each Mat's heading a dot, its name, its count and one sentence, and an empty one says none", async () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		await open();
+		const page = (await get('/')).text;
+		const board = page.split('<div class="table">')[0] ?? '';
+		const sentences: Record<string, string> = {
+			shelf: 'Yours, with no Go yet. Give the Go to build it.',
+			queue: 'Has the Go. Waits for a free Slot.',
+			building: 'A Slot holds it. Nightjar is building it now.',
+			waiting: 'Needs info, needs a person, or its last build failed.',
+			pull: 'Its pull request is open, draft or published.',
+			merged: 'Its pull request merged in the last 7 days.'
+		};
+		for (const [state, sentence] of Object.entries(sentences)) {
+			const mat =
+				board.split(`<section class="mat" data-state="${state}"`)[1]?.split('</section>')[0] ?? '';
+			expect(mat, state).toMatch(
+				/<div class="tab"><h2>[^<]+<\/h2>(<i class="tally">\d+<\/i>)?<button/
+			);
+			expect(mat, state).toContain(`<p class="sentence">${sentence}</p>`);
 		}
-	);
+		// the dot is drawn in the Mat's hue
+		const sheet = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		expect(rule(sheet, '.tab::before')).toContain('background: var(--h)');
+		const building = board.split('<section class="mat" data-state="building"')[1] ?? '';
+		expect(building.split('</section>')[0]).toContain('<p class="empty">none</p>');
+	});
+
+	it('tells the Standings apart by the shape of their dot as well as its hue', async () => {
+		const { style: sheet } = await css();
+		const forms = ['shelf', 'queue', 'building', 'waiting', 'pull'].map((s) =>
+			rule(sheet, `.mat[data-state="${s}"] .tab::before`)
+				.split(' {')[1]
+				?.replace(/var\(--[a-z0-9-]+\)/g, 'C')
+		);
+		// the five differ from each other, and from Merged's plain dot
+		expect(new Set([...forms, rule(sheet, '.tab::before')]).size).toBe(6);
+		for (const f of forms) expect(f).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
+	});
+
+	it('folds a Mat with a button that shows its state in aria-expanded, and starts Merged folded', async () => {
+		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		await open();
+		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
+			expect(board).toContain(
+				`<button type="button" class="fold" data-mat="${state}" aria-expanded="true" aria-controls="mat-${state}"`
+			);
+		expect(board).toContain(
+			'class="fold" data-mat="merged" aria-expanded="false" aria-controls="mat-merged"'
+		);
+		expect(board).toContain('<section class="mat" data-state="merged" data-folded="true">');
+		expect(board).toContain('<section class="mat" data-state="queue" data-folded="false">');
+		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'])
+			expect(board).toContain(`<div class="lines" id="mat-${state}">`);
+		const { style: sheet } = await css();
+		expect(sheet).toContain('.mat[data-folded="true"] :is(.sentence, .lines) { display: none; }');
+	});
+
+	it('gives the fold control a 24px hit area, 44px on touch, and the page focus ring', async () => {
+		const { style: sheet } = await css();
+		const fold = rule(sheet, 'button.fold');
+		expect(fold).toContain('min-height: 24px');
+		expect(fold).toContain('min-width: 24px');
+		const coarse = sheet.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(coarse).toContain('button.fold, a.act');
+		expect(coarse).toContain('button.fold { height: 44px; min-width: 44px; width: 44px; }');
+		// the one focus rule covers every button
+		expect(rule(sheet, 'a:focus-visible, button:focus-visible')).toContain(
+			'outline: 2px solid var(--accent)'
+		);
+		expect(rule(sheet, 'button.fold')).not.toContain('outline');
+	});
+
+	describe("the Mats' folds in the browser", () => {
+		type El = {
+			dataset: Record<string, string>;
+			setAttribute: (k: string, v: string) => void;
+			attrs: Record<string, string>;
+			closest: (s: string) => unknown;
+		};
+		// the page's script over a Board of two Mats, a stand-in storage and one click on a fold button
+		const run = async (storage: {
+			getItem: (k: string) => string | null;
+			setItem: (k: string, v: string) => void;
+		}) => {
+			await open();
+			const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+			const mat = (name: string, folded: boolean) => {
+				const section = { dataset: { folded: String(folded) } as Record<string, string> };
+				const attrs: Record<string, string> = { 'aria-expanded': String(!folded) };
+				const button: El = {
+					dataset: { mat: name },
+					attrs,
+					setAttribute: (k, v) => {
+						attrs[k] = v;
+					},
+					closest: (s) => (s === '.mat' ? section : null)
+				};
+				return { section, button };
+			};
+			const mats = { queue: mat('queue', false), merged: mat('merged', true) };
+			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+				dataset: {}
+			};
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				requestAnimationFrame: (f: () => void) => f(),
+				document: {
+					getElementById: (id: string) =>
+						id === 'panels' ? panels : { dataset: {}, innerHTML: '', textContent: '' },
+					querySelectorAll: (sel: string) =>
+						sel === 'button[data-mat]' ? [mats.queue.button, mats.merged.button] : []
+				},
+				localStorage: storage,
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const click = (name: 'queue' | 'merged') =>
+				panels.onclick?.({
+					target: { closest: (s: string) => (s === 'button[data-mat]' ? mats[name].button : null) }
+				});
+			return { mats, click };
+		};
+
+		it('folds and unfolds on a click, keeps the choice in local storage and draws it again on a reload', async () => {
+			const kept: Record<string, string> = {};
+			const storage = {
+				getItem: (k: string) => kept[k] ?? null,
+				setItem: (k: string, v: string) => {
+					kept[k] = v;
+				}
+			};
+			const first = await run(storage);
+			expect(first.mats.merged.section.dataset.folded).toBe('true');
+			expect(first.mats.merged.button.attrs['aria-expanded']).toBe('false');
+			first.click('queue');
+			first.click('merged');
+			expect(first.mats.queue.section.dataset.folded).toBe('true');
+			expect(first.mats.queue.button.attrs['aria-expanded']).toBe('false');
+			expect(first.mats.merged.section.dataset.folded).toBe('false');
+			expect(first.mats.merged.button.attrs['aria-expanded']).toBe('true');
+			const saved: unknown = JSON.parse(kept['nightjar-folds'] ?? 'null');
+			expect(saved).toEqual({ queue: true, merged: false });
+			// a reload: the page comes as the server drew it, and the script puts the choices back
+			const again = await run(storage);
+			expect(again.mats.queue.section.dataset.folded).toBe('true');
+			expect(again.mats.merged.section.dataset.folded).toBe('false');
+			again.click('queue');
+			expect(again.mats.queue.section.dataset.folded).toBe('false');
+		});
+
+		it('works with local storage unavailable: Merged folded, and a fold still folds', async () => {
+			const broken = {
+				getItem: (): string | null => {
+					throw new Error('denied');
+				},
+				setItem: () => {
+					throw new Error('denied');
+				}
+			};
+			const page = await run(broken);
+			expect(page.mats.merged.section.dataset.folded).toBe('true');
+			page.click('queue');
+			expect(page.mats.queue.section.dataset.folded).toBe('true');
+			// a kept value that is not what the page wrote is ignored
+			const junk = await run({ getItem: () => '{"queue":"yes","merged":[1]}', setItem: () => {} });
+			expect(junk.mats.queue.section.dataset.folded).toBe('false');
+			expect(junk.mats.merged.section.dataset.folded).toBe('true');
+		});
+	});
+
+	it('keeps the Table to one line per Feature, cutting the title and outcome short but never the action', async () => {
+		const { style } = await css();
+		expect(rule(style, 'th, td')).toContain('white-space: nowrap');
+		expect(rule(style, '.clip')).toContain('text-overflow: ellipsis');
+		expect(rule(style, 'td.col-outcome a.act')).toContain('flex: none');
+	});
 
 	it('keeps the inner scroll of the log, detail panel and Table across a live swap', async () => {
 		await open();
@@ -1746,8 +2525,8 @@ describe('nightjar ui audit fixes', () => {
 		expect(rule(style, '.egg.need::before, .egg.need::after')).not.toContain('border-radius');
 	});
 
-	it.each(THEMES)('draws colours from tokens: no literals outside :root (%s)', async (theme) => {
-		const { style } = await css(theme);
+	it('draws colours from tokens: no literals outside :root', async () => {
+		const { style } = await css();
 		const rest = style
 			.split('\n')
 			.filter((l) => !l.startsWith(':root'))
@@ -1756,17 +2535,27 @@ describe('nightjar ui audit fixes', () => {
 		expect(rest).not.toContain('rgba(');
 	});
 
-	it('keeps the Nightjar tokens for its sockets, mats and shading', async () => {
-		const { style } = await css('nightjar');
-		for (const t of ['--socket-dash', '--socket-border', '--panel-overlay', '--shade-soft'])
-			expect(style).toContain(`${t}:`);
+	it('follows the machine for light and dark: light tokens on :root, dark ones under the media query', async () => {
+		const { style } = await css();
+		expect(style).toContain(':root { color-scheme: light;');
+		expect(style).toContain('@media (prefers-color-scheme: dark) {\n:root { color-scheme: dark;');
 	});
 
-	it('sets the body background once', async () => {
+	it('has one stylesheet and no theme: no switch, no data-theme, no theme script or kept choice, no banner', async () => {
+		const { page } = await css();
+		expect(page.match(/<style/g)).toHaveLength(1);
+		for (const gone of ['data-theme', 'id="themes"', 'nightjar-theme', 'banner', 'THEMES'])
+			expect(page, gone).not.toContain(gone);
+		expect(page).not.toContain('background-image');
+		expect(page).not.toContain('data:image/webp');
+	});
+
+	it('sets the body background once, to a token and no image', async () => {
 		const { style } = await css();
 		const body = rule(style, 'body');
-		expect(body).not.toContain('background:');
-		expect(body.match(/linear-gradient/g)).toHaveLength(2);
+		expect(body).toContain('background-color: var(--bg)');
+		expect(body).not.toContain('gradient');
+		expect(body).not.toContain('url(');
 	});
 
 	it('has no hover tooltip or shadow: the help button opens the panel', async () => {
@@ -1777,16 +2566,13 @@ describe('nightjar ui audit fixes', () => {
 		expect(page).not.toContain('data-tip');
 	});
 
-	it.each(THEMES)(
-		'lets the whole page scroll on a short or narrow viewport (%s)',
-		async (theme) => {
-			const { style } = await css(theme);
-			const block =
-				style.split('@media (max-height: 480px), (max-width: 400px)')[1]?.split('\n}')[0] ?? '';
-			expect(block).toContain('height: auto');
-			expect(block).toContain('overflow: visible');
-		}
-	);
+	it('lets the whole page scroll on a short or narrow viewport', async () => {
+		const { style } = await css();
+		const block =
+			style.split('@media (max-height: 480px), (max-width: 400px)')[1]?.split('\n}')[0] ?? '';
+		expect(block).toContain('height: auto');
+		expect(block).toContain('overflow: visible');
+	});
 
 	it('puts focus back on a copy button or link after a live swap', async () => {
 		await open();
@@ -2260,6 +3046,45 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('No transcript of this Session on this machine.');
 	});
 
+	it("draws the Feature detail panel's section from the same items, with no summary, and each transcript opening in a tab of its own", () => {
+		seed();
+		const section = logbookSection(readLogbook(root, '261'));
+		expect(section.startsWith('<section class="logbook"><h3>Logbook</h3>')).toBe(true);
+		expect(section).toContain('<p class="meta">3 Sessions, $3.00</p>');
+		const where = (s: string) => {
+			const i = section.indexOf(s);
+			expect(i, s).toBeGreaterThan(-1);
+			return i;
+		};
+		const order = [
+			'Build started by the Go on factory/261-logbook',
+			'Open the build Session',
+			'Check red, so fix round 1 of 3',
+			'Open the fix round Session',
+			'Ticket built in commit abc1234',
+			'Open the Review Session',
+			'Review asked for changes: Needs a test.',
+			'Draft pull request opened'
+		].map(where);
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+		expect(section).toContain(
+			'<a class="open" href="/sessions/sess-1" target="_blank" rel="noopener">Open the build Session</a>'
+		);
+		expect(section).toContain('<dt>Outcome</dt><dd>built</dd>');
+		expect(section).toContain('<dt>Cost</dt><dd>$1.50</dd>');
+		// the transcript's text is the Session page's to show, escaped there
+		expect(section).not.toContain('Reading the spec');
+		expect(section).not.toContain('<summary>Summary');
+		expect(section).toContain('<a class="open" href="/features/261" target="_blank"');
+	});
+
+	it("says plainly in the panel's section when a Feature has no Sessions", () => {
+		const section = logbookSection(readLogbook(root, '275'));
+		expect(section).toBe(
+			'<section class="logbook"><h3>Logbook</h3><p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>'
+		);
+	});
+
 	it("folds a red check's gate report, and the Review's issues, under the line that says what happened", () => {
 		seed();
 		const page = drawn();
@@ -2357,7 +3182,7 @@ describe('nightjar ui Logbook page', () => {
 			expect(cards.find((c) => c.includes(`#${id}`))).toContain(link(id));
 			expect(table.split('<tr ').find((r) => r.includes(`data-id="${id}"`))).toContain(link(id));
 		}
-		const panel = (board.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
+		const panel = (page.split('<aside class="detail"')[1] ?? '').split('</aside>')[0] ?? '';
 		expect(panel).toContain('<a class="open" href="/features/261">Open its Logbook</a>');
 	});
 
@@ -2481,4 +3306,550 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('<ol class="book" aria-label="Logbook">');
 		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*\.book summary[^}]*min-height: 44px/);
 	});
+});
+
+describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () => {
+	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';
+	const rule = (style: string, selector: string) =>
+		style.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? '';
+
+	// a Session with a folded result, and a Logbook with a decision, a Session, a hand-over and its build in flight
+	const seed = () => {
+		const logs = join(root, '.factory', 'logs');
+		mkdirSync(logs, { recursive: true });
+		const lines = [
+			{ type: 'assistant', message: { content: [{ type: 'text', text: 'Reading' }] } },
+			{
+				type: 'assistant',
+				message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] }
+			},
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: 't', content: '3 passed' }] }
+			}
+		];
+		writeFileSync(join(logs, 'sess-1.jsonl'), lines.map((l) => JSON.stringify(l)).join('\n'));
+		record(ledgerFile(), {
+			at: at.toISOString(),
+			repo: 'o/app',
+			feature: '261',
+			ticket: '266',
+			branch: 'factory/261-logbook',
+			step: 'build',
+			session: 'sess-1',
+			costUsd: 1.5,
+			outcome: 'built',
+			durationMs: 125_000
+		});
+		const book = fileLogbook(root);
+		book.write({ at: at.toISOString(), feature: '261', kind: 'ticketStarted', ticket: '266' });
+		book.write({
+			at: at.toISOString(),
+			feature: '261',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'the check stayed red',
+			ticket: '266'
+		});
+		status().doing({
+			kind: 'building',
+			feature: '261',
+			title: 'Logbook',
+			ticket: '267',
+			step: 'build',
+			round: null,
+			rounds: null,
+			session: 'sess-1',
+			startedAt: at.toISOString(),
+			tickets: [{ id: '267', title: 'Logbook page', state: 'building' }]
+		});
+	};
+	// the pages as the server answers them, drawn in this process
+	const pages = () => {
+		seed();
+		const session = readSession(root, 'sess-1');
+		if (session === null) throw new Error('no transcript for sess-1');
+		return {
+			found: {
+				session: sessionPage(session),
+				logbook: logbookPage(readLogbook(root, '261'), readFactory(root, { alive: () => true }))
+			}
+		};
+	};
+
+	it('serves every page in the one stylesheet, one of it, and nothing of the banner', async () => {
+		seed();
+		await open();
+		const served = (await get('/')).text;
+		const board = served.split('<style>')[1]?.split('</style>')[0];
+		expect(board).toBe(STYLE);
+		const found = {
+			session: (await get('/sessions/sess-1')).text,
+			logbook: (await get('/features/261')).text
+		};
+		expect(found.session).toContain('<li class="result"><details>');
+		expect(found.logbook).toContain('<li class="decision handed">');
+		expect(found.logbook).toContain('<li class="live">');
+		for (const page of Object.values(found)) {
+			expect(page.match(/<style[\s>]/g)).toHaveLength(1);
+			expect(styleOf(page)).toBe(board);
+			expect(page).not.toContain('class="banner"');
+			expect(page).not.toContain('data:image/webp');
+			expect(page).not.toContain('--void');
+			expect(page).not.toContain('--drift');
+		}
+	});
+
+	it('has a rule for each class the pages draw, but those their list or parent draws', () => {
+		const { found } = pages();
+		// a transcript's text and a decision are drawn by their list's rules, and of a decision's kinds only a hand-over has a mark of its own
+		const byParent = ['text', 'decision'];
+		for (const page of Object.values(found)) {
+			const body = page.split('<body>')[1] ?? '';
+			const classes = new Set(
+				[...body.matchAll(/class="([^"]+)"/g)].flatMap((m) => {
+					const names = (m[1] ?? '').split(' ');
+					return names[0] === 'decision' ? names.filter((n) => n === 'handed') : names;
+				})
+			);
+			expect(classes).toContain(page === found.logbook ? 'handed' : 'result');
+			for (const c of classes) {
+				if (byParent.includes(c)) continue;
+				expect(styleOf(page), c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
+			}
+		}
+	});
+
+	const TARGETS = [
+		'a.open',
+		'a.act',
+		'button.copy',
+		'button.open',
+		'.log summary',
+		'.book summary',
+		'.cost summary',
+		'.criteria summary'
+	];
+	it('gives links, folds and copy buttons a 24px hit area, 44px on touch', () => {
+		const { found } = pages();
+		for (const page of Object.values(found)) {
+			const style = styleOf(page);
+			for (const s of TARGETS) expect(rule(style, s), s).toContain('min-height: 24px');
+			const coarse = style.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+			expect(coarse).toContain('min-height: 44px');
+			for (const s of TARGETS) expect(coarse, s).toContain(s);
+		}
+	});
+
+	it('draws colours from tokens and keeps font sizes on the 11.5px to 16px ramp', () => {
+		const { found } = pages();
+		for (const page of Object.values(found)) {
+			const style = styleOf(page);
+			const rest = style
+				.split('\n')
+				.filter((l) => !l.startsWith(':root'))
+				.join('\n');
+			expect(rest).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+			expect(rest).not.toContain('rgba(');
+			const fonts = style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)(px|rem|em)\b/g);
+			const sizes = [...fonts].map((m) => `${m[1] ?? ''}${m[2] ?? ''}`);
+			// 1em is the headings' reset to their parent's size, which the ramp then sets
+			const ramp = ['11.5px', '12px', '12.5px', '13px', '13.5px', '14px', '16px', '1em'];
+			expect(sizes.filter((s) => !ramp.includes(s))).toEqual([]);
+		}
+	});
+
+	it('tells a Session, a decision, a hand-over and the build in flight apart by the shape of their mark, not a coloured rule', () => {
+		const { found } = pages();
+		const style = styleOf(found.logbook);
+		const mark = (s: string) => rule(style, `.book > li${s}::before`);
+		const marks = ['', '.session', '.handed', '.live'].map(mark);
+		for (const m of marks) {
+			expect(m).toMatch(/var\(--/);
+			expect(m).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
+		}
+		const forms = marks.map((r) => r.replace(/var\(--[a-z0-9-]+\)/g, 'C'));
+		expect(new Set(forms).size).toBe(marks.length);
+		// the hand-over a filled mark with a bar and a dot, the build in flight half filled, as the Board's eggs are
+		expect(marks[2]).toContain('var(--ask)');
+		expect(marks[3]).toContain('conic-gradient(var(--blue) 0 50%');
+		expect(style).not.toMatch(/^\.book[^\n]*border-left/m);
+		// and in words
+		expect(found.logbook).toContain('Handed to a person');
+		expect(found.logbook).toContain('<span class="label">Building now</span>');
+	});
+
+	it('meets WCAG AA contrast for text and marks in the light and the dark scheme', () => {
+		const { found } = pages();
+		const style = styleOf(found.logbook);
+		const schemes = ['light', 'dark'].map((scheme) => {
+			const head = `:root { color-scheme: ${scheme};`;
+			const line = style.split('\n').find((l) => l.startsWith(head));
+			const tokens: Record<string, string> = {};
+			for (const m of (line ?? '').matchAll(/--([a-z0-9-]+): (#[0-9a-f]{6});/gi))
+				tokens[m[1] ?? ''] = m[2] ?? '';
+			return tokens;
+		});
+		const lum = (hex: string) => {
+			const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => {
+				const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+				return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+			});
+			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		};
+		const ratio = (a = '', b = '') => {
+			const [hi = 0, lo = 0] = [lum(a), lum(b)].sort((x, y) => y - x);
+			return (hi + 0.05) / (lo + 0.05);
+		};
+		for (const t of schemes) {
+			expect(Object.keys(t).length).toBeGreaterThan(10);
+			for (const ink of ['ink', 'muted', 'ask', 'blue-ink', 'built', 'fault'])
+				expect(ratio(t[ink], t.bg), ink).toBeGreaterThanOrEqual(4.5);
+			for (const ink of ['ink', 'muted'])
+				expect(ratio(t[ink], t['surface-2']), ink).toBeGreaterThanOrEqual(4.5);
+			for (const mark of ['gray', 'blue', 'ask'])
+				expect(ratio(t[mark], t.bg), mark).toBeGreaterThanOrEqual(3);
+			expect(ratio(t['on-fill'], t.ask), 'the hand-over mark').toBeGreaterThanOrEqual(3);
+		}
+	});
+
+	it('stops any motion under prefers-reduced-motion and carries no scroll drift', () => {
+		const { found } = pages();
+		for (const page of Object.values(found)) {
+			const style = styleOf(page);
+			const moving = style
+				.split('\n')
+				.filter((l) => /animation: (?!none)/.test(l) && !l.startsWith('@'))
+				.map((l) => l.split(' {')[0] ?? '');
+			expect(moving.length).toBeGreaterThan(0);
+			const reduce = '@media (prefers-reduced-motion: reduce)';
+			const still = style.split(reduce)[1]?.split('\n')[0] ?? '';
+			for (const s of moving) expect(still, s).toContain(`${s} { animation: none`);
+			expect(page).not.toContain('scrollTop || scrollY');
+		}
+	});
+});
+
+describe('nightjar ui cost by stage and model', () => {
+	const models = [
+		{
+			model: 'model-a',
+			inputTokens: 1200,
+			outputTokens: 40,
+			cacheReadTokens: 2_500_000,
+			cacheWriteTokens: 300,
+			costUsd: 2.5
+		}
+	];
+	const line = (
+		feature: string,
+		step: 'build' | 'fix' | 'review',
+		session: string,
+		costUsd: number,
+		withModels = false
+	) =>
+		record(ledgerFile(), {
+			at: at.toISOString(),
+			repo: 'o/r',
+			feature,
+			ticket: step === 'review' ? null : '2',
+			branch: 'b',
+			step,
+			session,
+			costUsd,
+			outcome: 'built',
+			...(withModels ? { models } : {})
+		});
+	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+	const cardOf = (page: string, id: string) => {
+		const cards = (page.split('<div class="table">')[0] ?? '').split('<article');
+		return cards.find((a) => a.includes(`#${id}`)) ?? '';
+	};
+	const rowOf = (page: string, id: string) => {
+		const rows = (page.split('<div class="table">')[1] ?? '').split('<tr ');
+		return rows.find((r) => r.includes(`data-id="${id}"`)) ?? '';
+	};
+	const pulled = (id: string) => {
+		status().happened({ kind: 'pull', feature: id, url: `https://x.test/${id}` });
+	};
+
+	it("opens a Completed Feature's cost into its stages and its models, on its card and its row, folded", () => {
+		line('7', 'build', 'a', 3, true);
+		line('7', 'fix', 'a', 1, true);
+		line('7', 'review', 'r', 0.5, true);
+		pulled('7');
+		const page = panels();
+
+		const card = cardOf(page, '7');
+		expect(card).toContain('<details class="cost" data-key="card:7:');
+		expect(card).toContain('<summary data-fold="card:7:');
+		expect(card).toContain('>Cost by stage and model</summary>');
+		expect(card).not.toMatch(/<details[^>]* open/);
+		expect(card).toContain('<dt>Tickets</dt><dd>$4.00 <small>2 Sessions</small></dd>');
+		expect(card).toContain('<dt>Review</dt><dd>$0.50 <small>1 Session</small></dd>');
+		expect(card.indexOf('<dt>Tickets</dt>')).toBeLessThan(card.indexOf('<dt>Review</dt>'));
+		expect(card).toContain(
+			'<dt>model-a</dt><dd>$7.50 <small>tokens: 3.6k in, 120 out, 7.5M cache read, 900 cache write</small></dd>'
+		);
+		expect(card).not.toContain('Models were not recorded');
+
+		const row = rowOf(page, '7');
+		expect(row).toContain('data-cost="4.5"');
+		expect(row).toContain('<td class="cost"><details class="cost" data-key="row:7:');
+		expect(row).toContain('$4.50<span class="sr">, cost by stage and model</span></summary>');
+		expect(row).toContain('<dt>Tickets</dt><dd>$4.00');
+	});
+
+	it('shows a Feature whose ledger lines are all older its stages, and a quiet note that models were not recorded', () => {
+		line('7', 'build', 'a', 3);
+		line('7', 'review', 'r', 0.5);
+		pulled('7');
+		const card = cardOf(panels(), '7');
+		expect(card).toContain('<dt>Tickets</dt><dd>$3.00');
+		expect(card).toContain('<dt>Review</dt><dd>$0.50');
+		expect(card).toContain('<p class="empty">Models were not recorded for these Sessions.</p>');
+	});
+
+	it('says what the Sessions that recorded no model cost, beside the models', () => {
+		line('7', 'build', 'a', 3);
+		line('7', 'review', 'r', 0.5, true);
+		pulled('7');
+		const card = cardOf(panels(), '7');
+		expect(card).toContain('<dt>model-a</dt>');
+		expect(card).toContain('Models were not recorded for 1 Session, $3.00.');
+	});
+
+	it('shows the dollars alone for a build with no ledger line', () => {
+		pulled('7');
+		const page = panels();
+		expect(cardOf(page, '7')).not.toContain('<details class="cost"');
+		expect(rowOf(page, '7')).toContain('<td class="cost">$0.00</td>');
+	});
+
+	it('opens the cost of the build in flight in Building now and in its row', () => {
+		line('272', 'build', 'a', 1.18, true);
+		status().doing({
+			kind: 'building',
+			feature: '272',
+			title: 'Custom views',
+			ticket: '2',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		const page = panels();
+		const panel = page.split('<aside class="detail"')[1]?.split('</aside>')[0] ?? '';
+		expect(panel).toContain('<details class="cost" data-key="now:272:');
+		expect(panel).toContain('>Cost by stage and model</summary>');
+		expect(panel).toContain('<dt>Tickets</dt><dd>$1.18 <small>1 Session</small></dd>');
+		expect(panel).toContain('<dt>model-a</dt>');
+		expect(rowOf(page, '272')).toContain('data-key="row:272:');
+	});
+
+	it('works by keyboard and at phone width: a fold kept open across a live swap, focus on its summary, 44px on touch', async () => {
+		await open();
+		const page = (await get('/')).text;
+		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*\.cost summary[^}]*min-height: 44px/);
+		// at phone width a stage or model stacks its dollars under its name
+		expect(page).toContain('\t.split dl div { grid-template-columns: 1fr; }');
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const summary = { dataset: { fold: 'card:7:x' }, focus: vi.fn(), getAttribute: () => null };
+		const opened = { dataset: { key: 'card:7:x' }, open: true };
+		const fresh = { dataset: { key: 'card:7:x' }, open: false };
+		const other = { dataset: { key: 'row:7:x' }, open: false };
+		let swapped = false;
+		const element = {
+			dataset: {},
+			textContent: '',
+			set innerHTML(_: string) {
+				swapped = true;
+			}
+		};
+		let message: ((e: { data: string }) => void) | undefined;
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			requestAnimationFrame: (f: () => void) => f(),
+			document: {
+				activeElement: summary,
+				getElementById: () => element,
+				querySelectorAll: (sel: string) => {
+					if (sel === 'details[open][data-key]') return swapped ? [] : [opened];
+					if (sel === 'details[data-key]') return swapped ? [fresh, other] : [opened];
+					if (sel === '[data-fold]') return [summary];
+					return [];
+				}
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {
+					set onmessage(f: (e: { data: string }) => void) {
+						message = f;
+					}
+				};
+			},
+			setInterval: () => 0
+		});
+		message?.({ data: JSON.stringify('') });
+		expect(fresh.open).toBe(true);
+		expect(other.open).toBe(false);
+		expect(summary.focus).toHaveBeenCalledOnce();
+	});
+});
+
+describe('nightjar ui Steps bar', () => {
+	const line = (
+		feature: string,
+		step: 'build' | 'fix' | 'review' | 'reviewRound',
+		session: string,
+		outcome: string,
+		failure?: 'passing' | 'lasting'
+	) =>
+		record(ledgerFile(), {
+			at: at.toISOString(),
+			repo: 'o/r',
+			feature,
+			ticket: step === 'build' || step === 'fix' ? '2' : null,
+			branch: 'b',
+			step,
+			session,
+			costUsd: 1,
+			outcome,
+			...(failure === undefined ? {} : { failure })
+		});
+	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
+	const boardOf = (page: string) => page.split('<div class="table">')[0] ?? '';
+	const tableOf = (page: string) => page.split('<div class="table">')[1] ?? '';
+	const cardOf = (page: string, id: string) =>
+		boardOf(page)
+			.split('<article')
+			.find((a) => a.includes(`#${id}`)) ?? '';
+	const rowOf = (page: string, id: string) =>
+		tableOf(page)
+			.split('<tr ')
+			.find((r) => r.includes(`data-id="${id}"`)) ?? '';
+	const segment = (state: string, text: string) =>
+		`<li class="seg ${state}" title="${text}"><span class="sr">${text}</span></li>`;
+	const pulled = (id: string) =>
+		status().happened({ kind: 'pull', feature: id, url: `https://x.test/${id}` });
+
+	it('shows a hard build on its card and its row: a segment per stage, in order, each named in words and a tooltip', () => {
+		line('7', 'build', 'a', 'failed: overloaded', 'passing');
+		line('7', 'build', 'b', 'built');
+		line('7', 'fix', 'b', 'round 1');
+		line('7', 'review', 'r1', 'changes');
+		line('7', 'reviewRound', 'rr', 'fixed');
+		line('7', 'review', 'r2', 'approve');
+		pulled('7');
+		const page = panels();
+		const bar = [
+			'<ol class="stepsbar" aria-label="Steps bar of this build">',
+			segment('retried', 'Tickets: passed after a retry or a round, 3 Sessions, $3.00'),
+			segment('notNeeded', 'Steps: not needed, no Session'),
+			segment('retried', 'Review: passed after a retry or a round, 2 Sessions, $2.00'),
+			segment('passed', 'Review rounds: passed, 1 Session, $1.00'),
+			segment('notNeeded', 'Pull checks: not needed, no Session'),
+			segment('notNeeded', 'Feedback: not needed, no Session'),
+			'</ol>'
+		].join('');
+		expect(cardOf(page, '7')).toContain(`<div class="eggcell">`);
+		expect(cardOf(page, '7')).toContain(bar);
+		expect(rowOf(page, '7')).toMatch(/<td class="progress">.*<ol class="stepsbar"/);
+		expect(rowOf(page, '7')).toContain(bar);
+	});
+
+	it('shows a clean build passed first time, and a failed one failed where it failed and not reached after', () => {
+		line('7', 'build', 'a', 'built');
+		line('7', 'review', 'r', 'approve');
+		pulled('7');
+		line('8', 'build', 'c', 'failed: the check stayed red', 'lasting');
+		status().happened({ kind: 'failed', feature: '8', why: 'check red' });
+		const page = panels();
+		expect(cardOf(page, '7')).toContain(segment('passed', 'Tickets: passed, 1 Session, $1.00'));
+		expect(cardOf(page, '7')).toContain(segment('passed', 'Review: passed, 1 Session, $1.00'));
+		expect(cardOf(page, '8')).toContain(segment('failed', 'Tickets: failed, 1 Session, $1.00'));
+		expect(cardOf(page, '8')).toContain(segment('notReached', 'Review: not reached, no Session'));
+	});
+
+	it('marks the stage running now on the build in flight, and moves it as the build goes on', () => {
+		const doing = (step: 'build' | 'review') =>
+			status().doing({
+				kind: 'building',
+				feature: '272',
+				title: 'Custom views',
+				ticket: step === 'build' ? '2' : null,
+				step,
+				round: null,
+				rounds: null,
+				session: null,
+				startedAt: at.toISOString()
+			});
+		doing('build');
+		let page = panels();
+		expect(cardOf(page, '272')).toContain(segment('running', 'Tickets: running, no Session'));
+		expect(rowOf(page, '272')).toContain(segment('running', 'Tickets: running, no Session'));
+
+		line('272', 'build', 'a', 'built');
+		doing('review');
+		page = panels();
+		expect(cardOf(page, '272')).toContain(segment('passed', 'Tickets: passed, 1 Session, $1.00'));
+		expect(cardOf(page, '272')).toContain(segment('running', 'Review: running, no Session'));
+		expect(cardOf(page, '272')).toContain(
+			segment('notReached', 'Review rounds: not reached, no Session')
+		);
+	});
+
+	it('shows no Steps bar for a Feature with no Session in its build', () => {
+		pulled('7');
+		const page = panels();
+		expect(cardOf(page, '7')).not.toContain('stepsbar');
+		expect(rowOf(page, '7')).not.toContain('stepsbar');
+	});
+
+	it('sets a legend of every state once above the Table, and once on the Board', () => {
+		line('7', 'build', 'a', 'built');
+		pulled('7');
+		const page = panels();
+		const legend =
+			'<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>' +
+			'<span><i class="seg passed"></i>passed</span>' +
+			'<span><i class="seg retried"></i>passed after a retry or a round</span>' +
+			'<span><i class="seg failed"></i>failed</span>' +
+			'<span><i class="seg running"></i>running</span>' +
+			'<span><i class="seg notReached"></i>not reached</span>' +
+			'<span><i class="seg notNeeded"></i>not needed</span></p>';
+		expect(tableOf(page).startsWith(`${legend}<div class="filters">`)).toBe(true);
+		expect(tableOf(page).split(legend)).toHaveLength(2);
+		expect(boardOf(page).split(legend)).toHaveLength(2);
+	});
+
+	const styleOf = (page: string) => page.split('<style>')[1]?.split('</style>')[0] ?? '';
+	it.each(['Board', 'Logbook page', 'Session page'])(
+		'draws each state from tokens, each with its own shape as well as its hue (%s)',
+		async (on) => {
+			let style: string;
+			if (on === 'Logbook page') {
+				const view = readFactory(root, { alive: () => true });
+				style = styleOf(logbookPage(readLogbook(root, '7'), view));
+			} else if (on === 'Session page') {
+				style = styleOf(sessionPage({ id: 's', runs: [], lines: [] }));
+			} else {
+				await open();
+				style = styleOf((await get('/')).text);
+			}
+			const rules = ['passed', 'retried', 'failed', 'running', 'notReached', 'notNeeded'].map(
+				(s) => style.split('\n').find((l) => l.startsWith(`.seg.${s} {`)) ?? ''
+			);
+			for (const r of rules) {
+				expect(r).toMatch(/var\(--/);
+				expect(r).not.toMatch(/#[0-9a-f]{3,8}\b|rgba\(/i);
+			}
+			// the form differs, not the colour alone: solid, hatched, broken, half-filled, dashed, a thin line
+			const forms = rules.map((r) => r.replace(/var\(--[a-z0-9-]+\)/g, 'C'));
+			expect(new Set(forms).size).toBe(rules.length);
+			expect(rules[1]).toContain('repeating-linear-gradient');
+			expect(rules[4]).toContain('dashed');
+		}
+	);
 });
