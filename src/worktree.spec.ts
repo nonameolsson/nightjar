@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -158,7 +158,7 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.ahead()).toBe(0);
 		expect(await tree.built()).toEqual(new Set());
 		expect(await tree.stepsDone()).toEqual(new Set());
-		expect(await tree.isSetUp()).toBe(false);
+		expect(await tree.setupStatus()).toBe('fresh');
 		expect(world.left(tree)).toEqual([]);
 	});
 
@@ -292,7 +292,7 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		const again = await world.open('/unused', world.worktrees, branch, 'main', {});
 		expect(again.at).toEqual(tree.at);
 		expect(await again.built()).toEqual(new Set(['2']));
-		expect(await again.isSetUp()).toBe(true);
+		expect(await again.setupStatus()).toBe('done');
 		expect(world.has(again, 'half-done.txt')).toBe(false);
 		expect(world.left(again)).toEqual([]);
 	});
@@ -589,6 +589,43 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 
 		world.personCommit(tree, 'mine.txt');
 		expect(await tree.headTrailers()).toEqual(new Map());
+	});
+});
+
+describe('the git worktree setup', () => {
+	let n = 0;
+	const opened = async () => {
+		const world = gitHarness();
+		const base = `with-deps-${String((n += 1))}`;
+		world.moveBase(base, '.gitignore', 'node_modules/\n.venv/\n');
+		const open = () => world.open('/unused', world.worktrees, `factory/${base}`, base, {});
+		return { open, tree: await open() };
+	};
+	const install = (tree: Worktree, dir: string) => {
+		mkdirSync(join(tree.at.folder, dir), { recursive: true });
+		writeFileSync(join(tree.at.folder, dir, 'pkg'), 'x\n');
+	};
+
+	it('says the setup is lost when a folder it left is gone from a reused worktree, and done again once it is back', async () => {
+		const { open, tree } = await opened();
+		install(tree, 'node_modules');
+		install(tree, '.venv');
+		await tree.markSetUp();
+		expect(await (await open()).setupStatus()).toBe('done');
+
+		rmSync(join(tree.at.folder, 'node_modules'), { recursive: true });
+		expect(await (await open()).setupStatus()).toBe('lost');
+
+		install(tree, 'node_modules');
+		expect(await (await open()).setupStatus()).toBe('done');
+	});
+
+	it('is done when setup left no ignored folder, and never asks for one a person made later', async () => {
+		const { open, tree } = await opened();
+		await tree.markSetUp();
+		install(tree, 'node_modules');
+		rmSync(join(tree.at.folder, 'node_modules'), { recursive: true });
+		expect(await (await open()).setupStatus()).toBe('done');
 	});
 });
 

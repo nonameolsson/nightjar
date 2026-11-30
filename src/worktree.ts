@@ -146,11 +146,14 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
+export type SetupStatus = 'fresh' | 'done' | 'lost';
+
 // The git in a Feature's worktree, behind the seam `Deps.openWorktree` hands the build loop.
 export interface Worktree {
 	readonly at: FeatureBranch;
-	// whether the worktree's setup command ran, and a note that it has
-	isSetUp(): Promise<boolean>;
+	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), or run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show.
+	setupStatus(): Promise<SetupStatus>;
+	// A note that setup ran, with the ignored folders it left, which `setupStatus` looks for later.
 	markSetUp(): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
@@ -272,9 +275,30 @@ export class GitWorktree implements Worktree {
 		return resolve(this.at.folder, path);
 	}
 
-	isSetUp = async () => existsSync(await this.setupMarker());
+	// The marker holds one line for each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager. A marker with no lines, as an older run wrote it, checks nothing more than itself.
+	async setupStatus(): Promise<SetupStatus> {
+		const marker = await this.setupMarker();
+		if (!existsSync(marker)) return 'fresh';
+		const left = readFileSync(marker, 'utf8')
+			.split('\n')
+			.filter((l) => l !== '');
+		return left.every((dir) => existsSync(join(this.at.folder, dir))) ? 'done' : 'lost';
+	}
 
-	markSetUp = async () => writeFileSync(await this.setupMarker(), '');
+	async markSetUp(): Promise<void> {
+		const ignored = await this.git([
+			'ls-files',
+			'--others',
+			'--ignored',
+			'--exclude-standard',
+			'--directory'
+		]);
+		const dirs = ignored
+			.split('\n')
+			.filter((l) => l.endsWith('/') && !l.slice(0, -1).includes('/'))
+			.map((l) => l.slice(0, -1));
+		writeFileSync(await this.setupMarker(), dirs.map((d) => `${d}\n`).join(''));
+	}
 
 	head = async () => (await this.git(['rev-parse', 'HEAD'])).trim();
 

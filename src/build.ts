@@ -471,30 +471,46 @@ async function startFeature(
 		next: null,
 		session: null
 	});
-	if (setup.setupCommand !== undefined && !(await tree.isSetUp())) {
-		const command = setup.setupCommand;
-		deps.say(`${hash(id)}: setup: ${command}`);
-		const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
-		note({ kind: 'setup', command, ok: got.ok });
-		if (!got.ok) {
-			const why = `the setup command \`${command}\` failed`;
-			return needsInfoStop(
-				deps,
-				{ feature, note, signals, tickets, built },
-				why,
-				{
-					text: `Nightjar ran it in the new worktree for this Feature, and no Ticket was started. This is the end of what it printed:`,
-					output: got.tail
-				},
-				setup.signals
-			);
-		}
-		await tree.markSetUp();
+	const ran = await ensureSetUp(deps, setup, tree, id, note);
+	if (ran !== null && !ran.ok) {
+		const why = `the setup command \`${ran.command}\` ${ran.again === undefined ? 'failed' : 'could not run again'}`;
+		return needsInfoStop(
+			deps,
+			{ feature, note, signals, tickets, built },
+			why,
+			{
+				text: `Nightjar ran it ${ran.again ? `again in the Feature's worktree, since ${ran.again}` : 'in the new worktree for this Feature'}, and no Ticket was started. This is the end of what it printed:`,
+				output: ran.tail
+			},
+			setup.signals
+		);
 	}
 	const workflow = chosen.kind === 'workflow' ? chosen : null;
 	const run = new FeatureRun(deps, setup, feature, tree, tickets, built, workflow, show, started);
 	where.now = () => run.whereabouts();
 	return run.build();
+}
+
+// Runs the repo's `setup` outside the sandbox when the worktree was never set up, or when what a run before set up is gone (a reused worktree whose `node_modules` was removed), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
+async function ensureSetUp(
+	deps: Deps,
+	setup: Setup,
+	tree: Worktree,
+	id: ItemId,
+	note: Note
+): Promise<{ ok: boolean; command: string; tail: string; again?: string } | null> {
+	const command = setup.setupCommand;
+	if (command === undefined) return null;
+	const status = await tree.setupStatus();
+	if (status === 'done') return null;
+	const again = status === 'lost' ? 'what the last setup left there was gone' : undefined;
+	deps.say(
+		`${hash(id)}: setup: ${command}${again === undefined ? '' : ' (again: its result was gone)'}`
+	);
+	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+	note({ kind: 'setup', command, ok: got.ok });
+	if (got.ok) await tree.markSetUp();
+	return { ok: got.ok, command, tail: got.tail, ...(again === undefined ? {} : { again }) };
 }
 
 // A Feature stopped before it built anything, with the reason on it; a later Go builds it again. `cause` says in plain words what the reason means; `output` is what a failed command printed, which the comment quotes the end of, since no pull request holds it yet.
@@ -2336,6 +2352,11 @@ async function openRevisit(
 	);
 	if (!(await tree.toRemote())) {
 		return leftAlone(deps, draft.pull, 'its branch here holds commits the Code host lacks');
+	}
+	// the worktree may be new, or reused with its dependencies gone; its check would fail on that, and no fix round mends it
+	const ran = await ensureSetUp(deps, setup, tree, feature.id, note);
+	if (ran !== null && !ran.ok) {
+		return leftAlone(deps, draft.pull, `the setup command \`${ran.command}\` failed`);
 	}
 	const trailers = await tree.headTrailers();
 	if (![...trailers.keys()].some((k) => k.startsWith(TRAILER_PREFIX))) {
