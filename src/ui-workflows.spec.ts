@@ -2,9 +2,17 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LIMITS } from './build.js';
 import { STAGE_TEXT } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
-import { loadConfig } from './config.js';
+import {
+	DEFAULT_CONFLICTS,
+	DEFAULT_PULL_CHECKS,
+	DEFAULT_REVIEW_FIX_ROUNDS,
+	DEFAULT_ROUNDS,
+	loadConfig
+} from './config.js';
+import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { startUi, type Ui } from './ui.js';
 import { STYLE } from './ui-style.js';
 
@@ -251,12 +259,36 @@ describe('nightjar ui Workflows page', () => {
 	});
 
 	// what a box shows: its group, then the words of who does it, the states, and the mark's class
-	const boxOf = (html: string, name: string) => {
+	const groupOf = (html: string, name: string) => {
 		const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
 		const found = [...svg.matchAll(/<g[^>]*>.*?<\/g>/g)]
 			.map((m) => m[0])
 			.find((g) => new RegExp(`class="wm-name"[^>]*>${name} ?</tspan>`).test(g));
 		if (found === undefined) throw new Error(`no box ${name}`);
+		return found;
+	};
+	// the round caps a box shows: each one's label and its words, the lines of each read as one text
+	const capsOf = (html: string, name: string) => {
+		const lines = [
+			...groupOf(html, name).matchAll(/<tspan class="wm-cap(-label)?"[^>]*>([^<]*)<\/tspan>/g)
+		].map((m) => ({ label: m[1] !== undefined, text: m[2] ?? '' }));
+		const caps: { label: string; text: string }[] = [];
+		for (const { label, text } of lines) {
+			const last = caps.at(-1);
+			if (label && last?.text === '') last.label += text;
+			else if (label) caps.push({ label: text, text: '' });
+			else if (last !== undefined) last.text += text;
+		}
+		return caps.map((c) => ({ label: c.label.trim(), text: c.text.trim() }));
+	};
+	// how many dashed return lines a map draws, and how many of them are drawn as off
+	const returnLines = (html: string) => ({
+		all: (html.match(/<path class="wm-return(?: wm-return-off)?"/g) ?? []).length,
+		off: (html.match(/<path class="wm-return wm-return-off"/g) ?? []).length,
+		heads: (html.match(/<path class="wm-(?:return-head|head-off)"/g) ?? []).length
+	});
+	const boxOf = (html: string, name: string) => {
+		const found = groupOf(html, name);
 		return {
 			off: found.startsWith('<g class="wm-off">'),
 			who: all(found, /<tspan class="wm-who"[^>]*>([^<]*)<\/tspan>/g),
@@ -422,6 +454,143 @@ describe('nightjar ui Workflows page', () => {
 		write({ ...BASE, workflows: { design: { prompt: 'x' } }, defaultWorkflow: 'design' });
 		const bare = section(await page(), 'design');
 		expect(boxOf(bare, 'Publish').states).toEqual(['off in factory.json', 'under --watch only']);
+	});
+
+	// everything on, every cap left out, and a Step with an until and one without
+	const CAPS_LEFT_OUT = {
+		...BASE,
+		preflight: { enabled: true },
+		pullChecks: { enabled: true },
+		conflicts: { enabled: true },
+		publish: true,
+		workflows: {
+			design: {
+				steps: [
+					{ name: 'Lint', prompt: 'Lint it.', point: 'afterEachTicket', until: 'it is clean' },
+					{ name: 'Polish', prompt: '/polish', point: 'afterAllTickets' }
+				]
+			}
+		},
+		defaultWorkflow: 'design'
+	};
+	const CHECK = { label: 'Fix rounds on a red check', text: 'up to 3, within the budget' };
+	const roundsOf = (label: string, rounds: number, text = `up to ${String(rounds)}`) => ({
+		label,
+		text
+	});
+	const FEEDBACK = (rounds: number) =>
+		roundsOf(
+			'Automatic rounds',
+			rounds,
+			`up to ${String(rounds)} per pull request, then only a Go starts another`
+		);
+
+	it('draws each cap at its default when factory.json leaves it out, and the check’s fix rounds on each Session that runs the check', async () => {
+		write(CAPS_LEFT_OUT);
+		const design = section(await page(), 'design');
+		// the build loop's own numbers, and the words a person reads
+		expect(LIMITS.fixRounds).toBe(3);
+		expect(CHECK.text).toBe(`up to ${String(LIMITS.fixRounds)}, within the budget`);
+		const expected: Record<string, { label: string; text: string }[]> = {
+			Preflight: [],
+			'Build each Ticket': [CHECK],
+			Lint: [roundsOf('Rounds of this Step', DEFAULT_ROUNDS), CHECK],
+			Polish: [CHECK],
+			'Feedback round': [FEEDBACK(AUTOMATIC_ROUNDS), CHECK],
+			Review: [],
+			'Review rounds': [roundsOf('Back to the Review', DEFAULT_REVIEW_FIX_ROUNDS), CHECK],
+			'Draft pull request': [],
+			'Conflict fix': [roundsOf('Fixes per pull request', DEFAULT_CONFLICTS.fixRounds), CHECK],
+			'Pull-check fix': [roundsOf('Fixes per pull request', DEFAULT_PULL_CHECKS.fixRounds), CHECK],
+			Publish: []
+		};
+		for (const [name, caps] of Object.entries(expected)) {
+			expect(capsOf(design, name), name).toEqual(caps);
+		}
+		// the defaults, in words
+		expect(capsOf(design, 'Lint')[0]?.text).toBe('up to 3');
+		expect(capsOf(design, 'Review rounds')[0]?.text).toBe('up to 2');
+		expect(capsOf(design, 'Feedback round')[0]?.text).toBe(
+			'up to 5 per pull request, then only a Go starts another'
+		);
+		// one dashed return line for each cap, none of them off
+		const lines = returnLines(design);
+		expect(lines).toEqual({ all: 12, off: 0, heads: 12 });
+		expect(Object.values(expected).flat()).toHaveLength(lines.all);
+	});
+
+	it('draws the numbers factory.json sets: the Step’s maxRounds, the Review rounds, the Pull-check fix and the Conflict fix', async () => {
+		write({
+			...CAPS_LEFT_OUT,
+			review: { fixRounds: 4 },
+			pullChecks: { enabled: true, fixRounds: 6 },
+			conflicts: { enabled: true, fixRounds: 7 },
+			workflows: {
+				design: {
+					steps: [
+						{
+							name: 'Lint',
+							prompt: 'Lint it.',
+							point: 'afterEachTicket',
+							until: 'it is clean',
+							maxRounds: 9
+						},
+						{ name: 'Polish', prompt: '/polish', point: 'afterAllTickets' }
+					]
+				}
+			}
+		});
+		const design = section(await page(), 'design');
+		expect(capsOf(design, 'Lint')).toEqual([roundsOf('Rounds of this Step', 9), CHECK]);
+		expect(capsOf(design, 'Review rounds')).toEqual([roundsOf('Back to the Review', 4), CHECK]);
+		expect(capsOf(design, 'Conflict fix')).toEqual([roundsOf('Fixes per pull request', 7), CHECK]);
+		expect(capsOf(design, 'Pull-check fix')).toEqual([
+			roundsOf('Fixes per pull request', 6),
+			CHECK
+		]);
+		// a Step with no until has no round of its own, only the check's
+		expect(capsOf(design, 'Polish')).toEqual([CHECK]);
+		// the Feedback round's cap is not a setting
+		expect(capsOf(design, 'Feedback round')[0]).toEqual(FEEDBACK(AUTOMATIC_ROUNDS));
+	});
+
+	it('draws a cap on a stage that is off as off, with the box', async () => {
+		// a repo that turns nothing on: the Conflict fix and the Pull-check fix are off with their caps
+		write({
+			...BASE,
+			review: { fixRounds: 0 },
+			workflows: { design: { prompt: 'Design it.' } },
+			defaultWorkflow: 'design'
+		});
+		const bare = section(await page(), 'design');
+		for (const name of ['Conflict fix', 'Pull-check fix', 'Review rounds']) {
+			expect(boxOf(bare, name).off, name).toBe(true);
+			expect(capsOf(bare, name), name).toHaveLength(2);
+		}
+		expect(capsOf(bare, 'Review rounds')[0]).toEqual(roundsOf('Back to the Review', 0));
+		for (const name of ['Build each Ticket', 'Feedback round']) {
+			expect(boxOf(bare, name).off, name).toBe(false);
+		}
+		// the Ticket, the Feedback round (two), and the three boxes that are off (two each)
+		expect(returnLines(bare)).toEqual({ all: 9, off: 6, heads: 9 });
+		for (const c of ['wm-return-off', 'wm-head-off', 'wm-cap-label', 'wm-cap']) {
+			expect(STYLE, c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
+		}
+		// with the Review switched off, its rounds are off with their line back to it
+		write({ ...BASE, review: { enabled: false } });
+		const none = section(await page(), 'no-workflow');
+		expect(boxOf(none, 'Review rounds').off).toBe(true);
+		expect(capsOf(none, 'Review rounds')[0]).toEqual(
+			roundsOf('Back to the Review', DEFAULT_REVIEW_FIX_ROUNDS)
+		);
+	});
+
+	it('draws no return line on a box with no round: the Preflight, the Review, the draft pull request, Publish and a missing Step', async () => {
+		write({ ...BASE, preflight: { enabled: true }, publish: true });
+		const none = section(await page(), 'no-workflow');
+		for (const name of ['Preflight', 'Review', 'Draft pull request', 'Publish', 'No Steps']) {
+			expect(capsOf(none, name), name).toEqual([]);
+		}
 	});
 
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {

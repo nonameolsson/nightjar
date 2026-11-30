@@ -1,7 +1,9 @@
 // The Workflows page of `nightjar ui`: one Workflow map per Workflow in the checkout's factory.json (GLOSSARY.md), each the fixed build loop in the order a build reaches it with that Workflow's Steps at their points. It reads factory.json on every request and shows no live state.
+import { conflictFixLimits, LIMITS, pullFixLimits } from './build.js';
 import { STAGE_TEXT, type Stage } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
-import { loadConfig, type Config } from './config.js';
+import { DEFAULT_REVIEW_FIX_ROUNDS, DEFAULT_ROUNDS, loadConfig, type Config } from './config.js';
+import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { escapeHtml as escape } from './markdown.js';
 import { why } from './say.js';
 
@@ -28,6 +30,27 @@ export type BoxKind =
 // Who does a box's work: the Coding agent in a Session, Nightjar's own code with no agent, or a person.
 export type Who = 'agent' | 'nightjar' | 'person';
 
+// What a round's cap limits: the fix rounds of a red check, the rounds of a Step with an `until`, the Review rounds, the fixes of a draft pull request, or the automatic Feedback rounds.
+export type CapKind = 'check' | 'until' | 'reviewRounds' | 'fix' | 'feedback';
+
+// A round's cap, drawn as a dashed return line on a box: how many times the work may go round again.
+export interface Cap {
+	readonly kind: CapKind;
+	// the most rounds, read from factory.json or from the default the build loop uses
+	readonly rounds: number;
+	// what the rounds are, in a few words
+	readonly label: string;
+	// the cap in words, as the return line says it
+	readonly text: string;
+	// the box the line returns to: the box's own kind for a loop on itself, the Review for the Review rounds
+	readonly returnsTo: BoxKind;
+	// whether the box it sits on is off, so a build never goes round
+	readonly off: boolean;
+}
+
+// A cap before its box's state is known.
+type BareCap = Omit<Cap, 'off'>;
+
 export interface MapBox {
 	readonly kind: BoxKind;
 	readonly name: string;
@@ -40,10 +63,14 @@ export interface MapBox {
 	readonly off: boolean;
 	// whether the stage runs only under `--watch`, on or off
 	readonly watchOnly: boolean;
+	// the box's own round, then the check's fix rounds when its Session runs the check; none for a box with no rounds
+	readonly caps: readonly Cap[];
 }
 
-// A box before its who and its state are known.
-type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly'>;
+// A box before its who, its state and its caps from the config are known; a Step's own cap is already on it.
+type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly' | 'caps'> & {
+	readonly caps?: readonly BareCap[];
+};
 
 export interface WorkflowMap {
 	// null for the "No Workflow" map: what a Feature with no **Workflow:** line gets when no defaultWorkflow is set
@@ -101,6 +128,14 @@ const OFF: Readonly<Record<BoxKind, (config: Config, never: ReadonlySet<Stage>) 
 	publish: (config) => config.publish !== true
 };
 
+const cap = (
+	kind: CapKind,
+	rounds: number,
+	label: string,
+	returnsTo: BoxKind,
+	text = `up to ${String(rounds)}`
+): BareCap => ({ kind, rounds, label, text, returnsTo });
+
 // A Workflow's Steps at their points: those after each Ticket first, then those after all Tickets, each in factory.json's order. With none, one box says so.
 function stepBoxes(flow: Workflow | undefined): BareBox[] {
 	const steps = flow?.steps ?? [];
@@ -109,8 +144,77 @@ function stepBoxes(flow: Workflow | undefined): BareBox[] {
 		...steps.filter((s) => s.point === 'afterEachTicket'),
 		...steps.filter((s) => s.point === 'afterAllTickets')
 	];
-	return ordered.map((s) => ({ ...box('step', s.name, 'steps'), point: s.point }));
+	return ordered.map((s) => {
+		// a Step runs again only while it has an `until`, as the build loop reads it
+		const rounds = s.maxRounds ?? DEFAULT_ROUNDS;
+		const own = s.until === undefined ? [] : [cap('until', rounds, 'Rounds of this Step', 'step')];
+		return { ...box('step', s.name, 'steps'), point: s.point, caps: own };
+	});
 }
+
+// The boxes whose Session runs the check, so a red check gets fix rounds in it: the Preflight and the Review change no file, a Publish and the draft pull request run no Session.
+const RUNS_CHECK: ReadonlySet<BoxKind> = new Set([
+	'tickets',
+	'step',
+	'feedback',
+	'reviewRounds',
+	'conflictFix',
+	'pullCheckFix'
+]);
+
+// The check's fix rounds on a box, from the build loop's own limit, and spent within the Session's budget.
+const checkCap = (on: BoxKind): BareCap =>
+	cap(
+		'check',
+		LIMITS.fixRounds,
+		'Fix rounds on a red check',
+		on,
+		`up to ${String(LIMITS.fixRounds)}, within the budget`
+	);
+
+// A box's own round besides the check's, each cap read where the build loop reads it: the config, else its default. A Step's own is on its box already.
+const CAP_OF: Readonly<Record<BoxKind, (config: Config) => BareCap[]>> = {
+	preflight: () => [],
+	tickets: () => [],
+	step: () => [],
+	noSteps: () => [],
+	feedback: () => [
+		cap(
+			'feedback',
+			AUTOMATIC_ROUNDS,
+			'Automatic rounds',
+			'feedback',
+			`up to ${String(AUTOMATIC_ROUNDS)} per pull request, then only a Go starts another`
+		)
+	],
+	review: () => [],
+	reviewRounds: (config) => [
+		cap(
+			'reviewRounds',
+			config.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS,
+			'Back to the Review',
+			'review'
+		)
+	],
+	pull: () => [],
+	conflictFix: (config) => [
+		cap(
+			'fix',
+			conflictFixLimits(config.conflicts).conflictFixRounds,
+			'Fixes per pull request',
+			'conflictFix'
+		)
+	],
+	pullCheckFix: (config) => [
+		cap(
+			'fix',
+			pullFixLimits(config.pullChecks).pullFixRounds,
+			'Fixes per pull request',
+			'pullCheckFix'
+		)
+	],
+	publish: () => []
+};
 
 // The boxes of each stage of the loop. A Record, so a stage added to the loop without a box does not compile.
 const BOXES: Readonly<Record<Stage, (flow: Workflow | undefined) => BareBox[]>> = {
@@ -138,12 +242,22 @@ function boxesOf(config: Config, name: string | null): MapBox[] {
 		...(stage === AFTER_PULL ? [box('pull', 'Draft pull request', null)] : []),
 		...BOXES[stage](flow)
 	]);
-	return [...loop, box('publish', 'Publish', null)].map((b) => ({
-		...b,
-		who: WHO[b.kind],
-		off: OFF[b.kind](config, never),
-		watchOnly: WATCH_ONLY.has(b.kind)
-	}));
+	return [...loop, box('publish', 'Publish', null)].map((b) => {
+		const off = OFF[b.kind](config, never);
+		const caps = [
+			...(b.caps ?? []),
+			...CAP_OF[b.kind](config),
+			...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind)] : [])
+		];
+		return {
+			...b,
+			who: WHO[b.kind],
+			off,
+			watchOnly: WATCH_ONLY.has(b.kind),
+			// a cap on a box that is off is off too
+			caps: caps.map((c) => ({ ...c, off }))
+		};
+	});
 }
 
 // The page's own ids, which no map may take.
@@ -197,20 +311,23 @@ const TOP = 8;
 // the characters of a 13px name that fit on one line of a box
 const FITS = 28;
 
+// the characters of a 12px line that fit past the indent of a cap's words
+const CAP_FITS = 26;
+
 // A name broken into lines that fit a box, at spaces where it can be, else mid-word.
-function wrap(text: string): string[] {
+function wrap(text: string, fits = FITS): string[] {
 	const lines: string[] = [];
 	let line = '';
 	for (const word of text.split(/\s+/).filter((w) => w !== '')) {
 		let rest = word;
-		while (rest.length > FITS) {
+		while (rest.length > fits) {
 			if (line !== '') lines.push(line);
-			lines.push(rest.slice(0, FITS));
+			lines.push(rest.slice(0, fits));
 			line = '';
-			rest = rest.slice(FITS);
+			rest = rest.slice(fits);
 		}
 		const next = line === '' ? rest : `${line} ${rest}`;
-		if (next.length > FITS) {
+		if (next.length > fits) {
 			lines.push(line);
 			line = rest;
 		} else {
@@ -221,10 +338,11 @@ function wrap(text: string): string[] {
 	return lines.length === 0 ? [''] : lines;
 }
 
-// One line of a box: its name, a Step's point, who does it (indented past its mark) or a state it is in.
+// One line of a box: its name, a Step's point, who does it (indented past its mark), a state it is in, or a round's cap, its label and then its words. `cap` is the index of the cap that a cap's line belongs to.
 interface Row {
-	readonly cls: 'wm-name' | 'wm-note' | 'wm-who' | 'wm-state';
+	readonly cls: 'wm-name' | 'wm-note' | 'wm-who' | 'wm-state' | 'wm-cap-label' | 'wm-cap';
 	readonly text: string;
+	readonly cap?: number;
 }
 
 interface Placed {
@@ -234,14 +352,18 @@ interface Placed {
 	readonly rows: readonly Row[];
 }
 
-// The lines of a box, top to bottom: its name, a Step's point, who does it, then the states it is in.
+// The lines of a box, top to bottom: its name, a Step's point, who does it, the states it is in, then each cap's label and words.
 function rowsOf(b: MapBox): Row[] {
 	return [
 		...wrap(b.name).map((text): Row => ({ cls: 'wm-name', text })),
 		...(b.point === undefined ? [] : [{ cls: 'wm-note', text: POINT_TEXT[b.point] } satisfies Row]),
 		{ cls: 'wm-who', text: WHO_TEXT[b.who] },
 		...(b.off ? [{ cls: 'wm-state', text: 'off in factory.json' } satisfies Row] : []),
-		...(b.watchOnly ? [{ cls: 'wm-state', text: 'under --watch only' } satisfies Row] : [])
+		...(b.watchOnly ? [{ cls: 'wm-state', text: 'under --watch only' } satisfies Row] : []),
+		...b.caps.flatMap((c, cap) => [
+			...wrap(c.label, CAP_FITS).map((text): Row => ({ cls: 'wm-cap-label', text, cap })),
+			...wrap(c.text, CAP_FITS).map((text): Row => ({ cls: 'wm-cap', text, cap }))
+		])
 	];
 }
 
@@ -278,7 +400,8 @@ function boxSvg({ box: b, y, height, rows }: Placed): string {
 	const spans = rows
 		.map(({ cls, text }, i) => {
 			const space = i < rows.length - 1 ? ' ' : '';
-			const x = cls === 'wm-who' ? BOX_X + PAD + MARK_W : BOX_X + PAD;
+			const flush = cls === 'wm-name' || cls === 'wm-note' || cls === 'wm-state';
+			const x = flush ? BOX_X + PAD : BOX_X + PAD + MARK_W;
 			return `<tspan class="${cls}" x="${n(x)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
@@ -293,6 +416,32 @@ function flowSvg(from: Placed, to: Placed): string {
 	const start = from.y + from.height;
 	const end = to.y;
 	return `<path class="wm-flow" d="M${n(x)} ${n(start)}V${n(end - 5)}"/><path class="wm-head" d="M${n(x - 4)} ${n(end - 6)}H${n(x + 4)}L${n(x)} ${n(end)}Z"/>`;
+}
+
+// How far a return line sits out from the box's right edge.
+const RETURN_OUT = 10;
+
+// Each cap's dashed return line, out of the box's right edge from its last line and back in: to the cap's first line for a loop on the box, else to the box it returns to, with an arrowhead where it goes in. A line on a box that is off is drawn dotted, with a hollow head.
+function returnsSvg(placed: readonly Placed[]): string {
+	const edge = BOX_X + BOX_W;
+	const middle = (p: Placed, row: number) => p.y + PAD + 8 + row * LINE;
+	const drawn: string[] = [];
+	for (const p of placed) {
+		for (const [i, c] of p.box.caps.entries()) {
+			const rows = p.rows.flatMap((r, at) => (r.cap === i ? [at] : []));
+			const from = middle(p, rows.at(-1) ?? 0);
+			const onItself = c.returnsTo === p.box.kind;
+			const target = placed.find((q) => q.box.kind === c.returnsTo);
+			const to = onItself || target === undefined ? middle(p, rows[0] ?? 0) : middle(target, 0);
+			const off = c.off ? ' wm-return-off' : '';
+			const head = c.off ? 'wm-head-off' : 'wm-return-head';
+			drawn.push(
+				`<path class="wm-return${off}" d="M${n(edge)} ${n(from)}H${n(edge + RETURN_OUT)}V${n(to)}H${n(edge + 6)}"/>`,
+				`<path class="${head}" d="M${n(edge + 6)} ${n(to - 4)}L${n(edge)} ${n(to)}L${n(edge + 6)} ${n(to + 4)}Z"/>`
+			);
+		}
+	}
+	return drawn.join('');
 }
 
 // A bracket beside each run of boxes that one stage of the Steps bar counts, with the stage's name.
@@ -332,6 +481,7 @@ function mapSvg(map: WorkflowMap): string {
 		flows.join('') +
 		bracketsSvg(placed) +
 		placed.map(boxSvg).join('') +
+		returnsSvg(placed) +
 		'</svg>'
 	);
 }
