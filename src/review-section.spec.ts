@@ -26,6 +26,17 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
+	it('lists the criteria under the Review, ticked when met and with the status in words otherwise', () => {
+		const criteria = [
+			{ ticket: 101, criterion: 'it escapes', status: 'met', evidence: 'src/a.ts:2' },
+			{ ticket: 101, criterion: 'it keeps', status: 'not met', evidence: 'src/a.ts:9' },
+			{ ticket: 102, criterion: 'it logs', status: 'unverified', evidence: '' }
+		] as const;
+		expect(reviewSection([review({ ...changes, criteria: [...criteria] })])).toContain(
+			'One bug.\n\n- [x] #101 it escapes (src/a.ts:2)\n- [ ] #101 not met: it keeps (src/a.ts:9)\n- [ ] #102 unverified: it logs'
+		);
+	});
+
 	it('lists what the last Review still asks for as open', () => {
 		const section = reviewSection([review(changes)]);
 		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');

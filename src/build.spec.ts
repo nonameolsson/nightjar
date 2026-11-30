@@ -6447,6 +6447,31 @@ describe('a Review round', () => {
 			);
 		});
 
+		it('lists each acceptance criterion the Review answered, ticked when met, and keeps a not met one a change request', async () => {
+			const world = makeWorld();
+			world.reviewAgent = (req) => ({
+				...reviewed(req, 'changes'),
+				review: {
+					verdict: 'changes',
+					summary: 'One criterion fails.',
+					issues: [{ file: 'a.ts', line: 2, problem: 'nit' }],
+					criteria: [
+						{ ticket: 1, criterion: 'it escapes once', status: 'met', evidence: 'src/marks.ts:3' },
+						{
+							ticket: 1,
+							criterion: 'it keeps marks',
+							status: 'not met',
+							evidence: 'src/marks.ts:9'
+						}
+					]
+				}
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(body(world)).toContain('- [x] #1 it escapes once (src/marks.ts:3)');
+			expect(body(world)).toContain('- [ ] #1 not met: it keeps marks (src/marks.ts:9)');
+		});
+
 		it('lists no issues as open when the last Review raised none', async () => {
 			const world = makeWorld();
 			world.reviewAgent = (req) => reviewed(req, 'approve', []);

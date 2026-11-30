@@ -557,7 +557,8 @@ const reviewRequest = (): ReviewRequest => ({
 const verdict = {
 	verdict: 'changes',
 	summary: 'One bug.',
-	issues: [{ file: 'a.ts', line: 2, problem: 'off by one' }]
+	issues: [{ file: 'a.ts', line: 2, problem: 'off by one' }],
+	criteria: []
 };
 
 describe('the review', () => {

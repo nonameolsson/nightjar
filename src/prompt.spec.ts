@@ -73,6 +73,28 @@ describe('readReview', () => {
 	});
 });
 
+describe('readReview criteria', () => {
+	const base = { verdict: 'approve', summary: 's', issues: [] };
+	const met = { ticket: 1, criterion: 'c', status: 'met', evidence: 'a.ts:1' };
+
+	it('keeps well-formed criteria and drops malformed ones', () => {
+		const review = readReview({
+			...base,
+			criteria: [met, { ...met, status: 'maybe' }, { criterion: 'no ticket' }]
+		});
+		expect(review?.criteria).toEqual([met]);
+	});
+
+	it('reads a Review without criteria as an empty list', () => {
+		expect(readReview(base)?.criteria).toEqual([]);
+	});
+
+	it('leaves the verdict changes when a criterion is not met', () => {
+		const review = readReview({ ...base, criteria: [{ ...met, status: 'not met' }] });
+		expect(review?.verdict).toBe('changes');
+	});
+});
+
 describe('question rounds', () => {
 	it('counts its own question comments and nothing else', () => {
 		const asked = waitingCommentText({
