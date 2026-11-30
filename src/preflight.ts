@@ -3,7 +3,7 @@ import { resetOf, type CodingAgent } from './coding-agent.js';
 import { DEFAULT_PREFLIGHT } from './config.js';
 import type { Note } from './logbook.js';
 import type { PreflightAnswer } from './prompt.js';
-import { modelsOf, type LogEntry } from './spend.js';
+import { modelsOf, type Entry, type LogEntry } from './spend.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
 import type { Halt, WorkflowConfig } from './workflow.js';
 import type { Worktree } from './worktree.js';
@@ -21,6 +21,17 @@ export const PREFLIGHT_SENTENCE =
 // The words a run's Status note line and its pull request's headline end with, when its Preflight gave no answer.
 export const preflightMissText = (why: string) =>
 	`The Preflight gave no answer (${why}), so the build went on without it.`;
+
+// Whether this machine's ledger holds a `buildable` answer from an earlier Preflight for the branch, which the next Go does not ask for again. Questions, out of reach and no answer are not remembered, so the next Go runs it once more; another machine has no such line and runs it once more too.
+export const preflightRemembered = (
+	entries: readonly Entry[],
+	repo: string,
+	branch: string
+): boolean =>
+	entries.some(
+		(e) =>
+			e.step === 'preflight' && e.repo === repo && e.branch === branch && e.answer === 'buildable'
+	);
 
 // What the Preflight works with: the run's seams and worktree, and how the run shows and logs it.
 export interface PreflightContext {

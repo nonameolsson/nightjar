@@ -20,7 +20,12 @@ import {
 	type FaultRun
 } from './fault.js';
 import { pullChecksReport } from './gate.js';
-import { PREFLIGHT_SENTENCE, preflight, preflightMissText } from './preflight.js';
+import {
+	PREFLIGHT_SENTENCE,
+	preflight,
+	preflightMissText,
+	preflightRemembered
+} from './preflight.js';
 import {
 	feedbackRound,
 	feedbackRounds,
@@ -865,6 +870,10 @@ class FeatureRun {
 	private async runPreflight(): Promise<Step | PreflightStop> {
 		const on = this.setup.preflight;
 		if (on?.enabled !== true || this.built.size > 0) return NEXT;
+		// a `buildable` this machine's ledger holds for the branch is not asked for twice, so a Go after a pause at the day's limit goes on to the Tickets
+		if (preflightRemembered(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch)) {
+			return NEXT;
+		}
 		const day = this.dailyPause();
 		if (day !== null) return { kind: 'paused', why: day };
 		this.place = { kind: 'preflight' };
