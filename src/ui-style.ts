@@ -59,6 +59,12 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .left { container: board / inline-size; min-width: 0; }
 .head { display: none; }
 .mats { display: flex; flex-direction: column; }
+.mat[data-state="waiting"] { order: 1; }
+.mat[data-state="building"] { order: 2; }
+.mat[data-state="pull"] { order: 3; }
+.mat[data-state="queue"] { order: 4; }
+.mat[data-state="shelf"] { order: 5; }
+.mat[data-state="merged"] { order: 6; }
 .mat { --h: var(--blue); margin-bottom: 20px; }
 .mat[data-state="waiting"] { --h: var(--ask); }
 .mat[data-state="queue"] { --h: var(--purple); }
@@ -322,12 +328,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
 	.mat { flex: 1 1 0; margin-bottom: 0; min-width: 0; }
-	.mat[data-state="shelf"] { order: 1; }
-	.mat[data-state="queue"] { order: 2; }
-	.mat[data-state="building"] { order: 3; }
-	.mat[data-state="waiting"] { order: 4; }
-	.mat[data-state="pull"] { order: 5; }
-	.mat[data-state="merged"] { order: 6; }
+	.mat[data-state] { order: 0; }
 	.mat[data-folded="true"] { flex: none; margin-bottom: 0; width: 44px; }
 	.mat[data-folded="true"] .tab { flex-direction: column; padding: 6px 0; }
 	.mat[data-folded="true"] button.fold { order: -1; }

@@ -43,6 +43,7 @@ import {
 	NO_PULLS_HOST,
 	type CodeHostReader,
 	type OpenFact,
+	type PullsKnown,
 	type PullsView
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
@@ -368,7 +369,7 @@ function overviewShelf(all: Features, lists: Lists, links: Links): string {
 
 // What a Pull request card says of its pull request, in plain words: what the Code host said of it, or that the page cannot tell
 function pullSaid(c: PullCard): string {
-	if (unknownPull(c)) return PULL_UNKNOWN;
+	if (c.unsure !== undefined) return c.unsure;
 	const words = pullBits(c.open).map((b) => b.text);
 	return words.join(', ');
 }
@@ -593,6 +594,8 @@ interface PullCard extends FeatureCard {
 	// the run that opened it or last pushed to it, while status.json's recent events hold it, and how many of those runs were the Feature's
 	readonly done?: Completed;
 	readonly runs?: number;
+	// what the page lacks to tell its state, while it knows it only from a Logbook
+	readonly unsure?: string;
 }
 // What a Pull request card says of its open pull request. Each is absent when the Code host cannot say.
 interface PullLines {
@@ -612,8 +615,19 @@ interface MergedCard extends FeatureCard {
 	readonly at: string;
 }
 type PullOf = NonNullable<StandingAnswer['pull']>;
-// What a Pull request card says of its state, while the page knows a pull request only from a Logbook
-const PULL_UNKNOWN = 'state unknown: this Code host does not list pull requests';
+// What a Pull request card says of its state, while the page knows a pull request only from a Logbook: what is missing
+function pullUnsure(reader: PullsKnown['reader'] | undefined): string {
+	switch (reader) {
+		case 'unread':
+			return 'state unknown: the Code host has not been read yet';
+		case 'listOnly':
+			return 'state unknown: this Code host lists pull requests but does not say which merged';
+		case 'full':
+			return 'state unknown: the Code host has not said what became of this pull request yet';
+		default:
+			return 'state unknown: this Code host does not list pull requests';
+	}
+}
 // What Merged says while the page cannot tell a merged pull request from an open one
 const MERGED_UNKNOWN = 'not available from this Code host';
 
@@ -627,8 +641,8 @@ const STANDING_WORDS: Readonly<Record<Standing, string>> = {
 	merged: STATE_WORDS.merged
 };
 
-// The Mats stacked, what needs the person first
-const BOARD_ORDER: Standing[] = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'];
+// The Mats in the page's source, so Tab and a screen reader meet them in the columns' order, left to right. Stacked they are moved by CSS, what needs the person first (src/ui-style.ts).
+const BOARD_ORDER: Standing[] = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'];
 
 // What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it. As text unless `html`, which marks a time up for the browser.
 function notesOf(card: FeatureCard, html = false): string[] {
@@ -995,6 +1009,7 @@ function features(view: FactoryView, lists: Lists, code?: PullsView): Features {
 			...own(id),
 			url: pull.url,
 			since: pull.at,
+			...(pull.state === 'open' ? {} : { unsure: pullUnsure(code?.known.reader) }),
 			...(read === undefined
 				? {}
 				: {
@@ -1253,11 +1268,12 @@ function pullRequestCard(card: PullCard, links: Links): string {
 	const opened = card.since === '' ? '' : ` <small>opened ${stampHtml(card.since)}</small>`;
 	const link = `<p>${pullCardLink(card)}${opened}</p>`;
 	const bits = pullBits(card.open);
-	const said = unknownPull(card)
-		? `<p class="meta">${PULL_UNKNOWN}</p>`
-		: bits.length === 0
-			? ''
-			: `<p class="meta facts">${bits.map((b) => b.html).join(' · ')}</p>`;
+	const said =
+		card.unsure !== undefined
+			? `<p class="meta">${escape(card.unsure)}</p>`
+			: bits.length === 0
+				? ''
+				: `<p class="meta facts">${bits.map((b) => b.html).join(' · ')}</p>`;
 	const now = `<p class="label">${STANDING_WORDS.pull}</p>${link}${said}`;
 	return nest(
 		'pull',
@@ -1275,9 +1291,6 @@ function mergedCard(card: MergedCard, links: Links): string {
 	const now = `<p class="label">${STANDING_WORDS.merged}</p><p>${pullLinkHtml(card.url, 'pull request')} <small>merged ${stampHtml(card.at)}</small></p>`;
 	return nest('merged', card, links, '', now + notesHtml(card), '');
 }
-
-// Whether the page knows a Pull request card's pull request only from a Logbook
-const unknownPull = (card: PullCard) => card.answer?.pull?.state !== 'open';
 
 const SHELF_CANNOT = 'Shelf is not available from this Tracker';
 

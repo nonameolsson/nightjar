@@ -326,7 +326,7 @@ describe('the page over what it read of the Tracker', () => {
 
 		it('is a Mat between Queue and Merged, newest update first, with its tally', async () => {
 			const html = panels({ last: await read(shelfTracker()), fault: null });
-			const states = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'];
+			const states = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'];
 			const pos = (s: string) => board(html).indexOf(`<section class="mat" data-state="${s}"`);
 			expect(pos('waiting')).toBeGreaterThanOrEqual(0);
 			expect(states.map(pos)).toEqual(states.map(pos).sort((a, b) => a - b));

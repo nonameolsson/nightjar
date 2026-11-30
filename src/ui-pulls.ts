@@ -217,9 +217,10 @@ export function pullFacts(
 		url: p.url,
 		...(p.openedAt === undefined ? {} : { at: p.openedAt })
 	});
-	// the oldest open pull request of a Feature, should it have two
+	// the oldest open pull request of a Feature, should it have two; the repo lists every Nightjar user's, so only the person's own count
 	for (const p of cache.open) {
-		if (p.feature !== undefined && !facts.has(p.feature)) facts.set(p.feature, asOpen(p));
+		if (p.mine === true && p.feature !== undefined && !facts.has(p.feature))
+			facts.set(p.feature, asOpen(p));
 	}
 	const settledOf = (url: string): PullFact | undefined => {
 		const s = cache.settled[url];

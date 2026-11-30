@@ -1375,7 +1375,9 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('<section class="mat" data-state="queue"');
 		for (const state of ['waiting', 'building', 'queue'])
 			expect(page).toMatch(
-				new RegExp(`data-state="${state}" data-folded="false"><div class="tab"><h2>[^<]*</h2><button`)
+				new RegExp(
+					`data-state="${state}" data-folded="false"><div class="tab"><h2>[^<]*</h2><button`
+				)
 			);
 	});
 
@@ -1624,11 +1626,11 @@ describe('nightjar ui board', () => {
 		});
 	});
 
-	it('reads the Board with Waiting on you first, then Building, Pull request, Queue, Shelf and Merged', async () => {
+	it("puts the Mats in the page's source in the columns' order, so Tab and a screen reader meet them left to right", async () => {
 		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();
 		const page = (await get('/')).text;
-		const order = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((state) =>
+		const order = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((state) =>
 			page.indexOf(`<section class="mat" data-state="${state}"`)
 		);
 		expect(order.every((i) => i >= 0)).toBe(true);
@@ -2275,21 +2277,18 @@ describe('nightjar ui audit fixes', () => {
 		expect(rule(style, '.mats')).toContain('flex-direction: column');
 		const block = wide(style);
 		expect(block).toContain('.mats { align-items: flex-start; flex-direction: row;');
-		const placed = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'].map((s) =>
-			Number(new RegExp(`\\.mat\\[data-state="${s}"\\] \\{ order: (\\d+);`).exec(block)?.[1])
-		);
-		expect(placed).toEqual([1, 2, 3, 4, 5, 6]);
+		// the columns follow the page's source, so none is moved
+		expect(block).toContain('.mat[data-state] { order: 0; }');
 		// equal widths, top-aligned, and nothing in a column that scrolls on its own
 		expect(block).toContain('.mat { flex: 1 1 0;');
 		for (const l of [rule(style, '.mat'), rule(style, '.mats'), rule(style, '.lines'), block])
 			expect(l).not.toMatch(/overflow(-[xy])?: (auto|scroll)/);
-		// below it they stack in the page's own order, what needs the person first
-		const order = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((s) =>
-			page.indexOf(`<section class="mat" data-state="${s}"`)
+		// below it they stack, what needs the person first, by CSS: the source keeps the columns' order
+		const stacked = ['waiting', 'building', 'pull', 'queue', 'shelf', 'merged'].map((s) =>
+			Number(new RegExp(`\\.mat\\[data-state="${s}"\\] \\{ order: (\\d+); \\}`).exec(style)?.[1])
 		);
-		expect(order.every((i) => i >= 0)).toBe(true);
-		expect(order).toEqual([...order].sort((a, b) => a - b));
-		expect(page).toContain('<div class="mats"><section class="mat" data-state="waiting"');
+		expect(stacked).toEqual([1, 2, 3, 4, 5, 6]);
+		expect(page).toContain('<div class="mats"><section class="mat" data-state="shelf"');
 	});
 
 	it("gives each Mat's heading a dot, its name, its count and one sentence, and an empty one says none", async () => {
@@ -2336,12 +2335,14 @@ describe('nightjar ui audit fixes', () => {
 	it('folds a Mat with a button that shows its state in aria-expanded, and starts Merged folded', async () => {
 		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();
-		const board = ((await get('/')).text.split('<div class="table">')[0] ?? '');
+		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
 			expect(board).toContain(
 				`<button type="button" class="fold" data-mat="${state}" aria-expanded="true" aria-controls="mat-${state}"`
 			);
-		expect(board).toContain('class="fold" data-mat="merged" aria-expanded="false" aria-controls="mat-merged"');
+		expect(board).toContain(
+			'class="fold" data-mat="merged" aria-expanded="false" aria-controls="mat-merged"'
+		);
 		expect(board).toContain('<section class="mat" data-state="merged" data-folded="true">');
 		expect(board).toContain('<section class="mat" data-state="queue" data-folded="false">');
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'])
@@ -2359,14 +2360,24 @@ describe('nightjar ui audit fixes', () => {
 		expect(coarse).toContain('button.fold, a.act');
 		expect(coarse).toContain('button.fold { height: 44px; min-width: 44px; width: 44px; }');
 		// the one focus rule covers every button
-		expect(rule(sheet, 'a:focus-visible, button:focus-visible')).toContain('outline: 2px solid var(--accent)');
+		expect(rule(sheet, 'a:focus-visible, button:focus-visible')).toContain(
+			'outline: 2px solid var(--accent)'
+		);
 		expect(rule(sheet, 'button.fold')).not.toContain('outline');
 	});
 
 	describe("the Mats' folds in the browser", () => {
-		type El = { dataset: Record<string, string>; setAttribute: (k: string, v: string) => void; attrs: Record<string, string>; closest: (s: string) => unknown };
+		type El = {
+			dataset: Record<string, string>;
+			setAttribute: (k: string, v: string) => void;
+			attrs: Record<string, string>;
+			closest: (s: string) => unknown;
+		};
 		// the page's script over a Board of two Mats, a stand-in storage and one click on a fold button
-		const run = async (storage: { getItem: (k: string) => string | null; setItem: (k: string, v: string) => void }) => {
+		const run = async (storage: {
+			getItem: (k: string) => string | null;
+			setItem: (k: string, v: string) => void;
+		}) => {
 			await open();
 			const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
 			const mat = (name: string, folded: boolean) => {
@@ -2383,13 +2394,17 @@ describe('nightjar ui audit fixes', () => {
 				return { section, button };
 			};
 			const mats = { queue: mat('queue', false), merged: mat('merged', true) };
-			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = { dataset: {} };
+			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+				dataset: {}
+			};
 			runInNewContext(script, {
 				matchMedia: noMedia,
 				requestAnimationFrame: (f: () => void) => f(),
 				document: {
-					getElementById: (id: string) => (id === 'panels' ? panels : { dataset: {}, innerHTML: '', textContent: '' }),
-					querySelectorAll: (sel: string) => (sel === 'button[data-mat]' ? [mats.queue.button, mats.merged.button] : [])
+					getElementById: (id: string) =>
+						id === 'panels' ? panels : { dataset: {}, innerHTML: '', textContent: '' },
+					querySelectorAll: (sel: string) =>
+						sel === 'button[data-mat]' ? [mats.queue.button, mats.merged.button] : []
 				},
 				localStorage: storage,
 				EventSource: function EventSource() {
@@ -2398,13 +2413,20 @@ describe('nightjar ui audit fixes', () => {
 				setInterval: () => 0
 			});
 			const click = (name: 'queue' | 'merged') =>
-				panels.onclick?.({ target: { closest: (s: string) => (s === 'button[data-mat]' ? mats[name].button : null) } });
+				panels.onclick?.({
+					target: { closest: (s: string) => (s === 'button[data-mat]' ? mats[name].button : null) }
+				});
 			return { mats, click };
 		};
 
 		it('folds and unfolds on a click, keeps the choice in local storage and draws it again on a reload', async () => {
 			const kept: Record<string, string> = {};
-			const storage = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => { kept[k] = v; } };
+			const storage = {
+				getItem: (k: string) => kept[k] ?? null,
+				setItem: (k: string, v: string) => {
+					kept[k] = v;
+				}
+			};
 			const first = await run(storage);
 			expect(first.mats.merged.section.dataset.folded).toBe('true');
 			expect(first.mats.merged.button.attrs['aria-expanded']).toBe('false');

@@ -72,11 +72,14 @@ async function drafted(host: FakeCodeHost, feature: string, logged = false): Pro
 	return pull;
 }
 
+// The Features the person has on their Tracker lists, unless a look says otherwise: the specs' own, 1 to 29
+const MINE = Array.from({ length: 29 }, (_, i) => String(i + 1));
+
 // One look of the watch at `now`, as the page makes one a minute; `onLists` are the Features on the person's Tracker lists
 async function look(
 	host: CodeHostReader | undefined,
 	now = at,
-	onLists: readonly string[] = []
+	onLists: readonly string[] = MINE
 ): Promise<PullsKnown> {
 	const watch = watchPulls({
 		root,
@@ -125,6 +128,17 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(mat(html, 'shelf')).not.toContain('Reports');
 		// Nightjar is off, and the page still shows its pull requests
 		expect(html).toContain('<span class="state">off</span>');
+	});
+
+	it("never shows another person's open pull request, though the repo lists everyone's and the Tracker lists are incomplete", async () => {
+		const host = new FakeCodeHost();
+		const his = await drafted(host, '40');
+		// Feature 40 is on none of Ann's lists, and the Shelf was cut: the page cannot rule the Feature out by what it lists
+		const lists = await read(tracker({ '1': 'Mine' }));
+		const html = page(await look(host, at, []), lists);
+		expect(html).not.toContain(his.url);
+		expect(mat(html, 'pull')).toContain('<h2>Pull request</h2><i class="tally">0</i>');
+		expect(readPulls(pullsPath(root))?.open[0]?.mine).toBeUndefined();
 	});
 
 	it('marks a published pull request published, and shows its Pull checks and a conflict', async () => {
@@ -420,8 +434,11 @@ describe('reading the Code host', () => {
 		];
 		for (const code of readers) {
 			const html = page(await look(code), lists);
-			const text = 'state unknown: this Code host does not list pull requests';
-			expect(cardOf(html, 'pull', 'Nineteen')).toContain(text);
+			const said = (c: CodeHostReader | undefined) =>
+				c?.openPulls !== undefined && c.pullState === undefined
+					? 'state unknown: this Code host lists pull requests but does not say which merged'
+					: 'state unknown: this Code host does not list pull requests';
+			expect(cardOf(html, 'pull', 'Nineteen')).toContain(said(code));
 			expect(mat(html, 'merged')).toContain('not available from this Code host');
 			expect(mat(html, 'shelf')).not.toContain('Nineteen');
 		}
@@ -431,7 +448,7 @@ describe('reading the Code host', () => {
 describe('the in-process server', () => {
 	it('shows Pull request from the Code host it was given', async () => {
 		const host = new FakeCodeHost();
-		await drafted(host, '20');
+		await drafted(host, '20', true);
 		ui = await startUi({
 			root,
 			port: 0,
