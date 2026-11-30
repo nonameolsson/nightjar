@@ -339,6 +339,44 @@ describe('nightjar init asks, never guesses', () => {
 		expect(said).not.toContain('line 10\n');
 	});
 
+	it('runs the setup command before the check', async () => {
+		await init([], withSh(), [
+			'init',
+			'--yes',
+			'--setup',
+			'echo installed > ready.txt',
+			'--check',
+			'test -f ready.txt'
+		]);
+		const said = out.join('\n');
+		expect(said).toContain('running the setup once on this checkout: echo installed > ready.txt');
+		expect(said).toContain('the setup passes');
+		expect(said).toContain('the check passes');
+		expect(said).not.toContain('fails right now');
+	});
+
+	it('says a failed setup, shows its output and skips the check', async () => {
+		await init([], withSh(), [
+			'init',
+			'--yes',
+			'--setup',
+			'echo no network; exit 1',
+			'--check',
+			'true'
+		]);
+		const said = out.join('\n');
+		expect(said).toContain('the setup fails');
+		expect(said).toContain('no network');
+		expect(said).not.toContain('running the check once');
+	});
+
+	it('runs no setup under --setup none', async () => {
+		writeFileSync(join(m.root, 'package-lock.json'), '{}');
+		await init([], withSh(), ['init', '--yes', '--setup', 'none', '--check', 'true']);
+		expect(out.join('\n')).not.toContain('running the setup');
+		expect(out.join('\n')).toContain('running the check once');
+	});
+
 	it('writes the setup command the --setup flag names', async () => {
 		expect(
 			await init([], {}, ['init', '--yes', '--check', 'make check', '--setup', 'make deps'])

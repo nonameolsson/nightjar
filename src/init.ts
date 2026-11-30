@@ -851,9 +851,26 @@ function ignoreFactory(root: string): void {
 
 const CHECK_TAIL_LINES = 30;
 
-// Runs the check once on the checkout as it is, and says whether it passes; it never fails init.
+function printTail(output: string): void {
+	const tail = output.trimEnd().split('\n').slice(-CHECK_TAIL_LINES);
+	if (tail.length === 0 || tail[0] === '') return;
+	say(`the last ${String(tail.length)} lines of its output:`);
+	for (const line of tail) console.log(`  ${line}`);
+}
+
+// Runs the setup once, then the check, on the checkout as it is, and says whether each passes; a failed setup skips the check. It never fails init.
 async function reportCheck(o: InitOptions): Promise<void> {
-	const { check } = loadConfig(o.root);
+	const { check, setup } = loadConfig(o.root);
+	if (setup !== undefined) {
+		say(`running the setup once on this checkout: ${setup}`);
+		const set = await runCheck(setup, o.root, o.env);
+		if (!set.ok) {
+			say('the setup fails, so the check was not run; fix it, then run the check yourself');
+			printTail(set.tail);
+			return;
+		}
+		say('the setup passes');
+	}
 	say(`running the check once on this checkout: ${check}`);
 	const got = await runCheck(check, o.root, o.env);
 	if (got.ok) {
@@ -861,11 +878,7 @@ async function reportCheck(o: InitOptions): Promise<void> {
 		return;
 	}
 	say('the check fails right now, so every Ticket will stop');
-	const tail = got.tail.trimEnd().split('\n').slice(-CHECK_TAIL_LINES);
-	if (tail.length > 0 && tail[0] !== '') {
-		say(`the last ${String(tail.length)} lines of its output:`);
-		for (const line of tail) console.log(`  ${line}`);
-	}
+	printTail(got.tail);
 }
 
 // The settings init leaves out, named once after it writes, with where the README explains them.
