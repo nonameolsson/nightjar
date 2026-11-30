@@ -1540,7 +1540,8 @@ describe('nightjar init on a terminal', () => {
 			Object.assign(github, { gh: failing });
 			expect(await tourUi([true, '', true])).toBe(1);
 			expect(err.join('\n')).toContain('made before it: #1. Nothing was undone.');
-			expect(out.join('\n')).not.toContain('From here on');
+			expect(err.join('\n')).toContain('nightjar create');
+			expect(out.join('\n')).toContain('From here on');
 		});
 
 		it('says why a Tracker without a Ticket type makes none, and ends with the recap', async () => {

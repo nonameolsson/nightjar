@@ -1193,7 +1193,14 @@ export async function runInit(given: InitOptions): Promise<number> {
 	// the tour: a person at a terminal, in a repo this run set up
 	if (wrote && terminal !== undefined && !o.noTour && checked.adapters !== null) {
 		const made = await makeFirstFeature(o, terminal, checked.adapters.writer);
-		if (made === 1) return 1;
+		if (made === 1) {
+			// the lines above name whatever was made before the fault; the setup itself is done
+			console.error(
+				'nightjar: your setup is written, but the first Feature was not made in full: keep or remove what is named above on the Tracker, then write one with `nightjar create`.'
+			);
+			console.log(recapOf());
+			return 1;
+		}
 		const { ready } = checked;
 		if (made !== null && ready !== null && o.build !== undefined) {
 			const first: FirstFeature = {
