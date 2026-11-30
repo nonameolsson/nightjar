@@ -86,23 +86,23 @@ export function fakeCodeHostSubject(codeHost: FakeCodeHost): CodeHostSubject {
 				),
 			threads: (pull) =>
 				Promise.resolve(
-					codeHost.reviewThreads
+					codeHost.lineThreads
 						.filter((t) => t.pull === pull.id)
 						.map((t) => ({
 							// a thread is named by its first comment
 							id: t.comments[0]?.id ?? '',
 							path: t.path,
-							line: t.line,
+							line: t.line ?? 0,
 							comments: t.comments.map((c) => ({ author: c.author, body: c.body })),
 							resolved: t.resolved
 						}))
 				),
 			reply: (pull, thread, said) => {
-				const found = codeHost.reviewThreads.find(
+				const found = codeHost.lineThreads.find(
 					(t) => t.pull === pull.id && t.comments[0]?.id === thread
 				);
 				if (found === undefined) {
-					return Promise.reject(new Error(`the fake Code host has no Review thread ${thread}`));
+					return Promise.reject(new Error(`the fake Code host has no thread ${thread}`));
 				}
 				return Promise.resolve(codeHost.replyInThread(pull, found, said));
 			}

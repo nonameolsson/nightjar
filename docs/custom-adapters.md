@@ -265,12 +265,15 @@ To post the build's last Review as a code review, with a Review thread on the li
 		// diff first: each issue whose file and line are on the new side of the diff starts a thread
 		// of its own on that line, two issues on one line two threads, whose first comment is
 		// threadText(issue). Every other issue (no line, a line or a file the diff lacks) goes in the
-		// top text, which is reviewText(review, thoseIssues). The verdict changes none of this: never
-		// approve or request changes.
+		// top text, which is reviewText(review, thoseIssues, earlier). The verdict changes none of this:
+		// never approve or request changes. Before posting, resolve each unresolved thread for which
+		// resolvedByLaterReview(comments, signedInLogin) holds, without a reply in it, and pass the
+		// link of the last review postReview posted on this pull request as `earlier` (none for the
+		// first). Never edit or dismiss that earlier review.
 		postReview: todo('postReview'),
 ```
 
-`placeIssues(issues, onDiff)`, `reviewText` and `threadText` are exported from `@nonameolsson/nightjar`, so your Code host sorts and words the Review as the built-in ones do. Both texts end with the footer, so `feedback` leaves them out; a person's reply in a thread is a line comment like any other, and counts as a person engaging in `nightjarDrafts`.
+`placeIssues(issues, onDiff)`, `reviewText`, `threadText` and `resolvedByLaterReview` are exported from `@nonameolsson/nightjar`, so your Code host sorts, words and resolves the Review as the built-in ones do. Both texts end with the footer, so `feedback` leaves them out; a person's reply in a thread is a line comment like any other, and counts as a person engaging in `nightjarDrafts`. `resolvedByLaterReview` takes a thread's comments, oldest first, each `{ author, body }`: it holds for a Review thread (the signed-in account started it with a comment that ends with the footer) in which no person replied (no later comment is by another login or lacks the footer). A thread a person started is never one, even after Nightjar answered in it, so it is never resolved; nor is a Review thread a person replied in, which stays open until a person resolves it.
 
 ## Test the module
 

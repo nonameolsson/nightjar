@@ -83,10 +83,18 @@ function only<T>(list: readonly T[], what: string): T {
 	return first;
 }
 
-// the one review posted, which the link postReview gave names
-async function posted(bench: ReviewBench, pull: Pull, got: PostedReview): Promise<ShownReview> {
+// the review just posted, the `count`th on the pull request, which the link postReview gave names
+async function posted(
+	bench: ReviewBench,
+	pull: Pull,
+	got: PostedReview,
+	count = 1
+): Promise<ShownReview> {
 	assert.ok(got.url !== '', 'postReview gives the link of the review it posted');
-	const review = only(await bench.reviews(pull), 'review on the pull request');
+	const all = await bench.reviews(pull);
+	assert.equal(all.length, count, `${String(count)} review(s) on the pull request`);
+	const review = all.at(-1);
+	assert.ok(review !== undefined);
 	assert.equal(review.url, got.url, 'the link postReview gave is the posted review');
 	assert.ok(endsWithFooter(review.body), `the top text ends with the footer:\n${review.body}`);
 	return review;
@@ -132,6 +140,21 @@ const TWO_BUGS: Review = {
 		{ file: 'src/a.ts', line: 3, problem: 'Escape the title.' }
 	]
 };
+
+// a later build's Review, with one issue on a line of the diff
+const ONE_LEFT: Review = {
+	verdict: 'changes',
+	summary: 'One bug left.',
+	issues: [{ file: 'src/a.ts', line: 8, problem: 'Still slow.' }]
+};
+
+// the thread on `place`, as `file:line`
+function at(list: readonly ShownThread[], place: string): ShownThread {
+	return only(
+		list.filter((t) => where(t) === place),
+		`thread on ${place}`
+	);
+}
 
 export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 	reviewCase(
@@ -257,6 +280,84 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 				assert.equal(before, false, 'nobody engaged in a new draft');
 				assert.equal(await engaged(host, pull), false, "Nightjar's own review engages nobody");
 			}
+		}
+	),
+
+	reviewCase(
+		"resolves the earlier Review's threads no person replied in when a later Review is posted, with no reply in them, and links the earlier review from the new one",
+		async ({ host, bench, pull, open }) => {
+			// another pull request's review and threads, which this pull request's reviews never touch
+			const other = await open('factory/2-b');
+			const elsewhere = await posted(bench, other, await host.postReview(other, TWO_BUGS));
+
+			const first = await posted(bench, pull, await host.postReview(pull, TWO_BUGS));
+			lacks(first.body, elsewhere.url);
+			lacks(first.body, pull.url);
+			const replied = at(await bench.threads(pull), 'src/a.ts:3');
+			await bench.reply(pull, replied.id, {
+				author: PERSON,
+				body: 'This one is intended.',
+				trusted: true
+			});
+
+			const second = await posted(bench, pull, await host.postReview(pull, ONE_LEFT), 2);
+			holds(second.body, '**Nightjar review: changes**');
+			holds(second.body, first.url);
+			assert.equal(
+				(await bench.reviews(pull))[0]?.body,
+				first.body,
+				"the earlier review's top text is unchanged"
+			);
+
+			const threads = await bench.threads(pull);
+			const resolved = at(threads, 'src/b.ts:4');
+			assert.equal(resolved.resolved, true, 'the thread nobody replied in is resolved');
+			assert.equal(resolved.comments.length, 1, 'with no reply in it');
+			const kept = at(threads, 'src/a.ts:3');
+			assert.equal(kept.resolved, false, 'the thread a person replied in stays open');
+			assert.deepEqual(
+				kept.comments.slice(1).map((c) => [c.author, c.body]),
+				[[PERSON, 'This one is intended.']]
+			);
+			const fresh = only(started([at(threads, 'src/a.ts:8')]), 'thread of the new Review');
+			holds(fresh.problem, 'Still slow.');
+
+			for (const t of await bench.threads(other)) {
+				assert.equal(t.resolved, false, `the other pull request's thread on ${where(t)} is open`);
+			}
+		}
+	),
+
+	reviewCase(
+		'never resolves a thread a person started, nor one Nightjar answered in a Feedback round',
+		async ({ subject, host, bench, pull }) => {
+			const feedbackBench = subject.bench;
+			if (feedbackBench === undefined || host.reply === undefined) return;
+			const asked = await feedbackBench.give(pull, {
+				kind: 'comment',
+				author: PERSON,
+				body: 'Why this name?',
+				trusted: true,
+				on: { path: 'src/a.ts', line: 2 }
+			});
+			await host.reply(pull, asked, 'Renamed it.');
+			await feedbackBench.give(pull, {
+				kind: 'comment',
+				author: PERSON,
+				body: 'Looks fine.',
+				trusted: true,
+				on: { path: 'src/b.ts', line: 3 }
+			});
+
+			await host.postReview(pull, TWO_BUGS);
+			await host.postReview(pull, ONE_LEFT);
+
+			const threads = await bench.threads(pull);
+			const answered = at(threads, 'src/a.ts:2');
+			assert.equal(answered.resolved, false, 'the thread Nightjar answered in stays open');
+			assert.equal(answered.comments.length, 2, 'with the question and its answer');
+			assert.equal(at(threads, 'src/b.ts:3').resolved, false, "the person's thread stays open");
+			assert.equal(at(threads, 'src/b.ts:4').resolved, true, "the earlier Review's thread is not");
 		}
 	),
 

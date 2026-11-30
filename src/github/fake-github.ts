@@ -153,6 +153,9 @@ const databaseId = (number: number) => 4_000_000 + number * 7;
 // GitHub's GraphQL id of a pull request, which its GraphQL mutations take, apart from its number.
 const nodeId = (number: number) => `PR_kwDO${String(number)}`;
 
+// GitHub's GraphQL id of a line thread, here named by the comment that started it.
+const threadNodeId = (first: number) => `PRRT_kwDO${String(first)}`;
+
 // GitHub's own paging: thirty to a page unless per_page says otherwise.
 function page<T>(list: readonly T[], query: URLSearchParams): T[] {
 	const size = Number(query.get('per_page') ?? 30);
@@ -219,6 +222,12 @@ export class FakeGitHub {
 	private readonly merged = new Set<number>();
 	// the diff of each pull request; none until a spec sets one
 	private readonly diffs = new Map<number, readonly DiffedFile[]>();
+	// the line threads resolved, by the id of the comment that started each
+	private readonly resolved = new Set<number>();
+	// each thread resolved, in order, by the id of the comment that started it
+	readonly resolutions: number[] = [];
+	// how many line threads GraphQL lists to a page; GitHub takes up to a hundred
+	threadsPage = 100;
 	private signedOut = false;
 	private labelsRefused = false;
 	// every call gh was asked, in order
@@ -313,7 +322,7 @@ export class FakeGitHub {
 					login: c.login,
 					body: c.body
 				})),
-				resolved: false
+				resolved: this.resolved.has(first.id)
 			}));
 	}
 
@@ -656,9 +665,15 @@ export class FakeGitHub {
 		return page(found, query).map((i) => this.renderPull(i));
 	}
 
-	// GraphQL as far as Nightjar asks: marking a draft pull request ready for review, by its node id.
+	// GraphQL as far as Nightjar asks: marking a draft pull request ready for review by its node id, listing a pull request's line threads, and resolving one.
 	private graphql(call: GhCall): Run {
 		const query = call.fields.query;
+		if (typeof query === 'string' && query.includes('resolveReviewThread')) {
+			return this.resolveThread(call);
+		}
+		if (typeof query === 'string' && query.includes('reviewThreads')) {
+			return this.renderThreads(call);
+		}
 		if (typeof query !== 'string' || !query.includes('markPullRequestReadyForReview')) {
 			return failed('gh: the fake GitHub knows no such GraphQL query');
 		}
@@ -674,6 +689,61 @@ export class FakeGitHub {
 		if (!pull.pull.draft) return failed('gh: Pull request is not a draft');
 		this.markReady(pull.number);
 		return ok({ data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } });
+	}
+
+	// A pull request's line threads, oldest first, `threadsPage` to a page, each with its first hundred comments; `number` must come as an integer, as `gh api -F` sends it.
+	private renderThreads(call: GhCall): Run {
+		const { owner, name, cursor } = call.fields;
+		const number = integerField(call, 'number');
+		if (`${String(owner)}/${String(name)}` !== this.repo) {
+			return failed(
+				`gh: Could not resolve to a Repository with the name '${String(owner)}/${String(name)}'.`
+			);
+		}
+		if (number === null || this.issues.get(number)?.pull === undefined) {
+			return failed(`gh: Could not resolve to a PullRequest with the number of ${String(number)}.`);
+		}
+		const all = this.lineThreads(number);
+		const from = typeof cursor === 'string' ? Number(cursor) : 0;
+		const listed = all.slice(from, from + this.threadsPage);
+		const end = from + listed.length;
+		return ok({
+			data: {
+				viewer: { login: this.person },
+				repository: {
+					pullRequest: {
+						reviewThreads: {
+							pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+							nodes: listed.map((t) => ({
+								id: threadNodeId(t.id),
+								isResolved: t.resolved,
+								comments: {
+									totalCount: t.comments.length,
+									nodes: t.comments
+										.slice(0, 100)
+										.map((c) => ({ author: { login: c.login }, body: c.body }))
+								}
+							}))
+						}
+					}
+				}
+			}
+		});
+	}
+
+	// Resolves a line thread by its node id, adding no comment to it.
+	private resolveThread(call: GhCall): Run {
+		const thread = this.lineComments.find(
+			(c) => c.inReplyTo === undefined && threadNodeId(c.id) === call.fields.id
+		);
+		if (thread === undefined) {
+			return failed(
+				`gh: Could not resolve to a node with the global id of '${String(call.fields.id)}'.`
+			);
+		}
+		this.resolved.add(thread.id);
+		this.resolutions.push(thread.id);
+		return ok({ data: { resolveReviewThread: { thread: { isResolved: true } } } });
 	}
 
 	private renderPull(issue: Issue) {

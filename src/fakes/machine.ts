@@ -34,6 +34,8 @@ for a in "$@"; do case "$a" in
   repos/o/r/pulls\?*) echo '[]'; exit 0 ;;
   repos/o/r/pulls|repos/o/r/pulls/9) echo '{"number":9,"html_url":"https://github.com/o/r/pull/9","body":"","head":{"sha":"abc123"}}'; exit 0 ;;
   repos/o/r/pulls/9/files*) echo '[]'; exit 0 ;;
+  repos/o/r/pulls/9/reviews\?*) echo '[]'; exit 0 ;;
+  graphql) echo '{"data":{"viewer":{"login":"ann"},"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}'; exit 0 ;;
   repos/o/r/pulls/9/reviews) echo '{"id":1,"html_url":"https://github.com/o/r/pull/9#pullrequestreview-1"}'; exit 0 ;;
   repos/o/r/issues|repos/o/r/issues/7) echo '{"id":1007,"number":7,"title":"t","body":"","state":"open","labels":[],"user":{"login":"ann"}}'; exit 0 ;;
   repos/o/r/issues/7/sub_issues) echo '{}'; exit 0 ;;

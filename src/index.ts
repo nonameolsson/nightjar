@@ -48,7 +48,16 @@ export type {
 	Review,
 	ReviewIssue
 } from './code-host.js';
-export { placeIssues, reviewText, threadText, type LineIssue } from './review-threads.js';
+export {
+	isReviewThread,
+	personReplied,
+	placeIssues,
+	resolvedByLaterReview,
+	reviewText,
+	threadText,
+	type LineIssue,
+	type ThreadComment
+} from './review-threads.js';
 export { FOOTER } from './footer.js';
 export type { AdapterContext, CodeHostFactory, TrackerFactory } from './adapter-module.js';
 export { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal, type SignalNames } from './signals.js';
@@ -58,7 +67,7 @@ export {
 	FakeCodeHost,
 	type FakePull,
 	type FakeReview,
-	type FakeReviewThread
+	type FakeLineThread
 } from './fakes/code-host.js';
 export { GitHubTracker } from './github/tracker.js';
 export { GitHubCodeHost } from './github/code-host.js';

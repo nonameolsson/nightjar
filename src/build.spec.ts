@@ -2766,7 +2766,7 @@ describe("the build's last Review on the pull request", () => {
 		expect(posted?.body).toContain('- `README.md`: Say how to use it.');
 		expect(posted?.body).not.toContain('It escapes twice.');
 		expect(
-			world.host.reviewThreads.map((t) => [t.path, t.line, t.comments[0]?.body, t.review])
+			world.host.lineThreads.map((t) => [t.path, t.line, t.comments[0]?.body, t.review])
 		).toEqual([['src/marks.ts', 3, `It escapes twice.${FOOTER}`, posted?.url]]);
 		expect(world.host.pulls[0]?.comments).toEqual([]);
 	});
@@ -2784,6 +2784,42 @@ describe("the build's last Review on the pull request", () => {
 		expect(world.host.pulls[0]?.comments).toEqual([
 			`**Nightjar review: changes**\n\nOne bug.\n\n- \`a.ts:2\`: nit${FOOTER}`
 		]);
+	});
+
+	it("leaves the earlier Review's threads on a rebuild that posts no Review, and resolves them on one that does", async () => {
+		const world = makeWorld();
+		world.reviewAgent = (req) =>
+			reviewed(req, 'approve', [{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' }]);
+		const d = deps(world);
+		const { createDraft, ...rest } = world.host;
+		const host: CodeHost = {
+			...rest,
+			createDraft: async (request) => {
+				const pull = await createDraft(request);
+				world.host.setDiff(pull, [{ path: 'src/marks.ts', hunks: [{ from: 1, to: 5 }] }]);
+				return pull;
+			}
+		};
+		const rebuild = async (over?: Parameters<typeof setup>[1]) => {
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.give(pull, { kind: 'review', author: 'bea', trusted: true, body: 'Rename it.' });
+			await buildFeature({ ...d, codeHost: host }, setup(world, over), '1');
+		};
+		const resolved = () => world.host.lineThreads.map((t) => t.resolved);
+
+		await buildFeature({ ...d, codeHost: host }, setup(world), '1');
+		expect(resolved()).toEqual([false]);
+
+		await rebuild({ review: { enabled: false } });
+		expect(world.host.reviews).toHaveLength(1);
+		expect(resolved()).toEqual([false]);
+
+		await rebuild();
+		const [first, second, ...more] = world.host.reviews;
+		expect(more).toEqual([]);
+		expect(second?.body).toContain(`Replaces [the earlier review](${first?.url ?? ''}).`);
+		expect(resolved()).toEqual([true, false]);
 	});
 });
 

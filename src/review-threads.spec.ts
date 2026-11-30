@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { FOOTER } from './footer.js';
 import type { Review, ReviewIssue } from './prompt.js';
-import { placeIssues, reviewText, threadText } from './review-threads.js';
+import {
+	isReviewThread,
+	personReplied,
+	placeIssues,
+	resolvedByLaterReview,
+	reviewText,
+	threadText,
+	type ThreadComment
+} from './review-threads.js';
 
 const onDiff = (file: string, line: number) => file === 'src/a.ts' && line >= 1 && line <= 5;
 
@@ -54,9 +62,44 @@ describe("a Review's text", () => {
 		);
 	});
 
+	it('links the earlier review it replaces after the issues', () => {
+		const earlier = 'https://code.example/pull/1#review-1';
+		expect(reviewText(review, review.issues.slice(1), earlier)).toBe(
+			`**Nightjar review: changes**\n\nTwo bugs.\n\n- \`README.md\`: Say how.\n\nReplaces [the earlier review](${earlier}).${FOOTER}`
+		);
+	});
+
 	it("starts a Review thread with the issue's problem, ending with the footer", () => {
 		expect(threadText({ file: 'src/a.ts', line: 3, problem: 'Escape it.' })).toBe(
 			`Escape it.${FOOTER}`
 		);
+	});
+});
+
+describe('which threads a later Review resolves', () => {
+	// the signed-in account is ann
+	const nightjar = (body: string) => ({ author: 'ann', body: `${body}${FOOTER}` });
+	const byHand = (body: string) => ({ author: 'ann', body });
+	const person = (body: string) => ({ author: 'bea', body });
+	const resolves = (...comments: ThreadComment[]) => resolvedByLaterReview(comments, 'ann');
+
+	it("resolves a Review thread nobody replied in, Nightjar's own replies aside", () => {
+		expect(resolves(nightjar('Escape it.'))).toBe(true);
+		expect(resolves(nightjar('Escape it.'), nightjar('Done.'))).toBe(true);
+	});
+
+	it('keeps a Review thread a person replied in, or one the signed-in account replied in without the footer', () => {
+		expect(personReplied([nightjar('Escape it.'), person('Intended.')], 'ann')).toBe(true);
+		expect(resolves(nightjar('Escape it.'), person('Intended.'), nightjar('Kept.'))).toBe(false);
+		expect(resolves(nightjar('Escape it.'), byHand('By hand.'))).toBe(false);
+	});
+
+	it('never takes a thread a person started for a Review thread, even one Nightjar answered in', () => {
+		expect(isReviewThread([person('Why?')], 'ann')).toBe(false);
+		expect(resolves(person('Why?'), nightjar('Renamed it.'))).toBe(false);
+		expect(isReviewThread([byHand('A note.')], 'ann')).toBe(false);
+		// the footer, but another login's
+		expect(isReviewThread([{ author: 'bea', body: `Copied.${FOOTER}` }], 'ann')).toBe(false);
+		expect(resolves()).toBe(false);
 	});
 });
