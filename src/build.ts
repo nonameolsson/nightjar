@@ -473,7 +473,7 @@ async function startFeature(
 	});
 	const ran = await ensureSetUp(deps, setup, tree, id, note);
 	if (ran !== null && !ran.ok) {
-		const why = `the setup command \`${ran.command}\` could not run`;
+		const why = `the setup command \`${ran.command}\` ${ran.again === undefined ? 'failed' : 'could not run again'}`;
 		return needsInfoStop(
 			deps,
 			{ feature, note, signals, tickets, built },
@@ -2356,7 +2356,7 @@ async function openRevisit(
 	// the worktree may be new, or reused with its dependencies gone; its check would fail on that, and no fix round mends it
 	const ran = await ensureSetUp(deps, setup, tree, feature.id, note);
 	if (ran !== null && !ran.ok) {
-		return leftAlone(deps, draft.pull, `the setup command \`${ran.command}\` could not run`);
+		return leftAlone(deps, draft.pull, `the setup command \`${ran.command}\` failed`);
 	}
 	const trailers = await tree.headTrailers();
 	if (![...trailers.keys()].some((k) => k.startsWith(TRAILER_PREFIX))) {

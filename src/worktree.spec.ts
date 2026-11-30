@@ -593,10 +593,12 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 });
 
 describe('the git worktree setup', () => {
+	let n = 0;
 	const opened = async () => {
 		const world = gitHarness();
-		world.moveBase('with-deps', '.gitignore', 'node_modules/\n.venv/\n');
-		const open = () => world.open('/unused', world.worktrees, 'factory/with-deps', 'with-deps', {});
+		const base = `with-deps-${String((n += 1))}`;
+		world.moveBase(base, '.gitignore', 'node_modules/\n.venv/\n');
+		const open = () => world.open('/unused', world.worktrees, `factory/${base}`, base, {});
 		return { open, tree: await open() };
 	};
 	const install = (tree: Worktree, dir: string) => {

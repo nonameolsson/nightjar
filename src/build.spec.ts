@@ -638,13 +638,14 @@ describe('worktree setup', () => {
 		await world.tracker.addSignal('3', 'ready');
 		await world.tracker.addSignal('1', 'go');
 		const checks = world.checks.length;
+		const pulls = world.host.pulls.length;
 		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
 
 		expect(world.checks).toHaveLength(checks);
 		expect(world.tracker.signalsOf('1')).toContain('needsInfo');
-		expect(world.tracker.said('1').at(-1)).toContain('could not run');
+		expect(world.tracker.said('1').at(-1)).toContain('could not run again');
 		expect(world.tracker.said('1').at(-1)).toContain('was gone');
-		expect(world.host.pulls).toEqual([]);
+		expect(world.host.pulls).toHaveLength(pulls);
 	});
 
 	it('stops the Feature with a comment saying why when it fails, and runs it again next time', async () => {
