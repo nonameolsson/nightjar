@@ -159,7 +159,7 @@ A warm paper-grey palette in two schemes, with five state hues kept to small obj
 - **Paper Wash** (`surface-2`, light #f7f7f5, dark #202020): hover rows, meters, code blocks, the hover of a control.
 - **Paper Shade** (`surface-3`, light #efeeec, dark #2c2c2c): the selected view tab and chip, the state tag, inline code.
 - **Ink** (`ink`, light #37352f, dark #d4d4d2): text. **Muted** (`muted`, light #66655f, dark #a3a3a1): secondary text, labels, meta.
-- **Hairline** (`line`, light #e9e9e7, dark #2f2f2f): every rule and border. **Pending** (`pending`, light #a3a29e, dark #5f5e5b): the dashed ring of a waiting Ticket and a hovered card's border.
+- **Hairline** (`line`, light #e9e9e7, dark #2f2f2f): every rule and border. **Pending** (`pending`, light #a3a29e, dark #5f5e5b): the dashed ring of a waiting Ticket, a hovered card's border, the rule under the Table's header row and the not-reached and not-needed Steps-bar segments.
 - **On Fill** (`on-fill`, light #ffffff, dark #191919): the check and bang drawn inside a filled mark.
 - **Scrim** (`scrim`, rgba(15, 15, 15, 0.25) light, rgba(0, 0, 0, 0.5) dark): the backdrop behind the drawer.
 
@@ -198,7 +198,7 @@ The page never scrolls as a whole: the bar (the mark, Board / Table / Overview, 
 
 **The Board is for triage.** Each state is a group: a 28px heading with a dot of the group's hue, its name and a bare count, then its Feature cards in a grid that fits as many as the width holds, at least 280px each (420px under Waiting on you, whose cards carry a reason and a Next step). With a Feature selected the Board splits into a flexible left column and a 340px sticky detail panel (24px gap); at 1260px and below the panel moves above the groups and stops sticking. **The Table is for comparing**: one 40px line per Feature, no cell wraps, the title and outcome cut with an ellipsis (the whole text in their `title`) while an action always stays in view; the state is its word after a dot of its hue; time and cost are right-aligned; the Progress cell lays the Tickets, the Steps bar and its words on one line. It scrolls sideways below a 36rem minimum. **The Overview** is hairline-ruled sections of plain lines.
 
-The Session page and the Logbook page share the bar (with a way back to the Board) and the scrolling region, and use the same column. Spacing steps are 4, 8, 12, 16 and 24px (a group's bottom margin is 20px). Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
+The Session page and the Logbook page share the bar (with a way back to the Board) and the scrolling region, and use the same column. Spacing steps are 4, 8, 12, 16 and 24px (off the scale: a group's bottom margin is 20px and the gap between its cards 10px). Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
 
 ## Elevation & Depth
 
@@ -209,7 +209,7 @@ Flat. Surfaces are told apart by a 1px Hairline and, for a hover or a selection,
 
 ## Shapes
 
-Soft, small radii. Controls (view tabs, action links, copy and close buttons), meters, code blocks and the Session page's `.run` blocks are 6px. Cards, the Feature detail panel and the drawer are 8px, and Steps-bar segments 2px. Chips and the run header's state tag are pills. Status marks and group dots are circles. The only borders are the 1px Hairline, the dashed ring of a waiting mark and the Pending hover of a card.
+Soft, small radii. Controls (view tabs, action links, copy and close buttons), meters, code blocks and the Session page's `.run` blocks are 6px. Cards, the Feature detail panel and the drawer are 8px, inline `code` 4px, and Steps-bar segments 2px. Chips and the run header's state tag are pills. Status marks and group dots are circles. The only borders are the 1px Hairline, the dashed ring of a waiting mark, the Pending hover of a card and the Pending rule under the Table's header row.
 
 ## Components
 
@@ -226,7 +226,7 @@ A group heading is a 28px line: an 8px dot in the group's hue (blue building, am
 One 18 by 8px, 2px-radius segment per stage of a Feature's latest build (Tickets, Steps, Review, Review rounds, Pull checks, Feedback), 2px apart, in an `<ol>` beneath the Tickets on a card and in the Table's Progress cell. It keeps the Hue-Plus-Shape Rule. Each segment's `title` and a visually hidden text name the stage, its state, its Sessions and their cost. A legend of the forms sits once above the Board and once above the Table's chips.
 
 ### Chips and Table
-Chips are 24px-tall pills on a Hairline in Muted; the pressed chip is on Paper Shade in Ink, weight 500. State chips are followed by an `Outcome` group, one pressed at a time, with `aria-pressed`, and a Muted line says `Showing n of m Features` while a filter is on. Table headers are 11.5px Muted buttons that turn Ink when sorted, with a rotated-border chevron; rows have Hairline bottom borders and step to Paper Wash on hover.
+Chips are 24px-tall pills on a Hairline in Muted; the pressed chip is on Paper Shade in Ink, weight 500. State chips are followed by an `Outcome` group, one pressed at a time, with `aria-pressed`, and a Muted line says `Showing n of m Features` while a filter is on. Table headers are 11.5px Muted buttons that turn Ink when sorted, with a rotated-border chevron, over a Pending rule; rows have Hairline bottom borders and step to Paper Wash on hover.
 
 ### Feature Detail Panel
 Beside the Board, a 340px sticky panel on Paper with a Hairline and an 8px radius: a Building-now caption with the blip dot, the Ticket's title and id, a vertical stepper of marks, a 2-up grid of elapsed and cost meters on Paper Wash, and a scrollable session log. Under a Feature's title, the drawer (`<dialog>`, 640px, full width on a phone) opens over a Scrim, with a Close button, the spec and Tickets under Hairline-ruled sections, each Ticket's acceptance criteria folded under a `<summary>`, and the Feature's Logbook section last.
