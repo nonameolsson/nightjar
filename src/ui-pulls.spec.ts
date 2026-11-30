@@ -15,6 +15,7 @@ import { renderPanels, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
 import {
 	pullsPath,
+	pullFacts,
 	pullsView,
 	readPulls,
 	watchPulls,
@@ -128,6 +129,20 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(mat(html, 'shelf')).not.toContain('Reports');
 		// Nightjar is off, and the page still shows its pull requests
 		expect(html).toContain('<span class="state">off</span>');
+	});
+
+	it('takes the oldest open pull request of a Feature that has two, whatever order the Code host lists them in', async () => {
+		const host = new FakeCodeHost();
+		const older = await drafted(host, '1');
+		const newer = await drafted(host, '1');
+		const real = host.openPulls.bind(host);
+		// the Code host lists the newer one first
+		host.openPulls = async (prefix) => [...(await real(prefix))].reverse();
+		await look(host);
+		const known = readPulls(pullsPath(root));
+		expect(known?.open.map((p) => p.url)).toEqual([newer.url, older.url]);
+		const facts = pullFacts(pullsView(root, { reader: 'full', fault: null }, at), new Map());
+		expect(facts.get('1')).toMatchObject({ state: 'open', url: older.url });
 	});
 
 	it("never shows another person's open pull request, though the repo lists everyone's and the Tracker lists are incomplete", async () => {

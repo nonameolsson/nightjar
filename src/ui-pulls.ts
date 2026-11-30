@@ -231,7 +231,14 @@ export function pullFacts(
 		...(p.openedAt === undefined ? {} : { at: p.openedAt })
 	});
 	// the oldest open pull request of a Feature, should it have two; the repo lists every Nightjar user's, so only the person's own count
-	for (const p of cache.open) {
+	// one without a date comes last
+	const openedOf = (p: OpenFact) => Date.parse(p.openedAt ?? '') || Infinity;
+	const oldestFirst = [...cache.open].sort((a, b) => {
+		const x = openedOf(a);
+		const y = openedOf(b);
+		return x === y ? 0 : x < y ? -1 : 1;
+	});
+	for (const p of oldestFirst) {
 		if (p.mine === true && p.feature !== undefined && !facts.has(p.feature))
 			facts.set(p.feature, asOpen(p));
 	}
