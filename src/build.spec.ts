@@ -71,7 +71,7 @@ import {
 	ticketStep
 } from './next-step.js';
 import { untilText } from './status-note.js';
-import { QUESTIONS_MARK, type Review } from './prompt.js';
+import { QUESTIONS_MARK, type PreflightAnswer, type Review } from './prompt.js';
 import { markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
 import type { ModelUsage, Spend } from './spend.js';
 import type { WorkflowConfig } from './workflow.js';
@@ -997,22 +997,122 @@ describe('the Preflight', () => {
 			expect(has(world, 'preflight.txt')).toBe(false);
 			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
 		});
+	});
 
-		it('treats questions and out of reach as no answer until they stop a build', async () => {
-			const world = makeWorld();
-			world.preflightAgent = (req) => ({
+	describe('that says questions or out of reach, stops the build and hands the Feature to a person', () => {
+		const answering = (answer: PreflightAnswer) => (req: PreflightRequest) =>
+			({
 				kind: 'answered',
-				answer: { answer: 'out of reach', reason: 'It needs a browser.' },
+				answer,
 				sessionId: req.sessionId,
 				costUsd: 0.4
-			});
-			await buildFeature(deps(world), on(world), '1');
-			expect(preflights(world)[0]).toMatchObject({
-				outcome: 'out of reach',
-				answer: 'out of reach'
-			});
-			expect(askedOf(world, 'build')).toHaveLength(2);
-			expect(pullBody(world)).toContain('The Preflight gave no answer (it answered out of reach');
+			}) satisfies PreflightOutcome;
+		const cases: {
+			name: string;
+			answer: PreflightAnswer;
+			signal: 'needsInfo' | 'human';
+			headline: string;
+			said: readonly string[];
+		}[] = [
+			{
+				name: 'questions',
+				answer: {
+					answer: 'questions',
+					questions: ['Which of the two formats is meant?', 'Does it touch the old API?']
+				},
+				signal: 'needsInfo',
+				headline: '**Waiting on you**: Preflight: questions.',
+				said: [
+					'1. Which of the two formats is meant?',
+					'2. Does it touch the old API?',
+					'Answer the questions above in a comment here.',
+					'on this Feature, remove `needs-info` and add `factory-go`'
+				]
+			},
+			{
+				name: 'out of reach',
+				answer: { answer: 'out of reach', reason: 'It needs a browser to check the page.' },
+				signal: 'human',
+				headline: '**Waiting on you**: Preflight: out of reach.',
+				said: [
+					'It needs a browser to check the page.',
+					'`setup`',
+					'`allowedCommands`',
+					'say in a comment here why the Feature is buildable',
+					'on this Feature, remove `ready-for-human` and add `factory-go`'
+				]
+			}
+		];
+
+		it.each(cases)('$name', async ({ answer, signal, headline, said }) => {
+			const world = makeGitWorld();
+			world.preflightAgent = answering(answer);
+			const before = world.tracker.signalsOf('2');
+			const got = await buildFeature(deps(world), on(world), '1');
+
+			// no Ticket Session ran, nothing was committed, pushed or opened
+			expect(got).toMatchObject({ kind: 'nothing' });
+			expect(world.asked.map((r) => r.kind)).toEqual(['preflight']);
+			expect(subjects(world)).toEqual([]);
+			expect(world.host.pushes).toEqual([]);
+			expect(world.host.pulls).toEqual([]);
+			// only the Feature's Signals change: the Go and working are off, the answer's Signal is on
+			expect(world.tracker.signalsOf('1')).toEqual([signal]);
+			expect(world.tracker.signalsOf('2')).toEqual(before);
+			expect(world.tracker.signalsOf('3')).toEqual(['ready']);
+			// one new comment, which stands on its own and ends with its Next step
+			const comments = world.tracker.said('1');
+			expect(comments).toHaveLength(1);
+			const [comment = ''] = comments;
+			expect(comment).toContain(headline);
+			for (const text of said) expect(comment).toContain(text);
+			expect(comment.indexOf('**Next step**')).toBeGreaterThan(comment.indexOf(said[0] ?? ''));
+			// the Status note says the same and lists the Tickets as they were
+			expect(headlineOf(world)).toContain(headline);
+			expect(world.tracker.note('1')).toContain('**Next step**');
+			expect(world.tracker.note('1')).toContain('- #2 Share the function: ');
+			expect(preflights(world)).toEqual([
+				expect.objectContaining({ answer: answer.answer, outcome: answer.answer })
+			]);
+			expect(world.logbook.read('1')).toContainEqual(
+				expect.objectContaining({ kind: 'handed', to: signal })
+			);
+		});
+
+		it('names the Signals factory.json sets in the Next step', async () => {
+			const world = makeWorld();
+			world.preflightAgent = answering({ answer: 'questions', questions: ['Which one?'] });
+			await buildFeature(
+				deps(world),
+				on(world, {
+					signals: {
+						go: 'go-now',
+						ready: 'ready-for-agent',
+						working: 'agent-working',
+						needsInfo: 'ask-me',
+						human: 'ready-for-human'
+					}
+				}),
+				'1'
+			);
+			expect(world.tracker.said('1')[0]).toContain('remove `ask-me` and add `go-now`');
+		});
+
+		it('keeps the worktree, so the next Go starts quickly, and runs the Preflight again on it', async () => {
+			const world = makeWorld();
+			world.preflightAgent = answering({ answer: 'questions', questions: ['Which one?'] });
+			await buildFeature(deps(world), on(world, { setupCommand: 'make deps' }), '1');
+			expect(world.setups).toHaveLength(1);
+
+			world.tracker.say('1', { author: 'ann', body: 'The first one.', trusted: true });
+			await world.tracker.removeSignal('1', 'needsInfo');
+			await world.tracker.addSignal('1', 'go');
+			world.preflightAgent = answering({ answer: 'buildable' });
+			await buildFeature(deps(world), on(world, { setupCommand: 'make deps' }), '1');
+			expect(world.setups).toHaveLength(1);
+			const [, second] = askedOf(world, 'preflight');
+			expect(second?.featureComments.map((c) => c.body)).toContain('The first one.');
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
 		});
 	});
 });

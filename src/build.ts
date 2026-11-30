@@ -52,6 +52,7 @@ import {
 	questionList,
 	questionRounds,
 	type Declined,
+	type PreflightAnswer,
 	type Question,
 	type Review
 } from './prompt.js';
@@ -67,6 +68,8 @@ import {
 	nextStepText,
 	noteStep,
 	pausedStep,
+	preflightOutOfReachStep,
+	preflightQuestionsStep,
 	pullChecksStep,
 	pushRejectedStep,
 	reviewStep,
@@ -328,6 +331,38 @@ type Step =
 	| Halt
 	| { readonly kind: 'red'; readonly tail: string; readonly broken?: true }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
+
+// A Preflight answer that stops the build, which the run turns into a hand-back to a person.
+interface PreflightStop {
+	readonly kind: 'preflight';
+	readonly answer: Exclude<PreflightAnswer, { readonly answer: 'buildable' }>;
+}
+
+// Where a fix for a Feature that is out of reach usually goes, which its comment says after the Preflight's reason.
+const OUT_OF_REACH_FIX =
+	'A fix usually goes in `factory.json`: `setup` for something missing in the worktree, such as a dependency or a tool, or `allowedCommands` for a command a Session may run. A Session has no network, so what needs one cannot be fetched there.';
+
+// The sentence of the Status note and the comment for each Preflight answer that stops a build.
+const PREFLIGHT_QUESTIONS =
+	'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
+const PREFLIGHT_OUT_OF_REACH =
+	'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
+
+// What the comment and the Status note tell a person of a Preflight answer that stops the build: the numbered questions, or the reason and where a fix usually goes.
+function preflightAsk(answer: PreflightStop['answer'], next: NextStep): Ask {
+	if (answer.answer === 'questions') {
+		return {
+			sentence: PREFLIGHT_QUESTIONS,
+			cause: answer.questions.map((q, i) => `${String(i + 1)}. ${q}`).join('\n'),
+			next
+		};
+	}
+	return {
+		sentence: PREFLIGHT_OUT_OF_REACH,
+		cause: `${answer.reason}\n\n${OUT_OF_REACH_FIX}`,
+		next
+	};
+}
 
 // What a Session's failure means for the person who reads the hand-back, in plain words.
 const failureCause: Record<Failure, string> = {
@@ -803,7 +838,9 @@ class FeatureRun {
 	async build(): Promise<FeatureOutcome> {
 		this.featureComments = await this.trusted(this.feature.id);
 		if (this.workflow !== null) this.steps = await this.openSteps(this.workflow);
-		let last: Step = await this.runPreflight();
+		const first = await this.runPreflight();
+		if (first.kind === 'preflight') return this.stopForPreflight(first.answer);
+		let last: Step = first;
 		while (last.kind === 'next' && !this.aborted) {
 			const paused = this.dailyPause();
 			if (paused !== null) {
@@ -824,8 +861,8 @@ class FeatureRun {
 		return this.finish(last);
 	}
 
-	// The Preflight, when factory.json switches it on, before the Feature's first Ticket: a rebuild with a Ticket built on the branch goes straight to building. The day's limit holds it as it holds any Session. It fails open: one that gives no answer lets the build go on, and the run's Status note line and pull request say why.
-	private async runPreflight(): Promise<Step> {
+	// The Preflight, when factory.json switches it on, before the Feature's first Ticket: a rebuild with a Ticket built on the branch goes straight to building. The day's limit holds it as it holds any Session. It fails open: one that gives no answer lets the build go on, and the run's Status note line and pull request say why. Questions and out of reach stop the build: the run says which, for `stopForPreflight`.
+	private async runPreflight(): Promise<Step | PreflightStop> {
 		const on = this.setup.preflight;
 		if (on?.enabled !== true || this.built.size > 0) return NEXT;
 		const day = this.dailyPause();
@@ -868,12 +905,28 @@ class FeatureRun {
 				this.preflightMiss = end.why;
 				return NEXT;
 			case 'answered':
-				// questions and out of reach do not stop a build yet: the build goes on as for no answer
-				if (end.answer.answer !== 'buildable') {
-					this.preflightMiss = `it answered ${end.answer.answer}, which does not stop a build yet`;
-				}
-				return NEXT;
+				return end.answer.answer === 'buildable' ? NEXT : { kind: 'preflight', answer: end.answer };
 		}
+	}
+
+	// The Preflight said questions or out of reach: nothing is built, pushed or opened as a pull request. The worktree and its `setup` stay and each Ticket keeps its Signals; only the Feature changes: its working Signal comes off, needs info (questions) or needs a person (out of reach) goes on, and one new comment tells the person what to do. The Status note says the same.
+	private async stopForPreflight(answer: PreflightStop['answer']): Promise<FeatureOutcome> {
+		const id = this.feature.id;
+		const names = this.setup.signals;
+		const asks = answer.answer === 'questions';
+		const next = asks ? preflightQuestionsStep(names) : preflightOutOfReachStep(names);
+		const why = asks ? 'the Preflight has questions' : 'the Preflight says it is out of reach';
+		const signal = asks ? 'needsInfo' : 'human';
+		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
+		this.note({ kind: 'handed', to: signal, why });
+		await this.signals.off('working');
+		await this.signals.on(signal);
+		await askAPerson(this.deps, this.feature, {
+			ask: preflightAsk(answer, next),
+			tickets: this.listed(),
+			session: this.session
+		});
+		return { kind: 'nothing', waiting: waiting(this.tickets, this.built) };
 	}
 
 	// A sentence of the run's Status note or its pull request's headline, with why the Preflight gave no answer once it gave none.
