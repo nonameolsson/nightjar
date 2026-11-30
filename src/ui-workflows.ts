@@ -523,12 +523,7 @@ function flowSvg(x: number, start: number, end: number): string {
 // A way in or out is a person's box. A line of one: a name, what it is, a cause (with a dot before it), who does it, or the pause.
 interface WayRow {
 	readonly cls:
-		| 'wm-way'
-		| 'wm-way-note'
-		| 'wm-way-cause'
-		| 'wm-way-cause-off'
-		| 'wm-who'
-		| 'wm-pause';
+		'wm-way' | 'wm-way-note' | 'wm-way-cause' | 'wm-way-cause-off' | 'wm-who' | 'wm-pause';
 	readonly text: string;
 	// whether a dot leads the line, on the first line of a cause
 	readonly dot: boolean;
