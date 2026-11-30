@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-11-27T10:21:44Z",
+	"generatedAt": "2026-11-30T10:41:20Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -139,6 +139,21 @@
 					"#edf4f8"
 				]
 			},
+			"light.blue-ink": {
+				"role": "tertiary",
+				"displayName": "Building Blue Ink",
+				"canonical": "#306e92",
+				"tonalRamp": [
+					"#000d1a",
+					"#03283c",
+					"#194761",
+					"#2f6889",
+					"#5289ac",
+					"#7dacca",
+					"#a9cfe9",
+					"#d5f3ff"
+				]
+			},
 			"light.built": {
 				"role": "tertiary",
 				"displayName": "Built Green",
@@ -262,7 +277,7 @@
 			},
 			{
 				"name": "flat-bar",
-				"value": "400px"
+				"value": "(max-height: 480px), (max-width: 400px)"
 			}
 		]
 	},
@@ -303,25 +318,25 @@
 			"name": "Feature Card",
 			"kind": "card",
 			"refersTo": "card",
-			"description": "One Feature on the Board: id over title, state in words, then Tickets past a hairline.",
-			"html": "<div class=\"ds-card\"><p class=\"ds-who\"><b>#379</b>One design, Paper</p><p class=\"ds-now\"><span class=\"ds-d\"></span>Needs a person</p></div>",
-			"css": ".ds-card{background:#fff;border:1px solid #e9e9e7;border-radius:8px;color:#37352f;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;padding:12px 14px;width:280px}.ds-card:hover{border-color:#a3a29e}.ds-card p{margin:0}.ds-who{font-size:14px;font-weight:600}.ds-who b{color:#66655f;display:block;font-size:12px;font-weight:400}.ds-now{color:#956a0a;font-size:12.5px;font-weight:500;margin-top:8px!important}.ds-d{background:#956a0a;border-radius:50%;display:inline-block;height:8px;margin-right:6px;width:8px}"
+			"description": "One Feature on the Board: id over title, its state in words beside its mark, then Tickets past a hairline.",
+			"html": "<div class=\"ds-card\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-now\"><span class=\"ds-m\"></span>Needs a person</p></div>",
+			"css": ".ds-card{background:#fff;border:1px solid #e9e9e7;border-radius:8px;color:#37352f;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;padding:12px 14px;width:280px}.ds-card:hover{border-color:#a3a29e}.ds-card p{margin:0}.ds-who{font-size:14px;font-weight:600}.ds-who b{color:#66655f;display:block;font-size:12px;font-weight:400;margin-bottom:2px}.ds-now{align-items:center;color:#956a0a;display:flex;font-size:12.5px;font-weight:500;margin-top:8px!important}.ds-m{background:#956a0a;border-radius:50%;display:inline-block;flex:none;height:14px;margin-right:6px;position:relative;width:14px}.ds-m:before,.ds-m:after{background:#fff;content:'';left:6px;position:absolute;width:2px}.ds-m:before{height:5px;top:3px}.ds-m:after{height:2px;top:9px}"
 		},
 		{
 			"name": "Steps Bar",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "One segment per build stage; each form differs by shape as well as hue.",
-			"html": "<ol class=\"ds-bar\"><li class=\"ds-s ds-p\"></li><li class=\"ds-s ds-r\"></li><li class=\"ds-s ds-f\"></li><li class=\"ds-s ds-u\"></li><li class=\"ds-s ds-n\"></li></ol>",
-			"css": ".ds-bar{display:flex;gap:2px;list-style:none;margin:0;padding:0}.ds-s{border-radius:2px;display:inline-block;height:8px;width:18px}.ds-p{background:#1d7f52}.ds-r{background:linear-gradient(90deg,#337ea9 0 50%,transparent 50%);border:1px solid #337ea9}.ds-f{background:linear-gradient(90deg,#c93a3f 0 40%,transparent 40% 60%,#c93a3f 60%)}.ds-u{border:1px dashed #a3a29e}.ds-n{background:linear-gradient(#a3a29e,#a3a29e) center/100% 2px no-repeat}"
+			"description": "One segment per build stage: passed, passed after a retry, failed, running, not reached, not needed; each form differs by shape as well as hue.",
+			"html": "<ol class=\"ds-bar\"><li class=\"ds-s ds-pass\"></li><li class=\"ds-s ds-retry\"></li><li class=\"ds-s ds-fail\"></li><li class=\"ds-s ds-run\"></li><li class=\"ds-s ds-unr\"></li><li class=\"ds-s ds-nn\"></li></ol>",
+			"css": ".ds-bar{display:flex;gap:2px;list-style:none;margin:0;padding:0}.ds-s{border-radius:2px;box-sizing:border-box;display:inline-block;height:8px;width:18px}.ds-pass{background:#1d7f52}.ds-retry{background:repeating-linear-gradient(135deg,#1d7f52 0 2px,transparent 2px 4px);border:1px solid #1d7f52}.ds-fail{background:linear-gradient(90deg,#c93a3f 0 40%,transparent 40% 60%,#c93a3f 60%)}.ds-run{background:linear-gradient(90deg,#337ea9 0 50%,transparent 50%);border:1px solid #337ea9}.ds-unr{border:1px dashed #a3a29e}.ds-nn{background:linear-gradient(#a3a29e,#a3a29e) center/100% 2px no-repeat}"
 		},
 		{
 			"name": "Logbook Entry",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "A Logbook list entry on hairlines; a ring marks a Session, a bang a hand-over.",
-			"html": "<ul class=\"ds-book\"><li class=\"ds-ses\"><time>09:14</time><a href=\"#\">Session 57c06cd5</a></li><li class=\"ds-hand\"><time>09:33</time>Handed to a person</li></ul>",
-			"css": ".ds-book{font:12.5px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;list-style:none;margin:0;padding:0;color:#37352f}.ds-book li{border-top:1px solid #e9e9e7;padding:8px 0 8px 24px;position:relative}.ds-book li:first-child{border-top:0}.ds-book time{color:#66655f;font-size:12px;margin-right:8px}.ds-ses:before{border:1.5px solid #787774;border-radius:50%;content:'';height:10px;left:2px;position:absolute;top:11px;width:10px;box-sizing:border-box}.ds-hand:before{background:#956a0a;border-radius:50%;content:'';height:14px;left:0;position:absolute;top:9px;width:14px}"
+			"description": "A Logbook list entry on hairlines; a dot marks a decision, a ring a Session, an amber disc with a bang a hand-over.",
+			"html": "<ul class=\"ds-book\"><li><time>09:02</time>Go</li><li class=\"ds-ses\"><time>09:14</time><a href=\"#\">Session 57c06cd5</a></li><li class=\"ds-hand\"><time>09:33</time>Handed to a person</li></ul>",
+			"css": ".ds-book{color:#37352f;font:12.5px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;list-style:none;margin:0;padding:0}.ds-book li{border-top:1px solid #e9e9e7;padding:8px 0 8px 24px;position:relative}.ds-book li:first-child{border-top:0}.ds-book li:before{background:#787774;border-radius:50%;box-sizing:border-box;content:'';height:6px;left:4px;position:absolute;top:14px;width:6px}.ds-book time{color:#66655f;font-size:12px;margin-right:8px}.ds-book a{color:inherit;text-underline-offset:2px}.ds-book a:focus-visible{outline:2px solid #1d76cf;outline-offset:1px}.ds-ses:before{background:none!important;border:1.5px solid #787774;height:10px!important;left:2px!important;top:12px!important;width:10px!important}.ds-hand:before{background:linear-gradient(#fff,#fff) 6px 3px/2px 5px no-repeat,linear-gradient(#fff,#fff) 6px 9px/2px 2px no-repeat,#956a0a!important;height:14px!important;left:0!important;top:10px!important;width:14px!important}"
 		},
 		{
 			"name": "Cost Fold",

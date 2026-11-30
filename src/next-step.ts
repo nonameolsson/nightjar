@@ -50,10 +50,16 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 
 export function featureAfterRunStep(
 	n: SignalNames,
-	why: { readonly waiting: boolean; readonly red: boolean }
+	why: { readonly waiting: boolean; readonly red: boolean; readonly broken?: boolean }
 ): NextStep {
 	const todo = [
-		...(why.red ? ['Fix the failing check on the branch.'] : []),
+		...(why.red
+			? [
+					why.broken === true
+						? "Make the check run in the Feature's worktree, such as installing its dependencies there."
+						: 'Fix the failing check on the branch.'
+				]
+			: []),
 		...(why.waiting
 			? [
 					`Deal with the waiting Tickets above: answer their comments, then on each remove ${tag(n.needsInfo)} or ${tag(n.human)} and add ${tag(n.ready)}.`
