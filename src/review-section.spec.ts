@@ -70,4 +70,45 @@ describe('the Review section of a pull request', () => {
 	it('lists no declined issues when there are none', () => {
 		expect(reviewSection([review(approve)])).not.toContain('Issues declined');
 	});
+
+	describe('with the link to the posted review', () => {
+		const url = 'https://code.example/pull/1#review-2';
+
+		it('gives the last Review its issue count and the link, and leaves every other block as it was', () => {
+			const declined = [
+				{ file: 'README.md', problem: 'Not described.', reason: 'It is internal.' }
+			];
+			const sessions = [review(changes), fixed, review(changes)];
+			const plain = reviewSection(sessions, declined);
+			const linked = reviewSection(sessions, declined, url);
+			expect(linked).toBe(
+				plain.replace(
+					'### Review 2: Changes asked\n\nOne bug.',
+					`### Review 2: Changes asked\n\nOne bug.\n\n1 issue on [the posted review](${url}).`
+				)
+			);
+			expect(linked).toContain('### Review 1: Changes asked\n\nOne bug.\n\n### Review round 1');
+			expect(linked).toContain('### Still open');
+			expect(linked).toContain('### Issues declined');
+		});
+
+		it('says no issues for a Review that raised none, and counts several', () => {
+			expect(reviewSection([review(approve)], [], url)).toBe(
+				`## Review\n\n### Review 1: Approve\n\nGood.\n\nNo issues on [the posted review](${url}).`
+			);
+			const two: Review = { ...changes, issues: [ISSUE, ISSUE] };
+			expect(reviewSection([review(two)], [], url)).toContain(
+				`2 issues on [the posted review](${url}).`
+			);
+		});
+
+		it('names no issue in the Review block itself', () => {
+			const block = reviewSection([review(changes)], [], url).split('### Still open')[0];
+			expect(block).not.toContain('It escapes twice.');
+		});
+
+		it('links nothing for a Review that did not finish', () => {
+			expect(reviewSection([review(changes), review(null)], [], url)).not.toContain(url);
+		});
+	});
 });

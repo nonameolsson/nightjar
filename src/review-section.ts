@@ -26,12 +26,15 @@ function open(sessions: readonly ReviewSession[]): Review['issues'] {
 	return [];
 }
 
+// `posted` is the link to the code review the Code host holds the last Review's issues in; the last Review's block then says how many issues it raised and links it. Without it the section is as a Code host without postReview shows it.
 export function reviewSection(
 	sessions: readonly ReviewSession[],
-	declined: readonly Declined[] = []
+	declined: readonly Declined[] = [],
+	posted?: string
 ): string {
 	let reviews = 0;
-	const blocks = sessions.map((session) => {
+	const lastReview = sessions.findLastIndex((s) => s.kind === 'review');
+	const blocks = sessions.map((session, at) => {
 		if (session.kind === 'round') {
 			return `### Review round ${String(session.round)}: ${session.outcome}, ${dollars(session.usd)}\n\n${session.text}`;
 		}
@@ -39,7 +42,11 @@ export function reviewSection(
 		const name = `### Review ${String(reviews)}`;
 		if (session.review === null) return `${name}: did not finish`;
 		const verdict = session.review.verdict === 'approve' ? 'Approve' : 'Changes asked';
-		return `${name}: ${verdict}\n\n${session.review.summary}`;
+		const head = `${name}: ${verdict}\n\n${session.review.summary}`;
+		if (posted === undefined || at !== lastReview) return head;
+		const count = session.review.issues.length;
+		const issues = count === 0 ? 'No issues' : `${String(count)} issue${count === 1 ? '' : 's'}`;
+		return `${head}\n\n${issues} on [the posted review](${posted}).`;
 	});
 	const issues = open(sessions);
 	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(issueLine).join('\n')}`);

@@ -5917,6 +5917,8 @@ describe('a Review round', () => {
 					'',
 					'Reads well.',
 					'',
+					`1 issue on [the posted review](${world.host.reviews[0]?.url ?? ''}).`,
+					'',
 					'### Still open',
 					'',
 					'- `src/marks.ts:3`: It escapes twice.'
@@ -5929,8 +5931,62 @@ describe('a Review round', () => {
 			world.reviewAgent = (req) => reviewed(req, 'approve', []);
 
 			await buildFeature(deps(world), setup(world), '1');
-			expect(body(world)).toContain('## Review\n\n### Review 1: Approve\n\nReads well.');
+			expect(body(world)).toContain(
+				`## Review\n\n### Review 1: Approve\n\nReads well.\n\nNo issues on [the posted review](${world.host.reviews[0]?.url ?? ''}).`
+			);
 			expect(body(world)).not.toContain('Still open');
+		});
+
+		it('links the posted review from the last Review only, and keeps the earlier Review as it was', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			const link = `[the posted review](${world.host.reviews[0]?.url ?? ''})`;
+			expect(world.host.reviews).toHaveLength(1);
+			expect(body(world).split(link)).toHaveLength(2);
+			expect(body(world)).toContain(
+				'### Review 1: Changes asked\n\nOne bug.\n\n### Review round 1'
+			);
+			expect(body(world)).toContain(`### Review 2: Approve\n\nReads well.\n\n1 issue on ${link}.`);
+		});
+
+		it('leaves the Publish mark as it was before the review was posted', async () => {
+			const world = makeWorld();
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: true });
+			expect(body(world).match(/<!-- nightjar-publish:/g)).toHaveLength(1);
+			expect(body(world)).toMatch(/Built by Nightjar\._$/);
+		});
+
+		it('writes the section as before on a Code host without postReview', async () => {
+			const world = makeWorld();
+			const { postReview: _postReview, ...without } = world.host;
+
+			await buildFeature({ ...deps(world), codeHost: without }, setup(world), '1');
+			expect(body(world)).toContain(
+				'## Review\n\n### Review 1: Approve\n\nReads well.\n\n### Still open\n\n- `a.ts:2`: nit'
+			);
+			expect(body(world)).not.toContain('the posted review');
+		});
+
+		it('leaves the section as before when the build posts no Review', async () => {
+			const world = makeWorld();
+			world.settle = (req) =>
+				req.kind === 'review'
+					? {
+							kind: 'failed',
+							why: 'it reached its budget',
+							failure: 'budget',
+							sessionId: req.sessionId,
+							costUsd: 3
+						}
+					: undefined;
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(body(world)).toContain('## Review\n\n### Review 1: did not finish');
+			expect(body(world)).not.toContain('the posted review');
 		});
 
 		it('lists the Review that asked for changes, and what it left open, when no round was allowed', async () => {
@@ -5939,7 +5995,7 @@ describe('a Review round', () => {
 
 			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 0 })), '1');
 			expect(body(world)).toContain(
-				'## Review\n\n### Review 1: Changes asked\n\nOne bug.\n\n### Still open\n\n- `src/marks.ts:3`: It escapes twice.'
+				`## Review\n\n### Review 1: Changes asked\n\nOne bug.\n\n1 issue on [the posted review](${world.host.reviews[0]?.url ?? ''}).\n\n### Still open\n\n- \`src/marks.ts:3\`: It escapes twice.`
 			);
 			expect(body(world)).not.toContain('Review round');
 		});
@@ -5960,6 +6016,8 @@ describe('a Review round', () => {
 					'### Review 1: Changes asked',
 					'',
 					'One bug.',
+					'',
+					`1 issue on [the posted review](${world.host.reviews[0]?.url ?? ''}).`,
 					'',
 					'### Review round 1: thrown away, $1.00',
 					'',
