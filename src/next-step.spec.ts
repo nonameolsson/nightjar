@@ -6,8 +6,10 @@ import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 const text = next.nextStepText;
 const ticketStep = (n: SignalNames, kind: next.TicketHandBack) => text(next.ticketStep(n, kind));
 const featureStopStep = (n: SignalNames) => text(next.featureStopStep(n));
-const featureAfterRunStep = (n: SignalNames, why: { waiting: boolean; red: boolean }) =>
-	text(next.featureAfterRunStep(n, why));
+const featureAfterRunStep = (
+	n: SignalNames,
+	why: { waiting: boolean; red: boolean; broken?: boolean }
+) => text(next.featureAfterRunStep(n, why));
 const stoppedStep = (n: SignalNames) => text(next.stoppedStep(n));
 const pullChecksStep = (n: SignalNames) => text(next.pullChecksStep(n));
 const pushRejectedStep = (n: SignalNames, side: string) => text(next.pushRejectedStep(n, side));
@@ -75,6 +77,13 @@ describe('next steps', () => {
 		const got = featureAfterRunStep(names, { waiting: false, red: true });
 		expect(got).toContain('Fix the failing check on the branch');
 		expect(got).not.toContain('waiting Tickets');
+		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+	});
+
+	it('sends a person from a check that could not run to the worktree, not to the code', () => {
+		const got = featureAfterRunStep(names, { waiting: false, red: true, broken: true });
+		expect(got).toContain("Make the check run in the Feature's worktree");
+		expect(got).not.toContain('Fix the failing check');
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 	});
 

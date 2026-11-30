@@ -23,7 +23,7 @@ When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`,
 
 ## Where each command runs
 
-Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). Nightjar's own `setup`, check and `serve` run outside it (`src/check.ts`). A check a Session runs can fail where Nightjar's passes, so "Check red" in the Logbook is Nightjar's own run, and its gate report is the real cause.
+Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). Nightjar's own `setup`, check and `serve` run outside it (`src/check.ts`). A check a Session runs can fail where Nightjar's passes, so "Check red" in the Logbook is Nightjar's own run, and its gate report is the real cause. A "check could not run" comment means the shell found no command or could not start it, which no fix round can mend: look at the worktree (`node_modules`, the Node version), not the code.
 
 ## What you can't do from a cloud session
 

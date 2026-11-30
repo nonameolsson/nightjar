@@ -307,7 +307,7 @@ const workOf = (step: LogEntry['step']): Work => (step === 'step' ? 'steps' : st
 type Step =
 	| { readonly kind: 'next' }
 	| Halt
-	| { readonly kind: 'red'; readonly tail: string }
+	| { readonly kind: 'red'; readonly tail: string; readonly broken?: true }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
 
 // What a Session's failure means for the person who reads the hand-back, in plain words.
@@ -1265,7 +1265,9 @@ class FeatureRun {
 		this.deps.status.happened({ kind: 'built', feature: this.feature.id, ticket: ticket.id });
 		await this.noteBuilding(ticket, { built: true });
 		// later Tickets would build on red, so the run stops here and a person looks
-		if (!check.ok) return { kind: 'red', tail: check.tail };
+		if (!check.ok) {
+			return { kind: 'red', tail: check.tail, ...(check.broken === true ? { broken: true } : {}) };
+		}
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
 
@@ -1346,7 +1348,13 @@ class FeatureRun {
 		}
 
 		const red =
-			last.kind === 'red' ? { ticket: [...this.built].at(-1) ?? '', tail: last.tail } : null;
+			last.kind === 'red'
+				? {
+						ticket: [...this.built].at(-1) ?? '',
+						tail: last.tail,
+						...(last.broken === true ? { broken: true as const } : {})
+					}
+				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
 		let review: Review | 'off' | null = 'off';
 		let open: ReviewLeftOpen | null = null;
@@ -1454,22 +1462,32 @@ class FeatureRun {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const next = featureAfterRunStep(this.setup.signals, {
 				waiting: left.length > 0,
-				red: red !== null
+				red: red !== null,
+				broken: red?.broken === true
 			});
 			const why = red
-				? `the check fails after ${hash(red.ticket)}`
+				? `the check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}`
 				: last.kind === 'repeated'
 					? `Tickets keep failing: ${last.why}`
 					: waits;
 			this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 			this.note({ kind: 'handed', to: 'needsInfo', why });
 			await this.signals.on('needsInfo');
-			const failing = red ? `The check fails after ${hash(red.ticket)}.\n\n` : '';
+			const failing = red
+				? `The check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}.\n\n`
+				: '';
 			ask = {
 				sentence: STILL_NEEDS_A_PERSON,
 				cause: `${repeated}${failing}${waitingList(left)}`,
 				// the pull request body holds the check's output, or the list of waiting Tickets
-				pull: { url: pull.url, section: red ? 'The check fails' : 'Waiting' },
+				pull: {
+					url: pull.url,
+					section: red
+						? red.broken === true
+							? 'The check could not run'
+							: 'The check fails'
+						: 'Waiting'
+				},
 				next
 			};
 		} else if (open !== null && review !== null && review !== 'off') {
@@ -1820,7 +1838,8 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const summaries: string[] = [];
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'fix';
 	let { check, spent } = o;
-	for (let round = 1; !check.ok && round <= limits.fixRounds; round += 1) {
+	// a check that could not run gets no fix round: no Session can mend the machine
+	for (let round = 1; !check.ok && check.broken !== true && round <= limits.fixRounds; round += 1) {
 		const { usd: budget, enough } = allowance(o.cap, spent);
 		if (!enough) break;
 		const minutes = minutesLeft(deps.now, o.deadline);
@@ -2941,7 +2960,7 @@ function pullBody(p: {
 	// in the order they were built, which is the order of the branch's commits
 	done: readonly Ticket[];
 	left: readonly Waiting[];
-	red: { ticket: ItemId; tail: string } | null;
+	red: { ticket: ItemId; tail: string; broken?: true } | null;
 	// the Reviews and Review rounds of the build in order, or 'off' when the Review is switched off or paused
 	reviewSessions: readonly ReviewSession[] | 'off';
 	// the issues the Review rounds declined, with their reasons
@@ -2970,7 +2989,11 @@ function pullBody(p: {
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
-	if (p.red) {
+	if (p.red?.broken === true) {
+		parts.push(
+			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+		);
+	} else if (p.red) {
 		parts.push(
 			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` still fails after the fix rounds:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);

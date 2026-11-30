@@ -166,6 +166,8 @@ interface World {
 	// what every Session reports of the models it ran on, when set
 	models: readonly ModelUsage[] | undefined;
 	checkOk: boolean;
+	// a failing check that never ran, as a missing command makes
+	checkBroken: boolean;
 	setupOk: boolean;
 	// the Sessions this machine has not got, as a Session made on another machine is
 	readonly goneSessions: Set<string>;
@@ -344,6 +346,7 @@ function worldOf(o: {
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
+		checkBroken: false,
 		setupOk: true,
 		goneSessions: new Set(),
 		doing: [],
@@ -451,6 +454,9 @@ function deps(world: World): Deps {
 		runCheck: (command, cwd, env) => {
 			world.checks.push({ command, cwd });
 			world.checkEnvs.push(env);
+			if (world.checkBroken) {
+				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
+			}
 			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
 			return Promise.resolve({ ok: world.checkOk, tail });
 		},
@@ -1161,6 +1167,30 @@ describe('buildFeature', () => {
 			ticket: null,
 			why: 'the check fails after #2',
 			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true })
+		});
+	});
+
+	it('spends no fix round on a check that could not run, and says so to the person', async () => {
+		const world = makeWorld();
+		world.checkBroken = true;
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		// no Session can mend the machine: the check ran once, and nothing was asked to fix it
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(world.checks).toHaveLength(1);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2'] });
+		const body = world.host.pulls[0]?.body ?? '';
+		expect(body).toContain('## The check could not run');
+		expect(body).toContain('could not start or could not find a command it needs');
+		expect(body).toContain('sh: tsc: command not found');
+		expect(body).not.toContain('## The check fails');
+		expect(world.tracker.said('1')[0]).toContain('The check could not run after #2.');
+		expect(world.happened.at(-1)).toEqual({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: 'the check could not run after #2',
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true })
 		});
 	});
 
