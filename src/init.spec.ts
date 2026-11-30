@@ -1,6 +1,6 @@
 // `nightjar init` over a machine of stand-ins and scripted answers, so it needs no terminal.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AzureDevOpsApi } from './azure-devops/api.js';
@@ -326,6 +326,159 @@ describe('nightjar init asks, never guesses', () => {
 		expect(out.join('\n')).toContain('the check passes');
 	});
 
+	it('shows the end of the output of a check that fails right now', async () => {
+		writeFileSync(
+			join(m.root, 'chk.sh'),
+			`i=1; while [ $i -le 40 ]; do echo "line $i"; i=$((i+1)); done; exit 1\n`
+		);
+		await init(['github', '', 'github', '', 'sh chk.sh', '', ''], withSh());
+		const said = out.join('\n');
+		expect(said).toContain('fails right now, so every Ticket will stop');
+		expect(said).toContain('line 40');
+		expect(said).toContain('line 11');
+		expect(said).not.toContain('line 10\n');
+	});
+
+	it('runs the setup command before the check', async () => {
+		await init([], withSh(), [
+			'init',
+			'--yes',
+			'--setup',
+			'echo installed > ready.txt',
+			'--check',
+			'test -f ready.txt'
+		]);
+		const said = out.join('\n');
+		expect(said).toContain('running the setup once on this checkout: echo installed > ready.txt');
+		expect(said).toContain('the setup passes');
+		expect(said).toContain('the check passes');
+		expect(said).not.toContain('fails right now');
+	});
+
+	it('says a failed setup, shows its output and skips the check', async () => {
+		await init([], withSh(), [
+			'init',
+			'--yes',
+			'--setup',
+			'echo no network; exit 1',
+			'--check',
+			'true'
+		]);
+		const said = out.join('\n');
+		expect(said).toContain('the setup fails');
+		expect(said).toContain('no network');
+		expect(said).not.toContain('running the check once');
+	});
+
+	it('runs no setup under --setup none', async () => {
+		writeFileSync(join(m.root, 'package-lock.json'), '{}');
+		await init([], withSh(), ['init', '--yes', '--setup', 'none', '--check', 'true']);
+		expect(out.join('\n')).not.toContain('running the setup');
+		expect(out.join('\n')).toContain('running the check once');
+	});
+
+	describe("the repo's own Prettier", () => {
+		// a stand-in for the repo's installed prettier: it logs its arguments and the file it was given
+		const installPrettier = () => {
+			const bin = join(m.root, 'node_modules', '.bin', 'prettier');
+			mkdirSync(dirname(bin), { recursive: true });
+			writeFileSync(bin, `#!/bin/sh\necho "$@" >> "${join(m.root, 'prettier.log')}"\n`);
+			chmodSync(bin, 0o755);
+		};
+		const logged = () => {
+			try {
+				return readFileSync(join(m.root, 'prettier.log'), 'utf8');
+			} catch {
+				return '';
+			}
+		};
+		const yes = ['init', '--yes', '--check', 'make check'];
+
+		it('formats the factory.json it writes when the repo has a Prettier config and Prettier', async () => {
+			writeFileSync(join(m.root, '.prettierrc'), '{"useTabs":false}');
+			installPrettier();
+			expect(await init([], {}, yes)).toBe(0);
+			expect(logged()).toContain('--write factory.json');
+		});
+
+		it('leaves the file as written when the repo has no Prettier config', async () => {
+			installPrettier();
+			await init([], {}, yes);
+			expect(logged()).toBe('');
+		});
+
+		it('leaves the file as written, and says to format it, when Prettier is not installed', async () => {
+			writeFileSync(join(m.root, '.prettierrc'), '{}');
+			expect(await init([], {}, yes)).toBe(0);
+			expect(out.join('\n')).toContain('prettier --write factory.json');
+		});
+
+		it('does not format a factory.json that is there already', async () => {
+			writeFileSync(join(m.root, '.prettierrc'), '{}');
+			installPrettier();
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+			await init([], {}, ['init', '--yes']);
+			expect(logged()).toBe('');
+		});
+	});
+
+	it('writes the setup command the --setup flag names', async () => {
+		expect(
+			await init([], {}, ['init', '--yes', '--check', 'make check', '--setup', 'make deps'])
+		).toBe(0);
+		expect(m.readConfig()).toMatchObject({ check: 'make check', setup: 'make deps' });
+	});
+
+	it('takes the install command of the lockfile under --yes', async () => {
+		writeFileSync(join(m.root, 'package-lock.json'), '{}');
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).toMatchObject({ setup: 'npm ci' });
+	});
+
+	it('asks for the setup command with the install of the lockfile as the default', async () => {
+		writeFileSync(join(m.root, 'pnpm-lock.yaml'), '');
+		expect(await init(['github', '', 'github', '', 'make check', '', '', ''])).toBe(0);
+		expect(
+			asked.some(
+				(q) => q.includes('Command that sets up') && q.includes('[pnpm install --frozen-lockfile]')
+			)
+		).toBe(true);
+		expect(m.readConfig()).toMatchObject({ setup: 'pnpm install --frozen-lockfile' });
+	});
+
+	it('writes no setup when the repo names none and none is given', async () => {
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).not.toHaveProperty('setup');
+	});
+
+	it('keeps a factory.json that is there, with every key it holds, and leaves no backup', async () => {
+		const config = {
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: ['make check'],
+			setup: 'npm ci',
+			rules: 'RULES.md',
+			workflows: { bug: { prompt: 'Reproduce it with a test first.' } },
+			ports: { count: 1, env: ['PORT'] },
+			signals: { go: 'build-me' }
+		};
+		writeFileSync(join(m.root, 'RULES.md'), 'be kind\n');
+		m.writeConfig(config);
+		const before = readFileSync(written(), 'utf8');
+		const code = await init([], {}, ['init', '--yes']);
+		expect(err.join('\n')).toBe('');
+		expect(code).toBe(0);
+		expect(readFileSync(written(), 'utf8')).toBe(before);
+		expect(existsSync(`${written()}_backup`)).toBe(false);
+		expect(out.join('\n')).toContain('factory.json is there already; keeping it');
+	});
+
 	it('reports a check that fails right now', async () => {
 		await init(['github', '', 'github', '', 'false', '', ''], withSh());
 		expect(out.join('\n')).not.toContain('can never fail');
@@ -349,7 +502,7 @@ describe('nightjar init asks, never guesses', () => {
 	it('reads package.json scripts and picks the package manager from the lockfile', async () => {
 		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"test":"vitest"}}');
 		writeFileSync(join(m.root, 'pnpm-lock.yaml'), '');
-		await init(['github', '', 'github', '', '', '', '']);
+		await init(['github', '', 'github', '', '', '', '', '']);
 		expect(out.join('\n')).toContain('detected `pnpm test` from package.json "test"');
 		expect(m.readConfig()).toMatchObject({ check: 'pnpm test' });
 	});
@@ -653,7 +806,7 @@ describe('nightjar init ends with the recap', () => {
 		expect(await init(answers)).toBe(0);
 		const lines = out.filter((l) => l.includes('optional settings'));
 		expect(lines).toEqual([
-			'nightjar: optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see https://github.com/nonameolsson/nightjar#configure-factoryjson. Set review.model to a stronger model than model: https://github.com/nonameolsson/nightjar#review-model'
+			'nightjar: optional settings, left out by init: ports, trusted, rules, model, review and workflows; see https://github.com/nonameolsson/nightjar#configure-factoryjson. Set review.model to a stronger model than model: https://github.com/nonameolsson/nightjar#review-model'
 		]);
 		// the recommendation is only named: init writes no review block
 		expect(JSON.parse(readFileSync(written(), 'utf8'))).not.toHaveProperty('review');

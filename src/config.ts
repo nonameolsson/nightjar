@@ -111,6 +111,9 @@ export const DEFAULT_CONFLICTS = DEFAULT_PULL_CHECKS;
 // How many Review rounds a build gets when factory.json names none.
 export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 
+// The Preflight's caps when factory.json names none.
+export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
+
 // How many rounds a Step with an `until` runs when it names no maxRounds.
 export const DEFAULT_ROUNDS = 3;
 
@@ -500,6 +503,38 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					'The read-only review of the whole diff, run before the draft pull request opens'
+			}),
+		preflight: z
+			.strictObject({
+				enabled: z.boolean().optional().meta({
+					description:
+						'true has the Preflight run before the first Ticket of each Feature is built; off by default'
+				}),
+				usd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most the Preflight may cost in dollars; ${String(DEFAULT_PREFLIGHT.usd)} when left out`
+					}),
+				minutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes the Preflight may run; ${String(DEFAULT_PREFLIGHT.minutes)} when left out`
+					}),
+				model: modelField.meta({
+					description: "The Preflight session's own model; else the default model"
+				}),
+				effort: effortField.meta({
+					description: "The Preflight session's own effort; else the default effort"
+				})
+			})
+			.optional()
+			.meta({
+				description:
+					"A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why."
 			}),
 		signals: Signals,
 		workflows: z.record(oneLine('a Workflow name'), Workflow).optional().meta({

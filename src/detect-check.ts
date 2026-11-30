@@ -148,3 +148,17 @@ export function detectChecks(root: string): Detected[] {
 	const seen = new Set<string>();
 	return all.filter((d) => !seen.has(d.command) && seen.add(d.command));
 }
+
+const INSTALLS: readonly (readonly [lockfile: string, command: string])[] = [
+	['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'],
+	['yarn.lock', 'yarn install --frozen-lockfile'],
+	['bun.lock', 'bun install --frozen-lockfile'],
+	['bun.lockb', 'bun install --frozen-lockfile'],
+	['package-lock.json', 'npm ci']
+];
+
+// The install a fresh worktree needs before its first check, named by the lockfile the repo holds.
+export function detectSetup(root: string): Detected | undefined {
+	const found = INSTALLS.find(([lockfile]) => existsSync(join(root, lockfile)));
+	return found === undefined ? undefined : { command: found[1], source: found[0] };
+}

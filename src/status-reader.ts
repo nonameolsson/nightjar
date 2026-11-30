@@ -4,7 +4,13 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { buildCost, type BuildCost, type Stage } from './build-cost.js';
-import { buildStages, neverRun, runningStage, type BuildStage } from './build-stages.js';
+import {
+	buildStages,
+	neverRun,
+	runningStage,
+	stopsBuild,
+	type BuildStage
+} from './build-stages.js';
 import { loadConfig, type Config } from './config.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
 import type { ItemId } from './tracker.js';
@@ -71,6 +77,8 @@ export interface FactoryView {
 	readonly marks?: ReadonlyMap<ItemId, readonly Mark[]>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
 	readonly featureCostUsd: number;
+	// how each stage went on the latest run of a Feature the Preflight stopped, which ends in no pull request and no failure and so is in no `completed` run; a Feature stands here until a later Session of it is recorded; absent when none is, and in a hand-made view
+	readonly preflightStopped?: ReadonlyMap<ItemId, readonly BuildStage[]>;
 	// the same cost by stage and by model; absent when nothing is building, and in a hand-made view
 	readonly featureCost?: BuildCost;
 	// how each stage of the current build is going; absent as the split is
@@ -203,9 +211,11 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	// the oldest build's, which an older reader follows
 	const oldest = builds[0];
 	const books = everyLogbook(root);
+	const stoppedByPreflight = preflightStopped(spent, done, never);
 	return {
 		status,
 		builds,
+		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		marks: marksOf(books, spent),
 		featureCostUsd: oldest?.costUsd ?? 0,
 		...(oldest?.cost === undefined ? {} : { featureCost: oldest.cost }),
@@ -237,6 +247,25 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 			};
 		})
 	};
+}
+
+// The Features whose latest Session is a Preflight that asked questions or said out of reach, each with its stages: that run's lines are those after the Feature's last pull or failure. The run ended with no event of its own, so the Board's cards for a Feature waiting on a person read its bar from here.
+function preflightStopped(
+	spent: readonly Spent[],
+	done: readonly Done[],
+	never: (feature: ItemId, upTo: number | null) => ReadonlySet<Stage>
+): Map<ItemId, BuildStage[]> {
+	const last = new Map<ItemId, Spent>();
+	for (const s of spent) last.set(s.feature, s);
+	const stopped = new Map<ItemId, BuildStage[]>();
+	for (const [feature, line] of last) {
+		if (!stopsBuild(line)) continue;
+		const before = done.findLast((e) => e.feature === feature);
+		const after = before === undefined ? null : Date.parse(before.at);
+		const lines = linesOnFeature(spent, feature, after, null);
+		stopped.set(feature, buildStages(lines, { end: 'failed', neverRun: never(feature, null) }));
+	}
+	return stopped;
 }
 
 // The stages the repo's factory.json never runs on a Feature's build that ended by `upTo` (null: the build in flight); none when factory.json is missing or does not read, so a stage the build has not got to is not reached.

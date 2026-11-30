@@ -24,7 +24,8 @@ const SCENARIOS = [
 	'paused',
 	'stopped',
 	'off',
-	'shelf'
+	'shelf',
+	'preflight-stopped'
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -171,6 +172,36 @@ if (scenario === 'conflict-fix') {
 		outcome: 'conflicts 1',
 		durationMs: 2 * 60_000
 	});
+}
+
+if (scenario === 'preflight-stopped') {
+	// two Features the Preflight stopped before any Ticket was built, one with questions and one out of reach, and a third whose Preflight gave no answer, so its build went on; #286's line is one from before the ledger kept `answer`, which the page reads from its outcome
+	const preflight = (
+		feature: string,
+		minutes: number,
+		costUsd: number,
+		outcome: string,
+		extra: Pick<Entry, 'answer' | 'failure'> = {}
+	) =>
+		record(ledger, {
+			at: ago(minutes),
+			repo: 'o/app',
+			feature,
+			ticket: null,
+			branch: `nightjar/${feature}`,
+			step: 'preflight',
+			session: `s-${feature}-preflight`,
+			costUsd,
+			models: models(costUsd),
+			outcome,
+			durationMs: 2 * 60_000,
+			...extra
+		});
+	preflight('285', 25, 0.35, 'questions', { answer: 'questions' });
+	preflight('286', 18, 0.28, 'out of reach');
+	preflight('287', 70, 0.4, 'failed: it reached its budget', { failure: 'budget' });
+	session('287', '1', 66, 1.2);
+	session('287', null, 62, 0.5);
 }
 
 // a transcript as the Coding agent streams it, for a Session's summary and its page
@@ -331,6 +362,47 @@ await tracker.statusNote(
 		'To have Nightjar build the Feature on its branch again, remove `ready-for-human` and add `factory-go` on this Feature (keep it assigned to you). A new build gets its Review rounds again.'
 	])
 );
+if (scenario === 'preflight-stopped') {
+	// the Preflight's Status notes and Tracker Signals: questions give needs info, out of reach gives needs a person
+	tracker
+		.add({ id: '285', title: 'Sync with the CRM', assignees: ['ann'], signals: ['needsInfo'] })
+		.add({ id: '286', title: 'Live chat widget', assignees: ['ann'], signals: ['human'] });
+	const questions = [
+		'Answer in a comment each question the Preflight asked.',
+		'Remove `needs-info` and add `factory-go` (keep it assigned to you).',
+		'Nightjar runs the Preflight again.'
+	];
+	const asks = 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
+	const reach =
+		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
+	const fixes = [
+		'Fix it (a missing tool goes in `setup`, a command in `allowedCommands`), or say in a comment why it is buildable.',
+		'Remove `ready-for-human` and add `factory-go` (keep it assigned to you).'
+	];
+	await tracker.statusNote('285', waitingNote('285', asks, questions));
+	await tracker.statusNote('286', waitingNote('286', reach, fixes));
+	file.happened({
+		kind: 'needs-info',
+		feature: '285',
+		ticket: null,
+		why: 'the Preflight has questions',
+		next: questions
+	});
+	file.happened({
+		kind: 'needs-info',
+		feature: '286',
+		ticket: null,
+		why: 'the Preflight says it is out of reach'
+	});
+	file.happened({
+		kind: 'pull',
+		feature: '287',
+		title: 'Export to CSV',
+		url: 'https://github.com/o/app/pull/310',
+		startedAt: ago(71),
+		tickets: { built: 1, total: 1 }
+	});
+}
 // The Shelf: Features of ann's that carry no Signal. One has a Ticket; the rest are lone issues. Bob's is on no Shelf of hers.
 ticket('301');
 tracker
@@ -427,7 +499,7 @@ if (
 			]
 		});
 	}
-} else if (scenario === 'idle') {
+} else if (scenario === 'idle' || scenario === 'preflight-stopped') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	file.doing({ kind: 'paused', why: 'the day is over $8.00', until: ago(-180) });

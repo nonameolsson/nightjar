@@ -4,6 +4,7 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	writeFileSync
 } from 'node:fs';
@@ -30,7 +31,7 @@ import {
 } from './checks.js';
 import { CONFIG_FILE, ConfigError, ConfigSchema, loadConfig, type Config } from './config.js';
 import { makeFeature, type Made } from './create.js';
-import { detectChecks, detectTools, type Detected } from './detect-check.js';
+import { detectChecks, detectSetup, detectTools, type Detected } from './detect-check.js';
 import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
@@ -498,6 +499,33 @@ function warnIfNeverFails(command: string): void {
 		say(`warning: \`${command}\` can never fail, so nothing will verify the work`);
 }
 
+const SETUP_HELP: Help = {
+	short:
+		'Runs once in each new worktree, with the network, before the first check. A fresh worktree has no packages, so put the install here.',
+	long: [
+		'Runs once in each new worktree, outside the sandbox and with the network, before the first Session.',
+		'A fresh worktree has no packages, so the first check fails until an install has run.',
+		'Examples: `npm ci`, `pnpm install --frozen-lockfile`, `make install`. Leave it empty for none.'
+	]
+};
+
+// The setup command: --setup, else the install the lockfile names, else none; asked only where the flag or a lockfile gives a reason to, so a repo with no install is not asked.
+async function askSetup(o: InitOptions): Promise<string | undefined> {
+	const found = detectSetup(o.root);
+	if (!o.flags.has('setup') && found === undefined) return undefined;
+	if (found !== undefined && !o.flags.has('setup'))
+		say(`detected \`${found.command}\` from ${found.source}`);
+	const text = await answer(
+		o,
+		'setup',
+		'Command that sets up a new worktree, such as an install, or none',
+		found?.command,
+		(t) => (/\S/.test(t) ? null : 'name the setup command, or type none'),
+		SETUP_HELP
+	);
+	return text === 'none' ? undefined : text;
+}
+
 // The answers as factory.json is written, and as the schema reads them.
 interface Answers {
 	readonly written: Record<string, unknown>;
@@ -616,16 +644,27 @@ const suggestedCommands = (root: string, check: string) => [
 type Pair = Awaited<ReturnType<typeof askPair>>;
 
 // factory.json as the answers write it
-const factoryJson = (pair: Pair, check: string, allowedCommands: readonly string[]) => ({
+const factoryJson = (
+	pair: Pair,
+	check: string,
+	allowedCommands: readonly string[],
+	setup?: string
+) => ({
 	$schema: SCHEMA_URL,
 	...pair,
 	check,
+	...(setup === undefined ? {} : { setup }),
 	allowedCommands
 });
 
 // The answers put together as factory.json, refused when the schema does not take them.
-function answersFrom(pair: Pair, check: string, allowedCommands: readonly string[]): Answers {
-	const config = factoryJson(pair, check, allowedCommands);
+function answersFrom(
+	pair: Pair,
+	check: string,
+	allowedCommands: readonly string[],
+	setup?: string
+): Answers {
+	const config = factoryJson(pair, check, allowedCommands, setup);
 	const checked = ConfigSchema.safeParse(config);
 	if (!checked.success) {
 		throw new ConfigError(
@@ -642,8 +681,9 @@ async function askAll(o: InitOptions, fromOrigin: string | null, guessedCheck?: 
 	const pair = await askPair(o, fromOrigin);
 	const check = await askCheck(o, guessedCheck);
 	warnIfNeverFails(check);
+	const setup = await askSetup(o);
 	const allowed = await askAllowed(o, suggestedCommands(o.root, check));
-	return { pair, check, allowed };
+	return { pair, check, setup, allowed };
 }
 
 async function interview(
@@ -651,8 +691,8 @@ async function interview(
 	fromOrigin: string | null,
 	guessedCheck?: string
 ): Promise<Answers> {
-	const { pair, check, allowed } = await askAll(o, fromOrigin, guessedCheck);
-	return answersFrom(pair, check, allowed);
+	const { pair, check, setup, allowed } = await askAll(o, fromOrigin, guessedCheck);
+	return answersFrom(pair, check, allowed, setup);
 }
 
 // The setup taken from origin and the repo's files, asking for the check alone, and only when the repo names none or several.
@@ -663,8 +703,9 @@ async function guessAnswers(o: InitOptions, fromOrigin: string | null): Promise<
 	const check = only?.command ?? (await askCheck(o));
 	warnIfNeverFails(check);
 	const suggested = suggestedCommands(o.root, check);
+	const setup = await askSetup({ ...o, yes: true });
 	const allowed = o.flags.has('allowed-commands') ? await askAllowed(o, suggested) : suggested;
-	return answersFrom(pair, check, allowed);
+	return answersFrom(pair, check, allowed, setup);
 }
 
 // Where a section of factory.json is: the repo on GitHub, the project on Azure DevOps, the path of a module.
@@ -684,7 +725,9 @@ const LOGIN_TOOL: Record<Kind, string> = {
 type Chosen = Pick<Config, 'tracker' | 'codeHost'>;
 
 // What a summary shows of a setup; one that lacks a value has not been through the schema, so it names no Signals.
-type Shown = Chosen & Pick<Config, 'check' | 'allowedCommands'> & Partial<Pick<Config, 'signals'>>;
+type Shown = Chosen &
+	Pick<Config, 'check' | 'allowedCommands'> &
+	Partial<Pick<Config, 'signals' | 'setup'>>;
 
 // What becomes of the Signal labels on the Tracker the answers chose.
 function labelsLine({ tracker, signals }: Shown, fromOrigin: string | null): string {
@@ -768,6 +811,7 @@ function printTerminalSummary(
 	say(opening);
 	console.log(`  ${pairLine(shown, fromOrigin)}`);
 	console.log(`  check: ${shown.check}`);
+	if (shown.setup !== undefined) console.log(`  setup: ${shown.setup}`);
 	console.log(`  commands the Coding agent may run: ${shown.allowedCommands.join(', ') || 'none'}`);
 	if (writes.length > 0) console.log('  write:');
 	for (const line of writes) console.log(`    ${line}`);
@@ -806,19 +850,68 @@ function ignoreFactory(root: string): void {
 	appendFileSync(file, `${gap}.factory/\n`);
 }
 
-// Runs the check once on the checkout as it is, and says whether it passes; it never fails init.
+const CHECK_TAIL_LINES = 30;
+
+function printTail(output: string): void {
+	const tail = output.trimEnd().split('\n').slice(-CHECK_TAIL_LINES);
+	if (tail.length === 0 || tail[0] === '') return;
+	say(`the last ${String(tail.length)} lines of its output:`);
+	for (const line of tail) console.log(`  ${line}`);
+}
+
+// A repo's Prettier config: a file of its own, or a "prettier" key in package.json.
+function hasPrettierConfig(root: string): boolean {
+	try {
+		if (readdirSync(root).some((n) => /^(\.prettierrc(\..+)?|prettier\.config\..+)$/.test(n)))
+			return true;
+		const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+			prettier?: unknown;
+		};
+		return pkg.prettier !== undefined;
+	} catch {
+		return false;
+	}
+}
+
+// The factory.json is written with tabs, which a repo that checks its formatting may refuse. Only the repo's installed Prettier is run, never one fetched with npx: init runs no code it did not find there.
+async function formatLikeRepo(o: InitOptions): Promise<void> {
+	if (!hasPrettierConfig(o.root)) return;
+	const bin = join(o.root, 'node_modules', '.bin', 'prettier');
+	const formatted = existsSync(bin) && (await run(bin, ['--write', CONFIG_FILE], o.root, o.env)).ok;
+	if (!formatted)
+		say(
+			`the repo checks its formatting: run \`prettier --write ${CONFIG_FILE}\` once its packages are installed`
+		);
+}
+
+// Runs the setup once, then the check, on the checkout as it is, and says whether each passes; a failed setup skips the check. It never fails init.
 async function reportCheck(o: InitOptions): Promise<void> {
-	const { check } = loadConfig(o.root);
+	const { check, setup } = loadConfig(o.root);
+	if (setup !== undefined) {
+		say(`running the setup once on this checkout: ${setup}`);
+		const set = await runCheck(setup, o.root, o.env);
+		if (!set.ok) {
+			say('the setup fails, so the check was not run; fix it, then run the check yourself');
+			printTail(set.tail);
+			return;
+		}
+		say('the setup passes');
+	}
 	say(`running the check once on this checkout: ${check}`);
 	const got = await runCheck(check, o.root, o.env);
-	say(got.ok ? 'the check passes' : 'the check fails right now, so every Ticket will stop');
+	if (got.ok) {
+		say('the check passes');
+		return;
+	}
+	say('the check fails right now, so every Ticket will stop');
+	printTail(got.tail);
 }
 
 // The settings init leaves out, named once after it writes, with where the README explains them.
 const README_CONFIG = 'https://github.com/nonameolsson/nightjar#configure-factoryjson';
 // review.model is the one we recommend setting: a stronger model than the default reviews better.
 const README_REVIEW_MODEL = 'https://github.com/nonameolsson/nightjar#review-model';
-const OPTIONAL_SETTINGS = `optional settings, left out by init: setup, ports, trusted, rules, model, review and workflows; see ${README_CONFIG}. Set review.model to a stronger model than model: ${README_REVIEW_MODEL}`;
+const OPTIONAL_SETTINGS = `optional settings, left out by init: ports, trusted, rules, model, review and workflows; see ${README_CONFIG}. Set review.model to a stronger model than model: ${README_REVIEW_MODEL}`;
 
 const checkOptions = (o: InitOptions): Omit<CheckOptions, 'failFast'> => ({
 	os: o.os,
@@ -906,13 +999,18 @@ async function showDryRun(
 	let writes: string[] = [];
 	if (wrote) {
 		const asking = { ...o, yes: true, missing: (line: string) => void missing.push(line) };
-		const { pair, check, allowed } = await askAll(asking, fromOrigin);
-		const written = factoryJson(pair, check, allowed);
+		const { pair, check, setup, allowed } = await askAll(asking, fromOrigin);
+		const written = factoryJson(pair, check, allowed, setup);
 		// the schema judges a setup only once it lacks nothing
 		shown =
 			missing.length === 0
-				? answersFrom(pair, check, allowed).parsed
-				: ({ ...pair, check, allowedCommands: allowed } as Shown);
+				? answersFrom(pair, check, allowed, setup).parsed
+				: ({
+						...pair,
+						check,
+						allowedCommands: allowed,
+						...(setup === undefined ? {} : { setup })
+					} as Shown);
 		writes = [
 			`${CONFIG_FILE}:`,
 			...jsonLines(written).map((line) => `  ${line}`),
@@ -1163,6 +1261,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 		if (typeof settled === 'number') return settled;
 		writeFileSync(file, `${JSON.stringify(settled.written, null, '\t')}\n`);
 		say(`wrote ${CONFIG_FILE}`);
+		await formatLikeRepo(o);
 		if (terminal !== undefined && !ignoresFactory(o.root)) {
 			ignoreFactory(o.root);
 			say('added `.factory/` to .gitignore');
@@ -1241,7 +1340,7 @@ export interface InitHost {
 }
 
 const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
-                     [--check CMD] [--allowed-commands LIST]
+                     [--check CMD] [--setup CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
                      [--tracker-feature-type T] [--tracker-ticket-type T] [--tracker-path PATH]
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
@@ -1253,12 +1352,14 @@ const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skil
              and name each value that lacks a flag; asks, writes and creates nothing
   --no-tour  stop once factory.json and .gitignore are written, with the recap of how to go on,
              making no first Feature
-  a flag sets its answer and skips its question; --allowed-commands is comma separated, or none`;
+  a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
+  --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names`;
 
 // the flags that take a value, each named as Answering.flags names it
 const VALUE_FLAGS = new Set([
 	'profile',
 	'check',
+	'setup',
 	'allowed-commands',
 	'tracker',
 	'tracker-repo',

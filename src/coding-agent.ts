@@ -6,6 +6,7 @@ import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
 	FEEDBACK_SCHEMA,
+	PREFLIGHT_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
@@ -15,10 +16,12 @@ import {
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
+	preflightPrompt,
 	pullChecksPrompt,
 	readBuildAnswer,
 	readConflictsAnswer,
 	readFeedbackAnswer,
+	readPreflightAnswer,
 	readRetroAnswer,
 	readReview,
 	readReviewRoundAnswer,
@@ -32,21 +35,25 @@ import {
 	type RetroFailure,
 	type Question,
 	type Declined,
+	type PreflightAnswer,
 	type Review
 } from './prompt.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
 	BUILD_TOOLS,
+	PREFLIGHT_TOOLS,
 	REVIEW_TOOLS,
 	buildSettings,
 	noteSettings,
+	preflightSettings,
 	reviewSettings,
+	sandboxFacts,
 	stepTools,
 	type StepExtras
 } from './settings.js';
 import { modelsOf, type ModelUsage } from './spend.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
-import type { StepConfig } from './workflow.js';
+import type { StepConfig, WorkflowConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
 
 // A model and effort, each named or left to the next in line.
@@ -71,6 +78,7 @@ export interface AgentSetup {
 	readonly effort?: string;
 	readonly defaults?: ModelEffort;
 	readonly review?: ModelEffort;
+	readonly preflight?: ModelEffort;
 	readonly limits: {
 		readonly ticketMinutes: number;
 		readonly reviewMinutes: number;
@@ -207,6 +215,23 @@ export interface ReviewRequest extends Work {
 	readonly declined: readonly Declined[];
 }
 
+// The Preflight: one reading Session before a Feature's first Ticket, which says whether the Feature can be built in the sandbox.
+export interface PreflightRequest extends Work {
+	readonly kind: 'preflight';
+	readonly sessionId: string;
+	readonly feature: Feature;
+	// in Build order
+	readonly tickets: readonly Ticket[];
+	// only Trusted comments
+	readonly featureComments: readonly Comment[];
+	// the Feature's Workflow, whose Steps and sandbox the prompt describes; it changes nothing of the Session's own tools or settings
+	readonly workflow?: { readonly name: string; readonly workflow: WorkflowConfig };
+	// factory.json's setup, which ran in the worktree before it
+	readonly setupCommand?: string;
+	// the most minutes the Session may run
+	readonly minutes: number;
+}
+
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
 export interface RetroRequest {
 	readonly kind: 'retro';
@@ -283,6 +308,11 @@ export type ConflictsOutcome = Outcome<
 
 export type ReviewOutcome = Outcome<{ readonly kind: 'reviewed'; readonly review: Review }>;
 
+export type PreflightOutcome = Outcome<{
+	readonly kind: 'answered';
+	readonly answer: PreflightAnswer;
+}>;
+
 export type RetroOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
 	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
@@ -297,6 +327,7 @@ export interface CodingAgent {
 	conflicts(req: ConflictsRequest): Promise<ConflictsOutcome>;
 	review(req: ReviewRequest): Promise<ReviewOutcome>;
 	reviewRound(req: ReviewRoundRequest): Promise<ReviewRoundOutcome>;
+	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
 }
 
@@ -617,6 +648,53 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// The Preflight reads and writes nothing, in the sandbox, on its own model and effort: its tools, settings and rules are fixed here, and a Workflow reaches only the description of its Steps. It loads no plugin, as it has no Skill tool to use one with.
+	const preflight = (req: PreflightRequest) => {
+		const workflow = req.workflow;
+		const steps = workflow === undefined ? [] : workflow.workflow.steps;
+		return outcomeOf(
+			request(req, {
+				prompt: preflightPrompt({
+					feature: req.feature,
+					tickets: req.tickets,
+					featureComments: req.featureComments,
+					check: setup.check,
+					...(setup.rules === undefined ? {} : { rules: setup.rules }),
+					...(req.setupCommand === undefined ? {} : { setup: req.setupCommand }),
+					sandbox:
+						workflow?.workflow.output === 'note' ? 'note' : sandboxFacts(setup.allowedCommands),
+					...(workflow === undefined || steps.length === 0
+						? {}
+						: {
+								workflow: {
+									name: workflow.name,
+									steps,
+									sandbox: sandboxFacts(setup.allowedCommands, {
+										allowedCommands: workflow.workflow.allowedCommands,
+										allowedTools: workflow.workflow.allowedTools,
+										localNetwork: workflow.workflow.localNetwork
+									}),
+									...(workflow.workflow.serve === undefined
+										? {}
+										: { serve: workflow.workflow.serve })
+								}
+							})
+				}),
+				sessionId: req.sessionId,
+				schema: PREFLIGHT_SCHEMA,
+				tools: PREFLIGHT_TOOLS,
+				settings: preflightSettings(),
+				minutes: req.minutes,
+				plugins: [],
+				...pick(setup.preflight)
+			}),
+			(output) => {
+				const answer = readPreflightAnswer(output);
+				return answer === null ? null : { kind: 'answered' as const, answer };
+			}
+		);
+	};
+
 	// The Retro reads as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
 	const retro = (req: RetroRequest) =>
 		outcomeOf(
@@ -653,6 +731,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		feedback,
 		conflicts,
 		reviewRound,
+		preflight,
 		retro,
 		review: (req) =>
 			outcomeOf(

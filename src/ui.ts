@@ -493,6 +493,8 @@ interface FeatureCard {
 	readonly pull?: FeaturePull;
 	// how each stage of its own build went: the one in flight, or the run its card shows
 	readonly stages?: readonly BuildStage[];
+	// how each stage went on its last run, when the Preflight stopped that run: it left no pull request or failure to read them from
+	readonly stoppedStages?: readonly BuildStage[];
 	// its Standing and the facts the card shows with it
 	readonly answer?: StandingAnswer;
 }
@@ -698,7 +700,7 @@ const inStanding = (iso: string) =>
 
 // Where a Waiting on you Feature's last build stopped, from its stages; nothing when none ran
 function stoppedText(card: FeatureCard): string {
-	const stages = card.stages ?? card.earlier?.done.stages;
+	const stages = stagesOfCard(card);
 	const at: Stage | null = stages === undefined ? null : stoppedAt(stages);
 	return at === null ? '' : `stopped ${at === 'pullChecks' ? 'at' : 'in'} ${STAGE_TEXT[at]}`;
 }
@@ -753,15 +755,26 @@ function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): 
 }
 
 // What a Steps bar segment says, in its tooltip and to a screen reader: the stage, how it went, its Sessions and their cost
+// The Preflight also says what it answered, or that it gave none and the build went on without it.
 function segmentText(s: BuildStage): string {
 	const spent = s.sessions === 0 ? 'no Session' : `${sessionsText(s.sessions)}, ${dollars(s.usd)}`;
-	return `${STAGE_TEXT[s.stage]}: ${STATE_TEXT[s.state]}, ${spent}`;
+	const answered =
+		s.stage !== 'preflight' || s.sessions === 0 || s.state === 'running'
+			? ''
+			: s.answer === undefined
+				? ', gave no answer, the build went on'
+				: `, answered ${s.answer}`;
+	return `${STAGE_TEXT[s.stage]}: ${STATE_TEXT[s.state]}${answered}, ${spent}`;
 }
+
+// The stages of a card's build: its own in flight, else those of the Preflight stop its card shows, else its latest finished run's.
+const stagesOfCard = (card: FeatureCard) =>
+	card.stages ?? card.stoppedStages ?? card.earlier?.done.stages;
 
 // The Steps bar: one segment per stage of the Feature's latest build, its own or, on a card that is active again, its last run's.
 // Nothing for a Feature with no build to show, or one whose build has no Session yet and nothing running.
 function stepsBar(card: FeatureCard): string {
-	const stages = card.stages ?? card.earlier?.done.stages;
+	const stages = stagesOfCard(card);
 	if (stages?.some((s) => s.sessions > 0 || s.state === 'running') !== true) return '';
 	const of = card.stages === undefined ? 'its last run' : 'this build';
 	const segments = stages
@@ -774,7 +787,7 @@ function stepsBar(card: FeatureCard): string {
 }
 
 const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>${(
-	['passed', 'retried', 'failed', 'running', 'notReached', 'notNeeded'] as const
+	['passed', 'retried', 'failed', 'running', 'stopped', 'notReached', 'notNeeded'] as const
 )
 	.map((s) => `<span><i class="seg ${s}"></i>${STATE_TEXT[s]}</span>`)
 	.join('')}</p>`;
@@ -908,12 +921,14 @@ function features(
 			if (i.kind !== 'feature') continue;
 			// the Status note on the Tracker first, then what this run wrote to status.json
 			const handBack = i.note ?? backOf(i.id);
+			const stopped = view.preflightStopped?.get(i.id);
 			waiting.push({
 				state: 'waiting',
 				id: i.id,
 				title: i.title,
 				why: i.why,
 				...(handBack === undefined ? {} : { handBack }),
+				...(stopped === undefined ? {} : { stoppedStages: stopped }),
 				waitingTickets: [],
 				progress: i.ticketCounts ? builtOf(i.ticketCounts, i.pull, BUILT_NOW) : null,
 				...(i.pull === undefined ? {} : { pull: i.pull }),

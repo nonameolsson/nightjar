@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { PREFLIGHT_ANSWERS } from './prompt.js';
 import { SIGNALS } from './signals.js';
 import type { ItemId } from './tracker.js';
 
@@ -41,6 +42,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		why: z.string().optional(),
 		rounds: z.number().optional(),
 		left: z.array(z.string())
+	}),
+	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on
+	z.object({
+		kind: z.literal('preflight'),
+		answer: z.enum(PREFLIGHT_ANSWERS).nullable(),
+		why: z.string().optional()
 	}),
 	// the Review's verdict and issues; a null verdict is a Review that did not finish
 	z.object({

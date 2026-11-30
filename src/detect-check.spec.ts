@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { detectChecks, detectTools } from './detect-check.js';
+import { detectChecks, detectSetup, detectTools } from './detect-check.js';
 
 let root: string;
 beforeEach(() => {
@@ -36,5 +36,23 @@ describe('detectTools', () => {
 	it('takes a Makefile target, not a variable of the same name', () => {
 		write('Makefile', 'lint := eslint\nbuild:\n\ttsc\n');
 		expect(commands(detectTools(root))).toEqual(['make build']);
+	});
+});
+
+describe('detectSetup', () => {
+	it.each([
+		['package-lock.json', 'npm ci'],
+		['pnpm-lock.yaml', 'pnpm install --frozen-lockfile'],
+		['yarn.lock', 'yarn install --frozen-lockfile'],
+		['bun.lock', 'bun install --frozen-lockfile'],
+		['bun.lockb', 'bun install --frozen-lockfile']
+	])('names the install for %s', (lockfile, command) => {
+		write(lockfile, '');
+		expect(detectSetup(root)?.command).toBe(command);
+	});
+
+	it('names none for a repo with no lockfile', () => {
+		write('package.json', '{}');
+		expect(detectSetup(root)).toBeUndefined();
 	});
 });

@@ -8,6 +8,7 @@ import type { ItemId } from './tracker.js';
 // Where in the build a fault happened.
 export type FaultPlace =
 	| { readonly kind: 'setup' }
+	| { readonly kind: 'preflight' }
 	| { readonly kind: 'ticket'; readonly ticket: ItemId }
 	// a Step of the Feature's Workflow, after `ticket` or, with null, after all Tickets
 	| { readonly kind: 'step'; readonly workflow: string | null; readonly ticket: ItemId | null }
@@ -36,6 +37,8 @@ export function placeText(place: FaultPlace): string {
 	switch (place.kind) {
 		case 'setup':
 			return 'while setting up the Feature';
+		case 'preflight':
+			return 'in the Preflight';
 		case 'ticket':
 			return `while building Ticket #${place.ticket}`;
 		case 'step': {

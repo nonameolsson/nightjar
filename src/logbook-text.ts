@@ -73,6 +73,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				? { line }
 				: { line, more: { label: 'Left', text: entry.left.join('\n') } };
 		}
+		case 'preflight':
+			return {
+				line:
+					entry.answer === null
+						? `Preflight gave no answer${why(entry.why)}, so the build went on`
+						: `Preflight answered ${entry.answer}${why(entry.why)}`
+			};
 		case 'review': {
 			const verdict =
 				entry.verdict === 'approve'

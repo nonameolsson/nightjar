@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { PREFLIGHT_ANSWERS } from './prompt.js';
 import { localDay, spendOver, type Entry, type Spend } from './spend.js';
 
 export const ledgerPath = (root: string) => join(root, '.factory', 'runs.jsonl');
@@ -22,6 +23,7 @@ const EntrySchema = z.looseObject({
 		'conflicts',
 		'feedback',
 		'reviewRound',
+		'preflight',
 		'retro'
 	]),
 	session: z.string(),
@@ -44,7 +46,9 @@ const EntrySchema = z.looseObject({
 			})
 		)
 		.optional()
-		.catch(undefined)
+		.catch(undefined),
+	// a Preflight's answer; a word not known is read as absent, so the line still counts
+	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined)
 });
 
 export function record(path: string, entry: Entry): void {
@@ -118,6 +122,8 @@ export interface Spent {
 	// how the session ended, and why a failed one failed, which the stages of a build read
 	readonly outcome: string;
 	readonly failure?: Entry['failure'];
+	// what a Preflight answered, when its line says; absent in an older line and in every other kind
+	readonly answer?: Entry['answer'];
 }
 
 // The median time a built Ticket took, or null with none recorded: its build, fix and Step sessions,
@@ -171,7 +177,8 @@ export function spentFrom(entries: readonly Entry[]): Spent[] {
 		session: e.session,
 		...(e.models === undefined ? {} : { models: e.models }),
 		outcome: e.outcome,
-		...(e.failure === undefined ? {} : { failure: e.failure })
+		...(e.failure === undefined ? {} : { failure: e.failure }),
+		...(e.answer === undefined ? {} : { answer: e.answer })
 	}));
 }
 
