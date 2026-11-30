@@ -33,12 +33,14 @@ Done when `nightjar init --dry-run` exits 0.
 
 `init --dry-run` ends with the summary: the Tracker and Code host it guessed from `origin`, the check command, the commands the Coding agent may run, the files it would write and the Signal labels it would create. Show it to the person and ask what to change.
 
-A value it could not guess shows as `<missing>` with the flag to pass (a check command, or on Azure DevOps the two work item types). Ask the person for each. Each answer has a flag: `--check`, `--allowed-commands` (comma separated, or `none`), `--tracker` and `--code-host` (the type), and a field of either as `--tracker-` or `--code-host-` then `repo`, `organization`, `project`, `path`, and on the Tracker `feature-type` and `ticket-type`. Run `nightjar init --dry-run` again with the flags until it shows no `<missing>` and the person has nothing to change.
+A value it could not guess shows as `<missing>` with the flag to pass (a check command, or on Azure DevOps the two work item types). Ask the person for each. Each answer has a flag: `--check`, `--setup` (the install a fresh worktree needs; `none` for no setup), `--allowed-commands` (comma separated, or `none`), `--tracker` and `--code-host` (the type), and a field of either as `--tracker-` or `--code-host-` then `repo`, `organization`, `project`, `path`, and on the Tracker `feature-type` and `ticket-type`. Run `nightjar init --dry-run` again with the flags until it shows no `<missing>` and the person has nothing to change.
+
+Detect the install command yourself: `npm ci` for `package-lock.json`, `pnpm install --frozen-lockfile` for `pnpm-lock.yaml`, `yarn install --frozen-lockfile` for `yarn.lock`, `bun install --frozen-lockfile` for `bun.lock`. A fresh Session worktree has no packages, so without `--setup` the first check fails. Installs belong in `setup`, never in `--allowed-commands`. Show the person the `setup:` line of the dry run and pass `--setup` when you chose a command the CLI did not guess.
 
 Then run `nightjar init --yes` with the same flags. It writes `factory.json`, creates the Signal labels, runs the check once and prints a recap. A `factory.json` already in the repo is kept, and the rest runs as before.
 
 - **Keep the recap.** Hold its text, unedited, for step 7.
-- **A failing check command** stops every Ticket. Tell the person, and do not go on to step 4 until they have fixed the check or chosen another with `--check`.
+- **A failing check command** stops every Ticket. `init` prints the last 30 lines of the check's output: read them, and when they show missing packages, the fix is `--setup`. Tell the person, and do not go on to step 4 until they have fixed the check or chosen another with `--check`.
 - **`.gitignore`.** `init --yes` leaves it alone and says to add `.factory/`. Offer to append that line, and do it on their yes.
 - **Commits.** Neither `init` nor you commits anything. The person commits `factory.json` and `.gitignore`.
 
