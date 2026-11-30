@@ -72,6 +72,30 @@ type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly' | 'caps'> & {
 	readonly caps?: readonly BareCap[];
 };
 
+// A way into a build, which a person (or a Source in a trusted person's name) opens: the Go, a standing Go from a Source, or a trusted request for changes.
+export interface WayIn {
+	readonly id: 'go' | 'standingGo' | 'changes';
+	readonly name: string;
+	// what it is, in words
+	readonly text: string;
+	// the box it enters at: null before the first stage
+	readonly enters: BoxKind | null;
+}
+
+// What leads to an exit: its words, the box it comes from, and whether that box is off, so the cause is off with it.
+export interface Cause {
+	readonly text: string;
+	readonly on: BoxKind;
+	readonly off: boolean;
+}
+
+// A way out of a build, named by the Signal it puts on the Feature, each with what leads to it.
+export interface Exit {
+	readonly signal: 'needsInfo' | 'needsPerson';
+	readonly name: string;
+	readonly causes: readonly Cause[];
+}
+
 export interface WorkflowMap {
 	// null for the "No Workflow" map: what a Feature with no **Workflow:** line gets when no defaultWorkflow is set
 	readonly workflow: string | null;
@@ -81,6 +105,12 @@ export interface WorkflowMap {
 	readonly isDefault: boolean;
 	// the boxes in the order a build reaches them
 	readonly boxes: readonly MapBox[];
+	// where a person comes in: the Go and a standing Go before the first stage, a request for changes at the Feedback round
+	readonly waysIn: readonly WayIn[];
+	// where a build hands the Feature back: needs info, needs a person, and for a note Workflow the note
+	readonly exits: readonly Exit[];
+	// the pause for the day's budget or minutes: a note on the loop, never an exit, as the run comes back to it on its own
+	readonly pause: string;
 }
 
 const POINT_TEXT: Readonly<Record<StepPoint, string>> = {
@@ -260,6 +290,72 @@ function boxesOf(config: Config, name: string | null): MapBox[] {
 	});
 }
 
+// The ways into a build, the same on every map: the Go and a standing Go from a Source enter before the first stage, a trusted request for changes on the draft pull request at the Feedback round.
+const WAYS_IN: readonly WayIn[] = [
+	{
+		id: 'go',
+		name: 'The Go',
+		text: 'a person puts it on a Feature',
+		enters: null
+	},
+	{
+		id: 'standingGo',
+		name: 'A standing Go',
+		text: 'a Source with "go": true gives it',
+		enters: null
+	},
+	{
+		id: 'changes',
+		name: 'Request for changes',
+		text: 'a trusted request on the draft pull request',
+		enters: 'feedback'
+	}
+];
+
+// What leads to each exit, each from the box it comes from. A cause on a box that is off is off with it.
+const CAUSES: Readonly<Record<Exit['signal'], readonly (readonly [string, BoxKind])[]>> = {
+	needsInfo: [
+		['questions on a Ticket', 'tickets'],
+		['a Feedback round that failed', 'feedback'],
+		['Preflight questions', 'preflight']
+	],
+	needsPerson: [
+		['blocked', 'tickets'],
+		['out of Review rounds', 'reviewRounds'],
+		['out of Pull-check fixes', 'pullCheckFix'],
+		['out of Conflict fixes', 'conflictFix'],
+		['Preflight out of reach', 'preflight']
+	]
+};
+
+const EXIT_NAME: Readonly<Record<Exit['signal'], string>> = {
+	needsInfo: 'needs info',
+	needsPerson: 'needs a person'
+};
+
+// A Workflow with `output: "note"` ends at the draft pull request, and always comes back to a person to read the note.
+const NOTE_EXIT = 'needs a person: read the note';
+
+// The pause for the day's budget or minutes, which is a note on the loop and no exit: the run comes back to it on its own.
+const PAUSE = 'Pause: the budget or minutes for the day ran out. The run comes back on its own.';
+
+// A map's exits: needs info and needs a person, each with its causes, and after them the note exit of a note Workflow.
+function exitsOf(boxes: readonly MapBox[], flow: Workflow | undefined): Exit[] {
+	const off = (kind: BoxKind) => boxes.find((b) => b.kind === kind)?.off ?? false;
+	const exits: Exit[] = [];
+	for (const signal of ['needsInfo', 'needsPerson'] as const) {
+		const causes = CAUSES[signal].map(([text, on]) => ({ text, on, off: off(on) }));
+		exits.push({ signal, name: EXIT_NAME[signal], causes });
+	}
+	if (flow?.output !== 'note') return exits;
+	const cause: Cause = {
+		text: 'always, after the draft pull request',
+		on: 'pull',
+		off: off('pull')
+	};
+	return [...exits, { signal: 'needsPerson', name: NOTE_EXIT, causes: [cause] }];
+}
+
 // The page's own ids, which no map may take.
 const PAGE_IDS = ['panels', 'scroll', 'live', 'top'];
 
@@ -279,23 +375,25 @@ export function workflowMaps(config: Config): WorkflowMap[] {
 		taken.add(id);
 		return id;
 	};
+	const make = (name: string | null, id: string, isDefault: boolean): WorkflowMap => {
+		const boxes = boxesOf(config, name);
+		const flow = name === null ? undefined : config.workflows?.[name];
+		return {
+			workflow: name,
+			anchor: id,
+			isDefault,
+			boxes,
+			waysIn: WAYS_IN,
+			exits: exitsOf(boxes, flow),
+			pause: PAUSE
+		};
+	};
 	const named: WorkflowMap[] = [];
 	for (const name of Object.keys(config.workflows ?? {})) {
-		named.push({
-			workflow: name,
-			anchor: anchor(safeId(name)),
-			isDefault: name === config.defaultWorkflow,
-			boxes: boxesOf(config, name)
-		});
+		named.push(make(name, anchor(safeId(name)), name === config.defaultWorkflow));
 	}
 	if (config.defaultWorkflow !== undefined) return named;
-	const none: WorkflowMap = {
-		workflow: null,
-		anchor: anchor('no-workflow'),
-		isDefault: false,
-		boxes: boxesOf(config, null)
-	};
-	return [none, ...named];
+	return [make(null, anchor('no-workflow'), false), ...named];
 }
 
 // The map's drawing, in viewBox units: a column of stage labels with their brackets, then the boxes, top to bottom in time order.
@@ -308,6 +406,10 @@ const PAD = 10;
 const LINE = 16;
 const GAP = 18;
 const TOP = 8;
+// A way in that enters at a box sits above it, set in from the box's left edge so the loop's own line runs past it.
+const SIDE_X = BOX_X + 28;
+const SIDE_W = BOX_W - 28;
+const BYPASS_X = BOX_X + 14;
 // the characters of a 13px name that fit on one line of a box
 const FITS = 28;
 
@@ -367,10 +469,13 @@ function rowsOf(b: MapBox): Row[] {
 	];
 }
 
-// Each box's place down the map.
-function place(boxes: readonly MapBox[]): Placed[] {
-	let y = TOP;
+type Reserve = ReadonlyMap<BoxKind, number>;
+
+// Each box's place down the map, from `from`. `reserve` leaves room above a kind of box for the boxes of the ways in that enter at it.
+function place(boxes: readonly MapBox[], from: number, reserve: Reserve): Placed[] {
+	let y = from;
 	return boxes.map((b) => {
+		y += reserve.get(b.kind) ?? 0;
 		const rows = rowsOf(b);
 		const placed = { box: b, y, height: PAD * 2 + rows.length * LINE, rows };
 		y += placed.height + GAP;
@@ -383,9 +488,9 @@ const n = (value: number) => String(Math.round(value * 10) / 10);
 // How far the words of who does a box sit in from the box's edge, past the mark.
 const MARK_W = 16;
 
-// The mark of who does a box, a shape of its own for each so no hue tells them apart: a ring for the Coding agent, a square for Nightjar, a diamond for a person. `cy` is the middle of its line.
-function markSvg(who: Who, cy: number): string {
-	const cx = BOX_X + PAD + 5;
+// The mark of who does a box, a shape of its own for each so no hue tells them apart: a ring for the Coding agent, a square for Nightjar, a diamond for a person. `cy` is the middle of its line, `left` the box's left edge.
+function markSvg(who: Who, cy: number, left = BOX_X): string {
+	const cx = left + PAD + 5;
 	const shape: Readonly<Record<Who, string>> = {
 		agent: `<circle class="wm-agent" cx="${n(cx)}" cy="${n(cy)}" r="4.5"/>`,
 		nightjar: `<rect class="wm-nightjar" x="${n(cx - 4)}" y="${n(cy - 4)}" width="8" height="8" rx="1"/>`,
@@ -410,12 +515,105 @@ function boxSvg({ box: b, y, height, rows }: Placed): string {
 	return `${open}<rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/>${markSvg(b.who, base(who) - 4)}<text>${spans}</text></g>`;
 }
 
-// The line from one box down to the next, with its arrowhead.
-function flowSvg(from: Placed, to: Placed): string {
-	const x = BOX_X + BOX_W / 2;
-	const start = from.y + from.height;
-	const end = to.y;
+// The line down from `start` to `end` at `x`, with its arrowhead.
+function flowSvg(x: number, start: number, end: number): string {
 	return `<path class="wm-flow" d="M${n(x)} ${n(start)}V${n(end - 5)}"/><path class="wm-head" d="M${n(x - 4)} ${n(end - 6)}H${n(x + 4)}L${n(x)} ${n(end)}Z"/>`;
+}
+
+// A way in or out is a person's box. A line of one: a name, what it is, a cause (with a dot before it), who does it, or the pause.
+interface WayRow {
+	readonly cls:
+		| 'wm-way'
+		| 'wm-way-note'
+		| 'wm-way-cause'
+		| 'wm-way-cause-off'
+		| 'wm-who'
+		| 'wm-pause';
+	readonly text: string;
+	// whether a dot leads the line, on the first line of a cause
+	readonly dot: boolean;
+}
+
+interface PlacedWay {
+	readonly x: number;
+	readonly width: number;
+	readonly y: number;
+	readonly height: number;
+	readonly rows: readonly WayRow[];
+}
+
+// The characters of a 12px or 13px line that fit a box `width` wide, past `indent`.
+function wayFits(width: number, indent = 0): number {
+	return Math.max(8, Math.floor((width - PAD * 2 - indent) / 7.3));
+}
+
+function wayRows(cls: WayRow['cls'], text: string, fits: number, dot = false): WayRow[] {
+	return wrap(text, fits).map((line, i) => ({ cls, text: line, dot: dot && i === 0 }));
+}
+
+const PERSON_ROW: WayRow = { cls: 'wm-who', text: WHO_TEXT.person, dot: false };
+
+// Where a way in enters, in words: before the first stage, or at the box it names.
+function whereIn(map: WorkflowMap, way: WayIn): string {
+	if (way.enters === null) return 'before the first stage';
+	const box = map.boxes.find((b) => b.kind === way.enters);
+	return `at the ${box?.name ?? 'build'}`;
+}
+
+// The boxes on a way in, at `width`: each way's name and what it is and where it enters, then a person as who does it.
+function waysInRows(map: WorkflowMap, ways: readonly WayIn[], width: number): WayRow[] {
+	const fits = wayFits(width);
+	const rows = ways.flatMap((w) => [
+		...wayRows('wm-way', w.name, fits),
+		...wayRows('wm-way-note', `${w.text}, entering ${whereIn(map, w)}`, fits)
+	]);
+	return [...rows, PERSON_ROW];
+}
+
+// An exit's name, what leads to it, then a person as who does it. A cause on a box that is off says so, and is Muted.
+function exitRows(exit: Exit, width: number): WayRow[] {
+	const rows = wayRows('wm-way', exit.name, wayFits(width));
+	for (const c of exit.causes) {
+		const cls = c.off ? 'wm-way-cause-off' : 'wm-way-cause';
+		const text = c.off ? `${c.text}, off in factory.json` : c.text;
+		rows.push(...wayRows(cls, text, wayFits(width, MARK_W), true));
+	}
+	return [...rows, PERSON_ROW];
+}
+
+const heightOf = (rows: readonly unknown[]) => PAD * 2 + rows.length * LINE;
+
+function dotSvg(cx: number, cy: number): string {
+	return `<circle class="wm-way-dot" cx="${n(cx)}" cy="${n(cy)}" r="1.5"/>`;
+}
+
+// One way's box, with the person mark. A `<tspan>` per line, as in a box of the loop.
+function waySvg({ x, width, y, height, rows }: PlacedWay): string {
+	const base = (i: number) => y + PAD + 12 + i * LINE;
+	const left = x + PAD;
+	const spans = rows
+		.map(({ cls, text }, i) => {
+			const space = i < rows.length - 1 ? ' ' : '';
+			const flush = cls === 'wm-way' || cls === 'wm-way-note';
+			return `<tspan class="${cls}" x="${n(flush ? left : left + MARK_W)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
+		})
+		.join('');
+	const dots = rows.map((r, i) => (r.dot ? dotSvg(left + 5, base(i) - 4) : '')).join('');
+	const who = rows.findIndex((r) => r.cls === 'wm-who');
+	return `<g><rect class="wm-box" x="${n(x)}" y="${n(y + 0.5)}" width="${n(width)}" height="${n(height - 1)}" rx="6"/>${dots}${markSvg('person', base(who) - 4, x)}<text>${spans}</text></g>`;
+}
+
+// The pause, a note on the loop: two bars and a few words, in no box and with no line to or from it.
+function pauseSvg(y: number, rows: readonly WayRow[]): string {
+	const left = BOX_X + PAD;
+	const spans = rows
+		.map(({ cls, text }, i) => {
+			const space = i < rows.length - 1 ? ' ' : '';
+			return `<tspan class="${cls}" x="${n(left + MARK_W)}" y="${n(y + 12 + i * LINE)}">${escape(text)}${space}</tspan>`;
+		})
+		.join('');
+	const bar = (x: number) => `M${n(x)} ${n(y + 4)}V${n(y + 12)}`;
+	return `<g><path class="wm-pause-mark" d="${bar(left + 2)}${bar(left + 8)}"/><text>${spans}</text></g>`;
 }
 
 // How far a return line sits out from the box's right edge.
@@ -472,16 +670,80 @@ const nameOf = (map: WorkflowMap) => map.workflow ?? 'No Workflow';
 
 // The map as inline SVG, as wide as its viewBox and narrower where the page is, so it fits a phone. Every word on it is text.
 function mapSvg(map: WorkflowMap): string {
-	const placed = place(map.boxes);
+	// the ways in that enter before the first stage in one box above the loop; each that enters at a box in a box of its own just above it, set in from the left so the loop's own line runs past it
+	const startWays = map.waysIn.filter((w) => w.enters === null);
+	const startRows = waysInRows(map, startWays, BOX_W);
+	const start: PlacedWay = {
+		x: BOX_X,
+		width: BOX_W,
+		y: TOP,
+		height: heightOf(startRows),
+		rows: startRows
+	};
+	const sides = map.waysIn.flatMap((w) => {
+		if (w.enters === null) return [];
+		const rows = waysInRows(map, [w], SIDE_W);
+		return [{ at: w.enters, rows, height: heightOf(rows) }];
+	});
+	const reserve = new Map<BoxKind, number>();
+	for (const s of sides) reserve.set(s.at, (reserve.get(s.at) ?? 0) + s.height + GAP);
+	const placed = place(map.boxes, start.y + start.height + GAP, reserve);
+	const taken = new Map<BoxKind, number>();
+	const sideBoxes = sides.flatMap((s) => {
+		const target = placed.find((p) => p.box.kind === s.at);
+		if (target === undefined) return [];
+		const up = (taken.get(s.at) ?? 0) + s.height + GAP;
+		taken.set(s.at, up);
+		const way: PlacedWay = {
+			x: SIDE_X,
+			width: SIDE_W,
+			y: target.y - up,
+			height: s.height,
+			rows: s.rows
+		};
+		return [{ way, target }];
+	});
+	const center = BOX_X + BOX_W / 2;
+	const flows: string[] = [];
+	const first = placed[0];
+	if (first !== undefined) flows.push(flowSvg(center, start.y + start.height, first.y));
+	for (const [i, to] of placed.entries()) {
+		const from = placed[i - 1];
+		if (from === undefined) continue;
+		// a box a way in enters at is reached by the loop's line past the way's box, which has its own line in
+		const x = taken.has(to.box.kind) ? BYPASS_X : center;
+		flows.push(flowSvg(x, from.y + from.height, to.y));
+	}
+	for (const { way, target } of sideBoxes) {
+		flows.push(flowSvg(way.x + way.width / 2, way.y + way.height, target.y));
+	}
+	// below the loop: the pause as a note, then the exits one under another, with no line joining either to a box
 	const last = placed.at(-1);
-	const height = last === undefined ? TOP : last.y + last.height + TOP;
-	const flows = placed.slice(1).map((to, i) => flowSvg(placed[i] ?? to, to));
+	let y = last === undefined ? start.y + start.height + GAP : last.y + last.height + GAP;
+	const pauseRows = wayRows('wm-pause', map.pause, wayFits(BOX_W, MARK_W));
+	const pause = pauseSvg(y, pauseRows);
+	y += pauseRows.length * LINE + GAP;
+	const exits: PlacedWay[] = [];
+	for (const exit of map.exits) {
+		const rows = exitRows(exit, BOX_W);
+		exits.push({ x: BOX_X, width: BOX_W, y, height: heightOf(rows), rows });
+		y += heightOf(rows) + GAP;
+	}
+	const height = y - GAP + TOP;
+	// in the order a build reaches them, so the words read in it too: a way in just before the box it enters at
+	const loop = placed.flatMap((p) => {
+		const mine = sideBoxes.filter(({ target }) => target === p);
+		return [...mine.map(({ way }) => waySvg(way)), boxSvg(p)];
+	});
 	return (
 		`<svg class="wm-svg" role="group" aria-label="Workflow map of ${escape(nameOf(map))}" viewBox="0 0 ${String(WIDTH)} ${n(height)}" width="${String(WIDTH)}" height="${n(height)}" focusable="false">` +
 		flows.join('') +
 		bracketsSvg(placed) +
-		placed.map(boxSvg).join('') +
+		waySvg(start) +
+		loop.join('') +
 		returnsSvg(placed) +
+		pause +
+		exits.map(waySvg).join('') +
 		'</svg>'
 	);
 }

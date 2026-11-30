@@ -593,6 +593,165 @@ describe('nightjar ui Workflows page', () => {
 		}
 	});
 
+	// the person's boxes of a map, the ways in and the exits, in the order they are drawn: no box of the loop has a person's mark
+	const decode = (text: string) => text.replaceAll('&#34;', '"');
+	const personBoxes = (html: string) => {
+		const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
+		const read = (g: string, cls: string) =>
+			decode(all(g, new RegExp(`<tspan class="${cls}"[^>]*>([^<]*)</tspan>`, 'g')).join(' '));
+		return [...svg.matchAll(/<g>.*?<\/g>/g)]
+			.map((m) => m[0])
+			.filter((g) => g.includes('class="wm-person"'))
+			.map((g) => ({
+				name: read(g, 'wm-way'),
+				notes: read(g, 'wm-way-note'),
+				causes: read(g, 'wm-way-cause'),
+				offCauses: read(g, 'wm-way-cause-off'),
+				who: read(g, 'wm-who'),
+				marks: (g.match(/class="wm-person"/g) ?? []).length
+			}));
+	};
+	// where a word first comes on the page
+	const at = (html: string, word: string) => html.indexOf(word);
+
+	it('draws the Go and a standing Go from a Source before the first stage, and a request for changes at the Feedback round', async () => {
+		write(ALL_ON);
+		const design = section(await page(), 'design');
+		const ways = personBoxes(design);
+		const start = ways[0];
+		expect(start?.name).toBe('The Go A standing Go');
+		expect(start?.notes).toBe(
+			'a person puts it on a Feature, entering before the first stage a Source with "go": true gives it, entering before the first stage'
+		);
+		expect(at(design, 'The Go')).toBeLessThan(at(design, '>Preflight </tspan>'));
+		// the request for changes: after the Steps, just before the Feedback round it enters at
+		const request = ways[1];
+		expect(request?.name).toBe('Request for changes');
+		expect(request?.notes).toBe(
+			'a trusted request on the draft pull request, entering at the Feedback round'
+		);
+		expect(at(design, 'Request for changes')).toBeGreaterThan(at(design, '>Polish'));
+		expect(at(design, 'Request for changes')).toBeLessThan(at(design, '>Feedback round'));
+		// every map has them, a Workflow with no Steps and the "No Workflow" map too
+		write({ ...BASE, workflows: { bug: { prompt: 'Fix it.' } } });
+		for (const id of ['no-workflow', 'bug']) {
+			const own = personBoxes(section(await page(), id));
+			const names = own.slice(0, 2).map((w) => w.name);
+			expect(names, id).toEqual(['The Go A standing Go', 'Request for changes']);
+		}
+	});
+
+	const INFO = ['questions on a Ticket', 'a Feedback round that failed', 'Preflight questions'];
+	const PERSON = [
+		'blocked',
+		'out of Review rounds',
+		'out of Pull-check fixes',
+		'out of Conflict fixes',
+		'Preflight out of reach'
+	];
+	const off = (cause: string) => `${cause}, off in factory.json`;
+
+	it('draws a needs info exit and a needs a person exit, each with what leads to it, below the loop', async () => {
+		write(ALL_ON);
+		const design = section(await page(), 'design');
+		const [, , info, person, ...more] = personBoxes(design);
+		expect(more).toEqual([]);
+		expect(info?.name).toBe('needs info');
+		expect(info?.causes).toBe(INFO.join(' '));
+		expect(person?.name).toBe('needs a person');
+		expect(person?.causes).toBe(PERSON.join(' '));
+		// with everything on, no cause is off
+		expect(info?.offCauses).toBe('');
+		expect(person?.offCauses).toBe('');
+		// the exits come after every box of the loop
+		expect(at(design, 'needs info')).toBeGreaterThan(at(design, '>Publish'));
+		expect(at(design, 'needs a person')).toBeGreaterThan(at(design, 'needs info'));
+	});
+
+	it('draws a cause on a stage that is off as off with it', async () => {
+		// a repo that turns nothing on, and no Review rounds
+		write({ ...BASE, review: { fixRounds: 0 } });
+		const none = section(await page(), 'no-workflow');
+		const [, , info, person] = personBoxes(none);
+		expect(info?.causes).toBe(INFO.slice(0, 2).join(' '));
+		expect(info?.offCauses).toBe(off('Preflight questions'));
+		expect(person?.causes).toBe('blocked');
+		expect(person?.offCauses).toBe(PERSON.slice(1).map(off).join(' '));
+		// each cause is off by the setting of its own box
+		write({ ...BASE, pullChecks: { enabled: true }, preflight: { enabled: true } });
+		const some = personBoxes(section(await page(), 'no-workflow'));
+		expect(some[2]?.offCauses).toBe('');
+		expect(some[3]?.offCauses).toBe(off('out of Conflict fixes'));
+		write({ ...BASE, review: { enabled: false } });
+		const noReview = personBoxes(section(await page(), 'no-workflow'));
+		expect(noReview[3]?.offCauses).toContain(off('out of Review rounds'));
+	});
+
+	it('draws the pause as a note on the loop and not as an exit', async () => {
+		write(ALL_ON);
+		const design = section(await page(), 'design');
+		const pause = all(design, /<tspan class="wm-pause"[^>]*>([^<]*)<\/tspan>/g).join(' ');
+		expect(pause).toMatch(/^Pause: the budget or minutes for the day ran out\./);
+		expect(pause).toContain('The run comes back on its own.');
+		// it is no person's box, and the exits are the two signals only
+		expect(personBoxes(design).some((w) => w.name.includes('Pause'))).toBe(false);
+		expect(personBoxes(design).filter((w) => w.name.startsWith('needs'))).toHaveLength(2);
+		expect(design).toContain('class="wm-pause-mark"');
+		// it comes after the loop and before the exits
+		expect(at(design, 'Pause:')).toBeGreaterThan(at(design, '>Publish'));
+		expect(at(design, 'Pause:')).toBeLessThan(at(design, 'needs info'));
+	});
+
+	it('gives a Workflow with output "note" a "needs a person: read the note" exit after the draft pull request, and no other Workflow', async () => {
+		write(ALL_ON);
+		const html = await page();
+		const research = section(html, 'research');
+		const exits = personBoxes(research).filter((w) => w.name.startsWith('needs'));
+		expect(exits.map((w) => w.name)).toEqual([
+			'needs info',
+			'needs a person',
+			'needs a person: read the note'
+		]);
+		expect(exits[2]?.causes).toBe('always, after the draft pull request');
+		// the name wraps over two lines of the box, so look for its first
+		const noteExit = at(research, 'needs a person: read the');
+		expect(noteExit).toBeGreaterThan(at(research, '>Draft pull request'));
+		const design = section(html, 'design');
+		expect(design).not.toContain('read the note');
+		expect(personBoxes(design).filter((w) => w.name.startsWith('needs'))).toHaveLength(2);
+	});
+
+	it('gives the ways in and the exits the person mark and words, and no box of the loop', async () => {
+		write(ALL_ON);
+		const html = await page();
+		// two ways in and two exits, and for a note Workflow its own exit too
+		const counts = { design: 4, research: 5 };
+		const inResearch = ['Preflight', 'Build each Ticket', 'No Steps', 'Review'];
+		for (const [id, count] of Object.entries(counts)) {
+			const own = section(html, id);
+			const people = personBoxes(own);
+			expect(people, id).toHaveLength(count);
+			for (const w of people) {
+				expect(w.marks).toBe(1);
+				expect(w.who).toBe('A person');
+			}
+			// the loop's own boxes keep the agent's ring or Nightjar's square
+			for (const name of id === 'design' ? ON : inResearch) {
+				expect(boxOf(own, name).mark, name).not.toContain('wm-person');
+			}
+		}
+	});
+
+	it('draws nothing that merges the draft pull request', async () => {
+		write(ALL_ON);
+		const html = await page();
+		for (const id of ['design', 'research']) {
+			const own = section(html, id);
+			expect(own.slice(own.indexOf('<svg'), own.indexOf('</svg>')), id).not.toMatch(/merg/i);
+			expect(boxes(own), id).toContain('Draft pull request');
+		}
+	});
+
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {
 		write(ALL_ON);
 		const html = await page();

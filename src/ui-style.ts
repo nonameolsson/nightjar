@@ -359,6 +359,11 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .wm-head-off { fill: none; stroke: var(--muted); }
 .wm-agent, .wm-nightjar { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .wm-person { fill: var(--ask); stroke: var(--ask); stroke-width: 1.5; }
+.wm-way { fill: var(--ink); font: 13px var(--sans); }
+.wm-way-note, .wm-pause, .wm-way-cause-off { fill: var(--muted); font: 12px var(--sans); }
+.wm-way-cause { fill: var(--ink); font: 12px var(--sans); }
+.wm-way-dot { fill: var(--muted); }
+.wm-pause-mark { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .wm-off .wm-box { stroke-dasharray: 4 3; }
 .wm-off .wm-name { fill: var(--muted); }
 .wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
