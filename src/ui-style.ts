@@ -343,8 +343,16 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .wm h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
 .wm h2 small { font-weight: 400; }
 .wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
-.wm-tags, .wm-details { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .wm-tags:empty, .wm-details:empty { display: none; }
+.wm-details { list-style: none; margin: 10px 0 0; padding: 0; }
+.wm-details summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
+.wm-details summary:focus-visible, .wm-svg a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.wm-details details:target > summary { color: var(--ink); font-weight: 600; }
+.wm-facts { display: grid; gap: 2px 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 2px 0 8px 14px; }
+.wm-facts dt { color: var(--muted); font-size: 12px; }
+.wm-facts dd { font-size: 12.5px; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.wm-missing { font-weight: 600; }
 .wm-svg { display: block; height: auto; margin-top: 10px; max-width: 100%; }
 .wm-box { fill: var(--bg); stroke: var(--line); }
 .wm-name { fill: var(--ink); font: 13px var(--sans); }
@@ -386,7 +394,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 	.stepsbar { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .wm-details summary { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }

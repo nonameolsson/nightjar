@@ -2542,8 +2542,8 @@ export function logbookPage(
 }
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
-export function workflowsPage(root: string, links: Links = NO_LINKS): string {
-	return shell('nightjar: Workflows', 'Workflows', workflowsMain(root), links);
+export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {
+	return shell('nightjar: Workflows', 'Workflows', await workflowsMain(root), links);
 }
 
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
@@ -2717,8 +2717,11 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.end(req.method === 'HEAD' ? undefined : PAGE(panelsNow(), linksFor(o.root, origin)));
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
 			html(res, 200, false);
-			const page = workflowsPage(o.root, linksFor(o.root, origin));
-			res.end(req.method === 'HEAD' ? undefined : page);
+			// the page reads each Step's prompt file, which takes a turn
+			void workflowsPage(o.root, linksFor(o.root, origin)).then(
+				(page) => res.end(req.method === 'HEAD' ? undefined : page),
+				() => res.destroy()
+			);
 		} else if (req.url?.startsWith('/features/')) {
 			// `<id>` or `<id>/events`; the id is decoded, and reaches a file only through logbookPath, which encodes it again
 			const path = req.url.slice('/features/'.length).split(/[?#]/)[0] ?? '';

@@ -2,16 +2,41 @@
 import { conflictFixLimits, LIMITS, pullFixLimits } from './build.js';
 import { STAGE_TEXT, type Stage } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
-import { DEFAULT_REVIEW_FIX_ROUNDS, DEFAULT_ROUNDS, loadConfig, type Config } from './config.js';
+import {
+	DEFAULT_PREFLIGHT,
+	DEFAULT_REVIEW_FIX_ROUNDS,
+	DEFAULT_ROUNDS,
+	loadConfig,
+	promptFileOf,
+	type Config
+} from './config.js';
 import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { escapeHtml as escape } from './markdown.js';
 import { why } from './say.js';
+import { promptOf, skillsNamed } from './workflow.js';
+import { readInside } from './worktree.js';
 
 // The page's address on the server.
 export const WORKFLOWS_PATH = '/workflows';
 
 type Workflow = NonNullable<Config['workflows']>[string];
-type StepPoint = Workflow['steps'][number]['point'];
+type Step = Workflow['steps'][number];
+type StepPoint = Step['point'];
+
+// How the page reads a file of the checkout, by its path from the root; null when it is not there. A Step's `@file` prompt is read through it, as `nightjar doctor` reads it.
+export type ReadFile = (path: string) => Promise<string | null>;
+
+// One line of a box's detail: what it is and what it says. `missing` marks a Step's `@file` that is not in the checkout.
+export interface Fact {
+	readonly label: string;
+	readonly value: string;
+	readonly missing?: true;
+}
+
+// What a box opens to.
+export interface BoxDetail {
+	readonly facts: readonly Fact[];
+}
 
 // What a box on a map stands for: a stage of the loop, one Step, or a point no stage of the Steps bar counts (the draft pull request, Publish).
 export type BoxKind =
@@ -65,10 +90,12 @@ export interface MapBox {
 	readonly watchOnly: boolean;
 	// the box's own round, then the check's fix rounds when its Session runs the check; none for a box with no rounds
 	readonly caps: readonly Cap[];
+	// what the box opens to under the map
+	readonly detail: BoxDetail;
 }
 
-// A box before its who, its state and its caps from the config are known; a Step's own cap is already on it.
-type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly' | 'caps'> & {
+// A box before its who, its state, its caps and its detail from the config are known; a Step's own cap is already on it.
+type BareBox = Omit<MapBox, 'who' | 'off' | 'watchOnly' | 'caps' | 'detail'> & {
 	readonly caps?: readonly BareCap[];
 };
 
@@ -264,30 +291,158 @@ const BOXES: Readonly<Record<Stage, (flow: Workflow | undefined) => BareBox[]>> 
 // The first stage of the loop that works on the draft pull request, so the draft opens just before it.
 const AFTER_PULL: Stage = 'pullChecks';
 
+// What a Session may spend and be run on, for a box that starts one.
+interface Spend {
+	readonly usd: number;
+	readonly minutes: number;
+	readonly model: string | undefined;
+	readonly effort: string | undefined;
+}
+
+// A Session that runs on the defaults a build runs on: the config's own model and effort, and what a Ticket may spend.
+const ticketSpend = (config: Config): Spend => ({
+	usd: LIMITS.ticketUsd,
+	minutes: LIMITS.ticketMinutes,
+	model: config.model,
+	effort: config.effort
+});
+
+// The Review's own model and effort, else the defaults.
+const reviewOwn = (config: Config) => ({
+	model: config.review?.model ?? config.model,
+	effort: config.review?.effort ?? config.effort
+});
+
+// What each box's Session may spend, read where the build loop reads it: the config, else its default. Null for a box that starts no Session.
+const SPEND: Readonly<Record<BoxKind, (config: Config) => Spend | null>> = {
+	preflight: (config) => ({
+		usd: config.preflight?.usd ?? DEFAULT_PREFLIGHT.usd,
+		minutes: config.preflight?.minutes ?? DEFAULT_PREFLIGHT.minutes,
+		model: config.preflight?.model ?? config.model,
+		effort: config.preflight?.effort ?? config.effort
+	}),
+	tickets: ticketSpend,
+	step: () => null,
+	noSteps: () => null,
+	feedback: ticketSpend,
+	review: (config) => ({
+		usd: LIMITS.reviewUsd,
+		minutes: LIMITS.reviewMinutes,
+		...reviewOwn(config)
+	}),
+	reviewRounds: (config) => ({ ...ticketSpend(config), ...reviewOwn(config) }),
+	pull: () => null,
+	conflictFix: (config) => {
+		const limits = conflictFixLimits(config.conflicts);
+		return {
+			...ticketSpend(config),
+			usd: limits.conflictFixUsd,
+			minutes: limits.conflictFixMinutes
+		};
+	},
+	pullCheckFix: (config) => {
+		const limits = pullFixLimits(config.pullChecks);
+		return { ...ticketSpend(config), usd: limits.pullFixUsd, minutes: limits.pullFixMinutes };
+	},
+	publish: () => null
+};
+
+const usdText = (usd: number) => `$${String(usd)}`;
+const minutesText = (minutes: number) => `${String(minutes)} minute${minutes === 1 ? '' : 's'}`;
+const DEFAULT_TEXT = "the Coding agent's own default";
+
+// A box's dollars, minutes, model and effort; a box that starts no Session says so.
+function spendFacts(spend: Spend | null): Fact[] {
+	if (spend === null) {
+		return [
+			{ label: 'Dollars', value: 'none, no Session' },
+			{ label: 'Minutes', value: 'none, no Session' },
+			{ label: 'Model', value: 'none, no Coding agent' },
+			{ label: 'Effort', value: 'none, no Coding agent' }
+		];
+	}
+	return [
+		{ label: 'Dollars', value: usdText(spend.usd) },
+		{ label: 'Minutes', value: minutesText(spend.minutes) },
+		{ label: 'Model', value: spend.model ?? DEFAULT_TEXT },
+		{ label: 'Effort', value: spend.effort ?? DEFAULT_TEXT }
+	];
+}
+
+// A Step's detail: when it runs, its prompt (an `@file` as its path, never the file's text, and "missing" when the checkout has none), its `until`, its rounds, its dollars and the skills its prompt names.
+async function stepFacts(s: Step, read: ReadFile): Promise<Fact[]> {
+	const prompt = await promptOf(s.prompt, read);
+	const named = 'missing' in prompt ? [] : skillsNamed(prompt.text);
+	return [
+		{ label: 'Runs', value: POINT_TEXT[s.point] },
+		promptFact(s.prompt, prompt),
+		{ label: 'Until', value: s.until ?? 'none, one round' },
+		{ label: 'Max rounds', value: roundsText(s) },
+		{ label: 'Budget', value: budgetText(s) },
+		{ label: 'Skills', value: named.length === 0 ? 'none' : named.map((k) => `/${k}`).join(', ') }
+	];
+}
+
+// A Step's prompt as its detail shows it: the text, or the `@file` path (marked missing when the checkout has none), never the file's contents.
+function promptFact(prompt: string, read: Awaited<ReturnType<typeof promptOf>>): Fact {
+	if ('missing' in read) return { label: 'Prompt', value: `@${read.missing}`, missing: true };
+	return { label: 'Prompt', value: promptFileOf(prompt) === null ? read.text : prompt };
+}
+
+// How many rounds a Step may run: one without an `until`, else its `maxRounds` or the default.
+function roundsText(s: Step): string {
+	if (s.until === undefined) return 'none, one round';
+	if (s.maxRounds === undefined) return `${String(DEFAULT_ROUNDS)}, the default`;
+	return String(s.maxRounds);
+}
+
+// What a Step's run may cost: its own `budgetUsd`, else a Ticket's.
+function budgetText(s: Step): string {
+	if (s.budgetUsd === undefined) return `${usdText(LIMITS.ticketUsd)}, a Ticket's`;
+	return usdText(s.budgetUsd);
+}
+
+// What a box opens to: a Step its own settings; the Tickets box, the Workflow's prompt too; every other box what its Session may spend.
+async function detailOf(
+	b: BareBox,
+	config: Config,
+	flow: Workflow | undefined,
+	read: ReadFile
+): Promise<BoxDetail> {
+	const step = b.kind === 'step' ? flow?.steps.find((s) => s.name === b.name) : undefined;
+	if (step !== undefined) return { facts: await stepFacts(step, read) };
+	const text = b.kind === 'tickets' ? flow?.prompt : undefined;
+	const prompt: Fact[] = text === undefined ? [] : [{ label: 'Workflow prompt', value: text }];
+	return { facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
+}
+
 // One map's boxes: the loop's stages in time order, the draft pull request where it opens, and Publish last. `name` is the map's Workflow, null for the "No Workflow" map.
-function boxesOf(config: Config, name: string | null): MapBox[] {
+function boxesOf(config: Config, name: string | null, read: ReadFile): Promise<MapBox[]> {
 	const flow = name === null ? undefined : config.workflows?.[name];
 	const never = neverRun(config, name);
 	const loop = STAGES_IN_TIME.flatMap((stage) => [
 		...(stage === AFTER_PULL ? [box('pull', 'Draft pull request', null)] : []),
 		...BOXES[stage](flow)
 	]);
-	return [...loop, box('publish', 'Publish', null)].map((b) => {
-		const off = OFF[b.kind](config, never);
-		const caps = [
-			...(b.caps ?? []),
-			...CAP_OF[b.kind](config),
-			...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind)] : [])
-		];
-		return {
-			...b,
-			who: WHO[b.kind],
-			off,
-			watchOnly: WATCH_ONLY.has(b.kind),
-			// a cap on a box that is off is off too
-			caps: caps.map((c) => ({ ...c, off }))
-		};
-	});
+	return Promise.all(
+		[...loop, box('publish', 'Publish', null)].map(async (b) => {
+			const off = OFF[b.kind](config, never);
+			const caps = [
+				...(b.caps ?? []),
+				...CAP_OF[b.kind](config),
+				...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind)] : [])
+			];
+			return {
+				...b,
+				who: WHO[b.kind],
+				off,
+				watchOnly: WATCH_ONLY.has(b.kind),
+				// a cap on a box that is off is off too
+				caps: caps.map((c) => ({ ...c, off })),
+				detail: await detailOf(b, config, flow, read)
+			};
+		})
+	);
 }
 
 // The ways into a build, the same on every map: the Go and a standing Go from a Source enter before the first stage, a trusted request for changes on the draft pull request at the Feedback round.
@@ -366,7 +521,7 @@ const safeId = (name: string) => {
 };
 
 // The maps of a loaded factory.json: one per Workflow in its order, the defaultWorkflow marked, and before them a "No Workflow" map when no defaultWorkflow is set.
-export function workflowMaps(config: Config): WorkflowMap[] {
+export async function workflowMaps(config: Config, read: ReadFile): Promise<WorkflowMap[]> {
 	const taken = new Set(PAGE_IDS);
 	const anchor = (want: string) => {
 		const base = want === '' ? 'workflow' : want;
@@ -375,8 +530,12 @@ export function workflowMaps(config: Config): WorkflowMap[] {
 		taken.add(id);
 		return id;
 	};
-	const make = (name: string | null, id: string, isDefault: boolean): WorkflowMap => {
-		const boxes = boxesOf(config, name);
+	const make = async (
+		name: string | null,
+		id: string,
+		isDefault: boolean
+	): Promise<WorkflowMap> => {
+		const boxes = await boxesOf(config, name, read);
 		const flow = name === null ? undefined : config.workflows?.[name];
 		return {
 			workflow: name,
@@ -388,12 +547,13 @@ export function workflowMaps(config: Config): WorkflowMap[] {
 			pause: PAUSE
 		};
 	};
-	const named: WorkflowMap[] = [];
+	// the anchors are taken in the page's order, before any map is made
+	const wanted: [string | null, string, boolean][] = [];
 	for (const name of Object.keys(config.workflows ?? {})) {
-		named.push(make(name, anchor(safeId(name)), name === config.defaultWorkflow));
+		wanted.push([name, anchor(safeId(name)), name === config.defaultWorkflow]);
 	}
-	if (config.defaultWorkflow !== undefined) return named;
-	return [make(null, anchor('no-workflow'), false), ...named];
+	if (config.defaultWorkflow === undefined) wanted.unshift([null, anchor('no-workflow'), false]);
+	return Promise.all(wanted.map(([name, id, isDefault]) => make(name, id, isDefault)));
 }
 
 // The map's drawing, in viewBox units: a column of stage labels with their brackets, then the boxes, top to bottom in time order.
@@ -499,8 +659,11 @@ function markSvg(who: Who, cy: number, left = BOX_X): string {
 	return shape[who];
 }
 
-// One box: its outline, its name, a Step's point, who does it with its mark, and the states it is in. A `<tspan>` per line, each but the last ending in a space, so the words read and search as one text. A box the repo turns off is in a `wm-off` group.
-function boxSvg({ box: b, y, height, rows }: Placed): string {
+// The id of a box's `<details>` under its map. A `:` is no part of a map's anchor, so no box's id is another map's.
+const boxId = (map: WorkflowMap, at: number) => `${map.anchor}:${String(at + 1)}`;
+
+// One box: its outline, its name, a Step's point, who does it with its mark, and the states it is in, in a link to the box's detail under the map. A `<tspan>` per line, each but the last ending in a space, so the words read and search as one text. A box the repo turns off is in a `wm-off` group.
+function boxSvg({ box: b, y, height, rows }: Placed, id: string): string {
 	const base = (i: number) => y + PAD + 12 + i * LINE;
 	const spans = rows
 		.map(({ cls, text }, i) => {
@@ -512,7 +675,7 @@ function boxSvg({ box: b, y, height, rows }: Placed): string {
 		.join('');
 	const who = rows.findIndex((r) => r.cls === 'wm-who');
 	const open = b.off ? '<g class="wm-off">' : '<g>';
-	return `${open}<rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/>${markSvg(b.who, base(who) - 4)}<text>${spans}</text></g>`;
+	return `${open}<a href="#${escape(id)}"><rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/>${markSvg(b.who, base(who) - 4)}<text>${spans}</text></a></g>`;
 }
 
 // The line down from `start` to `end` at `x`, with its arrowhead.
@@ -726,9 +889,9 @@ function mapSvg(map: WorkflowMap): string {
 	}
 	const height = y - GAP + TOP;
 	// in the order a build reaches them, so the words read in it too: a way in just before the box it enters at
-	const loop = placed.flatMap((p) => {
+	const loop = placed.flatMap((p, at) => {
 		const mine = sideBoxes.filter(({ target }) => target === p);
-		return [...mine.map(({ way }) => waySvg(way)), boxSvg(p)];
+		return [...mine.map(({ way }) => waySvg(way)), boxSvg(p, boxId(map, at))];
 	});
 	return (
 		`<svg class="wm-svg" role="group" aria-label="Workflow map of ${escape(nameOf(map))}" viewBox="0 0 ${String(WIDTH)} ${n(height)}" width="${String(WIDTH)}" height="${n(height)}" focusable="false">` +
@@ -751,6 +914,23 @@ function whoGetsIt(map: WorkflowMap): string {
 	return map.isDefault ? `a Feature with ${line}, and ${noLine}` : `a Feature with ${line}`;
 }
 
+// One fact of a detail: its label and its words, and a "missing" mark after a prompt file the checkout does not hold.
+function factHtml({ label, value, missing }: Fact): string {
+	const mark = missing === true ? ' <strong class="wm-missing">missing</strong>' : '';
+	return `<dt>${escape(label)}</dt><dd>${escape(value)}${mark}</dd>`;
+}
+
+// The details list: one native `<details>` per box in the map's order, named by the box, which the box in the drawing links to.
+function detailsHtml(map: WorkflowMap): string {
+	return map.boxes
+		.map(
+			(b, at) =>
+				`<li><details id="${escape(boxId(map, at))}"><summary>${escape(b.name)}</summary>` +
+				`<dl class="wm-facts">${b.detail.facts.map(factHtml).join('')}</dl></details></li>`
+		)
+		.join('');
+}
+
 // One map's section: its heading with the default mark, its tag row, its drawing and its details list, in that order.
 function mapSection(map: WorkflowMap): string {
 	const name = escape(nameOf(map));
@@ -760,7 +940,7 @@ function mapSection(map: WorkflowMap): string {
 		`<h2>${name}${mark} <small>${whoGetsIt(map)}</small></h2>` +
 		`<ul class="wm-tags" aria-label="What ${name} adds"></ul>` +
 		mapSvg(map) +
-		`<ul class="wm-details" aria-label="The boxes of ${name}"></ul>` +
+		`<ul class="wm-details" aria-label="The boxes of ${name}">${detailsHtml(map)}</ul>` +
 		'</section>'
 	);
 }
@@ -769,7 +949,7 @@ const HEADER =
 	'<header><h1>Workflows</h1> <span>The build loop each Workflow runs, from factory.json in this checkout</span></header>';
 
 // The page's content: the lines for the whole page, then one section per map; when factory.json does not load, its error in their place.
-export function workflowsMain(root: string): string {
+export async function workflowsMain(root: string): Promise<string> {
 	let config: Config;
 	try {
 		config = loadConfig(root);
@@ -784,5 +964,7 @@ export function workflowsMain(root: string): string {
 		Object.keys(config.workflows ?? {}).length === 0
 			? '<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>'
 			: '';
-	return HEADER + lines + workflowMaps(config).map(mapSection).join('');
+	// a Step's prompt file is the checkout's, as `nightjar doctor` reads it
+	const maps = await workflowMaps(config, (path) => Promise.resolve(readInside(root, path)));
+	return HEADER + lines + maps.map(mapSection).join('');
 }
