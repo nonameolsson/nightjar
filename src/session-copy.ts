@@ -5,7 +5,7 @@ import type { Env } from './git.js';
 import { fileLogbook } from './logbook.js';
 import type { SessionView } from './logbook-reader.js';
 import { sessionExists } from './session.js';
-import { buildsOf, readStatus, statusPath, type Building } from './status.js';
+import { buildOfSession, readStatus, statusPath } from './status.js';
 import type { ItemId } from './tracker.js';
 import { BRANCH_PREFIX, folderFor, worktreesFor } from './worktree.js';
 
@@ -50,13 +50,7 @@ export function copyCommandForSession(
 			: copyCommandForFeature(root, run.feature, session.id, env, home);
 	}
 	// a status file that does not say what is building offers no command
-	let build: Building | undefined;
-	try {
-		const status = readStatus(statusPath(root));
-		build = status === null ? undefined : buildsOf(status).find((b) => b.session === session.id);
-	} catch {
-		build = undefined;
-	}
+	const build = buildOfSession(readStatus(statusPath(root)), session.id);
 	return build === undefined
 		? null
 		: copyCommandForFeature(root, build.feature, session.id, env, home);

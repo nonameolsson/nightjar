@@ -54,6 +54,24 @@ export const featureStart = (doing: Building) => doing.featureStartedAt ?? doing
 export const buildsOf = (status: Pick<Status, 'doing' | 'builds'>): readonly Building[] =>
 	status.builds ?? (status.doing.kind === 'building' ? [status.doing] : []);
 
+// The build whose step runs Session `id`, read from a status file that may say nothing of its builds.
+export function buildOfSession(status: Status | null, id: string): Building | undefined {
+	if (status === null) return undefined;
+	try {
+		return buildsOf(status).find((b) => b.session === id);
+	} catch {
+		return undefined;
+	}
+}
+
+// Whether Session `id` is still being written, by what status.json and the ledger say; whether the run's process is alive is the caller's to ask. A build's step must name it, and the ledger must have no line for it from that step's start on (`ended` holds the times its lines were written). A fix round resumes a Session the ledger already has a line for, so only a newer line says this run of it ended; a Session no build names any more, as after a run killed mid-Session and started again, has ended whatever the ledger says.
+export function sessionGoing(status: Status | null, id: string, ended: readonly number[]): boolean {
+	const build = buildOfSession(status, id);
+	if (build === undefined) return false;
+	const start = Date.parse(build.startedAt);
+	return !ended.some((at) => at >= start);
+}
+
 export const statusPath = (root: string) => join(root, '.factory', 'status.json');
 
 // What the build loop tells the status file; a spec records it instead.

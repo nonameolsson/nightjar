@@ -212,9 +212,34 @@ describe('nightjar logbook --session ID', () => {
 
 describe('nightjar logbook --session ID --follow', () => {
 	const PID = 4242;
-	const status = () => {
+	// a run whose build's step, begun at `minute`, runs `session`; null for none
+	const status = (session: string | null = 'session-1', minute = 0, step = 'build') => {
 		mkdirSync(join(dir, '.factory'), { recursive: true });
-		writeFileSync(join(dir, '.factory', 'status.json'), JSON.stringify({ pid: PID, recent: [] }));
+		const builds =
+			session === null
+				? []
+				: [
+						{
+							kind: 'building',
+							feature: '1',
+							ticket: '2',
+							step,
+							round: null,
+							rounds: null,
+							session,
+							startedAt: at(minute)
+						}
+					];
+		writeFileSync(
+			join(dir, '.factory', 'status.json'),
+			JSON.stringify({
+				pid: PID,
+				recent: [],
+				run: session === null ? 'idle' : 'building',
+				doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+				builds
+			})
+		);
 	};
 	const grow = (id: string, ...lines: unknown[]) =>
 		appendFileSync(
@@ -308,6 +333,41 @@ describe('nightjar logbook --session ID --follow', () => {
 		]);
 		expect(code).toBe(0);
 		expect(out.filter((l) => l.includes('Half done'))).toHaveLength(1);
+	});
+
+	it('follows a fix round that resumes a Session the ledger already has a line for, until its own line', async () => {
+		first();
+		record(ledgerPath(dir), ran(4, {}));
+		status('session-1', 6, 'fix');
+		const code = await follow([
+			() => {
+				grow('session-1', assistant({ type: 'text', text: 'Fixing' }));
+			},
+			() => {
+				record(ledgerPath(dir), ran(8, { step: 'fix', outcome: 'round 1' }));
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.filter((l) => l === 'Fixing')).toHaveLength(1);
+	});
+
+	it('ends when status.json names the Session no more, though the ledger has no line for it', async () => {
+		first();
+		status();
+		const code = await follow([
+			() => {
+				status('session-9');
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.join('\n')).not.toContain('The run stopped');
+	});
+
+	it('says the run stopped, without waiting, for a Session no build runs and the ledger has no line for', async () => {
+		first();
+		status('session-9');
+		expect(await follow([])).toBe(1);
+		expect(out.at(-1)).toContain('The run stopped');
 	});
 
 	it('exits with a line saying the run stopped when its process is gone', async () => {

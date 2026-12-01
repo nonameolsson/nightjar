@@ -9,7 +9,7 @@ import {
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
@@ -2969,17 +2969,18 @@ describe('nightjar ui Session page', () => {
 	});
 
 	describe('following a running Session', () => {
-		const building = () =>
+		// a build whose step, begun at `startedAt`, runs `session`
+		const building = (session = 'sess-1', startedAt = at, step: 'build' | 'fix' = 'build') =>
 			status().doing({
 				kind: 'building',
 				feature: '261',
 				title: 'Logbook',
 				ticket: '266',
-				step: 'build',
+				step,
 				round: null,
 				rounds: null,
-				session: 'sess-1',
-				startedAt: at.toISOString(),
+				session,
+				startedAt: startedAt.toISOString(),
 				tickets: [{ id: '266', title: 'Session page', state: 'building' }]
 			});
 		const grow = (line: unknown) =>
@@ -3106,6 +3107,39 @@ describe('nightjar ui Session page', () => {
 			expect((await get('/sessions/sess-1')).text).not.toContain('data-events');
 		});
 
+		it('follows a fix round that resumes a Session the ledger already has a line for, until its own line', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			// the first run's line, then a fix round that began a minute later
+			logged({ step: 'build', outcome: 'built' });
+			building('sess-1', new Date(at.getTime() + 60_000), 'fix');
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			expect(page).toContain('data-events="/sessions/sess-1/events"');
+			expect(page).toContain('<span class="state" role="status">running</span>');
+			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(false);
+			// the fix round's own line ends it
+			logged({ at: new Date(at.getTime() + 120_000).toISOString() });
+			expect((await next(reader))?.done).toBe(true);
+			expect(await next(reader)).toBeNull();
+		});
+
+		it('does not follow a Session with no ledger line that the going run no longer names', async () => {
+			// a run killed mid-Session and started again: its new run builds with another Session
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building('sess-2');
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			expect(page).not.toContain('data-events');
+			expect(page).toContain('The ledger has no line for this Session.');
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(true);
+			expect(await next(reader)).toBeNull();
+		});
+
 		it('answers 404 for the events of a Session with no transcript, and for a path that is no events', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
@@ -3122,7 +3156,12 @@ describe('nightjar ui Session page', () => {
 			building();
 			await open();
 			const page = (await get('/sessions/sess-1')).text;
-			const code = page.split('<script>')[2]?.split('</script>')[0] ?? '';
+			// every script of the page, run in one context as a browser runs them, so a name two of them declare fails here as it would there
+			const scripts = page
+				.split('<script>')
+				.slice(1)
+				.map((s) => s.split('</script>')[0] ?? '');
+			expect(scripts).toHaveLength(2);
 			let message: ((e: { data: string }) => void) | undefined;
 			let failed: (() => void) | undefined;
 			const urls: string[] = [];
@@ -3147,8 +3186,13 @@ describe('nightjar ui Session page', () => {
 				log,
 				none
 			};
-			runInNewContext(code, {
-				document: { getElementById: (id: string) => elements[id], scrollingElement: scroller },
+			const browser = createContext({
+				document: {
+					getElementById: (id: string) => elements[id],
+					scrollingElement: scroller,
+					addEventListener: () => undefined
+				},
+				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 				setTimeout: (f: () => void) => timers.push(f),
 				EventSource: function EventSource(to: string) {
 					urls.push(to);
@@ -3165,6 +3209,7 @@ describe('nightjar ui Session page', () => {
 					};
 				}
 			});
+			for (const script of scripts) runInContext(script, browser);
 			// the page was drawn with one line, and is at its end
 			expect(urls).toEqual(['/sessions/sess-1/events?from=1']);
 			const send = (over: object) =>

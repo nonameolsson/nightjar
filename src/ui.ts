@@ -37,7 +37,7 @@ import type {
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
-import { featureStart } from './status.js';
+import { featureStart, sessionGoing } from './status.js';
 import type { Measures } from './measures.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import {
@@ -2311,8 +2311,8 @@ new EventSource(panels.dataset.events).onmessage = (e) => {
 };
 `;
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from.
-const SESSION_SCRIPT = `
+// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+const SESSION_SCRIPT = `{
 const panels = document.getElementById('panels');
 const scroller = document.getElementById('scroll');
 const head = document.getElementById('session-head');
@@ -2326,7 +2326,7 @@ const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : do
 const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
 const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
 if (next > 0) toEnd();
-function follow() {
+const follow = () => {
 	const source = new EventSource(panels.dataset.events + '?from=' + next);
 	source.onmessage = (e) => {
 		const got = JSON.parse(e.data);
@@ -2343,8 +2343,9 @@ function follow() {
 		source.close();
 		if (!ended) setTimeout(follow, 1000);
 	};
-}
+};
 follow();
+}
 `;
 
 // A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again, `script` what it runs to take it, and `from` where a followed page stands in what it follows.
@@ -2440,9 +2441,17 @@ function transcriptHtml(lines: SessionView['lines']): string {
 
 const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
 
-// A Session is followed while the ledger has no line for it and the run that writes it is going. A fix round resumes a Session, so one the ledger already has a line for reads as ended.
+// A Session is followed while the run is going, a build's step in status.json names it, and the ledger has no line for it from that step's start on: a fix round resumes a Session the ledger already has a line for, and a Session no build names (a run killed mid-Session and started again) has ended.
 export function sessionFollowing(session: SessionView | null, view: FactoryView): boolean {
-	return session !== null && session.runs.length === 0 && running(view);
+	return (
+		session !== null &&
+		running(view) &&
+		sessionGoing(
+			view.status,
+			session.id,
+			session.runs.map((r) => Date.parse(r.at))
+		)
+	);
 }
 
 // What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.

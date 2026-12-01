@@ -6,7 +6,14 @@ import { run, type Env } from './git.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { copyCommandForFeature, copyCommandForSession } from './session-copy.js';
 import { renderSession, type SessionLine } from './session-render.js';
-import { buildsOf, readStatus, statusPath, type Status } from './status.js';
+import {
+	buildOfSession,
+	buildsOf,
+	readStatus,
+	sessionGoing,
+	statusPath,
+	type Status
+} from './status.js';
 import {
 	readLogbook,
 	readSession,
@@ -219,7 +226,10 @@ function readText(path: string): string {
 	}
 }
 
-// Prints the Session so far, then each line its transcript gains, until the ledger has its line or the run's process is gone.
+const STOPPED_SESSION =
+	'The run stopped: Nightjar is no longer running this Session, so it will not end.';
+
+// Prints the Session so far, then each line its transcript gains, until this run of it ends or the run's process is gone. It runs while a build's step in status.json names it; it ends with a ledger line from that step's start on, since a fix round resumes a Session the ledger already has a line for, or when status.json names it no more.
 async function followSession(
 	root: string,
 	id: string,
@@ -229,6 +239,13 @@ async function followSession(
 	const path = join(logsPath(root), `${id}.jsonl`);
 	const alive = host.alive ?? pidAlive;
 	const poll = host.followPoll ?? (() => new Promise<void>((r) => setTimeout(r, 1000)));
+	const endedAt = () =>
+		readEntries(ledgerPath(root))
+			.filter((e) => e.session === id)
+			.map((e) => Date.parse(e.at));
+	// the ledger before the status, and both before the transcript, so a line written as the Session ends is not missed
+	const ended = endedAt();
+	const status = readStatus(statusPath(root));
 	const first = readSession(root, id);
 	if (first === null) {
 		console.error(`nightjar: no transcript for Session ${id} in .factory/logs/.`);
@@ -237,21 +254,29 @@ async function followSession(
 	let seen = wholeLines(readText(path));
 	const view = { ...first, lines: renderSession(seen, 'full') };
 	console.log(sessionPrint(view, full, copyCommandForSession(root, view, host.env)).join('\n'));
-	if (first.runs.length > 0) return 0;
+	const going = status !== null && alive(status.pid) && sessionGoing(status, id, ended);
+	if (!going) {
+		if (ended.length > 0) return 0;
+		console.log(STOPPED_SESSION);
+		return 1;
+	}
+	// the start of the step that runs it, which a newer step resuming it again does not move
+	const start = Date.parse(buildOfSession(status, id)?.startedAt ?? '');
 	for (;;) {
 		await poll();
-		// the ledger first, so a line written after the last read of the transcript is not missed
-		const ended = readEntries(ledgerPath(root)).some((e) => e.session === id);
-		const now = wholeLines(readText(path));
-		const fresh = transcriptLines(renderSession(now.slice(seen.length), 'full'), full);
-		seen = now;
-		if (fresh.length > 0) console.log(fresh.join('\n'));
-		if (ended) return 0;
-		const status = readStatus(statusPath(root));
-		if (status === null || !alive(status.pid)) {
-			console.log('The run stopped: Nightjar is no longer running, so this Session will not end.');
+		const over = endedAt().some((at) => at >= start);
+		const now = readStatus(statusPath(root));
+		const named = buildOfSession(now, id) !== undefined;
+		const fresh = wholeLines(readText(path));
+		const lines = transcriptLines(renderSession(fresh.slice(seen.length), 'full'), full);
+		seen = fresh;
+		if (lines.length > 0) console.log(lines.join('\n'));
+		if (over) return 0;
+		if (now === null || !alive(now.pid)) {
+			console.log(STOPPED_SESSION);
 			return 1;
 		}
+		if (!named) return 0;
 	}
 }
 
