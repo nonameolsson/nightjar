@@ -1,0 +1,5 @@
+{
+	"tracker": { "type": "github", "repo": "o/app" },
+	"codeHost": { "type": "github", "repo": "o/app" },
+	"allowedCommands": ["npm test"]
+}

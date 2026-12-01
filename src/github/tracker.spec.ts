@@ -44,6 +44,23 @@ describe('GitHubTracker', () => {
 		expect(await tracker(gh).me()).toBe('ann');
 	});
 
+	it("gives the signed-in login and GitHub's numeric user id, as a string, as its account", async () => {
+		const { gh } = fakeGh(on('GET', 'user', ok({ login: 'ann', id: 583231 })));
+		expect(await tracker(gh).account()).toEqual({ name: 'ann', id: '583231' });
+	});
+
+	it("gives the account of the fake GitHub's signed-in user, whose name is the one `me` gives", async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const t = tracker(github.gh);
+		expect(await t.account()).toEqual({ name: 'ann', id: String(github.personId) });
+		expect((await t.account()).name).toBe(await t.me());
+	});
+
+	it('reads the account as a fault when GitHub answers no id, so the run records none', async () => {
+		const { gh } = fakeGh(on('GET', 'user', ok({ login: 'ann' })));
+		await expect(tracker(gh).account()).rejects.toThrow(GitHubFailure);
+	});
+
 	it('lists the open Features assigned to a person with the Go, oldest first, and no pull request', async () => {
 		const { gh, calls } = fakeGh(
 			on(

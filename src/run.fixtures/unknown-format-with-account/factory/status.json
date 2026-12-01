@@ -1,0 +1,8 @@
+{
+	"format": 9,
+	"trackerAccount": { "name": "ann", "id": "1234567" },
+	"written": "2026-11-30T11:50:00.000Z",
+	"process": 4242,
+	"slots": [{ "feature": "3", "state": "building" }],
+	"recent": "no longer a list"
+}

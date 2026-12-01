@@ -1,0 +1,3 @@
+{"at":"2026-11-30T11:10:00.000Z","repo":"o/app","feature":"103","ticket":"1030","branch":"nightjar/103-sign-in-form","step":"build","session":"s103-old","costUsd":4,"outcome":"failed","durationMs":900000}
+{"at":"2026-11-30T11:30:00.000Z","repo":"o/app","feature":"103","ticket":"1030","branch":"nightjar/103-sign-in-form","step":"build","session":"s103-a","costUsd":2,"outcome":"built","durationMs":600000}
+{"at":"2026-11-30T11:35:00.000Z","repo":"o/app","feature":"104","ticket":"1040","branch":"nightjar/104-profile","step":"build","session":"s104-a","costUsd":0.75,"outcome":"built"}

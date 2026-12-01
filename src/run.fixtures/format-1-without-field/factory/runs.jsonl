@@ -1,0 +1,4 @@
+{"at":"2026-11-30T11:22:00.000Z","repo":"o/app","feature":"7","ticket":"8","branch":"nightjar/7-dark-mode","step":"build","session":"s1","costUsd":1.25,"outcome":"built","durationMs":300000}
+{"at":"2026-11-30T11:34:00.000Z","repo":"o/app","feature":"7","ticket":"10","branch":"nightjar/7-dark-mode","step":"build","session":"s2","costUsd":1.5,"outcome":"built","durationMs":420000}
+{"at":"2026-11-30T11:38:00.000Z","repo":"o/app","feature":"7","ticket":null,"branch":"nightjar/7-dark-mode","step":"review","session":"s3","costUsd":0.25,"outcome":"approved","durationMs":60000}
+{"at":"2026-11-30T11:44:00.000Z","repo":"o/app","feature":"9","ticket":"11","branch":"nightjar/9-export-to-csv","step":"build","session":"s4","costUsd":0.5,"outcome":"failed","durationMs":120000}

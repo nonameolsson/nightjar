@@ -60,6 +60,7 @@ import { runRetroCommand } from './retro.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
+import { readTrackerAccount } from './tracker-account.js';
 import { StatusFile, statusPath, type Named } from './status.js';
 import { openWorktree, worktreesFor } from './worktree.js';
 import { say, why } from './say.js';
@@ -224,12 +225,16 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const { root, config, adapters } = ready;
 
 	const spend = fileSpend(ledgerPath(root));
+	// who the run builds as, for a client to check; a read that fails writes none and the run goes on
+	const trackerAccount = await readTrackerAccount(adapters.tracker);
 	const status = new StatusFile({
 		path: statusPath(root),
 		spend,
 		now: () => new Date(),
 		pid: process.pid,
-		dailyUsd: ready.person.dailyUsd
+		dailyUsd: ready.person.dailyUsd,
+		slots: slotsFor(args.parallel, ready.person),
+		...(trackerAccount === undefined ? {} : { trackerAccount })
 	});
 	// Each Slot claims its own block of ports when it takes work and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
 	const held = new Set<PortLease>();

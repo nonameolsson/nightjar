@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"s103"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Reading the sign-in form."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Adding the email field."}]}}
