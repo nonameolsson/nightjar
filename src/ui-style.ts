@@ -1,4 +1,4 @@
-// The page's one stylesheet, inlined by the Board, the Session page and the Logbook page.
+// The page's one stylesheet, inlined by the Board, the Session page, the Logbook page and the Workflows page.
 // A Board of cards under each Standing (six columns where the Board is wide, stacked where it is not), a Table of one line per Feature, a 13px platform face with tabular figures, warm paper greys and one hairline for every rule.
 // Hue lives in small objects (a status icon, a group's dot, a state's words), never in a field; one blue for focus and selection.
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
@@ -339,6 +339,47 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .book summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 4px 0 2px; }
 .book summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .book pre { max-height: 24rem; }
+.wm { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 12px; }
+.wm h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
+.wm h2 small { font-weight: 400; }
+.wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+.wm-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 6px 0; padding: 0; }
+.wm-tag { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; padding: 1px 8px; }
+.wm-tags:empty, .wm-details:empty { display: none; }
+.wm-details { list-style: none; margin: 10px 0 0; padding: 0; }
+.wm-details summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
+.wm-details summary:focus-visible, .wm-svg a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.wm-details details:target > summary { color: var(--ink); font-weight: 600; }
+.wm-facts { display: grid; gap: 2px 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 2px 0 8px 14px; }
+.wm-facts dt { color: var(--muted); font-size: 12px; }
+.wm-facts dd { font-size: 12.5px; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.wm-missing { font-weight: 600; }
+.wm-svg { display: block; height: auto; margin-top: 10px; max-width: 100%; }
+.wm-box { fill: var(--bg); stroke: var(--line); }
+.wm-name { fill: var(--ink); font: 13px var(--sans); }
+.wm-note, .wm-who { fill: var(--muted); font: 12px var(--sans); }
+.wm-state { fill: var(--ink); font: 500 12px var(--sans); }
+.wm-cap-label { fill: var(--muted); font: 12px var(--sans); }
+.wm-cap { fill: var(--ink); font: 500 12px var(--sans); }
+.wm-off .wm-cap { fill: var(--muted); }
+.wm-return { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; }
+.wm-return-off { stroke-dasharray: 1 4; }
+.wm-return-head { fill: var(--muted); }
+.wm-head-off { fill: none; stroke: var(--muted); }
+.wm-agent, .wm-nightjar { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.wm-person { fill: var(--ask); stroke: var(--ask); stroke-width: 1.5; }
+.wm-way { fill: var(--ink); font: 13px var(--sans); }
+.wm-way-note, .wm-pause, .wm-way-cause-off { fill: var(--muted); font: 12px var(--sans); }
+.wm-way-cause { fill: var(--ink); font: 12px var(--sans); }
+.wm-way-dot { fill: var(--muted); }
+.wm-pause-mark { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.wm-off .wm-box { stroke-dasharray: 4 3; }
+.wm-off .wm-name { fill: var(--muted); }
+.wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
+.wm-bracket, .wm-flow { fill: none; stroke: var(--muted); }
+.wm-head { fill: var(--muted); }
+.wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
+.wm-fault { color: var(--fault); }
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } }
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
@@ -354,7 +395,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 	.stepsbar { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .wm-details summary { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
