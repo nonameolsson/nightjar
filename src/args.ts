@@ -22,7 +22,7 @@ export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEAT
        nightjar ui [--port PORT]  serve a read-only page about this repo's builds on http://127.0.0.1:4545 (127.0.0.1 only), read from .factory/
        nightjar retro [--create]  read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/; --create makes it on the Tracker, with no Signal
        nightjar logbook FEATURE   print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each transcript's path), read from .factory/
-       nightjar logbook --session ID [--full]  print one Session: the Coding agent's text and a line per tool call; --full adds each tool result
+       nightjar logbook --session ID [--full] [--follow]  print one Session: the Coding agent's text and a line per tool call; --full adds each tool result; --follow keeps printing a running Session's new lines until it ends
        nightjar intake [--port PORT] [--host HOST]  take the webhooks of factory.json's Sources on http://127.0.0.1:4546/sources/NAME and make each Feature on the Tracker; it builds nothing
        nightjar contract MODULE   check a module's own Tracker or Code host against the contract suites`;
 

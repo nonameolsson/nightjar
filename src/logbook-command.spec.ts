@@ -1,6 +1,13 @@
 // `nightjar logbook` through runNightjar, over mock .factory/ files in a git checkout: no Tracker, no login.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,7 +77,7 @@ const untimed = (text: string) => text.replace(STAMP, '<time>  ');
 describe('nightjar logbook FEATURE', () => {
 	it('is listed by nightjar --help', () => {
 		expect(USAGE).toMatch(/nightjar logbook FEATURE/);
-		expect(USAGE).toMatch(/nightjar logbook --session ID \[--full\]/);
+		expect(USAGE).toMatch(/nightjar logbook --session ID \[--full\] \[--follow\]/);
 	});
 
 	it("prints the Logbook in order, with each Session's transcript path", async () => {
@@ -200,6 +207,153 @@ describe('nightjar logbook --session ID', () => {
 		expect(await runNightjar(['logbook', '--session', '../runs'], host(dir))).toBe(1);
 		expect(err.join('\n')).toContain('no transcript for Session ../runs');
 		expect(out).toEqual([]);
+	});
+});
+
+describe('nightjar logbook --session ID --follow', () => {
+	const PID = 4242;
+	const status = () => {
+		mkdirSync(join(dir, '.factory'), { recursive: true });
+		writeFileSync(join(dir, '.factory', 'status.json'), JSON.stringify({ pid: PID, recent: [] }));
+	};
+	const grow = (id: string, ...lines: unknown[]) =>
+		appendFileSync(
+			join(dir, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => `\n${JSON.stringify(l)}`).join('')
+		);
+	// each poll runs the next step, as the clock would let time pass
+	const follow = (
+		steps: (() => void)[],
+		argv: string[] = [],
+		alive: () => boolean = () => true
+	) => {
+		let polls = 0;
+		return runNightjar(['logbook', '--session', 'session-1', '--follow', ...argv], {
+			...host(dir),
+			alive,
+			followPoll: () => {
+				const step = steps[polls];
+				polls += 1;
+				if (step === undefined) throw new Error('followed past the last step');
+				step();
+				return Promise.resolve();
+			}
+		});
+	};
+	const first = () =>
+		transcript('session-1', [
+			assistant({ type: 'text', text: 'Reading the code' }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } })
+		]);
+
+	it('prints the Session so far, then each new line, and exits when the ledger has its line', async () => {
+		first();
+		status();
+		const code = await follow([
+			() => {
+				grow(
+					'session-1',
+					results({ type: 'tool_result', tool_use_id: 't', content: 'all green' }),
+					assistant({ type: 'text', text: 'Done' })
+				);
+			},
+			() => {
+				grow('session-1', assistant({ type: 'tool_use', name: 'Edit', input: { file_path: 'a' } }));
+				record(ledgerPath(dir), ran(4, {}));
+			}
+		]);
+		expect(code).toBe(0);
+		expect(err).toEqual([]);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'The ledger has no line for this Session.',
+			'',
+			'Reading the code',
+			'  Bash: npm test',
+			'Done',
+			'  Edit: a'
+		]);
+	});
+
+	it('adds each tool result with --full', async () => {
+		first();
+		status();
+		const code = await follow(
+			[
+				() => {
+					grow(
+						'session-1',
+						results({ type: 'tool_result', tool_use_id: 't', content: 'all green' })
+					);
+					record(ledgerPath(dir), ran(4, {}));
+				}
+			],
+			['--full']
+		);
+		expect(code).toBe(0);
+		expect(out.join('\n')).toContain('  Bash: npm test\n  Result:\n    all green');
+	});
+
+	it('leaves a line still being written for the next read', async () => {
+		first();
+		status();
+		const path = join(dir, '.factory', 'logs', 'session-1.jsonl');
+		const whole = JSON.stringify(assistant({ type: 'text', text: 'Half done' }));
+		const code = await follow([
+			() => appendFileSync(path, `\n${whole.slice(0, 20)}`),
+			() => {
+				appendFileSync(path, whole.slice(20));
+				record(ledgerPath(dir), ran(4, {}));
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.filter((l) => l.includes('Half done'))).toHaveLength(1);
+	});
+
+	it('exits with a line saying the run stopped when its process is gone', async () => {
+		first();
+		status();
+		let running = true;
+		const code = await follow(
+			[
+				() => {
+					grow('session-1', assistant({ type: 'text', text: 'Last words' }));
+				},
+				() => {
+					running = false;
+				}
+			],
+			[],
+			() => running
+		);
+		expect(code).toBe(1);
+		expect(out.join('\n')).toContain('Last words');
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('says the run stopped when there is no status file at all', async () => {
+		first();
+		expect(await follow([() => undefined])).toBe(1);
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('prints an ended Session once and exits without waiting', async () => {
+		first();
+		record(ledgerPath(dir), ran(4, {}));
+		expect(await follow([])).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'<time>  Feature #1: build, Ticket #2, built, $3.00, 1m 02s',
+			'',
+			'Reading the code',
+			'  Bash: npm test'
+		]);
+	});
+
+	it('refuses --follow with a Feature, and names it in the usage', async () => {
+		expect(await runNightjar(['logbook', '1', '--follow'], host(dir))).toBe(2);
+		expect(err.join('\n')).toContain('--follow goes with --session only');
+		expect(err.join('\n')).toContain('[--follow]');
 	});
 });
 
