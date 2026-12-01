@@ -102,7 +102,7 @@ const TAIL_LINES = 20;
 // the end of a log is enough for a tail; a line cut at the start of it does not parse and is skipped
 const TAIL_BYTES = 256 * 1024;
 
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;

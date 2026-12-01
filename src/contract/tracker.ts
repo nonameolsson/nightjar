@@ -77,6 +77,20 @@ export const trackerContract: readonly ContractCase<TrackerHarness>[] = [
 	}),
 
 	trackerCase(
+		'gives, when it has an account, the signed-in name that `me` gives and an id that is a string or null',
+		given({ person: 'ann' }),
+		async ({ tracker }) => {
+			if (tracker.account === undefined) return;
+			const account = await tracker.account();
+			assert.equal(account.name, await tracker.me());
+			assert.ok(
+				account.id === null || (typeof account.id === 'string' && account.id !== ''),
+				`the id is a string or null: ${String(account.id)}`
+			);
+		}
+	),
+
+	trackerCase(
 		'lists the open Features assigned to a person that carry the Go, oldest first',
 		given({
 			items: [

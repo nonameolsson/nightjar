@@ -1,0 +1,28 @@
+{
+	"tracker": {
+		"type": "azure-devops",
+		"organization": "org",
+		"project": "app",
+		"featureType": "Epic"
+	},
+	"codeHost": {
+		"type": "azure-devops",
+		"organization": "org",
+		"project": "app",
+		"repo": "app"
+	},
+	"check": "npm run check",
+	"allowedCommands": ["npm run check"],
+	"signals": { "needsInfo": "waiting" },
+	"workflows": {
+		"design": {
+			"steps": [
+				{
+					"name": "Design review",
+					"prompt": "/design-review",
+					"point": "afterAllTickets"
+				}
+			]
+		}
+	}
+}

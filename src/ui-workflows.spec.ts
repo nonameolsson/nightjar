@@ -66,34 +66,45 @@ const get = async (path: string, method = 'GET') => {
 };
 const page = async () => (await get('/workflows')).text;
 
-// one map's section, by its anchor
-const section = (html: string, id: string) => {
-	const start = html.indexOf(`<section class="wm" id="${id}">`);
-	if (start < 0) return '';
-	return html.slice(start, html.indexOf('</section>', start) + '</section>'.length);
+// one Workflow's own page, by its map's anchor: what its <main> holds
+const mapOf = async (id: string) => {
+	const got = await get(`/workflows/${encodeURIComponent(id)}`);
+	if (got.status !== 200) throw new Error(`no map ${id}: ${String(got.status)}`);
+	const start = got.text.indexOf('<main');
+	return got.text.slice(start, got.text.indexOf('</main>', start));
 };
 // what each match's first group says, in the order the page draws it
 const all = (html: string, re: RegExp) => [...html.matchAll(re)].map((m) => (m[1] ?? '').trim());
-// the anchor of each map
-const ids = (html: string) => all(html, /<section class="wm" id="([^"]+)">/g);
+// the anchor of each line of the ledger, which is its map's
+const ids = (html: string) => all(html, /<li class="wf-row" id="([^"]+)">/g);
 // the names in a map's boxes
-const boxes = (html: string) => all(html, /<tspan class="wm-name"[^>]*>([^<]*)<\/tspan>/g);
+// the names of a map's boxes, each whole in its box's <title>, as a name runs over two lines in the box
+const boxes = (html: string) =>
+	all(html, /<a href="#[^"]+" data-box="[^"]+"><title>([^<]*)<\/title>/g).map((t) =>
+		t.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+	);
 // the points written under a map's Steps
 const notes = (html: string) => all(html, /<tspan class="wm-note"[^>]*>([^<]*)<\/tspan>/g);
 // the stage names on a map's brackets
 const brackets = (html: string) => all(html, /<text class="wm-stage"[^>]*>([^<]*)<\/text>/g);
 
 describe('nightjar ui Workflows page', () => {
-	it('draws one map per Workflow at its own anchor, marks the defaultWorkflow, and draws no "No Workflow" map', async () => {
+	it('lists one line per Workflow, each opening its own page, marks the defaultWorkflow, and lists no "No Workflow"', async () => {
 		write(ALL_ON);
 		const got = await get('/workflows');
 		expect(got.status).toBe(200);
 		expect(ids(got.text)).toEqual(['design', 'research']);
-		const design = section(got.text, 'design');
-		expect(design).toContain('<h2>design <span class="wm-default">default</span>');
+		expect(got.text).toContain(
+			'<h2><a href="/workflows/design">design</a> <span class="wm-default">default</span></h2>'
+		);
+		expect(got.text).toContain('<h2><a href="/workflows/research">research</a></h2>');
+		// the ledger draws no map: each is on its Workflow's own page
+		expect(got.text).not.toContain('<svg');
+		const design = await mapOf('design');
+		expect(design).toContain('<h1>design</h1> <span class="wm-default">default</span>');
 		expect(design).toContain('a Feature with no <code>**Workflow:**</code> line');
-		const research = section(got.text, 'research');
-		expect(research).toContain('<h2>research <small>');
+		const research = await mapOf('research');
+		expect(research).toContain('<h1>research</h1> <span>');
 		expect(research).not.toContain('wm-default');
 		expect(got.text).not.toContain('No Workflow');
 		// a Workflow with no Steps says so in its Steps box
@@ -105,27 +116,25 @@ describe('nightjar ui Workflows page', () => {
 		write(noDefault);
 		const html = await page();
 		expect(ids(html)).toEqual(['no-workflow', 'design', 'research']);
-		const none = section(html, 'no-workflow');
-		expect(none).toContain('<h2>No Workflow <small>');
+		const none = await mapOf('no-workflow');
+		expect(none).toContain('<h1>No Workflow</h1> <span>');
 		expect(none).toContain('what a Feature with no <code>**Workflow:**</code> line gets');
 		expect(boxes(none)).toContain('No Steps');
 		expect(html).not.toContain('class="wm-default"');
 		expect(html).not.toContain('This repo has no Workflows');
 	});
 
-	it('opens with the deny-rules line and the doctor line, before every map', async () => {
+	it('opens with the deny-rules line, before the ledger, and says no more', async () => {
 		write(ALL_ON);
 		const html = await page();
-		const deny = html.indexOf('The deny rules are the same for every Workflow');
-		const doctor = html.indexOf('checks each Step');
-		const first = html.indexOf('<section class="wm"');
+		const deny = html.indexOf("Every Workflow keeps the sandbox's deny rules.");
+		const first = html.indexOf('<ol class="wf-ledger"');
 		expect(deny).toBeGreaterThan(-1);
-		expect(doctor).toBeGreaterThan(-1);
 		expect(deny).toBeLessThan(first);
-		expect(doctor).toBeLessThan(first);
+		expect(html).not.toContain('checks each Step');
 	});
 
-	it('tags each map with what its Workflow adds and its output', async () => {
+	it('says what each Workflow adds to the sandbox and its output, on its ledger line and its own page', async () => {
 		write({
 			...BASE,
 			ports: { count: 1, env: ['PORT'] },
@@ -141,12 +150,33 @@ describe('nightjar ui Workflows page', () => {
 			}
 		});
 		const html = await page();
-		const tags = (id: string) => all(section(html, id), /<li class="wm-tag">([^<]*)<\/li>/g);
-		const web = ['serves on a port', 'local network', 'npx playwright test', 'Draft pull request'];
-		expect(tags('web')).toEqual(web);
-		expect(tags('plain')).toEqual(['Draft pull request']);
-		expect(tags('research')).toEqual(['Note under docs/research/']);
-		expect(tags('no-workflow')).toEqual(['Draft pull request']);
+		const fields = (part: string): Record<string, string> =>
+			Object.fromEntries(
+				[...part.matchAll(/<dt>([^<]*)<\/dt><dd>(.*?)<\/dd>/g)].map((m) => [m[1] ?? '', m[2] ?? ''])
+			);
+		const row = (id: string) => {
+			const start = html.indexOf(`<li class="wf-row" id="${id}">`);
+			return fields(html.slice(start, html.indexOf('</li>', html.indexOf('</dl>', start))));
+		};
+		const nothing = '<span class="wf-none">nothing</span>';
+		const web = 'serves on a port, local network, npx playwright test';
+		expect(row('web')).toMatchObject({ Output: 'Draft pull request', 'Adds to the sandbox': web });
+		expect(row('plain')).toMatchObject({ 'Adds to the sandbox': nothing });
+		expect(row('research')).toMatchObject({ Output: 'Note under docs/research/' });
+		expect(row('no-workflow')).toMatchObject({
+			Output: 'Draft pull request',
+			'Adds to the sandbox': nothing
+		});
+		// the Workflow's own page says the same, with its prompt
+		const own = await mapOf('web');
+		const sum = own.indexOf('<dl class="wf-sum">');
+		const part = own.slice(sum, own.indexOf('</dl>', sum));
+		expect(fields(part)).toEqual({
+			Steps: '<span class="wf-none">No Steps</span>',
+			'Prompt for each Ticket': '<span class="wf-prompt">Build the page.</span>',
+			Output: 'Draft pull request',
+			'Adds to the sandbox': web
+		});
 	});
 
 	it('with no workflows, draws only the "No Workflow" map and says how to add Steps', async () => {
@@ -158,12 +188,12 @@ describe('nightjar ui Workflows page', () => {
 		);
 		// the page-wide line comes before every map
 		const line = html.indexOf('This repo has no Workflows');
-		expect(line).toBeLessThan(html.indexOf('<section class="wm"'));
+		expect(line).toBeLessThan(html.indexOf('<ol class="wf-ledger"'));
 	});
 
 	it('gives every stage of the build loop a box under its Steps bar name, in the order a build reaches them', async () => {
 		write(ALL_ON);
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		expect(brackets(design)).toEqual(STAGES_IN_TIME.map((s) => STAGE_TEXT[s]));
 		expect(brackets(design)).toEqual([
 			'Preflight',
@@ -191,24 +221,46 @@ describe('nightjar ui Workflows page', () => {
 		expect(notes(design)).toEqual(['after each Ticket', 'after all Tickets']);
 	});
 
-	it("holds each map's heading, its tag row, its drawing and its details list, in that order", async () => {
+	it("holds a Workflow's page in order: the other Workflows, its heading, the build loop with its map, table, legend and box details, then what it adds and where a person comes in", async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ids(html)) {
-			const own = section(html, id);
+			const own = await mapOf(id);
 			const parts = [
-				'<h2>',
-				'<ul class="wm-tags" aria-label="What',
+				'<nav class="wf-nav" aria-label="Workflows">',
+				'<h1>',
+				'<h2 id="loop">The build loop</h2>',
+				'<button type="button" data-show="table" aria-pressed="false">Table</button>',
 				'<svg class="wm-svg"',
-				'<ul class="wm-details" aria-label="The boxes of'
+				'<div class="scroll wf-table"><table>',
+				'<ul class="wf-legend" aria-label="Legend">',
+				'<div class="wf-boxes"><section class="wf-box"',
+				'<div class="wf-side">',
+				'<h2 id="own">What it adds to the loop</h2>',
+				'<h2 id="people">Where a person comes in</h2>'
 			].map((p) => own.indexOf(p));
-			expect(parts.every((at) => at >= 0)).toBe(true);
+			expect(
+				parts.every((at) => at >= 0),
+				id
+			).toBe(true);
 			expect([...parts].sort((a, b) => a - b)).toEqual(parts);
-			expect(own).toMatch(/<ul class="wm-tags"[^>]*><li class="wm-tag">/);
-			const list = /<ul class="wm-details"[^>]*><li><details [\s\S]*<\/details><\/li><\/ul>/;
-			expect(own).toMatch(list);
-			expect(own).toMatch(/<\/ul><\/section>$/);
+			// the open Workflow is marked as the page among the others
+			expect(own).toContain(`<a href="/workflows/${id}" aria-current="page">`);
+			expect(own.match(/aria-current="page"/g) ?? []).toHaveLength(1);
+			// the loop opens on the map, and the switch says which is shown
+			expect(own).toContain(
+				'<section class="wf-card wf-loop" aria-labelledby="loop" data-view="map"'
+			);
+			expect(own).toContain(
+				'<button type="button" data-show="map" aria-pressed="true">Map</button>'
+			);
+			expect(STYLE).toContain(
+				'.wf-loop[data-view="map"] .wf-table, .wf-loop[data-view="table"] :is(.wf-map, .wf-key) { display: none; }'
+			);
 		}
+		// with one Workflow there is no other to go to
+		write(BASE);
+		expect(await mapOf('no-workflow')).not.toContain('wf-nav');
 	});
 
 	it('makes a Workflow name safe for an id, never the same as another map or the page', async () => {
@@ -218,28 +270,53 @@ describe('nightjar ui Workflows page', () => {
 				'Bug fix': { prompt: 'Fix the bug.' },
 				'Bug-fix': { prompt: 'Fix it too.' },
 				scroll: { prompt: 'Scroll.' },
-				'"><b>': { prompt: 'Markup.' }
+				'"><b>': { prompt: 'Markup.' },
+				'..': { prompt: 'Dots.' },
+				café: { prompt: 'Accents.' }
 			}
 		});
 		const html = await page();
-		expect(ids(html)).toEqual(['no-workflow', 'Bug-fix', 'Bug-fix-2', 'scroll-2', 'b']);
+		expect(ids(html)).toEqual([
+			'no-workflow',
+			'Bug-fix',
+			'Bug-fix-2',
+			'scroll-2',
+			'b',
+			'workflow',
+			'café'
+		]);
 		// a name is text, never markup
-		expect(html).toContain('<h2>&#34;&#62;&#60;b&#62; <small>');
+		expect(html).toContain('<h2><a href="/workflows/b">&#34;&#62;&#60;b&#62;</a></h2>');
 		expect(html).not.toContain('"><b>');
+		expect(await mapOf('b')).toContain('<h1>&#34;&#62;&#60;b&#62;</h1>');
+		// a name of dots alone is no path of its own; a letter outside ASCII is encoded in the link
+		expect(html).toContain('<a href="/workflows/workflow">..</a>');
+		expect(html).toContain('<a href="/workflows/caf%C3%A9">café</a>');
+		expect(await mapOf('café')).toContain('<h1>café</h1>');
+		// an anchor no Workflow has, or a path under one, is not found
+		expect((await get('/workflows/nope')).status).toBe(404);
+		expect((await get('/workflows/nope')).text).toContain('See every Workflow');
+		expect((await get('/workflows/b/c')).status).toBe(404);
+		expect((await get('/workflows/%E0%A4%A')).status).toBe(404);
 	});
 
-	it('draws every word on the map as text, in a drawing that narrows to fit a phone', async () => {
+	it('draws every word on the map as text, left to right at its own size in a region that scrolls sideways', async () => {
 		write(ALL_ON);
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		const svg = design.slice(design.indexOf('<svg'), design.indexOf('</svg>'));
 		expect(svg).not.toMatch(/<(?:image|foreignObject|use)\b/);
 		expect(svg).toMatch(/<svg class="wm-svg" role="group" aria-label="Workflow map of design"/);
-		const width = Number(/ width="(\d+)"/.exec(svg)?.[1]);
-		expect(width).toBeLessThanOrEqual(360);
-		expect(svg).toMatch(/viewBox="0 0 \d+ [\d.]+"/);
-		expect(STYLE).toContain(
-			'.wm-svg { display: block; height: auto; margin-top: 10px; max-width: 100%; }'
+		const width = Number(/ width="([\d.]+)"/.exec(svg)?.[1]);
+		expect(svg).toContain(`viewBox="0 0 ${String(width)} `);
+		// the boxes run left to right: each one's edge further right than the one before
+		const xs = all(svg, /<rect class="wm-box" x="([\d.]+)"/g).map(Number);
+		expect(xs).toHaveLength(boxes(design).length);
+		expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+		// the page never scrolls sideways: the map's own region does, and a keyboard reaches it
+		expect(design).toContain(
+			'<div class="wf-map" tabindex="0" role="region" aria-label="The map, scrolls sideways"><svg'
 		);
+		expect(STYLE).toMatch(/\.wf-map \{[^}]*overflow-x: auto;/);
 		// a long Step name breaks over lines and keeps every word
 		write({
 			...BASE,
@@ -256,8 +333,14 @@ describe('nightjar ui Workflows page', () => {
 			},
 			defaultWorkflow: 'long'
 		});
-		const long = boxes(section(await page(), 'long')).join(' ');
-		expect(long).toContain('Read every screen of the app against the design system and fix it');
+		const long = await mapOf('long');
+		const name = 'Read every screen of the app against the design system and fix it';
+		// the box shows two lines of it, and holds it whole as its title and in its detail
+		expect(boxes(long)).toContain(name);
+		const shown = all(groupOf(long, name), /<tspan class="wm-name"[^>]*>([^<]*)<\/tspan>/g);
+		expect(shown).toHaveLength(2);
+		expect(shown[1]).toMatch(/…$/);
+		expect(panelOf(long, name)).toContain(`<h3>${name}</h3>`);
 	});
 
 	it('reads factory.json again on every request, so an edit shows on reload', async () => {
@@ -303,24 +386,26 @@ describe('nightjar ui Workflows page', () => {
 		const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
 		const found = [...svg.matchAll(/<g[^>]*>.*?<\/g>/g)]
 			.map((m) => m[0])
-			.find((g) => new RegExp(`class="wm-name"[^>]*>${name} ?</tspan>`).test(g));
+			.find((g) => g.includes(`<title>${name}</title>`));
 		if (found === undefined) throw new Error(`no box ${name}`);
 		return found;
 	};
-	// the round caps a box shows: each one's label and its words, the lines of each read as one text
-	const capsOf = (html: string, name: string) => {
-		const lines = [
-			...groupOf(html, name).matchAll(/<tspan class="wm-cap(-label)?"[^>]*>([^<]*)<\/tspan>/g)
-		].map((m) => ({ label: m[1] !== undefined, text: m[2] ?? '' }));
-		const caps: { label: string; text: string }[] = [];
-		for (const { label, text } of lines) {
-			const last = caps.at(-1);
-			if (label && last?.text === '') last.label += text;
-			else if (label) caps.push({ label: text, text: '' });
-			else if (last !== undefined) last.text += text;
-		}
-		return caps.map((c) => ({ label: c.label.trim(), text: c.text.trim() }));
+	// a box's detail panel, by the box's name
+	const panelOf = (html: string, name: string) => {
+		const start = html.indexOf(`<section class="wf-box" id="`);
+		const found = [...html.slice(start).matchAll(/<section class="wf-box"[^>]*>.*?<\/section>/g)]
+			.map((m) => m[0])
+			.find((p) => p.includes(` aria-label="${name}"`));
+		if (found === undefined) throw new Error(`no panel ${name}`);
+		return found;
 	};
+	// the round caps a box's detail lists: each one's label and its words
+	const capsOf = (html: string, name: string) =>
+		[
+			...panelOf(html, name).matchAll(
+				/<span class="wm-cap-label">([^<]*)<\/span> <span class="wm-cap">([^<]*)<\/span>/g
+			)
+		].map((m) => ({ label: m[1] ?? '', text: m[2] ?? '' }));
 	// how many dashed return lines a map draws, and how many of them are drawn as off
 	const returnLines = (html: string) => ({
 		all: (html.match(/<path class="wm-return(?: wm-return-off)?"/g) ?? []).length,
@@ -330,7 +415,7 @@ describe('nightjar ui Workflows page', () => {
 	const boxOf = (html: string, name: string) => {
 		const found = groupOf(html, name);
 		return {
-			off: found.startsWith('<g class="wm-off">'),
+			off: /^<g class="[^"]*\bwm-off\b/.test(found),
 			who: all(found, /<tspan class="wm-who"[^>]*>([^<]*)<\/tspan>/g),
 			states: all(found, /<tspan class="wm-state"[^>]*>([^<]*)<\/tspan>/g),
 			mark: all(found, /<(?:circle|rect|path) class="(wm-(?:agent|nightjar|person))"/g)
@@ -353,11 +438,15 @@ describe('nightjar ui Workflows page', () => {
 
 	it('shows who does each box as a mark and words: the Coding agent, or Nightjar with no agent', async () => {
 		write(ALL_ON);
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		for (const name of ON) {
 			const shown = boxOf(design, name);
 			const nightjar = name === 'Draft pull request' || name === 'Publish';
-			expect(shown.who, name).toEqual([nightjar ? 'Nightjar, no agent' : 'Coding agent']);
+			expect(shown.who, name).toEqual([nightjar ? 'Nightjar' : 'Coding agent']);
+			// the detail says it in full
+			expect(panelOf(design, name), name).toContain(
+				nightjar ? 'Nightjar, no agent' : 'Coding agent'
+			);
 			expect(shown.mark, name).toEqual([nightjar ? 'wm-nightjar' : 'wm-agent']);
 		}
 		// no box is told by its hue: the two marks are different shapes
@@ -365,34 +454,43 @@ describe('nightjar ui Workflows page', () => {
 		expect(design).toMatch(/<rect class="wm-nightjar"/);
 	});
 
-	it('takes the amber only for the mark of a person, and fills no box with a hue', () => {
-		const rules = STYLE.split('\n').filter((l) => l.startsWith('.wm'));
-		const amber = rules.filter((l) => l.includes('var(--ask)'));
-		expect(amber).toHaveLength(1);
-		expect(amber[0]).toMatch(/^\.wm-person \{/);
-		for (const rule of rules.filter((l) => !/^\.wm-(?:person|fault) /.test(l))) {
-			expect(rule).not.toMatch(/var\(--(?:ask|built|fault|blue|blue-ink|purple|accent)\)/);
-		}
-		// a box stays on Paper with a Hairline edge
-		expect(STYLE).toContain('.wm-box { fill: var(--bg); stroke: var(--line); }');
+	it('washes each box in the hue of who runs it, a Step of the Workflow stronger, and a box that is off in none', async () => {
+		write(ALL_ON);
+		await page();
+		const design = await mapOf('design');
+		// who runs a box sets its hue, and its mark's shape says the same without the hue
+		expect(design).toMatch(/<g class="wm-by-agent"><a [^>]*><title>Review<\/title>/);
+		expect(design).toMatch(/<g class="wm-by-agent wm-own"><a [^>]*><title>Lint<\/title>/);
+		expect(STYLE).toContain('.wm-by-agent { --h: var(--blue); }');
+		expect(STYLE).toContain('.wm-by-nightjar { --h: var(--purple); }');
+		expect(STYLE).toContain('.wm-by-person { --h: var(--ask); }');
+		expect(STYLE).toMatch(
+			/\.wm-svg g\.wm-own > a > \.wm-box \{ fill: color-mix\(in oklab, var\(--h\) var\(--wash-strong\)/
+		);
+		expect(STYLE).toMatch(
+			/\.wm-svg g\.wm-off > a > \.wm-box \{ fill: var\(--bg\); stroke: var\(--pending\); \}/
+		);
+		// the amber of a person's mark stays the one amber mark on the map
+		const amber = STYLE.split('\n').filter((l) => l.startsWith('.wm') && l.includes('var(--ask)'));
+		expect(amber.map((l) => l.split(' {')[0])).toEqual(['.wm-person', '.wm-by-person']);
 	});
 
 	it('shows a stage the repo does not run as off, and a Workflow with no Steps as off in its Steps', async () => {
 		// everything on: no box of a Workflow with Steps is off
 		write(ALL_ON);
-		const html = await page();
-		const design = section(html, 'design');
+		await page();
+		const design = await mapOf('design');
 		for (const name of ON) expect(boxOf(design, name).off, name).toBe(false);
 		expect(design).not.toContain('off in factory.json');
 		// a Workflow with no Steps has its Steps off, and the rest of its loop on
-		const research = section(html, 'research');
+		const research = await mapOf('research');
 		const noSteps = boxOf(research, 'No Steps');
 		expect(noSteps.off).toBe(true);
 		expect(noSteps.states).toEqual(['off in factory.json']);
 		expect(boxOf(research, 'Review').off).toBe(false);
 		// a repo that turns nothing on: the Preflight, the fixes of the draft and Publish are off
 		write({ ...BASE, workflows: { design: { prompt: 'Design it.' } }, defaultWorkflow: 'design' });
-		const bare = section(await page(), 'design');
+		const bare = await mapOf('design');
 		const off = ['Preflight', 'No Steps', 'Conflict fix', 'Pull-check fix', 'Publish'];
 		for (const name of off) {
 			expect(boxOf(bare, name).off, name).toBe(true);
@@ -404,7 +502,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(boxOf(bare, 'Draft pull request').off).toBe(false);
 		// the "No Workflow" map has no Steps either
 		write(BASE);
-		expect(boxOf(section(await page(), 'no-workflow'), 'No Steps').off).toBe(true);
+		expect(boxOf(await mapOf('no-workflow'), 'No Steps').off).toBe(true);
 	});
 
 	it('shows each of the Review, its rounds, the Pull-check fix, the Conflict fix and Publish off by its own setting', async () => {
@@ -413,7 +511,7 @@ describe('nightjar ui Workflows page', () => {
 		const shown = ['Review', 'Review rounds', 'Pull-check fix', 'Conflict fix', 'Publish', 'Lint'];
 		const offOf = async (extra: object) => {
 			write({ ...BASE, ...flow, ...extra });
-			const html = section(await page(), 'design');
+			const html = await mapOf('design');
 			return shown.filter((name) => boxOf(html, name).off);
 		};
 		expect(await offOf({})).toEqual(['Pull-check fix', 'Conflict fix', 'Publish']);
@@ -468,7 +566,7 @@ describe('nightjar ui Workflows page', () => {
 			for (const id of ids(html)) {
 				const workflow = id === 'no-workflow' ? null : id;
 				const never = neverRun(config, workflow);
-				const map = section(html, id);
+				const map = await mapOf(id);
 				for (const [name, stage] of byStage) {
 					// a Workflow with Steps draws a box per Step, not "No Steps"
 					if (name === 'No Steps' && !never.has(stage)) continue;
@@ -483,7 +581,7 @@ describe('nightjar ui Workflows page', () => {
 		const nothingOn = { ...ALL_ON, conflicts: undefined, pullChecks: undefined, publish: false };
 		for (const config of [ALL_ON, nothingOn]) {
 			write(config);
-			const design = section(await page(), 'design');
+			const design = await mapOf('design');
 			for (const name of ON) {
 				expect(boxOf(design, name).states.includes('under --watch only'), name).toBe(
 					WATCH.includes(name)
@@ -492,7 +590,7 @@ describe('nightjar ui Workflows page', () => {
 		}
 		// off and under --watch: both states, off first
 		write({ ...BASE, workflows: { design: { prompt: 'x' } }, defaultWorkflow: 'design' });
-		const bare = section(await page(), 'design');
+		const bare = await mapOf('design');
 		expect(boxOf(bare, 'Publish').states).toEqual(['off in factory.json', 'under --watch only']);
 	});
 
@@ -527,7 +625,7 @@ describe('nightjar ui Workflows page', () => {
 
 	it('draws each cap at its default when factory.json leaves it out, and the check’s fix rounds on each Session that runs the check', async () => {
 		write(CAPS_LEFT_OUT);
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		// the build loop's own numbers, and the words a person reads
 		expect(LIMITS.fixRounds).toBe(3);
 		expect(CHECK.text).toBe(`up to ${String(LIMITS.fixRounds)}, within the budget`);
@@ -553,10 +651,27 @@ describe('nightjar ui Workflows page', () => {
 		expect(capsOf(design, 'Feedback round')[0]?.text).toBe(
 			'up to 5 per pull request, then only a Go starts another'
 		);
-		// one dashed return line for each cap, none of them off
+		// one dashed return line for each box's own round, none of them off; the check's fix rounds, which every box that runs the check has, the legend says once
 		const lines = returnLines(design);
-		expect(lines).toEqual({ all: 13, off: 0, heads: 13 });
-		expect(Object.values(expected).flat()).toHaveLength(lines.all);
+		expect(lines).toEqual({ all: 6, off: 0, heads: 6 });
+		expect(
+			Object.values(expected)
+				.flat()
+				.filter((c) => c !== CHECK)
+		).toHaveLength(lines.all);
+		expect(design).toContain(
+			`a red check gets up to ${String(LIMITS.fixRounds)} fix rounds, within the box’s budget.`
+		);
+		// each line says its round over it
+		const loops = all(design, /<text class="wm-loop"[^>]*>([^<]*)<\/text>/g);
+		expect(loops).toEqual([
+			'again on each Go',
+			`up to ${String(DEFAULT_ROUNDS)} rounds`,
+			`up to ${String(AUTOMATIC_ROUNDS)} per pull request`,
+			`up to ${String(DEFAULT_REVIEW_FIX_ROUNDS)} rounds`,
+			`up to ${String(DEFAULT_CONFLICTS.fixRounds)} fixes`,
+			`up to ${String(DEFAULT_PULL_CHECKS.fixRounds)} fixes`
+		]);
 	});
 
 	it('draws the numbers factory.json sets: the Step’s maxRounds, the Review rounds, the Pull-check fix and the Conflict fix', async () => {
@@ -580,7 +695,7 @@ describe('nightjar ui Workflows page', () => {
 				}
 			}
 		});
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		expect(capsOf(design, 'Lint')).toEqual([roundsOf('Rounds of this Step', 9), CHECK]);
 		expect(capsOf(design, 'Review rounds')).toEqual([roundsOf('Back to the Review', 4), CHECK]);
 		expect(capsOf(design, 'Conflict fix')).toEqual([roundsOf('Fixes per pull request', 7), CHECK]);
@@ -602,7 +717,7 @@ describe('nightjar ui Workflows page', () => {
 			workflows: { design: { prompt: 'Design it.' } },
 			defaultWorkflow: 'design'
 		});
-		const bare = section(await page(), 'design');
+		const bare = await mapOf('design');
 		for (const name of ['Conflict fix', 'Pull-check fix', 'Review rounds']) {
 			expect(boxOf(bare, name).off, name).toBe(true);
 			expect(capsOf(bare, name), name).toHaveLength(2);
@@ -611,14 +726,14 @@ describe('nightjar ui Workflows page', () => {
 		for (const name of ['Build each Ticket', 'Feedback round']) {
 			expect(boxOf(bare, name).off, name).toBe(false);
 		}
-		// the Ticket, the Feedback round (two), the three boxes that are off (two each), and the Preflight, off by default
-		expect(returnLines(bare)).toEqual({ all: 10, off: 7, heads: 10 });
+		// the Feedback round's line, and the lines of the three boxes that are off and the Preflight, off by default
+		expect(returnLines(bare)).toEqual({ all: 5, off: 4, heads: 5 });
 		for (const c of ['wm-return-off', 'wm-head-off', 'wm-cap-label', 'wm-cap']) {
 			expect(STYLE, c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
 		}
 		// with the Review switched off, its rounds are off with their line back to it
 		write({ ...BASE, review: { enabled: false } });
-		const none = section(await page(), 'no-workflow');
+		const none = await mapOf('no-workflow');
 		expect(boxOf(none, 'Review rounds').off).toBe(true);
 		expect(capsOf(none, 'Review rounds')[0]).toEqual(
 			roundsOf('Back to the Review', DEFAULT_REVIEW_FIX_ROUNDS)
@@ -627,7 +742,7 @@ describe('nightjar ui Workflows page', () => {
 
 	it('draws the Preflight’s return line: again on each Go until buildable', async () => {
 		write({ ...BASE, preflight: { enabled: true } });
-		const on = section(await page(), 'no-workflow');
+		const on = await mapOf('no-workflow');
 		expect(boxOf(on, 'Preflight').off).toBe(false);
 		expect(capsOf(on, 'Preflight')).toEqual([
 			{ label: 'Rounds of the Preflight', text: 'again on each Go until buildable' }
@@ -636,58 +751,54 @@ describe('nightjar ui Workflows page', () => {
 
 	it('draws no return line on a box with no round: the Review, the draft pull request, Publish and a missing Step', async () => {
 		write({ ...BASE, preflight: { enabled: true }, publish: true });
-		const none = section(await page(), 'no-workflow');
+		const none = await mapOf('no-workflow');
 		for (const name of ['Review', 'Draft pull request', 'Publish', 'No Steps']) {
 			expect(capsOf(none, name), name).toEqual([]);
 		}
 	});
 
-	// the person's boxes of a map, the ways in and the exits, in the order they are drawn: no box of the loop has a person's mark
+	// the people's entries of a map's page, the ways in and then the exits, in the order the page lists them: no box of the loop has a person's mark
 	const decode = (text: string) =>
 		text.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
 	const personBoxes = (html: string) => {
-		const svg = html.slice(html.indexOf('<svg'), html.indexOf('</svg>'));
-		const read = (g: string, cls: string) =>
-			decode(all(g, new RegExp(`<tspan class="${cls}"[^>]*>([^<]*)</tspan>`, 'g')).join(' '));
-		return [...svg.matchAll(/<g>.*?<\/g>/g)]
-			.map((m) => m[0])
-			.filter((g) => g.includes('class="wm-person"'))
-			.map((g) => ({
-				name: read(g, 'wm-way'),
-				notes: read(g, 'wm-way-note'),
-				causes: read(g, 'wm-way-cause'),
-				offCauses: read(g, 'wm-way-cause-off'),
-				who: read(g, 'wm-who'),
-				marks: (g.match(/class="wm-person"/g) ?? []).length
+		const read = (item: string, cls: string, tag = 'span') =>
+			decode(all(item, new RegExp(`<${tag} class="${cls}">([^<]*)</${tag}>`, 'g')).join(' '));
+		return html
+			.split('<li class="wf-way">')
+			.slice(1)
+			.map((chunk) => chunk.slice(0, chunk.indexOf('</span></li>')))
+			.map((item) => ({
+				name: read(item, 'wm-way'),
+				notes: read(item, 'wm-way-note'),
+				causes: read(item, 'wm-way-cause', 'li'),
+				offCauses: read(item, 'wm-way-cause-off', 'li'),
+				marks: (item.match(/class="wm-person"/g) ?? []).length
 			}));
 	};
 	// where a word first comes on the page
 	const at = (html: string, word: string) => html.indexOf(word);
 
-	it('draws the Go and a standing Go from a Source before the first stage, and a request for changes at the Feedback round', async () => {
+	it('draws the Go into the first box, and lists where a person comes in: the Go, a standing Go and a request for changes at the Feedback round', async () => {
 		write(ALL_ON);
-		const design = section(await page(), 'design');
-		const ways = personBoxes(design);
-		const start = ways[0];
-		expect(start?.name).toBe('The Go A standing Go');
-		expect(start?.notes).toBe(
-			'a person puts it on a Feature, entering before the first stage a Source with "go": true gives it, entering before the first stage'
+		const design = await mapOf('design');
+		// on the map, the Go is a person's mark at the loop's left, before the first box
+		expect(design).toMatch(
+			/<g class="wm-go"><path class="wm-person"[^>]*\/><text class="wm-way"[^>]*>Go<\/text><\/g>/
 		);
-		expect(at(design, 'The Go')).toBeLessThan(at(design, '>Preflight </tspan>'));
-		// the request for changes: after the Steps, just before the Feedback round it enters at
-		const request = ways[1];
-		expect(request?.name).toBe('Request for changes');
-		expect(request?.notes).toBe(
+		expect(at(design, 'class="wm-go"')).toBeLessThan(at(design, '<title>Preflight'));
+		const ways = personBoxes(design).slice(0, 3);
+		expect(ways.map((w) => w.name)).toEqual(['The Go', 'A standing Go', 'Request for changes']);
+		expect(ways.map((w) => w.notes)).toEqual([
+			'a person puts it on a Feature, entering before the first stage',
+			'a Source with "go": true gives it, entering before the first stage',
 			'a trusted request on the draft pull request, entering at the Feedback round'
-		);
-		expect(at(design, 'Request for changes')).toBeGreaterThan(at(design, '>Polish'));
-		expect(at(design, 'Request for changes')).toBeLessThan(at(design, '>Feedback round'));
+		]);
 		// every map has them, a Workflow with no Steps and the "No Workflow" map too
 		write({ ...BASE, workflows: { bug: { prompt: 'Fix it.' } } });
 		for (const id of ['no-workflow', 'bug']) {
-			const own = personBoxes(section(await page(), id));
-			const names = own.slice(0, 2).map((w) => w.name);
-			expect(names, id).toEqual(['The Go A standing Go', 'Request for changes']);
+			const own = personBoxes(await mapOf(id));
+			const names = own.slice(0, 3).map((w) => w.name);
+			expect(names, id).toEqual(['The Go', 'A standing Go', 'Request for changes']);
 		}
 	});
 
@@ -701,10 +812,10 @@ describe('nightjar ui Workflows page', () => {
 	];
 	const off = (cause: string) => `${cause}, off in factory.json`;
 
-	it('draws a needs info exit and a needs a person exit, each with what leads to it, below the loop', async () => {
+	it('lists a needs info exit and a needs a person exit, each with what leads to it, after the loop', async () => {
 		write(ALL_ON);
-		const design = section(await page(), 'design');
-		const [, , info, person, ...more] = personBoxes(design);
+		const design = await mapOf('design');
+		const [, , , info, person, ...more] = personBoxes(design);
 		expect(more).toEqual([]);
 		expect(info?.name).toBe('needs info');
 		expect(info?.causes).toBe(INFO.join(' '));
@@ -714,48 +825,52 @@ describe('nightjar ui Workflows page', () => {
 		expect(info?.offCauses).toBe('');
 		expect(person?.offCauses).toBe('');
 		// the exits come after every box of the loop
-		expect(at(design, 'needs info')).toBeGreaterThan(at(design, '>Publish'));
-		expect(at(design, 'needs a person')).toBeGreaterThan(at(design, 'needs info'));
+		expect(at(design, '>needs info<')).toBeGreaterThan(at(design, '<title>Publish'));
+		expect(at(design, '>needs a person<')).toBeGreaterThan(at(design, '>needs info<'));
 	});
 
 	it('draws a cause on a stage that is off as off with it', async () => {
 		// a repo that turns nothing on, and no Review rounds
 		write({ ...BASE, review: { fixRounds: 0 } });
-		const none = section(await page(), 'no-workflow');
-		const [, , info, person] = personBoxes(none);
+		const none = await mapOf('no-workflow');
+		const [, , , info, person] = personBoxes(none);
 		expect(info?.causes).toBe(INFO.slice(0, 2).join(' '));
 		expect(info?.offCauses).toBe(off('Preflight questions'));
 		expect(person?.causes).toBe('blocked');
 		expect(person?.offCauses).toBe(PERSON.slice(1).map(off).join(' '));
 		// each cause is off by the setting of its own box
 		write({ ...BASE, pullChecks: { enabled: true }, preflight: { enabled: true } });
-		const some = personBoxes(section(await page(), 'no-workflow'));
-		expect(some[2]?.offCauses).toBe('');
-		expect(some[3]?.offCauses).toBe(off('out of Conflict fixes'));
+		const some = personBoxes(await mapOf('no-workflow'));
+		expect(some[3]?.offCauses).toBe('');
+		expect(some[4]?.offCauses).toBe(off('out of Conflict fixes'));
 		write({ ...BASE, review: { enabled: false } });
-		const noReview = personBoxes(section(await page(), 'no-workflow'));
-		expect(noReview[3]?.offCauses).toContain(off('out of Review rounds'));
+		const noReview = personBoxes(await mapOf('no-workflow'));
+		expect(noReview[4]?.offCauses).toContain(off('out of Review rounds'));
 	});
 
-	it('draws the pause as a note on the loop and not as an exit', async () => {
+	it('says the pause as a note on the loop and not as an exit', async () => {
 		write(ALL_ON);
-		const design = section(await page(), 'design');
-		const pause = all(design, /<tspan class="wm-pause"[^>]*>([^<]*)<\/tspan>/g).join(' ');
-		expect(pause).toMatch(/^Pause: the budget or minutes for the day ran out\./);
-		expect(pause).toContain('The run comes back on its own.');
+		const design = await mapOf('design');
+		const pause = all(
+			design,
+			/<p class="wf-pause"><span class="wm-pause-mark"[^>]*><\/span>([^<]*)<\/p>/g
+		).join(' ');
+		expect(pause).toBe(
+			'Pause: the day&#39;s budget or minutes ran out; the run resumes on its own.'
+		);
 		// it is no person's box, and the exits are the two signals only
 		expect(personBoxes(design).some((w) => w.name.includes('Pause'))).toBe(false);
 		expect(personBoxes(design).filter((w) => w.name.startsWith('needs'))).toHaveLength(2);
 		expect(design).toContain('class="wm-pause-mark"');
-		// it comes after the loop and before the exits
-		expect(at(design, 'Pause:')).toBeGreaterThan(at(design, '>Publish'));
-		expect(at(design, 'Pause:')).toBeLessThan(at(design, 'needs info'));
+		// it comes after the loop and after the exits, so it never reads as one
+		expect(at(design, 'Pause:')).toBeGreaterThan(at(design, '<title>Publish'));
+		expect(at(design, 'Pause:')).toBeGreaterThan(at(design, '>needs a person<'));
 	});
 
 	it('gives a Workflow with output "note" a "needs a person: read the note" exit after the draft pull request, and no other Workflow', async () => {
 		write(ALL_ON);
-		const html = await page();
-		const research = section(html, 'research');
+		await page();
+		const research = await mapOf('research');
 		const exits = personBoxes(research).filter((w) => w.name.startsWith('needs'));
 		expect(exits.map((w) => w.name)).toEqual([
 			'needs info',
@@ -763,28 +878,25 @@ describe('nightjar ui Workflows page', () => {
 			'needs a person: read the note'
 		]);
 		expect(exits[2]?.causes).toBe('always, after the draft pull request');
-		// the name wraps over two lines of the box, so look for its first
-		const noteExit = at(research, 'needs a person: read the');
-		expect(noteExit).toBeGreaterThan(at(research, '>Draft pull request'));
-		const design = section(html, 'design');
+		const noteExit = at(research, '>needs a person: read the note<');
+		expect(noteExit).toBeGreaterThan(at(research, '>needs a person<'));
+		const design = await mapOf('design');
 		expect(design).not.toContain('read the note');
 		expect(personBoxes(design).filter((w) => w.name.startsWith('needs'))).toHaveLength(2);
 	});
 
 	it('gives the ways in and the exits the person mark and words, and no box of the loop', async () => {
 		write(ALL_ON);
-		const html = await page();
-		// two ways in and two exits, and for a note Workflow its own exit too
-		const counts = { design: 4, research: 5 };
+		await page();
+		// three ways in and two exits, and for a note Workflow its own exit too
+		const counts = { design: 5, research: 6 };
 		const inResearch = ['Preflight', 'Build each Ticket', 'No Steps', 'Review'];
 		for (const [id, count] of Object.entries(counts)) {
-			const own = section(html, id);
+			const own = await mapOf(id);
 			const people = personBoxes(own);
 			expect(people, id).toHaveLength(count);
-			for (const w of people) {
-				expect(w.marks).toBe(1);
-				expect(w.who).toBe('A person');
-			}
+			for (const w of people) expect(w.marks).toBe(1);
+			expect(own).toContain('<h2 id="people">Where a person comes in</h2>');
 			// the loop's own boxes keep the agent's ring or Nightjar's square
 			for (const name of id === 'design' ? ON : inResearch) {
 				expect(boxOf(own, name).mark, name).not.toContain('wm-person');
@@ -794,51 +906,66 @@ describe('nightjar ui Workflows page', () => {
 
 	it('draws nothing that merges the draft pull request', async () => {
 		write(ALL_ON);
-		const html = await page();
+		await page();
 		for (const id of ['design', 'research']) {
-			const own = section(html, id);
+			const own = await mapOf(id);
 			expect(own.slice(own.indexOf('<svg'), own.indexOf('</svg>')), id).not.toMatch(/merg/i);
 			expect(boxes(own), id).toContain('Draft pull request');
 		}
 	});
 
-	// a box's detail under its map, by the box's name: its `<details>` id and what it says as label and value pairs
-	const DETAILS = /<details id="[^"]+"><summary>([^<]*)<\/summary>(.*?)<\/details>/g;
+	// a box's detail, by the box's name: what it says as label and value pairs
 	const MISSING = / ?<strong class="wm-missing">missing<\/strong>/;
 	const detailOf = (html: string, name: string) => {
-		const found = [...html.matchAll(DETAILS)].find((m) => decode(m[1] ?? '') === name);
-		if (found === undefined) throw new Error(`no detail ${name}`);
-		const pairs = [...(found[2] ?? '').matchAll(/<dt>([^<]*)<\/dt><dd>(.*?)<\/dd>/g)];
+		const panel = panelOf(html, name);
+		const list = panel.slice(panel.indexOf('<dl class="wf-facts">'));
+		const pairs = [...list.matchAll(/<dt>([^<]*)<\/dt><dd>(.*?)<\/dd>/g)];
 		const facts = pairs.map((m): [string, string] => [
 			decode(m[1] ?? ''),
 			decode((m[2] ?? '').replace(MISSING, ' [missing]'))
 		]);
 		return { facts: Object.fromEntries(facts) };
 	};
-	const NONE = 'none, no Session';
 
-	it('opens one <details> per box under each map in the map’s order, and each box in the drawing links to its own', async () => {
+	it('gives every box a detail under the map, which its box, its row of the table and a Step’s name in what the Workflow adds open, the first Step’s at first', async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ['design', 'research']) {
-			const own = section(html, id);
-			const list = own.slice(own.indexOf('<ul class="wm-details"'));
-			const names = all(list, /<summary>([^<]*)<\/summary>/g);
-			// the boxes of the loop, in the order the drawing reaches them
-			expect(names, id).toEqual(boxes(own));
-			// a native <details> with a <summary>, so a keyboard opens it
-			expect(list.match(/<details /g) ?? []).toHaveLength(names.length);
-			expect(list).not.toMatch(/tabindex/);
-			// each box's own link in the drawing, in the order the details come
-			const links = all(own, /<a href="#([^"]+)"><rect class="wm-box"/g);
-			const opens = all(list, /<details id="([^"]+)"/g);
-			expect(links, id).toEqual(opens);
-			expect(new Set(opens).size).toBe(opens.length);
-			// the ways in and the exits are no boxes of the loop, and link to nothing
-			expect(all(own, /<a href="#([^"]+)"/g)).toHaveLength(names.length);
+			const own = await mapOf(id);
+			const panels = all(own, /<section class="wf-box" id="([^"]+)"/g);
+			const named = all(own, /<section class="wf-box" id="[^"]+" aria-label="([^"]+)"/g);
+			// one detail per box of the loop, in the order the drawing reaches them
+			expect(named, id).toEqual(boxes(own));
+			expect(new Set(panels).size).toBe(panels.length);
+			// each box in the drawing and each row of the table links to its own
+			const drawn = all(own, /<a href="#([^"]+)" data-box="[^"]+"><title>/g);
+			const rows = all(own, /<td><a href="#([^"]+)" data-box=/g);
+			expect(drawn, id).toEqual(panels);
+			expect(rows, id).toEqual(panels);
+			// only one shows: the Workflow's first Step, else the first box
+			const shown = all(own, /<section class="wf-box" id="([^"]+)" aria-label="[^"]+">/g);
+			expect(shown, id).toHaveLength(1);
+			const first = id === 'design' ? 'Lint' : 'Preflight';
+			expect(own).toContain(
+				`<section class="wf-box" id="${shown[0] ?? ''}" aria-label="${first}">`
+			);
+			expect(own).toContain(`data-first="${shown[0] ?? ''}"`);
+			// a Step's box is drawn as the part this Workflow adds
+			const steps = own.match(/<g class="wm-by-\w+ wm-own">/g) ?? [];
+			expect(steps).toHaveLength(id === 'design' ? 2 : 0);
 		}
+		// a Step's name in what the Workflow adds opens its box too
+		const design = await mapOf('design');
+		expect(design).toMatch(
+			/<ol class="wf-steps"><li><a href="#design:3" data-box="design:3">Lint<\/a>/
+		);
+		// the page's script opens the detail a link names, and switches the map and the table
+		expect(design).toMatch(
+			/<script>[^<]*querySelectorAll\('\.wf-box'\)[^<]*p\.hidden = p !== panel/
+		);
+		expect(design).toMatch(/<script>[^<]*loop\.dataset\.view = view/);
 		// no id is another map's anchor or the page's
-		const everyId = all(html, /<details id="([^"]+)"/g);
+		const everyId = all(design, /<section class="wf-box" id="([^"]+)"/g);
 		expect(everyId.some((i) => ids(html).includes(i))).toBe(false);
 	});
 
@@ -862,7 +989,7 @@ describe('nightjar ui Workflows page', () => {
 			},
 			defaultWorkflow: 'design'
 		});
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		expect(detailOf(design, 'Lint').facts).toEqual({
 			Runs: 'after each Ticket',
 			Prompt: 'Run /polish then /some-plugin:critique on the page.',
@@ -875,10 +1002,8 @@ describe('nightjar ui Workflows page', () => {
 		expect(detailOf(design, 'Polish').facts).toEqual({
 			Runs: 'after all Tickets',
 			Prompt: 'Tidy up.',
-			Until: 'none, one round',
-			'Max rounds': 'none, one round',
-			Budget: `$${String(LIMITS.ticketUsd)}, a Ticket's`,
-			Skills: 'none'
+			// what is not set goes unsaid: no Until, no Max rounds, no Skills
+			Budget: `$${String(LIMITS.ticketUsd)}, a Ticket's`
 		});
 		// an until with no maxRounds runs the default
 		write({
@@ -889,7 +1014,7 @@ describe('nightjar ui Workflows page', () => {
 				}
 			}
 		});
-		const lint = detailOf(section(await page(), 'design'), 'Lint').facts;
+		const lint = detailOf(await mapOf('design'), 'Lint').facts;
 		expect(lint['Max rounds']).toBe(`${String(DEFAULT_ROUNDS)}, the default`);
 	});
 
@@ -910,37 +1035,37 @@ describe('nightjar ui Workflows page', () => {
 		});
 		const html = await page();
 		expect(html).not.toContain('SECRET CONTENTS');
-		const design = section(html, 'design');
+		const design = await mapOf('design');
 		const here = detailOf(design, 'Here').facts;
 		expect(here['Prompt']).toBe('@factory/steps/here.md');
 		// the skills the file names are read, as doctor reads them
 		expect(here['Skills']).toBe('/from-the-file');
 		const gone = detailOf(design, 'Gone').facts;
 		expect(gone['Prompt']).toBe('@factory/steps/gone.md [missing]');
-		expect(gone['Skills']).toBe('none');
+		expect(gone['Skills']).toBeUndefined();
 		expect(design.match(/class="wm-missing"/g) ?? []).toHaveLength(1);
 		// a file written after the first request shows on the next
 		writeFileSync(join(root, 'factory/steps/gone.md'), 'Now here.');
-		const written = detailOf(section(await page(), 'design'), 'Gone').facts;
+		const written = detailOf(await mapOf('design'), 'Gone').facts;
 		expect(written['Prompt']).toBe('@factory/steps/gone.md');
 	});
 
 	it('shows the Workflow’s own prompt in the Tickets box’s detail, when it has one', async () => {
 		write(ALL_ON);
-		const html = await page();
-		const research = detailOf(section(html, 'research'), 'Build each Ticket').facts;
+		await page();
+		const research = detailOf(await mapOf('research'), 'Build each Ticket').facts;
 		expect(research['Workflow prompt']).toBe('Write a note.');
 		// a Workflow with no prompt, and the "No Workflow" map, have none to show
-		const design = detailOf(section(html, 'design'), 'Build each Ticket').facts;
+		const design = detailOf(await mapOf('design'), 'Build each Ticket').facts;
 		expect(design).not.toHaveProperty('Workflow prompt');
 		write(BASE);
-		const none = detailOf(section(await page(), 'no-workflow'), 'Build each Ticket').facts;
+		const none = detailOf(await mapOf('no-workflow'), 'Build each Ticket').facts;
 		expect(none).not.toHaveProperty('Workflow prompt');
 	});
 
 	it('shows every other box’s dollars, minutes, model and effort, at the defaults when factory.json leaves them out', async () => {
 		write(CAPS_LEFT_OUT);
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		const DEFAULT = "the Coding agent's own default";
 		const session = (usd: number, minutes: number) => ({
 			Dollars: `$${String(usd)}`,
@@ -948,12 +1073,8 @@ describe('nightjar ui Workflows page', () => {
 			Model: DEFAULT,
 			Effort: DEFAULT
 		});
-		const nothing = {
-			Dollars: NONE,
-			Minutes: NONE,
-			Model: 'none, no Coding agent',
-			Effort: 'none, no Coding agent'
-		};
+		// a box with no Session says nothing of its cost or its model
+		const nothing = {};
 		const sessions: [string, number, number][] = [
 			['Preflight', DEFAULT_PREFLIGHT.usd, DEFAULT_PREFLIGHT.minutes],
 			['Build each Ticket', LIMITS.ticketUsd, LIMITS.ticketMinutes],
@@ -971,7 +1092,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(detailOf(design, 'Publish').facts).toEqual(nothing);
 		// a Workflow with no Steps says nothing runs there
 		write(BASE);
-		const none = section(await page(), 'no-workflow');
+		const none = await mapOf('no-workflow');
 		expect(detailOf(none, 'No Steps').facts).toEqual(nothing);
 	});
 
@@ -985,7 +1106,7 @@ describe('nightjar ui Workflows page', () => {
 			pullChecks: { enabled: true, fixUsd: 7, fixMinutes: 40 },
 			conflicts: { enabled: true, fixUsd: 8, fixMinutes: 50 }
 		});
-		const design = section(await page(), 'design');
+		const design = await mapOf('design');
 		const of = (name: string) => detailOf(design, name).facts;
 		expect(of('Build each Ticket')).toMatchObject({ Model: 'sonnet', Effort: 'high' });
 		expect(of('Feedback round')).toMatchObject({ Model: 'sonnet', Effort: 'high' });
@@ -1003,11 +1124,14 @@ describe('nightjar ui Workflows page', () => {
 
 	it("is drawn in the Board's one stylesheet, with a rule for each class it draws", async () => {
 		write(ALL_ON);
-		const html = await page();
-		expect(html.split('<style>')[1]?.split('</style>')[0]).toBe(STYLE);
-		const body = html.split('<body>')[1] ?? '';
+		const pages = [await page(), (await get('/workflows/design')).text];
+		for (const html of pages) expect(html.split('<style>')[1]?.split('</style>')[0]).toBe(STYLE);
 		const classes = new Set(
-			[...body.matchAll(/class="([^"]+)"/g)].flatMap((m) => (m[1] ?? '').split(' '))
+			pages.flatMap((html) =>
+				[...(html.split('<body>')[1] ?? '').matchAll(/class="([^"]+)"/g)].flatMap((m) =>
+					(m[1] ?? '').split(' ')
+				)
+			)
 		);
 		expect(classes).toContain('wm-box');
 		for (const c of classes) expect(STYLE, c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));

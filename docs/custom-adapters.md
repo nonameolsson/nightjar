@@ -138,6 +138,14 @@ To let Nightjar keep one Status note on each Feature ([ADR 0012](adr/0012-one-st
 		statusNote: todo('statusNote'),
 ```
 
+To let a client of the run state check that the run builds for the person it shows ([ADR 0015](adr/0015-a-client-reads-run-state-through-the-exported-reader.md)), give the Tracker one more optional method. A Tracker without it builds as before: the run records the name `me` gives, with an id of `null`, and a client compares by name.
+
+```js
+		// the signed-in account, as { name, id }: `name` is the one `me` gives, and `id` is your
+		// Tracker's own id for the person as a string, or null when it has none
+		account: todo('account'),
+```
+
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.

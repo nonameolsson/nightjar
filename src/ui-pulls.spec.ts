@@ -249,7 +249,7 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 		expect(table).toMatch(/<tr data-state="merged"[^>]*data-id="12"/);
 		expect(table).not.toContain('data-id="11"');
 		const [, after = ''] = overview.split('<section id="merged">');
-		expect(after.split('</section>')[0]).toContain('<h2>Merged <small>2</small></h2>');
+		expect(after.split('</section>')[0]).toContain('<h2>Merged <i class="tally">2</i></h2>');
 	});
 
 	it('puts a Feature whose pull request closed unmerged back on the Shelf, saying so', async () => {

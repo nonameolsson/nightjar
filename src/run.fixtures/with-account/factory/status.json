@@ -1,0 +1,14 @@
+{
+	"format": 1,
+	"trackerAccount": { "name": "ann", "id": "1234567" },
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 1.5,
+	"dailyUsd": 60,
+	"slots": 2,
+	"doing": { "kind": "off" },
+	"run": "off",
+	"builds": [],
+	"recent": [],
+	"codeMoved": null
+}

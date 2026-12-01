@@ -1,0 +1,35 @@
+{
+	"at": "2026-11-30T11:30:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 1,
+	"dailyUsd": 60,
+	"doing": {
+		"kind": "building",
+		"feature": "3",
+		"title": "Search",
+		"ticket": "4",
+		"step": "build",
+		"round": null,
+		"rounds": null,
+		"session": "s-dead",
+		"startedAt": "2026-11-30T11:25:00.000Z",
+		"featureStartedAt": "2026-11-30T11:20:00.000Z"
+	},
+	"run": "building",
+	"builds": [
+		{
+			"kind": "building",
+			"feature": "3",
+			"title": "Search",
+			"ticket": "4",
+			"step": "build",
+			"round": null,
+			"rounds": null,
+			"session": "s-dead",
+			"startedAt": "2026-11-30T11:25:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z"
+		}
+	],
+	"recent": [],
+	"codeMoved": null
+}

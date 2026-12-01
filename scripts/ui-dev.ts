@@ -226,11 +226,11 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page
-function transcript(id: string, steps: readonly (readonly [string, string])[]) {
-	const lines = steps.flatMap(([text, command]) => {
+// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed
+function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
+	const lines = steps.flatMap(([text, command, output = 'ok']) => {
 		const call = { type: 'tool_use', name: 'Bash', input: { command } };
-		const result = { type: 'tool_result', tool_use_id: 't', content: `$ ${command}\nok` };
+		const result = { type: 'tool_result', tool_use_id: 't', content: `$ ${command}\n${output}` };
 		return [
 			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
 			{ type: 'assistant', message: { content: [call] } },
@@ -245,6 +245,80 @@ transcript('s-270-1', [
 	['The saved filter needs an owner; adding it.', 'npm run lint']
 ]);
 transcript('s-268-1', [['Adding the retry queue.', 'npm test']]);
+// #271's Sessions, so each segment of its Steps bar opens a log with something in it
+transcript('s-271-1', [
+	['Reading the bulk edit spec and the table component.', 'cat src/table.ts'],
+	[
+		'The selection state lives in the table; adding a bulk bar.',
+		'npm test -- table',
+		' FAIL  src/table.spec.ts > selects every row\n  expected 12 rows, got 10\n Tests  1 failed | 41 passed'
+	],
+	[
+		'The page size cut the selection; selecting across pages.',
+		'npm test -- table',
+		' Tests  42 passed'
+	],
+	['Committing Ticket 1.', 'git commit -m "Bulk edit: select rows"']
+]);
+transcript('s-271-2', [
+	['Adding the bulk edit form.', 'npm run lint'],
+	['Lint is clean; running the whole suite.', 'npm test', ' Tests  57 passed (57)']
+]);
+transcript('s-271-polish-1', [
+	[
+		'Comparing the bulk bar with docs/design.md.',
+		'npm run lint:css',
+		'2 problems: raw hex in bulk-bar.css'
+	]
+]);
+transcript('s-271-polish-2', [
+	['Swapping the raw hex for tokens.', 'npm run lint:css', '0 problems']
+]);
+transcript('s-271-r1', [
+	[
+		'Reviewing the diff against #271.',
+		'git diff main...nightjar/271 --stat',
+		' 9 files changed, 412 insertions(+), 38 deletions(-)'
+	],
+	['The undo path is missing; asking for changes.', 'npm test', ' Tests  57 passed (57)']
+]);
+transcript('s-271-rr', [['Adding undo to the bulk edit.', 'npm test', ' Tests  60 passed (60)']]);
+transcript('s-271-r2', [
+	['Undo is in and tested; approving.', 'npm test', ' Tests  60 passed (60)']
+]);
+// #262's Session, whose commit failed on the signing agent
+transcript('s-262-1', [
+	['Adding the audit log table.', 'npm test', ' Tests  33 passed (33)'],
+	[
+		'Committing Ticket 1.',
+		'git commit -m "Audit log: table"',
+		'error: 1Password: agent returned an error\nfatal: failed to write commit object'
+	]
+]);
+// #264's Review Sessions, which kept asking for changes
+transcript('s-264-r1', [
+	[
+		'Reviewing the SSO flow.',
+		'git diff main...nightjar/264 --stat',
+		' 6 files changed, 220 insertions(+)'
+	],
+	['The callback trusts the state param; asking for changes.', 'npm test', ' Tests  48 passed (48)']
+]);
+transcript('s-264-rr', [
+	['Checking the state param against the session.', 'npm test', ' Tests  50 passed (50)']
+]);
+transcript('s-264-r2', [
+	[
+		'The state check is in, but the token is still logged.',
+		'grep -rn "logger.info(token" src',
+		'src/sso/callback.ts:41:  logger.info(token)'
+	]
+]);
+ran('262', 30, '1', 'build', 's-262-1', 0.9, 'failed: git commit failed', 'lasting');
+ran('264', 64, '1', 'build', 's-264-1', 1.3, 'built');
+ran('264', 58, null, 'review', 's-264-r1', 0.6, 'changes');
+ran('264', 52, null, 'reviewRound', 's-264-rr', 0.9, 'fixed');
+ran('264', 46, null, 'review', 's-264-r2', 0.6, 'changes');
 
 // #270's Logbook: a build whose check stayed red, thrown away and handed to a person
 const logbook = fileLogbook(root);
@@ -275,6 +349,142 @@ note(46, {
 	why: 'the check failed after 3 fix rounds',
 	ticket: '1'
 });
+
+// a Logbook entry on any Feature
+const entry = (feature: string, minutes: number, e: Decision & Place) =>
+	logbook.write({ at: ago(minutes), feature, ...e });
+
+// #271's Logbook: the hard build, so every kind of entry the page draws shows once
+entry('271', 141, { kind: 'buildStarted', by: 'go', branch: 'nightjar/271', workflow: 'design' });
+entry('271', 141, { kind: 'preflight', answer: 'buildable' });
+entry('271', 141, { kind: 'setup', command: 'npm ci', ok: true });
+entry('271', 140, { kind: 'ticketStarted', ticket: '1' });
+entry('271', 140, {
+	kind: 'fault',
+	place: 'the Session for Ticket 1',
+	why: 'API Error: 529 overloaded',
+	passing: true,
+	stack:
+		'Error: API Error: 529 overloaded\n    at runSession (src/session.ts:241:11)\n    at buildTicket (src/build.ts:512:19)',
+	ticket: '1',
+	session: 's-271-1a'
+});
+entry('271', 133, {
+	kind: 'checkRed',
+	report: 'src/table.spec.ts > selects every row\n  expected 12 rows, got 10',
+	round: 1,
+	rounds: 3,
+	ticket: '1',
+	session: 's-271-1'
+});
+entry('271', 131, { kind: 'ticketBuilt', commit: '9f3e1a7', ticket: '1' });
+entry('271', 126, { kind: 'ticketStarted', ticket: '2' });
+entry('271', 121, { kind: 'ticketBuilt', commit: '4c8d2b0', ticket: '2' });
+entry('271', 115, {
+	kind: 'stepVerdict',
+	workflow: 'design',
+	step: 'Lint the styles',
+	verdict: 'done',
+	left: []
+});
+entry('271', 112, {
+	kind: 'stepVerdict',
+	workflow: 'design',
+	step: 'Polish',
+	verdict: 'unmet',
+	rounds: 2,
+	why: 'the bulk bar still uses a raw hex on hover',
+	left: ['src/bulk-bar.css: hover colour is #e5e5e5, not a token']
+});
+entry('271', 108, {
+	kind: 'review',
+	verdict: 'changes',
+	summary: 'Bulk edit works, but a person cannot undo it.',
+	issues: [
+		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit' },
+		{ file: 'src/bulk-bar.ts', problem: 'the bar does not say how many rows are picked' }
+	],
+	session: 's-271-r1'
+});
+entry('271', 101, {
+	kind: 'review',
+	verdict: 'approve',
+	summary: 'Undo is in.',
+	issues: [],
+	session: 's-271-r2'
+});
+entry('271', 100, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/298', created: true });
+entry('271', 60, {
+	kind: 'pullFix',
+	round: 1,
+	rounds: 2,
+	failing: [{ check: 'check', job: 'test', step: 'npm test' }],
+	end: 'pushed'
+});
+entry('271', 30, {
+	kind: 'conflictFix',
+	round: 1,
+	rounds: 2,
+	conflicting: ['src/table.ts', 'package-lock.json'],
+	end: 'pushed'
+});
+entry('271', 20, {
+	kind: 'feedbackRound',
+	end: 'answered',
+	commit: 'b7e0f19',
+	answered: ['r-901', 'r-902'],
+	left: [{ id: 'r-903', why: 'it asks for a new Feature, not a change to this one' }]
+});
+
+// #262's Logbook: the commit failed, so it waits on the person
+entry('262', 31, { kind: 'buildStarted', by: 'go', branch: 'nightjar/262', workflow: null });
+entry('262', 31, { kind: 'signal', signal: 'working', on: true });
+entry('262', 31, { kind: 'setup', command: 'npm ci', ok: true });
+entry('262', 31, { kind: 'ticketStarted', ticket: '1' });
+entry('262', 26, {
+	kind: 'fault',
+	place: 'the commit for Ticket 1',
+	why: 'git commit failed: error: 1Password: agent returned an error',
+	passing: false,
+	stack:
+		'Error: git commit failed\n    at commit (src/worktree.ts:188:9)\n    at buildTicket (src/build.ts:540:7)',
+	ticket: '1',
+	session: 's-262-1'
+});
+entry('262', 26, { kind: 'thrownAway', branch: null, why: 'the commit failed', ticket: '1' });
+entry('262', 26, { kind: 'signal', signal: 'working', on: false });
+entry('262', 26, {
+	kind: 'handed',
+	to: 'needsInfo',
+	why: 'git commit failed: error: 1Password: agent returned an error'
+});
+
+// #264's Logbook: the Review kept asking for changes after its rounds, so a person takes it
+entry('264', 66, { kind: 'buildStarted', by: 'go', branch: 'nightjar/264', workflow: null });
+entry('264', 66, { kind: 'setup', command: 'npm ci', ok: false });
+entry('264', 66, { kind: 'setup', command: 'npm ci', ok: true });
+entry('264', 65, { kind: 'ticketStarted', ticket: '1' });
+entry('264', 60, { kind: 'ticketBuilt', commit: 'e21a5c4', ticket: '1' });
+entry('264', 57, {
+	kind: 'review',
+	verdict: 'changes',
+	summary: 'The callback trusts the state param.',
+	issues: [
+		{ file: 'src/sso/callback.ts', line: 22, problem: 'state is not checked against the session' }
+	],
+	session: 's-264-r1'
+});
+entry('264', 45, {
+	kind: 'review',
+	verdict: 'changes',
+	summary: 'The state check is in, but the token is still logged.',
+	issues: [
+		{ file: 'src/sso/callback.ts', line: 41, problem: 'the access token is written to the log' }
+	],
+	session: 's-264-r2'
+});
+entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
+entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
 
 const file = new StatusFile({
 	path: join(root, '.factory', 'status.json'),
@@ -455,17 +665,42 @@ if (
 				)
 				.join('\n')
 		);
-	log('dev', [
-		'Reading src/views.ts',
-		'Edit src/views.ts',
-		'Bash npm test',
-		'The list renders; now the share links.'
+	// the Session in flight: its text, its tool calls and what they printed
+	transcript('dev', [
+		['Reading the views list and its spec.', 'cat src/views.ts'],
+		[
+			'Rendering the saved views as a list.',
+			'npm test -- views',
+			' FAIL  src/views.spec.ts > lists views by name\n  expected "Mine" before "Team"\n Tests  1 failed | 18 passed'
+		],
+		['Sorting by name, not by date.', 'npm test -- views', ' Tests  19 passed (19)'],
+		['The list renders; now the share links.', 'npm run lint', '0 problems']
+	]);
+	transcript('s-272-1', [
+		['Adding the view model.', 'npm run typecheck', 'src/models.ts(30,5): error TS18048'],
+		['Guarding the owner.', 'npm run typecheck', 'ok'],
+		[
+			'Committing Ticket 1.',
+			'git commit -m "Custom views: models"',
+			'[nightjar/272 a1b2c3d] Custom views: models'
+		]
 	]);
 	// the build in flight writes its Logbook as it goes: open /features/272 to watch it
 	const building = (minutes: number, entry: Decision & Place) =>
 		logbook.write({ at: ago(minutes), feature: '272', ...entry });
 	building(20, { kind: 'buildStarted', by: 'go', branch: 'nightjar/272', workflow: 'default' });
+	building(20, { kind: 'signal', signal: 'working', on: true });
+	building(20, { kind: 'preflight', answer: 'buildable' });
+	building(20, { kind: 'setup', command: 'npm ci', ok: true });
 	building(20, { kind: 'ticketStarted', ticket: '1' });
+	building(15, {
+		kind: 'checkRed',
+		report: 'src/models.ts:30:5 error  view.owner is possibly undefined\n1 problem',
+		round: 1,
+		rounds: 3,
+		ticket: '1',
+		session: 's-272-1'
+	});
 	session('272', '1', 12, 1.2);
 	building(11, { kind: 'ticketBuilt', commit: 'a1b2c3d', ticket: '1' });
 	building(11, { kind: 'ticketStarted', ticket: '3' });

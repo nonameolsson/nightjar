@@ -93,11 +93,19 @@ export interface SourcedFeature {
 	readonly at: string;
 }
 
+// The Tracker account the run is signed in as, which a client compares with the person it shows (docs/adr/0015); `id` is null where the Tracker gives only a name.
+export interface Account {
+	readonly name: string;
+	readonly id: string | null;
+}
+
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
 	// the signed-in person
 	me(): Promise<string>;
+	// optional, so a Tracker module written before it still loads: the signed-in account, with the name `me` gives and the Tracker's own id for it; left out, the run records `me`'s name with no id
+	account?(): Promise<Account>;
 	// the open Features assigned to `person` that carry the Go, oldest first
 	assignedFeatures(person: string): Promise<Feature[]>;
 	feature(id: ItemId): Promise<Feature>;

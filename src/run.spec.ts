@@ -1,0 +1,465 @@
+// A client's read of the run state, over frozen .factory/ fixtures in src/run.fixtures/. A fixture, once written, is never edited: one that reads differently is a breaking change for a client (docs/adr/0015).
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+	readRun,
+	watchRun,
+	type BusySlot,
+	type RunRead,
+	type RunView,
+	type RunWatch
+} from './run.js';
+
+const FIXTURES = join(import.meta.dirname, 'run.fixtures');
+const now = () => new Date('2026-11-30T11:55:00.000Z');
+const live = () => true;
+const dead = () => false;
+
+const roots: string[] = [];
+afterEach(() => {
+	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+// A repo root holding the fixture; its factory/ becomes .factory/, which .gitignore keeps out of the repo under its own name.
+function fixture(name: string): string {
+	const root = mkdtempSync(join(tmpdir(), 'nightjar-run-'));
+	roots.push(root);
+	cpSync(join(FIXTURES, name), root, { recursive: true });
+	if (existsSync(join(root, 'factory'))) renameSync(join(root, 'factory'), join(root, '.factory'));
+	return root;
+}
+
+function supported(read: RunRead): RunView {
+	if (!read.supported) throw new Error(`read as unsupported format ${String(read.format)}`);
+	return read;
+}
+
+const DEFAULT_SIGNALS = {
+	go: 'factory-go',
+	ready: 'ready-for-agent',
+	working: 'agent-working',
+	needsInfo: 'needs-info',
+	human: 'ready-for-human'
+};
+
+const github = (workflows: string[] = []) => ({
+	ok: true,
+	signals: DEFAULT_SIGNALS,
+	trackerKind: 'github',
+	featureType: null,
+	organization: null,
+	project: null,
+	workflows
+});
+
+// the configuration of the fixture `never`
+const NEVER_CONFIGURATION = {
+	...github(['bug', 'docs']),
+	signals: { ...DEFAULT_SIGNALS, go: 'build-it' }
+};
+
+describe('readRun', () => {
+	it('reads a repo with no status.json as a run that never started, its configuration resolved with defaults', () => {
+		expect(readRun(fixture('never'), { alive: live, now })).toEqual({
+			supported: true,
+			format: 1,
+			run: { state: 'never' },
+			slots: null,
+			busySlots: [],
+			spend: { todayUsd: 0, dailyUsd: null, ticketsBuiltToday: 0, medianTicketMs: null },
+			completed: [],
+			configuration: NEVER_CONFIGURATION,
+			trackerAccount: null
+		});
+	});
+
+	it('reads a status.json without a format as format 1, with its spend and completed builds', () => {
+		expect(readRun(fixture('format-1-without-field'), { alive: live, now })).toEqual({
+			supported: true,
+			format: 1,
+			run: { state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' },
+			slots: null,
+			busySlots: [],
+			spend: { todayUsd: 3.5, dailyUsd: 60, ticketsBuiltToday: 2, medianTicketMs: 390_000 },
+			completed: [
+				{
+					feature: { id: '7', title: 'Dark mode' },
+					outcome: { kind: 'pull', url: 'https://github.com/o/app/pull/12' },
+					finishedAt: '2026-11-30T11:40:00.000Z',
+					costUsd: 3,
+					tickets: { built: 2, total: 3 }
+				},
+				{
+					feature: { id: '9', title: 'Export to CSV' },
+					outcome: { kind: 'failed', why: 'the check failed after 3 fix rounds' },
+					finishedAt: '2026-11-30T11:45:00.000Z',
+					costUsd: 0.5,
+					tickets: { built: 0, total: null }
+				}
+			],
+			configuration: github(),
+			trackerAccount: null
+		});
+	});
+
+	it('reads a format 1 status.json with its number of Slots', () => {
+		expect(readRun(fixture('format-1-with-slots'), { alive: live, now })).toEqual({
+			supported: true,
+			format: 1,
+			run: { state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' },
+			slots: 3,
+			busySlots: [],
+			spend: { todayUsd: 1.5, dailyUsd: 60, ticketsBuiltToday: 0, medianTicketMs: null },
+			completed: [],
+			configuration: github(),
+			trackerAccount: null
+		});
+	});
+
+	it('still reads format 1 when a later Nightjar adds a field to the file', () => {
+		const read = supported(readRun(fixture('format-1-extra-field'), { alive: live, now }));
+		expect(read.format).toBe(1);
+		expect(read.slots).toBe(2);
+		expect(read.run).toEqual({ state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' });
+	});
+
+	it('reads a run whose process died as stopped, with no busy Slot, whatever its file last said', () => {
+		const root = fixture('dead-pid');
+		const read = supported(readRun(root, { alive: dead, now }));
+		expect(read.run).toEqual({ state: 'stopped', wroteAt: '2026-11-30T11:30:00.000Z' });
+		expect(read.busySlots).toEqual([]);
+		// the same file with its process alive is a run building
+		const alive = supported(readRun(root, { alive: live, now }));
+		expect(alive.run).toEqual({ state: 'building', wroteAt: '2026-11-30T11:30:00.000Z' });
+		expect(alive.busySlots.map((s) => s.feature)).toEqual([{ id: '3', title: 'Search' }]);
+	});
+
+	it('reads why a run is paused and until when, from an older file whose doing is the pause', () => {
+		const read = supported(readRun(fixture('paused'), { alive: live, now }));
+		expect(read.run).toEqual({
+			state: 'paused',
+			wroteAt: '2026-11-30T11:50:00.000Z',
+			pause: { why: "today's spend reached the daily limit", until: '2026-12-01T00:00:00.000Z' }
+		});
+		expect(read.spend).toMatchObject({ todayUsd: 60.25, dailyUsd: 60 });
+	});
+
+	it('reads a factory.json with a fault as that fault, in Nightjar words, and still reads the run', () => {
+		const read = supported(readRun(fixture('config-fault'), { alive: live, now }));
+		expect(read.configuration).toEqual({
+			ok: false,
+			fault: 'factory.json: check: missing: name the command that checks the work'
+		});
+		expect(read.run).toEqual({ state: 'off', wroteAt: '2026-11-30T11:50:00.000Z' });
+	});
+
+	describe('several busy Slots', () => {
+		const slots = () => supported(readRun(fixture('busy-slots'), { alive: live, now })).busySlots;
+		const slot = (feature: string): BusySlot => {
+			const found = slots().find((s) => s.feature.id === feature);
+			if (found === undefined) throw new Error(`no Slot builds ${feature}`);
+			return found;
+		};
+
+		it("names each Slot's kind of work in Nightjar's words, oldest first", () => {
+			expect(slots().map((s) => [s.feature.id, s.kind])).toEqual([
+				['101', 'setup'],
+				['102', 'preflight'],
+				['103', 'build'],
+				['104', 'fixRound'],
+				['105', 'stepRound'],
+				['106', 'review'],
+				['107', 'reviewRound'],
+				['108', 'pullCheckFix'],
+				['109', 'conflictFix'],
+				['110', 'feedbackRound']
+			]);
+		});
+
+		it("gives a Slot's Feature and Ticket, its retry, when its Session started, its tail and its Feature's cost since it began", () => {
+			expect(slot('103')).toEqual({
+				feature: { id: '103', title: 'Sign-in form' },
+				ticket: { id: '1031', title: 'Add the form' },
+				kind: 'build',
+				round: null,
+				rounds: null,
+				retry: { attempt: 2, of: 3 },
+				sessionStartedAt: '2026-11-30T11:40:00.000Z',
+				tail: ['Reading the sign-in form.', 'Adding the email field.'],
+				featureCostUsd: 2
+			});
+		});
+
+		it("gives a Slot's round of how many, and a Ticket the run named no title for", () => {
+			expect(slot('104')).toEqual({
+				feature: { id: '104', title: 'Profile' },
+				ticket: { id: '1041', title: null },
+				kind: 'fixRound',
+				round: 2,
+				rounds: 3,
+				retry: null,
+				sessionStartedAt: '2026-11-30T11:42:00.000Z',
+				tail: [],
+				featureCostUsd: 0.75
+			});
+			expect(slot('110')).toMatchObject({ feature: { id: '110', title: null }, ticket: null });
+		});
+
+		it("reads an Azure Boards repo's organization, project, Feature type, Signals and Workflows", () => {
+			expect(readRun(fixture('busy-slots'), { alive: live, now }).configuration).toEqual({
+				ok: true,
+				signals: { ...DEFAULT_SIGNALS, needsInfo: 'waiting' },
+				trackerKind: 'azure-devops',
+				featureType: 'Epic',
+				organization: 'org',
+				project: 'app',
+				workflows: ['design']
+			});
+		});
+	});
+
+	it('reads a format it does not know as unsupported, with the configuration', () => {
+		const root = fixture('never');
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "format": 2, "runs": [] }\n');
+		expect(readRun(root, { alive: live, now })).toEqual({
+			supported: false,
+			format: 2,
+			configuration: NEVER_CONFIGURATION,
+			trackerAccount: null
+		});
+	});
+
+	it('reads a format of a newer Nightjar as unsupported format N, with the configuration, whatever else the file holds', () => {
+		expect(readRun(fixture('unknown-format'), { alive: live, now })).toEqual({
+			supported: false,
+			format: 7,
+			configuration: { ...github(['bug']), signals: { ...DEFAULT_SIGNALS, go: 'ship-it' } },
+			trackerAccount: null
+		});
+	});
+
+	describe('the Tracker account the run is signed in as', () => {
+		it('gives its name and id, with the run alive or stopped', () => {
+			const root = fixture('with-account');
+			const account = { name: 'ann', id: '1234567' };
+			expect(supported(readRun(root, { alive: live, now })).trackerAccount).toEqual(account);
+			// the last run's account stands while none is alive
+			const stopped = supported(readRun(root, { alive: dead, now }));
+			expect(stopped.run).toEqual({ state: 'stopped', wroteAt: '2026-11-30T11:50:00.000Z' });
+			expect(stopped.trackerAccount).toEqual(account);
+		});
+
+		it("gives a null id and the name for a repo's own Adapter that gives only a name", () => {
+			const read = supported(readRun(fixture('account-name-only'), { alive: live, now }));
+			expect(read.trackerAccount).toEqual({ name: 'ann@contoso.com', id: null });
+		});
+
+		it('reads as null, never a fault, in a file from an older Nightjar', () => {
+			for (const name of ['never', 'format-1-without-field', 'format-1-with-slots']) {
+				const read = supported(readRun(fixture(name), { alive: live, now }));
+				expect(read.trackerAccount, name).toBeNull();
+			}
+		});
+
+		it('reads as null when the file holds one that is no account', () => {
+			for (const written of ['"ann"', '{ "id": "1" }', '{ "name": "" }', '{ "name": 7 }', 'null']) {
+				const root = fixture('never');
+				mkdirSync(join(root, '.factory'));
+				writeFileSync(
+					join(root, '.factory', 'status.json'),
+					`{ "format": 1, "trackerAccount": ${written} }\n`
+				);
+				expect(supported(readRun(root, { alive: live, now })).trackerAccount, written).toBeNull();
+			}
+		});
+
+		it('reads an id that is no string as null, and keeps the name', () => {
+			const root = fixture('never');
+			mkdirSync(join(root, '.factory'));
+			writeFileSync(
+				join(root, '.factory', 'status.json'),
+				'{ "format": 1, "trackerAccount": { "name": "ann", "id": 7 } }\n'
+			);
+			expect(supported(readRun(root, { alive: live, now })).trackerAccount).toEqual({
+				name: 'ann',
+				id: null
+			});
+		});
+
+		it('is still given by the unsupported read of a format it does not know', () => {
+			expect(readRun(fixture('unknown-format-with-account'), { alive: live, now })).toEqual({
+				supported: false,
+				format: 9,
+				configuration: github(),
+				trackerAccount: { name: 'ann', id: '1234567' }
+			});
+		});
+	});
+
+	it('reads a format that is no number as unsupported format 0, never a throw', () => {
+		const root = fixture('never');
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "format": "two" }\n');
+		expect(readRun(root, { alive: live, now })).toMatchObject({ supported: false, format: 0 });
+	});
+
+	it('never throws: a folder that is no repo reads as a run that never started, and the missing factory.json as a fault', () => {
+		const root = join(tmpdir(), 'nightjar-run-nowhere', 'repo');
+		const read = supported(readRun(root, { alive: live, now }));
+		expect(read.run).toEqual({ state: 'never' });
+		expect(read.configuration).toEqual({
+			ok: false,
+			fault: `no factory.json in ${root}; run \`nightjar init\` to write one`
+		});
+	});
+
+	it('never throws on a status.json that is not JSON', () => {
+		const root = fixture('never');
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "at": ');
+		expect(supported(readRun(root, { alive: live, now })).run).toEqual({ state: 'never' });
+	});
+});
+
+describe('watchRun', () => {
+	const watches: RunWatch[] = [];
+	afterEach(() => {
+		for (const w of watches.splice(0)) w.close();
+	});
+
+	const statusOf = (root: string) => join(root, '.factory', 'status.json');
+	const changeStatus = (root: string, change: Record<string, unknown>) => {
+		const status = JSON.parse(readFileSync(statusOf(root), 'utf8')) as Record<string, unknown>;
+		writeFileSync(statusOf(root), `${JSON.stringify({ ...status, ...change })}\n`);
+	};
+	const spentOf = (read: RunRead | undefined) => (read?.supported ? read.spend.todayUsd : null);
+	const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+	// watches `root`, whose process is alive until `alive.now` says it is not
+	function watching(root: string) {
+		const reads: RunRead[] = [];
+		const alive = { now: true };
+		const watch = watchRun(root, (read) => reads.push(read), {
+			alive: () => alive.now,
+			now
+		});
+		watches.push(watch);
+		return { reads, alive, watch };
+	}
+
+	it('calls onChange with the view at the start, once', () => {
+		const root = fixture('format-1-with-slots');
+		const { reads } = watching(root);
+		expect(reads).toEqual([readRun(root, { alive: live, now })]);
+	});
+
+	it('calls onChange with the new view after the status file changes, within the debounce', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads } = watching(root);
+		await sleep(300);
+		changeStatus(root, { spentTodayUsd: 2.5 });
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+		expect(spentOf(reads[0])).toBe(1.5);
+		expect(spentOf(reads[1])).toBe(2.5);
+	});
+
+	it('does not call onChange for a rewrite that changes nothing the view shows', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads } = watching(root);
+		await sleep(300);
+		// the run's pid is no part of the public view
+		changeStatus(root, { pid: 4243 });
+		changeStatus(root, { pid: 4244 });
+		await sleep(400);
+		expect(reads).toHaveLength(1);
+		// the watch is still alive: a change the view shows still comes
+		changeStatus(root, { spentTodayUsd: 9 });
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+	});
+
+	it('calls onChange within the slow look when the run dies with no file change', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads, alive } = watching(root);
+		expect(reads[0]).toMatchObject({ run: { state: 'idle' } });
+		alive.now = false;
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 4000 });
+		expect(reads[1]).toMatchObject({ run: { state: 'stopped' } });
+	}, 10_000);
+
+	it('watches a .factory/ that appears after the watch starts, and calls onChange for it', async () => {
+		const root = fixture('never');
+		const { reads } = watching(root);
+		expect(reads[0]).toMatchObject({ run: { state: 'never' } });
+		mkdirSync(join(root, '.factory'));
+		cpSync(
+			join(FIXTURES, 'format-1-with-slots', 'factory', 'status.json'),
+			join(root, '.factory', 'status.json')
+		);
+		// the slow look finds .factory/, reads it and starts the file watch
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 4000 });
+		expect(reads[1]).toMatchObject({ run: { state: 'idle' }, slots: 3 });
+		// a change now comes from the file watch, well before the next slow look; the watch starts in the same tick as that read, so give it a moment to be ready
+		await sleep(300);
+		changeStatus(root, { spentTodayUsd: 7 });
+		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
+		expect(spentOf(reads[2])).toBe(7);
+	}, 10_000);
+
+	it('calls onChange no more after close, not for a file change and not for a dead process', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads, alive, watch } = watching(root);
+		watch.close();
+		changeStatus(root, { spentTodayUsd: 5 });
+		alive.now = false;
+		// past the slow look as well
+		await sleep(2400);
+		expect(reads).toHaveLength(1);
+		// closing twice is no fault
+		watch.close();
+	}, 10_000);
+});
+
+describe('the package surface of @nonameolsson/nightjar/run', () => {
+	const PACKAGE = join(import.meta.dirname, '..');
+
+	it('exports ./run with its types and default entries, built from src/run.ts', () => {
+		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
+			exports: Record<string, unknown>;
+		};
+		expect(pkg.exports['./run']).toEqual({ types: './dist/run.d.ts', default: './dist/run.js' });
+		const build = JSON.parse(readFileSync(join(PACKAGE, 'tsconfig.build.json'), 'utf8')) as {
+			compilerOptions: { rootDir: string; outDir: string };
+		};
+		expect(build.compilerOptions).toMatchObject({ rootDir: 'src', outDir: 'dist' });
+		expect(existsSync(join(PACKAGE, 'src', 'run.ts'))).toBe(true);
+	});
+
+	it('loads no Tracker or Code host Adapter, all the way down its imports', () => {
+		const src = join(PACKAGE, 'src');
+		const seen = new Set<string>();
+		const follow = (file: string) => {
+			if (seen.has(file)) return;
+			seen.add(file);
+			const text = readFileSync(file, 'utf8');
+			for (const [, from] of text.matchAll(/(?:^|\n)(?:import|export)[^;]*?from '(\.[^']+)'/g)) {
+				if (from !== undefined) follow(join(dirname(file), from.replace(/\.js$/, '.ts')));
+			}
+		};
+		follow(join(src, 'run.ts'));
+		const loaded = [...seen].map((f) => relative(src, f));
+		expect(loaded).toContain('status-reader.ts');
+		expect(loaded.filter((f) => /^(github|azure-devops)\//.test(f))).toEqual([]);
+	});
+});

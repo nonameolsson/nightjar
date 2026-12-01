@@ -122,7 +122,7 @@ const copyLines = (copy: string | null) =>
 type CopyOf = (feature: string, id: string) => string | null;
 
 function sessionLines(s: LoggedSession, copy: string | null = null): string[] {
-	const kind = KIND_TEXT[s.kind] ?? s.kind;
+	const kind = KIND_TEXT[s.kind];
 	const ticket = s.ticket === null ? 'the whole Feature' : `Ticket ${idText(s.ticket)}`;
 	const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 	return [
@@ -175,7 +175,7 @@ export function sessionPrint(
 	const lines = [`Session ${view.id}`];
 	if (view.runs.length === 0) lines.push('The ledger has no line for this Session.');
 	for (const ran of view.runs) {
-		const kind = KIND_TEXT[ran.kind] ?? ran.kind;
+		const kind = KIND_TEXT[ran.kind];
 		const ticket = ran.ticket === null ? 'the whole Feature' : `Ticket ${idText(ran.ticket)}`;
 		const took = ran.durationMs === undefined ? [] : [elapsed(ran.durationMs)];
 		const end = [ran.outcome, dollars(ran.costUsd), ...took];

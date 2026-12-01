@@ -361,7 +361,7 @@ describe('the page over what it read of the Tracker', () => {
 			expect(table).toMatch(/<tr data-state="shelf"[^>]*data-title="Reports &#60;b&#62;"/);
 			const [, after = ''] = overview.split('<section id="shelf">');
 			const [section = ''] = after.split('</section>');
-			expect(section).toContain('<h2>Shelf <small>2</small></h2>');
+			expect(section).toContain('<h2>Shelf <i class="tally">2</i></h2>');
 			expect(section).toContain('Old idea');
 			expect(section).toContain('Lone issue');
 		});
@@ -732,7 +732,7 @@ describe('the page over what it read of the Tracker', () => {
 			for (const s of ['waiting', 'pull', 'queue', 'shelf']) {
 				const n = String(cards(html, s).length);
 				expect(mat(html, s)).toContain(`<i class="tally">${n}</i>`);
-				const head = `<section id="${s}"><h2>${WORDS[s] ?? s} <small>${n}</small>`;
+				const head = `<section id="${s}"><h2>${WORDS[s] ?? s} <i class="tally">${n}</i>`;
 				expect(overview).toContain(head);
 			}
 		});

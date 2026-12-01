@@ -15,6 +15,16 @@ import { escapeHtml as escape } from './markdown.js';
 import { why } from './say.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
+import {
+	arrowSvg,
+	keyOf,
+	loopSvg,
+	MAP_SCRIPT,
+	mapRegion,
+	n,
+	nameLines,
+	viewSwitchHead
+} from './ui-map.js';
 
 // The page's address on the server.
 export const WORKFLOWS_PATH = '/workflows';
@@ -138,8 +148,12 @@ export interface WorkflowMap {
 	readonly exits: readonly Exit[];
 	// the pause for the day's budget or minutes: a note on the loop, never an exit, as the run comes back to it on its own
 	readonly pause: string;
-	// what the Workflow adds to the sandbox, then what it produces
-	readonly tags: readonly string[];
+	// what the Workflow adds to the sandbox: a port it serves on, the local network, its own allowed commands
+	readonly adds: readonly string[];
+	// what a build under it produces
+	readonly output: string;
+	// the Workflow's own prompt, given in every Ticket's Session; null when it has none
+	readonly prompt: string | null;
 }
 
 const POINT_TEXT: Readonly<Record<StepPoint, string>> = {
@@ -503,7 +517,7 @@ const EXIT_NAME: Readonly<Record<Exit['signal'], string>> = {
 const NOTE_EXIT = 'needs a person: read the note';
 
 // The pause for the day's budget or minutes, which is a note on the loop and no exit: the run comes back to it on its own.
-const PAUSE = 'Pause: the budget or minutes for the day ran out. The run comes back on its own.';
+const PAUSE = "Pause: the day's budget or minutes ran out; the run resumes on its own.";
 
 // A map's exits: needs info and needs a person, each with its causes, and after them the note exit of a note Workflow.
 function exitsOf(boxes: readonly MapBox[], flow: Workflow | undefined): Exit[] {
@@ -522,15 +536,17 @@ function exitsOf(boxes: readonly MapBox[], flow: Workflow | undefined): Exit[] {
 	return [...exits, { signal: 'needsPerson', name: NOTE_EXIT, causes: [cause] }];
 }
 
-// The tags of a map: what its Workflow adds to the sandbox, then its output. The "No Workflow" map adds nothing.
-function tagsOf(flow: Workflow | undefined): string[] {
-	const tags: string[] = [];
-	if (flow?.serve !== undefined) tags.push('serves on a port');
-	if (flow?.localNetwork === true) tags.push('local network');
-	for (const command of flow?.allowedCommands ?? []) tags.push(command);
-	tags.push(flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request');
-	return tags;
+// What a Workflow adds to the sandbox. The "No Workflow" map adds nothing.
+function addsOf(flow: Workflow | undefined): string[] {
+	const adds: string[] = [];
+	if (flow?.serve !== undefined) adds.push('serves on a port');
+	if (flow?.localNetwork === true) adds.push('local network');
+	for (const command of flow?.allowedCommands ?? []) adds.push(command);
+	return adds;
 }
+
+const outputOf = (flow: Workflow | undefined) =>
+	flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request';
 
 // The page's own ids, which no map may take.
 const PAGE_IDS = ['panels', 'scroll', 'live', 'top'];
@@ -545,7 +561,8 @@ const safeId = (name: string) => {
 export async function workflowMaps(config: Config, read: ReadFile): Promise<WorkflowMap[]> {
 	const taken = new Set(PAGE_IDS);
 	const anchor = (want: string) => {
-		const base = want === '' ? 'workflow' : want;
+		// a name of dots alone would be no path of its own
+		const base = want === '' || /^\.+$/.test(want) ? 'workflow' : want;
 		let id = base;
 		for (let i = 2; taken.has(id); i += 1) id = `${base}-${String(i)}`;
 		taken.add(id);
@@ -566,7 +583,9 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 			waysIn: WAYS_IN,
 			exits: exitsOf(boxes, flow),
 			pause: PAUSE,
-			tags: tagsOf(flow)
+			adds: addsOf(flow),
+			output: outputOf(flow),
+			prompt: flow?.prompt ?? null
 		};
 	};
 	// the anchors are taken in the page's order, before any map is made
@@ -578,101 +597,32 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 	return Promise.all(wanted.map(([name, id, isDefault]) => make(name, id, isDefault)));
 }
 
-// The map's drawing, in viewBox units: a column of stage labels with their brackets, then the boxes, top to bottom in time order.
-const WIDTH = 360;
-const STAGE_RIGHT = 92;
-const BRACKET_X = 100.5;
-const BOX_X = 112.5;
-const BOX_W = 224;
+// The map's drawing, in viewBox units: the build loop left to right in the order a build reaches it, the way in at its left, a box's own round as a dashed line back over the top with its words, and a bracket under each run of boxes one stage of the Steps bar counts, with the stage's name.
+const BOX_W = 140;
+const BOX_GAP = 32;
+const PITCH = BOX_W + BOX_GAP;
 const PAD = 10;
 const LINE = 16;
-const GAP = 18;
-const TOP = 8;
-// A way in that enters at a box sits above it, set in from the box's left edge so the loop's own line runs past it.
-const SIDE_X = BOX_X + 28;
-const SIDE_W = BOX_W - 28;
-const BYPASS_X = BOX_X + 14;
-// the characters of a 13px name that fit on one line of a box
-const FITS = 28;
-
-// the characters of a 12px line that fit past the indent of a cap's words
-const CAP_FITS = 26;
-
-// A name broken into lines that fit a box, at spaces where it can be, else mid-word.
-function wrap(text: string, fits = FITS): string[] {
-	const lines: string[] = [];
-	let line = '';
-	for (const word of text.split(/\s+/).filter((w) => w !== '')) {
-		let rest = word;
-		while (rest.length > fits) {
-			if (line !== '') lines.push(line);
-			lines.push(rest.slice(0, fits));
-			line = '';
-			rest = rest.slice(fits);
-		}
-		const next = line === '' ? rest : `${line} ${rest}`;
-		if (next.length > fits) {
-			lines.push(line);
-			line = rest;
-		} else {
-			line = next;
-		}
-	}
-	if (line !== '') lines.push(line);
-	return lines.length === 0 ? [''] : lines;
-}
-
-// One line of a box: its name, a Step's point, who does it (indented past its mark), a state it is in, or a round's cap, its label and then its words. `cap` is the index of the cap that a cap's line belongs to.
-interface Row {
-	readonly cls: 'wm-name' | 'wm-note' | 'wm-who' | 'wm-state' | 'wm-cap-label' | 'wm-cap';
-	readonly text: string;
-	readonly cap?: number;
-}
-
-interface Placed {
-	readonly box: MapBox;
-	readonly y: number;
-	readonly height: number;
-	readonly rows: readonly Row[];
-}
-
-// The lines of a box, top to bottom: its name, a Step's point, who does it, the states it is in, then each cap's label and words.
-function rowsOf(b: MapBox): Row[] {
-	return [
-		...wrap(b.name).map((text): Row => ({ cls: 'wm-name', text })),
-		...(b.point === undefined ? [] : [{ cls: 'wm-note', text: POINT_TEXT[b.point] } satisfies Row]),
-		{ cls: 'wm-who', text: WHO_TEXT[b.who] },
-		...(b.off ? [{ cls: 'wm-state', text: 'off in factory.json' } satisfies Row] : []),
-		...(b.watchOnly ? [{ cls: 'wm-state', text: 'under --watch only' } satisfies Row] : []),
-		...b.caps.flatMap((c, cap) => [
-			...wrap(c.label, CAP_FITS).map((text): Row => ({ cls: 'wm-cap-label', text, cap })),
-			...wrap(c.text, CAP_FITS).map((text): Row => ({ cls: 'wm-cap', text, cap }))
-		])
-	];
-}
-
-type Reserve = ReadonlyMap<BoxKind, number>;
-
-// Each box's place down the map, from `from`. `reserve` leaves room above a kind of box for the boxes of the ways in that enter at it.
-function place(boxes: readonly MapBox[], from: number, reserve: Reserve): Placed[] {
-	let y = from;
-	return boxes.map((b) => {
-		y += reserve.get(b.kind) ?? 0;
-		const rows = rowsOf(b);
-		const placed = { box: b, y, height: PAD * 2 + rows.length * LINE, rows };
-		y += placed.height + GAP;
-		return placed;
-	});
-}
-
-const n = (value: number) => String(Math.round(value * 10) / 10);
-
-// How far the words of who does a box sit in from the box's edge, past the mark.
+// where the loops run back, above the boxes, and where their words sit
+const LOOP_Y = 30;
+const TOP = 46;
+// the way in: a person's diamond and "Go", then the line into the first box
+const ENTRY_W = 56;
+const FIRST_X = ENTRY_W + 28;
+// how far a mark's words sit in from the box's edge, past the mark
 const MARK_W = 16;
 
-// The mark of who does a box, a shape of its own for each so no hue tells them apart: a ring for the Coding agent, a square for Nightjar, a diamond for a person. `cy` is the middle of its line, `left` the box's left edge.
-function markSvg(who: Who, cy: number, left = BOX_X): string {
-	const cx = left + PAD + 5;
+const nameOf = (map: WorkflowMap) => map.workflow ?? 'No Workflow';
+
+// Who does a box, in the few words its box has room for.
+const WHO_SHORT: Readonly<Record<Who, string>> = {
+	agent: 'Coding agent',
+	nightjar: 'Nightjar',
+	person: 'A person'
+};
+
+// The mark of who does a box, a shape of its own for each so no hue tells them apart: a ring for the Coding agent, a square for Nightjar, a diamond for a person, centred on (cx, cy).
+function markAt(who: Who, cx: number, cy: number): string {
 	const shape: Readonly<Record<Who, string>> = {
 		agent: `<circle class="wm-agent" cx="${n(cx)}" cy="${n(cy)}" r="4.5"/>`,
 		nightjar: `<rect class="wm-nightjar" x="${n(cx - 4)}" y="${n(cy - 4)}" width="8" height="8" rx="1"/>`,
@@ -681,57 +631,263 @@ function markSvg(who: Who, cy: number, left = BOX_X): string {
 	return shape[who];
 }
 
-// The id of a box's `<details>` under its map. A `:` is no part of a map's anchor, so no box's id is another map's.
+// A mark on its own, for a legend or a list: a small SVG of the one shape.
+const markIcon = (who: Who) =>
+	`<svg class="wf-mark" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${markAt(who, 7, 7)}</svg>`;
+
+// The id of a box's detail on the page. A `:` is no part of a map's anchor, so no box's id is another map's.
 const boxId = (map: WorkflowMap, at: number) => `${map.anchor}:${String(at + 1)}`;
 
-// One box: its outline, its name, a Step's point, who does it with its mark, and the states it is in, in a link to the box's detail under the map. A `<tspan>` per line, each but the last ending in a space, so the words read and search as one text. A box the repo turns off is in a `wm-off` group.
-function boxSvg({ box: b, y, height, rows }: Placed, id: string): string {
-	const base = (i: number) => y + PAD + 12 + i * LINE;
-	const spans = rows
+// A box's own round, drawn on the map: every cap but the check's fix rounds, which every box that runs the check has and the legend says once.
+const drawnCap = (b: MapBox): Cap | undefined => b.caps.find((c) => c.kind !== 'check');
+
+// A round's words on its loop line, short enough to sit over a box.
+function loopText(c: Cap): string {
+	if (c.kind === 'preflight') return 'again on each Go';
+	if (c.kind === 'feedback') return c.text.split(',')[0] ?? c.text;
+	if (c.kind === 'fix') return `${c.text} fixes`;
+	return `${c.text} rounds`;
+}
+
+// The lines of a box under its name: who does it (with its mark), a Step's point, and the states it is in.
+interface BoxLine {
+	readonly cls: 'wm-name' | 'wm-who' | 'wm-note' | 'wm-state';
+	readonly text: string;
+}
+
+function linesOf(b: MapBox): BoxLine[] {
+	return [
+		...nameLines(b.name).map((text): BoxLine => ({ cls: 'wm-name', text })),
+		{ cls: 'wm-who', text: WHO_SHORT[b.who] },
+		...(b.point === undefined ? [] : [{ cls: 'wm-note', text: POINT_TEXT[b.point] } as const]),
+		...(b.off ? [{ cls: 'wm-state', text: 'off in factory.json' } as const] : []),
+		...(b.watchOnly ? [{ cls: 'wm-state', text: 'under --watch only' } as const] : [])
+	];
+}
+
+// One box, as a link to its detail: its outline, then a `<tspan>` per line, each but the last ending in a space so the words read and search as one text. Its group's `wm-by-` class washes it in the hue of who runs it; a box the repo turns off is also `wm-off`, a Step of this Workflow `wm-own`.
+function boxSvg(b: MapBox, x: number, height: number, id: string): string {
+	const lines = linesOf(b);
+	const base = (i: number) => TOP + PAD + 12 + i * LINE;
+	const spans = lines
 		.map(({ cls, text }, i) => {
-			const space = i < rows.length - 1 ? ' ' : '';
-			const flush = cls === 'wm-name' || cls === 'wm-note' || cls === 'wm-state';
-			const x = flush ? BOX_X + PAD : BOX_X + PAD + MARK_W;
-			return `<tspan class="${cls}" x="${n(x)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
+			const space = i < lines.length - 1 ? ' ' : '';
+			const left = cls === 'wm-who' ? x + PAD + MARK_W : x + PAD;
+			return `<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
-	const who = rows.findIndex((r) => r.cls === 'wm-who');
-	const open = b.off ? '<g class="wm-off">' : '<g>';
-	return `${open}<a href="#${escape(id)}"><rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/>${markSvg(b.who, base(who) - 4)}<text>${spans}</text></a></g>`;
+	const who = lines.findIndex((l) => l.cls === 'wm-who');
+	const group = ` class="wm-by-${b.who}${b.off ? ' wm-off' : b.kind === 'step' ? ' wm-own' : ''}"`;
+	return (
+		`<g${group}><a href="#${escape(id)}" data-box="${escape(id)}"><title>${escape(b.name)}</title>` +
+		`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(TOP + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>` +
+		markAt(b.who, x + PAD + 5, base(who) - 4) +
+		`<text>${spans}</text></a></g>`
+	);
 }
 
-// The line down from `start` to `end` at `x`, with its arrowhead.
-function flowSvg(x: number, start: number, end: number): string {
-	return `<path class="wm-flow" d="M${n(x)} ${n(start)}V${n(end - 5)}"/><path class="wm-head" d="M${n(x - 4)} ${n(end - 6)}H${n(x + 4)}L${n(x)} ${n(end)}Z"/>`;
+// A box's own round: a dashed line out of its top, up over to the box it returns to (itself, or the Review for the Review rounds) and down into it, with its words over the line. A round on a box that is off is dotted, with a hollow head.
+function capLoopSvg(c: Cap, from: number, to: number): string {
+	const onItself = from === to;
+	return loopSvg({
+		start: onItself ? from + BOX_W - 28 : from + BOX_W / 2,
+		end: onItself ? from + 28 : to + BOX_W / 2 + 16,
+		top: TOP,
+		y: LOOP_Y,
+		text: loopText(c),
+		off: c.off
+	});
 }
 
-// A way in or out is a person's box. A line of one: a name, what it is, a cause (with a dot before it), who does it, or the pause.
-interface WayRow {
-	readonly cls:
-		'wm-way' | 'wm-way-note' | 'wm-way-cause' | 'wm-way-cause-off' | 'wm-who' | 'wm-pause';
-	readonly text: string;
-	// whether a dot leads the line, on the first line of a cause
-	readonly dot: boolean;
+// A bracket under each run of boxes that one stage of the Steps bar counts, with the stage's name under it.
+function bracketsSvg(boxes: readonly MapBox[], xs: readonly number[], below: number): string {
+	const runs: { stage: Stage; first: number; last: number }[] = [];
+	boxes.forEach((b, i) => {
+		const run = runs.at(-1);
+		if (b.stage !== null && run?.stage === b.stage && run.last === i - 1) run.last = i;
+		else if (b.stage !== null) runs.push({ stage: b.stage, first: i, last: i });
+	});
+	return runs
+		.map(({ stage, first, last }) => {
+			const left = (xs[first] ?? 0) + 4;
+			const right = (xs[last] ?? 0) + BOX_W - 4;
+			return (
+				`<path class="wm-bracket" d="M${n(left)} ${n(below - 5)}V${n(below)}H${n(right)}V${n(below - 5)}"/>` +
+				`<text class="wm-stage" x="${n(left)}" y="${n(below + 16)}">${escape(STAGE_TEXT[stage])}</text>`
+			);
+		})
+		.join('');
 }
 
-interface PlacedWay {
-	readonly x: number;
-	readonly width: number;
-	readonly y: number;
-	readonly height: number;
-	readonly rows: readonly WayRow[];
+// The map as inline SVG at its own size; the page scrolls it sideways where it is wider than the page. Every word on it is text.
+function mapSvg(map: WorkflowMap): string {
+	const xs = map.boxes.map((_, i) => FIRST_X + i * PITCH);
+	const height = PAD * 2 + Math.max(...map.boxes.map((b) => linesOf(b).length)) * LINE;
+	const mid = TOP + height / 2;
+	const go = `<g class="wm-go">${markAt('person', 8, mid)}<text class="wm-way" x="20" y="${n(mid + 4)}">Go</text></g>`;
+	const flows = [arrowSvg(ENTRY_W - 14, FIRST_X, mid)];
+	for (let i = 1; i < xs.length; i += 1) {
+		flows.push(arrowSvg((xs[i - 1] ?? 0) + BOX_W, xs[i] ?? 0, mid));
+	}
+	const loops = map.boxes.flatMap((b, i) => {
+		const c = drawnCap(b);
+		if (c === undefined) return [];
+		const to = map.boxes.findIndex((t) => t.kind === c.returnsTo);
+		return [capLoopSvg(c, xs[i] ?? 0, c.returnsTo === b.kind ? (xs[i] ?? 0) : (xs[to] ?? 0))];
+	});
+	const below = TOP + height + 12;
+	const width = (xs.at(-1) ?? FIRST_X) + BOX_W + 2;
+	const total = below + 26;
+	return (
+		`<svg class="wm-svg" role="group" aria-label="Workflow map of ${escape(nameOf(map))}" viewBox="0 0 ${n(width)} ${n(total)}" width="${n(width)}" height="${n(total)}" focusable="false">` +
+		go +
+		flows.join('') +
+		loops.join('') +
+		map.boxes.map((b, i) => boxSvg(b, xs[i] ?? 0, height, boxId(map, i))).join('') +
+		bracketsSvg(map.boxes, xs, below) +
+		'</svg>'
+	);
 }
 
-// The characters of a 12px or 13px line that fit a box `width` wide, past `indent`.
-function wayFits(width: number, indent = 0): number {
-	return Math.max(8, Math.floor((width - PAD * 2 - indent) / 7.3));
+// The legend under the map: who does a box by its mark, a Step of this Workflow, a box that is off, a round, and the check's fix rounds every box that runs the check has.
+function legendHtml(map: WorkflowMap): string {
+	const check = map.boxes.flatMap((b) => b.caps).find((c) => c.kind === 'check');
+	const item = (icon: string, text: string) => `<li>${icon}${text}</li>`;
+	const swatch = (cls: string) => `<span class="wf-swatch ${cls}" aria-hidden="true"></span>`;
+	return (
+		'<div class="wf-key">' +
+		keyOf(
+			'<ul class="wf-legend" aria-label="Legend">' +
+				item(markIcon('agent'), WHO_TEXT.agent) +
+				item(markIcon('nightjar'), WHO_TEXT.nightjar) +
+				item(markIcon('person'), WHO_TEXT.person) +
+				(map.workflow === null ? '' : item(swatch('wf-swatch-own'), 'Step of this Workflow')) +
+				item(swatch('wf-swatch-off'), 'Off in factory.json') +
+				item('<span class="wf-loop-key" aria-hidden="true"></span>', 'Goes round again') +
+				'</ul>' +
+				(check === undefined
+					? ''
+					: `<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${String(check.rounds)} fix rounds, within the box’s budget.</p>`)
+		) +
+		'</div>'
+	);
 }
 
-function wayRows(cls: WayRow['cls'], text: string, fits: number, dot = false): WayRow[] {
-	return wrap(text, fits).map((line, i) => ({ cls, text: line, dot: dot && i === 0 }));
+// What a box's panel says of it: who does it and the states it is in, as a line under its name.
+function stateHtml(b: MapBox): string {
+	const states = [
+		...(b.off ? ['off in factory.json'] : []),
+		...(b.watchOnly ? ['under --watch only'] : [])
+	];
+	const words = [WHO_TEXT[b.who], ...(b.point === undefined ? [] : [POINT_TEXT[b.point]])];
+	const pills = states.map((s) => ` <span class="wf-pill">${escape(s)}</span>`).join('');
+	return `<p class="wf-box-who">${markIcon(b.who)}${escape(words.join(', '))}${pills}</p>`;
 }
 
-const PERSON_ROW: WayRow = { cls: 'wm-who', text: WHO_TEXT.person, dot: false };
+// One fact of a detail: its label and its words, and a "missing" mark after a prompt file the checkout does not hold.
+function factHtml({ label, value, missing }: Fact): string {
+	const mark = missing === true ? ' <strong class="wm-missing">missing</strong>' : '';
+	// a prompt runs long, so it takes the whole row
+	const wide = /prompt/i.test(label) ? ' class="wf-wide"' : '';
+	return `<div${wide}><dt>${escape(label)}</dt><dd>${escape(value)}${mark}</dd></div>`;
+}
+
+// A fact that says nothing is set ("none", "none, one round") goes unsaid; one that is missing still says so.
+const said = (f: Fact) => f.missing === true || !/^none\b/.test(f.value);
+
+// The facts in their order, a prompt, which takes a whole row, after the rest so the short ones share rows.
+const wideLast = (facts: readonly Fact[]) => [
+	...facts.filter((f) => !/prompt/i.test(f.label)),
+	...facts.filter((f) => /prompt/i.test(f.label))
+];
+
+// A box's detail, which its box in the drawing and its row in the table open: its name, who does it, its rounds, then its facts. Only the open one shows.
+function boxPanel(b: MapBox, id: string, open: boolean): string {
+	const rounds =
+		b.caps.length === 0
+			? ''
+			: '<ul class="wf-rounds">' +
+				b.caps
+					.map(
+						(c) =>
+							`<li><span class="wm-cap-label">${escape(c.label)}</span> <span class="wm-cap">${escape(c.text)}</span></li>`
+					)
+					.join('') +
+				'</ul>';
+	return (
+		`<section class="wf-box" id="${escape(id)}" aria-label="${escape(b.name)}"${open ? '' : ' hidden'}>` +
+		`<h3>${escape(b.name)}</h3>${stateHtml(b)}${rounds}` +
+		`<dl class="wf-facts">${wideLast(b.detail.facts.filter(said)).map(factHtml).join('')}</dl></section>`
+	);
+}
+
+// The loop as a table, a row per box, for a narrow page or a reader who wants it in rows.
+function tableHtml(map: WorkflowMap): string {
+	const rows = map.boxes
+		.map((b, i) => {
+			const rounds = b.caps.map((c) => `${c.label}: ${c.text}`).join('; ');
+			const state = [...(b.off ? ['off'] : []), ...(b.watchOnly ? ['under --watch only'] : [])];
+			return (
+				`<tr${b.off ? ' class="wf-row-off"' : ''}><td>${b.stage === null ? '' : escape(STAGE_TEXT[b.stage])}</td>` +
+				`<td><a href="#${escape(boxId(map, i))}" data-box="${escape(boxId(map, i))}">${escape(b.name)}</a></td>` +
+				`<td>${escape(WHO_TEXT[b.who])}</td><td>${escape(rounds)}</td><td>${escape(state.join(', '))}</td></tr>`
+			);
+		})
+		.join('');
+	return (
+		'<div class="scroll wf-table"><table><thead><tr><th>Stage</th><th>Box</th><th>Who</th><th>Rounds</th><th>State</th></tr></thead>' +
+		`<tbody>${rows}</tbody></table></div>`
+	);
+}
+
+// The box a page opens on: the Workflow's first Step, else the first box.
+const firstOpen = (map: WorkflowMap) =>
+	Math.max(
+		0,
+		map.boxes.findIndex((b) => b.kind === 'step')
+	);
+
+// The build loop's panel: its heading with the Map and Table switch, the map (or the table), its legend, then the open box's detail.
+function loopHtml(map: WorkflowMap): string {
+	const open = firstOpen(map);
+	const panels = map.boxes.map((b, i) => boxPanel(b, boxId(map, i), i === open)).join('');
+	return (
+		`<section class="wf-card wf-loop" aria-labelledby="loop" data-view="map" data-first="${escape(boxId(map, open))}">` +
+		viewSwitchHead('loop', 'The build loop', 'the loop') +
+		mapRegion(mapSvg(map)) +
+		tableHtml(map) +
+		legendHtml(map) +
+		`<div class="wf-boxes">${panels}</div></section>`
+	);
+}
+
+// What the Workflow sets itself, as the side's first card: its Steps (each opening its box), its prompt, its output and what it adds to the sandbox.
+function ownCard(map: WorkflowMap): string {
+	const steps = map.boxes.flatMap((b, i) =>
+		b.kind === 'step'
+			? [
+					`<li><a href="#${escape(boxId(map, i))}" data-box="${escape(boxId(map, i))}">${escape(b.name)}</a> <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span></li>`
+				]
+			: []
+	);
+	const stepsHtml =
+		steps.length === 0
+			? '<span class="wf-none">No Steps</span>'
+			: `<ol class="wf-steps">${steps.join('')}</ol>`;
+	const prompt =
+		map.prompt === null
+			? '<span class="wf-none">none</span>'
+			: `<span class="wf-prompt">${escape(map.prompt)}</span>`;
+	return (
+		'<section class="wf-card" aria-labelledby="own"><h2 id="own">What it adds to the loop</h2>' +
+		'<dl class="wf-sum">' +
+		field('Steps', stepsHtml, 'wf-wide') +
+		field('Prompt for each Ticket', prompt, 'wf-wide') +
+		field('Output', escape(map.output)) +
+		field('Adds to the sandbox', addsHtml(map)) +
+		'</dl></section>'
+	);
+}
 
 // Where a way in enters, in words: before the first stage, or at the box it names.
 function whereIn(map: WorkflowMap, way: WayIn): string {
@@ -740,194 +896,58 @@ function whereIn(map: WorkflowMap, way: WayIn): string {
 	return `at the ${box?.name ?? 'build'}`;
 }
 
-// The boxes on a way in, at `width`: each way's name and what it is and where it enters, then a person as who does it.
-function waysInRows(map: WorkflowMap, ways: readonly WayIn[], width: number): WayRow[] {
-	const fits = wayFits(width);
-	const rows = ways.flatMap((w) => [
-		...wayRows('wm-way', w.name, fits),
-		...wayRows('wm-way-note', `${w.text}, entering ${whereIn(map, w)}`, fits)
-	]);
-	return [...rows, PERSON_ROW];
-}
-
-// An exit's name, what leads to it, then a person as who does it. A cause on a box that is off says so, and is Muted.
-function exitRows(exit: Exit, width: number): WayRow[] {
-	const rows = wayRows('wm-way', exit.name, wayFits(width));
-	for (const c of exit.causes) {
-		const cls = c.off ? 'wm-way-cause-off' : 'wm-way-cause';
-		const text = c.off ? `${c.text}, off in factory.json` : c.text;
-		rows.push(...wayRows(cls, text, wayFits(width, MARK_W), true));
-	}
-	return [...rows, PERSON_ROW];
-}
-
-const heightOf = (rows: readonly unknown[]) => PAD * 2 + rows.length * LINE;
-
-function dotSvg(cx: number, cy: number): string {
-	return `<circle class="wm-way-dot" cx="${n(cx)}" cy="${n(cy)}" r="1.5"/>`;
-}
-
-// One way's box, with the person mark. A `<tspan>` per line, as in a box of the loop.
-function waySvg({ x, width, y, height, rows }: PlacedWay): string {
-	const base = (i: number) => y + PAD + 12 + i * LINE;
-	const left = x + PAD;
-	const spans = rows
-		.map(({ cls, text }, i) => {
-			const space = i < rows.length - 1 ? ' ' : '';
-			const flush = cls === 'wm-way' || cls === 'wm-way-note';
-			return `<tspan class="${cls}" x="${n(flush ? left : left + MARK_W)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
+// Where a person comes in (each by its name; how, in its tooltip and for a screen reader) and where the build hands the Feature back, as the side's second card, then the pause, which is no exit.
+function peopleCard(map: WorkflowMap): string {
+	const ways = map.waysIn
+		.map(
+			(w) =>
+				`<li class="wf-way">${markIcon('person')}<span title="${escape(`${w.text}, entering ${whereIn(map, w)}`)}"><span class="wm-way">${escape(w.name)}</span> <span class="wm-way-note">${escape(`${w.text}, entering ${whereIn(map, w)}`)}</span></span></li>`
+		)
+		.join('');
+	const exits = map.exits
+		.map((e) => {
+			const causes = e.causes
+				.map((c) =>
+					c.off
+						? `<li class="wm-way-cause-off">${escape(c.text)}, off in factory.json</li>`
+						: `<li class="wm-way-cause">${escape(c.text)}</li>`
+				)
+				.join('');
+			return `<li class="wf-way">${markIcon('person')}<span><span class="wm-way">${escape(e.name)}</span><ul class="wf-causes">${causes}</ul></span></li>`;
 		})
 		.join('');
-	const dots = rows.map((r, i) => (r.dot ? dotSvg(left + 5, base(i) - 4) : '')).join('');
-	const who = rows.findIndex((r) => r.cls === 'wm-who');
-	return `<g><rect class="wm-box" x="${n(x)}" y="${n(y + 0.5)}" width="${n(width)}" height="${n(height - 1)}" rx="6"/>${dots}${markSvg('person', base(who) - 4, x)}<text>${spans}</text></g>`;
-}
-
-// The pause, a note on the loop: two bars and a few words, in no box and with no line to or from it.
-function pauseSvg(y: number, rows: readonly WayRow[]): string {
-	const left = BOX_X + PAD;
-	const spans = rows
-		.map(({ cls, text }, i) => {
-			const space = i < rows.length - 1 ? ' ' : '';
-			return `<tspan class="${cls}" x="${n(left + MARK_W)}" y="${n(y + 12 + i * LINE)}">${escape(text)}${space}</tspan>`;
-		})
-		.join('');
-	const bar = (x: number) => `M${n(x)} ${n(y + 4)}V${n(y + 12)}`;
-	return `<g><path class="wm-pause-mark" d="${bar(left + 2)}${bar(left + 8)}"/><text>${spans}</text></g>`;
-}
-
-// How far a return line sits out from the box's right edge.
-const RETURN_OUT = 10;
-
-// Each cap's dashed return line, out of the box's right edge from its last line and back in: to the cap's first line for a loop on the box, else to the box it returns to, with an arrowhead where it goes in. A line on a box that is off is drawn dotted, with a hollow head.
-function returnsSvg(placed: readonly Placed[]): string {
-	const edge = BOX_X + BOX_W;
-	const middle = (p: Placed, row: number) => p.y + PAD + 8 + row * LINE;
-	const drawn: string[] = [];
-	for (const p of placed) {
-		for (const [i, c] of p.box.caps.entries()) {
-			const rows = p.rows.flatMap((r, at) => (r.cap === i ? [at] : []));
-			const from = middle(p, rows.at(-1) ?? 0);
-			const onItself = c.returnsTo === p.box.kind;
-			const target = placed.find((q) => q.box.kind === c.returnsTo);
-			const to = onItself || target === undefined ? middle(p, rows[0] ?? 0) : middle(target, 0);
-			const off = c.off ? ' wm-return-off' : '';
-			const head = c.off ? 'wm-head-off' : 'wm-return-head';
-			drawn.push(
-				`<path class="wm-return${off}" d="M${n(edge)} ${n(from)}H${n(edge + RETURN_OUT)}V${n(to)}H${n(edge + 6)}"/>`,
-				`<path class="${head}" d="M${n(edge + 6)} ${n(to - 4)}L${n(edge)} ${n(to)}L${n(edge + 6)} ${n(to + 4)}Z"/>`
-			);
-		}
-	}
-	return drawn.join('');
-}
-
-// A bracket beside each run of boxes that one stage of the Steps bar counts, with the stage's name.
-function bracketsSvg(placed: readonly Placed[]): string {
-	const runs: { stage: Stage; first: Placed; last: Placed }[] = [];
-	let before: Placed | null = null;
-	for (const p of placed) {
-		const stage = p.box.stage;
-		const run = runs.at(-1);
-		if (stage !== null && run?.stage === stage && run.last === before) run.last = p;
-		else if (stage !== null) runs.push({ stage, first: p, last: p });
-		before = p;
-	}
-	return runs
-		.map(({ stage, first, last }) => {
-			const top = first.y + 4;
-			const bottom = last.y + last.height - 4;
-			const mid = (top + bottom) / 2;
-			return (
-				`<path class="wm-bracket" d="M${n(BRACKET_X + 6)} ${n(top)}H${n(BRACKET_X)}V${n(bottom)}H${n(BRACKET_X + 6)}"/>` +
-				`<text class="wm-stage" x="${n(STAGE_RIGHT)}" y="${n(mid + 4)}" text-anchor="end">${escape(STAGE_TEXT[stage])}</text>`
-			);
-		})
-		.join('');
-}
-
-const nameOf = (map: WorkflowMap) => map.workflow ?? 'No Workflow';
-
-// The map as inline SVG, as wide as its viewBox and narrower where the page is, so it fits a phone. Every word on it is text.
-function mapSvg(map: WorkflowMap): string {
-	// the ways in that enter before the first stage in one box above the loop; each that enters at a box in a box of its own just above it, set in from the left so the loop's own line runs past it
-	const startWays = map.waysIn.filter((w) => w.enters === null);
-	const startRows = waysInRows(map, startWays, BOX_W);
-	const start: PlacedWay = {
-		x: BOX_X,
-		width: BOX_W,
-		y: TOP,
-		height: heightOf(startRows),
-		rows: startRows
-	};
-	const sides = map.waysIn.flatMap((w) => {
-		if (w.enters === null) return [];
-		const rows = waysInRows(map, [w], SIDE_W);
-		return [{ at: w.enters, rows, height: heightOf(rows) }];
-	});
-	const reserve = new Map<BoxKind, number>();
-	for (const s of sides) reserve.set(s.at, (reserve.get(s.at) ?? 0) + s.height + GAP);
-	const placed = place(map.boxes, start.y + start.height + GAP, reserve);
-	const taken = new Map<BoxKind, number>();
-	const sideBoxes = sides.flatMap((s) => {
-		const target = placed.find((p) => p.box.kind === s.at);
-		if (target === undefined) return [];
-		const up = (taken.get(s.at) ?? 0) + s.height + GAP;
-		taken.set(s.at, up);
-		const way: PlacedWay = {
-			x: SIDE_X,
-			width: SIDE_W,
-			y: target.y - up,
-			height: s.height,
-			rows: s.rows
-		};
-		return [{ way, target }];
-	});
-	const center = BOX_X + BOX_W / 2;
-	const flows: string[] = [];
-	const first = placed[0];
-	if (first !== undefined) flows.push(flowSvg(center, start.y + start.height, first.y));
-	for (const [i, to] of placed.entries()) {
-		const from = placed[i - 1];
-		if (from === undefined) continue;
-		// a box a way in enters at is reached by the loop's line past the way's box, which has its own line in
-		const x = taken.has(to.box.kind) ? BYPASS_X : center;
-		flows.push(flowSvg(x, from.y + from.height, to.y));
-	}
-	for (const { way, target } of sideBoxes) {
-		flows.push(flowSvg(way.x + way.width / 2, way.y + way.height, target.y));
-	}
-	// below the loop: the pause as a note, then the exits one under another, with no line joining either to a box
-	const last = placed.at(-1);
-	let y = last === undefined ? start.y + start.height + GAP : last.y + last.height + GAP;
-	const pauseRows = wayRows('wm-pause', map.pause, wayFits(BOX_W, MARK_W));
-	const pause = pauseSvg(y, pauseRows);
-	y += pauseRows.length * LINE + GAP;
-	const exits: PlacedWay[] = [];
-	for (const exit of map.exits) {
-		const rows = exitRows(exit, BOX_W);
-		exits.push({ x: BOX_X, width: BOX_W, y, height: heightOf(rows), rows });
-		y += heightOf(rows) + GAP;
-	}
-	const height = y - GAP + TOP;
-	// in the order a build reaches them, so the words read in it too: a way in just before the box it enters at
-	const loop = placed.flatMap((p, at) => {
-		const mine = sideBoxes.filter(({ target }) => target === p);
-		return [...mine.map(({ way }) => waySvg(way)), boxSvg(p, boxId(map, at))];
-	});
 	return (
-		`<svg class="wm-svg" role="group" aria-label="Workflow map of ${escape(nameOf(map))}" viewBox="0 0 ${String(WIDTH)} ${n(height)}" width="${String(WIDTH)}" height="${n(height)}" focusable="false">` +
-		flows.join('') +
-		bracketsSvg(placed) +
-		waySvg(start) +
-		loop.join('') +
-		returnsSvg(placed) +
-		pause +
-		exits.map(waySvg).join('') +
-		'</svg>'
+		'<section class="wf-card" aria-labelledby="people"><h2 id="people">Where a person comes in</h2>' +
+		`<ul class="wf-ways wf-ways-in" aria-label="Ways in">${ways}</ul>` +
+		'<h3>Where it hands the Feature back</h3>' +
+		`<ul class="wf-ways" aria-label="Exits">${exits}</ul>` +
+		`<p class="wf-pause"><span class="wm-pause-mark" aria-hidden="true"></span>${escape(map.pause)}</p>` +
+		'</section>'
 	);
 }
 
+// One Workflow's page, by its map's anchor: the other Workflows to go to, its name and how a Feature gets it, then the build loop beside what the Workflow adds and where a person comes in. Null when no map has the anchor.
+export async function workflowMain(
+	root: string,
+	anchor: string
+): Promise<{ title: string; main: string } | null> {
+	const got = await mapsOf(root);
+	if ('fault' in got) return { title: 'Workflows', main: HEADER + faultHtml(got.fault) };
+	const map = got.maps.find((m) => m.anchor === anchor);
+	if (map === undefined) return null;
+	const name = escape(nameOf(map));
+	return {
+		title: nameOf(map),
+		main:
+			switcherHtml(got.maps, map) +
+			`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span></header>` +
+			'<div class="wf-body">' +
+			loopHtml(map) +
+			`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>` +
+			'</div>' +
+			`<script>${MAP_SCRIPT}</script>`
+	};
+}
 // What a Feature gets this map by.
 function whoGetsIt(map: WorkflowMap): string {
 	const noLine = 'a Feature with no <code>**Workflow:**</code> line';
@@ -936,61 +956,88 @@ function whoGetsIt(map: WorkflowMap): string {
 	return map.isDefault ? `a Feature with ${line}, and ${noLine}` : `a Feature with ${line}`;
 }
 
-// One fact of a detail: its label and its words, and a "missing" mark after a prompt file the checkout does not hold.
-function factHtml({ label, value, missing }: Fact): string {
-	const mark = missing === true ? ' <strong class="wm-missing">missing</strong>' : '';
-	return `<dt>${escape(label)}</dt><dd>${escape(value)}${mark}</dd>`;
+// A map's own page, under the Workflows page.
+export const workflowHref = (map: WorkflowMap) =>
+	`${WORKFLOWS_PATH}/${encodeURIComponent(map.anchor)}`;
+
+const defaultMark = (map: WorkflowMap) =>
+	map.isDefault ? ' <span class="wm-default">default</span>' : '';
+
+const field = (label: string, value: string, cls = '') =>
+	`<div${cls === '' ? '' : ` class="${cls}"`}><dt>${label}</dt><dd>${value}</dd></div>`;
+
+const NONE = '<span class="wf-none">nothing</span>';
+
+// What a Workflow adds to the sandbox, as a field's words.
+const addsHtml = (map: WorkflowMap) =>
+	map.adds.length === 0 ? NONE : map.adds.map((a) => escape(a)).join(', ');
+
+// The map's Steps in the order a build reaches them, each with its point; "No Steps" when it has none.
+function stepsHtml(map: WorkflowMap): string {
+	const steps = map.boxes.filter((b) => b.kind === 'step');
+	if (steps.length === 0) return '<span class="wf-none">No Steps</span>';
+	const item = (b: MapBox) =>
+		`<li>${escape(b.name)} <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span></li>`;
+	return `<ol class="wf-steps">${steps.map(item).join('')}</ol>`;
 }
 
-// The details list: one native `<details>` per box in the map's order, named by the box, which the box in the drawing links to.
-function detailsHtml(map: WorkflowMap): string {
-	return map.boxes
-		.map(
-			(b, at) =>
-				`<li><details id="${escape(boxId(map, at))}"><summary>${escape(b.name)}</summary>` +
-				`<dl class="wm-facts">${b.detail.facts.map(factHtml).join('')}</dl></details></li>`
-		)
-		.join('');
-}
-
-// One map's section: its heading with the default mark, its tag row, its drawing and its details list, in that order.
-function mapSection(map: WorkflowMap): string {
-	const name = escape(nameOf(map));
-	const mark = map.isDefault ? ' <span class="wm-default">default</span>' : '';
+// One line of the Workflows ledger: the Workflow's name, which opens its map, how a Feature gets it, then what sets it apart from the others: its Steps, its output and what it adds to the sandbox.
+function ledgerRow(map: WorkflowMap): string {
 	return (
-		`<section class="wm" id="${escape(map.anchor)}">` +
-		`<h2>${name}${mark} <small>${whoGetsIt(map)}</small></h2>` +
-		`<ul class="wm-tags" aria-label="What ${name} adds">${map.tags.map((t) => `<li class="wm-tag">${escape(t)}</li>`).join('')}</ul>` +
-		mapSvg(map) +
-		`<ul class="wm-details" aria-label="The boxes of ${name}">${detailsHtml(map)}</ul>` +
-		'</section>'
+		`<li class="wf-row" id="${escape(map.anchor)}">` +
+		`<div><h2><a href="${escape(workflowHref(map))}">${escape(nameOf(map))}</a>${defaultMark(map)}</h2>` +
+		`<p class="wf-gets">${whoGetsIt(map)}</p></div>` +
+		'<dl class="wf-sum">' +
+		field('Steps', stepsHtml(map)) +
+		field('Output', escape(map.output)) +
+		field('Adds to the sandbox', addsHtml(map)) +
+		'</dl></li>'
 	);
 }
 
-const HEADER =
-	'<header><h1>Workflows</h1> <span>The build loop each Workflow runs, from factory.json in this checkout</span></header>';
+const HEADER = '<header><h1>Workflows</h1> <span>from factory.json</span></header>';
 
-// The page's content: the lines for the whole page, then one section per map; when factory.json does not load, its error in their place.
-export async function workflowsMain(root: string): Promise<string> {
+// Why there are no maps: factory.json does not load.
+const faultHtml = (fault: unknown) =>
+	`<p class="wm-fault" role="alert">Nightjar cannot draw the Workflow maps: factory.json does not load.</p>` +
+	`<pre>${escape(why(fault))}</pre>`;
+
+// The checkout's maps, or why factory.json gives none. A Step's prompt file is the checkout's, as `nightjar doctor` reads it.
+async function mapsOf(
+	root: string
+): Promise<{ config: Config; maps: WorkflowMap[] } | { fault: unknown }> {
 	let config: Config;
 	try {
 		config = loadConfig(root);
 	} catch (fault) {
-		return (
-			HEADER +
-			`<p class="wm-fault" role="alert">Nightjar cannot draw the Workflow maps: factory.json does not load.</p>` +
-			`<pre>${escape(why(fault))}</pre>`
-		);
+		return { fault };
 	}
-	const shared =
-		'<p class="wm-line">The deny rules are the same for every Workflow, and no Workflow loosens them.</p>' +
-		'<p class="wm-line"><code>nightjar doctor</code> checks each Step\'s skills on this machine; this page does not.</p>';
+	const maps = await workflowMaps(config, (path) => Promise.resolve(readInside(root, path)));
+	return { config, maps };
+}
+
+// The Workflows page's content: the lines for every Workflow, then the ledger, one line per map, each opening the map's own page; when factory.json does not load, its error in their place.
+export async function workflowsMain(root: string): Promise<string> {
+	const got = await mapsOf(root);
+	if ('fault' in got) return HEADER + faultHtml(got.fault);
+	const shared = '<p class="wm-line">Every Workflow keeps the sandbox\'s deny rules.</p>';
 	const none =
-		Object.keys(config.workflows ?? {}).length === 0
+		Object.keys(got.config.workflows ?? {}).length === 0
 			? '<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>'
 			: '';
-	const lines = shared + none;
-	// a Step's prompt file is the checkout's, as `nightjar doctor` reads it
-	const maps = await workflowMaps(config, (path) => Promise.resolve(readInside(root, path)));
-	return HEADER + lines + maps.map(mapSection).join('');
+	const rows = got.maps.map(ledgerRow).join('');
+	return HEADER + shared + none + `<ol class="wf-ledger" aria-label="Workflows">${rows}</ol>`;
 }
+
+// The other maps, to go to one without the ledger: shown when there is more than one, the open one marked as the page.
+function switcherHtml(maps: readonly WorkflowMap[], open: WorkflowMap): string {
+	if (maps.length < 2) return '';
+	const link = (m: WorkflowMap) =>
+		`<a href="${escape(workflowHref(m))}"${m === open ? ' aria-current="page"' : ''}>${escape(nameOf(m))}</a>`;
+	return `<nav class="wf-nav" aria-label="Workflows">${maps.map(link).join('')}</nav>`;
+}
+
+// The page for an anchor no map has, with the way to the ones there are.
+export const NO_WORKFLOW_MAIN =
+	'<header><h1>No such Workflow</h1></header>' +
+	`<p class="wm-line">factory.json in this checkout has no Workflow at this address. <a class="open" href="${WORKFLOWS_PATH}">See every Workflow</a></p>`;
