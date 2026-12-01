@@ -135,6 +135,8 @@ export interface FixWork {
 	readonly cap: number;
 	readonly spent: number;
 	readonly check: CheckResult;
+	// a section the first fix round's report starts with, such as the quick output that stayed red; left out for none
+	readonly lead?: string;
 	readonly of: Fixing;
 	// when the whole piece of work must stop, in epoch milliseconds; left out, only each Session's own minutes hold
 	readonly deadline?: number;
@@ -158,6 +160,8 @@ export interface FixEnd {
 	readonly halt?: Halt;
 	// the limit that ended the rounds with the check still red; left out when a round gave up or a deadline ended them, and where the check was green or could not run
 	readonly stop?: FixStop;
+	// the failing tests the check showed that its re-run on the same commit did not: no fix round ran for them
+	readonly flaky?: readonly string[];
 }
 
 // A Step's ledger line, which the build loop dates and files under the Feature.

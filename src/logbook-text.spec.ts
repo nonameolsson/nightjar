@@ -46,6 +46,11 @@ describe('decisionText', () => {
 				'Quick check output: a.ts: 1 problem'
 			],
 			[
+				{ kind: 'flaky', tests: ['src/a.spec.ts > one', 'src/b.spec.ts > two'] },
+				"Check red on 2 tests outside the Feature's change, green on its re-run: flaky, so no fix round",
+				'Flaky tests: src/a.spec.ts > one\nsrc/b.spec.ts > two'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
 				'The money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3'
 			],

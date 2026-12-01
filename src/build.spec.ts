@@ -497,7 +497,8 @@ function deps(world: World): Deps {
 					ok: false,
 					tail: red.report,
 					excerpt: red.excerpt,
-					fingerprint: red.fingerprint
+					fingerprint: red.fingerprint,
+					failing: red.failing
 				});
 			}
 			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
@@ -1826,13 +1827,9 @@ describe('buildFeature', () => {
 		]);
 	});
 
-	// what a red check prints: one failing test by name, then a duration line
-	const failingTest = (name: string, took = '1.2s') =>
-		[
-			` FAIL  src/${name}.spec.ts > ${name} > works`,
-			`AssertionError: no`,
-			` Duration  ${took}`
-		].join('\n');
+	// what a red check prints: one failing test by name, then a duration line; its file is one the Ticket's Session wrote, unless `file` says another
+	const failingTest = (name: string, took = '1.2s', file = 'ticket-2.txt') =>
+		[` FAIL  ${file} > ${name} > works`, `AssertionError: no`, ` Duration  ${took}`].join('\n');
 
 	it('stops the fix rounds when a round leaves the failure the round before left, and names the same failure in the draft, the Status note and the Logbook', async () => {
 		const world = makeWorld();
@@ -1886,6 +1883,175 @@ describe('buildFeature', () => {
 
 		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
 		expect(stops(world)).toMatchObject([{ cause: 'round count', rounds: 3, limit: 3 }]);
+	});
+
+	// The check as a spec scripts it: the world's red result, but green on each run `green` says yes to (the first run is 1); `seen` is how many Sessions had been asked when each check ran.
+	const checking = (world: World, green: (run: number) => boolean) => {
+		const inner = deps(world);
+		const seen: number[] = [];
+		let run = 0;
+		return {
+			seen,
+			deps: {
+				...inner,
+				runCheck: async (command: string, cwd: string, env: Env) => {
+					run += 1;
+					seen.push(world.asked.length);
+					const got = await inner.runCheck(command, cwd, env);
+					return green(run) ? { ok: true, tail: '' } : got;
+				}
+			}
+		};
+	};
+	// the fix rounds that ran, by their round
+	const fixRoundsOf = (world: World) => askedOf(world, 'fix').map((f) => f.round);
+	const flakes = (world: World) => world.logbook.all().filter((e) => e.kind === 'flaky');
+	const OTHER = 'src/other.spec.ts';
+	const OTHER_TEST = 'src/other.spec.ts > other > works';
+
+	it('runs the check once more on the same commit when no failing test is in a file the Feature changed, and a green re-run spends no fix round', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = failingTest('other', '1.0s', OTHER);
+		// the first check is red, its re-run and every check after it green
+		const run = checking(world, (n) => n >= 2);
+		const got = await buildFeature(run.deps, setup(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(world.checks.map((c) => c.command)).toEqual(Array(3).fill('make check'));
+		// no Session ran between the check and its re-run, so it is the same commit
+		expect(run.seen[0]).toBe(run.seen[1]);
+		expect(world.trees.messages(tree()).length).toBe(2);
+		expect(ledger(world).map((e) => e.step)).not.toContain('fix');
+		// the Logbook records the decision, naming the tests, and no round or stop
+		expect(flakes(world)).toEqual([
+			{
+				at: new Date(2026, 9, 30, 9).toISOString(),
+				feature: '1',
+				kind: 'flaky',
+				tests: [OTHER_TEST],
+				ticket: '2',
+				session: 'session-1'
+			}
+		]);
+		expect(world.logbook.all().some((e) => e.kind === 'checkRed' || e.kind === 'fixStopped')).toBe(
+			false
+		);
+		// the draft lists them in its check section, and the check does not fail
+		const body = world.host.pulls[0]?.body ?? '';
+		expect(body).toContain('## The check had a flake');
+		expect(body).toContain(`- after #2, 1 test:\n  - ${OTHER_TEST}`);
+		expect(body).not.toContain('## The check fails');
+		// the status names the re-run while it runs, as no round
+		expect(
+			world.doing.flatMap((d) =>
+				d.kind === 'building' && d.step === 'rerun'
+					? [[d.ticket, d.round, d.rounds, d.session]]
+					: []
+			)
+		).toEqual([['2', null, null, 'session-1']]);
+	});
+
+	it('goes on to the fix rounds when the re-run is red, and tells the Session the failing tests outside the Feature’s change', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = failingTest('other', '1.0s', OTHER);
+		await buildFeature(deps(world), setup(world), '1');
+
+		// the check, its re-run, round 1, and the check after it, which fails as the re-run did
+		expect(world.checks).toHaveLength(3);
+		expect(fixRoundsOf(world)).toEqual([1]);
+		const [first] = askedOf(world, 'fix');
+		expect(first?.outside).toEqual([OTHER_TEST]);
+		expect(first?.tail).toContain(`Failing tests (1):\n- ${OTHER_TEST}`);
+		expect(flakes(world)).toEqual([]);
+		// the round counts, and the stop names why the rounds ended
+		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1, limit: 3 }]);
+		expect(world.host.pulls[0]?.body).not.toContain('The check had a flake');
+	});
+
+	it('names only the tests outside the change when the re-run is red on some inside it too, and runs no re-run when one is inside from the first', async () => {
+		const inside = makeWorld();
+		inside.checkOk = false;
+		inside.checkOutput = [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
+		await buildFeature(deps(inside), setup(inside), '1');
+
+		// ticket-2.txt is the file the Session wrote: a test in it may be the Feature's own
+		expect(askedOf(inside, 'fix').map((f) => [f.round, f.outside])).toEqual([[1, undefined]]);
+		expect(inside.checks).toHaveLength(2);
+		expect(flakes(inside)).toEqual([]);
+
+		// a re-run that went red on a test in the Feature's change lists only the others
+		const again = makeWorld();
+		again.checkOk = false;
+		again.checkOutput = (run) =>
+			run === 1
+				? failingTest('other', '1.0s', OTHER)
+				: [failingTest('a'), failingTest('other', '1.0s', OTHER)].join('\n');
+		await buildFeature(deps(again), setup(again), '1');
+		expect(askedOf(again, 'fix')[0]?.outside).toEqual([OTHER_TEST]);
+	});
+
+	it('runs no re-run when the check names no failing test, or names one whose file it does not give', async () => {
+		const none = makeWorld();
+		none.checkOk = false;
+		none.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		await buildFeature(deps(none), setup(none), '1');
+		expect(fixRoundsOf(none)).toEqual([1, 2, 3]);
+		expect(none.checks).toHaveLength(4);
+
+		const nameless = makeWorld();
+		nameless.checkOk = false;
+		nameless.checkOutput = (run) => ` FAIL  works > ${String(run)}\nAssertionError: no`;
+		await buildFeature(deps(nameless), setup(nameless), '1');
+		expect(fixRoundsOf(nameless)).toEqual([1, 2, 3]);
+		expect(nameless.checks).toHaveLength(4);
+		expect(askedOf(nameless, 'fix').map((f) => f.outside)).toEqual([
+			undefined,
+			undefined,
+			undefined
+		]);
+		expect(flakes(nameless)).toEqual([]);
+	});
+
+	it('runs no re-run on a check that could not run', async () => {
+		const world = makeWorld();
+		world.checkBroken = true;
+		await buildFeature(deps(world), setup(world), '1');
+		expect(world.checks).toHaveLength(1);
+		expect(flakes(world)).toEqual([]);
+	});
+
+	it('runs the re-run once for the work, not before each round', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// another test fails after each round, always outside the change
+		world.checkOutput = (run) => failingTest(`t${String(run)}`, '1.0s', OTHER);
+		await buildFeature(deps(world), setup(world), '1');
+
+		// check 1, its re-run, then one check per round; the re-run's report is round 1's
+		expect(fixRoundsOf(world)).toEqual([1, 2, 3]);
+		expect(world.checks).toHaveLength(5);
+		expect(askedOf(world, 'fix')[0]?.tail).toContain('t2 > works');
+	});
+
+	it('reads the branch’s changed files over real git, a Session’s new file counting as the Feature’s change', async () => {
+		const world = makeGitWorld();
+		world.checkOk = false;
+		world.checkOutput = failingTest('a');
+		await buildFeature(deps(world), setup(world), '1');
+		// a test in the file the Session just wrote, which git has not tracked yet, is the Feature's: no re-run
+		expect(world.checks).toHaveLength(2);
+		expect(fixRoundsOf(world)).toEqual([1]);
+
+		const rerun = makeGitWorld(join(base, 'second'));
+		rerun.checkOk = false;
+		rerun.checkOutput = failingTest('other', '1.0s', OTHER);
+		const run = checking(rerun, (n) => n >= 2);
+		await buildFeature(run.deps, setup(rerun), '1');
+		expect(flakes(rerun)).toMatchObject([{ tests: [OTHER_TEST] }]);
+		expect(askedOf(rerun, 'fix')).toEqual([]);
 	});
 
 	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {

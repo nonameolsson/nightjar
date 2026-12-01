@@ -308,6 +308,15 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.diff(10)).toEqual({ text: whole.text.slice(0, 10), truncated: true });
 	});
 
+	it("lists the files the branch changes against its base, in its commits and not yet committed, and none of the base's own", async () => {
+		const { world, tree } = await fresh();
+		expect(await tree.branchFiles()).toEqual([]);
+		world.write(tree, 'b.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		world.write(tree, 'a.txt');
+		expect(await tree.branchFiles()).toEqual(['a.txt', 'b.txt']);
+	});
+
 	it('commits a Pull-check fix as a new commit with its round, and counts the fixes on the branch', async () => {
 		const { world, tree } = await fresh();
 		world.write(tree, 'a.txt');

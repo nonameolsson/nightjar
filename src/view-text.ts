@@ -20,6 +20,7 @@ export const elapsed = (ms: number) => {
 
 const STEP_TEXT: Readonly<Record<string, string>> = {
 	quick: 'Quick round',
+	rerun: 'Check re-run',
 	pullChecks: 'Pull-check fix',
 	conflicts: 'Conflict fix',
 	feedback: 'Feedback round',

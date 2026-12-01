@@ -37,6 +37,7 @@ export type SlotKind =
 	| 'preflight'
 	| 'build'
 	| 'quickRound'
+	| 'checkRerun'
 	| 'fixRound'
 	| 'stepRound'
 	| 'review'
@@ -50,6 +51,7 @@ const KINDS: Readonly<Record<Building['step'], SlotKind>> = {
 	preflight: 'preflight',
 	build: 'build',
 	quick: 'quickRound',
+	rerun: 'checkRerun',
 	fix: 'fixRound',
 	step: 'stepRound',
 	review: 'review',

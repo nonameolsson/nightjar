@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { gateReport, OUTPUT_CHARS, pullChecksReport, sandboxBlockedIn, type Gate } from './gate.js';
+import {
+	gateReport,
+	OUTPUT_CHARS,
+	pullChecksReport,
+	sandboxBlockedIn,
+	testFile,
+	type Gate
+} from './gate.js';
 
 const ESC = '\u001b';
 const red = (text: string) => `${ESC}[31m${ESC}[1m${text}${ESC}[22m${ESC}[39m`;
@@ -236,6 +243,20 @@ describe('gateReport', () => {
 		expect(report).toContain('src/a.ts:3:1 Error: no');
 	});
 
+	it('hands back the failing tests it names, once each, in order, for the flake re-run', () => {
+		const output = [
+			' FAIL  src/a.spec.ts > one',
+			' FAIL  src/b.spec.ts > two',
+			' FAIL  src/a.spec.ts > one'
+		];
+		expect(gateReport(output.join('\n'), {}, () => null).failing).toEqual([
+			'src/a.spec.ts > one',
+			'src/b.spec.ts > two'
+		]);
+		expect(gateReport('build failed\n', {}, () => null).failing).toEqual([]);
+		expect(gateReport(' FAIL  src/a.spec.ts > one', undefined, () => null).failing).toEqual([]);
+	});
+
 	it('reads no failing test without a gate, as for the setup command', () => {
 		const { report } = gateReport(' FAIL  setup > step', undefined, () => null);
 		expect(report).toBe('The output:\n FAIL  setup > step');
@@ -266,6 +287,24 @@ describe('gateReport', () => {
 		);
 		expect(sandboxBlockedIn(report)).toEqual([]);
 		expect(report).not.toContain('sandbox cannot run');
+	});
+});
+
+describe('testFile', () => {
+	it("gives the file a failing test's name starts with", () => {
+		expect(testFile('src/a.spec.ts > one > works')).toBe('src/a.spec.ts');
+		expect(testFile('src/a.spec.ts')).toBe('src/a.spec.ts');
+		expect(testFile('./e2e/b.spec.js > draws')).toBe('e2e/b.spec.js');
+	});
+
+	it('skips a Vitest project name before the file', () => {
+		expect(testFile('|unit| src/a.spec.ts > one')).toBe('src/a.spec.ts');
+	});
+
+	it('gives none for a name that names no file, or a dot only after the first >', () => {
+		expect(testFile('works > one')).toBeUndefined();
+		expect(testFile('adds > v1.2 works')).toBeUndefined();
+		expect(testFile('')).toBeUndefined();
 	});
 });
 

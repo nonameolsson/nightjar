@@ -201,9 +201,17 @@ ${c.ticket.body}
 ${quote(c.ticketComments)}`;
 }
 
-// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set.
-function redRules(report: string, quick: string | undefined): string {
+// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again.
+function redRules(
+	report: string,
+	quick: string | undefined,
+	outside: readonly string[] = []
+): string {
 	const blocked = sandboxBlockedIn(report);
+	const unrelated =
+		outside.length === 0
+			? ''
+			: `\n- These failing tests are in files your Feature's change did not touch, and they failed again when Nightjar ran the check a second time on the same commit:\n${outside.map((name) => `  - ${name}`).join('\n')}\n  Fix them only if your change caused them. Otherwise leave them alone and name them in your answer.`;
 	const cannotRun =
 		blocked.length === 0
 			? ''
@@ -217,21 +225,22 @@ function redRules(report: string, quick: string | undefined): string {
 - Answer with the same structured output as in your last answer: a summary of what you changed (one line, then detail), or, when you cannot fix it from here, the outcome that hands the work back, each question with the answer you recommend.
 - ${runFirst}, and fix what they report: a fix that breaks them costs a round, and this may be the last.
 - The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
-- Do not fix broken tests your change did not touch. Name them in your answer instead.
+- Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}
 - The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.`;
 }
 
-// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers.
+// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names the failing tests the Feature's change did not touch, when the check's re-run left them red.
 export function fixPrompt(
 	round: number,
 	rounds: number,
 	check: string,
 	tail: string,
-	quick?: string
+	quick?: string,
+	outside?: readonly string[]
 ): string {
 	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. These are the rules:
 
-${redRules(tail, quick)}
+${redRules(tail, quick, outside)}
 
 ${tail}`;
 }

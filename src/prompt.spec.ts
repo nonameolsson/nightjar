@@ -247,6 +247,28 @@ describe('fixPrompt', () => {
 	});
 });
 
+describe('fixPrompt with failing tests outside the Feature’s change', () => {
+	it('names them as ones to fix only if the change caused them, after a re-run that stayed red', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', undefined, [
+			'src/other.spec.ts > other > works'
+		]);
+		expect(fix).toContain("files your Feature's change did not touch");
+		expect(fix).toContain(
+			'failed again when Nightjar ran the check a second time on the same commit'
+		);
+		expect(fix).toContain('  - src/other.spec.ts > other > works');
+		expect(fix).toContain('Fix them only if your change caused them');
+		expect(fix).toContain('name them in your answer');
+	});
+
+	it('says nothing of it when no test is outside the change', () => {
+		expect(fixPrompt(1, 3, 'make check', 'lint: 1 problem')).not.toContain('second time');
+		expect(fixPrompt(1, 3, 'make check', 'lint: 1 problem', undefined, [])).not.toContain(
+			'second time'
+		);
+	});
+});
+
 describe('fixPrompt with a quick command', () => {
 	it('asks for the quick command to be run before the answer', () => {
 		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', 'npm run typecheck');

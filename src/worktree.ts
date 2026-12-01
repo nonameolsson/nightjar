@@ -217,6 +217,8 @@ export interface Worktree {
 	behindBase(): Promise<boolean>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
 	changed(): Promise<string[]>;
+	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
+	branchFiles(): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -616,6 +618,13 @@ export class GitWorktree implements Worktree {
 
 	async behindBase(): Promise<boolean> {
 		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
+	}
+
+	// The files the branch changed against its base, committed or not, which the flake re-run reads.
+	async branchFiles(): Promise<string[]> {
+		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`]);
+		const files = [...committed.split('\n').filter((l) => l !== ''), ...(await this.changed())];
+		return [...new Set(files)].sort();
 	}
 
 	async changed(): Promise<string[]> {

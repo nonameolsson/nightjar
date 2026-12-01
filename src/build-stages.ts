@@ -58,6 +58,8 @@ export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, '
 		setup: null,
 		build: 'tickets',
 		quick: resumed,
+		// the check run again before a fix round belongs to the work it checks
+		rerun: resumed,
 		fix: resumed,
 		step: 'steps',
 		review: 'review',

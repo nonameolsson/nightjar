@@ -214,7 +214,16 @@ function fingerprintOf(lines: readonly string[], found: Found): string {
 	return `output:\n${lines.slice(-TAIL).map(untimed).join('\n')}`;
 }
 
+// The file a failing test's name starts with, as Vitest names it (` src/a.spec.ts > a > works`, or `|unit| src/a.spec.ts > a` with a project); undefined for a name that names no file.
+export function testFile(name: string): string | undefined {
+	const head = name.split('>')[0] ?? '';
+	const file = head.split(/\s+/).find((word) => /^[^\s|]*[\w@-]\.[A-Za-z]\w*$/.test(word));
+	return file?.replace(/^\.\//, '');
+}
+
 export interface GateReport {
+	// the failing tests the report names, once each, in order
+	readonly failing: readonly string[];
 	// what a fix round gets: the red stages, the failing tests and their error blocks, where the whole output is, and the output cut from the middle
 	readonly report: string;
 	// what a person reads on the draft: the red stages, the failing tests and the files the failing lines name, and the end of the output
@@ -254,6 +263,7 @@ export function gateReport(
 		)
 	};
 	return {
+		failing: found.failing,
 		report: report(lines, found, saved),
 		excerpt: excerpt(lines, found),
 		fingerprint: fingerprintOf(lines, found)

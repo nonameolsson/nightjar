@@ -85,6 +85,34 @@ describe('a Ticket that needed a Quick round', () => {
 		expect(runCard(partsOf(quick, null), () => '')).toContain('1 Quick round, 1 fix round');
 	});
 
+	it('keeps a flake decision in its Ticket, which the check re-run left green', () => {
+		const flaky = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'flaky', tests: ['src/a.spec.ts > one'], ticket: '1' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		expect(shape(flaky)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 4 }
+		]);
+	});
+
+	it('shows a running check re-run in its Ticket', () => {
+		const live: Building = {
+			kind: 'building',
+			feature: '9',
+			ticket: '1',
+			step: 'rerun',
+			round: null,
+			rounds: null,
+			session: 's',
+			startedAt: at()
+		};
+		expect(shape(book(decision({ kind: 'ticketStarted', ticket: '1' })), live)).toEqual([
+			{ name: 'Ticket #1', state: 'live', said: 'building now', visits: 1, items: 1 }
+		]);
+	});
+
 	it('shows a running Quick round in its Ticket', () => {
 		const live: Building = {
 			kind: 'building',

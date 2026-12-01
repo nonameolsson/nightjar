@@ -68,6 +68,11 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line: `Quick check \`${entry.command}\` red, so Quick round ${String(entry.round)} of ${String(entry.rounds)}`,
 				more: { label: 'Quick check output', text: entry.report }
 			};
+		case 'flaky':
+			return {
+				line: `Check red on ${count(entry.tests.length, 'test')} outside the Feature's change, green on its re-run: flaky, so no fix round`,
+				more: { label: 'Flaky tests', text: entry.tests.join('\n') }
+			};
 		case 'fixStopped': {
 			const clause = stopClause(entry);
 			return { line: `${clause.charAt(0).toUpperCase()}${clause.slice(1)}` };

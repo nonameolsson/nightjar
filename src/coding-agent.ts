@@ -154,6 +154,8 @@ export interface FixRequest extends Work {
 	readonly tail: string;
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of QUICK_ROUNDS
 	readonly quick?: string;
+	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
+	readonly outside?: readonly string[];
 	// the most minutes the Session may run, what is left of its work's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
 }
@@ -470,7 +472,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					setup.limits.fixRounds,
 					setup.check,
 					req.tail,
-					setup.quickCheck
+					setup.quickCheck,
+					req.outside
 				);
 			}
 			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail);

@@ -40,6 +40,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		round: z.number(),
 		rounds: z.number()
 	}),
+	// the check was red on failing tests none in a file the Feature changed, and its re-run on the same commit was green: `tests` are the flaky ones, and no fix round was spent
+	z.object({ kind: z.literal('flaky'), tests: z.array(z.string()) }),
 	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
 	z.object({
 		kind: z.literal('fixStopped'),

@@ -13,6 +13,8 @@ export interface CheckResult {
 	readonly excerpt?: string;
 	// what tells this failure from another, whatever its timings (src/gate.ts)
 	readonly fingerprint?: string;
+	// the failing tests the output names (src/gate.ts), once each; the flake re-run asks whether the Feature changed their files
+	readonly failing?: readonly string[];
 	// the check never ran: the shell could not start it, or could not find or run a command it names (exit 126 or 127). A Session cannot fix the machine, so no fix round is spent on it.
 	readonly broken?: true;
 }
@@ -97,6 +99,7 @@ export function runCheck(
 				tail: red.report,
 				excerpt: red.excerpt,
 				fingerprint: red.fingerprint,
+				failing: red.failing,
 				...(code !== null && COULD_NOT_RUN.has(code) ? { broken: true as const } : {})
 			});
 		});

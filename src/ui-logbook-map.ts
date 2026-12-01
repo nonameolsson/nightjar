@@ -39,7 +39,7 @@ export interface Part {
 
 // The live build's step, as the part it works in.
 function liveKey(doing: Building): string {
-	if (doing.ticket !== null && ['build', 'quick', 'fix'].includes(doing.step)) {
+	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
 	const own: Readonly<Record<string, string>> = {
@@ -86,6 +86,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'thrownAway':
 		case 'quickRed':
 		case 'checkRed':
+		case 'flaky':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
@@ -147,6 +148,8 @@ function standingOf(e: LogbookEntry): { state: PartState; said: string } | null 
 				state: 'neutral',
 				said: `check red, fix round ${String(e.round)} of ${String(e.rounds)}`
 			};
+		case 'flaky':
+			return { state: 'neutral', said: 'check flaky, green on re-run' };
 		case 'fixStopped':
 			return { state: 'neutral', said: `fix rounds ended: ${e.cause}` };
 		case 'thrownAway':
