@@ -90,7 +90,8 @@ import {
 } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
 import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './ui-logbook-map.js';
-import { MAP_SCRIPT } from './ui-map.js';
+import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
+import { MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
@@ -741,6 +742,10 @@ const EGG_OF: Record<TicketProgress['state'], Egg> = {
 	waiting: 'need'
 };
 
+// A build's ring by its own Tickets: those built out of all it holds
+const ticketsRing = (tickets: readonly TicketProgress[]) =>
+	progressRing(tickets.filter((t) => t.state === 'built').length, tickets.length);
+
 // `k of N` and what it counts under a row of eggs, one per Ticket; "?" and no eggs without a count
 function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): string {
 	if (p === null) return '<p class="meta progress">count unknown</p>';
@@ -1272,7 +1277,7 @@ function nest(
 	under = ''
 ): string {
 	const below = under === '' ? '' : `<div class="under">${under}</div>`;
-	return `<article class="entry ${cls}"><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return `<article class="entry ${cls}"${card.id === '' ? '' : ` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): string {
@@ -1283,7 +1288,7 @@ function buildingCard(card: BuildingCard, links: Links): string {
 		card,
 		links,
 		card.progress === null ? '' : progressHtml(card.progress, tickets),
-		`<p class="label">${card.finishing ? 'Finishing' : 'Building'}</p><p>${stepLine(doing)}</p>${earlierHtml(card)}`,
+		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : 'Building'}</p><p>${stepLine(doing)}</p>${earlierHtml(card)}`,
 		`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)
@@ -1869,7 +1874,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 	const body = rows
 		.map(
 			(r, i) =>
-				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(STANDINGS.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}">` +
+				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(STANDINGS.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}" data-built="${r.progress === null ? '' : String(r.progress.built)}">` +
 				`<td>${r.card.id === '' ? '' : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${label(r.state)}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : ` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? '' : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 		)
 		.join('');
@@ -2030,10 +2035,12 @@ const PAGE = (panels: string, links: Links) => {
 <p id="live" class="sr" role="status"></p>
 <div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
+<section id="away" aria-label="While you were away" hidden></section>
 <div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="board" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
 <script>${FEATURE_SCRIPT}</script>
+<script>${GLANCE_SCRIPT}</script>
 </body>
 </html>
 `;
@@ -2267,6 +2274,7 @@ new EventSource('/events').onmessage = (e) => {
 	// the folds the person opened, by key, open again after the swap
 	const foldOf = (d) => (d.dataset && d.dataset.key) || null;
 	const opened = Array.from(document.querySelectorAll('details[open][data-key]')).map(foldOf).filter(Boolean);
+	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;
 	const [top, main] = JSON.parse(e.data).split(MAIN);
 	document.getElementById('top').innerHTML = top;
 	panels.innerHTML = main;
@@ -2287,12 +2295,144 @@ new EventSource('/events').onmessage = (e) => {
 	applyHelp();
 	applyFolds();
 	tick();
+	// the glance script, when the page has it, marks what this event moved
+	if (typeof glanceAfter === 'function') glanceAfter(before);
 };
 applyTable();
 announce();
 applyFolds();
 tick();
 setInterval(tick, 1000);
+`;
+
+// The Board's glance: the tab's title and icon, the cards that land on a live event, and what changed while the person was away. The panels script calls glanceBefore and glanceAfter around each swap.
+const GLANCE_SCRIPT = `
+// The tab says how many Features wait on the person, in its title and as an amber dot on its icon, drawn in the page's own tokens.
+const glanceOf = ${String(glanceOf)};
+const changesSince = ${String(changesSince)};
+const changesText = ${String(changesText)};
+const tabTitle = ${String(tabTitle)};
+const tabIcon = ${String(tabIcon)};
+const repoName = () => { const h = document.querySelector('#top h1'); return h ? h.textContent.trim() : ''; };
+const rowsNow = () => Array.from(document.querySelectorAll('tr[data-id]')).filter((r) => r.dataset.id).map((r) => ({ id: r.dataset.id, state: r.dataset.state, built: r.dataset.built ? Number(r.dataset.built) : null }));
+let iconWas = '';
+function applyTab() {
+	const waiting = document.querySelectorAll('tr[data-state="waiting"]').length;
+	document.title = tabTitle(waiting, repoName());
+	const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+	const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);
+	if (href === iconWas) return;
+	iconWas = href;
+	let icon = document.getElementById('icon');
+	if (!icon) {
+		icon = document.createElement('link');
+		icon.id = 'icon';
+		icon.rel = 'icon';
+		document.head.append(icon);
+	}
+	icon.href = href;
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
+// A card that moved into Pull request or Waiting on you on this event lands there once, and its Mat's count pulses once; the style stills both under reduced motion.
+function glanceBefore() { return new Map(rowsNow().map((r) => [r.id, r.state])); }
+function arrive(before) {
+	const landed = new Set();
+	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+		const mat = card.closest('.mat');
+		const now = mat ? mat.dataset.state : '';
+		const was = before.get(card.dataset.id);
+		if (was && was !== now && (now === 'pull' || now === 'waiting')) {
+			card.classList.add('arrived');
+			landed.add(now);
+		}
+	}
+	for (const s of landed) {
+		const tally = document.querySelector('.mat[data-state="' + s + '"] .tally');
+		if (tally) tally.classList.add('pulse');
+	}
+}
+// While you were away: what the person last saw is kept in local storage while the page is in view; on coming back, a line says what changed since, each part a button to its first card, and those cards are ringed until the person says they have seen them.
+const away = document.getElementById('away');
+const seenKey = () => 'nightjar-seen:' + repoName();
+let fresh = new Map();
+function remember(always) {
+	if (!always && document.visibilityState !== 'visible') return;
+	try { localStorage.setItem(seenKey(), JSON.stringify({ at: Date.now(), f: glanceOf(rowsNow()) })); } catch {}
+}
+function sinceText(at) {
+	const then = new Date(at);
+	const now = new Date();
+	const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+	if (then.toDateString() === now.toDateString()) return time;
+	if (now - then < 6 * 86400000) return then.toLocaleDateString([], { weekday: 'short' }) + ' ' + time;
+	return then.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
+}
+function applyFresh() {
+	for (const card of document.querySelectorAll('article.entry[data-id]')) card.classList.toggle('fresh', fresh.has(card.dataset.id));
+}
+function welcome() {
+	let kept = null;
+	try { kept = JSON.parse(localStorage.getItem(seenKey())); } catch {}
+	if (!kept || !kept.f) return;
+	const c = changesSince(kept.f, rowsNow());
+	const parts = changesText(c);
+	if (!parts.length) return;
+	fresh = new Map();
+	for (const id of c.builtIn) fresh.set(id, 'built');
+	for (const k of ['pull', 'merged', 'waiting']) for (const id of c[k]) fresh.set(id, k);
+	const line = document.createElement('p');
+	line.append('Since ' + sinceText(kept.at) + ': ');
+	parts.forEach(([k, words], i) => {
+		if (i) line.append(i === parts.length - 1 ? ' and ' : ', ');
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.dataset.away = k;
+		b.textContent = words;
+		line.append(b);
+	});
+	const seen = document.createElement('button');
+	seen.type = 'button';
+	seen.className = 'seen';
+	seen.dataset.seen = 'away';
+	seen.textContent = 'Seen';
+	away.replaceChildren(line, seen);
+	away.hidden = false;
+	applyFresh();
+}
+away.addEventListener('click', (e) => {
+	const b = e.target.closest('button');
+	if (!b) return;
+	if (b.dataset.seen) {
+		fresh = new Map();
+		away.hidden = true;
+		away.replaceChildren();
+		applyFresh();
+		remember(true);
+		panels.focus();
+		return;
+	}
+	showView('board');
+	const id = Array.from(fresh).find(([, k]) => k === b.dataset.away);
+	const card = id && document.querySelector('article.entry[data-id="' + CSS.escape(id[0]) + '"]');
+	if (!card) return;
+	card.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	const first = card.querySelector('button, a[href]');
+	if (first) first.focus({ preventScroll: true });
+});
+document.addEventListener('visibilitychange', () => {
+	if (document.visibilityState === 'hidden') remember(true);
+	else welcome();
+});
+addEventListener('pagehide', () => remember(true));
+function glanceAfter(before) {
+	applyTab();
+	if (before) arrive(before);
+	applyFresh();
+	remember();
+}
+applyTab();
+welcome();
+remember();
 `;
 
 // The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
@@ -2536,7 +2676,8 @@ export function logbookMain(
 		parts,
 		book,
 		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
-		(entry) => decisionLine(entry, links)
+		(entry) => decisionLine(entry, links),
+		doing === null ? '' : ticketsRing(doing.tickets ?? [])
 	);
 	return (
 		head +

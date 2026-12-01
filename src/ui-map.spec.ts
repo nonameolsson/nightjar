@@ -6,6 +6,7 @@ import {
 	MAP_SCRIPT,
 	mapRegion,
 	nameLines,
+	progressRing,
 	viewSwitchHead,
 	wrap
 } from './ui-map.js';
@@ -69,5 +70,28 @@ describe('the drawing a map is made of', () => {
 		expect(MAP_SCRIPT).toContain('if (region && kept) region.scrollLeft = x;');
 		// it runs as written in the page: no backtick or template in it to break the string it lives in
 		expect(() => new Script(MAP_SCRIPT)).not.toThrow();
+	});
+});
+
+describe('the ring of a build in flight', () => {
+	it('fills by the Tickets built out of all, and says so in words', () => {
+		const ring = progressRing(2, 3);
+		expect(ring).toContain('role="img" aria-label="2 of 3 Tickets built"');
+		// the arc runs two thirds of the way round, from the top
+		expect(ring).toMatch(
+			/<circle class="ring-done"[^>]*pathLength="100" stroke-dasharray="66\.7 100"/
+		);
+		expect(ring).toContain('<circle class="ring-track"');
+	});
+
+	it('is empty with nothing built, full with all built, and never fuller than the count', () => {
+		expect(progressRing(0, 4)).not.toContain('ring-done');
+		expect(progressRing(4, 4)).toContain('stroke-dasharray="100 100"');
+		expect(progressRing(5, 4)).toContain('stroke-dasharray="100 100"');
+		expect(progressRing(1, 1)).toContain('aria-label="1 of 1 Ticket built"');
+	});
+
+	it('draws no ring when there is no Ticket to count', () => {
+		expect(progressRing(0, 0)).toBe('');
 	});
 });

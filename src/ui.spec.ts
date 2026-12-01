@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
+import { runInNewContext, Script } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
@@ -271,6 +271,9 @@ describe('nightjar ui page', () => {
 		// the ledger holds 3 built sessions, but the branch is 3 of the Feature's 4
 		expect(card(board, 'Done one')).toContain('3 of 4 built by the end of this run');
 		expect(card(board, 'Old one')).toContain('>count unknown<');
+		// each row holds its Tickets built for the glance to compare, and nothing when the count is unknown
+		expect(row('Billing')).toContain('data-built="2"');
+		expect(row('Unknown')).toContain('data-built=""');
 		// #8 failed and is queued again: it sits in the Queue, its failed run on its card
 		expect(card(board, 'Retry')).toContain('entry queue');
 		expect(card(board, 'Retry')).toContain(
@@ -1616,9 +1619,25 @@ describe('nightjar ui board', () => {
 			const page = (await get('/')).text;
 			const building = mat(page);
 			expect(building).toContain('<i class="tally">2</i>');
-			expect(building.match(/<article class="entry building">/g)).toHaveLength(2);
+			expect(building.match(/<article class="entry building" data-id="1[25]">/g)).toHaveLength(2);
 			expect(building.indexOf('Feature 12')).toBeLessThan(building.indexOf('Feature 15'));
 			expect(page.match(/<tr data-state="building"/g)).toHaveLength(2);
+		});
+
+		it('leads a building card with a ring that fills by its Tickets built, and says the count', async () => {
+			status().doing({
+				...build('12', 'first', new Date(2026, 9, 30, 8, 0)),
+				tickets: [
+					{ id: '1', title: 'One', state: 'built' },
+					{ id: '2', title: 'Two', state: 'building' },
+					{ id: '3', title: 'Three', state: 'waiting' }
+				]
+			});
+			await open();
+			const card = mat((await get('/')).text);
+			expect(card).toMatch(
+				/<p class="label"><svg class="ring"[^>]*role="img" aria-label="1 of 3 Tickets built">.*?stroke-dasharray="33\.3 100".*?<\/svg>Building<\/p>/
+			);
 		});
 
 		it("says a paused run's running build is finishing", async () => {
@@ -2760,7 +2779,27 @@ describe('nightjar ui guidance and links', () => {
 	it('keeps the run state and the view switcher outside the scrolling content', async () => {
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toMatch(/<div id="top">.*<header>.*<\/div>\s*<div id="scroll"/s);
+		// the line of what changed while the person was away sits with them, outside the scroll
+		expect(page).toMatch(
+			/<div id="top">.*<header>.*<\/div>\s*<section id="away" aria-label="While you were away" hidden><\/section>\s*<div id="scroll"/s
+		);
+	});
+
+	it('carries the glance in a script of its own, which the panels script calls around each swap only when it is there', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const scripts = page
+			.split('<script>')
+			.slice(1)
+			.map((c) => c.split('</script>')[0] ?? '');
+		const glance = scripts.find((c) => c.includes('function glanceAfter(')) ?? '';
+		expect(glance).not.toBe('');
+		expect(() => new Script(glance)).not.toThrow();
+		// it counts Features waiting on the person from the Table's rows, and keeps what they saw per repo, nowhere but this browser
+		expect(glance).toContain('tr[data-state="waiting"]');
+		expect(glance).toContain("'nightjar-seen:' + repoName()");
+		expect(scripts[0]).toContain("typeof glanceBefore === 'function' ? glanceBefore() : null");
+		expect(scripts[0]).toContain("if (typeof glanceAfter === 'function') glanceAfter(before);");
 	});
 
 	it('says how to start Nightjar when it is off', async () => {
@@ -3217,6 +3256,10 @@ describe('nightjar ui Logbook page', () => {
 		expect(live).toContain('<span class="label">Building now</span> Ticket 1 of 1, build');
 		expect(live).toContain('<a class="open" href="/sessions/sess-3">Open this Session</a>');
 		expect(page.indexOf('Draft pull request opened')).toBeLessThan(page.indexOf('class="live"'));
+		// where it stands leads with the ring of its Tickets: none of one built yet
+		expect(page).toMatch(
+			/<p class="lb-standing lb-is-live"><svg class="ring"[^>]*aria-label="0 of 1 Ticket built"><circle class="ring-track"[^>]*\/><\/svg><strong>Building now<\/strong>/
+		);
 		// another Feature's build is not this one's
 		expect(drawn('262')).not.toContain('class="live"');
 	});

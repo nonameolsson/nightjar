@@ -224,6 +224,12 @@ The page never scrolls as a whole: the bar (the mark, Board / Table / Overview, 
 
 **The Board is for triage.** It holds six Mats, one per Standing, in the order a Feature moves: Shelf, Queue, Building, Waiting on you, Pull request, Merged. That is their order in the page's source, so Tab and a screen reader meet them left to right. The Board is a size container (`board`). When it is at least 1200px wide, the Mats stand side by side, each an equal share of the width with a 12px gap; each Mat holds one card per row, a card's parts stack (title, time and cost, Standing, what it says, Tickets) with its clock on the left, and its Steps bar wraps. Below 1200px the Mats stack, 20px apart, in the order that puts what needs the person first: Waiting on you, Building, Pull request, Queue, Shelf, Merged. CSS `order` moves them; the source order stays. Stacked, a Mat's cards fill a grid of as many as fit, at least 280px each (420px in Waiting on you, whose cards carry a reason and a Next step).
 
+**The Board greets the person back.** While the Board is in view, the browser keeps what the person can see (each Feature's Standing and its Tickets built, from the Table's rows) in local storage, by repo, and nowhere else. When they come back (a reload, a new tab, or the tab in view again), a line between the run header and the content says what changed since then, only for Features they saw before: "Since 6:02 PM: 3 Tickets built, 1 pull request opened and 1 Feature needs you". It sits on Building Blue's wash over a Hairline of its hue; each part is a button, underlined, that shows the Board and moves focus to the first card it names; the cards it names wear a 2px ring of their Standing's hue until the person presses Seen, which clears the line and keeps what they see now. A day other than today adds the weekday, a week or more the date. With nothing changed, there is no line.
+
+The tab says who waits: its title leads with the count of Features in Waiting on you ("(2) nightjar · o/app"), and its icon, a Paper crescent on an Ink tile drawn from the page's own tokens, carries an amber dot while any Feature waits. Neither changes while nothing waits on the person.
+
+When a live event moves a Feature into Pull request or Waiting on you, its card lands there once (it drops 8px into place and fades in, 480ms, ease-out) and that Mat's count pill pulses once (a 2px ring of the Mat's hue widens and fades, 900ms). No other move animates; both are off under reduced motion.
+
 **The Table is for comparing**: one 40px line per Feature, no cell wraps, the title and outcome cut with an ellipsis (the whole text in their `title`) while an action always stays in view; the Standing is its word after a dot of its hue, then the next mover; time and cost are right-aligned; the Progress cell lays the Tickets, the Steps bar and its words on one line. It scrolls sideways below a 36rem minimum. **The Overview** is a section of plain lines per Standing, each washed and edged in its Standing's hue like its Mat, under a 13px, 600 heading led by the Mat's mark and followed by the same count pill; the Current build takes Building's hue and mark. The week's counts above them stay on Paper.
 
 The Session page and the Logbook page share the bar (with a way back to the Board) and the scrolling region, and use the same column. Spacing steps are 4, 8, 12, 16 and 24px (off the scale: a stacked Mat's bottom margin is 20px and the gap between its cards 10px). Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
@@ -273,6 +279,8 @@ Who moves next, on every card but a Merged one, as a 10px mark and a word in Ink
 ### Status Mark
 
 14px, circular, one per Ticket, the Hue-Plus-Shape forms above. Waiting is a dashed 1.5px Pending ring. Building now's stepper in the drawer uses a 12px mark in the same forms.
+
+A build in flight leads its card's Building word, and the Logbook's Building now line, with a progress ring: a 14px ring whose Building Blue arc runs clockwise from the top by its Tickets built out of all (2 of 3 is two thirds round), over a track of Building Blue mixed into Paper by `--edge`. The ring is the measure, never fuller than the count, and says it in its label ("2 of 3 Tickets built"). A build with no Tickets has no ring, and the Logbook falls back to the half-filled mark. A Mat's head keeps the half-filled ring: it marks the Standing, not one build.
 
 ### Steps Bar
 
@@ -332,7 +340,7 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 - **Do** keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.
 - **Do** set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px) and keep tabular figures.
 - **Do** make every control at least 24px tall, 44px under `pointer: coarse`, and show Focus Blue's 2px ring on keyboard focus.
-- **Do** honour `prefers-reduced-motion`: the live blip switches off.
+- **Do** honour `prefers-reduced-motion`: the live blip, a card's landing and a count's pulse all switch off, and the away line's jump scrolls without easing.
 
 ### Don't:
 

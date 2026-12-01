@@ -16,6 +16,13 @@ a { color: inherit; text-underline-offset: 2px; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .bar { align-items: center; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; flex: none; gap: 4px; min-height: 40px; padding: 6px var(--gut); }
 #top { background: var(--bg); border-bottom: 1px solid var(--line); flex: none; padding: 0 var(--gut); }
+#away { align-items: center; background: color-mix(in oklab, var(--blue) var(--wash), var(--bg)); border-bottom: 1px solid color-mix(in oklab, var(--blue) var(--edge), var(--line)); display: flex; flex: none; flex-wrap: wrap; font-size: 13px; gap: 8px 16px; padding: 8px var(--gut); }
+#away[hidden] { display: none; }
+#away p { margin: 0; }
+#away p button { background: none; border: 0; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; min-height: 24px; padding: 0; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--blue) var(--edge), var(--line)); text-underline-offset: 3px; }
+#away p button:hover { text-decoration-color: currentColor; }
+#away button.seen { background: var(--bg); border: 1px solid color-mix(in oklab, var(--blue) var(--edge), var(--line)); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: 12.5px; height: 28px; margin-left: auto; min-height: 24px; padding: 0 12px; }
+#away button.seen:hover { border-color: var(--blue); }
 #scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 #scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .elsewhere { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
@@ -108,6 +115,10 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .eggcell .meta { font-size: 12px; margin-top: 4px; }
 .now .label { align-items: center; display: flex; font-size: 12.5px; font-weight: 500; }
 .now .label .egg { margin-right: 6px; }
+.ring { flex: none; overflow: visible; }
+.now .label .ring { margin-right: 6px; }
+.ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
+.ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
 .mover { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 500; gap: 6px; }
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
@@ -488,7 +499,7 @@ header + .meta { margin: 2px 0 0; }
 .wf-box .book { margin-top: 12px; }
 .wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
 .wm-fault { color: var(--fault); }
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } }
 .mat { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; padding: 8px 10px 10px; }
 .tally { background: color-mix(in oklab, var(--h) 80%, var(--ink)); border-radius: 9999px; color: var(--on-fill); font-weight: 600; min-width: 20px; padding: 1px 7px; text-align: center; }
 .mat .sentence { color: var(--ink); }
@@ -523,6 +534,11 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .wm-svg .wm-on > .wm-box, .wm-svg g[class] > a.wm-on > .wm-box { stroke: var(--ink); }
 .wf-swatch-own { background: color-mix(in oklab, var(--blue) var(--wash-strong), var(--bg)); border-color: var(--blue); }
 .lb-standing { background: color-mix(in oklab, var(--h, var(--muted)) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); border-radius: 8px; padding: 8px 12px; width: fit-content; }
+.mat .entry.fresh { border-color: var(--h); outline: 2px solid color-mix(in oklab, var(--h) var(--edge), transparent); outline-offset: 1px; }
+.entry.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
+.tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes land { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
 	.mat { flex: 1 1 0; margin-bottom: 0; min-width: 0; }

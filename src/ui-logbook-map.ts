@@ -455,15 +455,16 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): string {
 	);
 }
 
-// Where the build stands, as a line under the page's heading: building now, or the last decision that left it with a person, stopped it, opened its pull request or paused it.
+// Where the build stands, as a line under the page's heading: building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it.
 export function standingLine(
 	parts: readonly Part[],
 	book: LogbookView,
 	liveText: string | null,
-	said: (entry: LogbookEntry) => string
+	said: (entry: LogbookEntry) => string,
+	ring = ''
 ): string {
 	if (liveText !== null) {
-		return `<p class="lb-standing lb-is-live">${stateIcon('live')}<strong>Building now</strong> ${liveText}</p>`;
+		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> ${liveText}</p>`;
 	}
 	const last = [...book.items]
 		.reverse()

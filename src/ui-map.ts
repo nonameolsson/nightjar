@@ -4,6 +4,21 @@ import { escapeHtml as escape } from './markdown.js';
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number) => String(Math.round(value * 10) / 10);
 
+// A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. No Tickets, no ring.
+export function progressRing(built: number, total: number): string {
+	if (total <= 0) return '';
+	const share = Math.min(1, Math.max(0, built / total));
+	const said = `${String(built)} of ${String(total)} ${total === 1 ? 'Ticket' : 'Tickets'} built`;
+	const done =
+		share === 0
+			? ''
+			: `<circle class="ring-done" cx="7" cy="7" r="5" pathLength="100" stroke-dasharray="${n(share * 100)} 100" transform="rotate(-90 7 7)"/>`;
+	return (
+		`<svg class="ring" viewBox="0 0 14 14" width="14" height="14" role="img" aria-label="${said}">` +
+		`<circle class="ring-track" cx="7" cy="7" r="5"/>${done}</svg>`
+	);
+}
+
 // the characters of a 13px name that fit on one line of a 140-wide box
 export const FITS = 16;
 // a name takes at most two lines in its box; the whole name is in its detail
