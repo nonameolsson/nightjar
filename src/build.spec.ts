@@ -2098,13 +2098,19 @@ describe('buildFeature', () => {
 		expect(body).not.toContain('outside this Feature');
 	});
 
-	it('names the Ticket after which the check fails by its reference in the pull request', async () => {
+	it('names the Ticket after which the check fails by its reference, in one headline everywhere', async () => {
 		const world = makeWorld();
 		world.tracker.reference = (id) => ({ id, text: `AB#${id}` });
 		world.checkOk = false;
 		await buildFeature(deps(world), setup(world), '1');
 		expect(world.host.pulls[0]?.body).toContain('After AB#2, `make check` still fails');
 		expect(world.tracker.said('1')[0]).toContain('The check fails after #2.');
+		// the headline is one sentence: the comment, the Status note and the pull request body open with it alike
+		const headline =
+			'**Waiting on you**: Stopped after AB#2: the check fails, and 3 fix rounds did not mend it.';
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
 	});
 
 	it('pauses before a session once the day has spent its limit, and gives the Go back', async () => {

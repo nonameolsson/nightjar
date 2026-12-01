@@ -1577,19 +1577,18 @@ class FeatureRun {
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
 			complete && this.workflow?.workflow.output === 'note' ? this.workflow.name : null;
-		// the Tracker says a Ticket as #N, and the pull request as the Tracker's reference to it; they read alike where the two are the same
-		const stoppedWith = (name: (id: ItemId) => string): string | null =>
+		// one sentence, naming Tickets by the Tracker's reference, so the comment, the Status note and the pull request body read identically
+		const stopped =
 			!paused && (left.length > 0 || red !== null || repeated !== '')
 				? stoppedSentence({
 						left,
 						red,
 						repeated: last.kind === 'repeated' ? last.why : null,
-						name
+						name: (n) => tracker.reference(n).text
 					})
 				: null;
-		const stopped = stoppedWith(hash);
 		const handedFor =
-			stoppedWith((n) => tracker.reference(n).text) ??
+			stopped ??
 			(handsReview && open !== null
 				? reviewSentence(open)
 				: noteName !== null
