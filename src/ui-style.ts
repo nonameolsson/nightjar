@@ -343,7 +343,8 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .wm h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 8px; overflow-wrap: anywhere; }
 .wm h2 small { font-weight: 400; }
 .wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
-.wm-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 6px 0; padding: 0; }
+.wm-tag { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; padding: 1px 8px; }
 .wm-tags:empty, .wm-details:empty { display: none; }
 .wm-details { list-style: none; margin: 10px 0 0; padding: 0; }
 .wm-details summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }

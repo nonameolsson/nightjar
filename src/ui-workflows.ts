@@ -138,6 +138,8 @@ export interface WorkflowMap {
 	readonly exits: readonly Exit[];
 	// the pause for the day's budget or minutes: a note on the loop, never an exit, as the run comes back to it on its own
 	readonly pause: string;
+	// what the Workflow adds to the sandbox, then what it produces
+	readonly tags: readonly string[];
 }
 
 const POINT_TEXT: Readonly<Record<StepPoint, string>> = {
@@ -511,6 +513,16 @@ function exitsOf(boxes: readonly MapBox[], flow: Workflow | undefined): Exit[] {
 	return [...exits, { signal: 'needsPerson', name: NOTE_EXIT, causes: [cause] }];
 }
 
+// The tags of a map: what its Workflow adds to the sandbox, then its output. The "No Workflow" map adds nothing.
+function tagsOf(flow: Workflow | undefined): string[] {
+	const tags: string[] = [];
+	if (flow?.serve !== undefined) tags.push('serves on a port');
+	if (flow?.localNetwork === true) tags.push('local network');
+	for (const command of flow?.allowedCommands ?? []) tags.push(command);
+	tags.push(flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request');
+	return tags;
+}
+
 // The page's own ids, which no map may take.
 const PAGE_IDS = ['panels', 'scroll', 'live', 'top'];
 
@@ -544,7 +556,8 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 			boxes,
 			waysIn: WAYS_IN,
 			exits: exitsOf(boxes, flow),
-			pause: PAUSE
+			pause: PAUSE,
+			tags: tagsOf(flow)
 		};
 	};
 	// the anchors are taken in the page's order, before any map is made
@@ -938,7 +951,7 @@ function mapSection(map: WorkflowMap): string {
 	return (
 		`<section class="wm" id="${escape(map.anchor)}">` +
 		`<h2>${name}${mark} <small>${whoGetsIt(map)}</small></h2>` +
-		`<ul class="wm-tags" aria-label="What ${name} adds"></ul>` +
+		`<ul class="wm-tags" aria-label="What ${name} adds">${map.tags.map((t) => `<li class="wm-tag">${escape(t)}</li>`).join('')}</ul>` +
 		mapSvg(map) +
 		`<ul class="wm-details" aria-label="The boxes of ${name}">${detailsHtml(map)}</ul>` +
 		'</section>'
@@ -960,10 +973,14 @@ export async function workflowsMain(root: string): Promise<string> {
 			`<pre>${escape(why(fault))}</pre>`
 		);
 	}
-	const lines =
+	const shared =
+		'<p class="wm-line">The deny rules are the same for every Workflow, and no Workflow loosens them.</p>' +
+		'<p class="wm-line"><code>nightjar doctor</code> checks each Step\'s skills on this machine; this page does not.</p>';
+	const none =
 		Object.keys(config.workflows ?? {}).length === 0
 			? '<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>'
 			: '';
+	const lines = shared + none;
 	// a Step's prompt file is the checkout's, as `nightjar doctor` reads it
 	const maps = await workflowMaps(config, (path) => Promise.resolve(readInside(root, path)));
 	return HEADER + lines + maps.map(mapSection).join('');

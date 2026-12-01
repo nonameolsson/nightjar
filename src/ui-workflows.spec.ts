@@ -110,7 +110,43 @@ describe('nightjar ui Workflows page', () => {
 		expect(none).toContain('what a Feature with no <code>**Workflow:**</code> line gets');
 		expect(boxes(none)).toContain('No Steps');
 		expect(html).not.toContain('class="wm-default"');
-		expect(html).not.toContain('class="wm-line"');
+		expect(html).not.toContain('This repo has no Workflows');
+	});
+
+	it('opens with the deny-rules line and the doctor line, before every map', async () => {
+		write(ALL_ON);
+		const html = await page();
+		const deny = html.indexOf('The deny rules are the same for every Workflow');
+		const doctor = html.indexOf('checks each Step');
+		const first = html.indexOf('<section class="wm"');
+		expect(deny).toBeGreaterThan(-1);
+		expect(doctor).toBeGreaterThan(-1);
+		expect(deny).toBeLessThan(first);
+		expect(doctor).toBeLessThan(first);
+	});
+
+	it('tags each map with what its Workflow adds and its output', async () => {
+		write({
+			...BASE,
+			ports: { count: 1, env: ['PORT'] },
+			workflows: {
+				web: {
+					prompt: 'Build the page.',
+					serve: 'npm run dev',
+					localNetwork: true,
+					allowedCommands: ['npx playwright test']
+				},
+				plain: { prompt: 'Do it.' },
+				research: { output: 'note', prompt: 'Write a note.' }
+			}
+		});
+		const html = await page();
+		const tags = (id: string) => all(section(html, id), /<li class="wm-tag">([^<]*)<\/li>/g);
+		const web = ['serves on a port', 'local network', 'npx playwright test', 'Draft pull request'];
+		expect(tags('web')).toEqual(web);
+		expect(tags('plain')).toEqual(['Draft pull request']);
+		expect(tags('research')).toEqual(['Note under docs/research/']);
+		expect(tags('no-workflow')).toEqual(['Draft pull request']);
 	});
 
 	it('with no workflows, draws only the "No Workflow" map and says how to add Steps', async () => {
@@ -121,7 +157,8 @@ describe('nightjar ui Workflows page', () => {
 			'<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>'
 		);
 		// the page-wide line comes before every map
-		expect(html.indexOf('class="wm-line"')).toBeLessThan(html.indexOf('<section class="wm"'));
+		const line = html.indexOf('This repo has no Workflows');
+		expect(line).toBeLessThan(html.indexOf('<section class="wm"'));
 	});
 
 	it('gives every stage of the build loop a box under its Steps bar name, in the order a build reaches them', async () => {
@@ -154,7 +191,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(notes(design)).toEqual(['after each Ticket', 'after all Tickets']);
 	});
 
-	it("holds each map's heading, an empty tag row, its drawing and its details list, in that order", async () => {
+	it("holds each map's heading, its tag row, its drawing and its details list, in that order", async () => {
 		write(ALL_ON);
 		const html = await page();
 		for (const id of ids(html)) {
@@ -167,7 +204,7 @@ describe('nightjar ui Workflows page', () => {
 			].map((p) => own.indexOf(p));
 			expect(parts.every((at) => at >= 0)).toBe(true);
 			expect([...parts].sort((a, b) => a - b)).toEqual(parts);
-			expect(own).toMatch(/<ul class="wm-tags"[^>]*><\/ul>/);
+			expect(own).toMatch(/<ul class="wm-tags"[^>]*><li class="wm-tag">/);
 			const list = /<ul class="wm-details"[^>]*><li><details [\s\S]*<\/details><\/li><\/ul>/;
 			expect(own).toMatch(list);
 			expect(own).toMatch(/<\/ul><\/section>$/);
