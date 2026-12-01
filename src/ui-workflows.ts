@@ -138,8 +138,12 @@ export interface WorkflowMap {
 	readonly exits: readonly Exit[];
 	// the pause for the day's budget or minutes: a note on the loop, never an exit, as the run comes back to it on its own
 	readonly pause: string;
-	// what the Workflow adds to the sandbox, then what it produces
-	readonly tags: readonly string[];
+	// what the Workflow adds to the sandbox: a port it serves on, the local network, its own allowed commands
+	readonly adds: readonly string[];
+	// what a build under it produces
+	readonly output: string;
+	// the Workflow's own prompt, given in every Ticket's Session; null when it has none
+	readonly prompt: string | null;
 }
 
 const POINT_TEXT: Readonly<Record<StepPoint, string>> = {
@@ -522,15 +526,17 @@ function exitsOf(boxes: readonly MapBox[], flow: Workflow | undefined): Exit[] {
 	return [...exits, { signal: 'needsPerson', name: NOTE_EXIT, causes: [cause] }];
 }
 
-// The tags of a map: what its Workflow adds to the sandbox, then its output. The "No Workflow" map adds nothing.
-function tagsOf(flow: Workflow | undefined): string[] {
-	const tags: string[] = [];
-	if (flow?.serve !== undefined) tags.push('serves on a port');
-	if (flow?.localNetwork === true) tags.push('local network');
-	for (const command of flow?.allowedCommands ?? []) tags.push(command);
-	tags.push(flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request');
-	return tags;
+// What a Workflow adds to the sandbox. The "No Workflow" map adds nothing.
+function addsOf(flow: Workflow | undefined): string[] {
+	const adds: string[] = [];
+	if (flow?.serve !== undefined) adds.push('serves on a port');
+	if (flow?.localNetwork === true) adds.push('local network');
+	for (const command of flow?.allowedCommands ?? []) adds.push(command);
+	return adds;
 }
+
+const outputOf = (flow: Workflow | undefined) =>
+	flow?.output === 'note' ? 'Note under docs/research/' : 'Draft pull request';
 
 // The page's own ids, which no map may take.
 const PAGE_IDS = ['panels', 'scroll', 'live', 'top'];
@@ -545,7 +551,8 @@ const safeId = (name: string) => {
 export async function workflowMaps(config: Config, read: ReadFile): Promise<WorkflowMap[]> {
 	const taken = new Set(PAGE_IDS);
 	const anchor = (want: string) => {
-		const base = want === '' ? 'workflow' : want;
+		// a name of dots alone would be no path of its own
+		const base = want === '' || /^\.+$/.test(want) ? 'workflow' : want;
 		let id = base;
 		for (let i = 2; taken.has(id); i += 1) id = `${base}-${String(i)}`;
 		taken.add(id);
@@ -566,7 +573,9 @@ export async function workflowMaps(config: Config, read: ReadFile): Promise<Work
 			waysIn: WAYS_IN,
 			exits: exitsOf(boxes, flow),
 			pause: PAUSE,
-			tags: tagsOf(flow)
+			adds: addsOf(flow),
+			output: outputOf(flow),
+			prompt: flow?.prompt ?? null
 		};
 	};
 	// the anchors are taken in the page's order, before any map is made
@@ -696,7 +705,8 @@ function boxSvg({ box: b, y, height, rows }: Placed, id: string): string {
 		})
 		.join('');
 	const who = rows.findIndex((r) => r.cls === 'wm-who');
-	const open = b.off ? '<g class="wm-off">' : '<g>';
+	// the map's own Steps, the part of the loop its Workflow adds, are drawn heavier
+	const open = b.off ? '<g class="wm-off">' : b.kind === 'step' ? '<g class="wm-own">' : '<g>';
 	return `${open}<a href="#${escape(id)}"><rect class="wm-box" x="${n(BOX_X)}" y="${n(y + 0.5)}" width="${n(BOX_W)}" height="${n(height - 1)}" rx="6"/>${markSvg(b.who, base(who) - 4)}<text>${spans}</text></a></g>`;
 }
 
@@ -936,61 +946,184 @@ function whoGetsIt(map: WorkflowMap): string {
 	return map.isDefault ? `a Feature with ${line}, and ${noLine}` : `a Feature with ${line}`;
 }
 
+// A map's own page, under the Workflows page.
+export const workflowHref = (map: WorkflowMap) =>
+	`${WORKFLOWS_PATH}/${encodeURIComponent(map.anchor)}`;
+
+const defaultMark = (map: WorkflowMap) =>
+	map.isDefault ? ' <span class="wm-default">default</span>' : '';
+
 // One fact of a detail: its label and its words, and a "missing" mark after a prompt file the checkout does not hold.
 function factHtml({ label, value, missing }: Fact): string {
 	const mark = missing === true ? ' <strong class="wm-missing">missing</strong>' : '';
 	return `<dt>${escape(label)}</dt><dd>${escape(value)}${mark}</dd>`;
 }
 
-// The details list: one native `<details>` per box in the map's order, named by the box, which the box in the drawing links to.
-function detailsHtml(map: WorkflowMap): string {
-	return map.boxes
-		.map(
-			(b, at) =>
-				`<li><details id="${escape(boxId(map, at))}"><summary>${escape(b.name)}</summary>` +
-				`<dl class="wm-facts">${b.detail.facts.map(factHtml).join('')}</dl></details></li>`
-		)
-		.join('');
+const field = (label: string, value: string, cls = '') =>
+	`<div${cls === '' ? '' : ` class="${cls}"`}><dt>${label}</dt><dd>${value}</dd></div>`;
+
+const NONE = '<span class="wf-none">nothing</span>';
+
+// What a Workflow adds to the sandbox, as a field's words.
+const addsHtml = (map: WorkflowMap) =>
+	map.adds.length === 0 ? NONE : map.adds.map((a) => escape(a)).join(', ');
+
+// The map's Steps in the order a build reaches them, each with its point; "No Steps" when it has none.
+function stepsHtml(map: WorkflowMap): string {
+	const steps = map.boxes.filter((b) => b.kind === 'step');
+	if (steps.length === 0) return '<span class="wf-none">No Steps</span>';
+	const item = (b: MapBox) =>
+		`<li>${escape(b.name)} <span>${b.point === undefined ? '' : POINT_TEXT[b.point]}</span></li>`;
+	return `<ol class="wf-steps">${steps.map(item).join('')}</ol>`;
 }
 
-// One map's section: its heading with the default mark, its tag row, its drawing and its details list, in that order.
-function mapSection(map: WorkflowMap): string {
-	const name = escape(nameOf(map));
-	const mark = map.isDefault ? ' <span class="wm-default">default</span>' : '';
+// One line of the Workflows ledger: the Workflow's name, which opens its map, how a Feature gets it, then what sets it apart from the others: its Steps, its output and what it adds to the sandbox.
+function ledgerRow(map: WorkflowMap): string {
 	return (
-		`<section class="wm" id="${escape(map.anchor)}">` +
-		`<h2>${name}${mark} <small>${whoGetsIt(map)}</small></h2>` +
-		`<ul class="wm-tags" aria-label="What ${name} adds">${map.tags.map((t) => `<li class="wm-tag">${escape(t)}</li>`).join('')}</ul>` +
-		mapSvg(map) +
-		`<ul class="wm-details" aria-label="The boxes of ${name}">${detailsHtml(map)}</ul>` +
-		'</section>'
+		`<li class="wf-row" id="${escape(map.anchor)}">` +
+		`<div><h2><a href="${escape(workflowHref(map))}">${escape(nameOf(map))}</a>${defaultMark(map)}</h2>` +
+		`<p class="wf-gets">${whoGetsIt(map)}</p></div>` +
+		'<dl class="wf-sum">' +
+		field('Steps', stepsHtml(map)) +
+		field('Output', escape(map.output)) +
+		field('Adds to the sandbox', addsHtml(map)) +
+		'</dl></li>'
 	);
 }
 
 const HEADER =
-	'<header><h1>Workflows</h1> <span>The build loop each Workflow runs, from factory.json in this checkout</span></header>';
+	'<header><h1>Workflows</h1> <span>What each Workflow adds to the build loop, from factory.json in this checkout</span></header>';
 
-// The page's content: the lines for the whole page, then one section per map; when factory.json does not load, its error in their place.
-export async function workflowsMain(root: string): Promise<string> {
+// Why there are no maps: factory.json does not load.
+const faultHtml = (fault: unknown) =>
+	`<p class="wm-fault" role="alert">Nightjar cannot draw the Workflow maps: factory.json does not load.</p>` +
+	`<pre>${escape(why(fault))}</pre>`;
+
+// The checkout's maps, or why factory.json gives none. A Step's prompt file is the checkout's, as `nightjar doctor` reads it.
+async function mapsOf(
+	root: string
+): Promise<{ config: Config; maps: WorkflowMap[] } | { fault: unknown }> {
 	let config: Config;
 	try {
 		config = loadConfig(root);
 	} catch (fault) {
-		return (
-			HEADER +
-			`<p class="wm-fault" role="alert">Nightjar cannot draw the Workflow maps: factory.json does not load.</p>` +
-			`<pre>${escape(why(fault))}</pre>`
-		);
+		return { fault };
 	}
+	const maps = await workflowMaps(config, (path) => Promise.resolve(readInside(root, path)));
+	return { config, maps };
+}
+
+// The Workflows page's content: the lines for every Workflow, then the ledger, one line per map, each opening the map's own page; when factory.json does not load, its error in their place.
+export async function workflowsMain(root: string): Promise<string> {
+	const got = await mapsOf(root);
+	if ('fault' in got) return HEADER + faultHtml(got.fault);
 	const shared =
 		'<p class="wm-line">The deny rules are the same for every Workflow, and no Workflow loosens them.</p>' +
 		'<p class="wm-line"><code>nightjar doctor</code> checks each Step\'s skills on this machine; this page does not.</p>';
 	const none =
-		Object.keys(config.workflows ?? {}).length === 0
+		Object.keys(got.config.workflows ?? {}).length === 0
 			? '<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>'
 			: '';
-	const lines = shared + none;
-	// a Step's prompt file is the checkout's, as `nightjar doctor` reads it
-	const maps = await workflowMaps(config, (path) => Promise.resolve(readInside(root, path)));
-	return HEADER + lines + maps.map(mapSection).join('');
+	const rows = got.maps.map(ledgerRow).join('');
+	return HEADER + shared + none + `<ol class="wf-ledger" aria-label="Workflows">${rows}</ol>`;
 }
+
+// The other maps, to go to one without the ledger: shown when there is more than one, the open one marked as the page.
+function switcherHtml(maps: readonly WorkflowMap[], open: WorkflowMap): string {
+	if (maps.length < 2) return '';
+	const link = (m: WorkflowMap) =>
+		`<a href="${escape(workflowHref(m))}"${m === open ? ' aria-current="page"' : ''}>${escape(nameOf(m))}</a>`;
+	return `<nav class="wf-nav" aria-label="Workflows">${maps.map(link).join('')}</nav>`;
+}
+
+// What the Workflow sets itself: its prompt, its output, what it adds to the sandbox, then each Step with its settings, at the id its box in the drawing links to.
+function ownHtml(map: WorkflowMap): string {
+	const name = escape(nameOf(map));
+	const prompt =
+		map.prompt === null
+			? '<span class="wf-none">none</span>'
+			: `<span class="wf-prompt">${escape(map.prompt)}</span>`;
+	const steps = map.boxes.flatMap((b, at) =>
+		b.kind === 'step'
+			? [
+					`<li class="wf-step" id="${escape(boxId(map, at))}"><h3>${escape(b.name)}</h3>` +
+						`<dl class="wm-facts">${b.detail.facts.map(factHtml).join('')}</dl></li>`
+				]
+			: []
+	);
+	const stepList =
+		steps.length === 0
+			? '<p class="wm-line">No Steps: the loop runs as it is, with this Workflow’s prompt.</p>'
+			: `<ol class="wf-step-list" aria-label="The Steps of ${name}">${steps.join('')}</ol>`;
+	return (
+		'<section class="wf-part" aria-labelledby="own"><h2 id="own">What it adds to the loop</h2>' +
+		'<dl class="wf-sum">' +
+		field('Prompt for each Ticket', prompt, 'wf-wide') +
+		field('Output', escape(map.output)) +
+		field('Adds to the sandbox', addsHtml(map)) +
+		'</dl>' +
+		stepList +
+		'</section>'
+	);
+}
+
+// The details list: one native `<details>` per box of the loop that is no Step of this Workflow, in the map's order, named by the box, which the box in the drawing links to.
+function detailsHtml(map: WorkflowMap): string {
+	return map.boxes
+		.flatMap((b, at) =>
+			b.kind === 'step'
+				? []
+				: [
+						`<li><details id="${escape(boxId(map, at))}"><summary>${escape(b.name)}</summary>` +
+							`<dl class="wm-facts">${b.detail.facts.map(factHtml).join('')}</dl></details></li>`
+					]
+		)
+		.join('');
+}
+
+// The fixed loop with the Workflow's Steps at their points, the drawing beside the details of its boxes where the page is wide.
+function loopHtml(map: WorkflowMap): string {
+	const name = escape(nameOf(map));
+	const own =
+		map.workflow === null
+			? 'With no Workflow, the loop runs with no Steps.'
+			: `The Steps of ${name} are the boxes drawn heavier; every other box is the same under every Workflow.`;
+	return (
+		'<section class="wf-part" aria-labelledby="loop"><h2 id="loop">The build loop</h2>' +
+		`<p class="wm-line">${own} A box opens what it may spend.</p>` +
+		'<div class="wf-split">' +
+		mapSvg(map) +
+		`<ul class="wm-details" aria-label="The boxes of ${name}">${detailsHtml(map)}</ul>` +
+		'</div></section>'
+	);
+}
+
+// A box in the drawing links to its details: following the link opens them, as well as showing them.
+const OPEN_TARGET =
+	"const openTarget = () => { const t = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t instanceof HTMLDetailsElement) t.open = true; }; addEventListener('hashchange', openTarget); openTarget();";
+
+// One Workflow's page, by its map's anchor: its name, how a Feature gets it and the other Workflows to go to, what it adds to the loop, then the loop. Null when no map has the anchor.
+export async function workflowMain(
+	root: string,
+	anchor: string
+): Promise<{ title: string; main: string } | null> {
+	const got = await mapsOf(root);
+	if ('fault' in got) return { title: 'Workflows', main: HEADER + faultHtml(got.fault) };
+	const map = got.maps.find((m) => m.anchor === anchor);
+	if (map === undefined) return null;
+	const name = escape(nameOf(map));
+	return {
+		title: nameOf(map),
+		main:
+			switcherHtml(got.maps, map) +
+			`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span></header>` +
+			ownHtml(map) +
+			loopHtml(map) +
+			`<script>${OPEN_TARGET}</script>`
+	};
+}
+
+// The page for an anchor no map has, with the way to the ones there are.
+export const NO_WORKFLOW_MAIN =
+	'<header><h1>No such Workflow</h1></header>' +
+	`<p class="wm-line">factory.json in this checkout has no Workflow at this address. <a class="open" href="${WORKFLOWS_PATH}">See every Workflow</a></p>`;

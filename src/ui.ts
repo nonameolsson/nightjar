@@ -89,7 +89,7 @@ import {
 	type StandingAnswer
 } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
-import { WORKFLOWS_PATH, workflowsMain } from './ui-workflows.js';
+import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -2316,7 +2316,8 @@ function shell(
 	region: string,
 	main: string,
 	links: Links,
-	events: string | null = null
+	events: string | null = null,
+	pages = ''
 ): string {
 	return `<!doctype html>
 <html lang="en">
@@ -2328,7 +2329,7 @@ function shell(
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a></nav>${elsewhere(links)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}>${main}</main></div>
 <script>
 const scroller = document.getElementById('scroll');
@@ -2546,6 +2547,29 @@ export async function workflowsPage(root: string, links: Links = NO_LINKS): Prom
 	return shell('nightjar: Workflows', 'Workflows', await workflowsMain(root), links);
 }
 
+// `/workflows/<anchor>`: one Workflow, what it adds to the build loop and its map, read again on every request; 404 when factory.json has no Workflow at the anchor
+export async function workflowPage(
+	root: string,
+	anchor: string,
+	links: Links = NO_LINKS
+): Promise<{ status: number; page: string }> {
+	const back = `<a class="open" href="${WORKFLOWS_PATH}">All Workflows</a>`;
+	const got = await workflowMain(root, anchor);
+	if (got === null) {
+		const page = shell(
+			'nightjar: No such Workflow',
+			'Workflow',
+			NO_WORKFLOW_MAIN,
+			links,
+			null,
+			back
+		);
+		return { status: 404, page };
+	}
+	const page = shell(`nightjar: ${got.title}`, 'Workflow', got.main, links, null, back);
+	return { status: 200, page };
+}
+
 // A Feature id from a path: decoded, one to 128 characters, none of them a control character; null otherwise
 function featureId(raw: string): string | null {
 	let id: string;
@@ -2720,6 +2744,25 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// the page reads each Step's prompt file, which takes a turn
 			void workflowsPage(o.root, linksFor(o.root, origin)).then(
 				(page) => res.end(req.method === 'HEAD' ? undefined : page),
+				() => res.destroy()
+			);
+		} else if (pathOf(req.url).startsWith(`${WORKFLOWS_PATH}/`)) {
+			// one segment, decoded, which names a map by its anchor
+			let anchor: string | null;
+			try {
+				anchor = decodeURIComponent(pathOf(req.url).slice(WORKFLOWS_PATH.length + 1));
+			} catch {
+				anchor = null;
+			}
+			if (anchor === null || anchor === '' || anchor.includes('/')) {
+				res.writeHead(404).end();
+				return;
+			}
+			void workflowPage(o.root, anchor, linksFor(o.root, origin)).then(
+				({ status, page }) => {
+					html(res, status, false);
+					res.end(req.method === 'HEAD' ? undefined : page);
+				},
 				() => res.destroy()
 			);
 		} else if (req.url?.startsWith('/features/')) {
