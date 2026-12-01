@@ -1,0 +1,13 @@
+# A client checks a Feature's Tickets with Nightjar's own check
+
+A client that reads the Tracker itself (docs/adr/0015) wants to show, before it gives the Go, what `nightjar doctor FEATURE` would say of a Feature's Tickets (#401). Restating the Ticket contract in the client would drift from Nightjar's. So Nightjar exports its own check as pure functions from a package subpath of its own, `@nonameolsson/nightjar/tickets`, beside `/run`: no process, no Tracker call, no I/O, and no Adapter loaded. `nightjar doctor FEATURE` and `nightjar ui` call the same functions, so the three cannot differ.
+
+It exports `checkTickets(feature, tickets, workflows, ref)`, which gives each open Ticket's faults by its id, in the Tracker's order, and the Feature's own; `tallyChecks`; `buildOrder`; `ticketSettings(body)`, a Ticket's Model and Effort as a build reads them; `signalsFrom(marks, names)`, the Signals among a Tracker item's marks under the repo's Signal names, matched ignoring case; `rankOrder(items, rankOf)`, a Feature's children by their backlog rank, then their link order, the unranked last; and `loneTicket(feature, signals, blockedBy)`, a Lone issue as its own one Ticket, ready by its Go. The built-in Adapters map marks, rank children and build a Lone issue's Ticket through the same functions, so a client's Tickets come out as the Adapter's would. The client builds the `Feature` and `Ticket` values from its own Tracker reads, puts the Tickets in the Feature's order with `rankOrder` where its Tracker ranks them, maps their marks to Signals with `signalsFrom` and the names `/run` resolves, and passes the Workflow names `/run` gives; `ref` spells an id as its Tracker does. The check itself never sees a Signal's name. The shapes are the contract, held by a spec over the exports and following the package's version as `/run`'s do; the wording of a fault is Nightjar's and may change.
+
+## Considered Options
+
+- **Restate the Ticket contract in the client.** Rejected: the two would drift, and a Feature the client calls ready could fail the build.
+- **Export them from the package root.** Rejected: the root loads every Adapter, which a client that only checks does not need.
+- **One `checkFeature` call that returns the tally, the faults and the Build order together.** Rejected: `doctor` and the page would never call it, so it would be a second path nothing of Nightjar's runs; a client puts the pieces together.
+- **A rank on `Ticket`, ordered inside the check.** Rejected: rank is one Tracker's notion, and the order is the Tracker's to give before the check, as the Azure Adapter already gives it.
+- **Export `ticketLine(body, name)` as it is.** Rejected: a narrower `ticketSettings` keeps the line format Nightjar's own.
