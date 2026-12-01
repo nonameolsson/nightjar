@@ -141,9 +141,17 @@ export interface HandBack {
 	readonly at: string;
 }
 
+// The Tracker account a run is signed in as; `id` is null where the Tracker gave only a name.
+export interface TrackerAccount {
+	readonly name: string;
+	readonly id: string | null;
+}
+
 export interface Status {
 	// the format of .factory/; a file without it is format 1
 	readonly format?: number;
+	// the account the run is signed in as, written when it starts and kept on every rewrite; absent in older files and when the read failed. It keeps this key and shape in every future format (docs/adr/0015).
+	readonly trackerAccount?: TrackerAccount;
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
 import type {
+	Account,
 	Blocker,
 	Comment,
 	Feature,
@@ -143,6 +144,12 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 
 	async me(): Promise<string> {
 		return (await this.trust.me()).name;
+	}
+
+	// The name and identity id the trust check already reads.
+	async account(): Promise<Account> {
+		const { name, id } = await this.trust.me();
+		return { name, id };
 	}
 
 	// The work items with these ids, each with its fields and links; `omit` leaves out one that cannot be read.

@@ -20,6 +20,16 @@ function setUp(trusted?: readonly string[]) {
 }
 
 describe('AzureBoardsTracker', () => {
+	it("gives the name and identity id its trust check reads as the signed-in person's account", async () => {
+		const { tracker } = setUp();
+		// the fake gives the person it was made for the first identity it makes
+		expect(await tracker.account()).toEqual({
+			name: ANN,
+			id: '00000000-0000-0000-0000-000000000001'
+		});
+		expect((await tracker.account()).name).toBe(await tracker.me());
+	});
+
 	it("never reads or sets a work item's state: a closed item is one Azure DevOps has stamped closed", async () => {
 		const { ado, tracker } = setUp();
 		const feature = ado.workItem({

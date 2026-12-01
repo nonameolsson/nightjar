@@ -72,7 +72,8 @@ describe('readRun', () => {
 			busySlots: [],
 			spend: { todayUsd: 0, dailyUsd: null, ticketsBuiltToday: 0, medianTicketMs: null },
 			completed: [],
-			configuration: NEVER_CONFIGURATION
+			configuration: NEVER_CONFIGURATION,
+			trackerAccount: null
 		});
 	});
 
@@ -100,7 +101,8 @@ describe('readRun', () => {
 					tickets: { built: 0, total: null }
 				}
 			],
-			configuration: github()
+			configuration: github(),
+			trackerAccount: null
 		});
 	});
 
@@ -113,7 +115,8 @@ describe('readRun', () => {
 			busySlots: [],
 			spend: { todayUsd: 1.5, dailyUsd: 60, ticketsBuiltToday: 0, medianTicketMs: null },
 			completed: [],
-			configuration: github()
+			configuration: github(),
+			trackerAccount: null
 		});
 	});
 
@@ -237,6 +240,64 @@ describe('readRun', () => {
 			format: 7,
 			configuration: { ...github(['bug']), signals: { ...DEFAULT_SIGNALS, go: 'ship-it' } },
 			trackerAccount: null
+		});
+	});
+
+	describe('the Tracker account the run is signed in as', () => {
+		it('gives its name and id, with the run alive or stopped', () => {
+			const root = fixture('with-account');
+			const account = { name: 'ann', id: '1234567' };
+			expect(supported(readRun(root, { alive: live, now })).trackerAccount).toEqual(account);
+			// the last run's account stands while none is alive
+			const stopped = supported(readRun(root, { alive: dead, now }));
+			expect(stopped.run).toEqual({ state: 'stopped', wroteAt: '2026-11-30T11:50:00.000Z' });
+			expect(stopped.trackerAccount).toEqual(account);
+		});
+
+		it("gives a null id and the name for a repo's own Adapter that gives only a name", () => {
+			const read = supported(readRun(fixture('account-name-only'), { alive: live, now }));
+			expect(read.trackerAccount).toEqual({ name: 'ann@contoso.com', id: null });
+		});
+
+		it('reads as null, never a fault, in a file from an older Nightjar', () => {
+			for (const name of ['never', 'format-1-without-field', 'format-1-with-slots']) {
+				const read = supported(readRun(fixture(name), { alive: live, now }));
+				expect(read.trackerAccount, name).toBeNull();
+			}
+		});
+
+		it('reads as null when the file holds one that is no account', () => {
+			for (const written of ['"ann"', '{ "id": "1" }', '{ "name": "" }', '{ "name": 7 }', 'null']) {
+				const root = fixture('never');
+				mkdirSync(join(root, '.factory'));
+				writeFileSync(
+					join(root, '.factory', 'status.json'),
+					`{ "format": 1, "trackerAccount": ${written} }\n`
+				);
+				expect(supported(readRun(root, { alive: live, now })).trackerAccount, written).toBeNull();
+			}
+		});
+
+		it('reads an id that is no string as null, and keeps the name', () => {
+			const root = fixture('never');
+			mkdirSync(join(root, '.factory'));
+			writeFileSync(
+				join(root, '.factory', 'status.json'),
+				'{ "format": 1, "trackerAccount": { "name": "ann", "id": 7 } }\n'
+			);
+			expect(supported(readRun(root, { alive: live, now })).trackerAccount).toEqual({
+				name: 'ann',
+				id: null
+			});
+		});
+
+		it('is still given by the unsupported read of a format it does not know', () => {
+			expect(readRun(fixture('unknown-format-with-account'), { alive: live, now })).toEqual({
+				supported: false,
+				format: 9,
+				configuration: github(),
+				trackerAccount: { name: 'ann', id: '1234567' }
+			});
 		});
 	});
 

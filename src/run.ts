@@ -131,6 +131,8 @@ export interface RunView {
 	// the builds that ended among the last ten events the run keeps, oldest first
 	readonly completed: readonly CompletedBuild[];
 	readonly configuration: RunConfiguration;
+	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
+	readonly trackerAccount: TrackerAccount | null;
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -153,21 +155,39 @@ export interface RunReadOptions {
 // The run state of the repo at `root`, the folder that holds factory.json and .factory/, read whether or not a run is up. It never throws.
 export function readRun(root: string, options: RunReadOptions = {}): RunRead {
 	const configuration = configurationOf(root);
-	const format = formatOf(root);
-	if (format !== FORMAT) return { supported: false, format, configuration, trackerAccount: null };
-	return { supported: true, format, ...project(factoryOf(root, options)), configuration };
+	const { format, trackerAccount } = headerOf(root);
+	if (format !== FORMAT) return { supported: false, format, configuration, trackerAccount };
+	return {
+		supported: true,
+		format,
+		...project(factoryOf(root, options)),
+		configuration,
+		trackerAccount
+	};
 }
 
-// The format status.json says it is in: 1 when it names none, or there is none to read. One that is no number is no format this reader knows, and reads as 0.
-function formatOf(root: string): number {
+// What status.json says of itself in every format: the format it is in, 1 when it names none or there is none to read (one that is no number is no format this reader knows, and reads as 0), and the account the run is signed in as, null when it names none. Both keep their key and shape in every future format.
+function headerOf(root: string): { format: number; trackerAccount: TrackerAccount | null } {
 	let value: unknown;
 	try {
 		value = JSON.parse(readFileSync(statusPath(root), 'utf8'));
 	} catch {
-		return FORMAT;
+		return { format: FORMAT, trackerAccount: null };
 	}
-	if (typeof value !== 'object' || value === null || !('format' in value)) return FORMAT;
-	return typeof value.format === 'number' ? value.format : 0;
+	if (typeof value !== 'object' || value === null) return { format: FORMAT, trackerAccount: null };
+	const format = 'format' in value ? (typeof value.format === 'number' ? value.format : 0) : FORMAT;
+	return {
+		format,
+		trackerAccount: 'trackerAccount' in value ? accountOf(value.trackerAccount) : null
+	};
+}
+
+// A written account is a name and an id that is a string or null; anything else is none, never a fault.
+function accountOf(value: unknown): TrackerAccount | null {
+	if (typeof value !== 'object' || value === null) return null;
+	const { name, id } = value as { name?: unknown; id?: unknown };
+	if (typeof name !== 'string' || name === '') return null;
+	return { name, id: typeof id === 'string' ? id : null };
 }
 
 function configurationOf(root: string): RunConfiguration {
@@ -236,7 +256,9 @@ function slotOf({ build, tail, costUsd }: BuildView): BusySlot {
 	};
 }
 
-function project(view: FactoryView): Omit<RunView, 'supported' | 'format' | 'configuration'> {
+function project(
+	view: FactoryView
+): Omit<RunView, 'supported' | 'format' | 'configuration' | 'trackerAccount'> {
 	const { status } = view;
 	return {
 		run: lifeOf(view),

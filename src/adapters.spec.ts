@@ -521,6 +521,40 @@ describe('makeAdapters and shelf', () => {
 	});
 });
 
+describe('makeAdapters and account', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		const adapters = await makeAdapters(
+			config({ tracker: boards('contoso'), codeHost: { ...repos, organization: 'other' } }),
+			dir,
+			env(),
+			{ request: ado.request }
+		);
+		signedInAz();
+		expect(await adapters.tracker.account?.()).toEqual({
+			name: 'ann@contoso.com',
+			id: '00000000-0000-0000-0000-000000000001'
+		});
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off, so the run records `me`', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('account' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose account is not a function', async () => {
+		moduleFile('bad.mjs', `export const createTracker = () => (${trackerBody('account: 1,')});`);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose account is not a function'
+		);
+	});
+});
+
 describe('makeAdapters and statusNote', () => {
 	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
 		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');

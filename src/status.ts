@@ -14,6 +14,7 @@ import type {
 	Queued,
 	RunState,
 	Status,
+	TrackerAccount,
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
@@ -30,6 +31,7 @@ export type {
 	Status,
 	TicketCounts,
 	TicketProgress,
+	TrackerAccount,
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
@@ -113,6 +115,8 @@ export class StatusFile implements StatusReport {
 			readonly dailyUsd: number;
 			// the run's number of Slots, from `parallel`
 			readonly slots?: number;
+			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
+			readonly trackerAccount?: TrackerAccount;
 			// under --watch
 			readonly watching?: boolean;
 		}
@@ -226,6 +230,7 @@ export class StatusFile implements StatusReport {
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
 			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
+			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,
 			run,
 			builds,

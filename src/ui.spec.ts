@@ -110,6 +110,28 @@ describe('nightjar ui page', () => {
 		expect(page).not.toContain('<export>');
 	});
 
+	it('says which Tracker account the run is signed in as, by its name, as text', async () => {
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerFile()),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8,
+			trackerAccount: { name: 'ann <bot>', id: '583231' }
+		});
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		await open();
+		const header = (await get('/')).text.split('<header>')[1]?.split('</header>')[0] ?? '';
+		expect(header).toContain('signed in as ann &#60;bot&#62;');
+		expect(header).not.toContain('<bot>');
+	});
+
+	it('says nothing of an account while the run has none, as in a file from an older Nightjar', async () => {
+		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		await open();
+		expect((await get('/')).text).not.toContain('signed in as');
+	});
+
 	it('shows a queued Feature with its Ticket count, its closed Tickets built, and its eggs', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });

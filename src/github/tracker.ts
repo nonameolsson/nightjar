@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { firstLine } from '../git.js';
 import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
 import type {
+	Account,
 	Comment,
 	Feature,
 	FeatureWriter,
@@ -108,6 +109,16 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			z.looseObject({ login: z.string() })
 		);
 		return user.login;
+	}
+
+	// The signed-in login and GitHub's numeric id for the user, as a string.
+	async account(): Promise<Account> {
+		const user = await this.api.parse(
+			'read the signed-in user',
+			['user'],
+			z.looseObject({ login: z.string(), id: z.int() })
+		);
+		return { name: user.login, id: String(user.id) };
 	}
 
 	async assignedFeatures(person: string): Promise<Feature[]> {

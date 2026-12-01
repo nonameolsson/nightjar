@@ -233,7 +233,13 @@ function header(
 				: pause !== null && running(view)
 					? ` <span>${escape(pause.why)}${pause.until === null ? '' : ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`}</span>`
 					: '';
-	return `<header><h1>${escape(repo)}</h1> <span class="state">${runState(view)}</span>${poll}${trackerRead(tracker)}${pullsRead(code)}</header>`;
+	// the Tracker account the run builds as; nothing while it is not known, as in a file from an older Nightjar
+	const account = view.status?.trackerAccount;
+	const signedIn =
+		typeof account?.name === 'string' && account.name !== ''
+			? ` <span class="account">signed in as ${escape(account.name)}</span>`
+			: '';
+	return `<header><h1>${escape(repo)}</h1> <span class="state">${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>`;
 }
 
 // The Features that stand in Waiting on you, and the Tickets of a building Feature that wait on the person; '-' while neither the list nor a failure is known
