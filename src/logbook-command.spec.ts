@@ -350,10 +350,217 @@ describe('nightjar logbook --session ID --follow', () => {
 		]);
 	});
 
-	it('refuses --follow with a Feature, and names it in the usage', async () => {
-		expect(await runNightjar(['logbook', '1', '--follow'], host(dir))).toBe(2);
-		expect(err.join('\n')).toContain('--follow goes with --session only');
-		expect(err.join('\n')).toContain('[--follow]');
+	it('names --follow in the usage', async () => {
+		expect(await runNightjar(['logbook'], host(dir))).toBe(2);
+		expect(err.join('\n')).toContain('nightjar logbook FEATURE [--follow]');
+		expect(err.join('\n')).toContain('nightjar logbook --session ID [--full] [--follow]');
+	});
+});
+
+describe('nightjar logbook FEATURE --follow', () => {
+	const PID = 4242;
+	const status = (feature: string | null, session: string | null) => {
+		mkdirSync(join(dir, '.factory'), { recursive: true });
+		const builds =
+			feature === null
+				? []
+				: [
+						{
+							kind: 'building',
+							feature,
+							ticket: '2',
+							step: 'build',
+							round: null,
+							rounds: null,
+							session,
+							startedAt: at(0)
+						}
+					];
+		writeFileSync(
+			join(dir, '.factory', 'status.json'),
+			JSON.stringify({
+				pid: PID,
+				recent: [],
+				run: feature === null ? 'idle' : 'building',
+				doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+				builds
+			})
+		);
+	};
+	const grow = (id: string, ...lines: unknown[]) =>
+		appendFileSync(
+			join(dir, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => `\n${JSON.stringify(l)}`).join('')
+		);
+	// each poll runs the next step, as the clock would let time pass
+	const follow = (steps: (() => void)[], alive: () => boolean = () => true) => {
+		let polls = 0;
+		return runNightjar(['logbook', '1', '--follow'], {
+			...host(dir),
+			alive,
+			followPoll: () => {
+				const step = steps[polls];
+				polls += 1;
+				if (step === undefined) throw new Error('followed past the last step');
+				step();
+				return Promise.resolve();
+			}
+		});
+	};
+	const started = () => {
+		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		decided(0, { kind: 'ticketStarted', ticket: '2' });
+	};
+	const reading = () =>
+		transcript('session-1', [
+			assistant({ type: 'text', text: 'Reading the code' }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } })
+		]);
+
+	it('prints the Logbook, then the new decisions and the Sessions of a build of two Sessions, and exits when it ends', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		const code = await follow([
+			() => {
+				// the first Session ends, a decision follows it, and the second begins
+				grow('session-1', assistant({ type: 'text', text: 'Done' }));
+				record(ledgerPath(dir), ran(4, {}));
+				decided(5, { kind: 'ticketBuilt', commit: 'abc1234', ticket: '2' });
+				transcript('session-2', [assistant({ type: 'text', text: 'Reviewing' })]);
+				status('1', 'session-2');
+			},
+			() => {
+				grow(
+					'session-2',
+					results({ type: 'tool_result', tool_use_id: 't', content: 'all green' }),
+					assistant({ type: 'text', text: 'Looks fine' })
+				);
+				record(
+					ledgerPath(dir),
+					ran(7, { ticket: null, step: 'review', session: 'session-2', outcome: 'approve' })
+				);
+				decided(8, { kind: 'ticketBuilt', commit: 'def5678', ticket: '3' });
+				status(null, null);
+			}
+		]);
+		expect(code).toBe(0);
+		expect(err).toEqual([]);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Logbook of #1: 0 Sessions, $0.00',
+			'<time>  Build started by the Go on factory/1-one',
+			'<time>  Ticket #2: Ticket started',
+			'Session session-1:',
+			'Reading the code',
+			'  Bash: npm test',
+			'Done',
+			'Session session-2:',
+			'Reviewing',
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			'<time>  Ticket #2: Ticket built in commit abc1234',
+			'Looks fine',
+			'<time>  Session session-2: Review, the whole Feature, approve, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-2.jsonl')}`,
+			'<time>  Ticket #3: Ticket built in commit def5678',
+			'The build of #1 ended.'
+		]);
+	});
+
+	it('prints the lines of a Session that began and ended between two reads', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		const code = await follow([
+			() => {
+				record(ledgerPath(dir), ran(4, {}));
+				transcript('session-2', [assistant({ type: 'text', text: 'In and out' })]);
+				record(ledgerPath(dir), ran(5, { session: 'session-2', step: 'fix', outcome: 'round 1' }));
+				status(null, null);
+			}
+		]);
+		expect(code).toBe(0);
+		const said = out.join('\n');
+		expect(said).toContain('Session session-2:\nIn and out');
+		expect(said).toContain('Session session-2: fix round');
+		expect(out.at(-1)).toBe('The build of #1 ended.');
+	});
+
+	it('prints only the lines a resumed Session gains, not the ones it had', async () => {
+		started();
+		reading();
+		record(ledgerPath(dir), ran(4, {}));
+		status('1', 'session-1');
+		const code = await follow([
+			() => {
+				grow('session-1', assistant({ type: 'text', text: 'Fixing' }));
+				record(ledgerPath(dir), ran(6, { step: 'fix', outcome: 'round 1' }));
+				status(null, null);
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.join('\n')).not.toContain('Reading the code');
+		expect(out.filter((l) => l === 'Fixing')).toHaveLength(1);
+		expect(out.join('\n')).toContain('Session session-1: fix round');
+	});
+
+	it("prints a line saying the Feature is not building now, and exits, when another Feature's build is the one going", async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		status('9', 'session-9');
+		expect(await follow([])).toBe(0);
+		expect(err).toEqual([]);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Logbook of #1: 1 Session, $3.00',
+			'<time>  Build started by the Go on factory/1-one',
+			'<time>  Ticket #2: Ticket started',
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			'#1 is not building now.'
+		]);
+	});
+
+	it('says the Feature is not building now when there is no status file', async () => {
+		started();
+		expect(await follow([])).toBe(0);
+		expect(out.at(-1)).toBe('#1 is not building now.');
+	});
+
+	it('prints the plain message and exits 1 for a Feature with nothing recorded that is not building', async () => {
+		status(null, null);
+		expect(await follow([])).toBe(1);
+		expect(out).toEqual([]);
+		expect(err.join('\n')).toContain('nothing recorded for Feature #1');
+	});
+
+	it('exits with a line saying the run stopped when its process is gone mid-build', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		let running = true;
+		const code = await follow(
+			[
+				() => {
+					grow('session-1', assistant({ type: 'text', text: 'Last words' }));
+				},
+				() => {
+					running = false;
+				}
+			],
+			() => running
+		);
+		expect(code).toBe(1);
+		expect(out.join('\n')).toContain('Last words');
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('exits at once with that line when the process was already gone at the start', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		expect(await follow([], () => false)).toBe(1);
+		expect(out[0]).toMatch(/^Logbook of #1: 0 Sessions, \$0\.00\n/);
+		expect(out.at(-1)).toContain('The run stopped');
 	});
 });
 

@@ -654,7 +654,11 @@ On a terminal, from anywhere inside the repo, with no login (it reads `.factory/
 nightjar logbook 42                         # the Logbook of Feature 42, with each session's transcript path
 nightjar logbook --session SESSION_ID       # one session: the agent's text and a line per tool call
 nightjar logbook --session SESSION_ID --full  # the same, with each tool call's result
+nightjar logbook 42 --follow                # the Logbook, then each new decision and the running session's lines, until the build ends
+nightjar logbook --session SESSION_ID --follow  # one running session's lines, until it ends
 ```
+
+`--follow` only reads: it never steers a session. With a Feature it moves from session to session as the build goes on and exits when the build ends. A Feature that is not building prints its Logbook, says so and exits. If Nightjar's process is gone in the middle of a build it prints a line saying the run stopped and exits 1.
 
 `nightjar logbook` for a Feature or a session it has nothing about prints a message and exits 1; a wrong argument exits 2. A Feature built before the Logbook existed shows its sessions from `.factory/runs.jsonl`, with a note that its decisions were not recorded.
 

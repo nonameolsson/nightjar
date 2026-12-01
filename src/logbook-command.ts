@@ -5,11 +5,12 @@ import { logsPath } from './coding-agent.js';
 import { run, type Env } from './git.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { renderSession, type SessionLine } from './session-render.js';
-import { readStatus, statusPath } from './status.js';
+import { buildsOf, readStatus, statusPath, type Status } from './status.js';
 import {
 	readLogbook,
 	readSession,
 	type LoggedSession,
+	type LogbookItem,
 	type LogbookView,
 	type SessionView
 } from './logbook-reader.js';
@@ -19,13 +20,14 @@ import type { SignalNames } from './signals.js';
 import { linksFor } from './ui-links.js';
 import { dollars, elapsed, idText, KIND_TEXT } from './view-text.js';
 
-export const LOGBOOK_USAGE = `usage: nightjar logbook FEATURE
+export const LOGBOOK_USAGE = `usage: nightjar logbook FEATURE [--follow]
        nightjar logbook --session ID [--full] [--follow]
 
   FEATURE       print that Feature's Logbook: each Session and each decision of Nightjar's, in order, with every Session's transcript path
   --session ID  print one Session: the Coding agent's text and a line per tool call
   --full        with --session: add each tool call's result
-  --follow      with --session: keep printing the lines a running Session gains, and exit when it ends or the run stops`;
+  --follow      with FEATURE: after the Logbook, keep printing each new decision and the running Session's lines, from Session to Session, and exit when the build ends or the run stops; a Feature that is not building prints its Logbook and exits
+                with --session: keep printing the lines a running Session gains, and exit when it ends or the run stops`;
 
 export interface LogbookHost {
 	readonly cwd: string;
@@ -47,7 +49,7 @@ function pidAlive(pid: number): boolean {
 }
 
 type LogbookArgs =
-	| { readonly kind: 'feature'; readonly feature: string }
+	| { readonly kind: 'feature'; readonly feature: string; readonly follow: boolean }
 	| {
 			readonly kind: 'session';
 			readonly session: string;
@@ -83,9 +85,8 @@ function parseLogbookArgs(argv: readonly string[]): LogbookArgs | string {
 		return 'choose a Feature or --session, not both';
 	if (session !== undefined) return { kind: 'session', session, full, follow };
 	if (full) return '--full goes with --session only';
-	if (follow) return '--follow goes with --session only';
 	if (feature === undefined) return 'say which Feature, or --session ID';
-	return { kind: 'feature', feature };
+	return { kind: 'feature', feature, follow };
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -235,6 +236,108 @@ async function followSession(
 	}
 }
 
+// A key for each item of a Logbook that holds across reads, so a read that finds the Logbook longer tells the new items from the printed ones. Two alike items are told apart by their order.
+function itemKeys(items: readonly LogbookItem[]): string[] {
+	const seen = new Map<string, number>();
+	return items.map((item) => {
+		const base =
+			item.kind === 'session'
+				? `session:${item.session.id}:${item.session.at}:${item.session.kind}`
+				: `decision:${JSON.stringify(item.entry)}`;
+		const n = seen.get(base) ?? 0;
+		seen.set(base, n + 1);
+		return `${base}#${String(n)}`;
+	});
+}
+
+// Prints the Feature's Logbook, then each decision it gains and the lines of the Session its build is running, from Session to Session, until the build ends or the run's process is gone.
+async function followFeature(
+	root: string,
+	feature: string,
+	signals: SignalNames,
+	host: LogbookHost
+): Promise<number> {
+	const alive = host.alive ?? pidAlive;
+	const poll = host.followPoll ?? (() => new Promise<void>((r) => setTimeout(r, 1000)));
+	const logPath = (id: string) => join(logsPath(root), `${id}.jsonl`);
+	const buildOf = (status: Status | null) =>
+		status === null ? undefined : buildsOf(status).find((b) => b.feature === feature);
+
+	// the status first, so what a build wrote before it ended is read after it, and none of it is missed
+	const first = readStatus(statusPath(root));
+	const book = readLogbook(root, feature);
+	const building = buildOf(first) !== undefined;
+	if (book.items.length === 0 && !building) {
+		console.error(
+			`nightjar: nothing recorded for Feature ${idText(feature)} in .factory/; nothing was built for it on this machine.`
+		);
+		return 1;
+	}
+	console.log(logbookLines(book, signals).join('\n'));
+	if (!building) {
+		console.log(`${idText(feature)} is not building now.`);
+		return 0;
+	}
+
+	const printed = new Set(itemKeys(book.items));
+	// how many whole lines of each Session's transcript are printed or left behind: a Session the ledger has a line for starts after what it holds now, so a fix round that resumes it shows only its own lines
+	const offsets = new Map<string, number>();
+	for (const item of book.items) {
+		if (item.kind === 'session' && !offsets.has(item.session.id)) {
+			offsets.set(item.session.id, wholeLines(readText(logPath(item.session.id))).length);
+		}
+	}
+	// the Session the last read found running, and the one whose lines were printed last
+	let running: string | null = null;
+	let shown: string | null = null;
+
+	// One read: the lines the Sessions gained, then the decisions and Sessions the Logbook gained. Null while the build goes on, else the exit code.
+	const read = (): number | null => {
+		const status = readStatus(statusPath(root));
+		const build = buildOf(status);
+		const now = readLogbook(root, feature);
+		const keys = itemKeys(now.items);
+		const fresh = now.items.filter((_, i) => !printed.has(keys[i] ?? ''));
+		const current = build?.session ?? null;
+		// the Session that just ended, the one running, and any that began and ended between two reads
+		const ids = new Set<string>();
+		if (running !== null) ids.add(running);
+		if (current !== null) ids.add(current);
+		for (const item of fresh) if (item.kind === 'session') ids.add(item.session.id);
+		for (const id of ids) {
+			const all = wholeLines(readText(logPath(id)));
+			const lines = transcriptLines(renderSession(all.slice(offsets.get(id) ?? 0), 'full'), false);
+			offsets.set(id, all.length);
+			if (shown !== id && (lines.length > 0 || id === current)) {
+				console.log(`Session ${id}:`);
+				shown = id;
+			}
+			if (lines.length > 0) console.log(lines.join('\n'));
+		}
+		running = current;
+		const decided = fresh.flatMap((item) =>
+			item.kind === 'session' ? sessionLines(item.session) : decisionLines(item.entry, signals)
+		);
+		if (decided.length > 0) console.log(decided.join('\n'));
+		for (const key of keys) printed.add(key);
+		if (build === undefined) {
+			console.log(`The build of ${idText(feature)} ended.`);
+			return 0;
+		}
+		if (status === null || !alive(status.pid)) {
+			console.log('The run stopped: Nightjar is no longer running, so this build will not go on.');
+			return 1;
+		}
+		return null;
+	};
+
+	for (;;) {
+		const code = read();
+		if (code !== null) return code;
+		await poll();
+	}
+}
+
 export async function runLogbookCommand(
 	argv: readonly string[],
 	host: LogbookHost
@@ -260,6 +363,7 @@ export async function runLogbookCommand(
 		console.log(sessionPrint(view, args.full).join('\n'));
 		return 0;
 	}
+	if (args.follow) return followFeature(root, args.feature, linksFor(root, null).signals, host);
 	const book = readLogbook(root, args.feature);
 	if (book.items.length === 0) {
 		console.error(
