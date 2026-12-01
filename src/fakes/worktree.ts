@@ -42,8 +42,8 @@ interface Folder {
 	commits: Commit[];
 	// what is written and not yet committed
 	dirty: Map<string, string>;
-	// 'lost': set up once, and a folder the setup left has gone since
-	setUp: 'none' | 'done' | 'lost';
+	// 'lost': set up once, and a folder the setup left has gone since; 'stale': set up once, and a lock file changed since
+	setUp: 'none' | 'done' | 'lost' | 'stale';
 	// the base's commits when the branch was made, which the branch holds from the start
 	forkedAt: number | null;
 	merge: PendingMerge | null;
@@ -56,6 +56,8 @@ export interface MemoryWorktrees {
 	readonly open: OpenWorktree;
 	// A Session writing a file in the worktree at `folder`.
 	loseSetup(folder: string): void;
+	// a lock file changed after the setup ran, as a person's merge of the base brings
+	staleSetup(folder: string): void;
 	write(folder: string, file: string, text?: string): void;
 	// Whether the file is in the worktree now, committed or not.
 	has(folder: string, file: string): boolean;
@@ -119,6 +121,10 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		loseSetup: (folder) => {
 			const got = state(folder);
 			if (got.setUp === 'done') got.setUp = 'lost';
+		},
+		staleSetup: (folder) => {
+			const got = state(folder);
+			if (got.setUp === 'done') got.setUp = 'stale';
 		},
 		write: (folder, file, text = 'work\n') => {
 			state(folder).dirty.set(file, text);

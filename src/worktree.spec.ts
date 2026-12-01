@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
 import {
@@ -618,6 +618,36 @@ describe('the git worktree setup', () => {
 
 		install(tree, 'node_modules');
 		expect(await (await open()).setupStatus()).toBe('done');
+	});
+
+	it('says the setup is stale once a lock file at the root changes, and not for any other file', async () => {
+		const { open, tree } = await opened();
+		install(tree, 'node_modules');
+		await tree.markSetUp();
+
+		writeFileSync(join(tree.at.folder, 'CHANGELOG.md'), 'more\n');
+		mkdirSync(join(tree.at.folder, 'pkg'));
+		writeFileSync(join(tree.at.folder, 'pkg', 'yarn.lock'), 'nested\n');
+		await tree.commitTicket('2', 'More', 'Done.', 's1');
+		expect(await (await open()).setupStatus()).toBe('done');
+
+		writeFileSync(join(tree.at.folder, 'package-lock.json'), '{"lockfileVersion": 3}\n');
+		await tree.commitTicket('3', 'Bump', 'Done.', 's2');
+		expect(await (await open()).setupStatus()).toBe('stale');
+
+		await tree.markSetUp();
+		expect(await (await open()).setupStatus()).toBe('done');
+	});
+
+	it('says the setup is stale when the commit it ran on is gone', async () => {
+		const { open, tree } = await opened();
+		await tree.markSetUp();
+		const marker = execFileSync('git', ['rev-parse', '--git-path', 'nightjar-setup'], {
+			cwd: tree.at.folder,
+			encoding: 'utf8'
+		}).trim();
+		writeFileSync(resolve(tree.at.folder, marker), `commit ${'0'.repeat(40)}\n`);
+		expect(await (await open()).setupStatus()).toBe('stale');
 	});
 
 	it('is done when setup left no ignored folder, and never asks for one a person made later', async () => {

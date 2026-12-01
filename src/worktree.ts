@@ -146,14 +146,22 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
-export type SetupStatus = 'fresh' | 'done' | 'lost';
+export type SetupStatus = 'fresh' | 'done' | 'lost' | 'stale';
+
+// A line of the setup marker that names the commit setup ran on, which no top-level folder's line can look like.
+const SETUP_COMMIT = 'commit ';
+
+// A file at the root whose name says it is a lock file (`package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock`, `uv.lock`): what setup installs from, found without naming any package manager.
+function isLockFile(path: string): boolean {
+	return !path.includes('/') && /lock/i.test(path);
+}
 
 // The git in a Feature's worktree, behind the seam `Deps.openWorktree` hands the build loop.
 export interface Worktree {
 	readonly at: FeatureBranch;
-	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), or run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show.
+	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show, or run before a lock file at the root changed (`stale`), as a merge of the base that bumps a dependency does.
 	setupStatus(): Promise<SetupStatus>;
-	// A note that setup ran, with the ignored folders it left, which `setupStatus` looks for later.
+	// A note that setup ran, on which commit, with the ignored folders it left, which `setupStatus` looks for later.
 	markSetUp(): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
@@ -275,14 +283,26 @@ export class GitWorktree implements Worktree {
 		return resolve(this.at.folder, path);
 	}
 
-	// The marker holds one line for each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager. A marker with no lines, as an older run wrote it, checks nothing more than itself.
+	// The marker holds the commit setup ran on, and one line for each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager. A marker with no lines, as an older run wrote it, checks nothing more than itself; one with no commit checks no lock file.
 	async setupStatus(): Promise<SetupStatus> {
 		const marker = await this.setupMarker();
 		if (!existsSync(marker)) return 'fresh';
-		const left = readFileSync(marker, 'utf8')
+		const lines = readFileSync(marker, 'utf8')
 			.split('\n')
 			.filter((l) => l !== '');
-		return left.every((dir) => existsSync(join(this.at.folder, dir))) ? 'done' : 'lost';
+		const ranOn = lines.find((l) => l.startsWith(SETUP_COMMIT))?.slice(SETUP_COMMIT.length);
+		const left = lines.filter((l) => !l.startsWith(SETUP_COMMIT));
+		if (!left.every((dir) => existsSync(join(this.at.folder, dir)))) return 'lost';
+		if (ranOn === undefined) return 'done';
+		// a commit git no longer has, as after a rewritten branch, may hold any lock file, so setup runs again
+		const changed = await run(
+			'git',
+			['diff', '--name-only', ranOn, 'HEAD'],
+			this.at.folder,
+			this.env
+		);
+		if (!changed.ok) return 'stale';
+		return changed.out.split('\n').some(isLockFile) ? 'stale' : 'done';
 	}
 
 	async markSetUp(): Promise<void> {
@@ -297,7 +317,8 @@ export class GitWorktree implements Worktree {
 			.split('\n')
 			.filter((l) => l.endsWith('/') && !l.slice(0, -1).includes('/'))
 			.map((l) => l.slice(0, -1));
-		writeFileSync(await this.setupMarker(), dirs.map((d) => `${d}\n`).join(''));
+		const lines = [`${SETUP_COMMIT}${await this.head()}`, ...dirs];
+		writeFileSync(await this.setupMarker(), lines.map((l) => `${l}\n`).join(''));
 	}
 
 	head = async () => (await this.git(['rev-parse', 'HEAD'])).trim();

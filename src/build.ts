@@ -556,7 +556,7 @@ async function startFeature(
 	return run.build();
 }
 
-// Runs the repo's `setup` outside the sandbox when the worktree was never set up, or when what a run before set up is gone (a reused worktree whose `node_modules` was removed), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
+// Runs the repo's `setup` outside the sandbox when the worktree was never set up, when what a run before set up is gone (a reused worktree whose `node_modules` was removed), or when a lock file changed since (a person merged a dependency bump into the branch), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
 async function ensureSetUp(
 	deps: Deps,
 	setup: Setup,
@@ -568,10 +568,14 @@ async function ensureSetUp(
 	if (command === undefined) return null;
 	const status = await tree.setupStatus();
 	if (status === 'done') return null;
-	const again = status === 'lost' ? 'what the last setup left there was gone' : undefined;
-	deps.say(
-		`${hash(id)}: setup: ${command}${again === undefined ? '' : ' (again: its result was gone)'}`
-	);
+	const again =
+		status === 'lost'
+			? 'what the last setup left there was gone'
+			: status === 'stale'
+				? 'a lock file changed after the last setup'
+				: undefined;
+	const why = { lost: ' (again: its result was gone)', stale: ' (again: a lock file changed)' };
+	deps.say(`${hash(id)}: setup: ${command}${status === 'fresh' ? '' : why[status]}`);
 	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
 	note({ kind: 'setup', command, ok: got.ok });
 	if (got.ok) await tree.markSetUp();
@@ -2537,7 +2541,7 @@ async function openRevisit(
 	if (!(await tree.toRemote())) {
 		return leftAlone(deps, draft.pull, 'its branch here holds commits the Code host lacks');
 	}
-	// the worktree may be new, or reused with its dependencies gone; its check would fail on that, and no fix round mends it
+	// the worktree may be new, or reused with its dependencies gone or out of date; its check would fail on that, and no fix round mends it
 	const ran = await ensureSetUp(deps, setup, tree, feature.id, note);
 	if (ran !== null && !ran.ok) {
 		return leftAlone(deps, draft.pull, `the setup command \`${ran.command}\` failed`);

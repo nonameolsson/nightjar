@@ -647,6 +647,23 @@ describe('worktree setup', () => {
 		expect(world.host.pulls).toHaveLength(1);
 	});
 
+	it('runs it again when a lock file changed after the setup, before any Session', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
+		world.trees.staleSetup(tree());
+		world.setupOk = false;
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		const checks = world.checks.length;
+		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
+
+		expect(world.setups).toHaveLength(2);
+		expect(world.checks).toHaveLength(checks);
+		expect(world.tracker.said('1').at(-1)).toContain('a lock file changed after the last setup');
+	});
+
 	it('stops with no fix round when the rerun setup fails, saying it could not run', async () => {
 		const world = makeWorld();
 		world.acts['3'] = 'ask';
