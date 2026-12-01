@@ -63,6 +63,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const shelf = tracker.shelf?.bind(tracker);
 	const statusNote = tracker.statusNote?.bind(tracker);
 	const account = tracker.account?.bind(tracker);
+	const referenced = tracker.referenced?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -83,6 +84,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(shelf === undefined ? {} : { shelf }),
 		...(statusNote === undefined ? {} : { statusNote }),
 		...(account === undefined ? {} : { account }),
+		...(referenced === undefined ? {} : { referenced }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }

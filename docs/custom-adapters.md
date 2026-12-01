@@ -146,6 +146,20 @@ To let a client of the run state check that the run builds for the person it sho
 		account: todo('account'),
 ```
 
+To let an Exploration read the issues its subject refers to (the agent has no network, so Nightjar reads them), give the Tracker one more optional method. A Tracker without it still explores, with no referenced issues in the prompt.
+
+```js
+		// up to `max` items that the body or a comment of `id` refers to, as
+		// [{ id, title, body, comments }] (`comments` as `comments` gives them, trusted or not): in
+		// the order they are first referred to (the body, then the comments oldest first), each once,
+		// never `id` itself, open or closed. One level deep: do not follow what those items refer to.
+		// Spell a reference as `reference(id).text` does. An item you cannot read is skipped, and
+		// does not count toward `max`; the next reference is read in its place.
+		referenced: todo('referenced'),
+```
+
+Its suite writes references into a world by `reference(id).text`, so it makes each world twice, once to learn the ids: a harness must give an item the same id each time it makes the same world.
+
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
@@ -321,7 +335,7 @@ Then run, from the repo:
 nightjar contract ./tools/my-tracker.contract.js
 ```
 
-The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, and the Review threads suite (`reviewThreadsContract`) when it has `postReview`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
+The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `referenced` suite (`referencedContract`) when it has `referenced`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, and the Review threads suite (`reviewThreadsContract`) when it has `postReview`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
 
 ```
 Tracker contract
@@ -334,6 +348,6 @@ Tracker contract
 12 of 12 behaviours fail.
 ```
 
-Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract` and `reviewThreadsContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
+Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `referencedContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract` and `reviewThreadsContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
 
 Check an Adapter before its first build, and again whenever you change it.

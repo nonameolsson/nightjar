@@ -9,6 +9,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	Standing,
 	Ticket,
@@ -32,6 +33,7 @@ import {
 	type GhRunner,
 	type RawIssue
 } from './api.js';
+import { referencesIn } from './references.js';
 import { GitHubTrust } from './trust.js';
 
 const CommentSchema = z.looseObject({
@@ -49,6 +51,9 @@ const UpdatedIssueSchema = IssueSchema.extend({ updated_at: z.string() });
 
 // GitHub's search pages hold 100 at most and reach no further than 1,000 results.
 const SEARCH_PAGES = 10;
+
+// How many references are tried for each one asked for, so unreadable ones cost a bounded number of calls.
+const REFERENCE_TRIES = 4;
 
 // The issue number an id names; GitHub has no other kind of id.
 function issue(id: ItemId): string {
@@ -350,6 +355,36 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			});
 		}
 		return comments;
+	}
+
+	// The issues (or pull requests) the body and comments refer to as `#12`, `o/r#12` or a link, each read with its comments. Only these are read: what they refer to is not followed. A reference GitHub does not answer for is skipped, and the tries are capped, as anyone may write a thousand references.
+	async referenced(id: ItemId, max: number): Promise<ReferencedItem[]> {
+		const n = issue(id);
+		const subject = await this.feature(n);
+		const texts = [subject.body, ...(await this.comments(n)).map((c) => c.body)];
+		const candidates = [...new Set(texts.flatMap((text) => referencesIn(text, this.repo)))].filter(
+			(r) => r !== n
+		);
+		const found: ReferencedItem[] = [];
+		for (const ref of candidates.slice(0, max * REFERENCE_TRIES)) {
+			if (found.length >= max) break;
+			try {
+				const raw = await this.api.parse(
+					`read issue #${ref}`,
+					[`repos/${this.repo}/issues/${ref}`],
+					IssueSchema
+				);
+				found.push({
+					id: String(raw.number),
+					title: raw.title,
+					body: raw.body ?? '',
+					comments: await this.comments(ref)
+				});
+			} catch {
+				// one that cannot be read is left out, and the next is read in its place
+			}
+		}
+		return found;
 	}
 
 	trusts(person: string): Promise<boolean> {

@@ -6,6 +6,7 @@ export type {
 	Feature,
 	FeatureWriter,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	ShelfFeature,
 	SourcedFeature,
@@ -23,6 +24,7 @@ export { waitingOnContract } from './contract/waiting-on.js';
 export { ticketCountsContract } from './contract/ticket-counts.js';
 export { shelfContract } from './contract/shelf.js';
 export { statusNoteContract } from './contract/status-note.js';
+export { referencedContract } from './contract/referenced.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';

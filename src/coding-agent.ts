@@ -56,7 +56,7 @@ import {
 	type StepExtras
 } from './settings.js';
 import { modelsOf, type ModelUsage } from './spend.js';
-import type { Comment, Feature, Ticket } from './tracker.js';
+import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 import type { StepConfig, WorkflowConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
 
@@ -263,6 +263,8 @@ export interface ExploreRequest {
 	readonly issue: Feature;
 	// every comment on the issue, trusted or not: the prompt marks them all as untrusted data
 	readonly comments: readonly Comment[];
+	// the items the body and comments refer to, read by the Tracker: the agent has no network. Empty when the Tracker cannot read them.
+	readonly referenced: readonly ReferencedItem[];
 	// factory.json's setup, which ran in the worktree before the Session
 	readonly setupCommand?: string;
 	// factory.json's explore.serve, running in the worktree: the Session may reach localhost
@@ -761,6 +763,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					prompt: explorePrompt({
 						issue: req.issue,
 						comments: req.comments,
+						referenced: req.referenced,
 						allowed: setup.allowedCommands,
 						check: setup.check,
 						base: req.base,

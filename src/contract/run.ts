@@ -12,6 +12,7 @@ import { reviewThreadsContract } from './review-threads.js';
 import { canCreate } from '../tracker.js';
 import { featureWriterContract } from './feature-writer.js';
 import { trackerContract, type TrackerHarness, type TrackerSubject } from './tracker.js';
+import { referencedContract } from './referenced.js';
 import { shelfContract } from './shelf.js';
 import { statusNoteContract } from './status-note.js';
 import { sourcesContract } from './sources.js';
@@ -78,6 +79,7 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 	counts: boolean;
 	shelves: boolean;
 	notes: boolean;
+	refers: boolean;
 }> {
 	let subject: TrackerSubject;
 	try {
@@ -90,7 +92,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			assigns: false,
 			counts: false,
 			shelves: false,
-			notes: false
+			notes: false,
+			refers: false
 		};
 	}
 	try {
@@ -101,7 +104,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			assigns: typeof subject.tracker.assign === 'function',
 			counts: typeof subject.tracker.ticketCounts === 'function',
 			shelves: typeof subject.tracker.shelf === 'function',
-			notes: typeof subject.tracker.statusNote === 'function'
+			notes: typeof subject.tracker.statusNote === 'function',
+			refers: typeof subject.tracker.referenced === 'function'
 		};
 	} finally {
 		await subject.close?.();
@@ -147,7 +151,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, and the Review threads suite when it has postReview.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, and the Review threads suite when it has postReview.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = harnessOf(exports, 'trackerHarness');
 	const codeHost = harnessOf(exports, 'codeHostHarness');
@@ -178,6 +182,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		}
 		if (has.notes) {
 			suites.push(await runSuite('Tracker Status note', statusNoteContract, tracker as never));
+		}
+		if (has.refers) {
+			suites.push(await runSuite('Tracker referenced', referencedContract, tracker as never));
 		}
 	}
 	if (codeHost !== undefined) {

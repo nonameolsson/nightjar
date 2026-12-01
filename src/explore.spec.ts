@@ -216,6 +216,72 @@ describe('nightjar explore', () => {
 		expect([asked[0]?.budgetUsd, asked[0]?.minutes]).toEqual([8, 45]);
 	});
 
+	it('hands the Session the issues its body and comments refer to, with their comments, and follows none of theirs', async () => {
+		const tracker = ready({
+			id: '42',
+			title: 'Drafts vanish',
+			body: 'Saving twice loses the draft; see #7.'
+		})
+			.add({ id: '7', title: 'Cache keys', body: 'Keyed by title; caused by #9.' })
+			.add({ id: '8', title: 'Autosave', body: 'Runs every minute.' })
+			.add({ id: '9', title: 'Deeper', body: 'Not followed.' })
+			.say('7', { author: 'bob', body: 'Seen on Safari.', trusted: false })
+			.say('42', { author: 'stranger', body: 'Maybe the same as #8.', trusted: false });
+		const { run, asked } = exploring(tracker);
+		expect(await run()).toBe(0);
+		expect(asked[0]?.referenced.map((r) => [r.id, r.title])).toEqual([
+			['7', 'Cache keys'],
+			['8', 'Autosave']
+		]);
+		expect(asked[0]?.referenced[0]?.comments.map((c) => c.body)).toEqual(['Seen on Safari.']);
+	});
+
+	it('reads at most 5 referenced issues', async () => {
+		const refs = ['1', '2', '3', '4', '5', '6', '7', '8'];
+		const tracker = refs.reduce(
+			(t, n) => t.add({ id: `r${n}`, title: `Related ${n}` }),
+			ready({
+				id: '42',
+				title: 'Drafts vanish',
+				body: `See ${refs.map((n) => `#r${n}`).join(' ')}.`
+			})
+		);
+		const { run, asked } = exploring(tracker);
+		expect(await run()).toBe(0);
+		expect(asked[0]?.referenced.map((r) => r.id)).toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
+	});
+
+	it('goes on with no referenced issues when the Tracker cannot read them', async () => {
+		const tracker = ready({
+			id: '42',
+			title: 'Drafts vanish',
+			body: 'See #7.'
+		}).add({ id: '7', title: 'Cache keys' });
+		Object.assign(tracker, { referenced: () => Promise.reject(new Error('GitHub is down')) });
+		const { run, asked, said, errors } = exploring(tracker);
+		expect(await run()).toBe(0);
+		expect(asked[0]?.referenced).toEqual([]);
+		expect(errors).toEqual([]);
+		expect(said.join('\n')).toContain(
+			'#42: the issues it refers to could not be read, so none go to the Session: GitHub is down'
+		);
+		expect(tracker.said('42')[0]).toContain('### Cause');
+	});
+
+	it('explores on a Tracker without referenced, with no referenced issues', async () => {
+		const tracker = ready({
+			id: '42',
+			title: 'Drafts vanish',
+			body: 'See #7.'
+		}).add({ id: '7', title: 'Cache keys' });
+		Reflect.deleteProperty(tracker, 'referenced');
+		expect(tracker.referenced).toBeUndefined();
+		const { run, asked } = exploring(tracker);
+		expect(await run()).toBe(0);
+		expect(asked[0]?.referenced).toEqual([]);
+		expect(tracker.said('42')[0]).toContain('### Cause');
+	});
+
 	it("caps the Session at what is left of the day's limit", async () => {
 		const tracker = ready();
 		const { run, spend, asked } = exploring(tracker, explored(), { dailyUsd: 4 });

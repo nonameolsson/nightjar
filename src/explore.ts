@@ -18,7 +18,7 @@ import { startServe, type Serve, type Served } from './serve.js';
 import { runSession } from './session.js';
 import type { SignalNames } from './signals.js';
 import type { Entry, Spend } from './spend.js';
-import type { ItemId, Tracker } from './tracker.js';
+import type { ItemId, ReferencedItem, Tracker } from './tracker.js';
 import { exploreFolder, openScratch, worktreesFor, type Scratch } from './worktree.js';
 
 // The hidden last line of an Exploration's write-up, by which a later Exploration finds it among the issue's comments.
@@ -161,6 +161,22 @@ async function prepare(d: ExploreDeps, id: ItemId, scratch: Scratch): Promise<Pr
 	return { ok: true, served };
 }
 
+// The most issues an Exploration reads that its subject refers to.
+export const MAX_REFERENCED = 5;
+
+// The issues the subject refers to, for the prompt: none from a Tracker that cannot read them. A Tracker that fails here costs the Exploration these issues and no more: it goes on without them.
+async function referencedBy(d: ExploreDeps, id: ItemId): Promise<ReferencedItem[]> {
+	if (d.tracker.referenced === undefined) return [];
+	try {
+		return await d.tracker.referenced(id, MAX_REFERENCED);
+	} catch (fault) {
+		d.say(
+			`#${id}: the issues it refers to could not be read, so none go to the Session: ${why(fault)}`
+		);
+		return [];
+	}
+}
+
 // 0 when the write-up is posted, 1 when the day's limit leaves no room or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
 export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 	const refusal = await cannotExplore(d.tracker, d.person, id);
@@ -185,6 +201,7 @@ export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 	const issue = await d.tracker.feature(id);
 	// all of them: a bug's reporter is often outside the trusted list, and the prompt marks every one as untrusted data
 	const comments = await d.tracker.comments(id);
+	const referenced = await referencedBy(d, id);
 	await d.tracker.addSignal(id, 'working');
 	d.say(
 		`#${id}: exploring ${issue.title} in one Session, at most $${budgetUsd.toFixed(2)} and ${String(d.minutes)} minutes`
@@ -209,6 +226,7 @@ export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 				minutes: d.minutes,
 				issue,
 				comments,
+				referenced,
 				...(d.setupCommand === undefined ? {} : { setupCommand: d.setupCommand }),
 				...(d.serveCommand === undefined ? {} : { serve: d.serveCommand })
 			});

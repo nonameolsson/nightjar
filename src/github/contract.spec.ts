@@ -16,6 +16,7 @@ import {
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	referencedContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
@@ -302,6 +303,15 @@ describe('GitHubTracker meets the statusNote contract', () => {
 		describe(`with ${trust} as trust`, () => {
 			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
 			for (const c of statusNoteContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the referenced contract', () => {
+	for (const trust of ['write access', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of referencedContract) it(c.name, () => c.run(harness));
 		});
 	}
 });

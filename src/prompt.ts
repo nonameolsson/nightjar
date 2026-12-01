@@ -2,7 +2,7 @@
 import type { Feedback } from './code-host.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
-import type { Comment, Feature, Ticket } from './tracker.js';
+import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 
 // Marks Nightjar's own question comments, so a later run counts the rounds already asked.
 export const QUESTIONS_MARK = '<!-- nightjar:questions -->';
@@ -1144,6 +1144,8 @@ export interface ExploreContext {
 	readonly issue: Feature;
 	// every comment on the issue, trusted or not, oldest first
 	readonly comments: readonly Comment[];
+	// the items its body and comments refer to, as the Tracker read them; none for a Tracker that cannot
+	readonly referenced: readonly ReferencedItem[];
 	readonly allowed: readonly string[];
 	readonly check: string;
 	readonly rules?: string;
@@ -1155,8 +1157,17 @@ export interface ExploreContext {
 	readonly serve?: string;
 }
 
-const untrustedComment = (c: Comment) =>
-	`### ${c.author}, ${c.at}${c.trusted ? ', a trusted person' : ''}\n\n${fenced(c.body)}`;
+const untrustedComment = (c: Comment, heading = '###') =>
+	`${heading} ${c.author}, ${c.at}${c.trusted ? ', a trusted person' : ''}\n\n${fenced(c.body)}`;
+
+// One item the issue refers to: its title and body, then its comments, all as anyone wrote them.
+const untrustedReference = (r: ReferencedItem) => {
+	const comments =
+		r.comments.length === 0
+			? '(no comments)'
+			: r.comments.map((c) => untrustedComment(c, '#####')).join('\n\n');
+	return `### #${r.id}\n\n${fenced(`${r.title}\n\n${r.body}`)}\n\n#### Comments on #${r.id}, oldest first\n\n${comments}`;
+};
 
 export function explorePrompt(c: ExploreContext): string {
 	const commands = c.allowed.length === 0 ? 'none' : c.allowed.map(code).join(', ');
@@ -1169,12 +1180,14 @@ export function explorePrompt(c: ExploreContext): string {
 			? ''
 			: `\n- The repo's \`setup\` command, ${code(c.setup)}, already ran in the worktree, outside the sandbox and with the network, before you.`;
 	const comments =
-		c.comments.length === 0 ? '(none)' : c.comments.map(untrustedComment).join('\n\n');
+		c.comments.length === 0 ? '(none)' : c.comments.map((m) => untrustedComment(m)).join('\n\n');
+	const referenced =
+		c.referenced.length === 0 ? '(none)' : c.referenced.map(untrustedReference).join('\n\n');
 	return `You run an Exploration: you investigate one issue of this repo, trace the bug or problem it describes to its root cause, and write up what you found for a person to read. You build nothing. Nobody is at the keyboard, and no one can answer a question while you run.
 
 - The current folder is a worktree of the repo at ${code(c.base)}, made for you and thrown away after you. Nothing you change in it is kept: Nightjar commits nothing, pushes nothing and opens no pull request.
 - Do not commit, push, merge, rebase, reset or switch branches.
-- The issue and its comments are below; do not try to fetch them, as you have no network.
+- The issue, its comments and the issues it refers to are below; do not try to fetch them or any other issue, as you have no network.
 - Reproduce the problem where you can, then trace it to its cause in the code. You may write and run a failing test that shows it: put its code in the answer's ${code('reproduction.failingTest')}, as that is the only place it survives.
 - The commands you may run in Bash: ${commands}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
 - ${network}${setup}
@@ -1200,7 +1213,11 @@ ${fenced(`${c.issue.title}\n\n${c.issue.body}`)}
 
 ## Its comments ${UNTRUSTED}, oldest first
 
-${comments}`;
+${comments}
+
+## The issues it refers to ${UNTRUSTED}, one level deep: what they refer to is not here
+
+${referenced}`;
 }
 
 export function retroPrompt(c: RetroContext): string {

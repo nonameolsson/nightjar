@@ -6,6 +6,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	Standing,
 	Ticket,
@@ -295,6 +296,22 @@ export class FakeTracker implements Tracker, FeatureWriter {
 			this.put({ ...item, assignees: [...item.assignees, person] });
 		}
 		return Promise.resolve();
+	};
+
+	// the items named as `#<id>` in the body, then in the comments oldest first, each once, never the item itself; a `#` that names no item is skipped
+	referenced = (id: ItemId, max: number): Promise<ReferencedItem[]> => {
+		const item = this.get(id);
+		const texts = [item.body, ...item.comments.map((c) => c.body)];
+		const named = texts.flatMap((text) => [...text.matchAll(/#([\w-]+)/g)].map((m) => m[1] ?? ''));
+		const found: ReferencedItem[] = [];
+		for (const ref of new Set(named)) {
+			const other = this.items.get(ref);
+			if (other === undefined || ref === id) continue;
+			if (found.length >= max) break;
+			const { title, body, comments } = other;
+			found.push({ id: ref, title, body, comments: [...comments] });
+		}
+		return Promise.resolve(found);
 	};
 
 	trusts = (person: string): Promise<boolean> =>

@@ -135,6 +135,17 @@ export interface Tracker {
 	shelf?(person: string, max: number): Promise<Shelf>;
 	// optional, so a Tracker module written before it still loads: writes the Feature's Status note (docs/adr/0012), `body` with its marker first. The first call comments as the signed-in person; each later one edits that same comment in place, which notifies no one. A comment by anyone else is never touched, marker or not.
 	statusNote?(id: ItemId, body: string): Promise<void>;
+	// optional, so a Tracker module written before it still loads: up to `max` items that the body or a comment of `id` refers to, in the order they are first referred to (the body, then the comments oldest first), each with its title, body and comments. One level deep: what those items refer to is not followed. An item that cannot be read is skipped, and does not count toward `max`; `id` itself is never one of them. Read for an Exploration, whose agent has no network.
+	referenced?(id: ItemId, max: number): Promise<ReferencedItem[]>;
+}
+
+// An item another item refers to, as an Exploration reads it. Its comments are every one, trusted or not.
+export interface ReferencedItem {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// oldest first
+	readonly comments: readonly Comment[];
 }
 
 // The hidden first line of a Status note, by which it is found among a Feature's comments.

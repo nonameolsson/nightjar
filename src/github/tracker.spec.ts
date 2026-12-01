@@ -514,3 +514,92 @@ describe('GitHubTracker', () => {
 		});
 	});
 });
+
+describe('GitHubTracker referenced', () => {
+	// issue 1 is the subject, with the body given; issues 2 to 7 follow, with the bodies `bodyOf` gives
+	function world(subject: string, bodyOf: (n: number) => string = (n) => `Body ${String(n)}`) {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.grant('ann', 'write');
+		github.issue({ title: 'Subject', body: subject, state: 'open', labels: [], assignees: [] });
+		for (let n = 2; n <= 7; n += 1) {
+			github.issue({
+				title: `Issue ${String(n)}`,
+				body: bodyOf(n),
+				state: 'open',
+				labels: [],
+				assignees: []
+			});
+		}
+		const t = new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		// the issues gh was asked to read, by number
+		const read = () =>
+			github.calls
+				.map((c) => /^repos\/o\/r\/issues\/(\d+)$/.exec(c.path)?.[1])
+				.filter((n): n is string => n !== undefined);
+		return { github, tracker: t, read };
+	}
+
+	it('reads each issue the body names, as #N, owner/repo#N or a link of this repo, and no other repo', async () => {
+		const { tracker: t } = world(
+			'See #2, o/r#3, https://github.com/o/r/issues/4 and other/repo#5 or https://github.com/other/repo/issues/6.'
+		);
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['2', '3', '4']);
+	});
+
+	it('gives each its title, body and every comment, trusted or not', async () => {
+		const { github, tracker: t } = world('See #2.');
+		github.say(2, 'ann', 'First.');
+		github.say(2, 'stranger', 'Second.');
+		const [got] = await t.referenced('1', 5);
+		expect([got?.id, got?.title, got?.body]).toEqual(['2', 'Issue 2', 'Body 2']);
+		expect(got?.comments.map((c) => [c.author, c.body, c.trusted])).toEqual([
+			['ann', 'First.', true],
+			['stranger', 'Second.', false]
+		]);
+	});
+
+	it('takes the body first and then the comments oldest first, and leaves out the subject itself', async () => {
+		const { github, tracker: t } = world('Mentions #1, then #4.');
+		github.say(1, 'bob', 'Also #3 and #4 again.');
+		github.say(1, 'bob', 'And #2.');
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['4', '3', '2']);
+	});
+
+	it('reads at most as many as asked for, and no more', async () => {
+		const { tracker: t, read } = world('See #2 #3 #4 #5 #6 #7.');
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['2', '3', '4', '5', '6']);
+		// the subject, then the five
+		expect(read()).toEqual(['1', '2', '3', '4', '5', '6']);
+	});
+
+	it('follows no reference of what it reads, in a body or a comment', async () => {
+		const { github, tracker: t, read } = world('See #2.', (n) => (n === 2 ? 'Caused by #3.' : ''));
+		github.say(2, 'ann', 'Also #4.');
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['2']);
+		expect(read()).toEqual(['1', '2']);
+	});
+
+	it('skips a reference GitHub does not answer for, and reads the next in its place', async () => {
+		const { tracker: t } = world('See #99, #2 and #3.');
+		expect((await t.referenced('1', 2)).map((r) => r.id)).toEqual(['2', '3']);
+	});
+
+	it('gives nothing for an issue that refers to nothing', async () => {
+		const { tracker: t } = world('Nothing to see.');
+		expect(await t.referenced('1', 5)).toEqual([]);
+	});
+
+	it('tries only a few unreadable references for each one asked for', async () => {
+		const missing = Array.from({ length: 30 }, (_, i) => `#${String(100 + i)}`).join(' ');
+		const { tracker: t, read } = world(`${missing} #2`);
+		expect(await t.referenced('1', 2)).toEqual([]);
+		// the subject, then 2 * 4 tries
+		expect(read()).toHaveLength(1 + 8);
+	});
+
+	it('fails when the subject itself cannot be read', async () => {
+		const { tracker: t } = world('See #2.');
+		await expect(t.referenced('77', 5)).rejects.toThrow(GitHubFailure);
+		await expect(t.referenced('PROJ-1', 5)).rejects.toThrow(GitHubFailure);
+	});
+});
