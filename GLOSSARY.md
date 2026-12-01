@@ -152,7 +152,7 @@ _Avoid_: run, conversation, chat, job
 
 **Logbook**:
 Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
-_Avoid_: log, run log, build log, history, timeline
+_Avoid_: log, run log, build log, history, timeline, attach, tail
 
 **Retro**:
 One Session, started by a person, that only reads: it reads the Sessions of the last 30 days that failed or handed their work back, and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Nightjar writes that file; a person reads it, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
