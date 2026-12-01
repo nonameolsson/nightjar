@@ -58,10 +58,15 @@ describe('the drawing a map is made of', () => {
 	});
 
 	it('opens a box’s detail and keeps what the person chose, so a live page puts it back after its content comes again', () => {
-		expect(MAP_SCRIPT).toContain('function mapRestore()');
+		expect(MAP_SCRIPT).toContain('function mapRestore(x)');
 		expect(MAP_SCRIPT).toContain('mapChosen = a.dataset.box');
 		expect(MAP_SCRIPT).toContain('mapView = b.dataset.show');
 		expect(MAP_SCRIPT).toContain('p.hidden = p !== panel');
+		// the open box is scrolled into the map's region, and the region fades at its right edge while the map runs on past it
+		expect(MAP_SCRIPT).toContain('function mapReveal()');
+		expect(MAP_SCRIPT).toContain("region.classList.toggle('wf-more'");
+		// a live swap keeps the map's sideways scroll rather than jumping to the open box
+		expect(MAP_SCRIPT).toContain('if (region && kept) region.scrollLeft = x;');
 		// it runs as written in the page: no backtick or template in it to break the string it lives in
 		expect(() => new Script(MAP_SCRIPT)).not.toThrow();
 	});

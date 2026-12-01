@@ -2303,8 +2303,9 @@ new EventSource(panels.dataset.events).onmessage = (e) => {
 	const was = document.activeElement;
 	const href = was && was.tagName === 'A' ? was.getAttribute('href') : null;
 	const fold = was && was.tagName === 'SUMMARY' && was.parentNode ? was.parentNode.dataset.key : null;
+	const mapX = panels.querySelector('.wf-map')?.scrollLeft;
 	panels.innerHTML = JSON.parse(e.data);
-	if (typeof mapRestore === 'function') mapRestore();
+	if (typeof mapRestore === 'function') mapRestore(mapX);
 	for (const d of panels.querySelectorAll('details[data-key]')) if (opened.includes(d.dataset.key)) d.open = true;
 	const back = href ? Array.from(panels.querySelectorAll('a[href]')).find((a) => a.getAttribute('href') === href)
 		: fold ? Array.from(panels.querySelectorAll('details[data-key]')).find((d) => d.dataset.key === fold)?.querySelector('summary')
@@ -2474,6 +2475,8 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 	return doing;
 }
 
+const entriesText = (count: number) => (count === 1 ? '1 entry' : `${String(count)} entries`);
+
 // A decision's line, its Signal names and commands set as code.
 const decisionLine = (entry: LogbookEntry, links: Links) =>
 	escape(decisionText(entry, links.signals).line).replace(/`([^`]*)`/g, '<code>$1</code>');
@@ -2516,9 +2519,12 @@ export function logbookMain(
 		note = `<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
 	const list = items + live;
+	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
 		`<header><h1>Logbook</h1> <span>${idHtml(book.feature, links)}${title === undefined ? '' : ` ${escape(title)}`}</span></header>` +
-		`<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`;
+		(book.items.length === 0 && live === ''
+			? ''
+			: `<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`);
 	const parts = partsOf(book, doing);
 	if (parts.length === 0) {
 		return head + note + (list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`);
@@ -2534,14 +2540,16 @@ export function logbookMain(
 	return (
 		head +
 		standing +
-		'<div class="wf-body">' +
+		'<div class="wf-body"><div class="wf-main">' +
 		runCard(parts, entries) +
-		`<div class="wf-side">${aboutCard(book, stampHtml)}</div>` +
-		'</div>' +
-		'<section class="wf-card lb-all" aria-labelledby="all"><h2 id="all">Every entry</h2>' +
+		// the whole Logbook, folded: the open part's entries are under the map already
+		'<section class="wf-card lb-all" aria-labelledby="all"><details data-key="all">' +
+		`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>` +
 		note +
 		(list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`) +
-		'</section>'
+		'</details></section></div>' +
+		`<div class="wf-side">${aboutCard(book, stampHtml)}</div>` +
+		'</div>'
 	);
 }
 

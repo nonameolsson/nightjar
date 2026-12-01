@@ -3084,15 +3084,19 @@ describe('nightjar ui Logbook page', () => {
 			'<p class="lb-standing">',
 			'<section class="wf-card wf-loop" aria-labelledby="run" data-view="map"',
 			'<svg class="wm-svg" role="group" aria-label="The parts of the build"',
-			'<div class="wf-side"><section class="wf-card" aria-labelledby="about">',
 			'<h2 id="all">Every entry</h2>',
-			'<ol class="book" aria-label="Logbook">'
+			'<ol class="book" aria-label="Logbook">',
+			'<div class="wf-side"><section class="wf-card" aria-labelledby="about">'
 		].map((p) => {
 			expect(page.indexOf(p), p).toBeGreaterThan(-1);
 			return page.indexOf(p);
 		});
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		expect(page).toContain('<strong>Pull request open</strong> Draft pull request opened');
+		// the whole Logbook is folded, as the open part's entries are under the map already; the fold keeps its state across a live swap by its key
+		expect(page).toContain(
+			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
+		);
 		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
 		expect(titles).toEqual(['Start', 'Ticket #266', 'Review', 'Draft pull request']);
 		// the map keeps the part the person opened, and the view, when the Logbook comes again
@@ -3101,9 +3105,9 @@ describe('nightjar ui Logbook page', () => {
 			.slice(1)
 			.map((c) => c.split('</script>')[0] ?? '');
 		expect(
-			scripts.some((c) => c.includes("if (typeof mapRestore === 'function') mapRestore();"))
+			scripts.some((c) => c.includes("if (typeof mapRestore === 'function') mapRestore(mapX);"))
 		).toBe(true);
-		expect(scripts.some((c) => c.includes('function mapRestore()'))).toBe(true);
+		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
 	});
 
 	it("draws the Feature detail panel's section from the same items, with no summary, and each transcript opening in a tab of its own", () => {
@@ -3184,6 +3188,8 @@ describe('nightjar ui Logbook page', () => {
 		const got = await get('/features/275');
 		expect(got.status).toBe(200);
 		expect(got.text).toContain('Nightjar has recorded nothing for this Feature yet.');
+		// no count of nothing beside the note that says so
+		expect(got.text).not.toContain('<p class="meta">0 Sessions');
 		expect(got.text).not.toContain('did not record');
 	});
 
@@ -3304,6 +3310,8 @@ describe('nightjar ui Logbook page', () => {
 		const other = { dataset: { key: 'i2' }, open: false, querySelector: () => null };
 		const panels = {
 			dataset: { events: '/features/261/events' },
+			// no map in this stand-in, so no sideways scroll to keep
+			querySelector: () => null,
 			set innerHTML(html: string) {
 				swapped = html;
 				state = 'after';

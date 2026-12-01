@@ -89,7 +89,22 @@ export const MAP_SCRIPT = `
 let mapChosen = null;
 let mapView = null;
 const mapLoop = () => document.querySelector('.wf-loop');
-function mapSelect(id) {
+// whether the map runs on past the region's right edge, which fades it there
+function mapEdge() {
+	const region = document.querySelector('.wf-map');
+	if (region) region.classList.toggle('wf-more', region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
+}
+// scrolls the map sideways so the open box shows, unless it shows already
+function mapReveal() {
+	const region = document.querySelector('.wf-map');
+	const box = region ? region.querySelector('a.wm-on') : null;
+	if (!region || !box) return;
+	const b = box.getBoundingClientRect();
+	const r = region.getBoundingClientRect();
+	if (r.left > b.left || b.right > r.right) region.scrollLeft += b.left - r.left - 24;
+	mapEdge();
+}
+function mapSelect(id, reveal = true) {
 	const loop = mapLoop();
 	const panel = id ? document.getElementById(id) : null;
 	if (!loop || !panel || !panel.classList.contains('wf-box')) return false;
@@ -99,6 +114,7 @@ function mapSelect(id) {
 		a.classList.toggle('wm-on', on);
 		if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
 	}
+	if (reveal) mapReveal();
 	return true;
 }
 function mapShow(view) {
@@ -107,10 +123,15 @@ function mapShow(view) {
 	loop.dataset.view = view;
 	for (const x of loop.querySelectorAll('button[data-show]')) x.setAttribute('aria-pressed', String(x.dataset.show === view));
 }
-function mapRestore() {
+// after a live page's content comes again: the view and the open box the person chose, and the map's sideways scroll where it was
+function mapRestore(x) {
 	if (mapView) mapShow(mapView);
 	const loop = mapLoop();
-	if (!mapSelect(mapChosen) && loop) mapSelect(loop.dataset.first);
+	const kept = typeof x === 'number';
+	if (!mapSelect(mapChosen, !kept) && loop) mapSelect(loop.dataset.first, !kept);
+	const region = document.querySelector('.wf-map');
+	if (region && kept) region.scrollLeft = x;
+	mapEdge();
 }
 document.addEventListener('click', (e) => {
 	const a = e.target instanceof Element ? e.target.closest('a[data-box]') : null;
@@ -125,6 +146,10 @@ document.addEventListener('click', (e) => {
 		mapShow(mapView);
 	}
 });
+document.addEventListener('scroll', (e) => {
+	if (e.target instanceof Element && e.target.classList.contains('wf-map')) mapEdge();
+}, true);
+addEventListener('resize', mapEdge);
 addEventListener('hashchange', () => {
 	const id = decodeURIComponent(location.hash.slice(1));
 	if (mapSelect(id)) mapChosen = id;

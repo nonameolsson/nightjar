@@ -361,7 +361,9 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .wf-nav a[aria-current="page"] { background: var(--surface-3); color: var(--ink); font-weight: 500; }
 header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font-weight: 500; }
 .wm-default { background: var(--surface-3); border-radius: 9999px; font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
-.wf-body { display: grid; gap: 16px; margin-top: 14px; }
+.wf-body { display: grid; gap: 16px; margin-top: 16px; }
+.wf-main { display: grid; gap: 16px; min-width: 0; }
+header + .meta { margin: 2px 0 0; }
 .wf-side { display: grid; gap: 16px; min-width: 0; }
 .wf-card { border: 1px solid var(--line); border-radius: 8px; min-width: 0; padding: 14px 16px 16px; }
 .wf-card h2 { font-size: 14px; font-weight: 600; }
@@ -373,6 +375,7 @@ header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font
 .wf-views button:hover { color: var(--ink); }
 .wf-views button[aria-pressed="true"] { background: var(--bg); border-color: var(--line); color: var(--ink); font-weight: 500; }
 .wf-map { margin: 8px -16px 0; overflow-x: auto; padding: 0 16px 4px; }
+.wf-map.wf-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 40px), transparent); }
 .wf-map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wf-table { margin-top: 12px; }
 .wf-table td:nth-child(4) { white-space: normal; }
@@ -387,7 +390,7 @@ header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font
 .wf-swatch-own { background: var(--surface-3); border-color: var(--line); }
 .wf-swatch-off { border-color: var(--pending); border-style: dashed; }
 .wf-loop-key { border-top: 1.5px dashed var(--muted); display: inline-block; width: 18px; }
-.wf-boxes { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.wf-boxes { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
 .wf-box { scroll-margin-top: 12px; }
 .wf-box h3 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .wf-box-who { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px; margin: 4px 0 0; }
@@ -438,7 +441,7 @@ header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font
 .wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
 .wm-bracket, .wm-flow { fill: none; stroke: var(--muted); }
 .wm-head { fill: var(--muted); }
-.lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 8px; margin: 2px 0 0; }
+.lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 8px; margin: 12px 0 0; }
 .lb-standing strong { font-weight: 600; }
 .lb-done { fill: var(--built); }
 .lb-live { fill: none; stroke: var(--blue); stroke-width: 1.5; }
@@ -457,7 +460,12 @@ header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font
 .lb-cost tbody tr:hover { background: none; }
 .lb-cost tfoot th { border-bottom: 0; font-weight: 600; text-align: left; }
 .lb-cost tfoot td { border-bottom: 0; font-weight: 600; }
-.lb-all { margin-top: 16px; }
+.lb-all summary { align-items: baseline; cursor: pointer; display: flex; gap: 8px; list-style: none; min-height: 24px; }
+.lb-all summary::-webkit-details-marker { display: none; }
+.lb-all summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; transform: translateY(-2px) rotate(-45deg); width: 6px; }
+.lb-all details[open] > summary::before { transform: translateY(-4px) rotate(45deg); }
+.lb-all summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lb-all .book { margin-top: 12px; }
 .wf-box .book { margin-top: 12px; }
 .wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
 .wm-fault { color: var(--fault); }
@@ -482,7 +490,7 @@ header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
