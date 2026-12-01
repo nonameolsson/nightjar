@@ -1,5 +1,6 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
 import type { Feedback } from './code-host.js';
+import { sandboxBlockedIn } from './gate.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
@@ -201,9 +202,20 @@ ${quote(c.ticketComments)}`;
 }
 
 export function fixPrompt(round: number, rounds: number, check: string, tail: string): string {
-	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. The same rules hold: fix the cause, do not commit, and answer with the same structured output.
+	const blocked = sandboxBlockedIn(tail);
+	const cannotRun =
+		blocked.length === 0
+			? ''
+			: `\n- You cannot re-run these failing tests here, because the sandbox refuses what they need (a port, a browser):\n${blocked.map((name) => `  - ${name}`).join('\n')}\n  Their errors from Nightjar's own run are in the report below. You may still edit them: the next check verifies the edit. Say in your summary that you could not run them.`;
+	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. These are the rules:
 
-Before you answer, run the parts of the check that run here, such as its typecheck and lint, and fix what they report: a fix that breaks them costs a round, and this may be the last. Change a test you cannot run here only where the output below shows why it fails; otherwise leave it, and say in your summary that you could not run it.
+- Fix the cause of the failure.
+- Do not commit or push; Nightjar commits your work.
+- Answer with the same structured output as in your last answer: a summary of what you changed (one line, then detail), or, when you cannot fix it from here, the outcome that hands the work back, each question with the answer you recommend.
+- Run the parts of the check that run here before you answer, such as its typecheck and lint, and fix what they report: a fix that breaks them costs a round, and this may be the last.
+- The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
+- Do not fix broken tests your change did not touch. Name them in your answer instead.
+- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.
 
 ${tail}`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gateReport, OUTPUT_CHARS, pullChecksReport, type Gate } from './gate.js';
+import { gateReport, OUTPUT_CHARS, pullChecksReport, sandboxBlockedIn, type Gate } from './gate.js';
 
 const ESC = '\u001b';
 const red = (text: string) => `${ESC}[31m${ESC}[1m${text}${ESC}[22m${ESC}[39m`;
@@ -239,6 +239,33 @@ describe('gateReport', () => {
 	it('reads no failing test without a gate, as for the setup command', () => {
 		const { report } = gateReport(' FAIL  setup > step', undefined, () => null);
 		expect(report).toBe('The output:\n FAIL  setup > step');
+	});
+
+	it('lists the failing tests the sandbox cannot run: a port it refuses, a browser it cannot start', () => {
+		const output = [
+			' FAIL  e2e/a.spec.ts > opens the page',
+			'Error: listen EPERM: operation not permitted 127.0.0.1:4000',
+			' FAIL  e2e/b.spec.ts > draws the chart',
+			"browserType.launch: Executable doesn't exist at /home/u/.cache/ms-playwright/chromium",
+			' FAIL  src/c.spec.ts > adds',
+			'AssertionError: expected 1 to be 2',
+			''
+		].join('\n');
+		const { report } = gateReport(output, {}, () => null);
+		expect(sandboxBlockedIn(report)).toEqual([
+			'e2e/a.spec.ts > opens the page',
+			'e2e/b.spec.ts > draws the chart'
+		]);
+	});
+
+	it('lists no test the sandbox cannot run when no error says so', () => {
+		const { report } = gateReport(
+			' FAIL  src/c.spec.ts > adds\nExpected 1 to be 2\n',
+			{},
+			() => null
+		);
+		expect(sandboxBlockedIn(report)).toEqual([]);
+		expect(report).not.toContain('sandbox cannot run');
 	});
 });
 

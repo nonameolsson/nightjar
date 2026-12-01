@@ -260,12 +260,45 @@ export function gateReport(
 	};
 }
 
+// What an error says of a test the sandbox cannot run: a port it may not open (`listen EPERM`), or a browser it cannot start.
+const SANDBOX_BLOCKED = [
+	/\bEPERM\b[^\n]*\b(?:listen|bind)\b|\b(?:listen|bind)\b[^\n]*\bEPERM\b/i,
+	/operation not permitted[^\n]*\b(?:listen|bind)\b|\b(?:listen|bind)\b[^\n]*operation not permitted/i,
+	/browserType\.launch|Failed to launch (?:the )?(?:\w+ )?browser|Executable doesn't exist|Could not find (?:Chrome|Chromium|Firefox)|Failed to launch[^\n]*chrom/i
+];
+
+// The heading of the report's list of tests the sandbox cannot run, which `sandboxBlockedIn` reads back.
+const BLOCKED_HEADING =
+	"Tests the sandbox cannot run here (their errors are above, from Nightjar's own run):";
+
+const blockedBy = (lines: readonly string[]) =>
+	lines.some((line) => SANDBOX_BLOCKED.some((re) => re.test(line)));
+
+// The failing tests whose error block shows the sandbox is why they cannot run.
+const sandboxBlocked = (found: Found): string[] =>
+	[...found.blocks].filter(([, lines]) => blockedBy(lines)).map(([name]) => name);
+
+// The tests a report names as ones the sandbox cannot run, read from its list; none in a report with no such list.
+export function sandboxBlockedIn(report: string): string[] {
+	const lines = report.split('\n');
+	const at = lines.indexOf(BLOCKED_HEADING);
+	if (at === -1) return [];
+	const names: string[] = [];
+	for (const line of lines.slice(at + 1)) {
+		if (!line.startsWith('- ')) break;
+		if (!/^- and \d+ more$/.test(line)) names.push(line.slice(2));
+	}
+	return names;
+}
+
 function report(lines: readonly string[], found: Found, saved: string | undefined): string {
 	const parts: string[] = [];
 	if (found.red.length > 0) parts.push(`Red: ${found.red.join(', ')}`);
 	if (found.failing.length > 0) parts.push(failingSection(found.failing, MOST_LISTED));
 	const blocks = blocksSection(found.blocks);
 	if (blocks !== null) parts.push(blocks);
+	const blocked = sandboxBlocked(found);
+	if (blocked.length > 0) parts.push(`${BLOCKED_HEADING}\n${listed(blocked, MOST_LISTED)}`);
 	if (saved !== undefined) {
 		parts.push(
 			`The whole output, without colour codes, is in \`${saved}\`: grep it for what is cut here.`

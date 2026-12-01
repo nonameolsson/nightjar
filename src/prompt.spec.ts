@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { gateReport } from './gate.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
@@ -188,13 +189,59 @@ describe('fixPrompt', () => {
 		expect(fix).toContain('lint: 1 problem');
 	});
 
-	it('asks for the parts of the check that run in the sandbox before the answer, and no blind test edit', () => {
+	it('asks for the parts of the check that run in the sandbox before the answer', () => {
 		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
-		expect(fix).toContain('Before you answer, run the parts of the check that run here');
+		expect(fix).toContain('Run the parts of the check that run here before you answer');
 		expect(fix).toContain('typecheck and lint');
+	});
+
+	it('spells its rules out instead of pointing at the build prompt', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).not.toContain('same rules hold');
+		expect(fix).toContain('Fix the cause of the failure.');
+		expect(fix).toContain('Do not commit or push');
+		expect(fix).toContain('Answer with the same structured output');
+		expect(fix).toContain('a test the check runs can fail here for that reason alone');
+	});
+
+	it('says not to fix broken tests the change did not touch, and to name them in the answer', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
 		expect(fix).toContain(
-			'Change a test you cannot run here only where the output below shows why'
+			'Do not fix broken tests your change did not touch. Name them in your answer'
 		);
+	});
+
+	it('says where the whole output is, which the report names', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'The whole output is in `.factory/check/output.log`');
+		expect(fix).toContain('grep that file for what is cut');
+		expect(fix).toContain('`.factory/check/output.log`');
+	});
+
+	it('names no test as unrunnable when the report names none, and has no blind-edit sentence', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).not.toContain('cannot re-run these failing tests');
+		expect(fix).not.toContain('only where the output below shows why');
+	});
+
+	it('names a test the sandbox cannot run as one the Session may still edit', () => {
+		const report = gateReport(
+			[
+				' FAIL  e2e/a.spec.ts > opens the page',
+				'Error: listen EPERM: operation not permitted 127.0.0.1:4000',
+				'    at Server.listen (node:net:1)',
+				' FAIL  src/b.spec.ts > adds',
+				'AssertionError: expected 1 to be 2',
+				''
+			].join('\n'),
+			{},
+			() => null
+		).report;
+		const fix = fixPrompt(1, 3, 'make check', report);
+		expect(fix).toContain('cannot re-run these failing tests');
+		expect(fix).toContain('  - e2e/a.spec.ts > opens the page');
+		expect(fix).not.toContain('  - src/b.spec.ts > adds');
+		expect(fix).toContain('You may still edit them: the next check verifies the edit');
+		expect(fix).toContain('Say in your summary that you could not run them');
 	});
 });
 
