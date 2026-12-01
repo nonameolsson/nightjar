@@ -563,10 +563,10 @@ const baseWith =
 	(_folder, _ref, path) =>
 		Promise.resolve(files[path] ?? null);
 
+// the Review's answer: its issues, with no verdict, which Nightjar decides
 const verdict = {
-	verdict: 'changes',
 	summary: 'One bug.',
-	issues: [{ file: 'a.ts', line: 2, problem: 'off by one' }]
+	issues: [{ file: 'a.ts', line: 2, problem: 'off by one', fix: 'agent' }]
 };
 
 describe('the review', () => {
@@ -585,7 +585,16 @@ describe('the review', () => {
 		expect(req?.prompt).toContain('# Rules of this repo\n\n## CLAUDE.md\n\nTabs.');
 		expect(req?.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
 		expect(JSON.stringify(req?.settings)).not.toContain('make test');
-		expect(req?.schema).toHaveProperty('properties.verdict');
+		expect(req?.schema).not.toHaveProperty('properties.verdict');
+		expect(req?.schema).toHaveProperty('properties.issues.items.properties.fix.enum', [
+			'agent',
+			'person'
+		]);
+		expect(req?.schema).toHaveProperty('properties.issues.items.required', [
+			'file',
+			'problem',
+			'fix'
+		]);
 		expect([req?.budgetUsd, req?.minutes]).toEqual([3, 10]);
 		expect(req?.log).toBe('/repo/.factory/logs/s-9.jsonl');
 	});
@@ -673,6 +682,7 @@ describe('the review', () => {
 				{
 					file: 'README.md',
 					problem: 'The flag is not described.',
+					fix: 'agent',
 					reason: 'The flag is internal.'
 				}
 			]
@@ -688,18 +698,18 @@ describe('the review', () => {
 		expect(sent[0]?.prompt).not.toContain('Issues declined earlier');
 	});
 
-	it('reads the review', async () => {
+	it('reads the review, with the verdict Nightjar decides from its issues', async () => {
 		const { session } = fakeSession(done(verdict));
 		expect(await codingAgent(SETUP, session).review(reviewRequest())).toEqual({
 			kind: 'reviewed',
-			review: verdict,
+			review: { ...verdict, verdict: 'changes' },
 			sessionId: 's-9',
 			costUsd: 2.5
 		});
 	});
 
 	it('fails on an answer in a shape not known', async () => {
-		const { session } = fakeSession(done({ verdict: 'maybe', summary: '', issues: [] }));
+		const { session } = fakeSession(done({ summary: '', issues: 'none' }));
 		expect(await codingAgent(SETUP, session).review(reviewRequest())).toEqual({
 			kind: 'failed',
 			why: 'it answered in a shape not known',
@@ -951,8 +961,8 @@ const reviewRoundRequest = (over: Partial<ReviewRoundRequest> = {}): ReviewRound
 	sessionId: 's-11',
 	feature,
 	issues: [
-		{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' },
-		{ file: 'README.md', problem: 'The new flag is not described.' }
+		{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'agent' },
+		{ file: 'README.md', problem: 'The new flag is not described.', fix: 'agent' }
 	],
 	declined: [],
 	diff: { text: '+++ b/src/marks.ts', truncated: true },
@@ -989,7 +999,12 @@ describe('a Review round', () => {
 		await codingAgent(SETUP, session).reviewRound(
 			reviewRoundRequest({
 				declined: [
-					{ file: 'src/flag.ts', problem: 'The flag is unused.', reason: 'Tests read it.' }
+					{
+						file: 'src/flag.ts',
+						problem: 'The flag is unused.',
+						fix: 'agent',
+						reason: 'Tests read it.'
+					}
 				]
 			})
 		);

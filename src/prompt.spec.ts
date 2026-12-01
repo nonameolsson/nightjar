@@ -62,14 +62,41 @@ describe('readBuildAnswer test', () => {
 });
 
 describe('readReview', () => {
-	it('keeps the issues that name a file and a problem', () => {
+	it('keeps the issues that name a file and a problem, each with who fixes it', () => {
 		const review = readReview({
-			verdict: 'changes',
 			summary: 's',
-			issues: [{ file: 'a.ts', line: 3, problem: 'p' }, { problem: 'no file' }]
+			issues: [
+				{ file: 'a.ts', line: 3, problem: 'p', fix: 'agent' },
+				{ file: 'b.ts', problem: 'q', fix: 'person' },
+				{ problem: 'no file', fix: 'agent' }
+			]
 		});
-		expect(review?.issues).toEqual([{ file: 'a.ts', line: 3, problem: 'p' }]);
-		expect(readReview({ verdict: 'lgtm', summary: '', issues: [] })).toBeNull();
+		expect(review?.issues).toEqual([
+			{ file: 'a.ts', line: 3, problem: 'p', fix: 'agent' },
+			{ file: 'b.ts', problem: 'q', fix: 'person' }
+		]);
+		expect(readReview({ summary: '', issues: 'none' })).toBeNull();
+		expect(readReview({ issues: [] })).toBeNull();
+	});
+
+	it("counts an issue with no fix a Session's, so it is never dropped", () => {
+		const review = readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p' }] });
+		expect(review?.issues).toEqual([{ file: 'a.ts', problem: 'p', fix: 'agent' }]);
+	});
+
+	it('decides the verdict itself: approve exactly when there is no issue, whatever the answer says', () => {
+		expect(readReview({ verdict: 'changes', summary: 's', issues: [] })?.verdict).toBe('approve');
+		const listed = [{ file: 'a.ts', problem: 'p', fix: 'person' }];
+		expect(readReview({ verdict: 'approve', summary: 's', issues: listed })?.verdict).toBe(
+			'changes'
+		);
+	});
+
+	it('asks for no verdict, and for who fixes each issue', () => {
+		expect(REVIEW_SCHEMA.properties).not.toHaveProperty('verdict');
+		expect(REVIEW_SCHEMA.required).toEqual(['summary', 'issues']);
+		expect(REVIEW_SCHEMA.properties.issues.items.required).toContain('fix');
+		expect(REVIEW_SCHEMA.properties.issues.items.properties.fix.enum).toEqual(['agent', 'person']);
 	});
 });
 
@@ -183,6 +210,16 @@ describe('reviewPrompt', () => {
 		const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
 		const review = reviewPrompt(feature, 'main', tickets);
 		expect(review).toContain(`"${PAYLOAD_HEADING}"`);
+	});
+
+	it("asks for no verdict, says Nightjar approves exactly when there is no issue, and when an issue is a person's", () => {
+		const review = reviewPrompt(feature, 'main', []);
+		expect(review).not.toContain('verdict');
+		expect(review).toContain('Nightjar approves the branch exactly when you list no issue');
+		expect(review).toContain('"agent" when a Session can fix it in the code');
+		expect(review).toContain(
+			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
+		);
 	});
 });
 

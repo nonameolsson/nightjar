@@ -67,6 +67,19 @@ describe('decisionText', () => {
 				'Review asked for changes: Needs work.',
 				'2 issues: a.ts:1 p\nb.ts q'
 			],
+			[
+				{
+					kind: 'review',
+					verdict: 'changes',
+					summary: 'A call to make.',
+					issues: [
+						{ file: 'a.ts', line: 1, problem: 'p', fix: 'agent' },
+						{ file: 'b.ts', problem: 'q', fix: 'person' }
+					]
+				},
+				'Review asked for changes: A call to make.',
+				"2 issues: a.ts:1 p\nb.ts q (a person's to settle)"
+			],
 			[{ kind: 'review', verdict: null, summary: null, issues: [] }, 'Review did not finish'],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[

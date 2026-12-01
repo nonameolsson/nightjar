@@ -127,7 +127,7 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules (its coding standards, `CLAUDE.md`, `AGENTS.md` and the `rules` file, read from the base branch) and says approve or changes, with the issues it found. It is on unless the repo switches it off. Its findings are never Feedback.
+The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules (its coding standards, `CLAUDE.md`, `AGENTS.md` and the `rules` file, read from the base branch) and lists the issues it found, each a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not the Session, gives the verdict: approve exactly when the Review found no issue, else changes. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
 
 **Review thread**:
@@ -135,7 +135,7 @@ A thread on a line of the draft pull request that Nightjar starts for one issue 
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
 
 **Review round**:
-A Session that answers the Review's issues on a complete Feature before the draft pull request opens, after which the Review runs again. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for is shown on the pull request, and the Feature gets needs a person.
+A Session that answers the Review's issues a Session should fix on a complete Feature before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and a Review with only those runs none. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for, a person's issues too, is shown on the pull request, and the Feature gets needs a person.
 _Avoid_: review fix, self-fix, second pass
 
 **Publish**:

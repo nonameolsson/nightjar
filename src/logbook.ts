@@ -2,11 +2,17 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { PREFLIGHT_ANSWERS } from './prompt.js';
+import { ISSUE_FIXERS, PREFLIGHT_ANSWERS } from './prompt.js';
 import { SIGNALS } from './signals.js';
 import type { ItemId } from './tracker.js';
 
-const Issue = z.object({ file: z.string(), line: z.number().optional(), problem: z.string() });
+// `fix` is left out of the entries logged before issues said who fixes them
+const Issue = z.object({
+	file: z.string(),
+	line: z.number().optional(),
+	problem: z.string(),
+	fix: z.enum(ISSUE_FIXERS).optional()
+});
 
 // What Nightjar decided, by kind; each kind's own fields beside it.
 const DecisionSchema = z.discriminatedUnion('kind', [
@@ -49,7 +55,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		answer: z.enum(PREFLIGHT_ANSWERS).nullable(),
 		why: z.string().optional()
 	}),
-	// the Review's verdict and issues; a null verdict is a Review that did not finish
+	// the Review's verdict, which Nightjar decides from its issues, and the issues; a null verdict is a Review that did not finish
 	z.object({
 		kind: z.literal('review'),
 		verdict: z.enum(['approve', 'changes']).nullable(),

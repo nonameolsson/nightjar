@@ -71,7 +71,7 @@ import {
 	ticketStep
 } from './next-step.js';
 import { untilText } from './status-note.js';
-import { QUESTIONS_MARK, type PreflightAnswer, type Review } from './prompt.js';
+import { QUESTIONS_MARK, type PreflightAnswer, type Review, type ReviewIssue } from './prompt.js';
 import { markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
 import type { Entry, ModelUsage, Spend } from './spend.js';
 import type { WorkflowConfig } from './workflow.js';
@@ -249,11 +249,13 @@ const answerAll = (req: FeedbackRequest): FeedbackOutcome => ({
 	costUsd: 2
 });
 
-// The Review's verdict, at a cost of $0.50.
+// The Review's answer, at a cost of $0.50: an approve finds no issue, changes one nit unless `issues` says otherwise. Nightjar decides the verdict from the issues, whatever the answer's `verdict` says.
 const reviewed = (
 	req: ReviewRequest,
 	verdict: 'approve' | 'changes',
-	issues: Review['issues'] = [{ file: 'a.ts', line: 2, problem: 'nit' }]
+	issues: Review['issues'] = verdict === 'approve'
+		? []
+		: [{ file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' }]
 ): ReviewOutcome => ({
 	kind: 'reviewed',
 	review: {
@@ -3289,12 +3291,13 @@ describe('the next step in each comment', () => {
 });
 
 describe("the build's last Review on the pull request", () => {
-	it('posts the Review through postReview: an issue on a line of the diff starts a Review thread, the rest go in the top text', async () => {
+	it("posts the Review through postReview: an issue on a line of the diff starts a Review thread, the rest go in the top text, a person's marked as theirs to settle", async () => {
 		const world = makeWorld();
-		const issues = [
-			{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' },
-			{ file: 'README.md', problem: 'Say how to use it.' }
+		const issues: Review['issues'] = [
+			{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'person' },
+			{ file: 'README.md', problem: 'Say how to use it.', fix: 'person' }
 		];
+		// the answer says approve, but Nightjar asks for changes, as the Review found issues
 		world.reviewAgent = (req) => reviewed(req, 'approve', issues);
 		const d = deps(world);
 		// the draft's diff holds lines 1 to 5 of src/marks.ts once it opens, as the Code host reads it
@@ -3311,13 +3314,15 @@ describe("the build's last Review on the pull request", () => {
 
 		const [posted, ...more] = world.host.reviews;
 		expect(more).toEqual([]);
-		expect(posted?.review).toEqual({ verdict: 'approve', summary: 'Reads well.', issues });
-		expect(posted?.body).toContain('**Nightjar review: approve**\n\nReads well.');
-		expect(posted?.body).toContain('- `README.md`: Say how to use it.');
+		expect(posted?.review).toEqual({ verdict: 'changes', summary: 'Reads well.', issues });
+		expect(posted?.body).toContain('**Nightjar review: changes**\n\nReads well.');
+		expect(posted?.body).toContain("- `README.md`: Say how to use it. (a person's to settle)");
 		expect(posted?.body).not.toContain('It escapes twice.');
 		expect(
 			world.host.lineThreads.map((t) => [t.path, t.line, t.comments[0]?.body, t.review])
-		).toEqual([['src/marks.ts', 3, `It escapes twice.${FOOTER}`, posted?.url]]);
+		).toEqual([
+			['src/marks.ts', 3, `It escapes twice. (a person's to settle)${FOOTER}`, posted?.url]
+		]);
 		expect(world.host.pulls[0]?.comments).toEqual([]);
 	});
 
@@ -3339,7 +3344,11 @@ describe("the build's last Review on the pull request", () => {
 	it("leaves the earlier Review's threads on a rebuild that posts no Review, and resolves them on one that does", async () => {
 		const world = makeWorld();
 		world.reviewAgent = (req) =>
-			reviewed(req, 'approve', [{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' }]);
+			reviewed(req, 'changes', [
+				{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'agent' }
+			]);
+		// no Review round, so each build posts the Review it gets
+		const advisory = { review: { fixRounds: 0 } };
 		const d = deps(world);
 		const { createDraft, ...rest } = world.host;
 		const host: CodeHost = {
@@ -3358,14 +3367,14 @@ describe("the build's last Review on the pull request", () => {
 		};
 		const resolved = () => world.host.lineThreads.map((t) => t.resolved);
 
-		await buildFeature({ ...d, codeHost: host }, setup(world), '1');
+		await buildFeature({ ...d, codeHost: host }, setup(world, advisory), '1');
 		expect(resolved()).toEqual([false]);
 
 		await rebuild({ review: { enabled: false } });
 		expect(world.host.reviews).toHaveLength(1);
 		expect(resolved()).toEqual([false]);
 
-		await rebuild();
+		await rebuild(advisory);
 		const [first, second, ...more] = world.host.reviews;
 		expect(more).toEqual([]);
 		expect(second?.body).toContain(`Replaces [the earlier review](${first?.url ?? ''}).`);
@@ -6115,13 +6124,25 @@ describe('a push of the build that a person beat', () => {
 
 describe('a Review round', () => {
 	const NOW = new Date(2026, 9, 30, 9);
-	const ISSUE = { file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' };
+	const ISSUE: ReviewIssue = {
+		file: 'src/marks.ts',
+		line: 3,
+		problem: 'It escapes twice.',
+		fix: 'agent'
+	};
+	// an issue only a person can settle, which no round is given
+	const CALL: ReviewIssue = {
+		file: 'src/cache.ts',
+		line: 1,
+		problem: 'Pick a cache size.',
+		fix: 'person'
+	};
 
-	// a Review that asks for changes `times` times, then approves
-	const changesFor = (world: World, times: number) => {
+	// a Review that finds `issues` `times` times, then none
+	const changesFor = (world: World, times: number, issues: ReviewIssue[] = [ISSUE]) => {
 		let reviews = 0;
 		world.reviewAgent = (req) =>
-			reviewed(req, (reviews += 1) <= times ? 'changes' : 'approve', [ISSUE]);
+			(reviews += 1) <= times ? reviewed(req, 'changes', issues) : reviewed(req, 'approve');
 	};
 	const kinds = (world: World) => world.asked.map((r) => r.kind);
 	const newest = (world: World) => world.trees.messages(tree())[0] ?? '';
@@ -6215,11 +6236,59 @@ describe('a Review round', () => {
 		expect(kinds(off)).toEqual(['build', 'build']);
 	});
 
-	it('starts no round on an approve, though it lists issues', async () => {
+	it('approves exactly when the Review found no issue, whatever its answer says', async () => {
+		const listed = makeWorld();
+		let reviews = 0;
+		// the answer says approve, but lists an issue the first time
+		listed.reviewAgent = (req) => reviewed(req, 'approve', (reviews += 1) === 1 ? [ISSUE] : []);
+		await buildFeature(deps(listed), setup(listed), '1');
+		expect(kinds(listed)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+		expect(listed.host.reviews.map((r) => r.review.verdict)).toEqual(['approve']);
+
+		const clean = makeWorld();
+		// the answer says changes, but lists no issue
+		clean.reviewAgent = (req) => reviewed(req, 'changes', []);
+		await buildFeature(deps(clean), setup(clean), '1');
+		expect(kinds(clean)).toEqual(['build', 'build', 'review']);
+		expect(clean.host.reviews.map((r) => r.review.verdict)).toEqual(['approve']);
+		expect(body(clean)).toContain('### Review 1: Approve');
+	});
+
+	it("gives a round only the issues a Session should fix, and leaves a person's on the pull request", async () => {
 		const world = makeWorld();
+		let reviews = 0;
+		world.reviewAgent = (req) =>
+			reviewed(req, 'changes', (reviews += 1) === 1 ? [ISSUE, CALL] : [CALL]);
+
+		await buildFeature(deps(world), setup(world), '1');
+		expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+		expect(askedOf(world, 'reviewRound').map((r) => r.issues)).toEqual([[ISSUE]]);
+		expect(body(world)).toContain(
+			"### Still open\n\n- `src/cache.ts:1`: Pick a cache size. (a person's to settle)"
+		);
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(world.tracker.said('1').join('\n')).toContain(
+			'Nightjar ran 1 Review round, and the last Review left 1 issue for a person to settle'
+		);
+		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+	});
+
+	it("runs no round on a Review whose issues are all a person's, and hands the Feature to a person, never approved", async () => {
+		const world = makeWorld();
+		changesFor(world, 9, [CALL]);
 
 		await buildFeature(deps(world), setup(world), '1');
 		expect(kinds(world)).toEqual(['build', 'build', 'review']);
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		const said = world.tracker.said('1').join('\n');
+		expect(said).toContain('**Waiting on you**: Its Review left 1 issue for a person to settle.');
+		expect(said).toContain(
+			'The Review left 1 issue for a person to settle, a decision or a trade-off no Review round is given: One bug.'
+		);
+		expect(body(world)).toContain('### Review 1: Changes asked');
+		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+		expect(world.host.lineThreads.map((t) => t.comments[0]?.body)).toEqual([]);
+		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
 	});
 
 	describe('a partial build starts no round, and its Review stays advisory', () => {
@@ -6432,7 +6501,7 @@ describe('a Review round', () => {
 	});
 
 	describe("the pull request's Review section", () => {
-		it('lists each Review and Review round in order, with the round and its fix rounds costing what they cost, then the issues still open', async () => {
+		it('lists each Review and Review round in order, with the round and its fix rounds costing what they cost', async () => {
 			const world = makeWorld();
 			changesFor(world, 1);
 			world.reviewRoundAgent = (req) => {
@@ -6467,13 +6536,10 @@ describe('a Review round', () => {
 					'',
 					'Reads well.',
 					'',
-					`1 issue on [the posted review](${world.host.reviews[0]?.url ?? ''}).`,
-					'',
-					'### Still open',
-					'',
-					'- `src/marks.ts:3`: It escapes twice.'
+					`No issues on [the posted review](${world.host.reviews[0]?.url ?? ''}).`
 				].join('\n')
 			);
+			expect(body(world)).not.toContain('Still open');
 		});
 
 		it('lists no issues as open when the last Review raised none', async () => {
@@ -6498,7 +6564,9 @@ describe('a Review round', () => {
 			expect(body(world)).toContain(
 				'### Review 1: Changes asked\n\nOne bug.\n\n### Review round 1'
 			);
-			expect(body(world)).toContain(`### Review 2: Approve\n\nReads well.\n\n1 issue on ${link}.`);
+			expect(body(world)).toContain(
+				`### Review 2: Approve\n\nReads well.\n\nNo issues on ${link}.`
+			);
 		});
 
 		it('leaves the Publish mark as it was before the review was posted', async () => {
@@ -6514,9 +6582,15 @@ describe('a Review round', () => {
 			const world = makeWorld();
 			const { postReview: _postReview, ...without } = world.host;
 
-			await buildFeature({ ...deps(world), codeHost: without }, setup(world), '1');
+			changesFor(world, 9);
+
+			await buildFeature(
+				{ ...deps(world), codeHost: without },
+				setup(world, roundOf({ fixRounds: 0 })),
+				'1'
+			);
 			expect(body(world)).toContain(
-				'## Review\n\n### Review 1: Approve\n\nReads well.\n\n### Still open\n\n- `a.ts:2`: nit'
+				'## Review\n\n### Review 1: Changes asked\n\nOne bug.\n\n### Still open\n\n- `src/marks.ts:3`: It escapes twice.'
 			);
 			expect(body(world)).not.toContain('the posted review');
 		});
@@ -6642,7 +6716,7 @@ describe('a Review round', () => {
 
 		await buildFeature(deps(world), setup(world), '1');
 		expect(world.host.reviews.map((r) => r.review)).toEqual([
-			{ verdict: 'approve', summary: 'Reads well.', issues: [ISSUE] }
+			{ verdict: 'approve', summary: 'Reads well.', issues: [] }
 		]);
 		expect(world.host.reviews[0]?.body).toContain('**Nightjar review: approve**');
 		expect(world.host.reviews[0]?.body).not.toContain('One bug.');
@@ -6664,7 +6738,11 @@ describe('a Review round', () => {
 	});
 
 	describe('declining an issue', () => {
-		const OTHER = { file: 'README.md', problem: 'The flag is not described.' };
+		const OTHER: ReviewIssue = {
+			file: 'README.md',
+			problem: 'The flag is not described.',
+			fix: 'agent'
+		};
 		const decline = (req: ReviewRoundRequest, ...which: number[]): ReviewRoundOutcome => ({
 			kind: 'fixed',
 			summary: 'Answered the Review.',
@@ -6678,9 +6756,7 @@ describe('a Review round', () => {
 
 		it('gives the next Review every issue declined, with its reason', async () => {
 			const world = makeWorld();
-			let reviews = 0;
-			world.reviewAgent = (req) =>
-				reviewed(req, (reviews += 1) <= 1 ? 'changes' : 'approve', [ISSUE, OTHER]);
+			changesFor(world, 1, [ISSUE, OTHER]);
 			world.reviewRoundAgent = (req) => decline(req, 1);
 
 			await buildFeature(deps(world), setup(world), '1');
@@ -6742,9 +6818,7 @@ describe('a Review round', () => {
 
 		it('is a failed round when it declines only some issues and changes no file', async () => {
 			const world = makeWorld();
-			let reviews = 0;
-			world.reviewAgent = (req) =>
-				reviewed(req, (reviews += 1) <= 9 ? 'changes' : 'approve', [ISSUE, OTHER]);
+			changesFor(world, 9, [ISSUE, OTHER]);
 			world.reviewRoundWrites = false;
 			world.reviewRoundAgent = (req) => decline(req, 0);
 
@@ -6756,9 +6830,7 @@ describe('a Review round', () => {
 
 		it('commits what a round fixed beside the issues it declined', async () => {
 			const world = makeWorld();
-			let reviews = 0;
-			world.reviewAgent = (req) =>
-				reviewed(req, (reviews += 1) <= 1 ? 'changes' : 'approve', [ISSUE, OTHER]);
+			changesFor(world, 1, [ISSUE, OTHER]);
 			world.reviewRoundAgent = (req) => decline(req, 1);
 
 			await buildFeature(deps(world), setup(world), '1');
@@ -6767,9 +6839,8 @@ describe('a Review round', () => {
 
 		it('lists the issues declined at the end of the build on the pull request, with their reasons', async () => {
 			const world = makeWorld();
-			let reviews = 0;
-			world.reviewAgent = (req) =>
-				reviewed(req, (reviews += 1) <= 1 ? 'changes' : 'approve', [ISSUE, OTHER]);
+			// the Review raises both again after the round, so they are still open at the end
+			changesFor(world, 9, [ISSUE, OTHER]);
 			world.reviewRoundAgent = (req) => decline(req, 0, 1);
 			world.reviewRoundWrites = false;
 
@@ -7275,15 +7346,23 @@ describe('the Logbook the build loop writes', () => {
 		expect(entries(world, 'buildStarted')).toMatchObject([{ by: 'go', branch, workflow: null }]);
 		expect(entries(world, 'ticketBuilt').map((e) => e.commit)).toEqual(['1', '2']);
 		expect(entries(world, 'review')).toMatchObject([
-			{
-				verdict: 'approve',
-				summary: 'Reads well.',
-				issues: [{ file: 'a.ts', line: 2, problem: 'nit' }]
-			}
+			{ verdict: 'approve', summary: 'Reads well.', issues: [] }
 		]);
 		expect(entries(world, 'pullOpened')).toMatchObject([
 			{ url: 'https://code.example/pull/100', created: true }
 		]);
+	});
+
+	it("logs the Review with Nightjar's verdict, changes for any issue, and who fixes each issue", async () => {
+		const world = makeWorld();
+		const call: ReviewIssue = { file: 'a.ts', problem: 'Pick a size.', fix: 'person' };
+		// the answer says approve, yet lists an issue
+		world.reviewAgent = (req) => reviewed(req, 'approve', [call]);
+		await buildFeature(deps(world), setup(world), '1');
+		expect(entries(world, 'review')).toMatchObject([
+			{ verdict: 'changes', summary: 'Reads well.', issues: [call] }
+		]);
+		expect(ledger(world).find((e) => e.step === 'review')?.outcome).toBe('changes');
 	});
 
 	it('names the request for changes that started a build with no Go', async () => {

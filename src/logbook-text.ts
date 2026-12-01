@@ -1,5 +1,6 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
 import type { LogbookEntry } from './logbook.js';
+import { problemText } from './prompt.js';
 import type { SignalNames } from './signals.js';
 
 export interface DecisionText {
@@ -90,7 +91,9 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			const line = `${verdict}${why(entry.summary ?? undefined)}`;
 			if (entry.issues.length === 0) return { line };
 			const issues = entry.issues
-				.map((i) => `${i.file}${i.line === undefined ? '' : `:${String(i.line)}`} ${i.problem}`)
+				.map(
+					(i) => `${i.file}${i.line === undefined ? '' : `:${String(i.line)}`} ${problemText(i)}`
+				)
 				.join('\n');
 			return { line, more: { label: count(entry.issues.length, 'issue'), text: issues } };
 		}

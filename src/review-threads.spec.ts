@@ -16,22 +16,22 @@ const onDiff = (file: string, line: number) => file === 'src/a.ts' && line >= 1 
 describe("placing a Review's issues", () => {
 	it('gives each issue on a line of the diff a thread, two on one line two, and keeps the order', () => {
 		const issues: ReviewIssue[] = [
-			{ file: 'src/a.ts', line: 2, problem: 'One.' },
-			{ file: 'src/a.ts', line: 2, problem: 'Two.' },
-			{ file: 'src/a.ts', line: 5, problem: 'Three.' }
+			{ file: 'src/a.ts', line: 2, problem: 'One.', fix: 'agent' },
+			{ file: 'src/a.ts', line: 2, problem: 'Two.', fix: 'person' },
+			{ file: 'src/a.ts', line: 5, problem: 'Three.', fix: 'agent' }
 		];
 		expect(placeIssues(issues, onDiff)).toEqual({ threads: issues, apart: [] });
 	});
 
 	it('leaves an issue with no line, off the diff, in another file, or with a line that is no line number, apart', () => {
-		const apart = [
-			{ file: 'src/a.ts', problem: 'No line.' },
-			{ file: 'src/a.ts', line: 6, problem: 'Off the diff.' },
-			{ file: 'src/b.ts', line: 2, problem: 'Another file.' },
-			{ file: 'src/a.ts', line: 2.5, problem: 'Half a line.' },
-			{ file: 'src/a.ts', line: 0, problem: 'Line zero.' },
+		const apart: ReviewIssue[] = [
+			{ file: 'src/a.ts', problem: 'No line.', fix: 'agent' },
+			{ file: 'src/a.ts', line: 6, problem: 'Off the diff.', fix: 'agent' },
+			{ file: 'src/b.ts', line: 2, problem: 'Another file.', fix: 'agent' },
+			{ file: 'src/a.ts', line: 2.5, problem: 'Half a line.', fix: 'agent' },
+			{ file: 'src/a.ts', line: 0, problem: 'Line zero.', fix: 'agent' },
 			// the Review is the Coding agent's answer, whose line may be anything
-			{ file: 'src/a.ts', line: '2', problem: 'A string.' } as unknown as ReviewIssue
+			{ file: 'src/a.ts', line: '2', problem: 'A string.', fix: 'agent' } as unknown as ReviewIssue
 		];
 		expect(placeIssues(apart, onDiff)).toEqual({ threads: [], apart });
 	});
@@ -42,8 +42,8 @@ describe("a Review's text", () => {
 		verdict: 'changes',
 		summary: 'Two bugs.',
 		issues: [
-			{ file: 'src/a.ts', line: 3, problem: 'Escape it.' },
-			{ file: 'README.md', problem: 'Say how.' }
+			{ file: 'src/a.ts', line: 3, problem: 'Escape it.', fix: 'agent' },
+			{ file: 'README.md', problem: 'Say how.', fix: 'agent' }
 		]
 	};
 
@@ -70,9 +70,17 @@ describe("a Review's text", () => {
 	});
 
 	it("starts a Review thread with the issue's problem, ending with the footer", () => {
-		expect(threadText({ file: 'src/a.ts', line: 3, problem: 'Escape it.' })).toBe(
+		expect(threadText({ file: 'src/a.ts', line: 3, problem: 'Escape it.', fix: 'agent' })).toBe(
 			`Escape it.${FOOTER}`
 		);
+	});
+
+	it("marks an issue that is a person's to settle, in its line and in its thread", () => {
+		const call = { file: 'src/a.ts', line: 3, problem: 'Pick a size.', fix: 'person' } as const;
+		expect(reviewText({ ...review, issues: [call] })).toContain(
+			"- `src/a.ts:3`: Pick a size. (a person's to settle)"
+		);
+		expect(threadText(call)).toBe(`Pick a size. (a person's to settle)${FOOTER}`);
 	});
 });
 

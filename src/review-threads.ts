@@ -1,12 +1,13 @@
 // The build's last Review as a Code host posts it (GLOSSARY.md, Review thread): one review whose top text is the verdict and the summary, with a Review thread for each issue on a line of the diff.
 import { endsWithFooter, FOOTER, withFooter } from './footer.js';
-import { issueLine, type Review, type ReviewIssue } from './prompt.js';
+import { issueLine, problemText, type Review, type ReviewIssue } from './prompt.js';
 
 // An issue on a line of the diff's new side, which starts a Review thread of its own.
 export interface LineIssue {
 	readonly file: string;
 	readonly line: number;
 	readonly problem: string;
+	readonly fix: ReviewIssue['fix'];
 }
 
 export interface PlacedIssues {
@@ -30,7 +31,7 @@ export function placeIssues(
 	for (const issue of issues) {
 		const { line } = issue;
 		if (isLine(line) && onDiff(issue.file, line)) {
-			threads.push({ file: issue.file, line, problem: issue.problem });
+			threads.push({ file: issue.file, line, problem: issue.problem, fix: issue.fix });
 		} else {
 			apart.push(issue);
 		}
@@ -77,5 +78,5 @@ export const personReplied = (comments: readonly ThreadComment[], me: string): b
 export const resolvedByLaterReview = (comments: readonly ThreadComment[], me: string): boolean =>
 	isReviewThread(comments, me) && !personReplied(comments, me);
 
-// A Review thread's first comment: the issue's problem, ending with the footer, so it is never Feedback.
-export const threadText = (issue: LineIssue): string => withFooter(issue.problem);
+// A Review thread's first comment: the issue's problem, marked when it is a person's to settle, ending with the footer, so it is never Feedback.
+export const threadText = (issue: LineIssue): string => withFooter(problemText(issue));

@@ -401,8 +401,12 @@ entry('271', 108, {
 	verdict: 'changes',
 	summary: 'Bulk edit works, but a person cannot undo it.',
 	issues: [
-		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit' },
-		{ file: 'src/bulk-bar.ts', problem: 'the bar does not say how many rows are picked' }
+		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit', fix: 'agent' },
+		{
+			file: 'src/bulk-bar.ts',
+			problem: 'the bar does not say how many rows are picked',
+			fix: 'agent'
+		}
 	],
 	session: 's-271-r1'
 });
@@ -479,7 +483,17 @@ entry('264', 45, {
 	verdict: 'changes',
 	summary: 'The state check is in, but the token is still logged.',
 	issues: [
-		{ file: 'src/sso/callback.ts', line: 41, problem: 'the access token is written to the log' }
+		{
+			file: 'src/sso/callback.ts',
+			line: 41,
+			problem: 'the access token is written to the log',
+			fix: 'agent'
+		},
+		{
+			file: 'src/sso/session.ts',
+			problem: 'a session lasts 30 days: keep that, or sign people out sooner?',
+			fix: 'person'
+		}
 	],
 	session: 's-264-r2'
 });

@@ -52,13 +52,15 @@ import {
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
+	agentIssues,
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
 	type Declined,
 	type PreflightAnswer,
 	type Question,
-	type Review
+	type Review,
+	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
 import type { Failure } from './session.js';
@@ -1803,7 +1805,7 @@ class FeatureRun {
 		);
 	}
 
-	// On a complete Feature, while the Review says changes: a Review round, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, or rounds that ran out on changes.
+	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
 	private async reviewRounds(
 		first: Review | null,
 		done: readonly Ticket[]
@@ -1823,7 +1825,12 @@ class FeatureRun {
 		let review = first;
 		let ran = 0;
 		const sessions: ReviewSession[] = [{ kind: 'review', review }];
-		for (let round = 1; round <= rounds && review?.verdict === 'changes'; round += 1) {
+		// a round is given only the issues a Session should fix; a person's go to the pull request
+		for (
+			let round = 1;
+			round <= rounds && review !== null && agentIssues(review.issues).length > 0;
+			round += 1
+		) {
 			if (this.aborted)
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			this.place = { kind: 'reviewRound', round };
@@ -1837,7 +1844,7 @@ class FeatureRun {
 				feature: this.feature,
 				tree: this.tree,
 				round,
-				issues: review.issues,
+				issues: agentIssues(review.issues),
 				declined,
 				...this.output,
 				dailyPause: () => this.dailyPause(),
@@ -1888,8 +1895,7 @@ class FeatureRun {
 			review = again;
 			sessions.push({ kind: 'review', review });
 		}
-		const open: ReviewLeftOpen | null =
-			ran > 0 && review?.verdict === 'changes' ? { kind: 'exhausted', rounds: ran } : null;
+		const open = rounds === 0 ? null : leftOpen(review, ran);
 		return { review, sessions, paused: null, stopped: false, open, declined };
 	}
 
@@ -1919,7 +1925,9 @@ class FeatureRun {
 		const why =
 			open.kind === 'failed'
 				? `its Review round ${String(open.round)} was thrown away: ${open.why}`
-				: 'its Review still asks for changes';
+				: open.kind === 'person'
+					? 'its Review left issues for a person to settle'
+					: 'its Review still asks for changes';
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 		this.note({ kind: 'handed', to: 'human', why });
 		await this.signals.on('human');
@@ -3115,8 +3123,10 @@ async function reviewFeature(
 			log({ ...entry, outcome: `paused: ${got.why}` });
 			return { paused: { why: got.why, ...resetOf(got) } };
 		case 'reviewed': {
-			log({ ...entry, outcome: got.review.verdict });
-			const { verdict, summary, issues } = got.review;
+			// Nightjar's verdict, whatever the Coding agent's answer says: approve exactly when the Review found no issue
+			const { summary, issues } = got.review;
+			const verdict = verdictOf(issues);
+			log({ ...entry, outcome: verdict });
 			note({
 				kind: 'review',
 				verdict,
@@ -3124,7 +3134,7 @@ async function reviewFeature(
 				issues: issues.map((i) => ({ ...i })),
 				session: got.sessionId
 			});
-			return got.review;
+			return { ...got.review, verdict };
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
@@ -3175,11 +3185,17 @@ function stoppedSentence(o: {
 	return `Stopped with ${plural(o.left.length, 'Ticket')} waiting${which}.`;
 }
 
-// Why the Review needs a person: its rounds ran out, or one was thrown away.
-const reviewSentence = (open: ReviewLeftOpen): string =>
-	open.kind === 'failed'
-		? `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`
-		: `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+// Why the Review needs a person: its rounds ran out, one was thrown away, or it left issues only a person can settle.
+function reviewSentence(open: ReviewLeftOpen): string {
+	switch (open.kind) {
+		case 'failed':
+			return `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`;
+		case 'exhausted':
+			return `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+		case 'person':
+			return `Its Review left ${plural(open.issues, 'issue')} for a person to settle.`;
+	}
+}
 
 // Which Workflow wrote the note, and where it is.
 const noteSentence = (workflow: string): string =>
@@ -3356,14 +3372,27 @@ type ReviewLeftOpen =
 			// the branch the thrown-away attempt is kept on, when it left anything
 			readonly side: string | null;
 	  }
-	| { readonly kind: 'exhausted'; readonly rounds: number };
+	| { readonly kind: 'exhausted'; readonly rounds: number }
+	// every issue the last Review left is a person's, which no round is given; `rounds` ran before it
+	| { readonly kind: 'person'; readonly rounds: number; readonly issues: number };
+
+// What the build's last Review leaves a person, once no round is to run: its issues, unless it found none or did not finish. `ran` is how many rounds ran.
+function leftOpen(review: Review | null, ran: number): ReviewLeftOpen | null {
+	if (review === null || review.issues.length === 0) return null;
+	return agentIssues(review.issues).length > 0
+		? { kind: 'exhausted', rounds: ran }
+		: { kind: 'person', rounds: ran, issues: review.issues.length };
+}
 
 // What the last Review left open, in a line or two: the pull request's Review section holds the issues.
 function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
+	const ran = (rounds: number) => `Nightjar ran ${plural(rounds, 'Review round')}`;
 	const cause =
 		open.kind === 'failed'
 			? `Review round ${String(open.round)} was thrown away: ${open.why}.${open.side === null ? '' : ` Its work is kept on the branch \`${open.side}\`.`} No more Review rounds ran. The last Review said changes`
-			: `Nightjar ran ${String(open.rounds)} Review round${open.rounds === 1 ? '' : 's'}, and the last Review still says changes`;
+			: open.kind === 'exhausted'
+				? `${ran(open.rounds)}, and the last Review still says changes`
+				: `${open.rounds === 0 ? 'The Review' : `${ran(open.rounds)}, and the last Review`} left ${plural(open.issues, 'issue')} for a person to settle, a decision or a trade-off no Review round is given`;
 	return `${cause}: ${review.summary}`;
 }
 
