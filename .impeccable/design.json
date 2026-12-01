@@ -278,6 +278,11 @@
 				"purpose": "The six Mats stand side by side; below it they stack, Waiting on you first."
 			},
 			{
+				"name": "wide",
+				"value": "1800px",
+				"purpose": "Side gutters grow from 24px to 32px; content has no width cap at any size."
+			},
+			{
 				"name": "phone",
 				"value": "760px",
 				"purpose": "12px gutters, the mark leaves the bar, the bar wraps, the Table scrolls sideways under 36rem."
