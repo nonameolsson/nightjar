@@ -201,24 +201,59 @@ ${c.ticket.body}
 ${quote(c.ticketComments)}`;
 }
 
-export function fixPrompt(round: number, rounds: number, check: string, tail: string): string {
-	const blocked = sandboxBlockedIn(tail);
+// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set.
+function redRules(report: string, quick: string | undefined): string {
+	const blocked = sandboxBlockedIn(report);
 	const cannotRun =
 		blocked.length === 0
 			? ''
 			: `\n- You cannot re-run these failing tests here, because the sandbox refuses what they need (a port, a browser):\n${blocked.map((name) => `  - ${name}`).join('\n')}\n  Their errors from Nightjar's own run are in the report below. You may still edit them: the next check verifies the edit. Say in your summary that you could not run them.`;
-	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. These are the rules:
-
-- Fix the cause of the failure.
+	const runFirst =
+		quick === undefined
+			? 'Run the parts of the check that run here before you answer, such as its typecheck and lint'
+			: `Run the quick command, ${code(quick)}, and the parts of the check that run here before you answer, such as its typecheck and lint`;
+	return `- Fix the cause of the failure.
 - Do not commit or push; Nightjar commits your work.
 - Answer with the same structured output as in your last answer: a summary of what you changed (one line, then detail), or, when you cannot fix it from here, the outcome that hands the work back, each question with the answer you recommend.
-- Run the parts of the check that run here before you answer, such as its typecheck and lint, and fix what they report: a fix that breaks them costs a round, and this may be the last.
+- ${runFirst}, and fix what they report: a fix that breaks them costs a round, and this may be the last.
 - The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
 - Do not fix broken tests your change did not touch. Name them in your answer instead.
-- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.
+- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.`;
+}
+
+// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers.
+export function fixPrompt(
+	round: number,
+	rounds: number,
+	check: string,
+	tail: string,
+	quick?: string
+): string {
+	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. These are the rules:
+
+${redRules(tail, quick)}
 
 ${tail}`;
 }
+
+// A Quick round: the Session that did the work, resumed because factory.json's quickCheck, `quick`, failed on it, before the check ran; `report` is its output in the gate report's shape.
+export function quickPrompt(
+	round: number,
+	rounds: number,
+	quick: string,
+	check: string,
+	report: string
+): string {
+	return `The repo's quick command, ${code(quick)}, fails after your work. Nightjar runs it outside the sandbox before the check, ${code(check)}, and the check does not run while it fails. This is Quick round ${String(round)} of ${String(rounds)}; it uses up none of the fix rounds a red check gets. These are the rules:
+
+${redRules(report, quick)}
+
+${report}`;
+}
+
+// The output of factory.json's quickCheck, `quick`, that was still red after the Quick rounds, put before the check's own report in the first fix round.
+export const quickSection = (quick: string, report: string) =>
+	`## The quick command, ${code(quick)}, still fails\n\nIt was red after the Quick rounds, so the check ran anyway. Its last output:\n\n${report}\n\n## The check`;
 
 // What the Pull checks failing means, and what a fix is.
 const pullChecksCause = (check: string) =>

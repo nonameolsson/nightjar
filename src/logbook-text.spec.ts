@@ -35,6 +35,17 @@ describe('decisionText', () => {
 				'Gate report: lint: 1 problem'
 			],
 			[
+				{
+					kind: 'quickRed',
+					command: 'npm run lint',
+					report: 'a.ts: 1 problem',
+					round: 1,
+					rounds: 2
+				},
+				'Quick check `npm run lint` red, so Quick round 1 of 2',
+				'Quick check output: a.ts: 1 problem'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
 				'The money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3'
 			],

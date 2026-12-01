@@ -10,7 +10,12 @@ import {
 	type FixOutcome,
 	type ReviewOutcome
 } from './coding-agent.js';
-import { DEFAULT_CONFLICTS, DEFAULT_PULL_CHECKS, DEFAULT_REVIEW_FIX_ROUNDS } from './config.js';
+import {
+	DEFAULT_CONFLICTS,
+	DEFAULT_PULL_CHECKS,
+	DEFAULT_REVIEW_FIX_ROUNDS,
+	QUICK_ROUNDS
+} from './config.js';
 import {
 	BuildFault,
 	passingFault,
@@ -56,6 +61,7 @@ import {
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
+	quickSection,
 	type Declined,
 	type PreflightAnswer,
 	type Question,
@@ -207,6 +213,8 @@ export interface Deps {
 	// the build loop starts no Retro
 	readonly codingAgent: Omit<CodingAgent, 'retro'>;
 	readonly runCheck: RunCheck;
+	// factory.json's quickCheck, run through the same shell and environment as the check, outside the sandbox
+	readonly runQuick: RunCheck;
 	// the worktree setup command, run through the same shell as the check
 	readonly runSetup: RunCheck;
 	// starts a Workflow's serve command
@@ -239,6 +247,8 @@ export interface Setup extends WorkflowSettings {
 	// factory.json's check and allowedCommands
 	readonly check: string;
 	readonly allowedCommands: readonly string[];
+	// factory.json's quickCheck: run after a Ticket's build and before the check, a red one starting a Quick round; none leaves the check alone
+	readonly quickCheck?: string;
 	// the text of factory.json's rules file, added to the build and review prompts
 	readonly rules?: string;
 	// factory.json's setup: run once in each new worktree, before the first session
@@ -306,9 +316,10 @@ const allowanceOf =
 		deps.spend.allowance(cap, spent);
 const hash = (id: ItemId) => `#${id}`;
 
-// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'.
+// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick'.
 type Work =
 	| 'build'
+	| 'quick'
 	| 'fix'
 	| 'steps'
 	| 'review'
@@ -1371,7 +1382,7 @@ class FeatureRun {
 		);
 	}
 
-	// The repo's check, the fix rounds while it fails, and the Ticket's one commit.
+	// The quick command and its Quick rounds while it fails, the repo's check, the fix rounds while it fails, and the Ticket's one commit.
 	private async checkAndCommit(
 		ticket: Ticket,
 		before: string,
@@ -1381,18 +1392,26 @@ class FeatureRun {
 		test?: string
 	): Promise<Step> {
 		const { limits, check: command } = this.setup;
-		const first = await this.deps.runCheck(command, this.tree.at.folder, envOf(this.setup));
-		const fixed = await this.fixUntilGreen({
+		const work = {
 			ticket: ticket.id,
 			name: hash(ticket.id),
 			sessionId,
 			cap: limits.ticketUsd,
-			spent: cost,
-			check: first,
-			of: { kind: 'build', ...this.output }
+			of: { kind: 'build' as const, ...this.output }
+		};
+		const quick = await this.quickUntilGreen({ ...work, spent: cost });
+		if (quick.halt !== undefined) {
+			await this.throwAway(before, ticket.id, haltWhy(quick.halt));
+			return quick.halt;
+		}
+		const checked = await this.deps.runCheck(command, this.tree.at.folder, envOf(this.setup));
+		const fixed = await this.fixUntilGreen({
+			...work,
+			spent: quick.spent,
+			check: withQuickRed(checked, quick, this.setup.quickCheck)
 		});
 		const { check } = fixed;
-		const summary = [built, ...fixed.summaries].join('\n\n');
+		const summary = [built, ...quick.summaries, ...fixed.summaries].join('\n\n');
 		if (fixed.halt !== undefined) {
 			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
 			return fixed.halt;
@@ -1445,6 +1464,24 @@ class FeatureRun {
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
 
+	// A Ticket's Quick rounds show and are logged as their own kind of Session.
+	private quickUntilGreen(o: QuickWork): Promise<QuickEnd> {
+		return quickUntilGreen(
+			{
+				deps: this.deps,
+				setup: this.setup,
+				tree: this.tree,
+				building: (ticket, session, rounds, attempt) =>
+					this.building(ticket, 'quick', session, rounds, attempt),
+				log: (entry, work) => {
+					this.log(entry, work);
+				},
+				note: this.note
+			},
+			o
+		);
+	}
+
 	private fixUntilGreen(o: FixWork): Promise<FixEnd> {
 		return fixUntilGreen(
 			{
@@ -1464,7 +1501,7 @@ class FeatureRun {
 
 	private building(
 		ticket: ItemId | null,
-		step: 'build' | 'fix' | 'step' | 'feedback' | 'reviewRound' | 'preflight',
+		step: 'build' | 'quick' | 'fix' | 'step' | 'feedback' | 'reviewRound' | 'preflight',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
 		attempt = 1
@@ -2152,6 +2189,121 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		session: o.sessionId
 	});
 	return { check, spent, summaries, rounds, stop };
+}
+
+// What the Quick rounds work on: a fix round's work, before any check has run.
+type QuickWork = Omit<FixWork, 'check' | 'stepRound'>;
+
+// How the Quick rounds ended: what the work has spent, each round's summary, and the quick command's last result when the check runs with it still red.
+interface QuickEnd {
+	readonly spent: number;
+	readonly summaries: readonly string[];
+	readonly red?: CheckResult;
+	readonly halt?: Halt;
+}
+
+// Quick rounds while factory.json's quickCheck fails, each in the Session that did the work, before the check runs: at most QUICK_ROUNDS, each started only while the work's `cap` allows, and none counted as a fix round. With no quickCheck, none: the check runs as it always did.
+async function quickUntilGreen(ctx: FixContext, o: QuickWork): Promise<QuickEnd> {
+	const { deps, setup, tree } = ctx;
+	const command = setup.quickCheck;
+	const allowance = allowanceOf(deps);
+	const summaries: string[] = [];
+	let { spent } = o;
+	if (command === undefined) return { spent, summaries };
+	for (let round = 1; ; round += 1) {
+		const quick = await deps.runQuick(command, tree.at.folder, envOf(setup));
+		if (setup.signal?.aborted === true) return { spent, summaries, halt: { kind: 'aborted' } };
+		// a quick command that could not run is the machine's to mend, not a Session's: the check runs as it would without one
+		if (quick.ok || quick.broken === true) return { spent, summaries };
+		// still red after its rounds, out of money or out of time: the check runs anyway, and its fix rounds see this output first
+		const ran = { spent, summaries, red: quick };
+		if (round > QUICK_ROUNDS) return ran;
+		const { usd: budget, enough } = allowance(o.cap, spent);
+		if (!enough) return ran;
+		const minutes = minutesLeft(deps.now, o.deadline);
+		if (minutes !== undefined && minutes <= 0) return ran;
+		deps.say(`${o.name}: the quick check fails, Quick round ${String(round)}`);
+		ctx.note({
+			kind: 'quickRed',
+			command,
+			report: quick.tail,
+			round,
+			rounds: QUICK_ROUNDS,
+			...(o.ticket === null ? {} : { ticket: o.ticket }),
+			session: o.sessionId
+		});
+		// a try that fails for a passing reason starts again from what the work and the rounds before left
+		const mark = await tree.snapshot();
+		const { outcome: got, earlierUsd } = await retryPassing<FixOutcome>({
+			budgetUsd: budget,
+			enough: (usd) => allowance(usd, 0).enough,
+			reset: () => tree.restore(mark),
+			sleep: deps.sleep,
+			signal: setup.signal,
+			run: (usd, attempt) => {
+				ctx.building(o.ticket, o.sessionId, { round, rounds: QUICK_ROUNDS }, attempt);
+				return deps.codingAgent.fix({
+					kind: 'fix',
+					at: tree.at,
+					of: o.of,
+					resume: o.sessionId,
+					round,
+					tail: quick.tail,
+					quick: command,
+					budgetUsd: usd,
+					...(minutes === undefined ? {} : { minutes })
+				});
+			},
+			record: (failed) =>
+				ctx.log(
+					{
+						ticket: o.ticket,
+						step: 'quick',
+						session: o.sessionId,
+						costUsd: failed.costUsd,
+						...modelsOf(failed),
+						outcome: `failed: ${failed.why}`,
+						failure: 'passing'
+					},
+					'quick'
+				),
+			retrying: (attempt, why) =>
+				deps.say(
+					`${o.name}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				)
+		});
+		spent += got.costUsd + earlierUsd;
+		const entry = {
+			ticket: o.ticket,
+			step: 'quick' as const,
+			session: o.sessionId,
+			costUsd: got.costUsd,
+			...modelsOf(got)
+		};
+		if (got.kind === 'paused') {
+			ctx.log({ ...entry, outcome: `paused: ${got.why}` }, 'quick');
+			return { spent, summaries, halt: { kind: 'paused', why: got.why, ...resetOf(got) } };
+		}
+		const gaveUp = got.kind !== 'fixed';
+		ctx.log(
+			{
+				...entry,
+				outcome: `quick round ${String(round)}${gaveUp ? ' gave up' : ''}`,
+				...(got.kind === 'failed' ? { failure: got.failure } : {})
+			},
+			'quick'
+		);
+		if (got.kind === 'aborted') return { spent, summaries, halt: { kind: 'aborted' } };
+		// a round that gave up leaves the work to the check and its fix rounds
+		if (got.kind !== 'fixed') return { spent, summaries, red: quick };
+		summaries.push(got.summary);
+	}
+}
+
+// The check's result as the first fix round gets it: after Quick rounds that left the quick command, `quick`, still red, a red check's report starts with its last output.
+function withQuickRed(check: CheckResult, end: QuickEnd, quick: string | undefined): CheckResult {
+	if (check.ok || end.red === undefined || quick === undefined) return check;
+	return { ...check, tail: `${quickSection(quick, end.red.tail)}\n\n${check.tail}` };
 }
 
 // Whether two red checks are the same failure by their fingerprints; a check with none (green, or one that could not run) is never the same as another.
@@ -3370,6 +3522,7 @@ function costSection(
 	const lines = tickets.map((id) => {
 		const kinds: [string, Work][] = [
 			['build', 'build'],
+			['Quick rounds', 'quick'],
 			['fix', 'fix'],
 			['Steps', 'steps']
 		];

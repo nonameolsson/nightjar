@@ -32,6 +32,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		round: z.number(),
 		rounds: z.number()
 	}),
+	// factory.json's quickCheck, `command`, failed before the check ran, and `report`, its output as handed over, starts Quick round `round` of `rounds`
+	z.object({
+		kind: z.literal('quickRed'),
+		command: z.string(),
+		report: z.string(),
+		round: z.number(),
+		rounds: z.number()
+	}),
 	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
 	z.object({
 		kind: z.literal('fixStopped'),

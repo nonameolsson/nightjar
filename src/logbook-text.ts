@@ -63,6 +63,11 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,
 				more: { label: 'Gate report', text: entry.report }
 			};
+		case 'quickRed':
+			return {
+				line: `Quick check \`${entry.command}\` red, so Quick round ${String(entry.round)} of ${String(entry.rounds)}`,
+				more: { label: 'Quick check output', text: entry.report }
+			};
 		case 'fixStopped': {
 			const clause = stopClause(entry);
 			return { line: `${clause.charAt(0).toUpperCase()}${clause.slice(1)}` };

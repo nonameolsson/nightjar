@@ -1,5 +1,5 @@
 // How each stage of a build went, from its ledger lines: what the Steps bar draws, and what the Logbook can read too.
-import { STAGES, stagesOf, type CostLine, type Stage } from './build-cost.js';
+import { resumes, STAGES, stagesOf, type CostLine, type Stage } from './build-cost.js';
 import { PREFLIGHT_ANSWERS } from './prompt.js';
 import type { Entry } from './spend.js';
 import type { Doing } from './status-shape.js';
@@ -51,12 +51,14 @@ export const STAGES_IN_TIME: readonly Stage[] = [
 	'pullChecks'
 ];
 
-// The stage of the work status.json says is running; null while the build sets up. A fix round with no Ticket is a Step's after all Tickets, as in the cost by stage.
+// The stage of the work status.json says is running; null while the build sets up. A Quick round or a fix round with no Ticket is a Step's after all Tickets, as in the cost by stage.
 export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, 'step' | 'ticket'>) {
+	const resumed = doing.ticket === null ? 'steps' : 'tickets';
 	const of: Readonly<Record<typeof doing.step, Stage | null>> = {
 		setup: null,
 		build: 'tickets',
-		fix: doing.ticket === null ? 'steps' : 'tickets',
+		quick: resumed,
+		fix: resumed,
 		step: 'steps',
 		review: 'review',
 		reviewRound: 'reviewRounds',
@@ -97,11 +99,12 @@ function stateOf(stage: Stage, lines: readonly StageLine[]): 'passed' | 'retried
 			continue;
 		}
 		if (line.failure !== undefined || BAD.test(line.outcome)) return 'failed';
-		if (line.step === 'fix' || roundOf(line.outcome) > 1) retried = true;
+		// a Quick round or a fix round is a round the work needed
+		if (resumes(line.step) || roundOf(line.outcome) > 1) retried = true;
 	}
 	// a Review that ran again, or a second Review round, Feedback round or Pull-check fix, needed a round
 	const sessions = new Set(
-		lines.filter((l) => l.step !== 'fix' && !triedAgainLater(l)).map((l) => l.session)
+		lines.filter((l) => !resumes(l.step) && !triedAgainLater(l)).map((l) => l.session)
 	);
 	if (stage !== 'tickets' && stage !== 'steps' && sessions.size > 1) retried = true;
 	return retried ? 'retried' : 'passed';

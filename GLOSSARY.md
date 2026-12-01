@@ -102,6 +102,18 @@ _Avoid_: board, backlog, issue system
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
 
+**Check**:
+The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, and a Ticket whose check stays red stops the run.
+_Avoid_: CI, tests, gate (the gate is how its output is read)
+
+**Quick round**:
+A Session that resumes the Session of the work it mends when the repo's quick command (`quickCheck` in `factory.json`, a fast typecheck or lint) is red after it, run before the check, which does not run that time. It counts toward the work's money cap but not toward its fix rounds; the work gets at most 2, and after them the check runs anyway.
+_Avoid_: lint round, static fix, pre-check
+
+**Fix round**:
+A Session that resumes the Session of the work it mends while the check is red, given the check's report. The work gets a set number of them within its money cap, and they stop early when one leaves the same failure as the round before.
+_Avoid_: retry, repair, CI fix
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build
@@ -147,7 +159,7 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a fix round resumes the Session of the work it fixes, where that Session still exists.
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job
 
 **Logbook**:

@@ -62,6 +62,46 @@ const whole = () =>
 		decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created: true })
 	);
 
+describe('a Ticket that needed a Quick round', () => {
+	it('keeps the Quick round and its decision in the Ticket, and names the round on the map', () => {
+		const quick = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({
+				kind: 'quickRed',
+				command: 'npm run lint',
+				report: 'x',
+				round: 1,
+				rounds: 2,
+				ticket: '1'
+			}),
+			session({ kind: 'quick', outcome: 'quick round 1', costUsd: 0.5 }),
+			session({ kind: 'fix', outcome: 'round 1', costUsd: 0.5 }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		expect(shape(quick)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 6 }
+		]);
+		expect(runCard(partsOf(quick, null), () => '')).toContain('1 Quick round, 1 fix round');
+	});
+
+	it('shows a running Quick round in its Ticket', () => {
+		const live: Building = {
+			kind: 'building',
+			feature: '9',
+			ticket: '1',
+			step: 'quick',
+			round: 1,
+			rounds: 2,
+			session: 's',
+			startedAt: at()
+		};
+		expect(shape(book(decision({ kind: 'ticketStarted', ticket: '1' })), live)).toEqual([
+			{ name: 'Ticket #1', state: 'live', said: 'building now', visits: 1, items: 1 }
+		]);
+	});
+});
+
 describe('the parts of a build on its Logbook page', () => {
 	it('splits the Logbook into the parts a build went through, in order, each with how it stands', () => {
 		expect(shape(whole())).toEqual([

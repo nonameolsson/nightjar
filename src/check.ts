@@ -23,6 +23,9 @@ const COULD_NOT_RUN = new Set([126, 127]);
 // Where a red check's whole output is written, relative to the worktree, for a fix round to grep. Its folder holds a .gitignore of `*`, so it ignores itself and no commit ever holds it.
 export const CHECK_OUTPUT = '.factory/check/output.log';
 
+// Where a red quickCheck's whole output is written, beside the check's, for a Quick round to grep.
+export const QUICK_OUTPUT = '.factory/check/quick.log';
+
 // Also runs the worktree setup command, with the environment the run hands every command.
 export type RunCheck = (command: string, cwd: string, env: Env) => Promise<CheckResult>;
 

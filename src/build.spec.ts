@@ -135,6 +135,10 @@ interface World {
 	// the environment each check ran with
 	readonly checkEnvs: Env[];
 	readonly setups: { readonly command: string; readonly cwd: string; readonly env: Env }[];
+	// each quick command run, with its folder and environment
+	readonly quicks: { readonly command: string; readonly cwd: string; readonly env: Env }[];
+	// how each run of the quick command ends, the first run first; a run past the list is green
+	quickOk: (boolean | 'broken')[];
 	// each serve command started, and how many have been stopped
 	readonly serves: {
 		readonly command: string;
@@ -327,6 +331,8 @@ function worldOf(o: {
 		checks: [],
 		checkEnvs: [],
 		setups: [],
+		quicks: [],
+		quickOk: [],
 		serves: [],
 		stopped: 0,
 		serveOk: true,
@@ -496,6 +502,15 @@ function deps(world: World): Deps {
 			}
 			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
 			return Promise.resolve({ ok: world.checkOk, tail });
+		},
+		runQuick: (command, cwd, env) => {
+			world.quicks.push({ command, cwd, env });
+			const ok = world.quickOk[world.quicks.length - 1] ?? true;
+			if (ok === 'broken') {
+				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
+			}
+			const tail = `src/a.ts(1,1): error TS2322 (quick run ${String(world.quicks.length)})`;
+			return Promise.resolve(ok ? { ok: true, tail: '' } : { ok: false, tail });
 		},
 		runSetup: (command, cwd, env) => {
 			world.setups.push({ command, cwd, env });
@@ -8474,4 +8489,174 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			expect(comment).toContain('```\ndf: /work 100%\n```');
 		});
 	});
+});
+
+describe('Quick rounds', () => {
+	const QUICK = 'npm run typecheck';
+	const quickSetup = (world: World, over: Partial<Setup> = {}) =>
+		setup(world, { quickCheck: QUICK, ...over });
+	// the quick commands and checks that ran, in order
+	const ran = (world: World): { order: string[]; deps: Deps } => {
+		const order: string[] = [];
+		const inner = deps(world);
+		return {
+			order,
+			deps: {
+				...inner,
+				runQuick: (command, cwd, env) => {
+					order.push('quick');
+					return inner.runQuick(command, cwd, env);
+				},
+				runCheck: (command, cwd, env) => {
+					order.push('check');
+					return inner.runCheck(command, cwd, env);
+				}
+			}
+		};
+	};
+	const quickRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick !== undefined);
+	const fixRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick === undefined);
+
+	it('runs the quick command before the check after each Ticket, as the check runs, and a green one changes nothing', async () => {
+		const world = makeWorld();
+		const run = ran(world);
+		const got = await buildFeature(run.deps, quickSetup(world, { portEnv: PORTS }), '1');
+
+		expect(run.order).toEqual(['quick', 'check', 'quick', 'check']);
+		expect(world.quicks.map((q) => q.command)).toEqual([QUICK, QUICK]);
+		expect(world.quicks.map((q) => q.cwd)).toEqual(world.checks.map((c) => c.cwd));
+		expect(world.quicks.map((q) => q.env)).toEqual(world.checkEnvs);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+	});
+
+	it('runs no quick command and no Quick round with no quickCheck', async () => {
+		const world = makeWorld();
+		world.quickOk = [false, false, false];
+		await buildFeature(deps(world), setup(world), '1');
+		expect(world.quicks).toEqual([]);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(ledger(world).map((e) => e.step)).not.toContain('quick');
+	});
+
+	it('resumes the build Session in a Quick round when the quick command is red, and skips the check that time', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		const run = ran(world);
+		const got = await buildFeature(run.deps, quickSetup(world), '1');
+
+		// the Quick round ran where the check would have, and the check ran once the quick command was green
+		expect(run.order).toEqual(['quick', 'quick', 'check', 'quick', 'check']);
+		expect(
+			quickRounds(world).map((f) => [f.of.kind, f.resume, f.round, f.quick, f.budgetUsd])
+		).toEqual([['build', 'session-1', 1, QUICK, 12]]);
+		expect(quickRounds(world)[0]?.tail).toContain('error TS2322 (quick run 1)');
+		expect(fixRounds(world)).toEqual([]);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		// its own Session in the ledger, its own kind in the pull request's cost
+		expect(
+			ledger(world)
+				.filter((e) => e.ticket === '2')
+				.map((e) => [e.step, e.session, e.costUsd, e.outcome])
+		).toEqual([
+			['build', 'session-1', 3, 'built'],
+			['quick', 'session-1', 1, 'quick round 1']
+		]);
+		expect(world.host.pulls[0]?.body).toContain('build $3.00, Quick rounds $1.00');
+		// the Logbook keeps the quick output it handed over, and its number
+		expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
+			{ command: QUICK, round: 1, rounds: 2, ticket: '2', session: 'session-1' }
+		]);
+		const [red] = world.logbook.all().filter((e) => e.kind === 'quickRed');
+		expect(red?.kind === 'quickRed' ? red.report : '').toContain('error TS2322 (quick run 1)');
+		expect(world.logbook.all().some((e) => e.kind === 'checkRed')).toBe(false);
+		// the status names the Quick round while it runs
+		expect(
+			world.doing.flatMap((d) =>
+				d.kind === 'building' && d.step === 'quick'
+					? [`${d.ticket ?? ''} ${String(d.round)}/${String(d.rounds)}`]
+					: []
+			)
+		).toEqual(['2 1/2']);
+		// the Ticket's commit carries the Quick round's summary after the build's
+		expect(world.trees.messages(tree()).join('\n')).toContain('Built #2\n\nfixed');
+	});
+
+	it('runs the check after 2 red Quick rounds, and a red check gets every fix round, its first report led by the last quick output', async () => {
+		const world = makeWorld();
+		world.quickOk = [false, false, false];
+		world.checkOk = false;
+		const run = ran(world);
+		await buildFeature(run.deps, quickSetup(world), '1');
+
+		expect(run.order).toEqual(['quick', 'quick', 'quick', 'check', 'check', 'check', 'check']);
+		expect(quickRounds(world).map((f) => [f.round, f.budgetUsd])).toEqual([
+			[1, 12],
+			[2, 11]
+		]);
+		// the Quick rounds spent the cap, not the fix rounds
+		expect(fixRounds(world).map((f) => [f.round, f.budgetUsd])).toEqual([
+			[1, 10],
+			[2, 9],
+			[3, 8]
+		]);
+		const [first, second] = fixRounds(world).map((f) => f.tail);
+		expect(first).toMatch(/^## The quick command, `npm run typecheck`, still fails/);
+		expect(first).toContain('error TS2322 (quick run 3)');
+		expect(first?.indexOf('error TS2322')).toBeLessThan(
+			first?.indexOf('lint: 1 problem (run 1)') ?? 0
+		);
+		expect(second).toBe('lint: 1 problem (run 2)');
+		expect(stops(world)).toMatchObject([
+			{ cause: 'round count', rounds: 3, limit: 3, spent: 8, cap: 15, ticket: '2' }
+		]);
+		expect(world.host.pulls[0]?.body).toContain(
+			'the round count ended the fix rounds after 3 of 3'
+		);
+	});
+
+	it('starts no Quick round when the allowance is not enough, and runs the check', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		const run = ran(world);
+		// the build costs $3: $0.50 of $3.50 is left, under the $1 a Session needs
+		const limited = quickSetup(world, { limits: { ...LIMITS, ticketUsd: 3.5 } });
+		const got = await buildFeature(run.deps, limited, '1');
+
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(run.order).toEqual(['quick', 'check', 'quick', 'check']);
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+	});
+
+	it('spends no Quick round on a quick command that could not run', async () => {
+		const world = makeWorld();
+		world.quickOk = ['broken'];
+		const run = ran(world);
+		await buildFeature(run.deps, quickSetup(world), '1');
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(run.order).toEqual(['quick', 'check', 'quick', 'check']);
+	});
+
+	it('throws the Ticket away when a Quick round pauses, running no check', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		world.fixAgent = (req) => ({
+			kind: 'paused',
+			why: "the plan's usage limit was reached",
+			sessionId: req.resume,
+			costUsd: 0.5
+		});
+		const run = ran(world);
+		const got = await buildFeature(run.deps, quickSetup(world), '1');
+
+		expect(run.order).toEqual(['quick']);
+		expect(got).toMatchObject({ kind: 'paused' });
+		expect(ledger(world).at(-1)).toMatchObject({
+			step: 'quick',
+			outcome: "paused: the plan's usage limit was reached"
+		});
+		expect(world.trees.subjects(tree())).toEqual([]);
+	});
+
+	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');
 });

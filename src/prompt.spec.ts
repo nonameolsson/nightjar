@@ -11,6 +11,8 @@ import {
 	fixPrompt,
 	questionList,
 	questionRounds,
+	quickPrompt,
+	quickSection,
 	readBuildAnswer,
 	readConflictsAnswer,
 	readReview,
@@ -242,6 +244,57 @@ describe('fixPrompt', () => {
 		expect(fix).not.toContain('  - src/b.spec.ts > adds');
 		expect(fix).toContain('You may still edit them: the next check verifies the edit');
 		expect(fix).toContain('Say in your summary that you could not run them');
+	});
+});
+
+describe('fixPrompt with a quick command', () => {
+	it('asks for the quick command to be run before the answer', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', 'npm run typecheck');
+		expect(fix).toContain(
+			'Run the quick command, `npm run typecheck`, and the parts of the check that run here before you answer'
+		);
+	});
+});
+
+describe('quickPrompt', () => {
+	const quick = quickPrompt(
+		2,
+		2,
+		'npm run typecheck',
+		'make check',
+		'src/a.ts(1,1): error TS2322\n\nThe whole output is in `.factory/check/quick.log`'
+	);
+
+	it('names the quick command, its output, its number out of 2, and that it costs no fix round', () => {
+		expect(quick).toContain(
+			"The repo's quick command, `npm run typecheck`, fails after your work."
+		);
+		expect(quick).toContain('the check does not run while it fails');
+		expect(quick).toContain('This is Quick round 2 of 2');
+		expect(quick).toContain('uses up none of the fix rounds');
+		expect(quick).toContain('src/a.ts(1,1): error TS2322');
+		expect(quick).toContain('`.factory/check/quick.log`');
+	});
+
+	it('spells out the same rules as a fix round', () => {
+		expect(quick).not.toContain('same rules hold');
+		expect(quick).toContain('Fix the cause of the failure.');
+		expect(quick).toContain('Do not commit or push');
+		expect(quick).toContain('Answer with the same structured output');
+		expect(quick).toContain('Run the quick command, `npm run typecheck`');
+		expect(quick).toContain('a test the check runs can fail here for that reason alone');
+		expect(quick).toContain(
+			'Do not fix broken tests your change did not touch. Name them in your answer'
+		);
+		expect(quick).toContain('grep that file for what is cut');
+	});
+});
+
+describe('quickSection', () => {
+	it('leads with the quick command and its last output, then hands over to the check', () => {
+		expect(quickSection('npm run lint', 'a.ts: 1 problem')).toBe(
+			'## The quick command, `npm run lint`, still fails\n\nIt was red after the Quick rounds, so the check ran anyway. Its last output:\n\na.ts: 1 problem\n\n## The check'
+		);
 	});
 });
 
