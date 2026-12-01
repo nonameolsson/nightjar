@@ -155,16 +155,19 @@ describe('every card says who moves next', () => {
 			['waiting', 'Asked']
 		] as const) {
 			const card = cardOf(html, state, title);
-			expect(card).toContain('<p class="mover you"><i class="mv"></i>');
-			expect(card).toContain('</span>You</p>');
+			// the mark says who moves; the words are for a screen reader and a pointer's tooltip
+			expect(card).toContain(
+				'<p class="mover you" title="Moves next: You"><i class="mv"></i><span class="sr">Moves next: You</span></p>'
+			);
 		}
 		for (const [state, title] of [
 			['queue', 'Queued'],
 			['building', 'Building one']
 		] as const) {
 			const card = cardOf(html, state, title);
-			expect(card).toContain('<p class="mover nightjar"><i class="mv"></i>');
-			expect(card).toContain('</span>Nightjar</p>');
+			expect(card).toContain(
+				'<p class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="sr">Moves next: Nightjar</span></p>'
+			);
 		}
 	});
 
@@ -195,10 +198,10 @@ describe('every card says who moves next', () => {
 		expect(cardOf(html, 'pull', 'Settled')).toContain('class="mover you"');
 		// the Table says the same
 		expect(rowOf(html, '5')).toContain(
-			'<td class="col-state">Pull request<span class="mover nightjar">'
+			'<td class="col-state">Pull request<span class="mover nightjar" title="Moves next: Nightjar">'
 		);
 		expect(rowOf(html, '6')).toContain(
-			'<td class="col-state">Pull request<span class="mover you">'
+			'<td class="col-state">Pull request<span class="mover you" title="Moves next: You">'
 		);
 	});
 
@@ -287,9 +290,9 @@ describe('what each Standing adds to its card', () => {
 		mine(t, '14', 'Second', 'go');
 		mine(t, '15', 'Third', 'go');
 		const html = page(await read(t));
-		expect(cardOf(html, 'queue', 'First')).toContain('1st in the Queue');
-		expect(cardOf(html, 'queue', 'Second')).toContain('2nd in the Queue');
-		expect(cardOf(html, 'queue', 'Third')).toContain('3rd in the Queue');
+		expect(cardOf(html, 'queue', 'First')).toContain('1st in line');
+		expect(cardOf(html, 'queue', 'Second')).toContain('2nd in line');
+		expect(cardOf(html, 'queue', 'Third')).toContain('3rd in line');
 	});
 
 	it('says what runs now on a Building card, and counts its time from the claim', async () => {

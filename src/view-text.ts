@@ -1,5 +1,6 @@
 // What the terminal view and the web page both say: clocks, money, ids and the run's state.
 import type { BuildView, FactoryView } from './status-reader.js';
+import type { Entry } from './spend.js';
 import { buildsOf } from './status.js';
 
 export const two = (n: number) => String(n).padStart(2, '0');
@@ -29,7 +30,8 @@ const STEP_TEXT: Readonly<Record<string, string>> = {
 export const stepText = (step: string) => STEP_TEXT[step] ?? step;
 
 // How a view names the kind of work a ledger line records.
-export const KIND_TEXT: Readonly<Record<string, string>> = {
+// Every kind of Session has words, so a new kind can never show its code name.
+export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	build: 'build',
 	fix: 'fix round',
 	step: 'Step round',
@@ -37,6 +39,7 @@ export const KIND_TEXT: Readonly<Record<string, string>> = {
 	pullChecks: 'Pull-check fix',
 	conflicts: 'Conflict fix',
 	feedback: 'Feedback round',
+	reviewRound: 'Review round',
 	preflight: 'Preflight',
 	retro: 'Retro'
 };
