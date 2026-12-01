@@ -46,6 +46,10 @@ _Avoid_: gate, CI, test suite, verify
 A Session, resumed on the work it fixes, that answers the check failing after that work. A piece of work gets a set number of them within its money cap.
 _Avoid_: retry, repair, fix attempt
 
+**Quick round**:
+A Session, resumed on the work it fixes, that answers the repo's quick command failing, before the check runs. It counts against the money cap, not the fix rounds.
+_Avoid_: reflection, lint round, pre-check
+
 ### Workflows
 
 **Workflow**:
@@ -155,7 +159,7 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a fix round resumes the Session of the work it fixes, where that Session still exists.
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job
 
 **Logbook**:
