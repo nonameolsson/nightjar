@@ -1,0 +1,261 @@
+// A client's read of the run state, over frozen .factory/ fixtures in src/run.fixtures/. A fixture, once written, is never edited: one that reads differently is a breaking change for a client (docs/adr/0015).
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { readRun, type BusySlot, type RunRead, type RunView } from './run.js';
+
+const FIXTURES = join(import.meta.dirname, 'run.fixtures');
+const now = () => new Date('2026-11-30T11:55:00.000Z');
+const live = () => true;
+const dead = () => false;
+
+const roots: string[] = [];
+afterEach(() => {
+	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+// A repo root holding the fixture; its factory/ becomes .factory/, which .gitignore keeps out of the repo under its own name.
+function fixture(name: string): string {
+	const root = mkdtempSync(join(tmpdir(), 'nightjar-run-'));
+	roots.push(root);
+	cpSync(join(FIXTURES, name), root, { recursive: true });
+	if (existsSync(join(root, 'factory'))) renameSync(join(root, 'factory'), join(root, '.factory'));
+	return root;
+}
+
+function supported(read: RunRead): RunView {
+	if (!read.supported) throw new Error(`read as unsupported format ${String(read.format)}`);
+	return read;
+}
+
+const DEFAULT_SIGNALS = {
+	go: 'factory-go',
+	ready: 'ready-for-agent',
+	working: 'agent-working',
+	needsInfo: 'needs-info',
+	human: 'ready-for-human'
+};
+
+const github = (workflows: string[] = []) => ({
+	ok: true,
+	signals: DEFAULT_SIGNALS,
+	trackerKind: 'github',
+	featureType: null,
+	organization: null,
+	project: null,
+	workflows
+});
+
+// the configuration of the fixture `never`
+const NEVER_CONFIGURATION = {
+	...github(['bug', 'docs']),
+	signals: { ...DEFAULT_SIGNALS, go: 'build-it' }
+};
+
+describe('readRun', () => {
+	it('reads a repo with no status.json as a run that never started, its configuration resolved with defaults', () => {
+		expect(readRun(fixture('never'), { alive: live, now })).toEqual({
+			supported: true,
+			format: 1,
+			run: { state: 'never' },
+			busySlots: [],
+			spend: { todayUsd: 0, dailyUsd: null, ticketsBuiltToday: 0, medianTicketMs: null },
+			completed: [],
+			configuration: NEVER_CONFIGURATION
+		});
+	});
+
+	it('reads a status.json without a format as format 1, with its spend and completed builds', () => {
+		expect(readRun(fixture('format-1-without-field'), { alive: live, now })).toEqual({
+			supported: true,
+			format: 1,
+			run: { state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' },
+			busySlots: [],
+			spend: { todayUsd: 3.5, dailyUsd: 60, ticketsBuiltToday: 2, medianTicketMs: 390_000 },
+			completed: [
+				{
+					feature: { id: '7', title: 'Dark mode' },
+					outcome: { kind: 'pull', url: 'https://github.com/o/app/pull/12' },
+					finishedAt: '2026-11-30T11:40:00.000Z',
+					costUsd: 3,
+					tickets: { built: 2, total: 3 }
+				},
+				{
+					feature: { id: '9', title: 'Export to CSV' },
+					outcome: { kind: 'failed', why: 'the check failed after 3 fix rounds' },
+					finishedAt: '2026-11-30T11:45:00.000Z',
+					costUsd: 0.5,
+					tickets: { built: 0, total: null }
+				}
+			],
+			configuration: github()
+		});
+	});
+
+	it('reads a run whose process died as stopped, with no busy Slot, whatever its file last said', () => {
+		const root = fixture('dead-pid');
+		const read = supported(readRun(root, { alive: dead, now }));
+		expect(read.run).toEqual({ state: 'stopped', wroteAt: '2026-11-30T11:30:00.000Z' });
+		expect(read.busySlots).toEqual([]);
+		// the same file with its process alive is a run building
+		const alive = supported(readRun(root, { alive: live, now }));
+		expect(alive.run).toEqual({ state: 'building', wroteAt: '2026-11-30T11:30:00.000Z' });
+		expect(alive.busySlots.map((s) => s.feature)).toEqual([{ id: '3', title: 'Search' }]);
+	});
+
+	it('reads why a run is paused and until when, from an older file whose doing is the pause', () => {
+		const read = supported(readRun(fixture('paused'), { alive: live, now }));
+		expect(read.run).toEqual({
+			state: 'paused',
+			wroteAt: '2026-11-30T11:50:00.000Z',
+			pause: { why: "today's spend reached the daily limit", until: '2026-12-01T00:00:00.000Z' }
+		});
+		expect(read.spend).toMatchObject({ todayUsd: 60.25, dailyUsd: 60 });
+	});
+
+	it('reads a factory.json with a fault as that fault, in Nightjar words, and still reads the run', () => {
+		const read = supported(readRun(fixture('config-fault'), { alive: live, now }));
+		expect(read.configuration).toEqual({
+			ok: false,
+			fault: 'factory.json: check: missing: name the command that checks the work'
+		});
+		expect(read.run).toEqual({ state: 'off', wroteAt: '2026-11-30T11:50:00.000Z' });
+	});
+
+	describe('several busy Slots', () => {
+		const slots = () => supported(readRun(fixture('busy-slots'), { alive: live, now })).busySlots;
+		const slot = (feature: string): BusySlot => {
+			const found = slots().find((s) => s.feature.id === feature);
+			if (found === undefined) throw new Error(`no Slot builds ${feature}`);
+			return found;
+		};
+
+		it("names each Slot's kind of work in Nightjar's words, oldest first", () => {
+			expect(slots().map((s) => [s.feature.id, s.kind])).toEqual([
+				['101', 'setup'],
+				['102', 'preflight'],
+				['103', 'build'],
+				['104', 'fixRound'],
+				['105', 'stepRound'],
+				['106', 'review'],
+				['107', 'reviewRound'],
+				['108', 'pullCheckFix'],
+				['109', 'conflictFix'],
+				['110', 'feedbackRound']
+			]);
+		});
+
+		it("gives a Slot's Feature and Ticket, its retry, when its Session started, its tail and its Feature's cost since it began", () => {
+			expect(slot('103')).toEqual({
+				feature: { id: '103', title: 'Sign-in form' },
+				ticket: { id: '1031', title: 'Add the form' },
+				kind: 'build',
+				round: null,
+				rounds: null,
+				retry: { attempt: 2, of: 3 },
+				sessionStartedAt: '2026-11-30T11:40:00.000Z',
+				tail: ['Reading the sign-in form.', 'Adding the email field.'],
+				featureCostUsd: 2
+			});
+		});
+
+		it("gives a Slot's round of how many, and a Ticket the run named no title for", () => {
+			expect(slot('104')).toEqual({
+				feature: { id: '104', title: 'Profile' },
+				ticket: { id: '1041', title: null },
+				kind: 'fixRound',
+				round: 2,
+				rounds: 3,
+				retry: null,
+				sessionStartedAt: '2026-11-30T11:42:00.000Z',
+				tail: [],
+				featureCostUsd: 0.75
+			});
+			expect(slot('110')).toMatchObject({ feature: { id: '110', title: null }, ticket: null });
+		});
+
+		it("reads an Azure Boards repo's organization, project, Feature type, Signals and Workflows", () => {
+			expect(readRun(fixture('busy-slots'), { alive: live, now }).configuration).toEqual({
+				ok: true,
+				signals: { ...DEFAULT_SIGNALS, needsInfo: 'waiting' },
+				trackerKind: 'azure-devops',
+				featureType: 'Epic',
+				organization: 'org',
+				project: 'app',
+				workflows: ['design']
+			});
+		});
+	});
+
+	it('reads a format it does not know as unsupported, with the configuration', () => {
+		const root = fixture('never');
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "format": 2, "runs": [] }\n');
+		expect(readRun(root, { alive: live, now })).toEqual({
+			supported: false,
+			format: 2,
+			configuration: NEVER_CONFIGURATION,
+			trackerAccount: null
+		});
+	});
+
+	it('never throws: a folder that is no repo reads as a run that never started, and the missing factory.json as a fault', () => {
+		const root = join(tmpdir(), 'nightjar-run-nowhere', 'repo');
+		const read = supported(readRun(root, { alive: live, now }));
+		expect(read.run).toEqual({ state: 'never' });
+		expect(read.configuration).toEqual({
+			ok: false,
+			fault: `no factory.json in ${root}; run \`nightjar init\` to write one`
+		});
+	});
+
+	it('never throws on a status.json that is not JSON', () => {
+		const root = fixture('never');
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "at": ');
+		expect(supported(readRun(root, { alive: live, now })).run).toEqual({ state: 'never' });
+	});
+});
+
+describe('the package surface of @nonameolsson/nightjar/run', () => {
+	const PACKAGE = join(import.meta.dirname, '..');
+
+	it('exports ./run with its types and default entries, built from src/run.ts', () => {
+		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
+			exports: Record<string, unknown>;
+		};
+		expect(pkg.exports['./run']).toEqual({ types: './dist/run.d.ts', default: './dist/run.js' });
+		const build = JSON.parse(readFileSync(join(PACKAGE, 'tsconfig.build.json'), 'utf8')) as {
+			compilerOptions: { rootDir: string; outDir: string };
+		};
+		expect(build.compilerOptions).toMatchObject({ rootDir: 'src', outDir: 'dist' });
+		expect(existsSync(join(PACKAGE, 'src', 'run.ts'))).toBe(true);
+	});
+
+	it('loads no Tracker or Code host Adapter, all the way down its imports', () => {
+		const src = join(PACKAGE, 'src');
+		const seen = new Set<string>();
+		const follow = (file: string) => {
+			if (seen.has(file)) return;
+			seen.add(file);
+			const text = readFileSync(file, 'utf8');
+			for (const [, from] of text.matchAll(/(?:^|\n)(?:import|export)[^;]*?from '(\.[^']+)'/g)) {
+				if (from !== undefined) follow(join(dirname(file), from.replace(/\.js$/, '.ts')));
+			}
+		};
+		follow(join(src, 'run.ts'));
+		const loaded = [...seen].map((f) => relative(src, f));
+		expect(loaded).toContain('status-reader.ts');
+		expect(loaded.filter((f) => /^(github|azure-devops)\//.test(f))).toEqual([]);
+	});
+});

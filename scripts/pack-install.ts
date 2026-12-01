@@ -1,4 +1,4 @@
-// Packs the package, installs the tarball into an empty temp project and runs `nightjar --help` there.
+// Packs the package, installs the tarball into an empty temp project and runs `nightjar --help` there, and imports `@nonameolsson/nightjar/run`.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,15 @@ try {
 	]) {
 		if (!existsSync(join(pkg, file))) throw new Error(`the installed package lacks ${file}`);
 	}
+
+	// a client's import of the run reader resolves from the installed package, with its types (docs/adr/0015)
+	writeFileSync(
+		join(project, 'read.mjs'),
+		"const run = await import('@nonameolsson/nightjar/run');\nif (typeof run.readRun !== 'function') process.exit(1);\n"
+	);
+	run(project, process.execPath, ['read.mjs']);
+	if (!existsSync(join(pkg, 'dist', 'run.d.ts')))
+		throw new Error('the installed package lacks the types of @nonameolsson/nightjar/run');
 	console.log('pack and install: nightjar --help works from the tarball');
 } finally {
 	rmSync(work, { recursive: true, force: true });
