@@ -230,6 +230,8 @@ The tab says who waits: its title leads with the count of Features in Waiting on
 
 When a live event moves a Feature into Pull request or Waiting on you, its card lands there once (it drops 8px into place and fades in, 480ms, ease-out) and that Mat's count pill pulses once (a 2px ring of the Mat's hue widens and fades, 900ms). No other move animates; both are off under reduced motion.
 
+**Motion explains change, and nothing else.** One curve, `cubic-bezier(0.16, 1, 0.3, 1)`, for every arrival. The focal moment: when a live event builds a Ticket, its card's progress ring sweeps from the share it had to the share it has (700ms), the one place the page marks work landing. The Feature drawer slides 32px in from the right and is opaque by a third of its 260ms, over a Scrim that fades in 200ms. A box picked on a map brings its detail in from 35% opacity and 4px below (220ms); the box's fill and stroke ease 150ms. The Key, a Next step and Every entry ease their height open (220ms, `::details-content` with `interpolate-size`), their chevrons turning 150ms. The away line drops 6px into place once (320ms). Controls, chips, tabs and cards ease their colour on hover in 120ms. A live swap replays none of these: a map's detail keeps still when the event redraws it.
+
 **The Table is for comparing**: one 40px line per Feature, no cell wraps, the title and outcome cut with an ellipsis (the whole text in their `title`) while an action always stays in view; the Standing is its word after a dot of its hue, then the next mover; time and cost are right-aligned; the Progress cell lays the Tickets, the Steps bar and its words on one line. It scrolls sideways below a 36rem minimum. **The Overview** is a section of plain lines per Standing, each washed and edged in its Standing's hue like its Mat, under a 13px, 600 heading led by the Mat's mark and followed by the same count pill; the Current build takes Building's hue and mark. The week's counts above them stay on Paper.
 
 The Session page and the Logbook page share the bar (with a way back to the Board) and the scrolling region, and use the same column. Spacing steps are 4, 8, 12, 16 and 24px (off the scale: a stacked Mat's bottom margin is 20px and the gap between its cards 10px). Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
@@ -342,7 +344,7 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 - **Do** keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.
 - **Do** set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px) and keep tabular figures.
 - **Do** make every control at least 24px tall, 44px under `pointer: coarse`, and show Focus Blue's 2px ring on keyboard focus.
-- **Do** honour `prefers-reduced-motion`: the live blip, a card's landing and a count's pulse all switch off, and the away line's jump scrolls without easing.
+- **Do** honour `prefers-reduced-motion`: the live blip, a card's landing, a count's pulse, the ring's sweep, the drawer's slide, a map detail's entrance, the away line's drop, a fold's height and a chevron's turn all stop; colour changes stay. The reduced-motion rules are the stylesheet's last line, so they outrank every rule that moves.
 
 ### Don't:
 

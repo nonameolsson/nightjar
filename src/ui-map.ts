@@ -133,7 +133,13 @@ function mapSelect(id, reveal = true) {
 		a.classList.toggle('wm-on', on);
 		if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
 	}
-	if (reveal) mapReveal();
+	if (reveal) {
+		// a box the person picks brings its detail in; a live swap keeps it still
+		panel.classList.remove('wf-in');
+		void panel.offsetWidth;
+		panel.classList.add('wf-in');
+		mapReveal();
+	}
 	return true;
 }
 function mapShow(view) {

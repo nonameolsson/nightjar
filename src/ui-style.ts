@@ -149,7 +149,7 @@ td.col-state .mover { margin-left: 10px; }
 .next summary:hover, .key > summary:hover { color: var(--ink); }
 .next summary:focus-visible, .key > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .key { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
-.key[open] > summary { margin-bottom: 6px; }
+.key > summary + * { margin-top: 6px; }
 .key .legend { margin-bottom: 6px; }
 .key .standings { display: grid; gap: 2px 12px; grid-template-columns: max-content minmax(0, 1fr); }
 .key .standings > div { display: contents; }
@@ -519,7 +519,6 @@ header + .meta { margin: 2px 0 0; }
 .wf-box .book { margin-top: 12px; }
 .wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
 .wm-fault { color: var(--fault); }
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } }
 .mat { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; padding: 8px 10px 10px; }
 .tally { background: color-mix(in oklab, var(--h) 80%, var(--ink)); border-radius: 9999px; color: var(--on-fill); font-weight: 600; min-width: 20px; padding: 1px 7px; text-align: center; }
 .mat .sentence { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
@@ -559,6 +558,22 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes land { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
+button, a.act, .wf-nav a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
+.wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
+button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+#feature[open] { animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+#feature[open]::backdrop { animation: scrim-in 200ms ease-out; }
+.wf-box.wf-in { animation: panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+#away:not([hidden]) { animation: away-in 320ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes drawer-in { from { opacity: 0; transform: translateX(32px); } 35% { opacity: 1; } }
+@keyframes scrim-in { from { opacity: 0; } }
+@keyframes panel-in { from { opacity: 0.35; transform: translateY(4px); } }
+@keyframes away-in { from { opacity: 0; transform: translateY(-6px); } }
+@supports (interpolate-size: allow-keywords) {
+	:root { interpolate-size: allow-keywords; }
+	:is(.key, .next, .lb-all details)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
+	:is(.key, .next, .lb-all details)[open]::details-content { block-size: auto; }
+}
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
 	.mat { flex: 1 1 0; margin-bottom: 0; min-width: 0; }
@@ -603,4 +618,6 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
 }
+/* last, so it outranks every rule that moves */
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
 `;

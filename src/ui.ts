@@ -2335,7 +2335,27 @@ function applyTab() {
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
 // A card that moved into Pull request or Waiting on you on this event lands there once, and its Mat's count pulses once; the style stills both under reduced motion.
-function glanceBefore() { return new Map(rowsNow().map((r) => [r.id, r.state])); }
+function glanceBefore() {
+	const rings = new Map();
+	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+		const ring = card.querySelector('svg.ring');
+		if (!ring) continue;
+		const done = ring.querySelector('.ring-done');
+		rings.set(card.dataset.id, done ? done.getAttribute('stroke-dasharray') : '0 100');
+	}
+	return { states: new Map(rowsNow().map((r) => [r.id, r.state])), rings };
+}
+// A Ticket built on this event: its card's ring sweeps from the share it had to the share it has, the one moment the page marks work landing.
+function fillRings(rings) {
+	if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+		const done = card.querySelector('svg.ring .ring-done');
+		const was = rings.get(card.dataset.id);
+		const now = done && done.getAttribute('stroke-dasharray');
+		if (!done || !was || was === now) continue;
+		done.animate([{ strokeDasharray: was }, { strokeDasharray: now }], { duration: 700, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+	}
+}
 function arrive(before) {
 	const landed = new Set();
 	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
@@ -2427,7 +2447,10 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => remember(true));
 function glanceAfter(before) {
 	applyTab();
-	if (before) arrive(before);
+	if (before) {
+		arrive(before.states);
+		fillRings(before.rings);
+	}
 	applyFresh();
 	remember();
 }
