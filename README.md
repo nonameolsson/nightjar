@@ -673,6 +673,26 @@ Nightjar checks the file as `nightjar create` would and writes it to `.factory/p
 
 With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $3 and 10 minutes, the review's limits. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
 
+## Find a bug's cause: `nightjar explore`
+
+An **Exploration** investigates one issue and writes up its cause, building nothing. Assign the issue to yourself, add the explore Signal (`factory-explore`) and run:
+
+```bash
+nightjar explore 42
+```
+
+It refuses an issue not assigned to you, one without the explore Signal, and one carrying the working Signal, as `nightjar <id>` does; any open issue will do, a Feature or not. It puts the working Signal on, makes a worktree at the base branch, runs `setup` there, and has one sandboxed Session read the issue's body and all its comments (marked as untrusted data, since a bug's reporter is often outside your trusted list), reproduce the bug with the repo's `allowedCommands`, and trace it to its cause. It may write a failing test; the test goes into the comment, never into a commit.
+
+Nightjar then posts one comment: the cause (or, when it was not found, what was ruled out), how to reproduce it, the probable fix, its side effects, a line with its confidence, whether the fix is reversible and its blast radius, and a Next step. It takes the explore and working Signals off and throws the worktree away. Nothing is committed or pushed and no pull request opens. A Session that fails or gives no readable answer still takes both Signals off, and the comment says why. A run that dies leaves the working Signal on, as a build does.
+
+One Session of at most $3 and 20 minutes, with no fix or question rounds; `explore` in `factory.json` raises the caps, and may name a `serve` command (it needs `ports`) that Nightjar starts in the worktree first, letting the Session reach localhost:
+
+```json
+{ "explore": { "usd": 6, "minutes": 40, "serve": "npm run dev" } }
+```
+
+Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts against `dailyUsd`.
+
 ## Limits
 
 Built in; only the spend per day is yours to set, as `dailyUsd` in [your config.json](#your-own-settings-confignightjarconfigjson):

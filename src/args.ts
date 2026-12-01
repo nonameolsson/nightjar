@@ -21,6 +21,7 @@ export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEAT
        nightjar create [--dry-run] FILE   make a Feature and its Tickets on the Tracker from a Feature file
        nightjar ui [--port PORT]  serve a read-only page about this repo's builds on http://127.0.0.1:4545 (127.0.0.1 only), read from .factory/
        nightjar retro [--create]  read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/; --create makes it on the Tracker, with no Signal
+       nightjar explore ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing
        nightjar logbook FEATURE   print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each transcript's path), read from .factory/
        nightjar logbook --session ID [--full]  print one Session: the Coding agent's text and a line per tool call; --full adds each tool result
        nightjar intake [--port PORT] [--host HOST]  take the webhooks of factory.json's Sources on http://127.0.0.1:4546/sources/NAME and make each Feature on the Tracker; it builds nothing
@@ -61,7 +62,8 @@ export function parseIntakeArgs(argv: readonly string[]): IntakeArgs | string {
 }
 
 export interface Args {
-	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro';
+	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'explore';
+	// the Feature to build or check, or with explore, the issue to explore
 	readonly feature?: string;
 	// with retro only: make the Feature it proposes on the Tracker
 	readonly create?: boolean;
@@ -89,6 +91,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let effort: string | undefined;
 	let poll: number | undefined;
 	let retro = false;
+	let explore = false;
 	let create = false;
 	let parallel: number | undefined;
 	const pick = (m: 'watch' | 'once' | 'build' | 'doctor') => {
@@ -110,6 +113,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === '--once') fault = pick('once');
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
+		else if (a === 'explore' && !explore) explore = true;
 		else if (a === '--create') create = true;
 		else if (a === '--use-api-key') useApiKey = true;
 		else if (a === '--model' || a === '--effort' || a === '--profile') {
@@ -140,6 +144,21 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		if (fault) return fault;
 	}
 	if (create && !retro) return '--create goes with retro only';
+	if (explore) {
+		if (retro || chosen.doctor || (chosen.mode !== null && chosen.mode !== 'build'))
+			return 'explore goes with one issue alone, with no --watch, --once, doctor or retro';
+		if (feature === undefined) return 'say which issue to explore: nightjar explore ISSUE';
+		if (poll !== undefined) return '--poll goes with --watch only';
+		if (parallel !== undefined) return '--parallel goes with --watch and --once only';
+		return {
+			mode: 'explore',
+			feature,
+			useApiKey,
+			...(profile === undefined ? {} : { profile }),
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		};
+	}
 	if (retro) {
 		if (chosen.mode !== null || chosen.doctor)
 			return 'retro goes alone, with no --watch, --once, Feature or doctor';

@@ -156,6 +156,19 @@ export function faultStep(
 	return [task, back];
 }
 
+// An Exploration's write-up: the person weighs it, and builds the fix or has the issue explored again.
+export const exploredStep = (n: SignalNames): NextStep => [
+	'Read the write-up above and check its cause against the code.',
+	`To have the fix built, make it a Feature with Tickets, assign it to yourself and add ${tag(n.go)}.`,
+	`To explore again, say in a comment here where to look, then add ${tag(n.explore)} again ${KEEP}. The next Exploration reads your comment.`
+];
+
+// An Exploration that gave no answer: its Signals are off, so a person puts the explore Signal back once the reason is dealt with.
+export const exploreFailedStep = (n: SignalNames): NextStep => [
+	"Read the reason above, and fix what it names where it is the machine's or the repo's.",
+	`To explore again, add ${tag(n.explore)} again ${KEEP}.`
+];
+
 // A person stopped the run: whatever made them stop is theirs to settle before the Go.
 export const stoppedStep = (n: SignalNames): NextStep => [
 	'Settle whatever made you stop the run, on the branch or in the Tickets.',

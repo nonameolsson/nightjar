@@ -111,6 +111,30 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/prompt/);
 	});
 
+	it("loads an Exploration's caps and serve, and leaves them out when not set", () => {
+		const explore = { usd: 8, minutes: 45, serve: 'npm run dev' };
+		const ports = { count: 1, env: ['PORT'] };
+		write({ ...VALID, ports, explore });
+		expect(loadConfig(root)).toMatchObject({ explore });
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('explore');
+	});
+
+	it('refuses an Exploration setting it does not know, caps not above 0, and serve without ports', () => {
+		write({ ...VALID, explore: { usd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.usd: /m);
+		write({ ...VALID, explore: { minutes: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.minutes: /m);
+		write({ ...VALID, explore: { serve: ' ' } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.serve: serve is empty/m);
+		write({ ...VALID, explore: { serve: 'npm run dev' } });
+		expect(refusal()).toMatch(
+			/^factory\.json: explore\.serve: serve needs ports, to reserve its port/m
+		);
+		write({ ...VALID, explore: { allowedCommands: ['curl *'] } });
+		expect(refusal()).toMatch(/allowedCommands/);
+	});
+
 	it('lets no Workflow switch the Preflight on or off', () => {
 		write({ ...VALID, workflows: { w: { prompt: 'p', preflight: { enabled: true } } } });
 		expect(refusal()).toMatch(/preflight/);

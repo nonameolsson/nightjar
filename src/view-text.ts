@@ -41,7 +41,8 @@ export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	feedback: 'Feedback round',
 	reviewRound: 'Review round',
 	preflight: 'Preflight',
-	retro: 'Retro'
+	retro: 'Retro',
+	explore: 'Exploration'
 };
 
 // The words for a Session tried again after a passing fault.

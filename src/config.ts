@@ -114,6 +114,9 @@ export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
 
+// An Exploration's caps when factory.json names none.
+export const DEFAULT_EXPLORE = { usd: 3, minutes: 20 } as const;
+
 // How many rounds a Step with an `until` runs when it names no maxRounds.
 export const DEFAULT_ROUNDS = 3;
 
@@ -547,6 +550,32 @@ export const ConfigSchema = z
 				description:
 					"A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why."
 			}),
+		explore: z
+			.strictObject({
+				usd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most an Exploration may cost in dollars; ${String(DEFAULT_EXPLORE.usd)} when left out`
+					}),
+				minutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes an Exploration may run; ${String(DEFAULT_EXPLORE.minutes)} when left out`
+					}),
+				serve: z.string().regex(/\S/, 'serve is empty').optional().meta({
+					description:
+						"A command started in the background in an Exploration's worktree before its Session and stopped after it, such as a dev server, which the Session may then reach on localhost. It reads its port from the variables of ports.env, so it needs ports."
+				})
+			})
+			.optional()
+			.meta({
+				description:
+					'An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing'
+			}),
 		signals: Signals,
 		workflows: z.record(oneLine('a Workflow name'), Workflow).optional().meta({
 			description:
@@ -681,6 +710,10 @@ export const ConfigSchema = z
 			c.ports !== undefined || Object.values(c.workflows ?? {}).every((w) => w.serve === undefined),
 		{ path: ['workflows'], error: 'a Workflow with serve needs ports, to reserve its port' }
 	)
+	.refine((c) => c.ports !== undefined || c.explore?.serve === undefined, {
+		path: ['explore', 'serve'],
+		error: 'serve needs ports, to reserve its port'
+	})
 	.meta({ title: 'Nightjar factory.json' });
 
 export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema'> & {

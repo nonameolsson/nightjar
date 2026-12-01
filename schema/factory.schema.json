@@ -335,6 +335,28 @@
 			},
 			"additionalProperties": false
 		},
+		"explore": {
+			"description": "An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing",
+			"type": "object",
+			"properties": {
+				"usd": {
+					"description": "The most an Exploration may cost in dollars; 3 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"minutes": {
+					"description": "The most minutes an Exploration may run; 20 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"serve": {
+					"description": "A command started in the background in an Exploration's worktree before its Session and stopped after it, such as a dev server, which the Session may then reach on localhost. It reads its port from the variables of ports.env, so it needs ports.",
+					"type": "string",
+					"pattern": "\\S"
+				}
+			},
+			"additionalProperties": false
+		},
 		"signals": {
 			"description": "The name each Signal has on a Tracker: a label on GitHub, a tag on Azure DevOps. Leave out the ones you do not rename. needs-triage and wontfix are refused.",
 			"default": {},

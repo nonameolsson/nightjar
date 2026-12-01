@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -144,6 +145,11 @@ export function attemptBranch(branch: string, ticket: string): string {
 // The Feature's folder under `worktrees`: its branch name without the prefix.
 export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
+}
+
+// An Exploration's throwaway folder under `worktrees`, apart from every Feature's, whose folder starts with its id.
+export function exploreFolder(worktrees: string, id: string): string {
+	return join(worktrees, `explore-${refPart(id)}`);
 }
 
 export type SetupStatus = 'fresh' | 'done' | 'lost';
@@ -678,6 +684,42 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	// a branch with commits on both sides takes the remote's in by a merge, and one that clashes stays as it is, and its push says so
 	if (!(await tree.toRemote())) await tree.mergeRemote();
 	return tree;
+};
+
+// A worktree at the base branch on no branch of its own, for work whose changes are never kept, such as an Exploration.
+export interface Scratch {
+	readonly folder: string;
+	// the ref it was made at, such as origin/main
+	readonly base: string;
+	// removes the worktree and everything in it; safe to call twice
+	remove(): Promise<void>;
+}
+
+// Makes a Scratch at `folder`, at what origin's `baseBranch` holds now; one a run that died left there is removed first.
+export type OpenScratch = (
+	root: string,
+	folder: string,
+	baseBranch: string,
+	env: Env
+) => Promise<Scratch>;
+
+export const openScratch: OpenScratch = async (root, folder, baseBranch, env) => {
+	const must = async (args: readonly string[]) => {
+		const got = await inRoot(root, args, env);
+		if (got.missing) throw new GitFailure('git is not on the PATH.');
+		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
+	};
+	// --force, as what ran in it may have left files git ignores or does not know
+	const remove = async () => {
+		if (existsSync(folder)) await inRoot(root, ['worktree', 'remove', '--force', folder], env);
+		rmSync(folder, { recursive: true, force: true });
+		await inRoot(root, ['worktree', 'prune'], env);
+	};
+	await must(['fetch', '-q', 'origin', baseBranch]);
+	await remove();
+	const base = `origin/${baseBranch}`;
+	await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	return { folder, base, remove };
 };
 
 // The branch origin's HEAD points at, such as main, or null when origin names none.

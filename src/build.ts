@@ -203,8 +203,8 @@ export function conflictFixLimits(
 export interface Deps {
 	readonly tracker: Tracker;
 	readonly codeHost: CodeHost;
-	// the build loop starts no Retro
-	readonly codingAgent: Omit<CodingAgent, 'retro'>;
+	// the build loop starts no Retro and no Exploration
+	readonly codingAgent: Omit<CodingAgent, 'retro' | 'explore'>;
 	readonly runCheck: RunCheck;
 	// the worktree setup command, run through the same shell as the check
 	readonly runSetup: RunCheck;

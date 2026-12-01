@@ -5,6 +5,7 @@ import type { Feedback } from './code-host.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	EXPLORE_SCHEMA,
 	FEEDBACK_SCHEMA,
 	PREFLIGHT_SCHEMA,
 	RETRO_SCHEMA,
@@ -13,6 +14,7 @@ import {
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
+	explorePrompt,
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
@@ -20,6 +22,7 @@ import {
 	pullChecksPrompt,
 	readBuildAnswer,
 	readConflictsAnswer,
+	readExploreAnswer,
 	readFeedbackAnswer,
 	readPreflightAnswer,
 	readRetroAnswer,
@@ -31,6 +34,7 @@ import {
 	reviewRoundPrompt,
 	stepPrompt,
 	stepRoundPrompt,
+	type ExploreAnswer,
 	type FeedbackItem,
 	type RetroFailure,
 	type Question,
@@ -247,6 +251,24 @@ export interface RetroRequest {
 	readonly more: number;
 }
 
+// An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
+export interface ExploreRequest {
+	readonly kind: 'explore';
+	readonly sessionId: string;
+	readonly folder: string;
+	// the ref the worktree was made at, such as origin/main
+	readonly base: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	readonly issue: Feature;
+	// every comment on the issue, trusted or not: the prompt marks them all as untrusted data
+	readonly comments: readonly Comment[];
+	// factory.json's setup, which ran in the worktree before the Session
+	readonly setupCommand?: string;
+	// factory.json's explore.serve, running in the worktree: the Session may reach localhost
+	readonly serve?: string;
+}
+
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
@@ -319,6 +341,11 @@ export type RetroOutcome = Outcome<
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
 
+export type ExploreOutcome = Outcome<{
+	readonly kind: 'explored';
+	readonly answer: ExploreAnswer;
+}>;
+
 export interface CodingAgent {
 	build(req: BuildRequest): Promise<BuildOutcome>;
 	fix(req: FixRequest): Promise<FixOutcome>;
@@ -329,6 +356,7 @@ export interface CodingAgent {
 	reviewRound(req: ReviewRoundRequest): Promise<ReviewRoundOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
+	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
 const API_KEY_PAUSE =
@@ -724,6 +752,38 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// An Exploration runs as a build does, with its tools and the repo's allowedCommands in the sandbox, on the build's defaults; with a serve command running, its commands reach localhost and nothing else.
+	const explore = (req: ExploreRequest) =>
+		outcomeOf(
+			request(
+				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+				{
+					prompt: explorePrompt({
+						issue: req.issue,
+						comments: req.comments,
+						allowed: setup.allowedCommands,
+						check: setup.check,
+						base: req.base,
+						...(setup.rules === undefined ? {} : { rules: setup.rules }),
+						...(req.setupCommand === undefined ? {} : { setup: req.setupCommand }),
+						...(req.serve === undefined ? {} : { serve: req.serve })
+					}),
+					sessionId: req.sessionId,
+					schema: EXPLORE_SCHEMA,
+					settings: buildSettings(
+						setup.allowedCommands,
+						req.serve === undefined ? {} : { localNetwork: true }
+					),
+					minutes: req.minutes,
+					...pick()
+				}
+			),
+			(output) => {
+				const answer = readExploreAnswer(output);
+				return answer === null ? null : { kind: 'explored' as const, answer };
+			}
+		);
+
 	return {
 		build,
 		fix,
@@ -733,6 +793,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		reviewRound,
 		preflight,
 		retro,
+		explore,
 		review: (req) =>
 			outcomeOf(
 				request(req, {
