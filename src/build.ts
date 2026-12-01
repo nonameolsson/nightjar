@@ -334,7 +334,13 @@ const workOf = (step: LogEntry['step']): Work => (step === 'step' ? 'steps' : st
 type Step =
 	| { readonly kind: 'next' }
 	| Halt
-	| { readonly kind: 'red'; readonly tail: string; readonly broken?: true }
+	| {
+			readonly kind: 'red';
+			readonly tail: string;
+			// the fix rounds that ran on the Ticket before the run stopped
+			readonly rounds: number;
+			readonly broken?: true;
+	  }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
 
 // A Preflight answer that stops the build, which the run turns into a hand-back to a person.
@@ -1424,7 +1430,12 @@ class FeatureRun {
 		await this.noteBuilding(ticket, { built: true });
 		// later Tickets would build on red, so the run stops here and a person looks
 		if (!check.ok) {
-			return { kind: 'red', tail: check.tail, ...(check.broken === true ? { broken: true } : {}) };
+			return {
+				kind: 'red',
+				tail: check.tail,
+				rounds: fixed.rounds ?? 0,
+				...(check.broken === true ? { broken: true } : {})
+			};
 		}
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
@@ -1512,6 +1523,7 @@ class FeatureRun {
 				? {
 						ticket: [...this.built].at(-1) ?? '',
 						tail: last.tail,
+						rounds: last.rounds,
 						...(last.broken === true ? { broken: true as const } : {})
 					}
 				: null;
@@ -1561,18 +1573,31 @@ class FeatureRun {
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
 		const rounds = feedbackRounds(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch);
 		const pausedUntil = paused === null ? undefined : this.pausedUntil();
+		// what hands the Feature to a person, if anything; its sentence is the one the comment, the Status note and the pull request body all open with
+		const handsReview = open !== null && review !== null && review !== 'off';
+		const noteName =
+			complete && this.workflow?.workflow.output === 'note' ? this.workflow.name : null;
+		// the Tracker says a Ticket as #N, and the pull request as the Tracker's reference to it; they read alike where the two are the same
+		const stoppedWith = (name: (id: ItemId) => string): string | null =>
+			!paused && (left.length > 0 || red !== null || repeated !== '')
+				? stoppedSentence({
+						left,
+						red,
+						repeated: last.kind === 'repeated' ? last.why : null,
+						name
+					})
+				: null;
+		const stopped = stoppedWith(hash);
+		const handedFor =
+			stoppedWith((n) => tracker.reference(n).text) ??
+			(handsReview && open !== null
+				? reviewSentence(open)
+				: noteName !== null
+					? noteSentence(noteName)
+					: null);
 		const body = pullBody({
 			// the line the Status note opens with at the end of this run
-			headline: this.pullHeadline({
-				left,
-				red,
-				repeated,
-				paused: paused?.why ?? null,
-				pausedUntil,
-				complete,
-				handsReview: open !== null && review !== null && review !== 'off',
-				handsNote: complete && this.workflow?.workflow.output === 'note'
-			}),
+			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
 			tracker,
 			feature: this.feature,
 			check: this.setup.check,
@@ -1627,7 +1652,7 @@ class FeatureRun {
 		});
 		// what hands the Feature to a person, with its own Next step: one new comment, and the Status note says it
 		let ask: Ask | null = null;
-		if (!paused && (left.length > 0 || red || repeated !== '')) {
+		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const next = featureAfterRunStep(this.setup.signals, {
 				waiting: left.length > 0,
@@ -1646,7 +1671,7 @@ class FeatureRun {
 				? `The check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}.\n\n`
 				: '';
 			ask = {
-				sentence: STILL_NEEDS_A_PERSON,
+				sentence: stopped,
 				cause: `${repeated}${failing}${waitingList(left)}`,
 				// the pull request body holds the check's output, or the list of waiting Tickets
 				pull: {
@@ -1661,8 +1686,8 @@ class FeatureRun {
 			};
 		} else if (open !== null && review !== null && review !== 'off') {
 			ask = await this.handReview(pull, open, review);
-		} else if (complete && this.workflow?.workflow.output === 'note') {
-			ask = await this.handNote(pull);
+		} else if (noteName !== null) {
+			ask = await this.handNote(pull, noteName);
 		}
 		if (ask !== null) {
 			await postAsk(tracker, { to: id, feature: id, ask, session: this.session });
@@ -1735,21 +1760,14 @@ class FeatureRun {
 
 	// The line the pull request body opens with: the one the Status note opens with when this run ends, from the same wording function. It follows the order `finish` chooses what the run ends in.
 	private pullHeadline(o: {
-		readonly left: readonly Waiting[];
-		readonly red: object | null;
-		readonly repeated: string;
+		// the sentence of what hands the Feature to a person, the one its comment says; null when nothing does
+		readonly handedFor: string | null;
 		readonly paused: string | null;
 		readonly pausedUntil: string | undefined;
-		readonly complete: boolean;
-		readonly handsReview: boolean;
-		readonly handsNote: boolean;
 	}): string {
-		const asks = !o.paused && (o.left.length > 0 || o.red !== null || o.repeated !== '');
 		const said = (state: NoteState, sentence: string, until?: string) =>
 			headline(state, this.said(sentence), until);
-		if (asks) return said('waiting', STILL_NEEDS_A_PERSON);
-		if (o.handsReview) return said('waiting', REVIEW_ASKS);
-		if (o.handsNote) return said('waiting', NOTE_WAITS);
+		if (o.handedFor !== null) return said('waiting', o.handedFor);
 		if (this.feedbackAsk !== null) return said('waiting', this.feedbackAsk.sentence);
 		if (o.paused !== null) return said('paused', pausedSentence(o.paused), o.pausedUntil);
 		return said('pull', this.builtSentence());
@@ -1905,7 +1923,7 @@ class FeatureRun {
 		this.note({ kind: 'handed', to: 'human', why });
 		await this.signals.on('human');
 		return {
-			sentence: REVIEW_ASKS,
+			sentence: reviewSentence(open),
 			cause: reviewOpenCause(open, review),
 			// the pull request body holds the issues the Review found
 			pull: { url: pull.url, section: 'Review' },
@@ -1914,7 +1932,7 @@ class FeatureRun {
 	}
 
 	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it.
-	private async handNote(pull: Pull): Promise<Ask> {
+	private async handNote(pull: Pull, workflow: string): Promise<Ask> {
 		const id = this.feature.id;
 		const next = noteStep(pull.url);
 		const why = 'its note is for a person to read';
@@ -1922,7 +1940,7 @@ class FeatureRun {
 		this.note({ kind: 'handed', to: 'human', why });
 		await this.signals.on('human');
 		return {
-			sentence: NOTE_WAITS,
+			sentence: noteSentence(workflow),
 			cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
 			pull: { url: pull.url },
 			next
@@ -2008,12 +2026,15 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const summaries: string[] = [];
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'fix';
 	let { check, spent } = o;
+	// the fix rounds that began, one that gave up too
+	let rounds = 0;
 	// a check that could not run gets no fix round: no Session can mend the machine
 	for (let round = 1; !check.ok && check.broken !== true && round <= limits.fixRounds; round += 1) {
 		const { usd: budget, enough } = allowance(o.cap, spent);
 		if (!enough) break;
 		const minutes = minutesLeft(deps.now, o.deadline);
 		if (minutes !== undefined && minutes <= 0) break;
+		rounds = round;
 		deps.say(`${o.name}: the check fails, fix round ${String(round)}`);
 		ctx.note({
 			kind: 'checkRed',
@@ -2072,7 +2093,13 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		};
 		if (got.kind === 'paused') {
 			ctx.log({ ...entry, outcome: `paused: ${got.why}` }, work);
-			return { check, spent, summaries, halt: { kind: 'paused', why: got.why, ...resetOf(got) } };
+			return {
+				check,
+				spent,
+				summaries,
+				rounds,
+				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+			};
 		}
 		// the ledger names a fix round that failed or was stopped as one that gave up
 		const gaveUp = got.kind !== 'fixed';
@@ -2084,16 +2111,18 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			},
 			work
 		);
-		if (got.kind === 'aborted') return { check, spent, summaries, halt: { kind: 'aborted' } };
+		if (got.kind === 'aborted') {
+			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+		}
 		if (got.kind !== 'fixed') break;
 		summaries.push(got.summary);
 		check = await deps.runCheck(command, tree.at.folder, envOf(setup));
 	}
 	// a stop during the check, which no Session reports
 	if (setup.signal?.aborted === true) {
-		return { check, spent, summaries, halt: { kind: 'aborted' } };
+		return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
 	}
-	return { check, spent, summaries };
+	return { check, spent, summaries, rounds };
 }
 
 // What is left of the minutes before `deadline`; nothing for work without one.
@@ -3108,11 +3137,52 @@ async function reviewFeature(
 	}
 }
 
-// The sentences a Feature with a draft pull request is handed to a person in, said by both the new comment and the headlines of the Status note and the pull request body.
-const STILL_NEEDS_A_PERSON =
-	'Nightjar opened a draft pull request, and this Feature still needs a person.';
-const REVIEW_ASKS = 'Nightjar opened a draft pull request, and its Review still asks for changes.';
-const NOTE_WAITS = 'Nightjar wrote a note for this Feature, and it waits for a person to read it.';
+// The sentences a Feature with a draft pull request is handed to a person in, said by both the new comment and the headlines of the Status note and the pull request body. Each names the cause, and where the build stopped when that is known, on one line: the Board reads the Status note's sentence back as its reason.
+
+// A reason as the end of a sentence: on one line, since the Status note's headline is one, and with no full stop of its own.
+const clause = (text: string) => text.replaceAll(/\s+/g, ' ').trim().replace(/\.+$/, '');
+const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
+
+// The most waiting Tickets the sentence names; more are counted.
+const MOST_NAMED = 3;
+
+// Why the build stopped with a draft pull request: the check, else Tickets that keep failing, else Tickets left waiting. A red check leads, as it is what stopped the build.
+function stoppedSentence(o: {
+	readonly left: readonly Waiting[];
+	readonly red: {
+		readonly ticket: ItemId;
+		readonly broken?: true;
+		readonly rounds: number;
+	} | null;
+	// why Tickets in a row failed alike, when they did
+	readonly repeated: string | null;
+	// how a Ticket is named
+	readonly name: (id: ItemId) => string;
+}): string {
+	if (o.red !== null) {
+		const after = `Stopped after ${o.name(o.red.ticket)}:`;
+		if (o.red.broken === true) return `${after} the check could not run.`;
+		const ran =
+			o.red.rounds === 0
+				? 'no fix round ran'
+				: `${plural(o.red.rounds, 'fix round')} did not mend it`;
+		return `${after} the check fails, and ${ran}.`;
+	}
+	if (o.repeated !== null) return `Stopped: Tickets keep failing: ${clause(o.repeated)}.`;
+	const named = o.left.map((w) => o.name(w.id)).join(', ');
+	const which = o.left.length <= MOST_NAMED ? `: ${named}` : '';
+	return `Stopped with ${plural(o.left.length, 'Ticket')} waiting${which}.`;
+}
+
+// Why the Review needs a person: its rounds ran out, or one was thrown away.
+const reviewSentence = (open: ReviewLeftOpen): string =>
+	open.kind === 'failed'
+		? `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`
+		: `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+
+// Which Workflow wrote the note, and where it is.
+const noteSentence = (workflow: string): string =>
+	`The Workflow \`${workflow}\` wrote a note under \`${NOTES_FOLDER}/\` in this pull request, and it waits for a person to read it.`;
 
 const pausedSentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
 

@@ -48,6 +48,45 @@ describe('waitingOfNote', () => {
 		});
 	});
 
+	it('gives the sentence that names the cause whole, with its Ticket, backticks and colons', () => {
+		for (const sentence of [
+			'Stopped after #435: the check fails, and 3 fix rounds did not mend it.',
+			'Stopped: Tickets keep failing: 3 Tickets in a row failed with the same reason, #2, #4: the login is rejected.',
+			'Review round 2 was thrown away: it reports itself blocked: The Review is wrong.',
+			'The Workflow `exploration` wrote a note under `docs/research/` in this pull request, and it waits for a person to read it.'
+		]) {
+			const body = text({ state: 'waiting', sentence, next: ['Fix it.'] });
+			expect(waitingOfNote(body, '2026-02-01T00:00:00Z')).toEqual({
+				why: sentence,
+				next: ['Fix it.']
+			});
+		}
+	});
+
+	it('reads a note whose Earlier runs hold the old fixed sentences, with their states and sentences', () => {
+		const old = [
+			'Nightjar opened a draft pull request, and this Feature still needs a person.',
+			'Nightjar opened a draft pull request, and its Review still asks for changes.',
+			'Nightjar wrote a note for this Feature, and it waits for a person to read it.'
+		];
+		const body = text({
+			state: 'waiting',
+			sentence: 'Stopped after #435: the check fails, and 3 fix rounds did not mend it.',
+			next: ['Fix it.'],
+			earlier: old.map((sentence, i) => ({
+				at: `2026-01-0${String(i + 1)}T00:00:00Z`,
+				state: 'waiting' as const,
+				sentence
+			}))
+		});
+		expect(waitingOfNote(body, '2026-02-01T00:00:00Z')?.why).toBe(
+			'Stopped after #435: the check fails, and 3 fix rounds did not mend it.'
+		);
+		expect(readStatusNote(body, '2026-02-01T00:00:00Z').earlier).toEqual(
+			old.map((sentence, i) => ({ at: `2026-01-0${String(i + 1)}`, state: 'waiting', sentence }))
+		);
+	});
+
 	it('gives no Next step for a note that has none', () => {
 		const body = text({ state: 'waiting', sentence: 'It needs you.' });
 		expect(waitingOfNote(body, '2026-02-01T00:00:00Z')).toEqual({

@@ -1714,6 +1714,12 @@ describe('buildFeature', () => {
 		expect(world.host.pulls[0]?.body).toContain('## The check fails');
 		expect(world.host.pulls[0]?.body).toContain('lint: 1 problem (run 4)');
 		expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+		// a Ticket still waits, and the red check that stopped the build leads: it names the Ticket and the fix rounds that ran
+		const headline =
+			'**Waiting on you**: Stopped after #2: the check fails, and 3 fix rounds did not mend it.';
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
 		expect(
 			world.doing.flatMap((d) =>
 				d.kind === 'building' && d.step === 'fix' ? [`${String(d.round)}/${String(d.rounds)}`] : []
@@ -1743,6 +1749,10 @@ describe('buildFeature', () => {
 		expect(body).toContain('sh: tsc: command not found');
 		expect(body).not.toContain('## The check fails');
 		expect(world.tracker.said('1')[0]).toContain('The check could not run after #2.');
+		const headline = '**Waiting on you**: Stopped after #2: the check could not run.';
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
 		expect(world.happened.at(-1)).toEqual({
 			kind: 'needs-info',
 			feature: '1',
@@ -1892,6 +1902,13 @@ describe('buildFeature', () => {
 			expect(comment).toContain('the login is rejected');
 			for (const id of ['2', '4', '5']) expect(comment).toContain(`#${id}`);
 			expect(world.host.pulls).toHaveLength(1);
+			// the headline names the cause, and the comment, the note and the pull request body say it alike
+			const headline = world.tracker.said('1')[0]?.split('\n')[0] ?? '';
+			expect(headline).toMatch(
+				/^\*\*Waiting on you\*\*: Stopped: Tickets keep failing: .*the login is rejected.*\.$/
+			);
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+			expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
 		});
 
 		it('does not stop when a different reason breaks the three', async () => {
@@ -2194,6 +2211,12 @@ describe('a Workflow whose output is a note', () => {
 		expect(said).toHaveLength(1);
 		const next = noteStep(pull?.url ?? '');
 		expect(said[0]).toContain(nextStepText(next));
+		// the headline says which Workflow wrote the note and where it is, in the comment, the note and the pull request body alike
+		const headline =
+			'**Waiting on you**: The Workflow `exploration` wrote a note under `docs/research/` in this pull request, and it waits for a person to read it.';
+		expect(said[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.note('9')?.split('\n')[1]).toBe(headline);
+		expect(pull?.body.split('\n')[0]).toBe(headline);
 		expect(next[0]).toContain('Read the note');
 		expect(next[1]).toMatch(/Close this Feature .* or follow up/);
 		expect(world.happened.at(-1)).toEqual({
@@ -6786,7 +6809,7 @@ describe('a Review round', () => {
 
 	describe('hands the Feature to a person', () => {
 		const said = (world: World) =>
-			world.tracker.said('1').filter((c) => c.includes('its Review still asks for changes'));
+			world.tracker.said('1').filter((c) => c.includes('in its “Review” section'));
 
 		it('when a round fails: needs a person, a comment naming what the Review left open and ending with its Next step, and agent-working off', async () => {
 			const world = makeWorld();
@@ -6816,7 +6839,12 @@ describe('a Review round', () => {
 			expect(comment).toMatch(
 				/\*\*Next step\*\*[\s\S]*remove `ready-for-human` and add `factory-go`/
 			);
-			expect(world.tracker.note('1')).toContain('**Waiting on you**: Nightjar opened a draft');
+			// the headline of the comment, the note and the pull request body says the round was thrown away, and why
+			const headline =
+				'**Waiting on you**: Review round 1 was thrown away: it reports itself blocked: The Review is wrong.';
+			expect(comment?.split('\n')[0]).toBe(headline);
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+			expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
 			expect(world.happened).toContainEqual(
 				expect.objectContaining({ kind: 'needs-info', feature: '1' })
 			);
@@ -6832,7 +6860,12 @@ describe('a Review round', () => {
 			expect(world.tracker.signalsOf('1')).not.toContain('working');
 			const [comment, ...more] = said(world);
 			expect(more).toEqual([]);
-			expect(comment).toContain('2 Review rounds');
+			// the headline of the comment, the note and the pull request body says the rounds ran out, and how many ran
+			const headline =
+				'**Waiting on you**: Its Review still asks for changes after 2 Review rounds.';
+			expect(comment?.split('\n')[0]).toBe(headline);
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+			expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
 			expect(comment).toContain('still says changes');
 			expect(comment).toContain('in its “Review” section');
 			expect(comment).toContain('**Next step**');
@@ -7629,7 +7662,7 @@ describe('the Status note', () => {
 		// one run so far: nothing is earlier
 		expect(world.tracker.note('1')).not.toContain('Earlier runs');
 		const firstHeadline = (world.tracker.note('1') ?? '').split('\n')[1];
-		expect(firstHeadline).toMatch(/^\*\*Waiting on you\*\*: Nightjar opened a draft pull request/);
+		expect(firstHeadline).toMatch(/^\*\*Waiting on you\*\*: Stopped with 1 Ticket waiting/);
 
 		world.acts['3'] = 'build';
 		await world.tracker.removeSignal('3', 'needsInfo');
@@ -7661,9 +7694,7 @@ describe('the Status note', () => {
 		world.acts['3'] = 'ask';
 		await buildFeature(deps(world), setup(world), '1');
 		const note = world.tracker.note('1') ?? '';
-		expect(note).toContain(
-			'**Waiting on you**: Nightjar opened a draft pull request, and this Feature still needs a person.'
-		);
+		expect(note).toContain('**Waiting on you**: Stopped with 1 Ticket waiting: #3.');
 		expect(note).toContain('- #3 Use it in marks: waiting, needs info');
 		expect(note).toContain('**Next step**');
 		const comment = world.tracker.said('1')[0] ?? '';
@@ -7728,7 +7759,7 @@ describe('the Status note', () => {
 			world.acts['3'] = 'ask';
 			await buildFeature(deps(world), setup(world), '1');
 			expect(firstLine(world.host.pulls[0]?.body)).toBe(
-				'**Waiting on you**: Nightjar opened a draft pull request, and this Feature still needs a person.'
+				'**Waiting on you**: Stopped with 1 Ticket waiting: #3.'
 			);
 			expect(firstLine(world.host.pulls[0]?.body)).toBe(noteHeadline(world, '1'));
 		});
