@@ -598,6 +598,38 @@ const refs = (world: World) => world.host.pulls[0]?.references.map((r) => r.text
 
 const ledger = (world: World) => world.spend.entries();
 
+const QUICK = 'npm run typecheck';
+const quickSetup = (world: World, over: Partial<Setup> = {}) =>
+	setup(world, { quickCheck: QUICK, ...over });
+// the quick commands and checks that ran, in order
+const ran = (world: World): { order: string[]; deps: Deps } => {
+	const order: string[] = [];
+	const inner = deps(world);
+	return {
+		order,
+		deps: {
+			...inner,
+			runQuick: (command, cwd, env) => {
+				order.push('quick');
+				return inner.runQuick(command, cwd, env);
+			},
+			runCheck: (command, cwd, env) => {
+				order.push('check');
+				return inner.runCheck(command, cwd, env);
+			}
+		}
+	};
+};
+const quickRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick !== undefined);
+const fixRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick === undefined);
+// What a spec counts from here on: the quick runs, the order of runs and the Sessions asked start over, and `quickOk` is the next runs' ends.
+const fromHere = (world: World, run: { order: string[] }, quickOk: (boolean | 'broken')[]) => {
+	world.quicks.length = 0;
+	world.quickOk = quickOk;
+	run.order.length = 0;
+	world.asked.length = 0;
+};
+
 const PORTS = { WEB_PORT: '4500', DB_PORT: '4501' };
 
 describe('the test repo', () => {
@@ -3847,6 +3879,23 @@ describe('the Pull-check pass in --watch', () => {
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
 	});
 
+	it("runs the quick command after the fix, and a red one starts a Quick round in the head commit's Session before the check", async () => {
+		const world = makeWorld();
+		await redDraft(world);
+		const run = ran(world);
+		fromHere(world, run, [false]);
+		const seams = { runQuick: run.deps.runQuick, runCheck: run.deps.runCheck };
+		await queue(watch(world, { deps: seams, setup: { quickCheck: QUICK } }), false);
+
+		// the Quick round took the place of the check that time; Feature 10 builds after it
+		expect(run.order.slice(0, 3)).toEqual(['quick', 'quick', 'check']);
+		expect(quickRounds(world).map((f) => [f.of.kind, f.resume, f.round, f.quick])).toEqual([
+			['build', 'session-2', 1, QUICK]
+		]);
+		expect(quickRounds(world)[0]?.budgetUsd).toBe(LIMITS.pullFixUsd - 1);
+		expect(world.host.pushes.filter((p) => p.branch === 'factory/1-one-escape')).toHaveLength(2);
+	});
+
 	it("gives the fix each failed Pull check's error blocks, and its log's head and tail within the check's budget", async () => {
 		const world = makeWorld();
 		const pull = await redDraft(world);
@@ -4986,6 +5035,27 @@ describe('the Conflict fix in --watch', () => {
 		expect(asked?.baseCommits.text).toContain('base.txt');
 		// a new Session, not the head commit's
 		expect(asked?.sessionId).not.toBe('session-2');
+	});
+
+	it('runs the quick command after the Session that resolved the conflicts, and a red one starts a Quick round in it before the check', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		const run = ran(world);
+		fromHere(world, run, [false]);
+		const seams = { runQuick: run.deps.runQuick, runCheck: run.deps.runCheck };
+		await queue(watch(world, { deps: seams, setup: { quickCheck: QUICK } }), false);
+
+		// no check or quick command runs on the merge before the Session, which the conflicts stopped
+		expect(run.order.slice(0, 3)).toEqual(['quick', 'quick', 'check']);
+		const [asked] = askedOf(world, 'conflicts');
+		expect(quickRounds(world).map((f) => [f.of.kind, f.resume, f.round, f.quick])).toEqual([
+			['conflicts', asked?.sessionId, 1, QUICK]
+		]);
+		expect(conflictsLines(world)).toEqual([
+			[asked?.sessionId, 2, 'conflicts 1'],
+			[asked?.sessionId, 1, 'quick round 1']
+		]);
+		expect(pushesOf(world)).toBe(2);
 	});
 
 	it('pushes one merge commit with a Factory-Conflicts trailer, keeping every commit Nightjar’s, before the next Feature', async () => {
@@ -6555,6 +6625,26 @@ describe('a Review round', () => {
 		expect(world.host.pushes).toHaveLength(1);
 		expect(world.host.pulls).toHaveLength(1);
 		expect(left(world)).toEqual([]);
+	});
+
+	it('runs the quick command after a round, and a red one starts a Quick round in its Session before the check', async () => {
+		const world = makeWorld();
+		changesFor(world, 1);
+		// both Tickets are green; the Review round's work is not
+		world.quickOk = [true, true, false];
+		const run = ran(world);
+		await buildFeature(run.deps, quickSetup(world), '1');
+
+		expect(run.order).toEqual(['quick', 'check', 'quick', 'check', 'quick', 'quick', 'check']);
+		const [round] = askedOf(world, 'reviewRound');
+		expect(quickRounds(world).map((f) => [f.of.kind, f.resume, f.round, f.quick])).toEqual([
+			['reviewRound', round?.sessionId, 1, QUICK]
+		]);
+		expect(ledger(world).filter((e) => e.session === round?.sessionId)).toMatchObject([
+			{ step: 'reviewRound', outcome: 'fixed' },
+			{ step: 'reviewRound', outcome: 'quick round 1' }
+		]);
+		expect(subjects(world)[0]).toBe('Answer the Review, round 1');
 	});
 
 	it('commits the round on real git too', async () => {
@@ -8658,31 +8748,6 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 });
 
 describe('Quick rounds', () => {
-	const QUICK = 'npm run typecheck';
-	const quickSetup = (world: World, over: Partial<Setup> = {}) =>
-		setup(world, { quickCheck: QUICK, ...over });
-	// the quick commands and checks that ran, in order
-	const ran = (world: World): { order: string[]; deps: Deps } => {
-		const order: string[] = [];
-		const inner = deps(world);
-		return {
-			order,
-			deps: {
-				...inner,
-				runQuick: (command, cwd, env) => {
-					order.push('quick');
-					return inner.runQuick(command, cwd, env);
-				},
-				runCheck: (command, cwd, env) => {
-					order.push('check');
-					return inner.runCheck(command, cwd, env);
-				}
-			}
-		};
-	};
-	const quickRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick !== undefined);
-	const fixRounds = (world: World) => askedOf(world, 'fix').filter((f) => f.quick === undefined);
-
 	it('runs the quick command before the check after each Ticket, as the check runs, and a green one changes nothing', async () => {
 		const world = makeWorld();
 		const run = ran(world);
@@ -8755,7 +8820,11 @@ describe('Quick rounds', () => {
 		const run = ran(world);
 		await buildFeature(run.deps, quickSetup(world), '1');
 
-		expect(run.order).toEqual(['quick', 'quick', 'quick', 'check', 'check', 'check', 'check']);
+		// the quick command also runs after each fix round, before the check that follows it
+		expect(run.order).toEqual([
+			...['quick', 'quick', 'quick', 'check'],
+			...['quick', 'check', 'quick', 'check', 'quick', 'check']
+		]);
 		expect(quickRounds(world).map((f) => [f.round, f.budgetUsd])).toEqual([
 			[1, 12],
 			[2, 11]
@@ -8825,4 +8894,125 @@ describe('Quick rounds', () => {
 	});
 
 	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');
+
+	describe('after every other Session the check follows', () => {
+		it('runs the quick command after a fix round, and a red one starts a Quick round in that Session and skips that check', async () => {
+			const world = makeWorld();
+			// the build is green on the quick command, the check is red, and the fix round it gets adds an error only the quick command finds
+			world.checkOk = false;
+			world.quickOk = [true, false];
+			world.fixAgent = (req) => {
+				world.checkOk = true;
+				return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+			};
+			const run = ran(world);
+			const got = await buildFeature(run.deps, quickSetup(world), '1');
+
+			expect(run.order).toEqual(['quick', 'check', 'quick', 'quick', 'check', 'quick', 'check']);
+			expect(fixRounds(world).map((f) => [f.round, f.resume, f.budgetUsd])).toEqual([
+				[1, 'session-1', 12]
+			]);
+			// the Quick round resumes the Session the fix round did, and is paid from what the fix round left
+			expect(
+				quickRounds(world).map((f) => [f.of.kind, f.resume, f.round, f.quick, f.budgetUsd])
+			).toEqual([['build', 'session-1', 1, QUICK, 11]]);
+			expect(quickRounds(world)[0]?.tail).toContain('error TS2322 (quick run 2)');
+			expect(
+				ledger(world)
+					.filter((e) => e.ticket === '2')
+					.map((e) => [e.step, e.session, e.costUsd, e.outcome])
+			).toEqual([
+				['build', 'session-1', 3, 'built'],
+				['fix', 'session-1', 1, 'round 1'],
+				['quick', 'session-1', 1, 'quick round 1']
+			]);
+			expect(stops(world)).toEqual([]);
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		});
+
+		it('holds a piece of work to 2 Quick rounds in all, one after its build and one after a fix round counting together', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			// red after the build, green, red after fix round 1 and still red after its Quick round
+			world.quickOk = [false, true, false, false];
+			const run = ran(world);
+			await buildFeature(run.deps, quickSetup(world), '1');
+
+			expect(quickRounds(world).map((f) => f.round)).toEqual([1, 2]);
+			expect(fixRounds(world).map((f) => f.round)).toEqual([1, 2, 3]);
+			expect(run.order).toEqual([
+				...['quick', 'quick', 'check'],
+				...['quick', 'quick', 'check'],
+				...['quick', 'check', 'quick', 'check']
+			]);
+			// the quick command that stayed red leads the report of the fix round the check after it began
+			const [first, second, third] = fixRounds(world).map((f) => f.tail);
+			expect(first).toBe('lint: 1 problem (run 1)');
+			expect(second).toMatch(/^## The quick command, `npm run typecheck`, still fails/);
+			expect(second).toContain('error TS2322 (quick run 4)');
+			expect(second).toContain('lint: 1 problem (run 2)');
+			expect(third).toBe('lint: 1 problem (run 3)');
+			expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
+				{ round: 1, rounds: 2 },
+				{ round: 2, rounds: 2 }
+			]);
+		});
+
+		it('runs the quick command after a Step round, and a red one starts a Quick round in the Step’s Session', async () => {
+			const world = makeWorld();
+			const feature = world.tracker.items.get('1');
+			if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+			const flow: WorkflowConfig = {
+				steps: [{ name: 'critique', prompt: '/critique', point: 'afterAllTickets' }]
+			};
+			// both Tickets are green; the Step's work is not
+			world.quickOk = [true, true, false];
+			const run = ran(world);
+			await buildFeature(run.deps, quickSetup(world, { workflows: { w: flow } }), '1');
+
+			expect(run.order).toEqual(['quick', 'check', 'quick', 'check', 'quick', 'quick', 'check']);
+			const [step] = askedOf(world, 'step');
+			expect(quickRounds(world).map((f) => [f.of.kind, f.resume, f.round])).toEqual([
+				['step', step?.sessionId, 1]
+			]);
+			expect(fixRounds(world)).toEqual([]);
+			expect(ledger(world).find((e) => e.step === 'quick')).toMatchObject({
+				session: step?.sessionId,
+				outcome: 'quick round 1'
+			});
+			expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
+				{ round: 1, rounds: 2, session: step?.sessionId }
+			]);
+		});
+
+		it('runs the quick command after a Feedback round, and a red one starts a Quick round in its Session', async () => {
+			const world = makeWorld();
+			const run = ran(world);
+			const s = quickSetup(world);
+			await buildFeature(run.deps, s, '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				body: 'Name it escapeHtml.',
+				trusted: true,
+				path: 'src/marks.ts',
+				line: 3
+			});
+			fromHere(world, run, [false]);
+			await buildFeature(run.deps, s, '1');
+
+			expect(run.order).toEqual(['quick', 'quick', 'check']);
+			const [feedback] = askedOf(world, 'feedback');
+			expect(quickRounds(world).map((f) => [f.resume, f.round, f.quick])).toEqual([
+				[feedback?.sessionId, 1, QUICK]
+			]);
+			// logged as the round it belongs to, the Session's own
+			expect(ledger(world).filter((e) => e.session === feedback?.sessionId)).toMatchObject([
+				{ step: 'feedback', outcome: 'answered 1 of 1' },
+				{ step: 'feedback', outcome: 'quick round 1' }
+			]);
+		});
+	});
 });

@@ -1,8 +1,6 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered.
-import type { RunCheck } from './check.js';
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
-import { envOf, type CodingAgent } from './coding-agent.js';
-import type { Env } from './git.js';
+import type { CodingAgent } from './coding-agent.js';
 import type { Note } from './logbook.js';
 import type { WaitingComment } from './status-note.js';
 import { modelsOf, type Allowance, type Entry, type LogEntry } from './spend.js';
@@ -42,13 +40,10 @@ export type FeedbackRoundEnd =
 export interface FeedbackRoundContext {
 	readonly codeHost: CodeHost;
 	readonly codingAgent: Pick<CodingAgent, 'feedback'>;
-	readonly runCheck: RunCheck;
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
 	readonly setup: {
 		readonly check: string;
-		readonly env: Env;
-		readonly portEnv?: Readonly<Record<string, string>>;
 		// a round runs on a Ticket's budget
 		readonly limits: { readonly ticketUsd: number };
 	};
@@ -182,14 +177,13 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	log(`answered ${String(yes.length)} of ${String(todo.length)}`);
 	if (yes.length === 0) return failed('it answered none of the feedback');
 
-	const first = await ctx.runCheck(setup.check, tree.at.folder, envOf(setup));
+	// the quick command and then the check run first, in the fix's own hands
 	const fixed = await ctx.fix({
 		ticket: null,
 		name,
 		sessionId: got.sessionId,
 		cap,
 		spent: got.costUsd,
-		check: first,
 		of: { kind: 'feedback' }
 	});
 	if (fixed.halt !== undefined) return halted(fixed.halt);

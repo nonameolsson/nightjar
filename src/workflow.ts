@@ -1,5 +1,5 @@
 // Workflows (GLOSSARY.md): which one a Feature picks, how its Steps run, and what they leave for the pull request.
-import type { CheckResult, RunCheck } from './check.js';
+import type { CheckResult } from './check.js';
 import {
 	envOf,
 	resetOf,
@@ -134,9 +134,8 @@ export interface FixWork {
 	// the most the whole piece of work may cost
 	readonly cap: number;
 	readonly spent: number;
-	readonly check: CheckResult;
-	// a section the first fix round's report starts with, such as the quick output that stayed red; left out for none
-	readonly lead?: string;
+	// the check's result when it already ran on the work as it stands, as after a merge with nothing to resolve; left out after a Session, when the quick command, its Quick rounds and then the check run first
+	readonly check?: CheckResult;
 	readonly of: Fixing;
 	// when the whole piece of work must stop, in epoch milliseconds; left out, only each Session's own minutes hold
 	readonly deadline?: number;
@@ -150,8 +149,9 @@ export interface StepRound {
 	readonly round: number;
 }
 
-// How the fix rounds ended: the last check, what the work has spent, and each round's summary.
+// How the fix rounds ended: the last check, what the work has spent, and each round's summary, the Quick rounds' too, in the order they ran.
 export interface FixEnd {
+	// on a halt before the check ran, a stand-in nobody reads
 	readonly check: CheckResult;
 	readonly spent: number;
 	readonly summaries: readonly string[];
@@ -194,7 +194,6 @@ export interface StepsSetup {
 // What the build loop lends a Workflow's Steps.
 export interface StepsRun {
 	readonly codingAgent: Pick<CodingAgent, 'step'>;
-	readonly runCheck: RunCheck;
 	readonly serve: Serve;
 	readonly newId: () => string;
 	// waits between the tries of a Step round that failed for a passing reason
@@ -446,13 +445,13 @@ export class WorkflowRun {
 			}
 			log({ ...entry, outcome: `${label}: round ${String(round)}` });
 			summaries.push(got.summary);
+			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({
 				ticket: after,
 				name: label,
 				sessionId,
 				cap,
 				spent,
-				check: await run.runCheck(setup.check, tree.at.folder, envOf(setup)),
 				of: { kind: 'step', step, extras },
 				stepRound
 			});

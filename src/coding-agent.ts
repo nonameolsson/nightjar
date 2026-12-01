@@ -476,13 +476,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					req.outside
 				);
 			}
-			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail);
+			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
 			return freshPullChecksPrompt({
 				feature: fresh.feature,
 				base: req.at.base,
 				diff: fresh.diff,
 				allowed: setup.allowedCommands,
 				check: setup.check,
+				...(setup.quickCheck === undefined ? {} : { quick: setup.quickCheck }),
 				...(setup.rules === undefined ? {} : { rules: setup.rules }),
 				report: req.tail
 			});

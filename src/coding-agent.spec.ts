@@ -348,6 +348,22 @@ describe('a fix round', () => {
 			expect(got).toEqual({ kind: 'fixed', summary: 'Set TZ', sessionId: 'new-1', costUsd: 2.5 });
 		});
 
+		it('names the quickCheck command, resumed or new, only when one is set', async () => {
+			const quick = { ...SETUP, quickCheck: 'npm run typecheck' };
+			const prompts = async (setup: typeof SETUP, ...reqs: FixRequest[]) => {
+				const { sent, session } = fakeSession(answer);
+				for (const req of reqs) await codingAgent(setup, session).fix(req);
+				return sent.map((s) => s.prompt);
+			};
+			const named = 'the quick command, `npm run typecheck`';
+			for (const prompt of await prompts(quick, pullChecks(), freshRequest())) {
+				expect(prompt).toContain(named);
+			}
+			for (const prompt of await prompts(SETUP, pullChecks(), freshRequest())) {
+				expect(prompt).not.toContain('quick command');
+			}
+		});
+
 		it('keeps the deny rules and the build tools in a new Session', async () => {
 			const { sent, session } = fakeSession(answer);
 			await codingAgent({ ...SETUP, allowedCommands: ['make test', 'git push *'] }, session).fix(
