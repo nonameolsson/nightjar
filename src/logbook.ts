@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { STOP_CAUSES } from './fix-stop.js';
 import { PREFLIGHT_ANSWERS } from './prompt.js';
 import { SIGNALS } from './signals.js';
 import type { ItemId } from './tracker.js';
@@ -30,6 +31,15 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		report: z.string(),
 		round: z.number(),
 		rounds: z.number()
+	}),
+	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
+	z.object({
+		kind: z.literal('fixStopped'),
+		cause: z.enum(STOP_CAUSES),
+		rounds: z.number(),
+		limit: z.number(),
+		spent: z.number(),
+		cap: z.number()
 	}),
 	// the work was not kept: on the attempt branch `branch`, or on none when it left nothing
 	z.object({ kind: z.literal('thrownAway'), branch: z.string().nullable(), why: z.string() }),

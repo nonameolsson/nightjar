@@ -84,6 +84,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'ticketBuilt':
 		case 'thrownAway':
 		case 'checkRed':
+		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
 			return `step:${e.step}`;
@@ -138,6 +139,8 @@ function standingOf(e: LogbookEntry): { state: PartState; said: string } | null 
 				state: 'neutral',
 				said: `check red, fix round ${String(e.round)} of ${String(e.rounds)}`
 			};
+		case 'fixStopped':
+			return { state: 'neutral', said: `fix rounds ended: ${e.cause}` };
 		case 'thrownAway':
 			return { state: 'failed', said: 'thrown away' };
 		case 'stepVerdict':

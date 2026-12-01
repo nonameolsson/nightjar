@@ -1726,11 +1726,17 @@ describe('buildFeature', () => {
 		expect(world.checks.map((c) => c.command)).toEqual(Array(4).fill('make check'));
 		expect(got).toMatchObject({ kind: 'pull', built: ['2'] });
 		expect(world.host.pulls[0]?.body).toContain('## The check fails');
+		expect(world.host.pulls[0]?.body).toContain(
+			'After #2, `make check` still fails: the round count ended the fix rounds after 3 of 3:'
+		);
 		expect(world.host.pulls[0]?.body).toContain('lint: 1 problem (run 4)');
+		expect(stops(world)).toMatchObject([
+			{ cause: 'round count', rounds: 3, limit: 3, spent: 6, cap: 15, ticket: '2' }
+		]);
 		expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		// a Ticket still waits, and the red check that stopped the build leads: it names the Ticket and the fix rounds that ran
 		const headline =
-			'**Waiting on you**: Stopped after #2: the check fails, and 3 fix rounds did not mend it.';
+			'**Waiting on you**: Stopped after #2: the check fails; the round count ended the fix rounds after 3 of 3.';
 		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
@@ -1746,6 +1752,75 @@ describe('buildFeature', () => {
 			why: 'the check fails after #2',
 			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true })
 		});
+	});
+
+	// the Logbook's entries of the limit that ended the fix rounds
+	const stops = (world: World) => world.logbook.all().filter((e) => e.kind === 'fixStopped');
+
+	it('names the money cap, what was spent and the rounds run when it ends the fix rounds, in the draft, the Status note and the Logbook', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// the build costs $3 and a fix round $1: after round 1 only $0.50 of the $4.50 is left, under the $1 a Session needs
+		const limited = setup(world, { limits: { ...setup(world).limits, ticketUsd: 4.5 } });
+		await buildFeature(deps(world), limited, '1');
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
+		const clause = 'the money cap ($4.00 of $4.50) ended the fix rounds after 1 of 3';
+		const headline = `**Waiting on you**: Stopped after #2: the check fails; ${clause}.`;
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
+		expect(world.host.pulls[0]?.body).toContain(`After #2, \`make check\` still fails: ${clause}:`);
+		expect(world.host.pulls[0]?.body).not.toContain('did not mend it');
+		expect(stops(world)).toEqual([
+			{
+				at: new Date(2026, 9, 30, 9).toISOString(),
+				feature: '1',
+				kind: 'fixStopped',
+				cause: 'money cap',
+				rounds: 1,
+				limit: 3,
+				spent: 4,
+				cap: 4.5,
+				ticket: '2',
+				session: 'session-1'
+			}
+		]);
+	});
+
+	it('names the money cap after no fix round when the build left too little for one', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		await buildFeature(
+			deps(world),
+			setup(world, { limits: { ...setup(world).limits, ticketUsd: 3.5 } }),
+			'1'
+		);
+
+		expect(askedOf(world, 'fix')).toEqual([]);
+		const headline =
+			'**Waiting on you**: Stopped after #2: the check fails; the money cap ($3.00 of $3.50) ended the fix rounds after 0 of 3.';
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
+		expect(stops(world)).toMatchObject([
+			{ cause: 'money cap', rounds: 0, limit: 3, spent: 3, cap: 3.5 }
+		]);
+	});
+
+	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {
+		const mended = makeWorld();
+		mended.checkOk = false;
+		mended.fixAgent = (req) => {
+			mended.checkOk = true;
+			return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+		};
+		await buildFeature(deps(mended), setup(mended), '1');
+		expect(stops(mended)).toEqual([]);
+
+		const broken = makeWorld();
+		broken.checkBroken = true;
+		await buildFeature(deps(broken), setup(broken), '1');
+		expect(stops(broken)).toEqual([]);
 	});
 
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
@@ -2164,7 +2239,7 @@ describe('buildFeature', () => {
 		expect(world.tracker.said('1')[0]).toContain('The check fails after #2.');
 		// the headline is one sentence: the comment, the Status note and the pull request body open with it alike
 		const headline =
-			'**Waiting on you**: Stopped after AB#2: the check fails, and 3 fix rounds did not mend it.';
+			'**Waiting on you**: Stopped after AB#2: the check fails; the round count ended the fix rounds after 3 of 3.';
 		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);

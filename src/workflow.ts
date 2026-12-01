@@ -9,6 +9,7 @@ import {
 	type StepOutcome
 } from './coding-agent.js';
 import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
+import type { FixStop } from './fix-stop.js';
 import type { Env } from './git.js';
 import { retryPassing, TRIES } from './retry.js';
 import { modelsOf, type Allowance, type LogEntry } from './spend.js';
@@ -155,6 +156,8 @@ export interface FixEnd {
 	// how many fix rounds ran, one that gave up too; left out by a stand-in that does not count them
 	readonly rounds?: number;
 	readonly halt?: Halt;
+	// the limit that ended the rounds with the check still red; left out when a round gave up or a deadline ended them, and where the check was green or could not run
+	readonly stop?: FixStop;
 }
 
 // A Step's ledger line, which the build loop dates and files under the Feature.

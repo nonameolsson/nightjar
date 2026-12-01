@@ -38,6 +38,7 @@ import {
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import type { Env } from './git.js';
+import { stopClause, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note } from './logbook.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
 import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
@@ -340,6 +341,8 @@ type Step =
 			readonly tail: string;
 			// the fix rounds that ran on the Ticket before the run stopped
 			readonly rounds: number;
+			// the limit that ended the fix rounds, when one did
+			readonly stop?: FixStop;
 			readonly broken?: true;
 	  }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
@@ -1435,6 +1438,7 @@ class FeatureRun {
 				kind: 'red',
 				tail: check.excerpt ?? check.tail,
 				rounds: fixed.rounds ?? 0,
+				...(fixed.stop === undefined ? {} : { stop: fixed.stop }),
 				...(check.broken === true ? { broken: true } : {})
 			};
 		}
@@ -1525,6 +1529,7 @@ class FeatureRun {
 						ticket: [...this.built].at(-1) ?? '',
 						tail: last.tail,
 						rounds: last.rounds,
+						...(last.stop === undefined ? {} : { stop: last.stop }),
 						...(last.broken === true ? { broken: true as const } : {})
 					}
 				: null;
@@ -2028,10 +2033,19 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	let { check, spent } = o;
 	// the fix rounds that began, one that gave up too
 	let rounds = 0;
+	// the limit that ended them with the check red, when one did
+	let cause: FixStop['cause'] | undefined;
 	// a check that could not run gets no fix round: no Session can mend the machine
-	for (let round = 1; !check.ok && check.broken !== true && round <= limits.fixRounds; round += 1) {
+	for (let round = 1; !check.ok && check.broken !== true; round += 1) {
+		if (round > limits.fixRounds) {
+			cause = 'round count';
+			break;
+		}
 		const { usd: budget, enough } = allowance(o.cap, spent);
-		if (!enough) break;
+		if (!enough) {
+			cause = 'money cap';
+			break;
+		}
 		const minutes = minutesLeft(deps.now, o.deadline);
 		if (minutes !== undefined && minutes <= 0) break;
 		rounds = round;
@@ -2122,7 +2136,16 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	if (setup.signal?.aborted === true) {
 		return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
 	}
-	return { check, spent, summaries, rounds };
+	if (cause === undefined) return { check, spent, summaries, rounds };
+	// the limit that ended the rounds is one value, told alike to the Logbook here and, through the end, to the draft and the Status note
+	const stop: FixStop = { cause, rounds, limit: limits.fixRounds, spent, cap: o.cap };
+	ctx.note({
+		kind: 'fixStopped',
+		...stop,
+		...(o.ticket === null ? {} : { ticket: o.ticket }),
+		session: o.sessionId
+	});
+	return { check, spent, summaries, rounds, stop };
 }
 
 // What is left of the minutes before `deadline`; nothing for work without one.
@@ -3153,6 +3176,7 @@ function stoppedSentence(o: {
 		readonly ticket: ItemId;
 		readonly broken?: true;
 		readonly rounds: number;
+		readonly stop?: FixStop;
 	} | null;
 	// why Tickets in a row failed alike, when they did
 	readonly repeated: string | null;
@@ -3162,6 +3186,8 @@ function stoppedSentence(o: {
 	if (o.red !== null) {
 		const after = `Stopped after ${o.name(o.red.ticket)}:`;
 		if (o.red.broken === true) return `${after} the check could not run.`;
+		// a limit that ended the rounds is named, as the person must know which one to change
+		if (o.red.stop !== undefined) return `${after} the check fails; ${stopClause(o.red.stop)}.`;
 		const ran =
 			o.red.rounds === 0
 				? 'no fix round ran'
@@ -3207,7 +3233,7 @@ function pullBody(p: {
 	// in the order they were built, which is the order of the branch's commits
 	done: readonly Ticket[];
 	left: readonly Waiting[];
-	red: { ticket: ItemId; tail: string; broken?: true } | null;
+	red: { ticket: ItemId; tail: string; stop?: FixStop; broken?: true } | null;
 	// the Reviews and Review rounds of the build in order, or 'off' when the Review is switched off or paused
 	reviewSessions: readonly ReviewSession[] | 'off';
 	// the issues the Review rounds declined, with their reasons
@@ -3241,8 +3267,12 @@ function pullBody(p: {
 			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	} else if (p.red) {
+		const still =
+			p.red.stop === undefined
+				? 'still fails after the fix rounds'
+				: `still fails: ${stopClause(p.red.stop)}`;
 		parts.push(
-			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` still fails after the fix rounds:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` ${still}:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	}
 	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref)}`);
