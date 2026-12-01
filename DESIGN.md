@@ -159,7 +159,7 @@ A warm paper-grey palette in two schemes, with five state hues that each own a r
 
 ### Primary
 
-- **Focus Blue** (`accent`): focus rings, text selection (at 20%), checked boxes, the skip link, and the diamond that marks where a Feature is now on the drawer's track.
+- **Focus Blue** (`accent`): focus rings, text selection (at 20%), checked boxes and the diamond that marks where a Feature is now on the drawer's track.
 
 ### Secondary
 
@@ -167,7 +167,7 @@ A warm paper-grey palette in two schemes, with five state hues that each own a r
 
 ### Tertiary
 
-- **Building Blue** (`blue`; `blue-ink` for text): Building. Its Mat's half-filled ring, a building Ticket's mark, the live blip dot, Nightjar's next-mover hexagon, the in-flight build in a Logbook, and a running check's words (in `blue-ink`).
+- **Building Blue** (`blue`; `blue-ink` for text, and for the skip link, where Focus Blue falls under 4.5:1 on the dark Paper): Building. Its Mat's half-filled ring, a building Ticket's mark, the live blip dot, Nightjar's next-mover hexagon, the in-flight build in a Logbook, and a running check's words (in `blue-ink`).
 - **Built Green** (`built`): Pull request. Its Mat's triangle, built Tickets, a published pull request's square, green checks, a passed Steps-bar segment and a passed Standing on the drawer's track.
 - **Queue Violet** (`purple`): the Queue Mat's rounded square only.
 - **Shelf Grey** (`gray`): the Shelf Mat's hollow ring, a draft pull request's dashed ring and a Logbook decision's mark.
@@ -224,7 +224,7 @@ The page never scrolls as a whole: the bar (the mark, Board / Table / Overview, 
 
 **The Board is for triage.** It holds six Mats, one per Standing, in the order a Feature moves: Shelf, Queue, Building, Waiting on you, Pull request, Merged. That is their order in the page's source, so Tab and a screen reader meet them left to right. The Board is a size container (`board`). When it is at least 1200px wide, the Mats stand side by side, each an equal share of the width with a 12px gap; each Mat holds one card per row, a card's parts stack (title, time and cost, Standing, what it says, Tickets) with its clock on the left, and its Steps bar wraps. Below 1200px the Mats stack, 20px apart, in the order that puts what needs the person first: Waiting on you, Building, Pull request, Queue, Shelf, Merged. CSS `order` moves them; the source order stays. Stacked, a Mat's cards fill a grid of as many as fit, at least 280px each (420px in Waiting on you, whose cards carry a reason and a Next step).
 
-**The Table is for comparing**: one 40px line per Feature, no cell wraps, the title and outcome cut with an ellipsis (the whole text in their `title`) while an action always stays in view; the Standing is its word after a dot of its hue, then the next mover; time and cost are right-aligned; the Progress cell lays the Tickets, the Steps bar and its words on one line. It scrolls sideways below a 36rem minimum. **The Overview** is hairline-ruled sections of plain lines.
+**The Table is for comparing**: one 40px line per Feature, no cell wraps, the title and outcome cut with an ellipsis (the whole text in their `title`) while an action always stays in view; the Standing is its word after a dot of its hue, then the next mover; time and cost are right-aligned; the Progress cell lays the Tickets, the Steps bar and its words on one line. It scrolls sideways below a 36rem minimum. **The Overview** is a section of plain lines per Standing, each washed and edged in its Standing's hue like its Mat, under a 13px, 600 heading led by the Mat's mark and followed by the same count pill; the Current build takes Building's hue and mark. The week's counts above them stay on Paper.
 
 The Session page and the Logbook page share the bar (with a way back to the Board) and the scrolling region, and use the same column. Spacing steps are 4, 8, 12, 16 and 24px (off the scale: a stacked Mat's bottom margin is 20px and the gap between its cards 10px). Interactive controls are at least 24px tall, and 44px under `pointer: coarse`.
 

@@ -279,9 +279,9 @@ function week(view: FactoryView): string {
 	);
 }
 
-// One Standing on the Overview: its word and its count, the same as its Mat's
+// One Standing on the Overview: its word and its count pill, the same as its Mat's
 const overviewSection = (s: Standing, count: number | null, body: string, more = '') =>
-	`<section id="${s}"><h2>${STANDING_WORDS[s]}${count === null ? '' : ` <small>${String(count)}</small>`}${more}</h2>${body}</section>`;
+	`<section id="${s}"><h2>${STANDING_WORDS[s]}${count === null ? '' : ` <i class="tally">${String(count)}</i>`}${more}</h2>${body}</section>`;
 
 const overviewItem = (card: FeatureCard, links: Links, rest = '') =>
 	`<li>${card.id === '' ? '' : idHtml(card.id, links)} ${titleHtml(card)}${rest}</li>`;

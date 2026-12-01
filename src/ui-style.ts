@@ -175,7 +175,7 @@ a.count { align-items: center; color: var(--ink); display: inline-flex; min-heig
 a.count:hover { text-decoration: underline; }
 .scroll { overflow-x: auto; }
 .sr, .skip:not(:focus) { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
-.skip { background: var(--bg); color: var(--accent); left: 8px; padding: 8px 12px; top: 8px; z-index: 4; }
+.skip { background: var(--bg); color: var(--blue-ink); left: 8px; padding: 8px 12px; top: 8px; z-index: 4; }
 .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: middle; white-space: nowrap; }
@@ -215,6 +215,24 @@ tr[hidden] { display: none; }
 .overview section { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 10px; }
 .overview h2 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
 .overview li { padding: 3px 0; }
+.overview #shelf { --h: var(--gray); }
+.overview #queue { --h: var(--purple); }
+.overview #current { --h: var(--blue); }
+.overview #waiting { --h: var(--ask); }
+.overview #pull { --h: var(--built); }
+.overview #merged { --h: var(--ink); }
+.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; margin-top: 12px; padding: 10px 12px 8px; }
+.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2 { align-items: center; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 600; gap: 8px; margin-bottom: 6px; }
+.overview section:is(#current, #shelf, #queue, #waiting, #pull, #merged) > h2::before { background: var(--h); border-radius: 50%; content: ""; flex: none; height: 10px; width: 10px; }
+.overview section#shelf > h2::before { background: none; border: 1.5px solid var(--h); }
+.overview section#queue > h2::before { border-radius: 2px; }
+.overview section#current > h2::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
+.overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+.overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.overview pre { background: var(--bg); }
+.entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
+.entry > .who > b { flex-basis: 100%; }
+.entry > .who a.book-link { margin-left: 0; }
 a.ext { color: inherit; text-decoration: none; }
 a.ext:hover { text-decoration: underline; }
 a.act { align-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: inline-flex; font-size: 12.5px; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; white-space: nowrap; }
