@@ -55,14 +55,14 @@ export type BoxKind =
 // Who does a box's work: the Coding agent in a Session, Nightjar's own code with no agent, or a person.
 export type Who = 'agent' | 'nightjar' | 'person';
 
-// What a round's cap limits: the fix rounds of a red check, the rounds of a Step with an `until`, the Review rounds, the fixes of a draft pull request, or the automatic Feedback rounds.
-export type CapKind = 'check' | 'until' | 'reviewRounds' | 'fix' | 'feedback';
+// What a round's cap limits: the fix rounds of a red check, the rounds of a Step with an `until`, the Review rounds, the fixes of a draft pull request, the automatic Feedback rounds, or the Preflight run again on each Go.
+export type CapKind = 'check' | 'until' | 'reviewRounds' | 'fix' | 'feedback' | 'preflight';
 
 // A round's cap, drawn as a dashed return line on a box: how many times the work may go round again.
 export interface Cap {
 	readonly kind: CapKind;
-	// the most rounds, read from factory.json or from the default the build loop uses
-	readonly rounds: number;
+	// the most rounds, read from factory.json or from the default the build loop uses; null when no number caps them, as for the Preflight
+	readonly rounds: number | null;
 	// what the rounds are, in a few words
 	readonly label: string;
 	// the cap in words, as the return line says it
@@ -189,7 +189,7 @@ const OFF: Readonly<Record<BoxKind, (config: Config, never: ReadonlySet<Stage>) 
 
 const cap = (
 	kind: CapKind,
-	rounds: number,
+	rounds: number | null,
 	label: string,
 	returnsTo: BoxKind,
 	text = `up to ${String(rounds)}`
@@ -233,7 +233,16 @@ const checkCap = (on: BoxKind): BareCap =>
 
 // A box's own round besides the check's, each cap read where the build loop reads it: the config, else its default. A Step's own is on its box already.
 const CAP_OF: Readonly<Record<BoxKind, (config: Config) => BareCap[]>> = {
-	preflight: () => [],
+	// the Preflight has no count: a build that is not buildable stops, and each later Go runs it again
+	preflight: () => [
+		cap(
+			'preflight',
+			null,
+			'Rounds of the Preflight',
+			'preflight',
+			'again on each Go until buildable'
+		)
+	],
 	tickets: () => [],
 	step: () => [],
 	noSteps: () => [],

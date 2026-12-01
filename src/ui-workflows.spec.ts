@@ -532,7 +532,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(LIMITS.fixRounds).toBe(3);
 		expect(CHECK.text).toBe(`up to ${String(LIMITS.fixRounds)}, within the budget`);
 		const expected: Record<string, { label: string; text: string }[]> = {
-			Preflight: [],
+			Preflight: [{ label: 'Rounds of the Preflight', text: 'again on each Go until buildable' }],
 			'Build each Ticket': [CHECK],
 			Lint: [roundsOf('Rounds of this Step', DEFAULT_ROUNDS), CHECK],
 			Polish: [CHECK],
@@ -555,7 +555,7 @@ describe('nightjar ui Workflows page', () => {
 		);
 		// one dashed return line for each cap, none of them off
 		const lines = returnLines(design);
-		expect(lines).toEqual({ all: 12, off: 0, heads: 12 });
+		expect(lines).toEqual({ all: 13, off: 0, heads: 13 });
 		expect(Object.values(expected).flat()).toHaveLength(lines.all);
 	});
 
@@ -611,8 +611,8 @@ describe('nightjar ui Workflows page', () => {
 		for (const name of ['Build each Ticket', 'Feedback round']) {
 			expect(boxOf(bare, name).off, name).toBe(false);
 		}
-		// the Ticket, the Feedback round (two), and the three boxes that are off (two each)
-		expect(returnLines(bare)).toEqual({ all: 9, off: 6, heads: 9 });
+		// the Ticket, the Feedback round (two), the three boxes that are off (two each), and the Preflight, off by default
+		expect(returnLines(bare)).toEqual({ all: 10, off: 7, heads: 10 });
 		for (const c of ['wm-return-off', 'wm-head-off', 'wm-cap-label', 'wm-cap']) {
 			expect(STYLE, c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
 		}
@@ -625,10 +625,19 @@ describe('nightjar ui Workflows page', () => {
 		);
 	});
 
-	it('draws no return line on a box with no round: the Preflight, the Review, the draft pull request, Publish and a missing Step', async () => {
+	it('draws the Preflight’s return line: again on each Go until buildable', async () => {
+		write({ ...BASE, preflight: { enabled: true } });
+		const on = section(await page(), 'no-workflow');
+		expect(boxOf(on, 'Preflight').off).toBe(false);
+		expect(capsOf(on, 'Preflight')).toEqual([
+			{ label: 'Rounds of the Preflight', text: 'again on each Go until buildable' }
+		]);
+	});
+
+	it('draws no return line on a box with no round: the Review, the draft pull request, Publish and a missing Step', async () => {
 		write({ ...BASE, preflight: { enabled: true }, publish: true });
 		const none = section(await page(), 'no-workflow');
-		for (const name of ['Preflight', 'Review', 'Draft pull request', 'Publish', 'No Steps']) {
+		for (const name of ['Review', 'Draft pull request', 'Publish', 'No Steps']) {
 			expect(capsOf(none, name), name).toEqual([]);
 		}
 	});
