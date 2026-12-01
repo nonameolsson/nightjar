@@ -152,6 +152,8 @@ export interface FixEnd {
 	readonly check: CheckResult;
 	readonly spent: number;
 	readonly summaries: readonly string[];
+	// how many fix rounds ran, one that gave up too; left out by a stand-in that does not count them
+	readonly rounds?: number;
 	readonly halt?: Halt;
 }
 

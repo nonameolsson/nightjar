@@ -39,13 +39,35 @@ const scenario = arg as Scenario;
 const root = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
 mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 // placeholder repo names only: scripts/leak-check.ts rejects a real one
+// two Workflows for the Workflows page (/workflows): one with Steps at both points, the default, and one that writes a note
 writeFileSync(
 	join(root, 'factory.json'),
 	JSON.stringify({
 		tracker: { type: 'github', repo: 'o/app' },
 		codeHost: { type: 'github', repo: 'o/app' },
 		check: 'npm test',
-		allowedCommands: ['npm test']
+		allowedCommands: ['npm test'],
+		workflows: {
+			design: {
+				prompt: 'Follow the design system in docs/design.md.',
+				steps: [
+					{
+						name: 'Lint the styles',
+						prompt: 'Run the style lint and fix it.',
+						point: 'afterEachTicket'
+					},
+					{
+						name: 'Polish',
+						prompt: '@factory/steps/polish.md',
+						point: 'afterAllTickets',
+						until: 'every screen matches the design system',
+						maxRounds: 2
+					}
+				]
+			},
+			research: { output: 'note', prompt: 'Write what you find as a note.' }
+		},
+		defaultWorkflow: 'design'
 	})
 );
 

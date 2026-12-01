@@ -9,6 +9,11 @@
 	"check": "npm run check",
 	"allowedCommands": ["npm run check", "npm test", "npm run format"],
 	"setup": "npm install",
+	"conflicts": { "enabled": true },
+	"pullChecks": { "enabled": true },
+	"review": { "enabled": true },
+	"preflight": { "enabled": true },
+	"publish": true,
 	"ports": { "count": 1, "env": ["PORT"] },
 	"workflows": {
 		"design-review": {
