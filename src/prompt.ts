@@ -203,6 +203,8 @@ ${quote(c.ticketComments)}`;
 export function fixPrompt(round: number, rounds: number, check: string, tail: string): string {
 	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. The same rules hold: fix the cause, do not commit, and answer with the same structured output.
 
+Before you answer, run the parts of the check that run here, such as its typecheck and lint, and fix what they report: a fix that breaks them costs a round, and this may be the last. Change a test you cannot run here only where the output below shows why it fails; otherwise leave it, and say in your summary that you could not run it.
+
 ${tail}`;
 }
 
