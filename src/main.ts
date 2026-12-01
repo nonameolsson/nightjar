@@ -229,7 +229,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		spend,
 		now: () => new Date(),
 		pid: process.pid,
-		dailyUsd: ready.person.dailyUsd
+		dailyUsd: ready.person.dailyUsd,
+		slots: slotsFor(args.parallel, ready.person)
 	});
 	// Each Slot claims its own block of ports when it takes work and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
 	const held = new Set<PortLease>();

@@ -123,6 +123,8 @@ export interface RunView {
 	readonly supported: true;
 	readonly format: number;
 	readonly run: RunLife;
+	// how many Slots the run holds, so how many Features it builds at once; null in a file from an older Nightjar
+	readonly slots: number | null;
 	// one entry per busy Slot, oldest first; none unless the run is alive
 	readonly busySlots: readonly BusySlot[];
 	readonly spend: RunSpend;
@@ -238,6 +240,7 @@ function project(view: FactoryView): Omit<RunView, 'supported' | 'format' | 'con
 	const { status } = view;
 	return {
 		run: lifeOf(view),
+		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {
 			todayUsd: status?.spentTodayUsd ?? 0,

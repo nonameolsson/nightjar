@@ -17,6 +17,24 @@ const file = (path: string, now = () => at) =>
 	new StatusFile({ path, spend, now, pid: 42, dailyUsd: 60 });
 
 describe('StatusFile', () => {
+	it('writes its format and its number of Slots, and keeps both on every rewrite', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, slots: 3 });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)).toMatchObject({ format: 1, slots: 3 });
+		status.happened({ kind: 'built', feature: '1', ticket: '2' });
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)).toMatchObject({ format: 1, slots: 3 });
+	});
+
+	it('writes no slots when it is not told its number, and still writes its format', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'off' });
+		const written = readStatus(path);
+		expect(written?.format).toBe(1);
+		expect(written).not.toHaveProperty('slots');
+	});
+
 	it('flags newer code in codeMoved, and keeps it on later writes', () => {
 		const path = join(dir, 'status.json');
 		const status = file(path);
@@ -60,6 +78,7 @@ describe('StatusFile', () => {
 			startedAt: at.toISOString()
 		};
 		expect(readStatus(path)).toEqual({
+			format: 1,
 			at: at.toISOString(),
 			pid: 42,
 			spentTodayUsd: 0.4,

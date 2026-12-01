@@ -142,10 +142,14 @@ export interface HandBack {
 }
 
 export interface Status {
+	// the format of .factory/; a file without it is format 1
+	readonly format?: number;
 	readonly at: string;
 	readonly pid: number;
 	readonly spentTodayUsd: number;
 	readonly dailyUsd: number;
+	// the run's number of Slots; older files lack it
+	readonly slots?: number;
 	// the oldest build when any Slot is busy, so a reader of an older file still reads a newer one; else the run's own state
 	readonly doing: Doing;
 	// the run's state; older files lack it

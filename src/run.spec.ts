@@ -68,6 +68,7 @@ describe('readRun', () => {
 			supported: true,
 			format: 1,
 			run: { state: 'never' },
+			slots: null,
 			busySlots: [],
 			spend: { todayUsd: 0, dailyUsd: null, ticketsBuiltToday: 0, medianTicketMs: null },
 			completed: [],
@@ -80,6 +81,7 @@ describe('readRun', () => {
 			supported: true,
 			format: 1,
 			run: { state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' },
+			slots: null,
 			busySlots: [],
 			spend: { todayUsd: 3.5, dailyUsd: 60, ticketsBuiltToday: 2, medianTicketMs: 390_000 },
 			completed: [
@@ -100,6 +102,26 @@ describe('readRun', () => {
 			],
 			configuration: github()
 		});
+	});
+
+	it('reads a format 1 status.json with its number of Slots', () => {
+		expect(readRun(fixture('format-1-with-slots'), { alive: live, now })).toEqual({
+			supported: true,
+			format: 1,
+			run: { state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' },
+			slots: 3,
+			busySlots: [],
+			spend: { todayUsd: 1.5, dailyUsd: 60, ticketsBuiltToday: 0, medianTicketMs: null },
+			completed: [],
+			configuration: github()
+		});
+	});
+
+	it('still reads format 1 when a later Nightjar adds a field to the file', () => {
+		const read = supported(readRun(fixture('format-1-extra-field'), { alive: live, now }));
+		expect(read.format).toBe(1);
+		expect(read.slots).toBe(2);
+		expect(read.run).toEqual({ state: 'idle', wroteAt: '2026-11-30T11:50:00.000Z' });
 	});
 
 	it('reads a run whose process died as stopped, with no busy Slot, whatever its file last said', () => {
@@ -207,6 +229,22 @@ describe('readRun', () => {
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null
 		});
+	});
+
+	it('reads a format of a newer Nightjar as unsupported format N, with the configuration, whatever else the file holds', () => {
+		expect(readRun(fixture('unknown-format'), { alive: live, now })).toEqual({
+			supported: false,
+			format: 7,
+			configuration: { ...github(['bug']), signals: { ...DEFAULT_SIGNALS, go: 'ship-it' } },
+			trackerAccount: null
+		});
+	});
+
+	it('reads a format that is no number as unsupported format 0, never a throw', () => {
+		const root = fixture('never');
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "format": "two" }\n');
+		expect(readRun(root, { alive: live, now })).toMatchObject({ supported: false, format: 0 });
 	});
 
 	it('never throws: a folder that is no repo reads as a run that never started, and the missing factory.json as a fault', () => {

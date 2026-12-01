@@ -69,6 +69,9 @@ export interface StatusReport {
 	readonly refreshed: (queue: Queued[], waitingOnYou: WaitingOnYou) => void;
 }
 
+// The format of .factory/ a run writes (docs/adr/0015). It rises only on a breaking change, never when a field is added.
+export const STATUS_FORMAT = 1;
+
 const KEEP = 10;
 // hand-backs outlive `recent`, one per Feature and Ticket, so a view can say why long after
 const KEEP_HANDED_BACK = 50;
@@ -108,6 +111,8 @@ export class StatusFile implements StatusReport {
 			readonly now: () => Date;
 			readonly pid: number;
 			readonly dailyUsd: number;
+			// the run's number of Slots, from `parallel`
+			readonly slots?: number;
 			// under --watch
 			readonly watching?: boolean;
 		}
@@ -215,10 +220,12 @@ export class StatusFile implements StatusReport {
 		const doing: Doing =
 			oldest ?? (this.paused === null ? this.rest : { kind: 'paused', ...this.paused });
 		const status: Status = {
+			format: STATUS_FORMAT,
 			at: now.toISOString(),
 			pid: this.o.pid,
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
+			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
 			doing,
 			run,
 			builds,
