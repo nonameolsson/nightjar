@@ -515,6 +515,67 @@ describe('GitHubTracker', () => {
 	});
 });
 
+describe('GitHubTracker explorations', () => {
+	const explore = (number: number, over: Record<string, unknown> = {}) =>
+		rawIssue(number, {
+			labels: [{ name: DEFAULT_SIGNAL_NAMES.explore }],
+			created_at: `2026-10-30T0${String(number)}:00:00Z`,
+			...over
+		});
+
+	it('asks for the open issues assigned to the person that carry the explore Signal, oldest first', async () => {
+		const { gh, calls } = fakeGh(on('GET', 'repos/o/r/issues', ok([explore(1)])));
+		await tracker(gh).explorations('ann');
+		expect(Object.fromEntries(calls[0]?.query ?? [])).toMatchObject({
+			assignee: 'ann',
+			labels: DEFAULT_SIGNAL_NAMES.explore,
+			state: 'open',
+			sort: 'created',
+			direction: 'asc'
+		});
+	});
+
+	it('asks for the label factory.json names for the Signal', async () => {
+		const { gh, calls } = fakeGh(on('GET', 'repos/o/r/issues', ok([])));
+		await tracker(gh, MINE).explorations('ann');
+		expect(Object.fromEntries(calls[0]?.query ?? [])).toMatchObject({ labels: 'dig-in' });
+	});
+
+	it('gives each its id, title and creation time, leaving out a pull request and an issue that carries the working Signal', async () => {
+		const { gh } = fakeGh(
+			on(
+				'GET',
+				'repos/o/r/issues',
+				ok([
+					explore(1),
+					explore(2, { pull_request: {} }),
+					explore(3, {
+						labels: [{ name: DEFAULT_SIGNAL_NAMES.explore }, { name: DEFAULT_SIGNAL_NAMES.working }]
+					}),
+					// a Feature is explored as any issue is, and a lone issue or a Ticket
+					explore(4, { sub_issues_summary: { total: 2 } }),
+					explore(5, { parent_issue_url: 'https://api.github.com/repos/o/r/issues/4' })
+				])
+			)
+		);
+		expect(await tracker(gh).explorations('ann')).toEqual([
+			{ id: '1', title: 'Issue 1', createdAt: '2026-10-30T01:00:00Z' },
+			{ id: '4', title: 'Issue 4', createdAt: '2026-10-30T04:00:00Z' },
+			{ id: '5', title: 'Issue 5', createdAt: '2026-10-30T05:00:00Z' }
+		]);
+	});
+
+	it('puts the oldest first whatever order GitHub answered in', async () => {
+		const { gh } = fakeGh(on('GET', 'repos/o/r/issues', ok([explore(3), explore(1), explore(2)])));
+		expect((await tracker(gh).explorations('ann')).map((e) => e.id)).toEqual(['1', '2', '3']);
+	});
+
+	it('fails when GitHub does not answer', async () => {
+		const { gh } = fakeGh(on('GET', 'repos/o/r/issues', failed('HTTP 502')));
+		await expect(tracker(gh).explorations('ann')).rejects.toThrow(GitHubFailure);
+	});
+});
+
 describe('GitHubTracker referenced', () => {
 	// issue 1 is the subject, with the body given; issues 2 to 7 follow, with the bodies `bodyOf` gives
 	function world(subject: string, bodyOf: (n: number) => string = (n) => `Body ${String(n)}`) {

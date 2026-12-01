@@ -197,25 +197,35 @@ async function referencedBy(d: ExploreDeps, id: ItemId): Promise<ReferencedItem[
 	}
 }
 
+// How an Exploration ended: the exit code `nightjar explore <id>` gives, and, when the day's limit left no room, why; `--watch` waits out that pause and explores the issue then, where a code of 1 or 2 alone leaves it alone.
+export interface ExploreEnd {
+	readonly code: number;
+	readonly paused?: string;
+}
+
 // 0 when the write-up is posted, 1 when the day's limit leaves no room or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
 export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
+	return (await exploreIssue(d, id)).code;
+}
+
+// runExplore, and for the day's limit the reason too.
+export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreEnd> {
 	const refusal = await cannotExplore(d.tracker, d.person, id);
 	if (refusal !== null) {
 		d.error(refusal);
-		return 2;
+		return { code: 2 };
 	}
 	const start = d.now();
 	const over = d.spend.dayOver(start, d.dailyUsd);
 	if (over !== null) {
 		d.error(`no Exploration: ${over}`);
-		return 1;
+		return { code: 1, paused: over };
 	}
 	const left = d.spend.allowance(d.dailyUsd, d.spend.today(start));
 	if (!left.enough) {
-		d.error(
-			`no Exploration: $${left.usd.toFixed(2)} is left of the daily limit of $${d.dailyUsd.toFixed(2)}, too little for a Session`
-		);
-		return 1;
+		const little = `$${left.usd.toFixed(2)} is left of the daily limit of $${d.dailyUsd.toFixed(2)}, too little for a Session`;
+		d.error(`no Exploration: ${little}`);
+		return { code: 1, paused: little };
 	}
 	const budgetUsd = Math.min(d.usd, left.usd);
 	const issue = await d.tracker.feature(id);
@@ -284,17 +294,57 @@ export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 	await d.tracker.removeSignal(id, 'working');
 	if (answer === null) {
 		d.error(`#${id}: the Exploration gave no answer: ${reason ?? 'it gave none'}`);
-		return 1;
+		return { code: 1 };
 	}
 	d.say(
 		`#${id}: ${answer.cause === null ? 'cause not found; the comment says what was ruled out' : 'cause found'}, written up on ${d.tracker.reference(id).text}`
 	);
-	return 0;
+	return { code: 0 };
+}
+
+// What an Exploration runs on, from the machine's checks: the Session's agent and the ledger are the run's own, as are the ports it holds.
+export interface ExploreRun {
+	readonly agent: Pick<CodingAgent, 'explore'>;
+	readonly spend: Spend;
+	// the reserved ports the Session and serve see; none when the repo reserves none
+	readonly portEnv: Readonly<Record<string, string>>;
+	readonly say: (line: string) => void;
+	readonly error: (line: string) => void;
+}
+
+export function exploreDepsOf(ready: Ready, own: ExploreRun): ExploreDeps {
+	const { root, config, adapters } = ready;
+	const first = Number(Object.values(own.portEnv)[0]);
+	const gitEnv: Env = { ...ready.env, GIT_TERMINAL_PROMPT: '0' };
+	const worktrees = worktreesFor(ready.env.HOME ?? homedir(), root);
+	return {
+		tracker: adapters.tracker,
+		person: ready.assignee,
+		agent: own.agent,
+		openScratch: (issue) =>
+			openScratch(root, exploreFolder(worktrees, issue), ready.baseBranch, gitEnv),
+		runSetup: runCheck,
+		serve: startServe,
+		spend: own.spend,
+		dailyUsd: ready.person.dailyUsd,
+		repo: adapters.repo,
+		signals: config.signals,
+		usd: config.explore?.usd ?? DEFAULT_EXPLORE.usd,
+		minutes: config.explore?.minutes ?? DEFAULT_EXPLORE.minutes,
+		...(config.setup === undefined ? {} : { setupCommand: config.setup }),
+		...(config.explore?.serve === undefined ? {} : { serveCommand: config.explore.serve }),
+		env: { ...ready.env, ...own.portEnv },
+		port: Number.isInteger(first) ? first : null,
+		now: () => new Date(),
+		newId: () => randomUUID(),
+		say: own.say,
+		error: own.error
+	};
 }
 
 // The command, after the machine's checks a build runs: one Session on the run's login, model and effort, in the sandbox, stopped by Ctrl-C.
 export async function runExploreCommand(args: Args, ready: Ready): Promise<number> {
-	const { root, config, adapters } = ready;
+	const { root, config } = ready;
 	const id = args.feature;
 	const error = (line: string) => console.error(`nightjar: ${line}`);
 	if (id === undefined) {
@@ -317,9 +367,6 @@ export async function runExploreCommand(args: Args, ready: Ready): Promise<numbe
 	process.once('SIGINT', abort);
 	process.once('SIGTERM', abort);
 	const portEnv = lease?.env ?? {};
-	const first = Number(Object.values(portEnv)[0]);
-	const gitEnv: Env = { ...ready.env, GIT_TERMINAL_PROMPT: '0' };
-	const worktrees = worktreesFor(ready.env.HOME ?? homedir(), root);
 	const agent = codingAgent(
 		{
 			root,
@@ -340,29 +387,13 @@ export async function runExploreCommand(args: Args, ready: Ready): Promise<numbe
 	);
 	try {
 		return await runExplore(
-			{
-				tracker: adapters.tracker,
-				person: ready.assignee,
+			exploreDepsOf(ready, {
 				agent,
-				openScratch: (issue) =>
-					openScratch(root, exploreFolder(worktrees, issue), ready.baseBranch, gitEnv),
-				runSetup: runCheck,
-				serve: startServe,
 				spend: fileSpend(ledgerPath(root)),
-				dailyUsd: ready.person.dailyUsd,
-				repo: adapters.repo,
-				signals: config.signals,
-				usd: config.explore?.usd ?? DEFAULT_EXPLORE.usd,
-				minutes: config.explore?.minutes ?? DEFAULT_EXPLORE.minutes,
-				...(config.setup === undefined ? {} : { setupCommand: config.setup }),
-				...(config.explore?.serve === undefined ? {} : { serveCommand: config.explore.serve }),
-				env: { ...ready.env, ...portEnv },
-				port: Number.isInteger(first) ? first : null,
-				now: () => new Date(),
-				newId: () => randomUUID(),
+				portEnv,
 				say,
 				error
-			},
+			}),
 			id
 		);
 	} catch (fault) {

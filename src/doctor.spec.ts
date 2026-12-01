@@ -1000,3 +1000,57 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
 	});
 });
+
+describe('nightjar doctor and Explorations', () => {
+	const ready = (tracker: Adapters['tracker']) => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		return {
+			adapters: { tracker, codeHost: new FakeCodeHost() } as unknown as Adapters,
+			assignee: 'ann',
+			config: loadConfig(m.root)
+		};
+	};
+
+	it('lists the Explorations it would run, oldest first, and runs none', async () => {
+		const tracker = new FakeTracker('ann');
+		tracker.add({
+			id: '10',
+			title: 'Slow page',
+			assignees: ['ann'],
+			signals: ['explore'],
+			at: '2026-10-30T09:00:00.000Z'
+		});
+		tracker.add({
+			id: '11',
+			title: 'Flaky test',
+			assignees: ['ann'],
+			signals: ['explore'],
+			at: '2026-10-30T08:00:00.000Z'
+		});
+		// being explored by another run, or someone else's
+		tracker.add({ id: '12', title: 'Busy', assignees: ['ann'], signals: ['explore', 'working'] });
+		tracker.add({ id: '13', title: 'Theirs', assignees: ['bob'], signals: ['explore'] });
+		await dryRunReady(ready(tracker));
+		expect(out).toEqual([
+			'nightjar: would explore #11 Flaky test',
+			'nightjar: would explore #10 Slow page'
+		]);
+		expect(tracker.signalsOf('10')).toEqual(['explore']);
+		expect(tracker.said('10')).toEqual([]);
+	});
+
+	it('says explore: not supported for a Tracker without explorations, and still lists the Features', async () => {
+		const tracker = new FakeTracker('ann');
+		tracker.add({ id: '1', title: 'One', assignees: ['ann'], signals: ['go'], children: ['2'] });
+		tracker.add({ id: '2', title: 'Ticket' });
+		const { explorations: _gone, ...older } = tracker;
+		await dryRunReady(ready(older));
+		expect(out).toEqual(['nightjar: would build #1 One', 'nightjar: explore: not supported']);
+	});
+
+	it('says nothing of Explorations for a Tracker that finds none', async () => {
+		await dryRunReady(ready(new FakeTracker('ann')));
+		expect(out.join('\n')).not.toContain('explore');
+	});
+});

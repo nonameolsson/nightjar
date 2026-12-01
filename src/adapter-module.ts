@@ -32,7 +32,8 @@ const LONE_METHODS = [
 	'shelf',
 	'statusNote',
 	'account',
-	'referenced'
+	'referenced',
+	'explorations'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.

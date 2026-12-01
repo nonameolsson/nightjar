@@ -605,7 +605,7 @@ nightjar doctor
 | `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](docs/ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
 | `retro [--create]`     | Reads the sessions of the last 30 days that failed or were handed back, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](#learn-from-failures-nightjar-retro). |
 | `--once`               | Builds the oldest Feature assigned to you with the Go, then exits.                                     |
-| `--watch`              | Builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`. |
+| `--watch`              | Explores the issues assigned to you with the explore Signal, oldest first, then builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`. |
 | `--poll SECONDS`       | With `--watch` only: looks again after this many seconds (at least 30); beats `pollSeconds`.           |
 | `--parallel N`         | With `--watch` or `--once` only: holds N Slots (1 to 8); beats `parallel`. `doctor` shows the number. |
 | `<id>`                 | Builds that Feature now, by its id on the Tracker (`nightjar 42`, `#42`, or `nightjar PROJ-123` from a Tracker module). It refuses a Feature not assigned to you, without the Go, or already carrying the working Signal. |
@@ -694,6 +694,12 @@ One Session of at most $3 and 20 minutes, with no fix or question rounds; `explo
 ```
 
 Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts against `dailyUsd`.
+
+### Under `--watch`, and in `doctor`
+
+`nightjar --watch` runs Explorations with nobody at the keyboard. A free Slot takes an Exploration before a Feature, oldest first: the issues assigned to you that carry the explore Signal and not the working Signal, taken on the same claim as `nightjar explore <id>`. It takes one under `--watch` only; `--once` builds as it did. An Exploration holds a Slot and a block of `ports` as a build does, and its cost counts against `dailyUsd` (when the day's limit is reached, `--watch` pauses as it does for a build and explores the issue after the pause). An Exploration that gives no write-up and leaves the explore Signal on is not taken again in the same run; add the Signal again to explore it again.
+
+`nightjar doctor` lists the issues it would explore (`would explore #42 Slow page`), before the Features it would build, and explores none. This needs the Tracker's optional `explorations` method, which GitHub has. For a Tracker without it `doctor` says `explore: not supported`, and `--watch` goes on with the Features.
 
 ## Limits
 

@@ -16,10 +16,12 @@ import type {
 } from '../tracker.js';
 import {
 	isStatusNote,
+	oldestFirst,
 	sourcedFrom,
 	statusNoteOf,
 	waitingFrom,
 	type SourcedFeature,
+	type WaitingExploration,
 	type WaitingFeature
 } from '../tracker.js';
 
@@ -174,6 +176,27 @@ export class FakeTracker implements Tracker, FeatureWriter {
 					open: item.open,
 					at: item.at ?? new Date(Date.UTC(2026, 9, 30, 8, i + 1)).toISOString()
 				}))
+			)
+		);
+
+	// each item is taken as made a minute after the one added before it, unless it says when
+	explorations = (person: string): Promise<WaitingExploration[]> =>
+		Promise.resolve(
+			oldestFirst(
+				[...this.items.values()]
+					.map((item, i) => ({ item, i }))
+					.filter(
+						({ item }) =>
+							item.open &&
+							item.assignees.includes(person) &&
+							item.signals.includes('explore') &&
+							!item.signals.includes('working')
+					)
+					.map(({ item, i }) => ({
+						id: item.id,
+						title: item.title,
+						createdAt: item.at ?? new Date(Date.UTC(2026, 9, 30, 8, i + 1)).toISOString()
+					}))
 			)
 		);
 

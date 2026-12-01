@@ -591,6 +591,45 @@ describe('makeAdapters and referenced', () => {
 	});
 });
 
+describe('makeAdapters and explorations', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		moduleFile(
+			'explores.mjs',
+			`export const createTracker = () => (${trackerBody('explorations: async () => [],')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './explores.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		expect(typeof adapters.tracker.explorations).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('explorations' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose explorations is not a function', async () => {
+		moduleFile(
+			'bad.mjs',
+			`export const createTracker = () => (${trackerBody('explorations: 1,')});`
+		);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose explorations is not a function'
+		);
+	});
+});
+
 describe('makeAdapters and statusNote', () => {
 	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
 		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');

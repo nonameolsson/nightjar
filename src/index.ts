@@ -13,7 +13,8 @@ export type {
 	Standing,
 	Ticket,
 	TicketReference,
-	Tracker
+	Tracker,
+	WaitingExploration
 } from './tracker.js';
 export { canCreate, SHELF_MAX, STATUS_MARKER, isStatusNote, statusNoteOf } from './tracker.js';
 export { sourceMarker } from './template.js';
@@ -25,6 +26,7 @@ export { ticketCountsContract } from './contract/ticket-counts.js';
 export { shelfContract } from './contract/shelf.js';
 export { statusNoteContract } from './contract/status-note.js';
 export { referencedContract } from './contract/referenced.js';
+export { explorationsContract } from './contract/explorations.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';

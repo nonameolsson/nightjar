@@ -18,6 +18,7 @@ import { reviewThreadsContract } from './review-threads.js';
 import { ContractRefusal, formatReport, runContract } from './run.js';
 import { featureWriterContract } from './feature-writer.js';
 import { trackerContract } from './tracker.js';
+import { explorationsContract } from './explorations.js';
 import { referencedContract } from './referenced.js';
 import { shelfContract } from './shelf.js';
 import { sourcesContract } from './sources.js';
@@ -51,6 +52,7 @@ describe('runContract', () => {
 			'Tracker shelf',
 			'Tracker Status note',
 			'Tracker referenced',
+			'Tracker explorations',
 			'Code host',
 			'Code host Nightjar drafts',
 			'Code host feedback',
@@ -84,27 +86,30 @@ describe('runContract', () => {
 			referencedContract.map((c) => c.name)
 		);
 		expect(report.suites[9]?.results.map((r) => r.name)).toEqual(
-			codeHostContract.map((c) => c.name)
+			explorationsContract.map((c) => c.name)
 		);
 		expect(report.suites[10]?.results.map((r) => r.name)).toEqual(
-			nightjarDraftsContract.map((c) => c.name)
+			codeHostContract.map((c) => c.name)
 		);
 		expect(report.suites[11]?.results.map((r) => r.name)).toEqual(
-			feedbackContract.map((c) => c.name)
+			nightjarDraftsContract.map((c) => c.name)
 		);
 		expect(report.suites[12]?.results.map((r) => r.name)).toEqual(
-			openPullsContract.map((c) => c.name)
+			feedbackContract.map((c) => c.name)
 		);
 		expect(report.suites[13]?.results.map((r) => r.name)).toEqual(
-			publishContract.map((c) => c.name)
+			openPullsContract.map((c) => c.name)
 		);
 		expect(report.suites[14]?.results.map((r) => r.name)).toEqual(
-			botPullsContract.map((c) => c.name)
+			publishContract.map((c) => c.name)
 		);
 		expect(report.suites[15]?.results.map((r) => r.name)).toEqual(
-			pullStateContract.map((c) => c.name)
+			botPullsContract.map((c) => c.name)
 		);
 		expect(report.suites[16]?.results.map((r) => r.name)).toEqual(
+			pullStateContract.map((c) => c.name)
+		);
+		expect(report.suites[17]?.results.map((r) => r.name)).toEqual(
 			reviewThreadsContract.map((c) => c.name)
 		);
 		expect(report.failed).toBe(0);
@@ -259,6 +264,7 @@ describe('runContract', () => {
 				shelf: _i,
 				statusNote: _j,
 				referenced: _k,
+				explorations: _l,
 				...only
 			} = asFakeTracker(tracker);
 			return { ...rest, tracker: only };
@@ -283,7 +289,8 @@ describe('runContract', () => {
 			'Tracker ticket counts',
 			'Tracker shelf',
 			'Tracker Status note',
-			'Tracker referenced'
+			'Tracker referenced',
+			'Tracker explorations'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -303,7 +310,8 @@ describe('runContract', () => {
 			'Tracker assign',
 			'Tracker ticket counts',
 			'Tracker Status note',
-			'Tracker referenced'
+			'Tracker referenced',
+			'Tracker explorations'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -328,6 +336,46 @@ describe('runContract', () => {
 		const report = await runContract({ trackerHarness: lacks });
 		expect(report.suites.map((s) => s.title)).not.toContain('Tracker referenced');
 		expect(report.failed).toBe(0);
+	});
+
+	it('runs no explorations suite over a Tracker without explorations, as a module written before it', async () => {
+		const lacks: TrackerHarness = async (world) => {
+			const { tracker, ...rest } = await fakeTrackerHarness(world);
+			const { explorations: _gone, ...without } = asFakeTracker(tracker);
+			return { ...rest, tracker: without };
+		};
+		const report = await runContract({ trackerHarness: lacks });
+		expect(report.suites.map((s) => s.title)).not.toContain('Tracker explorations');
+		expect(report.failed).toBe(0);
+	});
+
+	it('names an explorations that gives every item, or none', async () => {
+		const wrong =
+			(answer: (fake: FakeTracker) => FakeTracker['explorations']): TrackerHarness =>
+			async (world) => {
+				const subject = await fakeTrackerHarness(world);
+				const fake = asFakeTracker(subject.tracker);
+				return { ...subject, tracker: Object.assign(fake, { explorations: answer(fake) }) };
+			};
+		const failing = async (harness: TrackerHarness) => {
+			const report = await runContract({ trackerHarness: harness });
+			const suite = report.suites.find((s) => s.title === 'Tracker explorations')?.results ?? [];
+			expect(suite).toHaveLength(explorationsContract.length);
+			return suite.filter((r) => !r.ok).map((r) => r.name);
+		};
+		const everyone = wrong(
+			(fake) => () =>
+				Promise.resolve(
+					[...fake.items.values()].map((i) => ({
+						id: i.id,
+						title: i.title,
+						createdAt: '2026-10-30T08:00:00.000Z'
+					}))
+				)
+		);
+		expect(await failing(everyone)).toHaveLength(explorationsContract.length);
+		const nothing = wrong(() => () => Promise.resolve([]));
+		expect(await failing(nothing)).toHaveLength(explorationsContract.length);
 	});
 
 	it('names a referenced that gives every other item, or none', async () => {
@@ -430,7 +478,8 @@ describe('runContract', () => {
 			'Tracker ticket counts',
 			'Tracker shelf',
 			'Tracker Status note',
-			'Tracker referenced'
+			'Tracker referenced',
+			'Tracker explorations'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -635,7 +684,8 @@ describe('runContract', () => {
 				ticketCountsContract.length +
 				shelfContract.length +
 				statusNoteContract.length +
-				referencedContract.length
+				referencedContract.length +
+				explorationsContract.length
 		);
 		const text = formatReport(report);
 		expect(text).toContain('FAIL  names the signed-in person');

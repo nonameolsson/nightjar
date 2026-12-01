@@ -12,6 +12,7 @@ import {
 	type RevisitedDraft
 } from './build.js';
 import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-host.js';
+import type { ExploreEnd } from './explore.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
@@ -27,7 +28,7 @@ import {
 	type TicketCounts,
 	type WaitingItem
 } from './status.js';
-import type { ItemId, Tracker } from './tracker.js';
+import type { ItemId, Tracker, WaitingExploration } from './tracker.js';
 import { why } from './say.js';
 import type { Newer } from './stale.js';
 import type { PortLease } from './ports.js';
@@ -72,6 +73,8 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// --watch only: one Exploration of the issue `id` (docs/adr/0017), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
+	readonly explore?: (id: ItemId, say: Say, portEnv?: PortEnv) => Promise<ExploreEnd>;
 }
 
 export interface PublishPass {
@@ -601,6 +604,27 @@ async function findAsked(
 	return null;
 }
 
+// The oldest issue waiting to be explored that no Slot holds and no earlier Exploration of this run ended without a write-up on, or null when none waits. An issue that left the list is explored afresh when it comes back, as when a person adds the explore Signal again. A fault is said, and the Queue goes on.
+async function findExploration(
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
+	failed: Set<ItemId>,
+	busy: ReadonlySet<ItemId>
+): Promise<WaitingExploration | null> {
+	const list = deps.tracker.explorations?.bind(deps.tracker);
+	if (list === undefined) return null;
+	let found: WaitingExploration[];
+	try {
+		found = await list(deps.person);
+	} catch (fault) {
+		deps.say(`could not read what waits to be explored: ${why(fault)}`);
+		return null;
+	}
+	for (const id of [...failed]) {
+		if (!found.some((f) => f.id === id)) failed.delete(id);
+	}
+	return found.find((f) => !busy.has(f.id) && !failed.has(f.id)) ?? null;
+}
+
 const none = (deps: Pick<QueueDeps, 'person'>) =>
 	`no Feature with the Go is assigned to ${deps.person}`;
 
@@ -616,9 +640,11 @@ interface Ended {
 	readonly code: number | null;
 	readonly paused?: Pause;
 	readonly built?: { readonly feature: Named; readonly outcome: FeatureOutcome | null };
+	// an Exploration ended it: a pause is no comment on a Feature that holds the Go
+	readonly explored?: true;
 }
 
-// A piece of work a free Slot takes: the Feature it holds the Slot for, and the work, which runs on the block of ports its Slot claimed. `untake` puts the work back, for a Slot that could not claim a block.
+// A piece of work a free Slot takes: the Feature (or, for an Exploration, the issue) it holds the Slot for, and the work, which runs on the block of ports its Slot claimed. `untake` puts the work back, for a Slot that could not claim a block.
 interface Work {
 	readonly feature: ItemId;
 	readonly run: (say: Say, portEnv?: PortEnv) => Promise<Ended>;
@@ -651,7 +677,7 @@ const revisitEnd = (got: PullFixOutcome | ConflictFixOutcome): Ended =>
 		? { code: null }
 		: { code: revisitExit(got), ...(got.kind === 'paused' ? { paused: pauseOf(got) } : {}) };
 
-// Up to `slots` pieces of work at once, one per Slot and a Feature in one Slot at most. A free Slot takes, in order, the oldest conflicting draft (--watch only), the oldest red draft, the oldest Feature assigned to the person with the Go, then a Feedback round; it looks on each tick and whenever another Slot frees up. --once takes up to `slots` and returns when they end; 130 once stopped.
+// Up to `slots` pieces of work at once, one per Slot and a Feature in one Slot at most. A free Slot takes, in order, the oldest conflicting draft (--watch only), the oldest red draft, the oldest Exploration (--watch only), the oldest Feature assigned to the person with the Go, then a Feedback round; it looks on each tick and whenever another Slot frees up. --once takes up to `slots` and returns when they end; 130 once stopped.
 export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const stop = deps.signal;
 	const slots = Math.max(1, deps.slots ?? 1);
@@ -690,6 +716,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const asked = new Set<string>();
 	// the pull requests Publish failed on this run
 	const unpublished = new Set<number>();
+	// the issues an Exploration of this run ended on without a write-up, so they are not explored again and again while they carry the explore Signal
+	const unexplored = new Set<ItemId>();
 	// the Features in a Slot, each with a promise that settles once its work ended and was told
 	const running = new Map<ItemId, Promise<void>>();
 	// the Queue last read, less the Features in a Slot
@@ -730,14 +758,42 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				// each ready draft, oldest first
 			}
 		}
+		// --watch only: an Exploration comes before any Feature, the oldest first
+		const explore = deps.explore;
+		const exploring =
+			once || explore === undefined ? null : await findExploration(deps, unexplored, busy);
 		const features = (await deps.tracker.assignedFeatures(deps.person)).filter(
 			(f) => !busy.has(f.id)
 		);
-		const next = features[0];
+		const next = exploring === null ? features[0] : undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build
-		queued = features.slice(1).map(named);
+		queued = (exploring === null ? features.slice(1) : features).map(named);
 		await waiting.read(queued);
 		waiting.tell(queued);
+		if (exploring !== null && explore !== undefined) {
+			const { id } = exploring;
+			return {
+				feature: id,
+				run: async (say, portEnv) => {
+					let end: ExploreEnd;
+					try {
+						end = await explore(id, say, portEnv);
+					} catch (fault) {
+						// the issue keeps whatever Signals it holds, as the command leaves them; this run does not take it again, and goes on
+						say(`#${id}: the Exploration stopped on a fault: ${why(fault)}`);
+						unexplored.add(id);
+						return { code: 1, explored: true };
+					}
+					// only a day's pause is tried again: the other ends took the issue off the list or refused it
+					if (end.paused === undefined && end.code !== 0) unexplored.add(id);
+					return {
+						code: end.code,
+						explored: true,
+						...(end.paused === undefined ? {} : { paused: { why: end.paused } })
+					};
+				}
+			};
+		}
 		if (next !== undefined) {
 			const feature = named(next);
 			return {
@@ -820,7 +876,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
 					if (once) takesMore = false;
 					else {
-						await tellPaused(work.feature, end.paused);
+						if (end.explored !== true) await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);
 					}
 				}
@@ -947,7 +1003,10 @@ export async function buildNamed(
 	return outcome;
 }
 
-// doctor and init: the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests.
+// What doctor says of a Tracker that cannot find Explorations.
+export const EXPLORE_NOT_SUPPORTED = 'explore: not supported';
+
+// doctor and init: the issues it would explore, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
 export async function dryRun(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'> & {
 		readonly codeHost?: CodeHost;
@@ -958,12 +1017,15 @@ export async function dryRun(
 		readonly now?: () => Date;
 	}
 ): Promise<void> {
+	const explorable = deps.tracker.explorations?.bind(deps.tracker);
+	const exploring = explorable === undefined ? [] : await explorable(deps.person);
 	const features = await deps.tracker.assignedFeatures(deps.person);
 	const pulls = deps.codeHost === undefined ? null : openPullsOf(deps.codeHost);
 	const asked = pulls === null ? [] : await askedFeatures(deps, await pulls());
 	const resolving = deps.conflicts === undefined ? [] : await resolvable(deps, deps.conflicts);
 	const publishing = deps.publish === undefined ? [] : await publishable(deps, deps.publish);
 	if (
+		exploring.length === 0 &&
 		features.length === 0 &&
 		asked.length === 0 &&
 		resolving.length === 0 &&
@@ -971,6 +1033,8 @@ export async function dryRun(
 	) {
 		deps.say(none(deps));
 	}
+	// --watch takes these before the Features
+	for (const e of exploring) deps.say(`would explore #${e.id} ${e.title}`);
 	for (const f of features) {
 		deps.say(`would build #${f.id} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}`);
 	}
@@ -990,6 +1054,7 @@ export async function dryRun(
 	for (const { draft, feature, title } of publishing) {
 		deps.say(`would publish #${feature}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`);
 	}
+	if (explorable === undefined) deps.say(EXPLORE_NOT_SUPPORTED);
 }
 
 // The drafts a Conflict fix pass would take, oldest first, on the terms the pass takes them, each with its Feature and that Feature's title when the Tracker gives it.

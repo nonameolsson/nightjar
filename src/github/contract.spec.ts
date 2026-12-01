@@ -11,6 +11,7 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	explorationsContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
@@ -312,6 +313,18 @@ describe('GitHubTracker meets the referenced contract', () => {
 		describe(`with ${trust} as trust`, () => {
 			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
 			for (const c of referencedContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the explorations contract', () => {
+	for (const [label, names, trust] of [
+		['default', DEFAULT_SIGNAL_NAMES, 'write access'],
+		['configured', CONFIGURED, 'trusted list']
+	] as const) {
+		describe(`with the ${label} Signal names`, () => {
+			const harness = gitHubTracker(names, trust);
+			for (const c of explorationsContract) it(c.name, () => c.run(harness));
 		});
 	}
 });

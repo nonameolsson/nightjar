@@ -57,7 +57,7 @@ import { slotsFor } from './person-config.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
 import { runRetroCommand } from './retro.js';
-import { runExploreCommand } from './explore.js';
+import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
@@ -378,6 +378,22 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(pullChecks === null ? {} : { pullChecks }),
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish }),
+		// --watch only; a Tracker that cannot find Explorations leaves it nothing to take
+		...(args.mode === 'watch' && adapters.tracker.explorations !== undefined
+			? {
+					explore: (id: string, say: Say, portEnv?: PortEnv) =>
+						exploreIssue(
+							exploreDepsOf(ready, {
+								agent: codingAgent(workOf(say, portEnv).setup, session),
+								spend,
+								portEnv: portEnv ?? {},
+								say,
+								error: say
+							}),
+							id
+						)
+				}
+			: {}),
 		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
 		slots: slotsFor(args.parallel, ready.person),
 		...(args.mode === 'watch' ? { newer: await startStale(realSeams(PACKAGE_DIR, ready.env)) } : {})

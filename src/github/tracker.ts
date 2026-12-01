@@ -18,10 +18,12 @@ import type {
 	Tracker
 } from '../tracker.js';
 import {
+	oldestFirst,
 	sourcedFrom,
 	statusNoteOf,
 	waitingFrom,
 	type SourcedFeature,
+	type WaitingExploration,
 	type WaitingFeature
 } from '../tracker.js';
 import { markerSearch } from '../template.js';
@@ -43,8 +45,10 @@ const CommentSchema = z.looseObject({
 	author_association: z.string().optional()
 });
 
+const CreatedIssueSchema = IssueSchema.extend({ created_at: z.string() });
+
 const SearchSchema = z.looseObject({
-	items: z.array(IssueSchema.extend({ created_at: z.string() }))
+	items: z.array(CreatedIssueSchema)
 });
 
 const UpdatedIssueSchema = IssueSchema.extend({ updated_at: z.string() });
@@ -133,6 +137,35 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	// labels in one query must all be there, so each Signal is asked for alone
 	waitingOn(person: string): Promise<WaitingFeature[]> {
 		return waitingFrom((signal) => this.featuresWith(person, this.names[signal]));
+	}
+
+	// The open issues assigned to `person` that carry the explore Signal and not the working Signal, oldest first. A pull request that carries the label is no issue to explore.
+	async explorations(person: string): Promise<WaitingExploration[]> {
+		const query = new URLSearchParams({
+			state: 'open',
+			labels: this.names.explore,
+			assignee: person,
+			sort: 'created',
+			direction: 'asc',
+			per_page: '100'
+		});
+		const raw = await this.api.parse(
+			'list the issues to explore',
+			[`repos/${this.repo}/issues?${query.toString()}`],
+			z.array(CreatedIssueSchema)
+		);
+		return oldestFirst(
+			raw
+				.filter((i) => {
+					const signals = this.signalsOf(i);
+					return (
+						i.pull_request === undefined &&
+						signals.includes('explore') &&
+						!signals.includes('working')
+					);
+				})
+				.map((i) => ({ id: String(i.number), title: i.title, createdAt: i.created_at }))
+		);
 	}
 
 	// the issues whose body holds the Source's marker, open or closed, oldest first
