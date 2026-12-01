@@ -658,6 +658,18 @@ nightjar logbook --session SESSION_ID --full  # the same, with each tool call's 
 
 `nightjar logbook` for a Feature or a session it has nothing about prints a message and exits 1; a wrong argument exits 2. A Feature built before the Logbook existed shows its sessions from `.factory/runs.jsonl`, with a note that its decisions were not recorded.
 
+## Check a Feature before the Go: `nightjar preflight`
+
+The Preflight a build runs before its first Ticket, on demand. Run it once you have written a Feature and its Tickets, before you give it the Go, to learn whether its Sessions can build it in the sandbox: a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, a decision the Tickets leave open.
+
+```bash
+nightjar preflight 42     # buildable, questions, or out of reach with the reason
+```
+
+It runs the same checks a build does, opens the worktree a build of the Feature would use, runs `setup` there, and then one Preflight Session: Read, Glob and Grep only, in the sandbox, on `preflight.usd` and `preflight.minutes` ($1 and 10 by default) and the Preflight's `model` and `effort`. It runs whether or not `preflight.enabled` is set. It changes no Signal, posts no comment and writes no Status note, so the Feature needs neither the Go nor an assignee. It refuses a Ticket (run it on its Feature) and a Feature a run is building now.
+
+It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. The Session is a ledger line like a build's, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+
 ## Learn from failures: `nightjar retro`
 
 A **Retro** reads the sessions of the last 30 days that failed or handed their work back to a person, and proposes changes to the repo's own guidance so later sessions fail less: `CODING_STANDARDS.md`, `CLAUDE.md` or `AGENTS.md`, a skill, a lint rule or check, or `factory.json`.

@@ -123,7 +123,7 @@ A Session that answers the unanswered trusted Feedback on a Feature's open draft
 _Avoid_: review round, PR fix, follow-up
 
 **Preflight**:
-The Session, before a Feature's first Ticket is built, that reads the Feature, its Tickets and the repo, changes no file, and says whether the Feature can be built in the sandbox: buildable, questions, or out of reach with a reason. Questions give the Feature needs info, and out of reach gives it needs a person. It is off unless the repo switches it on, runs again on each Go until it once says buildable, and when it gives no answer the build goes on.
+The Session, before a Feature's first Ticket is built, that reads the Feature, its Tickets and the repo, changes no file, and says whether the Feature can be built in the sandbox: buildable, questions, or out of reach with a reason. Questions give the Feature needs info, and out of reach gives it needs a person. It is off unless the repo switches it on, runs again on each Go until it once says buildable, and when it gives no answer the build goes on. `nightjar preflight` runs it on demand, before the Go, whether or not the repo switches it on: it changes no Signal and posts no comment, and a buildable it says counts for the next build on that machine.
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:

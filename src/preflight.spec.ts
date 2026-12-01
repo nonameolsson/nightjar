@@ -129,6 +129,24 @@ describe('the Preflight', () => {
 		expect(b.noted.map((n) => n.kind)).toEqual(['thrownAway', 'preflight']);
 	});
 
+	it('keeps its answer when a file was left before it started, such as what setup wrote', async () => {
+		const { b, ctx } = bench(answering({ answer: 'buildable' }));
+		b.changed = ['setup.txt'];
+		expect(await preflight(ctx)).toEqual({ kind: 'answered', answer: { answer: 'buildable' } });
+		expect(b.reverts).toEqual([]);
+		expect(b.changed).toEqual(['setup.txt']);
+	});
+
+	it('throws away a file it changed beside one left before it started', async () => {
+		const { b, ctx } = bench((req, left) => {
+			left.changed = [...left.changed, 'notes.md'];
+			return answering({ answer: 'buildable' })(req);
+		});
+		b.changed = ['setup.txt'];
+		expect(await preflight(ctx)).toMatchObject({ kind: 'none' });
+		expect(b.reverts).toEqual(['c1']);
+	});
+
 	it('throws away a commit it made', async () => {
 		const { b, ctx } = bench((req, left) => {
 			left.head = 'c2';

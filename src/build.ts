@@ -22,6 +22,7 @@ import {
 import { pullChecksReport } from './gate.js';
 import {
 	PREFLIGHT_SENTENCE,
+	OUT_OF_REACH_FIX,
 	preflight,
 	preflightMissText,
 	preflightRemembered
@@ -349,10 +350,6 @@ interface PreflightStop {
 	readonly answer: Exclude<PreflightAnswer, { readonly answer: 'buildable' }>;
 }
 
-// Where a fix for a Feature that is out of reach usually goes, which its comment says after the Preflight's reason.
-const OUT_OF_REACH_FIX =
-	'A fix usually goes in `factory.json`: `setup` for something missing in the worktree, such as a dependency or a tool, or `allowedCommands` for a command a Session may run. A Session has no network, so what needs one cannot be fetched there.';
-
 // The sentence of the Status note and the comment for each Preflight answer that stops a build.
 const PREFLIGHT_QUESTIONS =
 	'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
@@ -557,10 +554,10 @@ async function startFeature(
 }
 
 // Runs the repo's `setup` outside the sandbox when the worktree was never set up, or when what a run before set up is gone (a reused worktree whose `node_modules` was removed), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
-async function ensureSetUp(
-	deps: Deps,
-	setup: Setup,
-	tree: Worktree,
+export async function ensureSetUp(
+	deps: Pick<Deps, 'say' | 'runSetup'>,
+	setup: Pick<Setup, 'setupCommand' | 'env' | 'portEnv'>,
+	tree: Pick<Worktree, 'at' | 'setupStatus' | 'markSetUp'>,
 	id: ItemId,
 	note: Note
 ): Promise<{ ok: boolean; command: string; tail: string; again?: string } | null> {
