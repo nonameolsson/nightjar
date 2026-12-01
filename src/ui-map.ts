@@ -4,6 +4,10 @@ import { escapeHtml as escape } from './markdown.js';
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number) => String(Math.round(value * 10) / 10);
 
+// What a page's marks mean, folded shut under Key: the marks say it, and the Key is there for a first look. It keeps its fold across a live swap.
+export const keyOf = (legend: string) =>
+	`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
+
 // A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. No Tickets, no ring.
 export function progressRing(built: number, total: number): string {
 	if (total <= 0) return '';

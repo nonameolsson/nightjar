@@ -91,7 +91,7 @@ import {
 import { STATE_WORDS, untilText } from './status-note.js';
 import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './ui-logbook-map.js';
 import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
-import { MAP_SCRIPT, progressRing } from './ui-map.js';
+import { keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
@@ -271,12 +271,11 @@ function week(view: FactoryView): string {
 	const count = (n: number, pick: (typeof OUTCOMES)[number][0], what: string, shows: string) =>
 		`<li><a class="count" href="#panels" data-goto="${pick}"><b>${String(n)}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return (
-		'<section id="week"><h2>Last seven days</h2><ul class="week">' +
+		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from the ledger, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
 		count(w.completed, 'completed', 'completed', 'every completed Feature') +
 		count(w.failed, 'failed', 'failed', 'every failed Feature') +
 		count(w.handed, 'waiting', 'handed to a person', 'the Features that need a person now') +
-		`<li><b>${dollars(w.spentUsd)}</b> spent</li></ul>` +
-		'<p class="meta">Features are counted from their Logbooks, the dollars from the ledger, by local day. A count opens the Table filtered by its outcome, which shows every Feature the Table holds with that outcome, of any day; Needs a person shows those that wait on a person now.</p></section>'
+		`<li><b>${dollars(w.spentUsd)}</b> spent</li></ul></section>`
 	);
 }
 
@@ -695,7 +694,7 @@ const MOVER_WORD: Readonly<Record<Mover, string>> = { you: 'You', nightjar: 'Nig
 function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p'): string {
 	const next = card.answer?.next;
 	if (next === undefined) return '';
-	return `<${tag} class="mover ${next}"><i class="mv"></i><span class="sr">Moves next: </span>${MOVER_WORD[next]}</${tag}>`;
+	return `<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i><span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
 }
 
 // How long a card has stood where it is, counted by the browser from `iso`; nothing where the page does not know when it began
@@ -1208,19 +1207,19 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code
-function nextStepHtml(back: HandBack | undefined): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code, folded shut under its heading and kept open across a live swap by `key`
+function nextStepHtml(back: HandBack | undefined, key: string): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
 	const lines = back.next
 		.map((l) => `<li>${escape(l).replace(/`([^`]*)`/g, '<code>$1</code>')}</li>`)
 		.join('');
-	return `<div class="next"><p>Next step</p><ol>${lines}</ol></div>`;
+	return `<details class="next" data-key="next-${escape(key)}"><summary>Next step</summary><ol>${lines}</ol></details>`;
 }
 
 const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 	card.waitingTickets.length === 0
 		? ''
-		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack)}</li>`).join('')}</ul>`;
+		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
 // A Feature that waits on a person. Its reason sits beneath the row, under the title, where a long one has the room
 // to read on a line or two; its own Next step comes last, as it speaks of the Tickets above
@@ -1242,7 +1241,7 @@ function waitingCard(card: WaitingCard, links: Links): string {
 		whyHtml(card, u) + stoppedHtml(card) + notesHtml(card) + pullHtml(card) + earlierHtml(card),
 		actionLink(u, links) + runClock(card.done),
 		helpHtml(card, u, links) + runFold(card.id, card.done),
-		why + waitingTicketsHtml(card, links) + nextStepHtml(back)
+		why + waitingTicketsHtml(card, links) + nextStepHtml(back, card.id)
 	);
 }
 
@@ -1288,7 +1287,7 @@ function buildingCard(card: BuildingCard, links: Links): string {
 		card,
 		links,
 		card.progress === null ? '' : progressHtml(card.progress, tickets),
-		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : 'Building'}</p><p>${stepLine(doing)}</p>${earlierHtml(card)}`,
+		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing)}</p>${earlierHtml(card)}`,
 		`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)
@@ -1457,20 +1456,19 @@ function queuedCard(card: QueuedCard, links: Links): string {
 	const counts = card.ticketCounts;
 	let count = '';
 	if (counts === null) count = '<p class="meta count">? Tickets</p>';
-	else if (counts !== undefined)
-		count = `<p class="meta count">${String(counts.total)} ${counts.total === 1 ? 'Ticket' : 'Tickets'}</p>${progressHtml(card.progress)}`;
+	else if (counts !== undefined) count = progressHtml(card.progress);
 	const est = card.estimateMs === null ? '' : estimateHtml(card.estimateMs);
 	// a paused build says so in place of its place: it waits for the pause to end, not for its turn
 	const place =
 		card.place === undefined || card.answer?.paused !== undefined
 			? ''
-			: `<p class="meta place">${ordinal(card.place)} in the Queue</p>`;
+			: `<p class="meta place">${ordinal(card.place)} in line</p>`;
 	return nest(
 		'queue',
 		card,
 		links,
 		count,
-		`<p class="label">Queued</p>${place}${notesHtml(card)}${pullHtml(card)}${earlierHtml(card)}`,
+		`${place}${notesHtml(card)}${pullHtml(card)}${earlierHtml(card)}`,
 		est
 	);
 }
@@ -1546,7 +1544,7 @@ function shelfCard(card: ShelfCard, links: Links): string {
 		card,
 		links,
 		`<p class="meta count">${shelfLine(card)}</p>`,
-		`<p class="label">On the Shelf</p>${notesHtml(card)}${earlierHtml(card)}`,
+		`${notesHtml(card)}${earlierHtml(card)}`,
 		updatedHtml(card.updated) + giveTheGo(card, links)
 	);
 }
@@ -1579,6 +1577,9 @@ const STANDING_SENTENCES: Readonly<Record<Standing, string>> = {
 	pull: 'Its pull request is open, draft or published.',
 	merged: 'Its pull request merged in the last 7 days.'
 };
+
+// The Standings in the Board's Key, each with its sentence: the Mats show only their names
+const STANDINGS_KEY = `<dl class="legend standings">${STANDINGS.map((s) => `<div><dt>${STANDING_WORDS[s]}</dt><dd>${STANDING_SENTENCES[s]}</dd></div>`).join('')}</dl>`;
 
 // Merged starts folded; the page's script keeps what the person chose in the browser
 const STARTS_FOLDED: Standing = 'merged';
@@ -1663,7 +1664,7 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): string {
 }
 
 const LEGEND =
-	'<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span></p>';
+	'<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>';
 
 function board(view: FactoryView, all: Features, lists: Lists, links: Links): string {
 	const on = running(view);
@@ -1698,7 +1699,7 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 		merged: group('merged', mergedTally(all), mergedBody(all, links))
 	};
 	return (
-		`<div class="board">${LEGEND}${STEPS_LEGEND}<div class="cols"><div class="left">` +
+		`<div class="board">${keyOf(LEGEND + STEPS_LEGEND + STANDINGS_KEY)}<div class="cols"><div class="left">` +
 		'<div class="head" aria-hidden="true"><span>Feature</span><span>Tickets</span><span>State</span><span>Time and cost</span></div>' +
 		`<div class="mats">${BOARD_ORDER.map((s) => mats[s]).join('')}</div>` +
 		'</div></div></div>'
@@ -1885,7 +1886,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 			note += '<p class="empty">Waiting on you is not available from this Tracker</p>';
 		if (all.shelfCannotList) note += `<p class="empty">${SHELF_CANNOT}</p>`;
 	}
-	return `<div class="table">${STEPS_LEGEND}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? '<p class="empty">no Features</p>' : ''}${shelfMore(all, lists, links)}</div>`;
+	return `<div class="table">${keyOf(STEPS_LEGEND)}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? '<p class="empty">no Features</p>' : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
 // The titles the page knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events.

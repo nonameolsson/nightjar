@@ -124,16 +124,14 @@ describe('nightjar ui Workflows page', () => {
 		expect(html).not.toContain('This repo has no Workflows');
 	});
 
-	it('opens with the deny-rules line and the doctor line, before the ledger', async () => {
+	it('opens with the deny-rules line, before the ledger, and says no more', async () => {
 		write(ALL_ON);
 		const html = await page();
-		const deny = html.indexOf('The deny rules are the same for every Workflow');
-		const doctor = html.indexOf('checks each Step');
+		const deny = html.indexOf("Every Workflow keeps the sandbox's deny rules.");
 		const first = html.indexOf('<ol class="wf-ledger"');
 		expect(deny).toBeGreaterThan(-1);
-		expect(doctor).toBeGreaterThan(-1);
 		expect(deny).toBeLessThan(first);
-		expect(doctor).toBeLessThan(first);
+		expect(html).not.toContain('checks each Step');
 	});
 
 	it('says what each Workflow adds to the sandbox and its output, on its ledger line and its own page', async () => {
@@ -857,8 +855,9 @@ describe('nightjar ui Workflows page', () => {
 			design,
 			/<p class="wf-pause"><span class="wm-pause-mark"[^>]*><\/span>([^<]*)<\/p>/g
 		).join(' ');
-		expect(pause).toMatch(/^Pause: the budget or minutes for the day ran out\./);
-		expect(pause).toContain('The run comes back on its own.');
+		expect(pause).toBe(
+			'Pause: the day&#39;s budget or minutes ran out; the run resumes on its own.'
+		);
 		// it is no person's box, and the exits are the two signals only
 		expect(personBoxes(design).some((w) => w.name.includes('Pause'))).toBe(false);
 		expect(personBoxes(design).filter((w) => w.name.startsWith('needs'))).toHaveLength(2);
@@ -927,7 +926,6 @@ describe('nightjar ui Workflows page', () => {
 		]);
 		return { facts: Object.fromEntries(facts) };
 	};
-	const NONE = 'none, no Session';
 
 	it('gives every box a detail under the map, which its box, its row of the table and a Step’s name in what the Workflow adds open, the first Step’s at first', async () => {
 		write(ALL_ON);
@@ -1004,10 +1002,8 @@ describe('nightjar ui Workflows page', () => {
 		expect(detailOf(design, 'Polish').facts).toEqual({
 			Runs: 'after all Tickets',
 			Prompt: 'Tidy up.',
-			Until: 'none, one round',
-			'Max rounds': 'none, one round',
-			Budget: `$${String(LIMITS.ticketUsd)}, a Ticket's`,
-			Skills: 'none'
+			// what is not set goes unsaid: no Until, no Max rounds, no Skills
+			Budget: `$${String(LIMITS.ticketUsd)}, a Ticket's`
 		});
 		// an until with no maxRounds runs the default
 		write({
@@ -1046,7 +1042,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(here['Skills']).toBe('/from-the-file');
 		const gone = detailOf(design, 'Gone').facts;
 		expect(gone['Prompt']).toBe('@factory/steps/gone.md [missing]');
-		expect(gone['Skills']).toBe('none');
+		expect(gone['Skills']).toBeUndefined();
 		expect(design.match(/class="wm-missing"/g) ?? []).toHaveLength(1);
 		// a file written after the first request shows on the next
 		writeFileSync(join(root, 'factory/steps/gone.md'), 'Now here.');
@@ -1077,12 +1073,8 @@ describe('nightjar ui Workflows page', () => {
 			Model: DEFAULT,
 			Effort: DEFAULT
 		});
-		const nothing = {
-			Dollars: NONE,
-			Minutes: NONE,
-			Model: 'none, no Coding agent',
-			Effort: 'none, no Coding agent'
-		};
+		// a box with no Session says nothing of its cost or its model
+		const nothing = {};
 		const sessions: [string, number, number][] = [
 			['Preflight', DEFAULT_PREFLIGHT.usd, DEFAULT_PREFLIGHT.minutes],
 			['Build each Ticket', LIMITS.ticketUsd, LIMITS.ticketMinutes],

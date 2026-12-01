@@ -3,7 +3,7 @@ import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.j
 import type { LogbookEntry } from './logbook.js';
 import { escapeHtml as escape } from './markdown.js';
 import type { Building } from './status.js';
-import { arrowSvg, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
+import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
 
@@ -396,14 +396,18 @@ function tableHtml(parts: readonly Part[]): string {
 function legendHtml(): string {
 	const item = (state: PartState, text: string) => `<li>${stateIcon(state)}${text}</li>`;
 	return (
-		'<div class="wf-key"><ul class="wf-legend" aria-label="Legend">' +
-		item('live', 'Building now') +
-		item('done', 'Done') +
-		item('handed', 'Handed to a person') +
-		item('failed', 'Did not pass') +
-		item('neutral', 'Started or in between') +
-		'<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>' +
-		'</ul></div>'
+		'<div class="wf-key">' +
+		keyOf(
+			'<ul class="wf-legend" aria-label="Legend">' +
+				item('live', 'Building now') +
+				item('done', 'Done') +
+				item('handed', 'Handed to a person') +
+				item('failed', 'Did not pass') +
+				item('neutral', 'Started or in between') +
+				'<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>' +
+				'</ul>'
+		) +
+		'</div>'
 	);
 }
 

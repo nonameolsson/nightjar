@@ -124,7 +124,8 @@ describe('nightjar ui page', () => {
 		await open();
 		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
 		const card = (title: string) => board.split('<article').find((a) => a.includes(title)) ?? '';
-		expect(card('Saved filters')).toContain('4 Tickets');
+		// the eggs and their count say how many Tickets; no line says it again
+		expect(card('Saved filters')).not.toContain('4 Tickets');
 		expect(card('Saved filters')).toContain('1 of 4 built');
 		expect(card('Saved filters')).toContain('class="eggs"');
 		expect(card('Exports')).toContain('? Tickets');
@@ -720,7 +721,7 @@ describe('nightjar ui reads the Tracker', () => {
 			const card = cardOf(await read());
 			expect(card).toContain('<p>The Review still asks for changes.</p>');
 			expect(card).toContain(
-				'<p>Next step</p><ol><li>Read the issues above and fix the ones that are right on the branch.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
+				'<details class="next" data-key="next-4"><summary>Next step</summary><ol><li>Read the issues above and fix the ones that are right on the branch.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
 			);
 			expect(card).not.toContain('no reason recorded');
 			// read-only: the page wrote nothing to the Tracker
@@ -1363,7 +1364,7 @@ describe('nightjar ui board', () => {
 			'Facets <small>needs info</small> <span class="reason">it asked 1 question, round 1</span>'
 		);
 		expect(card).toContain(
-			'<p>Next step</p><ol><li>Answer the questions above in a comment here.</li><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
+			'<summary>Next step</summary><ol><li>Answer the questions above in a comment here.</li><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
 		const deal = card.indexOf('<li>Deal with the waiting Tickets above');
@@ -1636,7 +1637,7 @@ describe('nightjar ui board', () => {
 			await open();
 			const card = mat((await get('/')).text);
 			expect(card).toMatch(
-				/<p class="label"><svg class="ring"[^>]*role="img" aria-label="1 of 3 Tickets built">.*?stroke-dasharray="33\.3 100".*?<\/svg>Building<\/p>/
+				/<p class="label"><svg class="ring"[^>]*role="img" aria-label="1 of 3 Tickets built">.*?stroke-dasharray="33\.3 100".*?<\/svg><span class="sr">Building<\/span><\/p>/
 			);
 		});
 
@@ -2093,7 +2094,8 @@ describe('nightjar ui last seven days', () => {
 
 		const overview = panels().split('<div class="overview">')[1] ?? '';
 		// it comes first, before the Current build
-		expect(overview.startsWith('<section id="week"><h2>Last seven days</h2>')).toBe(true);
+		expect(overview.startsWith('<section id="week"><h2 title="')).toBe(true);
+		expect(overview).toContain('>Last seven days</h2>');
 		const week = weekOf();
 		expect(week).toContain('<b>1</b> Feature completed');
 		expect(week).toContain('<b>1</b> Feature failed');
@@ -2113,9 +2115,9 @@ describe('nightjar ui last seven days', () => {
 		expect(week).toContain(
 			'<span class="sr">, show the Features that need a person now in the Table</span>'
 		);
-		expect(week).toContain(
-			'which shows every Feature the Table holds with that outcome, of any day'
-		);
+		// how they are counted is a tooltip on the heading, not a paragraph
+		expect(week).toContain('A count opens the Table filtered by its outcome, of any day.');
+		expect(week).not.toContain('<p class="meta">');
 		// words carry the meaning, not a colour
 		expect(week).toContain('Features completed');
 		expect(week).toContain('Features failed');
@@ -2190,7 +2192,9 @@ describe('nightjar ui page, more', () => {
 					.split('<tr ')
 					.slice(1)
 					.find((r) => r.includes('Retry')) ?? '';
-			expect(row).toContain('<td class="col-state">Waiting on you<span class="mover you">');
+			expect(row).toContain(
+				'<td class="col-state">Waiting on you<span class="mover you" title="Moves next: You">'
+			);
 			expect(row).toContain('data-failed="true"');
 			expect(row).toContain('last build failed: it broke');
 		});
@@ -3994,7 +3998,12 @@ describe('nightjar ui Steps bar', () => {
 			'<span><i class="seg stopped"></i>stopped the build</span>' +
 			'<span><i class="seg notReached"></i>not reached</span>' +
 			'<span><i class="seg notNeeded"></i>not needed</span></p>';
-		expect(tableOf(page).startsWith(`${legend}<div class="filters">`)).toBe(true);
+		// folded shut under Key: the marks say it, the Key is there for a first look
+		expect(
+			tableOf(page).startsWith(
+				`<details class="key" data-key="key"><summary>Key</summary>${legend}</details><div class="filters">`
+			)
+		).toBe(true);
 		expect(tableOf(page).split(legend)).toHaveLength(2);
 		expect(boardOf(page).split(legend)).toHaveLength(2);
 	});

@@ -117,6 +117,8 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now .label .egg { margin-right: 6px; }
 .ring { flex: none; overflow: visible; }
 .now .label .ring { margin-right: 6px; }
+.entry.building .now .label { display: inline-flex; margin-right: 0; vertical-align: -3px; }
+.entry.building .now .label + p { display: inline; }
 .ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
 .ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
@@ -140,7 +142,19 @@ td.col-state .mover { margin-left: 10px; }
 .under > p { font-size: 12.5px; margin-top: 2px; }
 .under > p + .next > p { margin-top: 8px; }
 .next { color: var(--muted); font-size: 12.5px; margin: 0; }
-.next p { margin: 4px 0 2px; }
+.next summary, .key > summary { align-items: center; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
+.next summary::-webkit-details-marker, .key > summary::-webkit-details-marker { display: none; }
+.next summary::before, .key > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; transform: rotate(-45deg); width: 5px; }
+:is(.next, .key)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.next summary:hover, .key > summary:hover { color: var(--ink); }
+.next summary:focus-visible, .key > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.key { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.key[open] > summary { margin-bottom: 6px; }
+.key .legend { margin-bottom: 6px; }
+.key .standings { display: grid; gap: 2px 12px; grid-template-columns: max-content minmax(0, 1fr); }
+.key .standings > div { display: contents; }
+.key .standings dt { color: var(--ink); font-weight: 500; }
+.key .standings dd { margin: 0; }
 .next ol { list-style: decimal; margin: 0; padding-left: 1.6em; }
 .next li { padding: 1px 0; }
 .tickets .reason { color: var(--muted); font-size: 12.5px; }
@@ -344,6 +358,11 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .run dt { color: var(--muted); font-size: 11.5px; font-weight: 500; }
 .run dd { margin: 0; overflow-wrap: anywhere; }
 .run .more { margin: 8px 0 0; padding: 0; }
+.book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 0; margin: 2px 0 0; }
+.book .run dl > div + div::before { content: "·"; padding: 0 6px; }
+.book .run dl > div:first-child + div::before { content: none; }
+.book .run dl > div { display: flex; }
+.book .run dt, .book .run dl > div:first-child { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .log { margin: 8px 0 0; }
 .log li { overflow-wrap: anywhere; padding: 4px 0; }
 .log p { margin: 0; }
@@ -442,6 +461,7 @@ header + .meta { margin: 2px 0 0; }
 .wf-way .wf-mark { margin-top: 3px; }
 .wm-way { fill: var(--ink); font-weight: 500; }
 .wm-way-note { color: var(--muted); display: block; font-size: 12px; }
+.wf-ways-in .wm-way-note { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .wf-causes { font-size: 12.5px; list-style: disc; margin: 2px 0 0; padding-left: 16px; }
 .wm-way-cause { color: var(--ink); }
 .wm-way-cause-off { color: var(--muted); }
@@ -502,7 +522,7 @@ header + .meta { margin: 2px 0 0; }
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } }
 .mat { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; padding: 8px 10px 10px; }
 .tally { background: color-mix(in oklab, var(--h) 80%, var(--ink)); border-radius: 9999px; color: var(--on-fill); font-weight: 600; min-width: 20px; padding: 1px 7px; text-align: center; }
-.mat .sentence { color: var(--ink); }
+.mat .sentence { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
 .mat button.fold { background: var(--bg); border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
 .mat button.fold:hover { background: var(--bg); border-color: var(--h); color: var(--ink); }
 .mat .entry { border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
@@ -550,6 +570,9 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 	.lines, .mat[data-state="waiting"] .lines { grid-template-columns: minmax(0, 1fr); }
 	.entry, .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; grid-template-columns: minmax(0, 1fr); }
 	.clock { text-align: left; }
+	.mat .entry { position: relative; }
+	.mat .entry .now .mover { margin: 0; position: absolute; right: 14px; top: 13px; }
+	.mat .entry .now:has(> .mover:only-child) { height: 0; }
 	.stepsbar { flex-wrap: wrap; }
 }
 @media (min-width: 1100px) {

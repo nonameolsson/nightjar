@@ -17,6 +17,7 @@ import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
 import {
 	arrowSvg,
+	keyOf,
 	loopSvg,
 	MAP_SCRIPT,
 	mapRegion,
@@ -516,7 +517,7 @@ const EXIT_NAME: Readonly<Record<Exit['signal'], string>> = {
 const NOTE_EXIT = 'needs a person: read the note';
 
 // The pause for the day's budget or minutes, which is a note on the loop and no exit: the run comes back to it on its own.
-const PAUSE = 'Pause: the budget or minutes for the day ran out. The run comes back on its own.';
+const PAUSE = "Pause: the day's budget or minutes ran out; the run resumes on its own.";
 
 // A map's exits: needs info and needs a person, each with its causes, and after them the note exit of a note Workflow.
 function exitsOf(boxes: readonly MapBox[], flow: Workflow | undefined): Exit[] {
@@ -754,17 +755,20 @@ function legendHtml(map: WorkflowMap): string {
 	const item = (icon: string, text: string) => `<li>${icon}${text}</li>`;
 	const swatch = (cls: string) => `<span class="wf-swatch ${cls}" aria-hidden="true"></span>`;
 	return (
-		'<div class="wf-key"><ul class="wf-legend" aria-label="Legend">' +
-		item(markIcon('agent'), WHO_TEXT.agent) +
-		item(markIcon('nightjar'), WHO_TEXT.nightjar) +
-		item(markIcon('person'), WHO_TEXT.person) +
-		(map.workflow === null ? '' : item(swatch('wf-swatch-own'), 'Step of this Workflow')) +
-		item(swatch('wf-swatch-off'), 'Off in factory.json') +
-		item('<span class="wf-loop-key" aria-hidden="true"></span>', 'Goes round again') +
-		'</ul>' +
-		(check === undefined
-			? ''
-			: `<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${String(check.rounds)} fix rounds, within the box’s budget.</p>`) +
+		'<div class="wf-key">' +
+		keyOf(
+			'<ul class="wf-legend" aria-label="Legend">' +
+				item(markIcon('agent'), WHO_TEXT.agent) +
+				item(markIcon('nightjar'), WHO_TEXT.nightjar) +
+				item(markIcon('person'), WHO_TEXT.person) +
+				(map.workflow === null ? '' : item(swatch('wf-swatch-own'), 'Step of this Workflow')) +
+				item(swatch('wf-swatch-off'), 'Off in factory.json') +
+				item('<span class="wf-loop-key" aria-hidden="true"></span>', 'Goes round again') +
+				'</ul>' +
+				(check === undefined
+					? ''
+					: `<p class="wm-line">In every box whose Session runs the check, a red check gets up to ${String(check.rounds)} fix rounds, within the box’s budget.</p>`)
+		) +
 		'</div>'
 	);
 }
@@ -788,6 +792,9 @@ function factHtml({ label, value, missing }: Fact): string {
 	return `<div${wide}><dt>${escape(label)}</dt><dd>${escape(value)}${mark}</dd></div>`;
 }
 
+// A fact that says nothing is set ("none", "none, one round") goes unsaid; one that is missing still says so.
+const said = (f: Fact) => f.missing === true || !/^none\b/.test(f.value);
+
 // The facts in their order, a prompt, which takes a whole row, after the rest so the short ones share rows.
 const wideLast = (facts: readonly Fact[]) => [
 	...facts.filter((f) => !/prompt/i.test(f.label)),
@@ -810,7 +817,7 @@ function boxPanel(b: MapBox, id: string, open: boolean): string {
 	return (
 		`<section class="wf-box" id="${escape(id)}" aria-label="${escape(b.name)}"${open ? '' : ' hidden'}>` +
 		`<h3>${escape(b.name)}</h3>${stateHtml(b)}${rounds}` +
-		`<dl class="wf-facts">${wideLast(b.detail.facts).map(factHtml).join('')}</dl></section>`
+		`<dl class="wf-facts">${wideLast(b.detail.facts.filter(said)).map(factHtml).join('')}</dl></section>`
 	);
 }
 
@@ -889,12 +896,12 @@ function whereIn(map: WorkflowMap, way: WayIn): string {
 	return `at the ${box?.name ?? 'build'}`;
 }
 
-// Where a person comes in and where the build hands the Feature back, as the side's second card, then the pause, which is no exit.
+// Where a person comes in (each by its name; how, in its tooltip and for a screen reader) and where the build hands the Feature back, as the side's second card, then the pause, which is no exit.
 function peopleCard(map: WorkflowMap): string {
 	const ways = map.waysIn
 		.map(
 			(w) =>
-				`<li class="wf-way">${markIcon('person')}<span><span class="wm-way">${escape(w.name)}</span> <span class="wm-way-note">${escape(`${w.text}, entering ${whereIn(map, w)}`)}</span></span></li>`
+				`<li class="wf-way">${markIcon('person')}<span title="${escape(`${w.text}, entering ${whereIn(map, w)}`)}"><span class="wm-way">${escape(w.name)}</span> <span class="wm-way-note">${escape(`${w.text}, entering ${whereIn(map, w)}`)}</span></span></li>`
 		)
 		.join('');
 	const exits = map.exits
@@ -911,7 +918,7 @@ function peopleCard(map: WorkflowMap): string {
 		.join('');
 	return (
 		'<section class="wf-card" aria-labelledby="people"><h2 id="people">Where a person comes in</h2>' +
-		`<ul class="wf-ways" aria-label="Ways in">${ways}</ul>` +
+		`<ul class="wf-ways wf-ways-in" aria-label="Ways in">${ways}</ul>` +
 		'<h3>Where it hands the Feature back</h3>' +
 		`<ul class="wf-ways" aria-label="Exits">${exits}</ul>` +
 		`<p class="wf-pause"><span class="wm-pause-mark" aria-hidden="true"></span>${escape(map.pause)}</p>` +
@@ -988,8 +995,7 @@ function ledgerRow(map: WorkflowMap): string {
 	);
 }
 
-const HEADER =
-	'<header><h1>Workflows</h1> <span>What each Workflow adds to the build loop, from factory.json in this checkout</span></header>';
+const HEADER = '<header><h1>Workflows</h1> <span>from factory.json</span></header>';
 
 // Why there are no maps: factory.json does not load.
 const faultHtml = (fault: unknown) =>
@@ -1014,9 +1020,7 @@ async function mapsOf(
 export async function workflowsMain(root: string): Promise<string> {
 	const got = await mapsOf(root);
 	if ('fault' in got) return HEADER + faultHtml(got.fault);
-	const shared =
-		'<p class="wm-line">The deny rules are the same for every Workflow, and no Workflow loosens them.</p>' +
-		'<p class="wm-line"><code>nightjar doctor</code> checks each Step\'s skills on this machine; this page does not.</p>';
+	const shared = '<p class="wm-line">Every Workflow keeps the sandbox\'s deny rules.</p>';
 	const none =
 		Object.keys(got.config.workflows ?? {}).length === 0
 			? '<p class="wm-line">This repo has no Workflows: <code>workflows</code> in <code>factory.json</code> adds Steps to the build loop.</p>'
