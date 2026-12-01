@@ -21,7 +21,7 @@ import {
 } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
-import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
 import { EXTERNAL, idHtml, linksFor, NO_LINKS, type Links } from './ui-links.js';
 import { NO_WEEK } from './last-week.js';
@@ -304,12 +304,14 @@ function overviewQueue(all: Features, lists: Lists, links: Links): string {
 }
 
 // Where a build stands, in words: `Ticket 2 of 3, step, round 1 of 2`.
-function stepLine(doing: Building): string {
+// `brief`, for a card: a build's question round only once it has asked, as its first says nothing; any other step's round still shows.
+function stepLine(doing: Building, brief = false): string {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
 	const where = at < 0 ? '' : `Ticket ${String(at + 1)} of ${String(tickets.length)}, `;
+	const first = brief && doing.step === 'build' && doing.round === 1;
 	const round =
-		doing.round === null || doing.rounds === null
+		doing.round === null || doing.rounds === null || first
 			? ''
 			: `, round ${String(doing.round)} of ${String(doing.rounds)}`;
 	const again = doing.retry === undefined ? '' : `, ${retryText(doing.retry)}`;
@@ -319,12 +321,19 @@ function stepLine(doing: Building): string {
 // A paused run lets the Sessions it has finish; their panels say so.
 const finishingText = (paused: boolean) => (paused ? 'Finishing: ' : '');
 
+// What a Ticket's line says of it: its state, and for one that waits, why; only one left for a person says it needs one.
+function ticketState(t: TicketProgress): string {
+	if (t.state !== 'waiting') return t.state;
+	if (needsAPerson(t)) return `needs a person: ${escape(t.why ?? '')}`;
+	return escape(t.why ?? 'not reached');
+}
+
 // One `<li>` per Ticket, in order, with its state and why.
 function ticketItems(tickets: readonly TicketProgress[], links: Links): string {
 	return tickets
 		.map(
 			(t) =>
-				`<li class="${t.state}">${idHtml(t.id, links)} ${escape(t.title)} <small>${t.state === 'waiting' ? 'needs a person' : t.state}${t.why === undefined ? '' : `: ${escape(t.why)}`}</small></li>`
+				`<li class="${t.state}">${idHtml(t.id, links)} ${escape(t.title)} <small>${ticketState(t)}</small></li>`
 		)
 		.join('');
 }
@@ -741,11 +750,9 @@ const runsText = (runs: number) =>
 type Egg = 'built' | 'building' | 'need' | 'waiting';
 const EGGS_SHOWN = 16;
 
-const EGG_OF: Record<TicketProgress['state'], Egg> = {
-	built: 'built',
-	building: 'building',
-	waiting: 'need'
-};
+// a waiting Ticket is marked as needing a person only when it does; one blocked or not reached yet waits its turn
+const eggOf = (t: TicketProgress): Egg =>
+	t.state === 'waiting' ? (needsAPerson(t) ? 'need' : 'waiting') : t.state;
 
 // A build's ring by its own Tickets: those built out of all it holds
 const ticketsRing = (tickets: readonly TicketProgress[]) =>
@@ -756,7 +763,7 @@ function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): 
 	if (p === null) return '<p class="meta progress">count unknown</p>';
 	const slots: Egg[] =
 		tickets !== undefined && tickets.length > 0
-			? tickets.map((t) => EGG_OF[t.state])
+			? tickets.map(eggOf)
 			: Array.from({ length: p.total }, (_, i): Egg => (i < p.built ? 'built' : 'waiting'));
 	const more =
 		slots.length > EGGS_SHOWN ? `<small>+${String(slots.length - EGGS_SHOWN)}</small>` : '';
@@ -878,8 +885,9 @@ function features(
 				id: doing.feature,
 				...(doing.title === undefined ? {} : { title: doing.title }),
 				...(doing.feature === '' ? {} : opens),
+				// only those left for a person: a Ticket blocked or not reached yet just waits its turn
 				waitingTickets: tickets
-					.filter((t) => t.state === 'waiting')
+					.filter((t) => t.state === 'waiting' && needsAPerson(t))
 					.map((t) => ({ kind: 'ticket', id: t.id, title: t.title, why: t.why ?? '' })),
 				// from its own Ticket list, which is empty until the Tickets are planned
 				progress:
@@ -1293,7 +1301,7 @@ function buildingCard(card: BuildingCard, links: Links): string {
 		card,
 		links,
 		card.progress === null ? '' : progressHtml(card.progress, tickets),
-		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing)}</p>${earlierHtml(card)}`,
+		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${earlierHtml(card)}`,
 		`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)
