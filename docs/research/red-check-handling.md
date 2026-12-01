@@ -2,6 +2,8 @@
 
 Research note, read 2026-12-01. Every source below was read on that date.
 
+Grill: #476.
+
 ## 1. Question and short answer
 
 How do other autonomous coding agents and software factories handle a red check after the agent's work: what failure output they feed back, whether the agent runs a fast check before it finishes, what they do about tests the agent cannot run, flaky tests in code it did not touch, round and cost limits, resuming the same session or starting a fresh one, and merge conflicts on the agent's own pull requests? What should Nightjar take from them?
