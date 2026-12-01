@@ -238,8 +238,10 @@ export interface Setup extends WorkflowSettings {
 	// factory.json's check and allowedCommands
 	readonly check: string;
 	readonly allowedCommands: readonly string[];
-	// the text of factory.json's rules file, added to the build and review prompts
+	// the text of factory.json's rules file, added to the prompts of every Session but the Review
 	readonly rules?: string;
+	// the files the Review reads from the base branch, besides CLAUDE.md and AGENTS.md: factory.json's review.standards and rules
+	readonly reviewFiles?: { readonly standards?: string; readonly rules?: string };
 	// factory.json's setup: run once in each new worktree, before the first session
 	readonly setupCommand?: string;
 	// the reserved ports as environment variables, held by the run for its whole life

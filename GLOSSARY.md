@@ -127,7 +127,7 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules and says approve or changes, with the issues it found. It is on unless the repo switches it off. Its findings are never Feedback.
+The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules (its coding standards, `CLAUDE.md`, `AGENTS.md` and the `rules` file, read from the base branch) and says approve or changes, with the issues it found. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
 
 **Review thread**:

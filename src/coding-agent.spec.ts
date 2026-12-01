@@ -1,5 +1,6 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
 import { describe, expect, it } from 'vitest';
+import type { BaseReader } from './base-rules.js';
 import {
 	codingAgent,
 	type AgentSetup,
@@ -554,6 +555,14 @@ const reviewRequest = (): ReviewRequest => ({
 	budgetUsd: 3
 });
 
+const STANDARDS = 'CODING_STANDARDS.md';
+
+// A base branch that holds exactly these files.
+const baseWith =
+	(files: Readonly<Record<string, string>>): BaseReader =>
+	(_folder, _ref, path) =>
+		Promise.resolve(files[path] ?? null);
+
 const verdict = {
 	verdict: 'changes',
 	summary: 'One bug.',
@@ -563,7 +572,9 @@ const verdict = {
 describe('the review', () => {
 	it('starts a reading Session on the Feature, its Tickets and the diff against the base', async () => {
 		const { sent, session } = fakeSession(done(verdict));
-		await codingAgent({ ...SETUP, rules: 'Tabs.' }, session).review(reviewRequest());
+		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
+			reviewRequest()
+		);
 		const req = sent[0];
 		expect(req?.cwd).toBe('/w/1-one-escape');
 		expect(req?.sessionId).toBe('s-9');
@@ -571,12 +582,87 @@ describe('the review', () => {
 		expect(req?.prompt).toContain('Review `git diff origin/main...HEAD` against:');
 		expect(req?.prompt).toContain('- #2 Share the function\n\nMove it.');
 		expect(req?.prompt).toContain('- #3 Share the function\n\nUse it.');
-		expect(req?.prompt).toContain('# Rules of this repo\n\nTabs.');
+		expect(req?.prompt).toContain('# Rules of this repo\n\n## CLAUDE.md\n\nTabs.');
 		expect(req?.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
 		expect(JSON.stringify(req?.settings)).not.toContain('make test');
 		expect(req?.schema).toHaveProperty('properties.verdict');
 		expect([req?.budgetUsd, req?.minutes]).toEqual([3, 10]);
 		expect(req?.log).toBe('/repo/.factory/logs/s-9.jsonl');
+	});
+
+	it("carries the base branch's rules, so a Feature that rewrites CLAUDE.md is reviewed against the text it started from", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const reads: string[] = [];
+		// the checkout holds the Feature's rewrite of CLAUDE.md; only the base branch's copy may be read
+		const baseBranch = baseWith({ 'CLAUDE.md': 'Tabs.', [STANDARDS]: 'Name things well.' });
+		const readBase: BaseReader = (folder, ref, path) => {
+			reads.push(`${folder} ${ref}:${path}`);
+			return baseBranch(folder, ref, path);
+		};
+		await codingAgent({ ...SETUP, rules: 'Spaces, said the Feature.', readBase }, session).review(
+			reviewRequest()
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'# Rules of this repo\n\n## CODING_STANDARDS.md\n\nName things well.\n\n## CLAUDE.md\n\nTabs.'
+		);
+		expect(prompt).not.toContain('Spaces');
+		expect(reads).toContain('/w/1-one-escape origin/main:CLAUDE.md');
+	});
+
+	it('carries the standards file review.standards names and the rules file, each from the base branch', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const readBase = baseWith({
+			'docs/standards.md': 'Small functions.',
+			[STANDARDS]: 'The default one.',
+			'AGENTS.md': 'Be brief.',
+			'docs/rules.md': 'Prefer fakes.'
+		});
+		await codingAgent(
+			{
+				...SETUP,
+				readBase,
+				reviewFiles: { standards: 'docs/standards.md', rules: 'docs/rules.md' }
+			},
+			session
+		).review(reviewRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'## docs/standards.md\n\nSmall functions.\n\n## AGENTS.md\n\nBe brief.\n\n## docs/rules.md\n\nPrefer fakes.'
+		);
+		expect(prompt).not.toContain('The default one.');
+	});
+
+	it('carries no rules section when the base branch has none of the files', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent({ ...SETUP, readBase: baseWith({}) }, session).review(reviewRequest());
+		expect(sent[0]?.prompt).not.toContain('# Rules of this repo');
+	});
+
+	it('does not start a Session when review.standards names a file the base branch lacks, and says which', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const got = await codingAgent(
+			{ ...SETUP, readBase: baseWith({}), reviewFiles: { standards: 'docs/standards.md' } },
+			session
+		).review(reviewRequest());
+		expect(sent).toEqual([]);
+		expect(got).toEqual({
+			kind: 'failed',
+			why: 'factory.json: review.standards: cannot read docs/standards.md on origin/main',
+			failure: 'lasting',
+			sessionId: 's-9',
+			costUsd: 0
+		});
+	});
+
+	it("leaves the rules of every other Session as they were: the checkout's", async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Done' }));
+		await codingAgent(
+			{ ...SETUP, rules: 'Tabs.', readBase: baseWith({ 'CLAUDE.md': 'Base.' }) },
+			session
+		).build(buildRequest());
+		expect(sent[0]?.prompt).toContain('# Rules of this repo\n\nTabs.');
+		expect(sent[0]?.prompt).not.toContain('Base.');
 	});
 
 	it('tells the Review which issues were declined before, with their reasons, so it does not raise them blindly', async () => {

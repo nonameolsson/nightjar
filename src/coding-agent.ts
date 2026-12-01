@@ -1,5 +1,7 @@
 // Starts a Session for one piece of work and says how it ended; what the Coding agent is told and allowed lives here.
 import { join, relative } from 'node:path';
+import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './base-rules.js';
+import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
 import {
@@ -68,7 +70,12 @@ export interface AgentSetup {
 	readonly root: string;
 	readonly check: string;
 	readonly allowedCommands: readonly string[];
+	// the text the Sessions but the Review carry, read from the checkout; the Review reads its own from the base branch
 	readonly rules?: string;
+	// the files the Review reads from the base branch besides CLAUDE.md and AGENTS.md
+	readonly reviewFiles?: ReviewFiles;
+	// reads a file of the base branch for the Review; git show when left out
+	readonly readBase?: BaseReader;
 	readonly plugins?: readonly string[];
 	readonly portEnv?: Readonly<Record<string, string>>;
 	readonly allowApiKey: boolean;
@@ -733,10 +740,35 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		reviewRound,
 		preflight,
 		retro,
-		review: (req) =>
-			outcomeOf(
+		review: async (req) => {
+			// The Review's rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
+			let rules: string | null;
+			try {
+				rules = await loadReviewRules(
+					setup.readBase ?? gitShow(envOf(setup)),
+					req.at.folder,
+					req.at.base,
+					setup.reviewFiles
+				);
+			} catch (fault) {
+				if (!(fault instanceof ConfigError)) throw fault;
+				return {
+					kind: 'failed',
+					why: fault.message,
+					failure: 'lasting',
+					sessionId: req.sessionId,
+					costUsd: 0
+				};
+			}
+			return outcomeOf(
 				request(req, {
-					prompt: reviewPrompt(req.feature, req.at.base, req.tickets, setup.rules, req.declined),
+					prompt: reviewPrompt(
+						req.feature,
+						req.at.base,
+						req.tickets,
+						rules ?? undefined,
+						req.declined
+					),
 					sessionId: req.sessionId,
 					schema: REVIEW_SCHEMA,
 					tools: REVIEW_TOOLS,
@@ -748,6 +780,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					const review = readReview(output);
 					return review === null ? null : { kind: 'reviewed' as const, review };
 				}
-			)
+			);
+		}
 	};
 }

@@ -489,6 +489,10 @@ export const ConfigSchema = z
 				effort: effortField.meta({
 					description: "The review session's own effort; else the default effort"
 				}),
+				standards: z.string().regex(/\S/, 'a standards file path is empty').optional().meta({
+					description:
+						'The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the base branch lacks is an error.'
+				}),
 				fixRounds: z
 					.number()
 					.int()

@@ -173,6 +173,12 @@ describe('reviewPrompt', () => {
 		expect(reviewPrompt(feature, 'main', tickets)).not.toContain('bird');
 	});
 
+	it("says the rules below are the base branch's, so a branch's own edit of them is not one", () => {
+		const withRules = reviewPrompt(feature, 'main', [], '## CLAUDE.md\n\nTabs.');
+		expect(withRules).toContain("the repo's rules below, as the base branch has them");
+		expect(reviewPrompt(feature, 'main', [])).not.toContain('as the base branch has them');
+	});
+
 	it('names the event payload block of a Source as data too', () => {
 		const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
 		const review = reviewPrompt(feature, 'main', tickets);

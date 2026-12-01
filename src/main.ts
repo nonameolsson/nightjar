@@ -275,6 +275,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		allowedCommands: config.allowedCommands,
 		signals: config.signals,
 		...(ready.rules === null ? {} : { rules: ready.rules }),
+		reviewFiles: {
+			...(config.review?.standards === undefined ? {} : { standards: config.review.standards }),
+			...(config.rules === undefined ? {} : { rules: config.rules })
+		},
 		...(config.plugins === undefined ? {} : { plugins: config.plugins }),
 		defaults: { model: config.model, effort: config.effort },
 		review: config.review,
