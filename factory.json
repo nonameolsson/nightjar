@@ -12,6 +12,7 @@
 	"conflicts": { "enabled": true },
 	"pullChecks": { "enabled": true },
 	"review": { "enabled": true },
+	"preflight": { "enabled": true },
 	"ports": { "count": 1, "env": ["PORT"] },
 	"workflows": {
 		"design-review": {
