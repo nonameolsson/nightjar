@@ -1,9 +1,9 @@
 // `nightjar ui`: a read-only page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events.
-import { watch as fsWatch, type FSWatcher } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
+import { watchFactory } from './factory-watch.js';
 import { lastRepo, ledgerPath } from './ledger.js';
 import { loadConfig } from './config.js';
 import {
@@ -2750,24 +2750,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		}
 	});
 
-	// The file change brings the event; the slow look also catches what no file says, a run whose process died.
-	let timer: NodeJS.Timeout | undefined;
-	const watch = (): FSWatcher | null => {
-		try {
-			return fsWatch(join(o.root, '.factory'), { recursive: true }, () => {
-				clearTimeout(timer);
-				timer = setTimeout(refresh, 50);
-			});
-		} catch {
-			// no .factory/ yet: the slow look finds it
-			return null;
-		}
-	};
-	let watcher = watch();
-	const slow = setInterval(() => {
-		watcher ??= watch();
-		refresh();
-	}, 2000);
+	// The file change brings the event; the slow look also catches what no file says, a run whose process died. The watch is the one `watchRun` uses.
+	const watcher = watchFactory(o.root, refresh);
 
 	return new Promise((done, fail) => {
 		// a port that is taken leaves nothing running behind it
@@ -2775,9 +2759,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.stop();
 			pulls?.stop();
 			onCodeHost?.stop();
-			clearInterval(slow);
-			clearTimeout(timer);
-			watcher?.close();
+			watcher.close();
 			fail(fault);
 		});
 		server.listen(o.port, HOST, () => {
@@ -2790,9 +2772,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						tracker?.stop();
 						pulls?.stop();
 						onCodeHost?.stop();
-						clearInterval(slow);
-						clearTimeout(timer);
-						watcher?.close();
+						watcher.close();
 						server.closeAllConnections();
 						server.close(() => ended());
 					})

@@ -11,8 +11,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { readRun, type BusySlot, type RunRead, type RunView } from './run.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+	readRun,
+	watchRun,
+	type BusySlot,
+	type RunRead,
+	type RunView,
+	type RunWatch
+} from './run.js';
 
 const FIXTURES = join(import.meta.dirname, 'run.fixtures');
 const now = () => new Date('2026-11-30T11:55:00.000Z');
@@ -324,6 +331,104 @@ describe('readRun', () => {
 		writeFileSync(join(root, '.factory', 'status.json'), '{ "at": ');
 		expect(supported(readRun(root, { alive: live, now })).run).toEqual({ state: 'never' });
 	});
+});
+
+describe('watchRun', () => {
+	const watches: RunWatch[] = [];
+	afterEach(() => {
+		for (const w of watches.splice(0)) w.close();
+	});
+
+	const statusOf = (root: string) => join(root, '.factory', 'status.json');
+	const changeStatus = (root: string, change: Record<string, unknown>) => {
+		const status = JSON.parse(readFileSync(statusOf(root), 'utf8')) as Record<string, unknown>;
+		writeFileSync(statusOf(root), `${JSON.stringify({ ...status, ...change })}\n`);
+	};
+	const spentOf = (read: RunRead | undefined) => (read?.supported ? read.spend.todayUsd : null);
+	const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+	// watches `root`, whose process is alive until `alive.now` says it is not
+	function watching(root: string) {
+		const reads: RunRead[] = [];
+		const alive = { now: true };
+		const watch = watchRun(root, (read) => reads.push(read), {
+			alive: () => alive.now,
+			now
+		});
+		watches.push(watch);
+		return { reads, alive, watch };
+	}
+
+	it('calls onChange with the view at the start, once', () => {
+		const root = fixture('format-1-with-slots');
+		const { reads } = watching(root);
+		expect(reads).toEqual([readRun(root, { alive: live, now })]);
+	});
+
+	it('calls onChange with the new view after the status file changes, within the debounce', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads } = watching(root);
+		await sleep(300);
+		changeStatus(root, { spentTodayUsd: 2.5 });
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+		expect(spentOf(reads[0])).toBe(1.5);
+		expect(spentOf(reads[1])).toBe(2.5);
+	});
+
+	it('does not call onChange for a rewrite that changes nothing the view shows', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads } = watching(root);
+		await sleep(300);
+		// the run's pid is no part of the public view
+		changeStatus(root, { pid: 4243 });
+		changeStatus(root, { pid: 4244 });
+		await sleep(400);
+		expect(reads).toHaveLength(1);
+		// the watch is still alive: a change the view shows still comes
+		changeStatus(root, { spentTodayUsd: 9 });
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+	});
+
+	it('calls onChange within the slow look when the run dies with no file change', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads, alive } = watching(root);
+		expect(reads[0]).toMatchObject({ run: { state: 'idle' } });
+		alive.now = false;
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 4000 });
+		expect(reads[1]).toMatchObject({ run: { state: 'stopped' } });
+	}, 10_000);
+
+	it('watches a .factory/ that appears after the watch starts, and calls onChange for it', async () => {
+		const root = fixture('never');
+		const { reads } = watching(root);
+		expect(reads[0]).toMatchObject({ run: { state: 'never' } });
+		mkdirSync(join(root, '.factory'));
+		cpSync(
+			join(FIXTURES, 'format-1-with-slots', 'factory', 'status.json'),
+			join(root, '.factory', 'status.json')
+		);
+		// the slow look finds .factory/, reads it and starts the file watch
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 4000 });
+		expect(reads[1]).toMatchObject({ run: { state: 'idle' }, slots: 3 });
+		// a change now comes from the file watch, well before the next slow look; the watch starts in the same tick as that read, so give it a moment to be ready
+		await sleep(300);
+		changeStatus(root, { spentTodayUsd: 7 });
+		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
+		expect(spentOf(reads[2])).toBe(7);
+	}, 10_000);
+
+	it('calls onChange no more after close, not for a file change and not for a dead process', async () => {
+		const root = fixture('format-1-with-slots');
+		const { reads, alive, watch } = watching(root);
+		watch.close();
+		changeStatus(root, { spentTodayUsd: 5 });
+		alive.now = false;
+		// past the slow look as well
+		await sleep(2400);
+		expect(reads).toHaveLength(1);
+		// closing twice is no fault
+		watch.close();
+	}, 10_000);
 });
 
 describe('the package surface of @nonameolsson/nightjar/run', () => {

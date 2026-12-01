@@ -1,6 +1,8 @@
 // @nonameolsson/nightjar/run: a client's read of a repo's run state (docs/adr/0015), projected from the reader the page uses. It loads no Adapter.
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { loadConfig, type Config } from './config.js';
+import { watchFactory } from './factory-watch.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
@@ -163,6 +165,42 @@ export function readRun(root: string, options: RunReadOptions = {}): RunRead {
 		...project(factoryOf(root, options)),
 		configuration,
 		trackerAccount
+	};
+}
+
+// What a client holds to stop watching.
+export interface RunWatch {
+	// stops the file watch and the slow look; `onChange` is not called after it
+	readonly close: () => void;
+}
+
+// Calls `onChange` with the repo's run state once at the start, then whenever it differs by value from the last one sent. A change under .factory/ brings a read within about 50 ms; a look every two seconds catches a run whose process died, and starts the file watch once .factory/ appears. Call `close` to stop; nothing runs after it.
+export function watchRun(
+	root: string,
+	onChange: (read: RunRead) => void,
+	options: RunReadOptions = {}
+): RunWatch {
+	let closed = false;
+	let last: RunRead | undefined;
+	const look = () => {
+		if (closed) return;
+		const read = readRun(root, options);
+		if (last !== undefined && isDeepStrictEqual(read, last)) return;
+		last = read;
+		onChange(read);
+	};
+	const watch = watchFactory(root, look);
+	try {
+		look();
+	} catch (fault) {
+		watch.close();
+		throw fault;
+	}
+	return {
+		close: () => {
+			closed = true;
+			watch.close();
+		}
 	};
 }
 
