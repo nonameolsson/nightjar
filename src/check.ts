@@ -1,13 +1,18 @@
-// The repo's check command; when it is red, its gate report goes to the fix round and the pull request.
+// The repo's check command; when it is red, its gate report goes to the fix round, and a short excerpt of it to the pull request.
 import { spawn } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
-import { gateReport, type Gate } from './gate.js';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { gateReport, plain, type Gate } from './gate.js';
 import type { Env } from './git.js';
 
 export interface CheckResult {
 	readonly ok: boolean;
+	// what a fix round gets on a red check (src/gate.ts): the output cut from the middle, and with a gate the failing tests and their error blocks; empty when green
 	readonly tail: string;
+	// what a person reads of a red check on the draft: the red stages, the failing tests, their files and the end of the output; the report stands in where there is none
+	readonly excerpt?: string;
+	// what tells this failure from another, whatever its timings (src/gate.ts)
+	readonly fingerprint?: string;
 	// the check never ran: the shell could not start it, or could not find or run a command it names (exit 126 or 127). A Session cannot fix the machine, so no fix round is spent on it.
 	readonly broken?: true;
 }
@@ -15,8 +20,18 @@ export interface CheckResult {
 // The shell's own exit codes for a command it could not run, and one it could not find.
 const COULD_NOT_RUN = new Set([126, 127]);
 
+// Where a red check's whole output is written, relative to the worktree, for a fix round to grep. Its folder holds a .gitignore of `*`, so it ignores itself and no commit ever holds it.
+export const CHECK_OUTPUT = '.factory/check/output.log';
+
 // Also runs the worktree setup command, with the environment the run hands every command.
 export type RunCheck = (command: string, cwd: string, env: Env) => Promise<CheckResult>;
+
+export interface CheckOptions {
+	// how to read the red output; none for the setup command, whose output is only cut
+	readonly gate?: Gate;
+	// where to write the whole output when the check is red, relative to `cwd`; a green check removes what a red one left
+	readonly save?: string;
+}
 
 // A stage log is read from inside the worktree only; real paths, so a symlink cannot point out of it.
 function readIn(cwd: string): (path: string) => string | null {
@@ -31,12 +46,29 @@ function readIn(cwd: string): (path: string) => string | null {
 	};
 }
 
+// The whole output, colour codes stripped, at `path` in `cwd`, in a folder that ignores itself; null removes it. Whether it was written: a report names no file it could not write.
+function saveOutput(cwd: string, path: string, output: string | null): boolean {
+	const file = join(cwd, path);
+	try {
+		if (output === null) {
+			rmSync(file, { force: true });
+			return false;
+		}
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(join(dirname(file), '.gitignore'), '*\n');
+		writeFileSync(file, plain(output));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 // The command is the repo's own, from its committed factory.json, so it runs through the shell.
 export function runCheck(
 	command: string,
 	cwd: string,
 	env: Env,
-	gate?: Gate
+	o: CheckOptions = {}
 ): Promise<CheckResult> {
 	return new Promise((done) => {
 		const child = spawn('sh', ['-c', command], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -49,16 +81,21 @@ export function runCheck(
 		child.on('error', (fault) =>
 			done({ ok: false, tail: `sh could not start: ${fault.message}`, broken: true })
 		);
-		child.on('close', (code) =>
-			done(
-				code === 0
-					? { ok: true, tail: '' }
-					: {
-							ok: false,
-							tail: gateReport(output, gate, readIn(cwd)),
-							...(code !== null && COULD_NOT_RUN.has(code) ? { broken: true as const } : {})
-						}
-			)
-		);
+		child.on('close', (code) => {
+			const ok = code === 0;
+			const saved = o.save !== undefined && saveOutput(cwd, o.save, ok ? null : output);
+			if (ok) {
+				done({ ok: true, tail: '' });
+				return;
+			}
+			const red = gateReport(output, o.gate, readIn(cwd), saved ? o.save : undefined);
+			done({
+				ok: false,
+				tail: red.report,
+				excerpt: red.excerpt,
+				fingerprint: red.fingerprint,
+				...(code !== null && COULD_NOT_RUN.has(code) ? { broken: true as const } : {})
+			});
+		});
 	});
 }

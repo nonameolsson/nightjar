@@ -54,6 +54,8 @@ import type {
 	StepRequest
 } from './coding-agent.js';
 import type { Env } from './git.js';
+import { CHECK_OUTPUT } from './check.js';
+import { gateReport } from './gate.js';
 import type { CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FOOTER } from './footer.js';
@@ -173,6 +175,8 @@ interface World {
 	// what every Session reports of the models it ran on, when set
 	models: readonly ModelUsage[] | undefined;
 	checkOk: boolean;
+	// what a red check prints, read by the real gate report with no gate set; unset, a red check reports one lint line
+	checkOutput: string | undefined;
 	// a failing check that never ran, as a missing command makes
 	checkBroken: boolean;
 	setupOk: boolean;
@@ -360,6 +364,7 @@ function worldOf(o: {
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
+		checkOutput: undefined,
 		checkBroken: false,
 		setupOk: true,
 		goneSessions: new Set(),
@@ -475,6 +480,15 @@ function deps(world: World): Deps {
 			world.checkEnvs.push(env);
 			if (world.checkBroken) {
 				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
+			}
+			if (!world.checkOk && world.checkOutput !== undefined) {
+				const red = gateReport(world.checkOutput, {}, () => null, CHECK_OUTPUT);
+				return Promise.resolve({
+					ok: false,
+					tail: red.report,
+					excerpt: red.excerpt,
+					fingerprint: red.fingerprint
+				});
 			}
 			const tail = `lint: 1 problem (run ${String(world.checks.length)})`;
 			return Promise.resolve({ ok: world.checkOk, tail });
@@ -1732,6 +1746,49 @@ describe('buildFeature', () => {
 			why: 'the check fails after #2',
 			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true })
 		});
+	});
+
+	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = [
+			'> app@1.0.0 check',
+			...Array.from({ length: 3000 }, (_, i) => `  build line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > adds',
+			'AssertionError: expected 3 to be 4',
+			'- Expected',
+			'+ Received',
+			' ❯ src/a.spec.ts:5:15',
+			'⎯⎯⎯⎯[1/1]⎯',
+			' Tests  1 failed | 9 passed (10)'
+		].join('\n');
+		await buildFeature(deps(world), setup(world), '1');
+
+		const [first] = askedOf(world, 'fix');
+		const report = first?.tail ?? '';
+		expect(report).toContain('Failing tests (1):\n- src/a.spec.ts > a > adds');
+		expect(report).toContain(
+			'Errors of the failing tests:\n\n FAIL  src/a.spec.ts > a > adds\nAssertionError: expected 3 to be 4\n- Expected\n+ Received\n ❯ src/a.spec.ts:5:15'
+		);
+		expect(report).toContain(`\`${CHECK_OUTPUT}\``);
+		// the head and the tail, with the middle cut
+		expect(report).toMatch(
+			/The output, \d+ of its 3008 lines cut from the middle:\n> app@1\.0\.0 check\n/
+		);
+		expect(report).toContain('Tests  1 failed | 9 passed (10)');
+		expect(report).not.toContain('build line 1500 ');
+		// the Logbook keeps the report the round got
+		const red = world.logbook.all().find((e) => e.kind === 'checkRed');
+		expect(red).toMatchObject({ report });
+
+		const body = world.host.pulls[0]?.body ?? '';
+		const section = body.split('## The check fails')[1]?.split('\n## ')[0] ?? '';
+		expect(section).toContain('Failing tests (1):\n- src/a.spec.ts > a > adds');
+		expect(section).toContain('Files: src/a.spec.ts');
+		expect(section).toContain('End of the output (last 40 lines):');
+		expect(section).not.toContain('Errors of the failing tests');
+		expect(section).not.toContain('> app@1.0.0 check');
+		expect(section.split('\n').length).toBeLessThan(60);
 	});
 
 	it('spends no fix round on a check that could not run, and says so to the person', async () => {
@@ -3466,6 +3523,34 @@ describe('the Pull-check pass in --watch', () => {
 		// then Feature 10, built as before
 		expect(rest.map((r) => r.kind)).toEqual(['build', 'review']);
 		expect(rest[0]).toMatchObject({ ticket: { id: '11' } });
+	});
+
+	it("gives the fix each failed Pull check's error blocks, and its log's head and tail within the check's budget", async () => {
+		const world = makeWorld();
+		const pull = await redDraft(world);
+		const log = [
+			'Run npm test',
+			...Array.from({ length: 1500 }, (_, i) => `  setup line ${String(i + 1)} ${'x'.repeat(40)}`),
+			' FAIL  src/a.spec.ts > a > reads TZ',
+			'Error: TZ is not set',
+			' ❯ src/a.spec.ts:3:9',
+			'⎯⎯⎯⎯[1/1]⎯',
+			'##[error]Process completed with exit code 1.'
+		].join('\n');
+		world.host.setChecks(pull, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: log }]
+		});
+		await queue(watch(world), false);
+
+		const tail = askedOf(world, 'fix')[0]?.tail ?? '';
+		expect(tail).toContain('## CI / test: job test, step Run npm test');
+		expect(tail).toContain(
+			'Errors of the failing tests:\n\n FAIL  src/a.spec.ts > a > reads TZ\nError: TZ is not set\n ❯ src/a.spec.ts:3:9'
+		);
+		expect(tail).toMatch(/The log, \d+ of its 1506 lines cut from the middle:\nRun npm test\n/);
+		expect(tail).toContain('##[error]Process completed with exit code 1.');
+		expect(tail).not.toContain('setup line 750 ');
 	});
 
 	it("resumes the head commit's Session while this machine has it, and starts no new one", async () => {

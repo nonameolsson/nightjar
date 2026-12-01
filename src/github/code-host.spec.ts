@@ -280,7 +280,7 @@ describe('GitHubCodeHost lists its drafts', () => {
 				{ name: 'Post Run actions/checkout@v4', conclusion: 'success' }
 			],
 			log: stamped(
-				...Array.from({ length: 150 }, (_, i) => `line ${String(i)}`),
+				...Array.from({ length: 2050 }, (_, i) => `line ${String(i)}`),
 				'FAIL src/a.spec.ts > a > works',
 				'##[error]Process completed with exit code 1.'
 			)
@@ -292,7 +292,7 @@ describe('GitHubCodeHost lists its drafts', () => {
 		const [failed] = checks.failed;
 		expect(failed).toMatchObject({ check: 'CI / test', job: 'test', step: 'Run npm test' });
 		const tail = (failed?.logTail ?? '').split('\n');
-		expect(tail).toHaveLength(100);
+		expect(tail).toHaveLength(2000);
 		expect(tail.at(-1)).toBe('##[error]Process completed with exit code 1.');
 		expect(tail).not.toContain('line 0');
 	});

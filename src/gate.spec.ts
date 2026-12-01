@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gateReport, type Gate } from './gate.js';
+import { gateReport, OUTPUT_CHARS, pullChecksReport, type Gate } from './gate.js';
 
 const ESC = '\u001b';
 const red = (text: string) => `${ESC}[31m${ESC}[1m${text}${ESC}[22m${ESC}[39m`;
@@ -31,9 +31,56 @@ const STAGED: Gate = {
 const logs: Record<string, string> = { '.cache/unit.log': LOG };
 const read = (path: string) => logs[path] ?? null;
 
+// Vitest's own output for a run with two failing tests, as `vitest run` prints it
+const vitest = (o: { duration?: string; start?: string } = {}) =>
+	[
+		'',
+		' RUN  v3.2.4 /work/app',
+		'',
+		` ${red('❯')} src/a.spec.ts (3 tests | 1 failed) 12ms`,
+		`   ${red('×')} a > adds 5ms`,
+		` ✓ src/c.spec.ts (4 tests) 3ms`,
+		` ${red('❯')} src/b.spec.ts (1 test | 1 failed) 4ms`,
+		'',
+		red('⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯'),
+		'',
+		` ${red('FAIL')}  src/a.spec.ts > a > adds`,
+		'AssertionError: expected 3 to be 4 // Object.is equality',
+		'',
+		'- Expected',
+		'+ Received',
+		'',
+		'- 4',
+		'+ 3',
+		'',
+		' ❯ src/a.spec.ts:5:15',
+		'      3| describe("a", () => {',
+		'      4|   it("adds", () => {',
+		'      5|     expect(add(1, 2)).toBe(4);',
+		'       |               ^',
+		'',
+		'⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯',
+		'',
+		` ${red('FAIL')}  src/b.spec.ts > b > reads the file`,
+		"Error: ENOENT: no such file or directory, open 'data.json'",
+		' ❯ readData src/b.ts:9:11',
+		' ❯ src/b.spec.ts:4:5',
+		'',
+		'⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯',
+		'',
+		' Test Files  2 failed | 1 passed (3)',
+		'      Tests  2 failed | 6 passed (8)',
+		`   Start at  ${o.start ?? '09:12:33'}`,
+		`   Duration  ${o.duration ?? '1.23s'} (transform 80ms, setup 0ms, collect 120ms, tests 19ms)`
+	].join('\n');
+
+// an output of `n` numbered lines, each about 100 characters
+const long = (n: number) =>
+	Array.from({ length: n }, (_, i) => `line ${String(i + 1)} ${'x'.repeat(90)}`).join('\n');
+
 describe('gateReport', () => {
-	it('names the red stage, and every failing test once from the stage log, before the end of the output', () => {
-		const report = gateReport(OUTPUT, STAGED, read);
+	it('names the red stage, and every failing test once from the stage log, before the output', () => {
+		const { report } = gateReport(OUTPUT, STAGED, read);
 		expect(report).toContain('Red: unit');
 		expect(report).not.toContain('Red: types');
 		expect(report).toContain(
@@ -48,16 +95,113 @@ describe('gateReport', () => {
 	});
 
 	it('carries no colour codes, and no line the ignore pattern matches', () => {
-		const report = gateReport(OUTPUT, STAGED, read);
-		expect(report).not.toContain(ESC);
-		expect(report).not.toMatch(/^budget:/m);
+		const { report, excerpt } = gateReport(OUTPUT, STAGED, read);
+		for (const text of [report, excerpt]) {
+			expect(text).not.toContain(ESC);
+			expect(text).not.toMatch(/^budget:/m);
+		}
 	});
 
-	it('ends with the last 40 lines of the output, and says so', () => {
-		const report = gateReport(OUTPUT, STAGED, read);
-		expect(report).toContain('End of the output (last 40 lines):');
-		expect(report).toContain('tail line 79');
-		expect(report).not.toContain('tail line 10\n');
+	it('keeps the whole output while it fits the budget, and says nothing was cut', () => {
+		expect(gateReport('one\ntwo\n', undefined, () => null).report).toBe('The output:\none\ntwo');
+		const { report } = gateReport(OUTPUT, STAGED, read);
+		expect(report).toContain('The output:\ntypes  green  3s');
+		expect(report).toContain('tail line 0\n');
+		expect(report).toContain('check: red in 18s');
+	});
+
+	it('with or without a gate, keeps the head and the tail of a long output within the budget, and says how many lines were cut from the middle', () => {
+		const gates: readonly (Gate | undefined)[] = [undefined, {}];
+		for (const gate of gates) {
+			const { report } = gateReport(long(1000), gate, () => null);
+			const cut = /The output, (\d+) of its 1000 lines cut from the middle:/.exec(report);
+			expect(cut).not.toBeNull();
+			const lines = Number(cut?.[1]);
+			expect(report).toContain(`… ${String(lines)} lines cut here …`);
+			expect(report).toMatch(/:\nline 1 x+\nline 2 x/);
+			expect(report).toMatch(/line 1000 x+$/);
+			expect(report).not.toContain('line 500 ');
+			// about the budget: neither far over it nor far under it
+			expect(report.length).toBeLessThanOrEqual(OUTPUT_CHARS + 200);
+			expect(report.length).toBeGreaterThan(OUTPUT_CHARS - 500);
+			// the head and the tail are about even
+			const head = report.split('… ')[0] ?? '';
+			expect(head.length).toBeGreaterThan(OUTPUT_CHARS / 2 - 500);
+		}
+	});
+
+	it("gives each failing test of Vitest's output its error block, with no gate configured", () => {
+		const { report } = gateReport(vitest(), {}, () => null);
+		expect(report).toContain(
+			'Failing tests (2):\n- src/a.spec.ts > a > adds\n- src/b.spec.ts > b > reads the file'
+		);
+		expect(report).toContain(
+			[
+				'Errors of the failing tests:',
+				'',
+				' FAIL  src/a.spec.ts > a > adds',
+				'AssertionError: expected 3 to be 4 // Object.is equality',
+				'',
+				'- Expected',
+				'+ Received',
+				'',
+				'- 4',
+				'+ 3',
+				'',
+				' ❯ src/a.spec.ts:5:15'
+			].join('\n')
+		);
+		expect(report).toContain(
+			[
+				' FAIL  src/b.spec.ts > b > reads the file',
+				"Error: ENOENT: no such file or directory, open 'data.json'",
+				' ❯ readData src/b.ts:9:11',
+				' ❯ src/b.spec.ts:4:5',
+				'',
+				'The output:'
+			].join('\n')
+		);
+		// a block ends at Vitest's rule, which it leaves out
+		expect(report.split('The output:')[0]).not.toContain('⎯');
+	});
+
+	it('cuts a long error block, and gives a test its block once, from the run that has one', () => {
+		const output = [
+			' FAIL  src/a.spec.ts > a',
+			' FAIL  src/a.spec.ts > a',
+			'Error: big',
+			...Array.from({ length: 100 }, (_, i) => `  at frame ${String(i)}`),
+			'⎯⎯⎯⎯[1/1]⎯'
+		].join('\n');
+		const { report } = gateReport(output, {}, () => null);
+		const blocks = report.split('The output')[0] ?? '';
+		expect(blocks.match(/ FAIL {2}src\/a\.spec\.ts > a/g)).toHaveLength(1);
+		expect(blocks).toContain('Error: big\n  at frame 0');
+		// the test's line, the message and 38 frames make its 40 lines
+		expect(blocks).toContain('  at frame 37\n… 62 more lines of it in the output');
+		expect(blocks).not.toContain('at frame 38');
+	});
+
+	it('gives the error blocks from a red stage log, and from a failingTest pattern the repo configures', () => {
+		const tap = 'not ok 1 - parses\n  ---\n  message: bad token\n  ...\nok 2 - prints';
+		const { report } = gateReport(tap, { failingTest: '^not ok \\d+ - (.+)$' }, () => null);
+		expect(report).toContain('Failing tests (1):\n- parses');
+		expect(report).toContain('not ok 1 - parses\n  ---\n  message: bad token');
+		const staged = gateReport(OUTPUT, STAGED, read).report;
+		expect(staged).toContain(' FAIL  src/a.spec.ts > a > opens the dialog\n  noise line 0');
+	});
+
+	it('adds no code excerpt for an error that names a file, line and column', () => {
+		const output = "src/a.ts:3:7 - error TS2339: Property 'click' does not exist";
+		expect(gateReport(output, {}, () => null).report).toBe(`The output:\n${output}`);
+	});
+
+	it('names the file the whole output was written to, when it was', () => {
+		const saved = '.factory/check/output.log';
+		expect(gateReport(long(1000), {}, () => null, saved).report).toContain(
+			`The whole output, without colour codes, is in \`${saved}\``
+		);
+		expect(gateReport(long(1000), {}, () => null).report).not.toContain('whole output');
 	});
 
 	it('finds failing tests in the whole output by default, with no stages configured', () => {
@@ -68,7 +212,7 @@ describe('gateReport', () => {
 			' FAIL  src/a.spec.ts > one',
 			'done'
 		].join('\n');
-		const report = gateReport(output, {}, () => null);
+		const { report } = gateReport(output, {}, () => null);
 		expect(report).toContain('Failing tests (2):\n- src/a.spec.ts > one\n- src/b.spec.ts > two');
 		expect(report).not.toContain('Red:');
 	});
@@ -78,42 +222,117 @@ describe('gateReport', () => {
 			'unit.log': ' FAIL  a > kept\n FAIL  budget: dropped\n'
 		};
 		const gate = { stages: { red: '^(\\S+)\\s+red\\b', log: '{stage}.log' }, ignore: 'budget' };
-		expect(gateReport('types  green\n', gate, () => null)).not.toContain('Red:');
-		const report = gateReport('unit  red\n', gate, (path) => logs[path] ?? null);
+		expect(gateReport('types  green\n', gate, () => null).report).not.toContain('Red:');
+		const { report } = gateReport('unit  red\n', gate, (path) => logs[path] ?? null);
 		expect(report).toContain('- a > kept');
 		expect(report).not.toContain('dropped');
 	});
 
-	it('takes the test name from the failingTest pattern the repo configures', () => {
-		const output = 'not ok 1 - parses\nok 2 - prints\nnot ok 3 - exits';
-		const report = gateReport(output, { failingTest: '^not ok \\d+ - (.+)$' }, () => null);
-		expect(report).toContain('Failing tests (2):\n- parses\n- exits');
-	});
-
-	it('names a red stage it has no test names for, and keeps the tail', () => {
+	it('names a red stage it has no test names for, and keeps the output', () => {
 		const output = 'types  red  3s\nunit   green  2s\nsrc/a.ts:3:1 Error: no\ncheck: red in 5s';
-		const report = gateReport(output, STAGED, () => null);
+		const { report } = gateReport(output, STAGED, () => null);
 		expect(report).toContain('Red: types');
 		expect(report).not.toContain('Failing tests');
 		expect(report).toContain('src/a.ts:3:1 Error: no');
 	});
 
-	it('gives a check with one stage and no pattern the plain tail, without colour codes', () => {
-		const output = [
-			...Array.from({ length: 100 }, (_, i) => `line ${String(i)}`),
-			`${red('error')}: it broke`
-		].join('\n');
-		const report = gateReport(output, undefined, () => null);
-		expect(report).toBe(
-			`End of the output (last 40 lines):\n${[
-				...Array.from({ length: 39 }, (_, i) => `line ${String(i + 61)}`),
-				'error: it broke'
-			].join('\n')}`
+	it('reads no failing test without a gate, as for the setup command', () => {
+		const { report } = gateReport(' FAIL  setup > step', undefined, () => null);
+		expect(report).toBe('The output:\n FAIL  setup > step');
+	});
+});
+
+describe("gateReport's excerpt, for a person on the draft", () => {
+	it('names the red stage, the failing tests and the files their failing lines name, then the end of the output', () => {
+		const { excerpt } = gateReport(vitest(), { stages: { red: '^(\\S+)\\s+red\\b' } }, () => null);
+		expect(excerpt).toContain(
+			'Failing tests (2):\n- src/a.spec.ts > a > adds\n- src/b.spec.ts > b > reads the file'
 		);
+		expect(excerpt).toContain('Files: src/a.spec.ts, src/b.spec.ts, src/b.ts');
+		expect(excerpt).toMatch(/End of the output:\n[\s\S]*Duration {2}1\.23s/);
+		// no error block: the fix round has those
+		expect(excerpt).not.toContain('Errors of the failing tests');
+		const staged = gateReport(OUTPUT, STAGED, read).excerpt;
+		expect(staged).toMatch(/^Red: unit[^\n]*\n\nFailing tests \(3\):/);
+		expect(staged).toContain('Files: src/a.spec.ts, src/b.spec.ts, src/c.spec.ts');
 	});
 
-	it('does not say the output was cut when it fits', () => {
-		const report = gateReport('one\ntwo\n', undefined, () => null);
-		expect(report).toBe('End of the output:\none\ntwo');
+	it('stays short however long the output and however many tests fail', () => {
+		const output = [
+			...Array.from({ length: 300 }, (_, i) => ` FAIL  src/t${String(i)}.spec.ts > works`),
+			long(2000)
+		].join('\n');
+		const { excerpt, report } = gateReport(output, {}, () => null);
+		expect(excerpt.split('\n').length).toBeLessThan(70);
+		expect(excerpt).toContain('- and 290 more');
+		expect(excerpt).toContain(', and 290 more');
+		expect(excerpt).toContain('line 2000 ');
+		expect(report).toContain('- and 200 more');
+	});
+
+	it('names the files of type errors, and none in node_modules or outside the worktree', () => {
+		const output = [
+			'src/a.ts(3,7): error TS2339: Property click does not exist',
+			'src/b.ts:4:1 - error TS2304: Cannot find name x',
+			'  at node_modules/vite/dist/x.js:1:2 error',
+			'  at /usr/lib/node/x.js:1:2 error',
+			'src/c.ts:9:1 is fine'
+		].join('\n');
+		expect(gateReport(output, {}, () => null).excerpt).toContain('Files: src/a.ts, src/b.ts\n');
+	});
+});
+
+describe("gateReport's failure fingerprint", () => {
+	const print = (output: string, gate: Gate | undefined = {}) =>
+		gateReport(output, gate, () => null).fingerprint;
+
+	it('is the same for two outputs that differ only in timings and durations', () => {
+		expect(print(vitest({ duration: '1.23s', start: '09:12:33' }))).toBe(
+			print(vitest({ duration: '987ms', start: '14:01:02' }))
+		);
+		const untested = (s: string) =>
+			`compiling\nbuild took ${s}\n2026-11-04T06:53:39.123Z done\nexit 1`;
+		expect(print(untested('3.2s'), undefined)).toBe(print(untested('12 seconds'), undefined));
+		expect(print(untested('3.2s'), undefined)).not.toBe(print('compiling\nexit 2', undefined));
+	});
+
+	it('is the set of failing tests when any are named, in any order', () => {
+		const one = ' FAIL  a > one\n FAIL  b > two';
+		expect(print(one)).toBe(print(' FAIL  b > two\nother noise\n FAIL  a > one'));
+		expect(print(one)).not.toBe(print(' FAIL  a > one'));
+	});
+
+	it('is the red stages when no test is named, and the end of the output when neither is', () => {
+		const gate = { stages: { red: '^(\\S+)\\s+red\\b' } };
+		expect(print('types  red\nsrc/a.ts:1 one', gate)).toBe(
+			print('types  red\nsrc/b.ts:9 two', gate)
+		);
+		expect(print('types  red', gate)).not.toBe(print('unit  red', gate));
+		expect(print('src/a.ts:1 one')).not.toBe(print('src/b.ts:9 two'));
+	});
+});
+
+describe('pullChecksReport', () => {
+	it('gives each failed Pull check its job and step, its failing tests with their error blocks, and its log within the same budget', () => {
+		const report = pullChecksReport([
+			{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: vitest() },
+			{ check: 'CI / big', job: 'big', step: 'Run it', logTail: long(1000) },
+			{ check: 'sonar', job: '', step: '', logTail: 'Coverage is 40%' }
+		]);
+		expect(
+			report.startsWith(
+				'Red: CI / test, CI / big, sonar\n\n## CI / test: job test, step Run npm test'
+			)
+		).toBe(true);
+		expect(report).toContain('Failing tests (2):\n- src/a.spec.ts > a > adds');
+		expect(report).toContain(
+			'Errors of the failing tests:\n\n FAIL  src/a.spec.ts > a > adds\nAssertionError'
+		);
+		expect(report).toMatch(
+			/## CI \/ big: job big, step Run it\n\nThe log, \d+ of its 1000 lines cut from the middle:/
+		);
+		expect(report).toContain('line 1000 ');
+		expect(report).toContain('## sonar\n\nThe log:\nCoverage is 40%');
+		expect(report).not.toContain(ESC);
 	});
 });

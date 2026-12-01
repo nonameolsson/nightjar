@@ -336,6 +336,7 @@ type Step =
 	| Halt
 	| {
 			readonly kind: 'red';
+			// what the draft shows of the red check: its short excerpt, not the fix round's whole report
 			readonly tail: string;
 			// the fix rounds that ran on the Ticket before the run stopped
 			readonly rounds: number;
@@ -1432,7 +1433,7 @@ class FeatureRun {
 		if (!check.ok) {
 			return {
 				kind: 'red',
-				tail: check.tail,
+				tail: check.excerpt ?? check.tail,
 				rounds: fixed.rounds ?? 0,
 				...(check.broken === true ? { broken: true } : {})
 			};

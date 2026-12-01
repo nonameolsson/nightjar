@@ -18,7 +18,7 @@ import {
 	type FeatureOutcome,
 	type Setup
 } from './build.js';
-import { runCheck } from './check.js';
+import { CHECK_OUTPUT, runCheck } from './check.js';
 import { checkMachine, Refusal, type Ready } from './checks.js';
 import { codingAgent } from './coding-agent.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -306,7 +306,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		tracker: adapters.tracker,
 		codeHost: adapters.codeHost,
 		codingAgent: codingAgent(setup, session),
-		runCheck: (command, cwd, env) => runCheck(command, cwd, env, config.gate ?? {}),
+		runCheck: (command, cwd, env) =>
+			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: CHECK_OUTPUT }),
 		runSetup: runCheck,
 		serve: startServe,
 		spend,
