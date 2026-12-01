@@ -269,7 +269,8 @@ describe('nightjar init on GitHub', () => {
 			'ready-for-agent',
 			'agent-working',
 			'needs-info',
-			'ready-for-human'
+			'ready-for-human',
+			'factory-explore'
 		]) {
 			expect(github.repoLabelNames()).toContain(name);
 			expect(out).toContain(`nightjar: created the label ${name}`);
@@ -703,7 +704,7 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 		expect(shown).toContain('    \t"check": "make check",');
 		expect(shown).toContain('    \t\t"repo": "acme/widgets"');
 		expect(shown).toContain(
-			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human'
+			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore'
 		);
 		expect(shown).toContain('    GitHub CLI for the Tracker, on acme/widgets');
 		expect(shown).toContain('    GitHub CLI for the Code host, on o/r');
@@ -1013,7 +1014,7 @@ describe('nightjar init --dry-run', () => {
 			'      \t\t"make check"',
 			'      \t]',
 			'      }',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -1264,7 +1265,7 @@ describe('nightjar init on a terminal', () => {
 			'  write:',
 			'    factory.json',
 			'    .gitignore, adding the line .factory/',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',

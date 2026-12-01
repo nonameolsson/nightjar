@@ -23,7 +23,8 @@ const CONFIGURED: SignalNames = {
 	ready: 'agent-may-build',
 	working: 'agent-on-it',
 	needsInfo: 'agent-asks',
-	human: 'for-a-person'
+	human: 'for-a-person',
+	explore: 'look-into-it'
 };
 
 // A project name with a space, as many have, so every address must encode it.

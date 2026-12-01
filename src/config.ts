@@ -356,8 +356,19 @@ const Signals = z
 		ready: signalName(DEFAULT_SIGNAL_NAMES.ready, 'A Ticket that is ready to be built'),
 		working: signalName(DEFAULT_SIGNAL_NAMES.working, 'Nightjar is working on it'),
 		needsInfo: signalName(DEFAULT_SIGNAL_NAMES.needsInfo, 'Nightjar needs an answer to go on'),
-		human: signalName(DEFAULT_SIGNAL_NAMES.human, 'A person has to take it from here')
+		human: signalName(DEFAULT_SIGNAL_NAMES.human, 'A person has to take it from here'),
+		explore: signalName(
+			DEFAULT_SIGNAL_NAMES.explore,
+			'The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building'
+		)
 	})
+	.refine(
+		(s) =>
+			[s.go, s.ready, s.working, s.needsInfo, s.human].every(
+				(name) => name.trim().toLowerCase() !== s.explore.trim().toLowerCase()
+			),
+		{ path: ['explore'], error: 'this name is another Signal’s; explore needs a mark of its own' }
+	)
 	.prefault({})
 	.meta({
 		description:

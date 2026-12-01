@@ -436,8 +436,18 @@ describe('Signal names in factory.json', () => {
 			ready: 'ready-for-agent',
 			working: 'agent-working',
 			needsInfo: 'needs-info',
-			human: 'ready-for-human'
+			human: 'ready-for-human',
+			explore: 'factory-explore'
 		});
+	});
+
+	it('renames the explore Signal, and refuses it a name another Signal has', () => {
+		write({ ...VALID, signals: { explore: 'look-into-it' } });
+		expect(loadConfig(root).signals.explore).toBe('look-into-it');
+		write({ ...VALID, signals: { explore: 'factory-go' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*another Signal/m);
+		write({ ...VALID, signals: { explore: 'wontfix' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*never reads or sets/m);
 	});
 
 	it('renames one Signal and leaves the rest at their defaults', () => {

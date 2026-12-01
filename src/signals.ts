@@ -1,5 +1,5 @@
 // The Signals (GLOSSARY.md): shown under names a Tracker configures, never as tracker states (docs/adr/0002).
-export const SIGNALS = ['go', 'ready', 'working', 'needsInfo', 'human'] as const;
+export const SIGNALS = ['go', 'ready', 'working', 'needsInfo', 'human', 'explore'] as const;
 
 export type Signal = (typeof SIGNALS)[number];
 
@@ -11,7 +11,8 @@ export const DEFAULT_SIGNAL_NAMES: SignalNames = {
 	ready: 'ready-for-agent',
 	working: 'agent-working',
 	needsInfo: 'needs-info',
-	human: 'ready-for-human'
+	human: 'ready-for-human',
+	explore: 'factory-explore'
 };
 
 // Triage roles of someone else's process: Nightjar never reads or sets them, so no Signal may take one.

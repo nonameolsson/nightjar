@@ -50,7 +50,8 @@ const DEFAULT_SIGNALS = {
 	ready: 'ready-for-agent',
 	working: 'agent-working',
 	needsInfo: 'needs-info',
-	human: 'ready-for-human'
+	human: 'ready-for-human',
+	explore: 'factory-explore'
 };
 
 const github = (workflows: string[] = []) => ({

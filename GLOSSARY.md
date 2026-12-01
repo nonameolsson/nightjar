@@ -55,12 +55,20 @@ _Avoid_: trigger, automation, integration, hook, feed
 ### Steering
 
 **Signal**:
-One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to steer a build: the Go, ready, working, needs info, needs a person. Each Tracker shows a Signal in its own way (a label, a tag), under a name the repo configures, and never as a tracker state.
+One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to steer a build: the Go, ready, working, needs info, needs a person, explore (six in all). Each Tracker shows a Signal in its own way (a label, a tag), under a name the repo configures, and never as a tracker state.
 _Avoid_: label, tag, status (when the generic mark is meant)
 
 **Go**:
 The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in one place only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
+
+**Explore**:
+The Signal by which a person tells Nightjar to investigate an open issue assigned to them, Feature or not, instead of building it. `factory-explore` by default. Its own mark, never shared with another Signal or a triage role. It starts an Exploration under the same claim as the Go: the issue is assigned to the machine's person and carries the Signal (docs/adr/0017).
+_Avoid_: investigate label, agent:explore
+
+**Exploration**:
+One sandboxed Session that investigates an issue and posts its findings as one comment: the cause, how to reproduce it, the probable fix and its side effects. Nothing is committed and no pull request opens.
+_Avoid_: investigation, spike
 
 **Trusted comment**:
 A comment on a Feature or Ticket whose author Nightjar trusts, so it reaches the Coding agent. No other comment does.

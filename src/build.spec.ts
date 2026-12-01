@@ -1090,7 +1090,8 @@ describe('the Preflight', () => {
 						ready: 'ready-for-agent',
 						working: 'agent-working',
 						needsInfo: 'ask-me',
-						human: 'ready-for-human'
+						human: 'ready-for-human',
+						explore: 'factory-explore'
 					}
 				}),
 				'1'

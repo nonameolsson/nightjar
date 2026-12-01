@@ -369,6 +369,12 @@
 					"description": "A person has to take it from here",
 					"type": "string",
 					"pattern": "\\S"
+				},
+				"explore": {
+					"default": "factory-explore",
+					"description": "The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building",
+					"type": "string",
+					"pattern": "\\S"
 				}
 			},
 			"additionalProperties": false

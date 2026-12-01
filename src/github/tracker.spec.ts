@@ -35,7 +35,8 @@ const MINE: SignalNames = {
 	ready: 'queued',
 	working: 'bot-busy',
 	needsInfo: 'bot-asks',
-	human: 'over-to-you'
+	human: 'over-to-you',
+	explore: 'dig-in'
 };
 
 describe('GitHubTracker', () => {

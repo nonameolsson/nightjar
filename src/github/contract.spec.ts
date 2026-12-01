@@ -39,7 +39,8 @@ const CONFIGURED: SignalNames = {
 	ready: 'agent-may-build',
 	working: 'agent-on-it',
 	needsInfo: 'agent-asks',
-	human: 'for-a-person'
+	human: 'for-a-person',
+	explore: 'look-into-it'
 };
 
 // With a trusted list every author gets write access, so only the list can make the world's trust.
