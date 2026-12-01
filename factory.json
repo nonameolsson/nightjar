@@ -13,6 +13,7 @@
 	"pullChecks": { "enabled": true },
 	"review": { "enabled": true },
 	"preflight": { "enabled": true },
+	"publish": true,
 	"ports": { "count": 1, "env": ["PORT"] },
 	"workflows": {
 		"design-review": {
