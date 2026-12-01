@@ -3030,8 +3030,10 @@ describe('nightjar ui Logbook page', () => {
 		const page = drawn();
 		expect(page).toContain('<h1>Logbook</h1> <span>#261</span>');
 		expect(page).toContain('<p class="meta">3 Sessions, $3.00</p>');
+		// the whole Logbook, under the run view, holds every entry in order
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
 		const where = (s: string) => {
-			const i = page.indexOf(s);
+			const i = list.indexOf(s);
 			expect(i, s).toBeGreaterThan(-1);
 			return i;
 		};
@@ -3053,7 +3055,8 @@ describe('nightjar ui Logbook page', () => {
 	it('gives each Session its kind, Ticket, outcome, cost and duration, its summary folded, and a link to its page', () => {
 		seed();
 		const page = drawn();
-		const build = page.split('<li class="session">')[1] ?? '';
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		const build = list.split('<li class="session">')[1] ?? '';
 		expect(build).toContain('<a class="open" href="/sessions/sess-1">Open the build Session</a>');
 		const fields = [
 			'<dt>Kind</dt><dd>build</dd>',
@@ -3072,6 +3075,35 @@ describe('nightjar ui Logbook page', () => {
 		// a Session over the whole Feature has no Ticket, and one with no transcript here says so
 		expect(page).toContain('<dt>Ticket</dt><dd>the whole Feature</dd>');
 		expect(page).toContain('No transcript of this Session on this machine.');
+	});
+
+	it('opens on where the build stands and the map of its parts, beside what it cost, above the whole Logbook', () => {
+		seed();
+		const page = drawn();
+		const order = [
+			'<p class="lb-standing">',
+			'<section class="wf-card wf-loop" aria-labelledby="run" data-view="map"',
+			'<svg class="wm-svg" role="group" aria-label="The parts of the build"',
+			'<div class="wf-side"><section class="wf-card" aria-labelledby="about">',
+			'<h2 id="all">Every entry</h2>',
+			'<ol class="book" aria-label="Logbook">'
+		].map((p) => {
+			expect(page.indexOf(p), p).toBeGreaterThan(-1);
+			return page.indexOf(p);
+		});
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+		expect(page).toContain('<strong>Pull request open</strong> Draft pull request opened');
+		const titles = [...page.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).slice(1);
+		expect(titles).toEqual(['Start', 'Ticket #266', 'Review', 'Draft pull request']);
+		// the map keeps the part the person opened, and the view, when the Logbook comes again
+		const scripts = page
+			.split('<script>')
+			.slice(1)
+			.map((c) => c.split('</script>')[0] ?? '');
+		expect(
+			scripts.some((c) => c.includes("if (typeof mapRestore === 'function') mapRestore();"))
+		).toBe(true);
+		expect(scripts.some((c) => c.includes('function mapRestore()'))).toBe(true);
 	});
 
 	it("draws the Feature detail panel's section from the same items, with no summary, and each transcript opening in a tab of its own", () => {

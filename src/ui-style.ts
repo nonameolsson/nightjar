@@ -438,6 +438,27 @@ header .wm-default { color: var(--ink); display: inline; font-size: 11.5px; font
 .wm-stage { fill: var(--muted); font: 500 12px var(--sans); }
 .wm-bracket, .wm-flow { fill: none; stroke: var(--muted); }
 .wm-head { fill: var(--muted); }
+.lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 8px; margin: 2px 0 0; }
+.lb-standing strong { font-weight: 600; }
+.lb-done { fill: var(--built); }
+.lb-live { fill: none; stroke: var(--blue); stroke-width: 1.5; }
+.lb-live-half { fill: var(--blue); }
+.lb-handed { fill: var(--ask); }
+.lb-bang { fill: none; stroke: var(--on-fill); stroke-linecap: round; stroke-width: 1.6; }
+.lb-failed { fill: none; stroke: var(--fault); stroke-width: 1.5; }
+.lb-cross { stroke: var(--fault); stroke-linecap: round; stroke-width: 1.5; }
+.lb-neutral { fill: var(--pending); }
+.lb-now .wm-name { font-weight: 600; }
+.lb-cost { font-size: 12.5px; margin-top: 6px; }
+.lb-cost :is(td, th) { padding: 5px 0; white-space: normal; }
+.lb-cost td:last-child { text-align: right; }
+.lb-cost td span { color: var(--muted); }
+.lb-cost tbody tr { height: auto; }
+.lb-cost tbody tr:hover { background: none; }
+.lb-cost tfoot th { border-bottom: 0; font-weight: 600; text-align: left; }
+.lb-cost tfoot td { border-bottom: 0; font-weight: 600; }
+.lb-all { margin-top: 16px; }
+.wf-box .book { margin-top: 12px; }
 .wm-line { color: var(--muted); font-size: 12.5px; margin: 8px 0; }
 .wm-fault { color: var(--fault); }
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } }

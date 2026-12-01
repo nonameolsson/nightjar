@@ -89,6 +89,8 @@ import {
 	type StandingAnswer
 } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
+import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './ui-logbook-map.js';
+import { MAP_SCRIPT } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
@@ -2302,6 +2304,7 @@ new EventSource(panels.dataset.events).onmessage = (e) => {
 	const href = was && was.tagName === 'A' ? was.getAttribute('href') : null;
 	const fold = was && was.tagName === 'SUMMARY' && was.parentNode ? was.parentNode.dataset.key : null;
 	panels.innerHTML = JSON.parse(e.data);
+	if (typeof mapRestore === 'function') mapRestore();
 	for (const d of panels.querySelectorAll('details[data-key]')) if (opened.includes(d.dataset.key)) d.open = true;
 	const back = href ? Array.from(panels.querySelectorAll('a[href]')).find((a) => a.getAttribute('href') === href)
 		: fold ? Array.from(panels.querySelectorAll('details[data-key]')).find((d) => d.dataset.key === fold)?.querySelector('summary')
@@ -2338,7 +2341,7 @@ const place = () => { scroller.tabIndex = flow.matches ? -1 : 0; };
 place();
 flow.addEventListener('change', place);
 </script>
-${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n`}</body>
+${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n<script>${MAP_SCRIPT}</script>\n`}</body>
 </html>
 `;
 }
@@ -2464,10 +2467,21 @@ function logbookDecision(entry: LogbookEntry, key: string, links: Links): string
 	return `<li class="decision ${entry.kind}"><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
 }
 
+// The Feature's build in flight, if it is building now.
+function liveBuild(view: FactoryView, feature: string): Building | null {
+	const doing = view.status?.doing;
+	if (doing?.kind !== 'building' || doing.feature !== feature || !running(view)) return null;
+	return doing;
+}
+
+// A decision's line, its Signal names and commands set as code.
+const decisionLine = (entry: LogbookEntry, links: Links) =>
+	escape(decisionText(entry, links.signals).line).replace(/`([^`]*)`/g, '<code>$1</code>');
+
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
 function buildingNow(view: FactoryView, feature: string): string {
-	const doing = view.status?.doing;
-	if (doing?.kind !== 'building' || doing.feature !== feature || !running(view)) return '';
+	const doing = liveBuild(view, feature);
+	if (doing === null) return '';
 	return `<li class="live"><p><span class="label">Building now</span> ${stepLine(doing)} ${sessionLink(doing.session)}</p></li>`;
 }
 
@@ -2481,11 +2495,19 @@ export function logbookMain(
 	const title = titlesOf(view).get(book.feature);
 	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
-	const itemHtml = (item: LogbookView['items'][number], i: number) =>
+	// a Session's summary shows in its part under the map and in the whole list, read once
+	const summaries = new Map<LoggedSession, SessionView['lines']>();
+	const summary = (session: LoggedSession) => {
+		const had = summaries.get(session) ?? summaryOf(session);
+		summaries.set(session, had);
+		return had;
+	};
+	const itemHtml = (item: LogbookView['items'][number], key: string) =>
 		item.kind === 'session'
-			? logbookSession(item.session, `i${String(i)}`, links, summaryOf(item.session))
-			: logbookDecision(item.entry, `i${String(i)}`, links);
-	const items = book.items.map(itemHtml).join('');
+			? logbookSession(item.session, key, links, summary(item.session))
+			: logbookDecision(item.entry, key, links);
+	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`)).join('');
+	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature);
 	let note = '';
 	if (book.items.length === 0 && live === '') {
@@ -2494,10 +2516,32 @@ export function logbookMain(
 		note = `<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
 	const list = items + live;
-	return (
+	const head =
 		`<header><h1>Logbook</h1> <span>${idHtml(book.feature, links)}${title === undefined ? '' : ` ${escape(title)}`}</span></header>` +
-		`<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>${note}` +
-		(list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`)
+		`<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`;
+	const parts = partsOf(book, doing);
+	if (parts.length === 0) {
+		return head + note + (list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`);
+	}
+	const entries: EntriesHtml = (part, key) =>
+		part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)).join('');
+	const standing = standingLine(
+		parts,
+		book,
+		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
+		(entry) => decisionLine(entry, links)
+	);
+	return (
+		head +
+		standing +
+		'<div class="wf-body">' +
+		runCard(parts, entries) +
+		`<div class="wf-side">${aboutCard(book, stampHtml)}</div>` +
+		'</div>' +
+		'<section class="wf-card lb-all" aria-labelledby="all"><h2 id="all">Every entry</h2>' +
+		note +
+		(list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`) +
+		'</section>'
 	);
 }
 

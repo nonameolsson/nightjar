@@ -956,7 +956,7 @@ describe('nightjar ui Workflows page', () => {
 		expect(design).toMatch(
 			/<script>[^<]*querySelectorAll\('\.wf-box'\)[^<]*p\.hidden = p !== panel/
 		);
-		expect(design).toMatch(/<script>[^<]*loop\.dataset\.view = b\.dataset\.show/);
+		expect(design).toMatch(/<script>[^<]*loop\.dataset\.view = view/);
 		// no id is another map's anchor or the page's
 		const everyId = all(design, /<section class="wf-box" id="([^"]+)"/g);
 		expect(everyId.some((i) => ids(html).includes(i))).toBe(false);

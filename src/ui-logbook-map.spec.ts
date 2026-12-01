@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
+import type { Decision, Place } from './logbook.js';
+import type { Building } from './status.js';
+import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
+
+let minute = 0;
+const at = () => new Date(Date.UTC(2026, 0, 1, 9, (minute += 1))).toISOString();
+const decision = (entry: Decision & Place): LogbookItem => ({
+	kind: 'decision',
+	entry: { at: at(), feature: '9', ...entry }
+});
+const session = (over: Partial<LoggedSession> = {}): LogbookItem => ({
+	kind: 'session',
+	session: {
+		id: `s${String(minute)}`,
+		at: at(),
+		kind: 'build',
+		ticket: '1',
+		outcome: 'built',
+		costUsd: 1,
+		durationMs: 60_000,
+		transcript: '/dev/null',
+		...over
+	}
+});
+const book = (...items: LogbookItem[]): LogbookView => ({ feature: '9', recorded: true, items });
+const shape = (b: LogbookView, live: Building | null = null) =>
+	partsOf(b, live).map((p) => ({
+		name: p.name,
+		state: p.state,
+		said: p.said,
+		visits: p.visits,
+		items: p.items.length
+	}));
+
+// a build of two Tickets, the first red once, a Step, the Review asking for changes and its round, then the pull request
+const whole = () =>
+	book(
+		decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: 'design' }),
+		decision({ kind: 'signal', signal: 'working', on: true }),
+		decision({ kind: 'ticketStarted', ticket: '1' }),
+		session(),
+		decision({ kind: 'checkRed', report: 'x', round: 1, rounds: 3, ticket: '1' }),
+		session({ kind: 'fix', outcome: 'round 1', costUsd: 0.5 }),
+		decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+		decision({ kind: 'ticketStarted', ticket: '2' }),
+		session({ ticket: '2' }),
+		decision({ kind: 'ticketBuilt', commit: 'def', ticket: '2' }),
+		session({ kind: 'step', ticket: null, outcome: 'round 1' }),
+		session({ kind: 'step', ticket: null, outcome: 'round 2' }),
+		decision({
+			kind: 'stepVerdict',
+			workflow: 'design',
+			step: 'Polish',
+			verdict: 'done',
+			left: []
+		}),
+		session({ kind: 'review', ticket: null, outcome: 'changes' }),
+		decision({ kind: 'review', verdict: 'changes', summary: 'Needs a test.', issues: [] }),
+		session({ kind: 'fix', ticket: null, outcome: 'round 1' }),
+		decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created: true })
+	);
+
+describe('the parts of a build on its Logbook page', () => {
+	it('splits the Logbook into the parts a build went through, in order, each with how it stands', () => {
+		expect(shape(whole())).toEqual([
+			{ name: 'Start', state: 'neutral', said: 'started', visits: 1, items: 2 },
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 5 },
+			{ name: 'Ticket #2', state: 'done', said: 'built', visits: 1, items: 3 },
+			// a Step's rounds come before its verdict, which names them
+			{ name: 'Polish', state: 'done', said: 'done', visits: 1, items: 3 },
+			{ name: 'Review', state: 'neutral', said: 'asked for changes', visits: 1, items: 2 },
+			// a fix round on no Ticket after the Review is a Review round
+			{ name: 'Review rounds', state: 'neutral', said: 'round 1', visits: 1, items: 1 },
+			{ name: 'Draft pull request', state: 'done', said: 'opened', visits: 1, items: 1 }
+		]);
+	});
+
+	it('marks a part handed to a person, thrown away or stopped, and counts the visits of a part the build came back to', () => {
+		const parts = shape(
+			book(
+				decision({ kind: 'ticketStarted', ticket: '1' }),
+				session(),
+				decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' }),
+				decision({ kind: 'ticketStarted', ticket: '2' }),
+				session({ ticket: '2' }),
+				decision({ kind: 'ticketStarted', ticket: '1' }),
+				decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' }),
+				decision({ kind: 'fault', place: 'setup', why: 'no disk', passing: false })
+			)
+		);
+		expect(parts.map((p) => [p.name, p.state, p.said, p.visits])).toEqual([
+			['Ticket #1', 'failed', 'stopped by a fault', 2],
+			['Ticket #2', 'neutral', 'started', 1]
+		]);
+	});
+
+	it('marks the part building now, and adds it when the Logbook has nothing for it yet', () => {
+		const live = { kind: 'building', ticket: '2', step: 'build' } as Building;
+		const started = book(decision({ kind: 'ticketStarted', ticket: '1' }), session());
+		expect(shape(started, live).at(-1)).toEqual({
+			name: 'Ticket #2',
+			state: 'live',
+			said: 'building now',
+			visits: 1,
+			items: 0
+		});
+		const review = { kind: 'building', ticket: null, step: 'reviewRound' } as Building;
+		expect(shape(started, review).at(-1)?.name).toBe('Review rounds');
+	});
+
+	it('shows a build before the Logbook kept decisions by its Sessions, each part standing as its last Session ended', () => {
+		const old: LogbookView = {
+			...book(session(), session({ kind: 'fix', outcome: 'round 1 gave up' })),
+			recorded: false
+		};
+		expect(shape(old)).toEqual([
+			{ name: 'Ticket #1', state: 'neutral', said: 'round 1 gave up', visits: 1, items: 2 }
+		]);
+	});
+});
+
+describe('the run card', () => {
+	const entries = (items: readonly { at: number }[], key: string) =>
+		items.map((i) => `<li data-key="${key}-${String(i.at)}"></li>`).join('');
+
+	it('draws a box per part left to right, a loop over a Ticket with fix rounds, a row per part in the table, and opens the last part', () => {
+		const parts = partsOf(whole(), null);
+		const card = runCard(parts, entries);
+		const titles = [...card.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]);
+		expect(titles).toEqual(parts.map((p) => p.name));
+		const xs = [...card.matchAll(/<rect class="wm-box" x="([\d.]+)"/g)].map((m) => Number(m[1]));
+		expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+		const loops = [...card.matchAll(/<text class="wm-loop"[^>]*>([^<]*)<\/text>/g)].map(
+			(m) => m[1]
+		);
+		expect(loops).toEqual(['1 fix round', '2 rounds']);
+		expect([...card.matchAll(/<td><a href="#(part-\d+)"/g)].map((m) => m[1])).toEqual(
+			parts.map((_, i) => `part-${String(i + 1)}`)
+		);
+		// one detail shows, the last part's, with its entries keyed apart from the whole list
+		expect(card.match(/<section class="wf-box" id="part-\d+" aria-label="[^"]+">/g)).toEqual([
+			'<section class="wf-box" id="part-7" aria-label="Draft pull request">'
+		]);
+		expect(card).toContain('data-first="part-7"');
+		expect(card).toContain('<li data-key="m1-2"></li>');
+		expect(runCard([], entries)).toBe('');
+	});
+
+	it('draws each state with a mark of its own shape, and says it in words', () => {
+		const card = runCard(partsOf(whole(), null), entries);
+		expect(card).toMatch(/<circle class="lb-done"/);
+		expect(card).toMatch(/<circle class="lb-neutral"/);
+		expect(card).toContain('<tspan class="wm-who" x="');
+		expect(card).toContain('>built </tspan>');
+		expect(card).toContain('<ul class="wf-legend" aria-label="Legend">');
+	});
+
+	it('says where the build stands: building now, or the last decision that left it with a person or opened its pull request', () => {
+		const parts = partsOf(whole(), null);
+		const said = () => 'Draft pull request opened';
+		expect(standingLine(parts, whole(), null, said)).toContain(
+			'<strong>Pull request open</strong> Draft pull request opened'
+		);
+		expect(standingLine(parts, whole(), 'Ticket 2 of 3', said)).toContain(
+			'<strong>Building now</strong> Ticket 2 of 3'
+		);
+		expect(standingLine([], book(), null, said)).toBe('');
+	});
+
+	it('says what the build is and what its Sessions cost, by kind', () => {
+		const about = aboutCard(whole(), (at) => at.slice(11, 16));
+		expect(about).toContain('<dt>Branch</dt><dd><code>nightjar/9</code></dd>');
+		expect(about).toContain('<dt>By</dt><dd>the Go</dd>');
+		expect(about).toContain('href="https://example.test/pull/9"');
+		expect(about).toContain('<td>build <span>× 2</span></td><td>$2.00</td>');
+		expect(about).toContain('<td>fix round <span>× 2</span></td><td>$1.50</td>');
+		expect(about).toMatch(/Total, 7m 00s in Sessions<\/th><td>\$6\.50<\/td>/);
+	});
+});

@@ -15,6 +15,15 @@ import { escapeHtml as escape } from './markdown.js';
 import { why } from './say.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
+import {
+	arrowSvg,
+	loopSvg,
+	MAP_SCRIPT,
+	mapRegion,
+	n,
+	nameLines,
+	viewSwitchHead
+} from './ui-map.js';
 
 // The page's address on the server.
 export const WORKFLOWS_PATH = '/workflows';
@@ -599,48 +608,8 @@ const TOP = 46;
 // the way in: a person's diamond and "Go", then the line into the first box
 const ENTRY_W = 56;
 const FIRST_X = ENTRY_W + 28;
-// the characters of a 13px name that fit on one line of a box
-const FITS = 16;
-// a name takes at most two lines in its box; the whole name is in its detail
-const NAME_LINES = 2;
 // how far a mark's words sit in from the box's edge, past the mark
 const MARK_W = 16;
-
-// A name broken into lines that fit a box, at spaces where it can be, else mid-word.
-function wrap(text: string, fits = FITS): string[] {
-	const lines: string[] = [];
-	let line = '';
-	for (const word of text.split(/\s+/).filter((w) => w !== '')) {
-		let rest = word;
-		while (rest.length > fits) {
-			if (line !== '') lines.push(line);
-			lines.push(rest.slice(0, fits));
-			line = '';
-			rest = rest.slice(fits);
-		}
-		const next = line === '' ? rest : `${line} ${rest}`;
-		if (next.length > fits) {
-			lines.push(line);
-			line = rest;
-		} else {
-			line = next;
-		}
-	}
-	if (line !== '') lines.push(line);
-	return lines.length === 0 ? [''] : lines;
-}
-
-// A name in at most two lines, the second ending in an ellipsis when it runs on.
-function nameLines(name: string): string[] {
-	const lines = wrap(name);
-	if (lines.length <= NAME_LINES) return lines;
-	const kept = lines.slice(0, NAME_LINES);
-	const last = kept[NAME_LINES - 1] ?? '';
-	kept[NAME_LINES - 1] = `${last.slice(0, FITS - 1)}…`;
-	return kept;
-}
-
-const n = (value: number) => String(Math.round(value * 10) / 10);
 
 const nameOf = (map: WorkflowMap) => map.workflow ?? 'No Workflow';
 
@@ -716,24 +685,17 @@ function boxSvg(b: MapBox, x: number, height: number, id: string): string {
 	);
 }
 
-// The line from `x1` to `x2` along `y`, with its arrowhead.
-function arrowSvg(x1: number, x2: number, y: number): string {
-	return `<path class="wm-flow" d="M${n(x1)} ${n(y)}H${n(x2 - 5)}"/><path class="wm-head" d="M${n(x2 - 6)} ${n(y - 4)}V${n(y + 4)}L${n(x2)} ${n(y)}Z"/>`;
-}
-
 // A box's own round: a dashed line out of its top, up over to the box it returns to (itself, or the Review for the Review rounds) and down into it, with its words over the line. A round on a box that is off is dotted, with a hollow head.
-function loopSvg(c: Cap, from: number, to: number): string {
+function capLoopSvg(c: Cap, from: number, to: number): string {
 	const onItself = from === to;
-	const start = onItself ? from + BOX_W - 28 : from + BOX_W / 2;
-	const end = onItself ? from + 28 : to + BOX_W / 2 + 16;
-	const off = c.off ? ' wm-return-off' : '';
-	const head = c.off ? 'wm-head-off' : 'wm-return-head';
-	const middle = (start + end) / 2;
-	return (
-		`<path class="wm-return${off}" d="M${n(start)} ${n(TOP)}V${n(LOOP_Y)}H${n(end)}V${n(TOP - 6)}"/>` +
-		`<path class="${head}" d="M${n(end - 4)} ${n(TOP - 6)}L${n(end)} ${n(TOP)}L${n(end + 4)} ${n(TOP - 6)}Z"/>` +
-		`<text class="wm-loop" x="${n(middle)}" y="${n(LOOP_Y - 6)}" text-anchor="middle">${escape(loopText(c))}</text>`
-	);
+	return loopSvg({
+		start: onItself ? from + BOX_W - 28 : from + BOX_W / 2,
+		end: onItself ? from + 28 : to + BOX_W / 2 + 16,
+		top: TOP,
+		y: LOOP_Y,
+		text: loopText(c),
+		off: c.off
+	});
 }
 
 // A bracket under each run of boxes that one stage of the Steps bar counts, with the stage's name under it.
@@ -770,7 +732,7 @@ function mapSvg(map: WorkflowMap): string {
 		const c = drawnCap(b);
 		if (c === undefined) return [];
 		const to = map.boxes.findIndex((t) => t.kind === c.returnsTo);
-		return [loopSvg(c, xs[i] ?? 0, c.returnsTo === b.kind ? (xs[i] ?? 0) : (xs[to] ?? 0))];
+		return [capLoopSvg(c, xs[i] ?? 0, c.returnsTo === b.kind ? (xs[i] ?? 0) : (xs[to] ?? 0))];
 	});
 	const below = TOP + height + 12;
 	const width = (xs.at(-1) ?? FIRST_X) + BOX_W + 2;
@@ -884,11 +846,8 @@ function loopHtml(map: WorkflowMap): string {
 	const panels = map.boxes.map((b, i) => boxPanel(b, boxId(map, i), i === open)).join('');
 	return (
 		`<section class="wf-card wf-loop" aria-labelledby="loop" data-view="map" data-first="${escape(boxId(map, open))}">` +
-		'<div class="wf-card-head"><h2 id="loop">The build loop</h2>' +
-		'<div class="wf-views" role="group" aria-label="Show the loop as">' +
-		'<button type="button" data-show="table" aria-pressed="false">Table</button>' +
-		'<button type="button" data-show="map" aria-pressed="true">Map</button></div></div>' +
-		`<div class="wf-map" tabindex="0" role="region" aria-label="The map, scrolls sideways">${mapSvg(map)}</div>` +
+		viewSwitchHead('loop', 'The build loop', 'the loop') +
+		mapRegion(mapSvg(map)) +
 		tableHtml(map) +
 		legendHtml(map) +
 		`<div class="wf-boxes">${panels}</div></section>`
@@ -960,36 +919,6 @@ function peopleCard(map: WorkflowMap): string {
 	);
 }
 
-// Following a box's link, in the drawing, the table or the Steps, opens its detail under the map and marks its box; the Map and Table switch shows one or the other.
-const LOOP_SCRIPT = `
-const loop = document.querySelector('.wf-loop');
-const select = (id) => {
-	const panel = id ? document.getElementById(id) : null;
-	if (!loop || !panel || !panel.classList.contains('wf-box')) return false;
-	for (const p of loop.querySelectorAll('.wf-box')) p.hidden = p !== panel;
-	for (const a of document.querySelectorAll('[data-box]')) {
-		const on = a.dataset.box === id;
-		a.classList.toggle('wm-on', on);
-		if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
-	}
-	return true;
-};
-document.addEventListener('click', (e) => {
-	const a = e.target instanceof Element ? e.target.closest('a[data-box]') : null;
-	if (a && select(a.dataset.box)) {
-		e.preventDefault();
-		history.replaceState(null, '', '#' + encodeURIComponent(a.dataset.box));
-	}
-	const b = e.target instanceof Element ? e.target.closest('button[data-show]') : null;
-	if (b && loop) {
-		loop.dataset.view = b.dataset.show;
-		for (const x of loop.querySelectorAll('button[data-show]')) x.setAttribute('aria-pressed', String(x === b));
-	}
-});
-addEventListener('hashchange', () => select(decodeURIComponent(location.hash.slice(1))));
-if (!select(decodeURIComponent(location.hash.slice(1))) && loop) select(loop.dataset.first);
-`;
-
 // One Workflow's page, by its map's anchor: the other Workflows to go to, its name and how a Feature gets it, then the build loop beside what the Workflow adds and where a person comes in. Null when no map has the anchor.
 export async function workflowMain(
 	root: string,
@@ -1009,7 +938,7 @@ export async function workflowMain(
 			loopHtml(map) +
 			`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>` +
 			'</div>' +
-			`<script>${LOOP_SCRIPT}</script>`
+			`<script>${MAP_SCRIPT}</script>`
 	};
 }
 // What a Feature gets this map by.
