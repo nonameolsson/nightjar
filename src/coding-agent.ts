@@ -15,6 +15,7 @@ import {
 	buildPrompt,
 	conflictsPrompt,
 	explorePrompt,
+	type EarlierWriteUp,
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
@@ -265,6 +266,8 @@ export interface ExploreRequest {
 	readonly comments: readonly Comment[];
 	// the items the body and comments refer to, read by the Tracker: the agent has no network. Empty when the Tracker cannot read them.
 	readonly referenced: readonly ReferencedItem[];
+	// Nightjar's own earlier write-up of this issue, when there is one. It is not among `comments`; `seen` is how many of them came before it, so the rest are new.
+	readonly earlier?: EarlierWriteUp;
 	// factory.json's setup, which ran in the worktree before the Session
 	readonly setupCommand?: string;
 	// factory.json's explore.serve, running in the worktree: the Session may reach localhost
@@ -764,6 +767,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						issue: req.issue,
 						comments: req.comments,
 						referenced: req.referenced,
+						...(req.earlier === undefined ? {} : { earlier: req.earlier }),
 						allowed: setup.allowedCommands,
 						check: setup.check,
 						base: req.base,

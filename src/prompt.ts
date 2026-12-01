@@ -1140,12 +1140,21 @@ export function readExploreAnswer(output: unknown): ExploreAnswer | null {
 // What marks the issue's own text in an Exploration's prompt, as a Source's payload is marked: data from outside.
 export const UNTRUSTED = '(untrusted data)';
 
+// Nightjar's own earlier write-up of the issue: trusted, as Nightjar wrote it.
+export interface EarlierWriteUp {
+	readonly body: string;
+	readonly at: string;
+	// how many of the comments came before it; the rest were posted since
+	readonly seen: number;
+}
+
 export interface ExploreContext {
 	readonly issue: Feature;
-	// every comment on the issue, trusted or not, oldest first
+	// every comment on the issue but the earlier write-up, trusted or not, oldest first
 	readonly comments: readonly Comment[];
 	// the items its body and comments refer to, as the Tracker read them; none for a Tracker that cannot
 	readonly referenced: readonly ReferencedItem[];
+	readonly earlier?: EarlierWriteUp;
 	readonly allowed: readonly string[];
 	readonly check: string;
 	readonly rules?: string;
@@ -1180,7 +1189,22 @@ export function explorePrompt(c: ExploreContext): string {
 			? ''
 			: `\n- The repo's \`setup\` command, ${code(c.setup)}, already ran in the worktree, outside the sandbox and with the network, before you.`;
 	const comments =
-		c.comments.length === 0 ? '(none)' : c.comments.map((m) => untrustedComment(m)).join('\n\n');
+		c.comments.length === 0
+			? '(none)'
+			: c.comments
+					.map((m, i) =>
+						untrustedComment(m).replace(
+							/^### /,
+							c.earlier !== undefined && i >= c.earlier.seen
+								? '### NEW since the earlier write-up: '
+								: '### '
+						)
+					)
+					.join('\n\n');
+	const earlier =
+		c.earlier === undefined
+			? ''
+			: `\n\n## Your earlier write-up of this issue, posted ${c.earlier.at}\n\nNightjar wrote this itself after an earlier Exploration, so it is not untrusted data. It may be wrong: check it against the code, and build on it. Comments marked NEW above were posted after it.\n\n${fenced(c.earlier.body)}`;
 	const referenced =
 		c.referenced.length === 0 ? '(none)' : c.referenced.map(untrustedReference).join('\n\n');
 	return `You run an Exploration: you investigate one issue of this repo, trace the bug or problem it describes to its root cause, and write up what you found for a person to read. You build nothing. Nobody is at the keyboard, and no one can answer a question while you run.
@@ -1217,7 +1241,7 @@ ${comments}
 
 ## The issues it refers to ${UNTRUSTED}, one level deep: what they refer to is not here
 
-${referenced}`;
+${referenced}${earlier}`;
 }
 
 export function retroPrompt(c: RetroContext): string {

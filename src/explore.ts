@@ -12,13 +12,13 @@ import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { exploreFailedStep, exploredStep, nextStepText, type NextStep } from './next-step.js';
 import { leasePorts } from './ports.js';
-import { fenced, type ExploreAnswer } from './prompt.js';
+import { fenced, type EarlierWriteUp, type ExploreAnswer } from './prompt.js';
 import { say, why } from './say.js';
 import { startServe, type Serve, type Served } from './serve.js';
 import { runSession } from './session.js';
 import type { SignalNames } from './signals.js';
 import type { Entry, Spend } from './spend.js';
-import type { ItemId, ReferencedItem, Tracker } from './tracker.js';
+import type { Comment, ItemId, ReferencedItem, Tracker } from './tracker.js';
 import { exploreFolder, openScratch, worktreesFor, type Scratch } from './worktree.js';
 
 // The hidden last line of an Exploration's write-up, by which a later Exploration finds it among the issue's comments.
@@ -161,6 +161,26 @@ async function prepare(d: ExploreDeps, id: ItemId, scratch: Scratch): Promise<Pr
 	return { ok: true, served };
 }
 
+// The issue's comments with Nightjar's latest earlier write-up taken out of them, and that write-up. It is the newest comment by the signed-in person that ends with the marker: anyone else's comment imitating the marker is only a comment.
+export function splitEarlier(
+	all: readonly Comment[],
+	me: string
+): { readonly comments: readonly Comment[]; readonly earlier?: EarlierWriteUp } {
+	const at = all.findLastIndex(
+		(c) => samePerson(c.author, me) && c.body.trimEnd().endsWith(EXPLORATION_MARKER)
+	);
+	const found = all[at];
+	if (found === undefined) return { comments: all };
+	return {
+		comments: all.filter((_, i) => i !== at),
+		earlier: {
+			body: found.body.trimEnd().slice(0, -EXPLORATION_MARKER.length).trimEnd(),
+			at: found.at,
+			seen: at
+		}
+	};
+}
+
 // The most issues an Exploration reads that its subject refers to.
 export const MAX_REFERENCED = 5;
 
@@ -200,7 +220,7 @@ export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 	const budgetUsd = Math.min(d.usd, left.usd);
 	const issue = await d.tracker.feature(id);
 	// all of them: a bug's reporter is often outside the trusted list, and the prompt marks every one as untrusted data
-	const comments = await d.tracker.comments(id);
+	const { comments, earlier } = splitEarlier(await d.tracker.comments(id), await d.tracker.me());
 	const referenced = await referencedBy(d, id);
 	await d.tracker.addSignal(id, 'working');
 	d.say(
@@ -227,6 +247,7 @@ export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 				issue,
 				comments,
 				referenced,
+				...(earlier === undefined ? {} : { earlier }),
 				...(d.setupCommand === undefined ? {} : { setupCommand: d.setupCommand }),
 				...(d.serveCommand === undefined ? {} : { serve: d.serveCommand })
 			});
