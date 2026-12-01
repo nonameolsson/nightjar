@@ -187,6 +187,15 @@ describe('fixPrompt', () => {
 		expect(fix).toContain('fix round 2 of 3');
 		expect(fix).toContain('lint: 1 problem');
 	});
+
+	it('asks for the parts of the check that run in the sandbox before the answer, and no blind test edit', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).toContain('Before you answer, run the parts of the check that run here');
+		expect(fix).toContain('typecheck and lint');
+		expect(fix).toContain(
+			'Change a test you cannot run here only where the output below shows why'
+		);
+	});
 });
 
 describe('readConflictsAnswer', () => {
