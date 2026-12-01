@@ -2310,13 +2310,51 @@ new EventSource(panels.dataset.events).onmessage = (e) => {
 };
 `;
 
-// A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again.
+// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from.
+const SESSION_SCRIPT = `
+const panels = document.getElementById('panels');
+const scroller = document.getElementById('scroll');
+const head = document.getElementById('session-head');
+const log = document.getElementById('log');
+const none = document.getElementById('none');
+let shown = head.innerHTML;
+let next = Number(panels.dataset.from);
+let ended = false;
+// the box that scrolls: the region, or the page itself where the region does not (a short or narrow window)
+const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : document.scrollingElement);
+const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
+const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
+if (next > 0) toEnd();
+function follow() {
+	const source = new EventSource(panels.dataset.events + '?from=' + next);
+	source.onmessage = (e) => {
+		const got = JSON.parse(e.data);
+		const stay = atEnd();
+		if (got.head !== shown) { head.innerHTML = got.head; shown = got.head; }
+		if (got.items !== '') log.insertAdjacentHTML('beforeend', got.items);
+		next = got.next;
+		none.hidden = log.children.length > 0;
+		if (stay) toEnd();
+		if (got.done) { ended = true; source.close(); }
+	};
+	// a dropped stream is asked for again from the line the page has reached, never from the one it was drawn with
+	source.onerror = () => {
+		source.close();
+		if (!ended) setTimeout(follow, 1000);
+	};
+}
+follow();
+`;
+
+// A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again, `script` what it runs to take it, and `from` where a followed page stands in what it follows.
 function shell(
 	title: string,
 	region: string,
 	main: string,
 	links: Links,
-	events: string | null = null
+	events: string | null = null,
+	script: string = LOGBOOK_SCRIPT,
+	from: string | null = null
 ): string {
 	return `<!doctype html>
 <html lang="en">
@@ -2329,7 +2367,7 @@ function shell(
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
 <div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a></nav>${elsewhere(links)}</div>
-<div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}>${main}</main></div>
+<div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}${from === null ? '' : ` data-from="${from}"`}>${main}</main></div>
 <script>
 const scroller = document.getElementById('scroll');
 const flow = matchMedia('(max-height: 480px), (max-width: 400px)');
@@ -2337,7 +2375,7 @@ const place = () => { scroller.tabIndex = flow.matches ? -1 : 0; };
 place();
 flow.addEventListener('change', place);
 </script>
-${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n`}</body>
+${events === null ? '' : `<script>${script}</script>\n`}</body>
 </html>
 `;
 }
@@ -2369,10 +2407,9 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// The transcript in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
-function transcriptHtml(lines: SessionView['lines']): string {
-	if (lines.length === 0) return '<p class="empty">The transcript has nothing to show yet.</p>';
-	const items = lines
+// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+function transcriptItems(lines: SessionView['lines']): string {
+	return lines
 		.map((line) => {
 			const text = escape(line.text);
 			if (line.kind === 'text') return `<li class="text"><p>${text}</p></li>`;
@@ -2381,20 +2418,85 @@ function transcriptHtml(lines: SessionView['lines']): string {
 			return `<li class="result"><details><summary>Result <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${text}</pre></details></li>`;
 		})
 		.join('');
-	return `<ol class="log" aria-label="Transcript">${items}</ol>`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session.
-export function sessionPage(session: SessionView, links: Links = NO_LINKS): string {
-	const runs =
-		session.runs.length === 0
-			? '<p class="empty">The ledger has no line for this Session.</p>'
-			: session.runs.map((r) => sessionRun(r, links)).join('');
-	return sessionShell(
+function transcriptHtml(lines: SessionView['lines']): string {
+	if (lines.length === 0) return `<p class="empty">${NO_TRANSCRIPT_TEXT}</p>`;
+	return `<ol class="log" aria-label="Transcript">${transcriptItems(lines)}</ol>`;
+}
+
+const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
+
+// A Session is followed while the ledger has no line for it and the run that writes it is going. A fix round resumes a Session, so one the ledger already has a line for reads as ended.
+export function sessionFollowing(session: SessionView | null, view: FactoryView): boolean {
+	return session !== null && session.runs.length === 0 && running(view);
+}
+
+// What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
+function sessionHead(session: SessionView, links: Links, live: boolean): string {
+	let runs: string;
+	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
+	else if (live) runs = '<p class="empty">The ledger has no line for this Session yet.</p>';
+	else runs = '<p class="empty">The ledger has no line for this Session.</p>';
+	const state = live ? ' <span class="state" role="status">running</span>' : '';
+	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
+}
+
+// `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
+export function sessionPage(session: SessionView, links: Links = NO_LINKS, live = false): string {
+	const head = sessionHead(session, links, live);
+	if (!live) {
+		return sessionShell(
+			`nightjar: Session ${session.id}`,
+			`${head}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
+			links
+		);
+	}
+	const log = `<ol class="log" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
+	return shell(
 		`nightjar: Session ${session.id}`,
-		`<header><h1>Session</h1> <span>${escape(session.id)}</span></header>${runs}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
-		links
+		'Session',
+		`<div id="session-head">${head}</div><h2 class="part">Transcript</h2>${log}`,
+		links,
+		`/sessions/${session.id}/events`,
+		SESSION_SCRIPT,
+		String(session.lines.length)
 	);
+}
+
+// What one event of a followed Session brings: its head again when it changed, the transcript lines from `from` on (`next` is how many the transcript has now), and whether the Session has ended, after which nothing more is sent.
+export interface SessionUpdate {
+	readonly head: string;
+	readonly from: number;
+	readonly items: string;
+	readonly next: number;
+	readonly done: boolean;
+}
+
+// The update for a followed Session from line `from`; `session` null is a transcript that is no longer on this machine.
+export function sessionUpdate(
+	session: SessionView | null,
+	view: FactoryView,
+	from: number,
+	links: Links = NO_LINKS
+): SessionUpdate {
+	if (session === null) {
+		return {
+			head: '<header><h1>Session not found</h1></header><p class="empty">There is no transcript for this Session on this machine.</p>',
+			from,
+			items: '',
+			next: from,
+			done: true
+		};
+	}
+	const live = sessionFollowing(session, view);
+	return {
+		head: sessionHead(session, links, live),
+		from,
+		items: transcriptItems(session.lines.slice(from)),
+		next: session.lines.length,
+		done: !live
+	};
 }
 
 // A Session id with no transcript on this machine
@@ -2650,24 +2752,38 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(readLogbook(o.root, feature), factoryNow(), linksFor(o.root, origin));
-	const send = (res: ServerResponse, panels: string) =>
-		res.write(`data: ${JSON.stringify(panels)}\n\n`);
+	const send = (res: ServerResponse, panels: string, json = false) =>
+		res.write(`data: ${json ? panels : JSON.stringify(panels)}\n\n`);
 
 	// each page that listens: what it shows (`key`, drawn once per refresh for all its listeners) and what it was sent last
 	interface Client {
 		readonly key: string;
 		readonly render: () => string;
+		// a stream that has said its last ends after it
+		readonly over: (() => boolean) | undefined;
+		// `render` gives JSON already, not text to encode
+		readonly json: boolean;
 		last: string;
 	}
 	const clients = new Map<ServerResponse, Client>();
-	const listen = (res: ServerResponse, key: string, render: () => string) => {
+	const listen = (
+		res: ServerResponse,
+		key: string,
+		render: () => string,
+		how: { over?: () => boolean; json?: boolean } = {}
+	) => {
 		res.writeHead(200, {
 			'content-type': 'text/event-stream',
 			'cache-control': 'no-store'
 		});
 		const first = render();
-		send(res, first);
-		clients.set(res, { key, render, last: first });
+		const json = how.json === true;
+		send(res, first, json);
+		if (how.over?.() === true) {
+			res.end();
+			return;
+		}
+		clients.set(res, { key, render, over: how.over, json, last: first });
 		res.on('close', () => clients.delete(res));
 	};
 	// pushes to a page only when what it shows has changed
@@ -2678,8 +2794,37 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			drawn.set(client.key, now);
 			if (now === client.last) continue;
 			client.last = now;
-			send(res, now);
+			send(res, now, client.json);
+			if (client.over?.() === true) {
+				clients.delete(res);
+				res.end();
+			}
 		}
+	};
+	// A followed Session's stream: the lines added since it last sent, from line `from` on, and then nothing once the ledger has its line or the run has stopped. Each stream keeps its own place, so its key is its own.
+	let followers = 0;
+	const followSession = (res: ServerResponse, id: string, from: number) => {
+		let sent = from;
+		let previous = '';
+		let shown: string | null = null;
+		let done = false;
+		const render = () => {
+			if (done) return previous;
+			const update = sessionUpdate(
+				readSession(o.root, id),
+				factoryNow(),
+				sent,
+				linksFor(o.root, origin)
+			);
+			// nothing new: the line sent last again, which is not sent twice
+			if (!update.done && update.items === '' && update.head === shown) return previous;
+			sent = update.next;
+			shown = update.head;
+			done = update.done;
+			previous = JSON.stringify(update);
+			return previous;
+		};
+		listen(res, `/sessions/${id}#${String(followers++)}`, render, { over: () => done, json: true });
 	};
 	const html = (res: ServerResponse, status: number, live: boolean) =>
 		res.writeHead(status, {
@@ -2741,17 +2886,35 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
-			const id = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
+			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
+			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
+			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {
 				res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
 				res.end('Not a Session id\n');
 				return;
 			}
+			if (more.length > 0 || (events !== undefined && events !== 'events')) {
+				res.writeHead(404).end();
+				return;
+			}
 			const session = readSession(o.root, id);
+			if (events !== undefined) {
+				if (session === null) {
+					res.writeHead(404).end();
+				} else {
+					// the line the page was drawn up to, from which the stream goes on
+					const from = Number(searchOf(req.url).get('from'));
+					followSession(res, id, Number.isInteger(from) && from > 0 ? from : 0);
+				}
+				return;
+			}
 			const links = linksFor(o.root, origin);
-			html(res, session === null ? 404 : 200, false);
-			const page = session === null ? noSessionPage(id, links) : sessionPage(session, links);
+			const live = sessionFollowing(session, factoryNow());
+			html(res, session === null ? 404 : 200, live);
+			let page: string;
+			if (session === null) page = noSessionPage(id, links);
+			else page = sessionPage(session, links, live);
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

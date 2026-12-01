@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2959,6 +2966,239 @@ describe('nightjar ui Session page', () => {
 		expect(rendered('sess-1')).toContain(
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
 		);
+	});
+
+	describe('following a running Session', () => {
+		const building = () =>
+			status().doing({
+				kind: 'building',
+				feature: '261',
+				title: 'Logbook',
+				ticket: '266',
+				step: 'build',
+				round: null,
+				rounds: null,
+				session: 'sess-1',
+				startedAt: at.toISOString(),
+				tickets: [{ id: '266', title: 'Session page', state: 'building' }]
+			});
+		const grow = (line: unknown) =>
+			appendFileSync(join(logs(), 'sess-1.jsonl'), `\n${JSON.stringify(line)}`);
+		const eventsUrl = (query = '') =>
+			`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1/events${query}`;
+		// the next event of a stream: what it brings, or null when the stream has ended
+		const next = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+			const { value, done } = await reader.read();
+			if (done) return null;
+			const text = new TextDecoder().decode(value);
+			expect(text).toMatch(/^data: /);
+			return JSON.parse(text.slice('data: '.length)) as {
+				head: string;
+				from: number;
+				items: string;
+				next: number;
+				done: boolean;
+			};
+		};
+
+		it('opens its own events while the ledger has no line for the Session and the run is going', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1`);
+			expect(got.headers.get('content-security-policy')).toContain("connect-src 'self'");
+			const page = await got.text();
+			expect(page).toContain(
+				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events" data-from="1">'
+			);
+			expect(page).toContain('<span class="state" role="status">running</span>');
+			expect(page).toContain('The ledger has no line for this Session yet.');
+			expect(page).toContain('<li class="text"><p>hello</p></li>');
+			expect(page).toContain('new EventSource(panels.dataset.events');
+		});
+
+		it('sends the lines written to its log, and ends when the ledger has its line', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl('?from=1'));
+			expect(events.headers.get('content-type')).toBe('text/event-stream');
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			// what the page already has is not sent again
+			const first = await next(reader);
+			expect(first?.items).toBe('');
+			expect(first?.from).toBe(1);
+			expect(first?.head).toContain('running');
+			expect(first?.done).toBe(false);
+
+			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }));
+			grow(result('3 passed\n1 failed'));
+			const more = await next(reader);
+			expect(more?.items).toContain('<li class="tool">Bash: npm test</li>');
+			expect(more?.items).toContain('<summary>Result <small>2 lines</small></summary>');
+			expect(more?.items).not.toContain('hello');
+			expect(more?.from).toBe(1);
+			expect(more?.next).toBe(3);
+			expect(more?.done).toBe(false);
+
+			// only what was added since the last send
+			grow(assistant({ type: 'text', text: 'all green' }));
+			const last = await next(reader);
+			expect(last?.items).toBe('<li class="text"><p>all green</p></li>');
+			expect(last?.from).toBe(3);
+
+			logged({ step: 'build', outcome: 'built' });
+			const ended = await next(reader);
+			expect(ended?.done).toBe(true);
+			expect(ended?.head).not.toContain('running');
+			expect(ended?.head).toContain('<dt>Outcome</dt><dd>built</dd>');
+			// the stream stops sending
+			expect(await next(reader)).toBeNull();
+		});
+
+		it('sends the whole transcript when the page says none of it is drawn', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'one' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl());
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.items).toContain('one');
+			await reader.cancel();
+		});
+
+		it('ends the stream of a Session that has ended, or whose run has stopped', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(false);
+			// the process is gone and the ledger has no line: the page is told it is over
+			alive = false;
+			const stopped = await next(reader);
+			expect(stopped?.done).toBe(true);
+			expect(stopped?.head).not.toContain('running');
+			expect(await next(reader)).toBeNull();
+			// a Session the ledger has a line for sends its update and ends at once
+			alive = true;
+			logged();
+			const again = await fetch(eventsUrl('?from=1'));
+			const second = (again.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(second))?.done).toBe(true);
+			expect(await next(second)).toBeNull();
+		});
+
+		it('renders a Session that has ended as before, with no stream', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			logged();
+			await open();
+			const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1`);
+			expect(got.headers.get('content-security-policy')).not.toContain('connect-src');
+			const page = await got.text();
+			expect(page).not.toContain('data-events');
+			expect(page).not.toContain('EventSource');
+			expect(page).not.toContain('<span class="state"');
+			expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			// nor does a Session of a run that is not going
+			rmSync(ledgerFile());
+			alive = false;
+			expect((await get('/sessions/sess-1')).text).not.toContain('data-events');
+		});
+
+		it('answers 404 for the events of a Session with no transcript, and for a path that is no events', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			expect((await get('/sessions/sess-2/events')).status).toBe(404);
+			expect((await get('/sessions/sess-1/other')).status).toBe(404);
+			expect((await get('/sessions/sess-1/events/x')).status).toBe(404);
+			expect((await get('/sessions/..%2Fruns/events')).status).toBe(400);
+			expect((await get('/sessions/sess-1/events', 'POST')).status).toBe(405);
+		});
+
+		it('appends the lines it is sent, keeps to the newest line unless the person scrolled up, and asks again from where it got to', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			const code = page.split('<script>')[2]?.split('</script>')[0] ?? '';
+			let message: ((e: { data: string }) => void) | undefined;
+			let failed: (() => void) | undefined;
+			const urls: string[] = [];
+			let closed = 0;
+			const appended: string[] = [];
+			const scroller = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+			const head = { innerHTML: 'old' };
+			const log = {
+				children: [] as unknown[],
+				insertAdjacentHTML: (_where: string, html: string) => {
+					appended.push(html);
+					log.children.push({});
+					scroller.scrollHeight += 100;
+				}
+			};
+			const none = { hidden: false };
+			const timers: (() => void)[] = [];
+			const elements: Record<string, unknown> = {
+				panels: { dataset: { events: '/sessions/sess-1/events', from: '1' } },
+				scroll: scroller,
+				'session-head': head,
+				log,
+				none
+			};
+			runInNewContext(code, {
+				document: { getElementById: (id: string) => elements[id], scrollingElement: scroller },
+				setTimeout: (f: () => void) => timers.push(f),
+				EventSource: function EventSource(to: string) {
+					urls.push(to);
+					return {
+						set onmessage(f: (e: { data: string }) => void) {
+							message = f;
+						},
+						set onerror(f: () => void) {
+							failed = f;
+						},
+						close: () => {
+							closed += 1;
+						}
+					};
+				}
+			});
+			// the page was drawn with one line, and is at its end
+			expect(urls).toEqual(['/sessions/sess-1/events?from=1']);
+			const send = (over: object) =>
+				message?.({
+					data: JSON.stringify({
+						head: 'H',
+						from: 1,
+						items: '<li>x</li>',
+						next: 2,
+						done: false,
+						...over
+					})
+				});
+			send({});
+			expect(appended).toEqual(['<li>x</li>']);
+			expect(head.innerHTML).toBe('H');
+			expect(none.hidden).toBe(true);
+			// at the end before, so at the end after
+			expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+			// scrolled up: the place is left alone
+			scroller.scrollTop = 100;
+			send({ items: '<li>y</li>', next: 3 });
+			expect(appended).toEqual(['<li>x</li>', '<li>y</li>']);
+			expect(scroller.scrollTop).toBe(100);
+			// a dropped stream is asked for again from the lines the page has
+			failed?.();
+			timers[0]?.();
+			expect(urls[1]).toBe('/sessions/sess-1/events?from=3');
+			// the last event closes the stream, and a close after it is not asked for again
+			send({ items: '', next: 3, done: true });
+			expect(closed).toBe(2);
+			failed?.();
+			expect(timers).toHaveLength(1);
+		});
 	});
 });
 

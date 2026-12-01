@@ -310,6 +310,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .bar a.open { border-radius: 6px; color: var(--muted); font-size: 12.5px; height: 28px; padding: 0 10px; text-decoration: none; }
 .bar a.open:hover { background: var(--surface-2); color: var(--ink); }
 .part { border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; margin: 20px 0 4px; padding-top: 10px; }
+header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; }
 .run { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 10px 14px; }
 .run dl { display: grid; gap: 6px 20px; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0; }
 .run dt { color: var(--muted); font-size: 11.5px; font-weight: 500; }
