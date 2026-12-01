@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { run, type Env } from './git.js';
 import { ledgerPath, readEntries } from './ledger.js';
+import { copyCommandForFeature, copyCommandForSession } from './session-copy.js';
 import { renderSession, type SessionLine } from './session-render.js';
 import { buildsOf, readStatus, statusPath, type Status } from './status.js';
 import {
@@ -106,13 +107,21 @@ const indent = (text: string, by: string) =>
 		.map((l) => `${by}${l}`)
 		.join('\n');
 
-function sessionLines(s: LoggedSession): string[] {
+// The line that offers the command opening a copy of a Session in Claude Code; none where there is no command.
+const copyLines = (copy: string | null) =>
+	copy === null ? [] : [`    a copy in Claude Code: ${copy}`];
+
+// Where the Logbook's Sessions find their command: Claude Code's Sessions and the worktree, read as each line is printed.
+type CopyOf = (feature: string, id: string) => string | null;
+
+function sessionLines(s: LoggedSession, copy: string | null = null): string[] {
 	const kind = KIND_TEXT[s.kind] ?? s.kind;
 	const ticket = s.ticket === null ? 'the whole Feature' : `Ticket ${idText(s.ticket)}`;
 	const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 	return [
 		`${stamp(s.at)}  Session ${s.id}: ${[kind, ticket, s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
-		`    transcript: ${s.transcript}`
+		`    transcript: ${s.transcript}`,
+		...copyLines(copy)
 	];
 }
 
@@ -127,7 +136,11 @@ function decisionLines(entry: LogbookEntry, signals: SignalNames): string[] {
 }
 
 // The Logbook as lines, oldest first.
-export function logbookLines(book: LogbookView, signals: SignalNames): string[] {
+export function logbookLines(
+	book: LogbookView,
+	signals: SignalNames,
+	copyOf: CopyOf = () => null
+): string[] {
 	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
 	const lines = [
@@ -139,14 +152,19 @@ export function logbookLines(book: LogbookView, signals: SignalNames): string[] 
 		);
 	}
 	for (const item of book.items) {
-		if (item.kind === 'session') lines.push(...sessionLines(item.session));
-		else lines.push(...decisionLines(item.entry, signals));
+		if (item.kind === 'session') {
+			lines.push(...sessionLines(item.session, copyOf(book.feature, item.session.id)));
+		} else lines.push(...decisionLines(item.entry, signals));
 	}
 	return lines;
 }
 
 // One Session as lines: what the ledger says of each run of it, then its transcript, with the tool results only in full.
-export function sessionPrint(view: SessionView, full: boolean): string[] {
+export function sessionPrint(
+	view: SessionView,
+	full: boolean,
+	copy: string | null = null
+): string[] {
 	const lines = [`Session ${view.id}`];
 	if (view.runs.length === 0) lines.push('The ledger has no line for this Session.');
 	for (const ran of view.runs) {
@@ -161,7 +179,7 @@ export function sessionPrint(view: SessionView, full: boolean): string[] {
 				: `Feature ${idText(ran.feature)}: ${[kind, ticket, ...end].join(', ')}`;
 		lines.push(`${stamp(ran.at)}  ${line}`);
 	}
-	lines.push('');
+	lines.push(...copyLines(copy), '');
 	const shown = transcriptLines(view.lines, full);
 	if (shown.length === 0) lines.push('The transcript has nothing to show.');
 	lines.push(...shown);
@@ -217,7 +235,8 @@ async function followSession(
 		return 1;
 	}
 	let seen = wholeLines(readText(path));
-	console.log(sessionPrint({ ...first, lines: renderSession(seen, 'full') }, full).join('\n'));
+	const view = { ...first, lines: renderSession(seen, 'full') };
+	console.log(sessionPrint(view, full, copyCommandForSession(root, view, host.env)).join('\n'));
 	if (first.runs.length > 0) return 0;
 	for (;;) {
 		await poll();
@@ -259,6 +278,7 @@ async function followFeature(
 ): Promise<number> {
 	const alive = host.alive ?? pidAlive;
 	const poll = host.followPoll ?? (() => new Promise<void>((r) => setTimeout(r, 1000)));
+	const copyOf: CopyOf = (f, id) => copyCommandForFeature(root, f, id, host.env);
 	const logPath = (id: string) => join(logsPath(root), `${id}.jsonl`);
 	const buildOf = (status: Status | null) =>
 		status === null ? undefined : buildsOf(status).find((b) => b.feature === feature);
@@ -273,7 +293,7 @@ async function followFeature(
 		);
 		return 1;
 	}
-	console.log(logbookLines(book, signals).join('\n'));
+	console.log(logbookLines(book, signals, copyOf).join('\n'));
 	if (!building) {
 		console.log(`${idText(feature)} is not building now.`);
 		return 0;
@@ -316,7 +336,9 @@ async function followFeature(
 		}
 		running = current;
 		const decided = fresh.flatMap((item) =>
-			item.kind === 'session' ? sessionLines(item.session) : decisionLines(item.entry, signals)
+			item.kind === 'session'
+				? sessionLines(item.session, copyOf(feature, item.session.id))
+				: decisionLines(item.entry, signals)
 		);
 		if (decided.length > 0) console.log(decided.join('\n'));
 		for (const key of keys) printed.add(key);
@@ -360,7 +382,8 @@ export async function runLogbookCommand(
 			return 1;
 		}
 		if (args.follow) return followSession(root, args.session, args.full, host);
-		console.log(sessionPrint(view, args.full).join('\n'));
+		const copy = copyCommandForSession(root, view, host.env);
+		console.log(sessionPrint(view, args.full, copy).join('\n'));
 		return 0;
 	}
 	if (args.follow) return followFeature(root, args.feature, linksFor(root, null).signals, host);
@@ -371,6 +394,7 @@ export async function runLogbookCommand(
 		);
 		return 1;
 	}
-	console.log(logbookLines(book, linksFor(root, null).signals).join('\n'));
+	const copyOf: CopyOf = (f, id) => copyCommandForFeature(root, f, id, host.env);
+	console.log(logbookLines(book, linksFor(root, null).signals, copyOf).join('\n'));
 	return 0;
 }

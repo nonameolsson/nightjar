@@ -23,6 +23,7 @@ import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
+import { copyCommandForSession } from './session-copy.js';
 import { EXTERNAL, idHtml, linksFor, NO_LINKS, type Links } from './ui-links.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
@@ -2374,6 +2375,18 @@ const flow = matchMedia('(max-height: 480px), (max-width: 400px)');
 const place = () => { scroller.tabIndex = flow.matches ? -1 : 0; };
 place();
 flow.addEventListener('change', place);
+// a copy button puts its command on the clipboard
+document.addEventListener('click', (e) => {
+	const button = e.target && e.target.closest ? e.target.closest('button[data-copy]') : null;
+	if (!button) return;
+	try {
+		navigator.clipboard.writeText(button.dataset.copy).then(() => {
+			const was = button.textContent;
+			button.textContent = 'copied';
+			setTimeout(() => { button.textContent = was; }, 1500);
+		});
+	} catch {}
+});
 </script>
 ${events === null ? '' : `<script>${script}</script>\n`}</body>
 </html>
@@ -2443,12 +2456,20 @@ function sessionHead(session: SessionView, links: Links, live: boolean): string 
 }
 
 // `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
-export function sessionPage(session: SessionView, links: Links = NO_LINKS, live = false): string {
+export function sessionPage(
+	session: SessionView,
+	links: Links = NO_LINKS,
+	live = false,
+	copy: string | null = null
+): string {
+	// the command that opens a copy in Claude Code; nothing where Claude Code or the worktree no longer has the Session
+	const open =
+		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
 	const head = sessionHead(session, links, live);
 	if (!live) {
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
-			`${head}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
+			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
 			links
 		);
 	}
@@ -2456,7 +2477,7 @@ export function sessionPage(session: SessionView, links: Links = NO_LINKS, live 
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div><h2 class="part">Transcript</h2>${log}`,
+		`<div id="session-head">${head}</div>${open}<h2 class="part">Transcript</h2>${log}`,
 		links,
 		`/sessions/${session.id}/events`,
 		SESSION_SCRIPT,
@@ -2914,7 +2935,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			html(res, session === null ? 404 : 200, live);
 			let page: string;
 			if (session === null) page = noSessionPage(id, links);
-			else page = sessionPage(session, links, live);
+			else page = sessionPage(session, links, live, copyCommandForSession(o.root, session));
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();
