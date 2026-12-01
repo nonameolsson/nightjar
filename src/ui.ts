@@ -2521,7 +2521,8 @@ export function logbookMain(
 	const list = items + live;
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
-		`<header><h1>Logbook</h1> <span>${idHtml(book.feature, links)}${title === undefined ? '' : ` ${escape(title)}`}</span></header>` +
+		// the Feature leads by its title, and the page says what it is beside it
+		`<header><h1>${title === undefined ? `Feature ${escape(idText(book.feature))}` : escape(title)}</h1> <span>Logbook of ${idHtml(book.feature, links)}</span></header>` +
 		(book.items.length === 0 && live === ''
 			? ''
 			: `<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`);
@@ -2578,6 +2579,12 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS): stri
 	);
 }
 
+// The Feature's title for a page's <title>, ahead of what the page is, when the page knows it.
+const titleOf = (feature: string, view: FactoryView) => {
+	const title = titlesOf(view).get(feature);
+	return title === undefined ? '' : `${title}, `;
+};
+
 // `/features/<id>`: the Feature's Logbook, which follows the build live
 export function logbookPage(
 	book: LogbookView,
@@ -2586,7 +2593,7 @@ export function logbookPage(
 	summaryOf?: (session: LoggedSession) => SessionView['lines']
 ): string {
 	return shell(
-		`nightjar: Logbook of ${idText(book.feature)}`,
+		`nightjar: ${titleOf(book.feature, view)}Logbook of ${idText(book.feature)}`,
 		'Logbook',
 		logbookMain(book, view, links, summaryOf),
 		links,

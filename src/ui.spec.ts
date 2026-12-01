@@ -3028,7 +3028,9 @@ describe('nightjar ui Logbook page', () => {
 	it('shows every Session and each decision between them, in order', () => {
 		seed();
 		const page = drawn();
-		expect(page).toContain('<h1>Logbook</h1> <span>#261</span>');
+		// with no title known, the Feature leads by its id
+		expect(page).toContain('<h1>Feature #261</h1> <span>Logbook of #261</span>');
+		expect(page).toContain('<title>nightjar: Logbook of #261</title>');
 		expect(page).toContain('<p class="meta">3 Sessions, $3.00</p>');
 		// the whole Logbook, under the run view, holds every entry in order
 		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
@@ -3208,7 +3210,9 @@ describe('nightjar ui Logbook page', () => {
 			tickets: [{ id: '267', title: 'Logbook page', state: 'building' }]
 		});
 		const page = drawn();
-		expect(page).toContain('<span>#261 Logbook &#60;page&#62;</span>');
+		// the title is the page's heading, and leads its <title>
+		expect(page).toContain('<h1>Logbook &#60;page&#62;</h1> <span>Logbook of #261</span>');
+		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
 		const live = page.split('<li class="live">')[1] ?? '';
 		expect(live).toContain('<span class="label">Building now</span> Ticket 1 of 1, build');
 		expect(live).toContain('<a class="open" href="/sessions/sess-3">Open this Session</a>');
