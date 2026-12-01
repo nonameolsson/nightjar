@@ -38,6 +38,14 @@ _Avoid_: backlog, drafts, upcoming, icebox
 One of a run's places for work on one Feature at a time: its build, a Pull-check fix, a Conflict fix or a Feedback round. A run has as many as the person sets, one unless they say more, and a Feature is never in two at once.
 _Avoid_: lane, worker, runner, thread
 
+**Check**:
+The repo's own command that says whether the work is done, run by Nightjar outside the sandbox after each piece of work. A Session may run parts of it in the sandbox, where it can fail though Nightjar's passes.
+_Avoid_: gate, CI, test suite, verify
+
+**Fix round**:
+A Session, resumed on the work it fixes, that answers the check failing after that work. A piece of work gets a set number of them within its money cap.
+_Avoid_: retry, repair, fix attempt
+
 ### Workflows
 
 **Workflow**:
