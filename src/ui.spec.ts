@@ -3083,7 +3083,7 @@ describe('nightjar ui Logbook page', () => {
 		seed();
 		const page = drawn();
 		const order = [
-			'<p class="lb-standing">',
+			'<p class="lb-standing lb-is-',
 			'<section class="wf-card wf-loop" aria-labelledby="run" data-view="map"',
 			'<svg class="wm-svg" role="group" aria-label="The parts of the build"',
 			'<h2 id="all">Every entry</h2>',

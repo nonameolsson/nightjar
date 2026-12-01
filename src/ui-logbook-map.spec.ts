@@ -110,6 +110,23 @@ describe('the parts of a build on its Logbook page', () => {
 		expect(shape(started, review).at(-1)?.name).toBe('Review rounds');
 	});
 
+	it('names a part for every kind of Session: a Review round with the Review rounds, a Ticketless build in the part before it', () => {
+		const rounds = book(
+			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: 'design' }),
+			session({ kind: 'build', ticket: null }),
+			session({ kind: 'review', ticket: null, outcome: 'changes' }),
+			session({ kind: 'reviewRound', ticket: null, outcome: 'round 1' }),
+			session({ kind: 'reviewRound', ticket: null, outcome: 'round 2' })
+		);
+		const parts = shape(rounds);
+		expect(parts.map((p) => p.name)).toEqual(['Start', 'Review', 'Review rounds']);
+		expect(parts.find((p) => p.name === 'Review rounds')?.items).toBe(2);
+		// the cost card says the kind in words, never its code name
+		const about = aboutCard(rounds, (at) => at.slice(11, 16));
+		expect(about).toContain('Review round <span>× 2</span>');
+		expect(about).not.toContain('reviewRound');
+	});
+
 	it('shows a build before the Logbook kept decisions by its Sessions, each part standing as its last Session ended', () => {
 		const old: LogbookView = {
 			...book(session(), session({ kind: 'fix', outcome: 'round 1 gave up' })),

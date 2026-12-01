@@ -417,7 +417,7 @@ describe('nightjar ui Workflows page', () => {
 	const boxOf = (html: string, name: string) => {
 		const found = groupOf(html, name);
 		return {
-			off: found.startsWith('<g class="wm-off">'),
+			off: /^<g class="[^"]*\bwm-off\b/.test(found),
 			who: all(found, /<tspan class="wm-who"[^>]*>([^<]*)<\/tspan>/g),
 			states: all(found, /<tspan class="wm-state"[^>]*>([^<]*)<\/tspan>/g),
 			mark: all(found, /<(?:circle|rect|path) class="(wm-(?:agent|nightjar|person))"/g)
@@ -456,16 +456,25 @@ describe('nightjar ui Workflows page', () => {
 		expect(design).toMatch(/<rect class="wm-nightjar"/);
 	});
 
-	it('takes the amber only for the mark of a person, and fills no box with a hue', () => {
-		const rules = STYLE.split('\n').filter((l) => l.startsWith('.wm'));
-		const amber = rules.filter((l) => l.includes('var(--ask)'));
-		expect(amber).toHaveLength(1);
-		expect(amber[0]).toMatch(/^\.wm-person \{/);
-		for (const rule of rules.filter((l) => !/^\.wm-(?:person|fault) /.test(l))) {
-			expect(rule).not.toMatch(/var\(--(?:ask|built|fault|blue|blue-ink|purple|accent)\)/);
-		}
-		// a box stays on Paper with a Hairline edge
-		expect(STYLE).toContain('.wm-box { fill: var(--bg); stroke: var(--line); }');
+	it('washes each box in the hue of who runs it, a Step of the Workflow stronger, and a box that is off in none', async () => {
+		write(ALL_ON);
+		await page();
+		const design = await mapOf('design');
+		// who runs a box sets its hue, and its mark's shape says the same without the hue
+		expect(design).toMatch(/<g class="wm-by-agent"><a [^>]*><title>Review<\/title>/);
+		expect(design).toMatch(/<g class="wm-by-agent wm-own"><a [^>]*><title>Lint<\/title>/);
+		expect(STYLE).toContain('.wm-by-agent { --h: var(--blue); }');
+		expect(STYLE).toContain('.wm-by-nightjar { --h: var(--purple); }');
+		expect(STYLE).toContain('.wm-by-person { --h: var(--ask); }');
+		expect(STYLE).toMatch(
+			/\.wm-svg g\.wm-own > a > \.wm-box \{ fill: color-mix\(in oklab, var\(--h\) var\(--wash-strong\)/
+		);
+		expect(STYLE).toMatch(
+			/\.wm-svg g\.wm-off > a > \.wm-box \{ fill: var\(--bg\); stroke: var\(--pending\); \}/
+		);
+		// the amber of a person's mark stays the one amber mark on the map
+		const amber = STYLE.split('\n').filter((l) => l.startsWith('.wm') && l.includes('var(--ask)'));
+		expect(amber.map((l) => l.split(' {')[0])).toEqual(['.wm-person', '.wm-by-person']);
 	});
 
 	it('shows a stage the repo does not run as off, and a Workflow with no Steps as off in its Steps', async () => {
@@ -944,7 +953,7 @@ describe('nightjar ui Workflows page', () => {
 			);
 			expect(own).toContain(`data-first="${shown[0] ?? ''}"`);
 			// a Step's box is drawn as the part this Workflow adds
-			const steps = own.match(/<g class="wm-own">/g) ?? [];
+			const steps = own.match(/<g class="wm-by-\w+ wm-own">/g) ?? [];
 			expect(steps).toHaveLength(id === 'design' ? 2 : 0);
 		}
 		// a Step's name in what the Workflow adds opens its box too

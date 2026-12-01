@@ -2364,7 +2364,7 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	return (
 		'<section class="run"><dl>' +
 		about +
-		field('Kind', escape(KIND_TEXT[run.kind] ?? run.kind)) +
+		field('Kind', escape(KIND_TEXT[run.kind])) +
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
@@ -2425,7 +2425,7 @@ function logbookSession(
 	summary: SessionView['lines'] | null
 ): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
-	const kind = escape(KIND_TEXT[session.kind] ?? session.kind);
+	const kind = escape(KIND_TEXT[session.kind]);
 	const open = sessionLink(session.id, `Open the ${kind} Session`, summary === null);
 	let shown = '';
 	if (summary !== null) {

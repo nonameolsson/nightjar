@@ -13,7 +13,7 @@ Constraints: single self-contained page, no network or CDN (CSP is default-src '
 
 ## Direction contract
 
-THESIS: A quiet ledger. One card or line per Feature on warm paper greys; hue lives only in small objects (a Ticket's status mark, a Mat's mark, the next-mover mark, a Standing's words), never in a field.
+THESIS: A colourful ledger. One card or line per Feature; each Standing owns its hue across its region (a Mat washed in it, cards edged in it, a filled count pill), a Workflow box washed by who runs it, a Logbook box by how it stands. Only the five state hues and Focus Blue, used broadly; a mark's shape says the state too.
 OWN-WORLD: The platform sans at 13px with tabular figures, one hairline for every rule, a 6px radius, light or dark by the machine's scheme; blue for focus and selection.
 STORY: The person sees in seconds where each Feature stands and whose move it is from the Mats, the marks and the Standing's words, then reads the text to confirm; a Feature's title opens the drawer with whose move it is, where it is among the six Standings and, while it builds, Building now with its Steps, elapsed time, cost and Session log.
 FIRST VIEWPORT: The bar (mark, Board / Table / Overview, links to the Tracker and pull requests), the run header and its numbers, then the six Mats, one per Standing: Shelf, Queue, Building, Waiting on you, Pull request, Merged, side by side as columns when the Board is at least 1200px wide, stacked below that with Waiting on you first (then Building, Pull request, Queue, Shelf, Merged). Each Mat's head holds its mark, name, count and fold button over one sentence; Merged starts folded. No banner.

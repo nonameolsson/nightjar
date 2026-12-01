@@ -77,7 +77,7 @@ const indent = (text: string, by: string) =>
 		.join('\n');
 
 function sessionLines(s: LoggedSession): string[] {
-	const kind = KIND_TEXT[s.kind] ?? s.kind;
+	const kind = KIND_TEXT[s.kind];
 	const ticket = s.ticket === null ? 'the whole Feature' : `Ticket ${idText(s.ticket)}`;
 	const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 	return [
@@ -120,7 +120,7 @@ export function sessionPrint(view: SessionView, full: boolean): string[] {
 	const lines = [`Session ${view.id}`];
 	if (view.runs.length === 0) lines.push('The ledger has no line for this Session.');
 	for (const ran of view.runs) {
-		const kind = KIND_TEXT[ran.kind] ?? ran.kind;
+		const kind = KIND_TEXT[ran.kind];
 		const ticket = ran.ticket === null ? 'the whole Feature' : `Ticket ${idText(ran.ticket)}`;
 		const took = ran.durationMs === undefined ? [] : [elapsed(ran.durationMs)];
 		const end = [ran.outcome, dollars(ran.costUsd), ...took];

@@ -664,7 +664,7 @@ function linesOf(b: MapBox): BoxLine[] {
 	];
 }
 
-// One box, as a link to its detail: its outline, then a `<tspan>` per line, each but the last ending in a space so the words read and search as one text. A box the repo turns off is in a `wm-off` group, a Step of this Workflow in a `wm-own` one.
+// One box, as a link to its detail: its outline, then a `<tspan>` per line, each but the last ending in a space so the words read and search as one text. Its group's `wm-by-` class washes it in the hue of who runs it; a box the repo turns off is also `wm-off`, a Step of this Workflow `wm-own`.
 function boxSvg(b: MapBox, x: number, height: number, id: string): string {
 	const lines = linesOf(b);
 	const base = (i: number) => TOP + PAD + 12 + i * LINE;
@@ -676,7 +676,7 @@ function boxSvg(b: MapBox, x: number, height: number, id: string): string {
 		})
 		.join('');
 	const who = lines.findIndex((l) => l.cls === 'wm-who');
-	const group = b.off ? ' class="wm-off"' : b.kind === 'step' ? ' class="wm-own"' : '';
+	const group = ` class="wm-by-${b.who}${b.off ? ' wm-off' : b.kind === 'step' ? ' wm-own' : ''}"`;
 	return (
 		`<g${group}><a href="#${escape(id)}" data-box="${escape(id)}"><title>${escape(b.name)}</title>` +
 		`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(TOP + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>` +

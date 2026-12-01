@@ -136,11 +136,11 @@ components:
 
 ## Overview
 
-**Creative North Star: "The Quiet Ledger"**
+**Creative North Star: "The Colourful Ledger"**
 
-The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the bar. It reads like a ledger: one card or one line per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from small marks and a Standing's words, then reads the text to confirm.
+The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the bar. It reads like a ledger: one card or one line per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from the colour of the region it sits in, its marks and a Standing's words, then reads the text to confirm.
 
-Hue lives only in small objects: a Ticket's 14px status mark, a Mat's mark, the next-mover mark, a Standing's words. It never fills a field. Blue is kept for focus and selection. The page is calm, dense and glanceable, close to a document in a notes app and far from a dashboard: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.
+Each Standing owns its hue across a region: a Mat is washed in it, its cards are edged in it, its count is a pill filled with it. A Workflow map's box is washed in the hue of who runs it, and a Logbook part's box in the hue of how it stands. The five state hues and Focus Blue are still the only hues; they are used broadly, not sparingly. Blue for focus and selection stays. The page is dense and glanceable, colourful by Standing and far from a dashboard's chrome: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.
 
 The same stylesheet draws every page: the Board, the Table and the Overview, the Feature drawer, the Session page and the Logbook page. A person who moves from the Board to a Logbook stays in one tool.
 
@@ -148,14 +148,14 @@ The same stylesheet draws every page: the Board, the Table and the Overview, the
 
 - White ground in the light scheme and near-black (#191919) in the dark one, with warm grey surfaces, one hairline colour for every rule
 - Six Mats, one per Standing, side by side on a wide Board and stacked with what needs the person first on a narrow one
-- State is a small mark plus its words; hue never travels alone
+- Each Standing owns its hue across its region (a washed Mat, edged cards, a filled count); a mark of its own shape and its words go with it
 - The platform sans at 13px with tabular figures; monospace only for code, commands and transcripts
 - A 6px radius on controls, 8px on cards and boxes, pills for chips and the state tag
 - Flat: depth is a hairline border, with one shadow only under the modal drawer
 
 ## Colors
 
-A warm paper-grey palette in two schemes, with five state hues kept to small objects. Every colour is a token on `:root`: the light values first, the dark values under `@media (prefers-color-scheme: dark)`. A spec rejects a literal colour outside `:root`. Each Mat sets its hue once, through `--h`, and its mark and Table dot read it.
+A warm paper-grey palette in two schemes, with five state hues that each own a region. Every colour is a token on `:root`: the light values first, the dark values under `@media (prefers-color-scheme: dark)`. A spec rejects a literal colour outside `:root`. Each Mat sets its hue once, through `--h`, and its wash, its edges, its count pill, its mark and its Table dot all read it. A wash is `color-mix(in oklab, var(--h) var(--wash), var(--bg))`; an edge mixes `--h` into the Hairline by `--edge`. `--wash` (9% light, 14% dark), `--wash-strong` (13%, 20%) and `--edge` (40%, 50%) are tokens in both `:root` blocks; they stop where Muted text on the strongest wash of the darkest hue still meets 4.5:1. A count pill is its hue mixed 20% toward Ink, so its Paper-coloured figure meets 4.5:1 in both schemes.
 
 ### Primary
 
@@ -191,7 +191,7 @@ Known drift: the track's diamond puts Focus Blue on a place in a Feature's life.
 
 **The Hue-Plus-Shape Rule.** State colour never travels alone. A Mat's mark differs in form: a hollow ring (Shelf), a rounded square (Queue), a half-filled ring (Building), a diamond (Waiting on you), a triangle (Pull request), a solid disc (Merged). A Ticket's mark is a green disc with a check (built), a blue half-filled ring (building), an amber disc with a bang (needs a person) or a dashed ring (waiting). The next mover is a disc (you) or a hexagon (Nightjar). A pull request is a dashed ring (draft) or a filled square (published). A Steps-bar segment is solid (passed), hatched (passed after a retry), broken by a gap (failed), half-filled with a ring (running), a bar inside an amber frame (the Preflight stopped the build), dashed (not reached) or a thin line (not needed). A Standing's words always come with its mark.
 
-**The Small Objects Rule.** Hue lives in a mark, a dot or a state's words, never in a field or a rule. A card, a Mat, a row and a box stay on Paper, Paper Wash and Hairline.
+**The Standing Owns Its Region Rule.** A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row's hover, a map box. A card stays on Paper inside its washed Mat, so text keeps its contrast; text is never set in a light hue on a wash. Hue still never travels alone (Hue-Plus-Shape).
 
 **The Both Schemes Rule.** Every text and state mark meets WCAG AA contrast in the light scheme and in the dark one. A new colour is added to both `:root` blocks, never to one.
 
@@ -252,7 +252,7 @@ Native and restrained: every control is the platform face on Paper, a text butto
 
 ### Navigation
 
-A 40px bar on Paper over a Hairline. The mark is 13px, 600, in Ink. View tabs are 28px high, 6px-radius, borderless text buttons in Muted; hover steps to Paper Wash and Ink; the active view is on Paper Shade in Ink at weight 500. The links to the Tracker and pull requests sit at the right as bordered action links with a small external-link mask icon. Focus is a 2px Focus Blue outline, 1px offset.
+A 40px bar on Paper over a Hairline. The mark is 13px, 600, in Ink. View tabs are 28px high, 6px-radius, borderless text buttons in Muted; hover steps to Paper Wash and Ink; the active view is on Focus Blue's 20% wash in Ink at weight 500. The links to the Tracker and pull requests sit at the right as bordered action links with a small external-link mask icon. Focus is a 2px Focus Blue outline, 1px offset.
 
 ### Mat
 
@@ -325,7 +325,7 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 ### Do:
 
 - **Do** draw state with a mark's shape plus its hue, and say the state in words (Hue-Plus-Shape).
-- **Do** keep hue in small objects: a mark, a dot, a state's words.
+- **Do** let each Standing own its hue across its region: the Mat's wash, its cards' edges, its count pill, its map boxes.
 - **Do** keep the Mats in the order a Feature moves in the source, and reorder them for the stacked Board with CSS `order` only.
 - **Do** give a new Standing or mover a mark that differs in shape from every other.
 - **Do** add every colour as a token to both `:root` blocks, and use it as `var(--token)` elsewhere.
@@ -337,7 +337,7 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 ### Don't:
 
 - **Don't** add a banner, a glow, corner brackets, a grid texture or any HUD framing; that look is removed.
-- **Don't** fill a card, a Mat, a row or a box with a state hue, or draw a coloured left edge.
+- **Don't** fill a card with a hue (it stays on Paper inside its washed Mat), set body text in a light hue, or draw a coloured left edge.
 - **Don't** use uppercase or tracked labels.
 - **Don't** shadow a card, a Mat or a box; only the modal drawer is lifted.
 - **Don't** rely on colour alone for state.

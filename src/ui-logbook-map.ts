@@ -104,14 +104,22 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	}
 }
 
-// Which part a Session works in: a Ticket's build or fix round, else by its kind. A fix round on no Ticket after the Review is a Review round; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
+// Which part a Session works in: a Ticket's build or fix round, else by its kind. A Review round, or a fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
 function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean): string {
 	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'fix')) return `ticket:${s.ticket}`;
-	if (s.kind === 'fix') return reviewed ? 'reviewRounds' : (current ?? 'start');
-	if (s.kind === 'step') return current?.startsWith('step') === true ? current : 'step:?';
-	if (s.kind === 'review') return 'review';
-	if (s.kind === 'retro') return current ?? 'start';
-	return s.kind;
+	switch (s.kind) {
+		case 'fix':
+			return reviewed ? 'reviewRounds' : (current ?? 'start');
+		case 'step':
+			return current?.startsWith('step') === true ? current : 'step:?';
+		case 'reviewRound':
+			return 'reviewRounds';
+		case 'build':
+		case 'retro':
+			return current ?? 'start';
+		default:
+			return s.kind;
+	}
 }
 
 // How a decision leaves its part, if it says; null for one that does not.
@@ -328,7 +336,7 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 			return `<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
-	const group = part.state === 'live' ? ' class="lb-now"' : '';
+	const group = ` class="lb-is-${part.state}${part.state === 'live' ? ' lb-now' : ''}"`;
 	return (
 		`<g${group}><a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title>` +
 		`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>` +
@@ -455,7 +463,7 @@ export function standingLine(
 	said: (entry: LogbookEntry) => string
 ): string {
 	if (liveText !== null) {
-		return `<p class="lb-standing">${stateIcon('live')}<strong>Building now</strong> ${liveText}</p>`;
+		return `<p class="lb-standing lb-is-live">${stateIcon('live')}<strong>Building now</strong> ${liveText}</p>`;
 	}
 	const last = [...book.items]
 		.reverse()
@@ -471,7 +479,7 @@ export function standingLine(
 		pullOpened: 'Pull request open',
 		paused: 'Paused'
 	};
-	return `<p class="lb-standing">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> ${said(last)}</p>`;
+	return `<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> ${said(last)}</p>`;
 }
 
 // The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind.
@@ -502,7 +510,7 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => string): str
 			)
 		);
 	}
-	const kinds = new Map<string, { count: number; usd: number }>();
+	const kinds = new Map<LoggedSession['kind'], { count: number; usd: number }>();
 	for (const s of sessions) {
 		const was = kinds.get(s.kind) ?? { count: 0, usd: 0 };
 		kinds.set(s.kind, { count: was.count + 1, usd: was.usd + s.costUsd });
@@ -510,7 +518,7 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => string): str
 	const rows = [...kinds.entries()]
 		.map(
 			([kind, { count, usd }]) =>
-				`<tr><td>${escape(KIND_TEXT[kind] ?? kind)} <span>× ${String(count)}</span></td><td>${dollars(usd)}</td></tr>`
+				`<tr><td>${escape(KIND_TEXT[kind])} <span>× ${String(count)}</span></td><td>${dollars(usd)}</td></tr>`
 		)
 		.join('');
 	const time = timeOf(sessions);
