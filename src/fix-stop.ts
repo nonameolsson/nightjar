@@ -3,7 +3,7 @@
 // not view-text's: the Logbook's schema imports this file, and the Logbook sits below the views
 const dollars = (usd: number) => `$${usd.toFixed(2)}`;
 
-export const STOP_CAUSES = ['money cap', 'round count'] as const;
+export const STOP_CAUSES = ['money cap', 'round count', 'same failure'] as const;
 
 export type StopCause = (typeof STOP_CAUSES)[number];
 
@@ -22,7 +22,9 @@ export interface FixStop {
 // How each cause names itself, in front of "ended the fix rounds".
 const CAUSE_TEXT: Readonly<Record<StopCause, (stop: FixStop) => string>> = {
 	'money cap': (s) => `the money cap (${dollars(s.spent)} of ${dollars(s.cap)}) ended`,
-	'round count': () => 'the round count ended'
+	'round count': () => 'the round count ended',
+	// the last round left the failure the one before it left (src/gate.ts says what the same failure is)
+	'same failure': () => 'the same failure twice in a row ended'
 };
 
 // The cause as a clause: `the money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3`.

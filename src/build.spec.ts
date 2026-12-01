@@ -175,8 +175,8 @@ interface World {
 	// what every Session reports of the models it ran on, when set
 	models: readonly ModelUsage[] | undefined;
 	checkOk: boolean;
-	// what a red check prints, read by the real gate report with no gate set; unset, a red check reports one lint line
-	checkOutput: string | undefined;
+	// what a red check prints, read by the real gate report with no gate set, or by the run's number (1 for the first check); unset, a red check reports one lint line
+	checkOutput: string | ((run: number) => string) | undefined;
 	// a failing check that never ran, as a missing command makes
 	checkBroken: boolean;
 	setupOk: boolean;
@@ -482,7 +482,11 @@ function deps(world: World): Deps {
 				return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
 			}
 			if (!world.checkOk && world.checkOutput !== undefined) {
-				const red = gateReport(world.checkOutput, {}, () => null, CHECK_OUTPUT);
+				const output =
+					typeof world.checkOutput === 'function'
+						? world.checkOutput(world.checks.length)
+						: world.checkOutput;
+				const red = gateReport(output, {}, () => null, CHECK_OUTPUT);
 				return Promise.resolve({
 					ok: false,
 					tail: red.report,
@@ -1805,6 +1809,68 @@ describe('buildFeature', () => {
 		expect(stops(world)).toMatchObject([
 			{ cause: 'money cap', rounds: 0, limit: 3, spent: 3, cap: 3.5 }
 		]);
+	});
+
+	// what a red check prints: one failing test by name, then a duration line
+	const failingTest = (name: string, took = '1.2s') =>
+		[
+			` FAIL  src/${name}.spec.ts > ${name} > works`,
+			`AssertionError: no`,
+			` Duration  ${took}`
+		].join('\n');
+
+	it('stops the fix rounds when a round leaves the failure the round before left, and names the same failure in the draft, the Status note and the Logbook', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = failingTest('a');
+		await buildFeature(deps(world), setup(world), '1');
+
+		// the check that started round 1 and the check after it fail alike: no round 2
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
+		expect(world.checks).toHaveLength(2);
+		const clause = 'the same failure twice in a row ended the fix rounds after 1 of 3';
+		const headline = `**Waiting on you**: Stopped after #2: the check fails; ${clause}.`;
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(headline);
+		expect(world.host.pulls[0]?.body).toContain(`After #2, \`make check\` still fails: ${clause}:`);
+		expect(stops(world)).toMatchObject([
+			{ cause: 'same failure', rounds: 1, limit: 3, spent: 4, cap: 15, ticket: '2' }
+		]);
+	});
+
+	it('counts a difference in timings alone as the same failure', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// no test or stage is named, so the end of the output is the fingerprint, and the time is not part of it
+		world.checkOutput = (run) =>
+			`build failed\nfinished in ${String(run * 3)}.4s at 10:0${String(run)}`;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
+		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1 }]);
+	});
+
+	it('goes on with a round after one that changed the failure, until the same failure comes twice', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		// a fails before round 1, b after it, b again after round 2
+		world.checkOutput = (run) => failingTest(run === 1 ? 'a' : 'b', `${String(run)}.0s`);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2]);
+		expect(world.checks).toHaveLength(3);
+		expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 2, limit: 3, spent: 5 }]);
+	});
+
+	it('goes on through every round while each leaves another tail, and then the round count ends them', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1, 2, 3]);
+		expect(stops(world)).toMatchObject([{ cause: 'round count', rounds: 3, limit: 3 }]);
 	});
 
 	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {

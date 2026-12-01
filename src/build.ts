@@ -2130,7 +2130,13 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		}
 		if (got.kind !== 'fixed') break;
 		summaries.push(got.summary);
+		const before = check;
 		check = await deps.runCheck(command, tree.at.folder, envOf(setup));
+		// a round that leaves the failure the round before left changed nothing a further round could build on
+		if (sameFailure(before, check)) {
+			cause = 'same failure';
+			break;
+		}
 	}
 	// a stop during the check, which no Session reports
 	if (setup.signal?.aborted === true) {
@@ -2147,6 +2153,14 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	});
 	return { check, spent, summaries, rounds, stop };
 }
+
+// Whether two red checks are the same failure by their fingerprints; a check with none (green, or one that could not run) is never the same as another.
+const sameFailure = (a: CheckResult, b: CheckResult): boolean =>
+	!a.ok &&
+	!b.ok &&
+	b.broken !== true &&
+	a.fingerprint !== undefined &&
+	a.fingerprint === b.fingerprint;
 
 // What is left of the minutes before `deadline`; nothing for work without one.
 const minutesLeft = (now: () => Date, deadline: number | undefined) =>

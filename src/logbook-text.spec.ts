@@ -43,6 +43,10 @@ describe('decisionText', () => {
 				'The round count ended the fix rounds after 3 of 3'
 			],
 			[
+				{ kind: 'fixStopped', cause: 'same failure', rounds: 2, limit: 3, spent: 6, cap: 15 },
+				'The same failure twice in a row ended the fix rounds after 2 of 3'
+			],
+			[
 				{ kind: 'thrownAway', branch: 'factory/1-a-attempt-1', why: 'still red' },
 				'Thrown away onto factory/1-a-attempt-1: still red'
 			],
