@@ -1263,6 +1263,44 @@ describe('nightjar ui board', () => {
 		expect(rows[0]).toContain('needs info');
 	});
 
+	it('keeps a Ticket that only waits its turn off the Building card and off the waiting count', async () => {
+		const file = status(true);
+		file.refreshed([], { items: [], trackerCannotList: false });
+		file.doing({
+			kind: 'building',
+			feature: '5',
+			title: 'Search',
+			ticket: '7',
+			step: 'build',
+			round: 1,
+			rounds: 3,
+			session: null,
+			startedAt: at.toISOString(),
+			tickets: [
+				{ id: '6', title: 'Index', state: 'built' },
+				{ id: '7', title: 'Query', state: 'building' },
+				{ id: '8', title: 'Facets', state: 'waiting', why: 'blocked by #7' },
+				{ id: '9', title: 'Ranking', state: 'waiting', why: 'not reached' }
+			]
+		});
+		await open();
+		const page = (await get('/')).text;
+		const board = page.split('<div class="table">')[0] ?? '';
+		const card = board.split('<article').find((a) => a.includes('entry building')) ?? '';
+		expect(card).not.toContain('Facets');
+		expect(card).not.toContain('Ranking');
+		// an egg still waiting its turn, not one that needs a person
+		expect(card).toContain(
+			'<i class="slot"><i class="egg built"></i></i><i class="slot"><i class="egg building"></i></i><i class="slot"><i class="egg waiting"></i></i><i class="slot"><i class="egg waiting"></i></i>'
+		);
+		expect(card).not.toContain('egg need');
+		// a build's first question round says nothing, so the card leaves it out
+		expect(card).toContain('Ticket 2 of 4, build<');
+		expect(page).toMatch(/waiting on you<\/span> <b>0<\/b>/);
+		// the drawer names why it waits, without saying a person is needed
+		expect(page).toContain('Facets <small>blocked by #7</small>');
+	});
+
 	it('shows one Pull request card per Feature: its latest run and how many runs it had', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
