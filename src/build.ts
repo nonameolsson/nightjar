@@ -3225,7 +3225,20 @@ async function resolveMerge(
 			? null
 			: `it left conflict markers in ${marked.map((f) => `\`${f}\``).join(', ')}`;
 	};
+	// a merge that took in a changed lock file, `.nvmrc` or `mise.toml` leaves the install behind it, and the check would run over the old one, which no fix round in the sandbox can mend: setup runs again first
+	const setUp = async (usd: number): Promise<ConflictFixRound | null> => {
+		const ran = await ensureSetUp(deps, setup, tree, feature.id, o.note);
+		if (ran === null || ran.ok) return null;
+		return gaveUp(
+			`the setup command \`${ran.command}\` could not run again after the merge, since ${ran.again ?? 'the worktree was never set up'}`,
+			usd
+		);
+	};
 	const stopped = conflicting.length > 0;
+	if (!stopped) {
+		const failed = await setUp(0);
+		if (failed !== null) return failed;
+	}
 	// a merge with no conflict to resolve goes straight to the check, which no Session has changed the work for
 	let first: CheckResult | undefined = stopped
 		? undefined
@@ -3281,6 +3294,8 @@ async function resolveMerge(
 			if (files.length === 0) return gaveUp('the Session resolved no file', spent);
 			const marked = await markers();
 			if (marked !== null) return gaveUp(marked, spent);
+			const failed = await setUp(spent);
+			if (failed !== null) return failed;
 		}
 		// the Session changed the work: the quick command and then the check run on it first, in the fix rounds' own hands
 		first = undefined;

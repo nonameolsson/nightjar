@@ -3,6 +3,7 @@ import {
 	CONFLICTS_TRAILER,
 	FEEDBACK_TRAILER,
 	PULL_FIX_TRAILER,
+	SETUP_INPUTS,
 	attemptBranch,
 	conflictFixCommitMessage,
 	feedbackCommitMessage,
@@ -358,6 +359,12 @@ class MemoryWorktree implements Worktree {
 				}
 			}
 		}
+		// a lock file, .nvmrc or mise.toml the merge took in leaves the install behind it, as git's worktree finds by the file
+		const inputs: readonly string[] = SETUP_INPUTS;
+		const tookIn = this.base
+			.slice(held, this.seen)
+			.some((c) => [...c.keys()].some((f) => inputs.includes(f)));
+		if (tookIn && this.folder.setUp === 'done') this.folder.setUp = 'stale';
 		return Promise.resolve(
 			conflicts.length === 0 ? { kind: 'clean' } : { kind: 'conflicts', files: conflicts.sort() }
 		);
