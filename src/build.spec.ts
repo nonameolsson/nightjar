@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	buildFeature,
 	conflictFixLimits,
@@ -83,9 +83,6 @@ import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import { attemptBranch, openWorktree, type OpenWorktree } from './worktree.js';
 import type { LogbookEntry } from './logbook.js';
 import { baseLine, botPullMarker } from './base-line.js';
-
-// A test over real git runs a few dozen processes, which take seconds on a busy machine.
-vi.setConfig({ testTimeout: 30_000 });
 
 // What the scripted agent does with each Ticket's build, by the Ticket's id.
 // 'flaky' fails for a passing reason `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file

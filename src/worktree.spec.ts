@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
 import {
 	branchFor,
@@ -84,8 +84,6 @@ beforeAll(() => {
 	sh('-C', join(repo, 'app'), 'push', '-q', 'origin', 'main');
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
-
-vi.setConfig({ testTimeout: 30_000 });
 
 const inTree = (tree: Worktree, ...args: string[]) => sh('-C', tree.at.folder, ...args);
 
