@@ -1,7 +1,10 @@
 // `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir and a fake Tracker, to work on the page without a run.
+// `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { FakeCodeHost } from '../src/fakes/code-host.js';
 import { featureMarker } from '../src/build.js';
@@ -31,12 +34,41 @@ const SCENARIOS = [
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
-const arg = process.argv[2] ?? 'building';
-if (!SCENARIOS.includes(arg as Scenario)) {
-	console.error(`usage: npm run ui:dev [${SCENARIOS.join('|')}]`);
+const usage = (): never => {
+	console.error(`usage: npm run ui:dev -- [${SCENARIOS.join('|')}] [--get PATH]`);
 	process.exit(2);
-}
+};
+const parsed = (() => {
+	try {
+		return parseArgs({ allowPositionals: true, options: { get: { type: 'string' } } });
+	} catch {
+		return usage();
+	}
+})();
+const [arg = 'building', ...extra] = parsed.positionals;
+const get = parsed.values.get;
+if (!SCENARIOS.includes(arg as Scenario) || extra.length > 0 || get?.startsWith('/') === false)
+	usage();
 const scenario = arg as Scenario;
+
+// Serving, the script runs again under `tsx watch`, which restarts it on each edit; `--get` runs once, as a watcher never exits.
+if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
+	const child = spawn('tsx', ['watch', process.argv[1] ?? '', ...process.argv.slice(2)], {
+		stdio: 'inherit',
+		env: { ...process.env, NIGHTJAR_UI_DEV_WATCHED: '1' }
+	});
+	// Ctrl-C reaches the watcher too; wait for it to stop the page
+	process.on('SIGINT', () => {});
+	process.on('SIGTERM', () => child.kill('SIGTERM'));
+	const code = await new Promise<number>((done) => {
+		child.once('exit', (exited) => done(exited ?? 1));
+		child.once('error', (fault) => {
+			console.error(`tsx watch: ${fault.message}`);
+			done(1);
+		});
+	});
+	process.exit(code);
+}
 
 const root = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
 mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
@@ -868,19 +900,30 @@ if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60
 const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
 const ui = await startUi({
 	root,
-	port: Number(process.env.PORT ?? UI_PORT),
+	// a one-shot read takes any free port, beside a dev server on its own
+	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page)
 });
-console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
-console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
-
-const stop = async () => {
+const stop = async (code: number) => {
 	await ui.close();
 	rmSync(root, { recursive: true, force: true });
-	process.exit(0);
+	process.exit(code);
 };
-process.once('SIGINT', () => void stop());
-process.once('SIGTERM', () => void stop());
+
+if (get !== undefined) {
+	// before the first read ends, a Feature only the Tracker names shows by its id
+	await ui.trackerRead();
+	const res = await fetch(`http://127.0.0.1:${String(ui.port)}${get}`);
+	const body = await res.text();
+	if (res.status === 200) process.stdout.write(body);
+	else console.error(`GET ${get}: ${String(res.status)}${body === '' ? '' : ` ${body.trim()}`}`);
+	await stop(res.status === 200 ? 0 : 1);
+}
+
+console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
+console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
+process.once('SIGINT', () => void stop(0));
+process.once('SIGTERM', () => void stop(0));

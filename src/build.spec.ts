@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	buildFeature,
 	conflictFixLimits,
@@ -83,9 +83,6 @@ import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import { attemptBranch, openWorktree, type OpenWorktree } from './worktree.js';
 import type { LogbookEntry } from './logbook.js';
 import { baseLine, botPullMarker } from './base-line.js';
-
-// A test over real git runs a few dozen processes, which take seconds on a busy machine.
-vi.setConfig({ testTimeout: 30_000 });
 
 // What the scripted agent does with each Ticket's build, by the Ticket's id.
 // 'flaky' fails for a passing reason `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
@@ -713,6 +710,39 @@ describe('worktree setup', () => {
 		expect(world.host.pulls).toHaveLength(1);
 	});
 
+	it('runs it again when a lock file changed since it ran, as a merge of main brings, before any Session', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+		expect(world.setups).toHaveLength(1);
+
+		world.trees.moveSetupInputs(tree());
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+		expect(world.setups).toHaveLength(2);
+		expect(world.host.pulls).toHaveLength(1);
+	});
+
+	it('says a lock file changed when the setup it reran for that fails', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+		world.trees.moveSetupInputs(tree());
+		world.setupOk = false;
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		const checks = world.checks.length;
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+
+		expect(world.checks).toHaveLength(checks);
+		expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+		expect(world.tracker.said('1').at(-1)).toContain('could not run again');
+		expect(world.tracker.said('1').at(-1)).toContain('a lock file');
+	});
+
 	it('stops with no fix round when the rerun setup fails, saying it could not run', async () => {
 		const world = makeWorld();
 		world.acts['3'] = 'ask';
@@ -758,6 +788,51 @@ describe('worktree setup', () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
 		expect(world.setups).toEqual([]);
+	});
+});
+
+// A person squash-merged the Feature's draft while a Ticket was still to build: the next build goes on from the same branch.
+describe('a Feature whose pull request a person merged', () => {
+	const mergedFirst = async (world: World) => {
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+		const [first] = world.host.pulls;
+		if (first === undefined) throw new Error('no draft');
+		world.host.merge(first, '2026-10-30T10:00:00Z');
+		world.tracker.close('2');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+	};
+
+	it('takes in the base that holds it before the next Ticket, so the new draft holds only the new work', async () => {
+		const world = makeWorld();
+		await mergedFirst(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(subjects(world).slice(0, 3)).toEqual([
+			'Use it in marks (#3)',
+			"Merge origin/main, which holds this branch's merged pull request",
+			'Share the function (#2)'
+		]);
+		expect(world.host.branchMessages('factory/1-one-escape')?.[1]).toContain(
+			'Factory-Merged: merge-of-100'
+		);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([false, true]);
+	});
+
+	it('builds as before over a Code host that cannot say which of its pull requests merged', async () => {
+		const world = makeWorld();
+		await mergedFirst(world);
+		const host: CodeHost = Object.assign(Object.create(world.host) as FakeCodeHost, {
+			mergedPulls: undefined
+		});
+		await buildFeature({ ...deps(world), codeHost: host }, setup(world), '1');
+
+		expect(subjects(world).slice(0, 2)).toEqual([
+			'Use it in marks (#3)',
+			'Share the function (#2)'
+		]);
 	});
 });
 
@@ -5056,6 +5131,74 @@ describe('the Conflict fix in --watch', () => {
 			[asked?.sessionId, 1, 'quick round 1']
 		]);
 		expect(pushesOf(world)).toBe(2);
+	});
+
+	describe('a merge that takes in a lock file', () => {
+		const SETUP = { setupCommand: 'npm ci' };
+		// the setups and checks that ran, in order, from here on; `failAt` makes that setup fail, counting from 1
+		const ordered = (world: World, failAt?: number) => {
+			const order: string[] = [];
+			const inner = deps(world);
+			const seams: Partial<Deps> = {
+				runSetup: (command, cwd, env) => {
+					order.push('setup');
+					const n = order.filter((o) => o === 'setup').length;
+					if (n === failAt) {
+						world.setups.push({ command, cwd, env });
+						return Promise.resolve({ ok: false, tail: 'npm ERR! registry unreachable' });
+					}
+					return inner.runSetup(command, cwd, env);
+				},
+				runCheck: (command, cwd, env) => {
+					order.push('check');
+					return inner.runCheck(command, cwd, env);
+				}
+			};
+			return { order, seams };
+		};
+
+		it('runs setup again after the Session resolved the conflicts, before the check runs on the merge', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			world.trees.moveBase('main', 'package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+			const { order, seams } = ordered(world);
+			await queue(watch(world, { deps: seams, setup: SETUP }), false);
+
+			expect(askedOf(world, 'conflicts')).toHaveLength(1);
+			// once as the worktree opens, never set up, and again for the lock file the merge took in
+			expect(order.slice(0, 3)).toEqual(['setup', 'setup', 'check']);
+			expect(pushesOf(world)).toBe(2);
+		});
+
+		it('runs setup again before the check on a merge with no conflict', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), setup(world, SETUP), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.trees.moveBase('main', 'package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+			world.host.setConflict(pull, 'yes');
+			world.asked.length = 0;
+			const { order, seams } = ordered(world);
+			await queue(watch(world, { deps: seams, setup: SETUP }), false);
+
+			expect(askedOf(world, 'conflicts')).toHaveLength(0);
+			expect(order.slice(0, 2)).toEqual(['setup', 'check']);
+			expect(pushesOf(world)).toBe(2);
+		});
+
+		it('gives up with no check and no push when that setup fails', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			world.trees.moveBase('main', 'package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+			const { order, seams } = ordered(world, 2);
+			await queue(watch(world, { deps: seams, setup: SETUP }), false);
+
+			expect(order.slice(0, 2)).toEqual(['setup', 'setup']);
+			// no check ran in Feature 1's worktree; Feature 10 builds in its own after it
+			expect(world.checks.filter((c) => c.cwd === tree())).toEqual([]);
+			expect(pushesOf(world)).toBe(1);
+			expect(lastSaid(world)).toContain('npm ci');
+		});
 	});
 
 	it('pushes one merge commit with a Factory-Conflicts trailer, keeping every commit Nightjar’s, before the next Feature', async () => {

@@ -528,6 +528,7 @@ async function startFeature(
 		base?.branch ?? setup.baseBranch,
 		setup.env
 	);
+	await catchUpMerged(deps, tree, id);
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -568,7 +569,34 @@ async function startFeature(
 	return run.build();
 }
 
-// Runs the repo's `setup` outside the sandbox when the worktree was never set up, or when what a run before set up is gone (a reused worktree whose `node_modules` was removed), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
+// A person merged the branch's pull request, and the Feature still has Tickets to build: the base that holds the merge is taken in first, so the next draft holds only the new work and merging the base later clashes with nothing the branch already holds.
+async function catchUpMerged(
+	deps: Pick<Deps, 'codeHost' | 'say'>,
+	tree: Pick<Worktree, 'at' | 'catchUpMerged'>,
+	id: ItemId
+): Promise<void> {
+	const [merged] = (await deps.codeHost.mergedPulls?.(tree.at.branch)) ?? [];
+	if (merged === undefined) return;
+	const got = await tree.catchUpMerged(merged);
+	if (got === 'merged') {
+		deps.say(`${hash(id)}: took in ${tree.at.base}, which holds the branch's merged pull request`);
+	} else if (got === 'conflicts') {
+		deps.say(
+			`${hash(id)}: the branch's merged pull request is in ${tree.at.base}, and what the branch did since clashes with it; it goes on as it was`
+		);
+	}
+}
+
+// Why setup runs again in a worktree it ran in before: the whole reason, which the comment on a failure gives, and the short one the line said gives.
+const SETUP_AGAIN: Record<'lost' | 'stale', { readonly why: string; readonly short: string }> = {
+	lost: { why: 'what the last setup left there was gone', short: 'its result was gone' },
+	stale: {
+		why: 'a lock file, `.nvmrc` or `mise.toml` had changed after it last ran',
+		short: 'a file it installs from changed'
+	}
+};
+
+// Runs the repo's `setup` outside the sandbox when the worktree was never set up, when what a run before set up is gone (a reused worktree whose `node_modules` was removed), or when a file it installs from changed since (a merge of the base that bumped a lock file; the check would run over the old install, and no fix round in the sandbox can install), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
 export async function ensureSetUp(
 	deps: Pick<Deps, 'say' | 'runSetup'>,
 	setup: Pick<Setup, 'setupCommand' | 'env' | 'portEnv'>,
@@ -580,9 +608,10 @@ export async function ensureSetUp(
 	if (command === undefined) return null;
 	const status = await tree.setupStatus();
 	if (status === 'done') return null;
-	const again = status === 'lost' ? 'what the last setup left there was gone' : undefined;
+	const rerun = status === 'fresh' ? undefined : SETUP_AGAIN[status];
+	const again = rerun?.why;
 	deps.say(
-		`${hash(id)}: setup: ${command}${again === undefined ? '' : ' (again: its result was gone)'}`
+		`${hash(id)}: setup: ${command}${rerun === undefined ? '' : ` (again: ${rerun.short})`}`
 	);
 	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
 	note({ kind: 'setup', command, ok: got.ok });
@@ -3215,7 +3244,20 @@ async function resolveMerge(
 			? null
 			: `it left conflict markers in ${marked.map((f) => `\`${f}\``).join(', ')}`;
 	};
+	// a merge that took in a changed lock file, `.nvmrc` or `mise.toml` leaves the install behind it, and the check would run over the old one, which no fix round in the sandbox can mend: setup runs again first
+	const setUp = async (usd: number): Promise<ConflictFixRound | null> => {
+		const ran = await ensureSetUp(deps, setup, tree, feature.id, o.note);
+		if (ran === null || ran.ok) return null;
+		return gaveUp(
+			`the setup command \`${ran.command}\` could not run again after the merge, since ${ran.again ?? 'the worktree was never set up'}`,
+			usd
+		);
+	};
 	const stopped = conflicting.length > 0;
+	if (!stopped) {
+		const failed = await setUp(0);
+		if (failed !== null) return failed;
+	}
 	// a merge with no conflict to resolve goes straight to the check, which no Session has changed the work for
 	let first: CheckResult | undefined = stopped
 		? undefined
@@ -3271,6 +3313,8 @@ async function resolveMerge(
 			if (files.length === 0) return gaveUp('the Session resolved no file', spent);
 			const marked = await markers();
 			if (marked !== null) return gaveUp(marked, spent);
+			const failed = await setUp(spent);
+			if (failed !== null) return failed;
 		}
 		// the Session changed the work: the quick command and then the check run on it first, in the fix rounds' own hands
 		first = undefined;
