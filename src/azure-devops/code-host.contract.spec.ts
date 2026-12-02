@@ -229,8 +229,7 @@ const azureReposCodeHost = (referencesAs: ReferencesAs) => async () => {
 	};
 };
 
-// real git on a busy machine is slow
-describe('AzureReposCodeHost meets the Code host contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the Code host contract', () => {
 	describe('linking work items of its own organization', () => {
 		for (const c of codeHostContract) it(c.name, () => c.run(azureReposCodeHost('work items')));
 	});
@@ -240,30 +239,30 @@ describe('AzureReposCodeHost meets the Code host contract', { timeout: 30_000 },
 	});
 });
 
-describe('AzureReposCodeHost meets the nightjarDrafts contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the nightjarDrafts contract', () => {
 	for (const c of nightjarDraftsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
-describe('AzureReposCodeHost meets the feedback contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the feedback contract', () => {
 	for (const c of feedbackContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
-describe('AzureReposCodeHost meets the openPulls contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the openPulls contract', () => {
 	for (const c of openPullsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
-describe('AzureReposCodeHost meets the publish contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the publish contract', () => {
 	for (const c of publishContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
-describe('AzureReposCodeHost meets the botPulls contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the botPulls contract', () => {
 	for (const c of botPullsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
-describe('AzureReposCodeHost meets the pullState contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the pullState contract', () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
 
-describe('AzureReposCodeHost meets the reviewThreads contract', { timeout: 30_000 }, () => {
+describe('AzureReposCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });

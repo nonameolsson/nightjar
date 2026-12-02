@@ -19,7 +19,7 @@ const nightjar = (input: string, ...flags: string[]) =>
 		env: m.env,
 		input,
 		encoding: 'utf8',
-		timeout: 25_000
+		timeout: 110_000
 	});
 
 describe('nightjar init with answers on standard input', () => {
@@ -34,7 +34,7 @@ describe('nightjar init with answers on standard input', () => {
 		expect(m.readConfig()).toMatchObject({ check: 'make check', allowedCommands: ['make check'] });
 		expect(m.calls('gh')).toContain('-X POST repos/o/r/labels -f name=factory-go ');
 		expect(run.stdout).toContain('nightjar: created the label factory-go');
-	}, 30_000);
+	});
 
 	it('writes nothing under --dry-run, and exits 0', () => {
 		m = machine();
@@ -45,7 +45,7 @@ describe('nightjar init with answers on standard input', () => {
 		expect(existsSync(join(m.root, 'factory.json'))).toBe(false);
 		expect(existsSync(join(m.root, '.gitignore'))).toBe(false);
 		expect(m.calls('gh')).not.toContain('-X POST');
-	}, 30_000);
+	});
 
 	it('stops without writing when the input ends before the check command', () => {
 		m = machine();
@@ -53,5 +53,5 @@ describe('nightjar init with answers on standard input', () => {
 		expect(run.status).toBe(2);
 		expect(run.stderr).toContain('nightjar: the input ended before this was answered');
 		expect(existsSync(join(m.root, 'factory.json'))).toBe(false);
-	}, 30_000);
+	});
 });

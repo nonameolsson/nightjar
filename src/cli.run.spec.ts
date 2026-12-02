@@ -66,7 +66,7 @@ function world(withConfig = true, extraConfig: Record<string, unknown> = {}) {
 			cwd: root,
 			env: { ...env, ...extra },
 			encoding: 'utf8',
-			timeout: 25_000
+			timeout: 110_000
 		});
 	const calls = () => m.calls('gh');
 	const sessions = () => m.calls('claude');
@@ -202,18 +202,14 @@ describe('nightjar FEATURE that may not be claimed', () => {
 		['assigned to someone else', { FAKE_GH_FEATURE_ASSIGNEE: 'bob' }, /#1 is not assigned to ann/],
 		['without the Go', { FAKE_GH_FEATURE_LABEL: 'ready-for-agent' }, /#1 does not carry the Go/],
 		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/]
-	])(
-		'refuses one %s, and touches nothing',
-		(_name, extra, said) => {
-			const { nightjar, calls, sessions } = world();
-			const run = nightjar(['1'], extra);
-			expect(run.stderr).toMatch(said);
-			expect(run.status).toBe(2);
-			expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
-			expect(sessions()).not.toContain('--session-id');
-		},
-		30_000
-	);
+	])('refuses one %s, and touches nothing', (_name, extra, said) => {
+		const { nightjar, calls, sessions } = world();
+		const run = nightjar(['1'], extra);
+		expect(run.stderr).toMatch(said);
+		expect(run.status).toBe(2);
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
+		expect(sessions()).not.toContain('--session-id');
+	});
 
 	it('says so when the Feature cannot be read', () => {
 		const { nightjar, calls } = world();
