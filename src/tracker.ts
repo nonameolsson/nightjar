@@ -231,9 +231,15 @@ export interface SweepMaker {
 	sweep(id: ItemId): Promise<Sweep | string>;
 	// a Feature made a child of the Sweep, carrying no Signal and assigned to no one, as `createFeature` makes one; gives its id
 	createFeatureUnder(sweep: ItemId, feature: ItemText): Promise<ItemId>;
+	// the open Sweeps the Fleet shows as grids: the open items one level above the Feature's type that carry a `**Repos:**` line, oldest first
+	sweeps(): Promise<ItemId[]>;
 }
 
-const SWEEP_METHODS: Record<keyof SweepMaker, true> = { sweep: true, createFeatureUnder: true };
+const SWEEP_METHODS: Record<keyof SweepMaker, true> = {
+	sweep: true,
+	createFeatureUnder: true,
+	sweeps: true
+};
 
 export function canSweep(tracker: Tracker): tracker is Tracker & SweepMaker {
 	const methods = tracker as unknown as Record<string, unknown>;

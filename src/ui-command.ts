@@ -7,6 +7,7 @@ import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
 import { say, why } from './say.js';
 import { startUi, UI_PORT } from './ui.js';
+import { sweepsFrom } from './ui-sweeps.js';
 import { detailFrom, listsFrom, openOnce, openPageTracker } from './ui-tracker.js';
 
 export const UI_USAGE = 'usage: nightjar ui [--port PORT]';
@@ -75,6 +76,11 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			feature: detailFrom(page),
 			// the repos the person's runs build in, read afresh for each drawing of the Fleet
 			repos: () => recordedRepos(host.env.HOME ?? homedir()),
+			// the Sweeps and their Features' pull requests, read with the Tracker and shown as grids on the Fleet (docs/adr/0019)
+			sweeps: sweepsFrom(page, {
+				root,
+				repos: () => recordedRepos(host.env.HOME ?? homedir())
+			}),
 			// read-only (docs/adr/0014): the open pull requests every minute, and whether one that left them merged; the Measures ask for the rest an hour apart at the most
 			codeHost: async () => (await page()).codeHost
 		});

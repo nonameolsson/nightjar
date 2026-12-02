@@ -17,6 +17,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -73,11 +74,18 @@ const PullSchema = z.looseObject({
 	status: z.string().nullish(),
 	// when a completed or abandoned pull request was closed
 	closedDate: z.string().nullish(),
+	// the commit a completed pull request left on its target branch
+	lastMergeCommit: z.looseObject({ commitId: z.string() }).nullish(),
 	repository: z.looseObject({
 		id: z.string(),
 		project: z.looseObject({ id: z.string() }).nullish()
 	})
 });
+
+const RefsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
+
+// `aheadCount` is how many commits the target has that the base lacks
+const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
 
@@ -616,6 +624,49 @@ export class AzureReposCodeHost implements CodeHost {
 			...(merged && closedDate != null ? { mergedAt: closedDate } : {}),
 			commits: await this.commits(pull)
 		};
+	}
+
+	// The repo's newest `release/` branch: the one whose name sorts last with its numbers read as numbers (`release/2026.10` after `release/2026.9`), or null when it has none.
+	private async newestRelease(): Promise<string | null> {
+		const got = await this.api.parse(
+			`list the release branches of ${this.settings.repo}`,
+			{ method: 'GET', url: this.at(`refs?filter=${encodeURIComponent('heads/release/')}&${API}`) },
+			RefsSchema
+		);
+		const names = got.value
+			.map((r) => r.name.replace(/^refs\/heads\//, ''))
+			.filter((name) => name.startsWith('release/'));
+		return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1) ?? null;
+	}
+
+	// Whether the merged pull request's change is on the newest release branch (docs/adr/0019): its merge commit is reachable from the branch, or a commit on the branch's last page names it, as `git cherry-pick -x` does with `(cherry picked from commit <id>)`. A pull request with no merge commit is not yet. Read-only: the cherry-pick is the person's.
+	async releaseState(pull: Pull): Promise<ReleaseState> {
+		const branch = await this.newestRelease();
+		if (branch === null) return 'no release branch';
+		const merge = (await this.read(pull)).lastMergeCommit?.commitId;
+		if (merge === undefined) return 'not yet';
+		const diff = await this.api.parse(
+			`compare ${merge.slice(0, 7)} with ${branch}`,
+			{
+				method: 'GET',
+				url: this.at(
+					`diffs/commits?baseVersion=${encodeURIComponent(branch)}&baseVersionType=branch&targetVersion=${encodeURIComponent(merge)}&targetVersionType=commit&${API}`
+				)
+			},
+			DiffSchema
+		);
+		if (diff.aheadCount === 0) return 'in release';
+		const onBranch = await this.api.parse(
+			`list the newest commits of ${branch}`,
+			{
+				method: 'GET',
+				url: this.at(
+					`commits?searchCriteria.itemVersion.version=${encodeURIComponent(branch)}&searchCriteria.itemVersion.versionType=branch&searchCriteria.$top=${String(COMMITS_PAGE)}&${API}`
+				)
+			},
+			CommitsSchema
+		);
+		return onBranch.value.some((c) => (c.comment ?? '').includes(merge)) ? 'in release' : 'not yet';
 	}
 
 	async placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void> {

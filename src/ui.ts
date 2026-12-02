@@ -83,6 +83,7 @@ import {
 	type FleetAction
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
+import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
 import {
 	watchTracker,
 	type FeatureDetail,
@@ -160,10 +161,14 @@ export interface UiOptions {
 	readonly signals?: () => Promise<SignalWriter>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
+	// the Sweeps and what their Features' pull requests stand at (docs/adr/0019), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
+	readonly sweeps?: () => Promise<readonly SweepRead[]>;
 }
 
 // What the Fleet needs to list more than the repo whose `.factory/` the page reads.
 interface FleetOptions {
+	// the Sweeps' grids as the last read left them; left out, the Fleet has none
+	readonly sweeps?: SweepsKnown;
 	readonly repos: readonly RecordedRepo[];
 	readonly now: Date;
 	readonly alive?: (pid: number) => boolean;
@@ -2141,6 +2146,7 @@ export function renderPanels(
 			links,
 			now: fleet.now,
 			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS,
+			...(fleet.sweeps === undefined ? {} : { sweeps: fleet.sweeps }),
 			// the Features with the Go are those the Queue holds, as the page knows it
 			...(fleet.actions === true
 				? { actions: { goes: new Set((all.queue ?? []).map((c) => c.id)) } }
@@ -3043,6 +3049,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
+	// The Sweeps are read with the Tracker, once a minute, read-only (docs/adr/0019).
+	const sweeps =
+		o.sweeps === undefined
+			? null
+			: watchSweeps({
+					read: o.sweeps,
+					changed: () => refresh(),
+					...(o.every === undefined ? {} : { every: o.every }),
+					...(o.now === undefined ? {} : { now: o.now })
+				});
 	const clockNow = () => (o.now ?? (() => new Date()))();
 	const measuresNow = () => measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow());
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
@@ -3057,6 +3073,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow(),
 			{
 				repos: o.repos?.() ?? [],
+				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
 				now: clockNow(),
 				actions: o.signals !== undefined,
 				...(o.alive === undefined ? {} : { alive: o.alive }),
@@ -3256,6 +3273,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.stop();
 			pulls?.stop();
 			onCodeHost?.stop();
+			sweeps?.stop();
 			watcher.close();
 			fail(fault);
 		});
@@ -3269,6 +3287,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						tracker?.stop();
 						pulls?.stop();
 						onCodeHost?.stop();
+						sweeps?.stop();
 						watcher.close();
 						server.closeAllConnections();
 						server.close(() => ended());

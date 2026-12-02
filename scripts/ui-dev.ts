@@ -10,11 +10,12 @@ import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
-import { repoLine } from '../src/repo-line.js';
+import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
+import { sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom } from '../src/ui-tracker.js';
 
 const SCENARIOS = [
@@ -24,6 +25,7 @@ const SCENARIOS = [
 	'conflict-fix',
 	'fleet',
 	'many-repos',
+	'sweep',
 	'idle',
 	'paused',
 	'stopped',
@@ -704,7 +706,8 @@ if (
 	scenario === 'review-round' ||
 	scenario === 'conflict-fix' ||
 	scenario === 'fleet' ||
-	scenario === 'many-repos'
+	scenario === 'many-repos' ||
+	scenario === 'sweep'
 ) {
 	const log = (name: string, texts: readonly string[]) =>
 		writeFileSync(
@@ -820,10 +823,10 @@ if (
 	file.doing({ kind: 'off' });
 }
 
-// `many-repos`: the Fleet over several repos. The run's Home repo is this folder; each other repo has a folder of its own with its .factory/, as a run that fetched it leaves, and one is recorded though its folder is gone. Queued Features name their repos in a Repo line, one a repo the run has not fetched yet.
+// `many-repos`: the Fleet over several repos. The run's Home repo is this folder; each other repo has a folder of its own with its .factory/, as a run that fetched it leaves, and one is recorded though its folder is gone. Queued Features name their repos in a Repo line, one a repo the run has not fetched yet. `sweep` is the same world with a Sweep over it, drawn as a grid.
 const repos: RecordedRepo[] = [];
 const siblings: string[] = [];
-if (scenario === 'many-repos') {
+if (scenario === 'many-repos' || scenario === 'sweep') {
 	const home = 'contoso/Fabrikam/app';
 	const api = 'contoso/Fabrikam/api';
 	const web = 'contoso/Fabrikam/web';
@@ -943,13 +946,114 @@ await codeHost.createDraft({
 	body: `Nightjar built part of #275.\n\n${featureMarker('275')}`
 });
 
+// `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
+let sweeps: Parameters<typeof startUi>[0]['sweeps'];
+if (scenario === 'sweep') {
+	const names = {
+		app: 'contoso/Fabrikam/app',
+		api: 'contoso/Fabrikam/api',
+		web: 'contoso/Fabrikam/web',
+		mobile: 'contoso/Fabrikam/mobile',
+		lib: 'contoso/Fabrikam/lib'
+	};
+	const hosts = new Map<string, FakeCodeHost>([
+		[names.app, codeHost],
+		[names.api, new FakeCodeHost()],
+		[names.web, new FakeCodeHost()],
+		[names.mobile, new FakeCodeHost()],
+		[names.lib, new FakeCodeHost()]
+	]);
+	const hostOf = (repo: string): FakeCodeHost => {
+		const found = hosts.get(repo);
+		if (found === undefined) throw new Error(`no Code host for ${repo}`);
+		return found;
+	};
+	const rootOf = (repo: string): string => {
+		const found = repos.find((r) => r.name === repo);
+		if (found === undefined) throw new Error(`no folder for ${repo}`);
+		return found.root;
+	};
+	// a Feature's Build in the repo, begun `minutes` ago, with the draft pull request it opened `opened` minutes ago
+	const built = async (repo: string, feature: string, minutes: number, opened: number | null) => {
+		const book = fileLogbook(rootOf(repo));
+		book.write({
+			at: ago(minutes),
+			feature,
+			kind: 'buildStarted',
+			by: 'go',
+			branch: `factory/${feature}-sweep`,
+			base: 'main',
+			workflow: null
+		});
+		if (opened === null) return null;
+		const pull = await hostOf(repo).createDraft({
+			title: `Feature ${feature}`,
+			head: `factory/${feature}-sweep`,
+			base: 'main',
+			body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+		});
+		book.write({ at: ago(opened), feature, kind: 'pullOpened', url: pull.url, created: true });
+		return pull;
+	};
+	const appPull = await built(names.app, '601', 200, 190);
+	if (appPull !== null) {
+		hostOf(names.app).merge(appPull);
+		hostOf(names.app).setRelease(appPull, 'in release');
+	}
+	const apiPull = await built(names.api, '602', 90, 80);
+	if (apiPull !== null) {
+		hostOf(names.api).setChecks(apiPull, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
+		});
+		fileLogbook(rootOf(names.api)).write({
+			at: ago(70),
+			feature: '602',
+			kind: 'fault',
+			place: 'while building Ticket #6021',
+			why: 'the check failed after 3 fix rounds',
+			passing: false
+		});
+	}
+	const webPull = await built(names.web, '603', 60, 50);
+	if (webPull !== null) {
+		hostOf(names.web).merge(webPull);
+		hostOf(names.web).setRelease(webPull, 'not yet');
+	}
+	const feature = (id: string, title: string, repo: string) => {
+		tracker.add({ id, title, body: repoLine(repo), children: [`${id}1`] });
+		tracker.add({ id: `${id}1`, title: `Ticket of ${id}` });
+	};
+	tracker.add({
+		id: '600',
+		title: 'Move to the new logger',
+		body: '**Repos:** app, api, mobile, lib\n\nReplace the print calls with the logger.',
+		children: ['6000', '601', '602', '603', '604', '605']
+	});
+	tracker.add({ id: '6000', title: 'Add the logger' });
+	feature('601', 'Move to the new logger: app', names.app);
+	feature('602', 'Move to the new logger: api', names.api);
+	feature('603', 'Move to the new logger: web', names.web);
+	feature('604', 'Move to the new logger: mobile', names.mobile);
+	feature('605', 'Move to the new logger: lib', names.lib);
+	sweeps = sweepsReader({
+		access: {
+			tracker,
+			home: names.app,
+			codeHostOf: (repo) => [...hosts].find(([name]) => sameRepo(name, repo))?.[1]
+		},
+		rootOf: (repo) => repos.find((r) => sameRepo(r.name, repo))?.root ?? null
+	});
+}
+
 const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
 const ui = await startUi({
 	root,
 	port: Number(process.env.PORT ?? UI_PORT),
 	tracker: listsFrom(page),
 	feature: detailFrom(page),
-	repos: () => repos
+	repos: () => repos,
+	...(sweeps === undefined ? {} : { sweeps })
 });
 console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);

@@ -508,3 +508,49 @@ describe('AzureReposCodeHost.postReview', () => {
 		]);
 	});
 });
+
+describe('AzureReposCodeHost.releaseState', () => {
+	const MERGE = 'c0ffee'.padEnd(40, '0');
+	const OTHER = 'f00d'.padEnd(40, '0');
+	// a pull request merged as the commit MERGE on main
+	async function merged() {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.complete(pull.id, MERGE);
+		return { ado, host, pull };
+	}
+
+	it('says there is no release branch while the repo has none', async () => {
+		const { ado, host, pull } = await merged();
+		ado.pushed('feature/other', 'abc'.padEnd(40, '0'));
+		expect(await host.releaseState(pull)).toBe('no release branch');
+	});
+
+	it('is in release when the merge commit is on the newest release branch, and not yet while only an older one holds it', async () => {
+		const { ado, host, pull } = await merged();
+		ado.pushed('release/2026.9', 'a9'.padEnd(40, '0'), [{ sha: MERGE, message: 'The change' }]);
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
+		// 10 is newer than 9, whatever a plain sort says
+		expect(await host.releaseState(pull)).toBe('not yet');
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+			{ sha: OTHER, message: 'Another' },
+			{ sha: MERGE, message: 'The change' }
+		]);
+		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	it('is in release when a commit on the newest release branch says it was cherry-picked from the merge commit', async () => {
+		const { ado, host, pull } = await merged();
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+			{ sha: OTHER, message: `The change\n\n(cherry picked from commit ${MERGE})` }
+		]);
+		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	it('is not yet for a pull request that has no merge commit', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
+		expect(await host.releaseState(pull)).toBe('not yet');
+	});
+});

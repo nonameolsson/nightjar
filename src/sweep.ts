@@ -4,7 +4,7 @@ import { ConfigError, loadConfig } from './config.js';
 import { run, type Env } from './git.js';
 import { goFault } from './intake.js';
 import { loadPersonConfig } from './person-config.js';
-import { namesRepo, repoLine, repoOf, reposOf, withoutReposLine } from './repo-line.js';
+import { repoLine, repoOf, reposOf, sameRepo, withoutReposLine } from './repo-line.js';
 import { say, why } from './say.js';
 import type { FeatureWriter, ItemId, Sweep, SweepMaker, Tracker } from './tracker.js';
 
@@ -36,11 +36,7 @@ export function parseSweepArgs(argv: readonly string[]): SweepArgs | string {
 // Whether a Feature that stands under the Sweep builds in `repo`, as the Sweep's line names it.
 const buildsIn = (body: string, repo: string): boolean => {
 	const named = repoOf(body);
-	return (
-		named !== null &&
-		'repo' in named &&
-		(namesRepo(named.repo, repo) || namesRepo(repo, named.repo))
-	);
+	return named !== null && 'repo' in named && sameRepo(named.repo, repo);
 };
 
 // A repo's Feature: the Sweep's spec under a `**Repo:**` line of its own.

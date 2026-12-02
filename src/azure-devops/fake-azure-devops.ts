@@ -266,6 +266,8 @@ export class FakeAzureDevOps {
 	private readonly heads = new Map<string, string>();
 	// the commits each branch holds that its base lacks, oldest first, as pushed
 	private readonly branchCommits = new Map<string, PushedCommit[]>();
+	// the commit a completed pull request left on its target branch, where a spec says; else its head push stands for it
+	private readonly mergeCommits = new Map<number, string>();
 	// the commit of each push to a pull request: iteration n is at n - 1
 	private readonly iterations = new Map<number, string[]>();
 	private readonly threads = new Map<number, PullThread[]>();
@@ -436,8 +438,10 @@ export class FakeAzureDevOps {
 		this.replacePull({ ...this.pullRequestAt(id), status: 'abandoned' });
 	}
 
-	complete(id: number): void {
+	// `mergeCommit` is the commit it leaves on its target branch; left out, its head push stands for it
+	complete(id: number, mergeCommit?: string): void {
 		this.replacePull({ ...this.pullRequestAt(id), status: 'completed', isDraft: false });
+		if (mergeCommit !== undefined) this.mergeCommits.set(id, mergeCommit);
 	}
 
 	// A person comments on a pull request in a thread of their own, on a line of a file when `on` says so; `system` is a note Azure Repos writes for their action. Gives the thread and the comment, as the ids spell them.
@@ -731,6 +735,11 @@ export class FakeAzureDevOps {
 			this.query(url, { 'api-version': API });
 			return this.renderWholeCommit(commit[2] ?? '');
 		}
+		const branches = new RegExp(
+			`^${project}/_apis/git/repositories/([^/]+)/(refs|diffs/commits|commits)$`,
+			'i'
+		).exec(url.pathname);
+		if (branches && call.method === 'GET') return this.branchAnswer(url, branches[2] ?? '');
 		const diffsAt = `^${project}/_apis/git/repositories/([^/]+)/FileDiffs$`;
 		const fileDiffs = new RegExp(diffsAt).exec(url.pathname);
 		if (fileDiffs && call.method === 'POST') {
@@ -1005,11 +1014,15 @@ export class FakeAzureDevOps {
 	}
 
 	private renderCommits(pull: FakePullRequest, search: URLSearchParams): AzureDevOpsReply {
-		const branch = pull.sourceRefName.replace(/^refs\/heads\//, '');
+		return this.renderBranchCommits(pull.sourceRefName.replace(/^refs\/heads\//, ''), search);
+	}
+
+	// The commits a branch holds, newest first; a branch's list is `$top` of its own, a pull request's `$top` and `$skip`.
+	private renderBranchCommits(branch: string, search: URLSearchParams): AzureDevOpsReply {
 		// newest first, as `git log` lists them
 		const all = [...(this.branchCommits.get(branch) ?? [])].reverse();
 		const skip = Number(search.get('$skip') ?? '0');
-		const top = Number(search.get('$top') ?? '100');
+		const top = Number(search.get('$top') ?? search.get('searchCriteria.$top') ?? '100');
 		const value = all.slice(skip, skip + top).map((c) => {
 			const who = { name: 'Test', email: 'test@example.com', date: c.date };
 			const cut = c.message.length > COMMIT_COMMENT_LIMIT;
@@ -1022,6 +1035,41 @@ export class FakeAzureDevOps {
 			};
 		});
 		return json(200, { count: value.length, value });
+	}
+
+	// What the Fleet's release cell asks of a repo's branches: the `release/` refs, whether a commit is on a branch, and a branch's newest commits.
+	private branchAnswer(url: URL, route: string): AzureDevOpsReply {
+		switch (route.toLowerCase()) {
+			case 'refs': {
+				this.query(url, { 'api-version': API, filter: 'heads/release/' });
+				const value = [...this.heads]
+					.filter(([branch]) => branch.startsWith('release/'))
+					.map(([branch, objectId]) => ({ name: `refs/heads/${branch}`, objectId }));
+				return json(200, { count: value.length, value });
+			}
+			case 'diffs/commits': {
+				this.query(
+					url,
+					{ 'api-version': API, baseVersionType: 'branch', targetVersionType: 'commit' },
+					['baseVersion', 'targetVersion']
+				);
+				const base = url.searchParams.get('baseVersion') ?? '';
+				const target = url.searchParams.get('targetVersion') ?? '';
+				const held =
+					this.heads.get(base) === target ||
+					(this.branchCommits.get(base) ?? []).some((c) => c.sha === target);
+				return json(200, { aheadCount: held ? 0 : 1, behindCount: 0, commonCommit: BASE_COMMIT });
+			}
+			default: {
+				this.query(
+					url,
+					{ 'api-version': API, 'searchCriteria.itemVersion.versionType': 'branch' },
+					['searchCriteria.itemVersion.version', 'searchCriteria.$top']
+				);
+				const branch = url.searchParams.get('searchCriteria.itemVersion.version') ?? '';
+				return this.renderBranchCommits(branch, url.searchParams);
+			}
+		}
 	}
 
 	// A commit on its own: its whole message.
@@ -1321,6 +1369,14 @@ export class FakeAzureDevOps {
 			// each pull request opens a minute after the one before
 			creationDate: new Date(Date.UTC(2026, 9, 30, 8, pull.pullRequestId)).toISOString(),
 			...(head === undefined ? {} : { lastMergeSourceCommit: { commitId: head } }),
+			...(pull.status === 'completed' &&
+			(this.mergeCommits.has(pull.pullRequestId) || head !== undefined)
+				? {
+						lastMergeCommit: {
+							commitId: this.mergeCommits.get(pull.pullRequestId) ?? head ?? ''
+						}
+					}
+				: {}),
 			reviewers: reviewers.map((r) => ({ ...this.identity(r.person.uniqueName), vote: r.vote })),
 			createdBy: this.identity(this.person),
 			artifactId: this.artifactOf(pull),

@@ -56,6 +56,7 @@ export type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review,
 	ReviewIssue
 } from './code-host.js';

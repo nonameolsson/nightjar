@@ -25,6 +25,7 @@ import {
 	type SourcedFeature,
 	type WaitingFeature
 } from '../tracker.js';
+import { reposOf } from '../repo-line.js';
 import { markerSearch } from '../template.js';
 import { AzureDevOpsFailure, type AzureDevOpsApi } from './api.js';
 import { plainText } from './text.js';
@@ -564,6 +565,36 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			return `${this.settings.featureType}, the work item type of a Feature, is the top level of the backlog of ${this.settings.project}, so no type is one level above it for a Sweep.`;
 		}
 		return above.workItemTypes.map((t) => t.name);
+	}
+
+	// The open Sweeps (docs/adr/0019), oldest first: WIQL finds the open items of the type one level above `featureType` whose description holds `Repos`, and the `**Repos:**` line itself is read from each.
+	async sweeps(): Promise<ItemId[]> {
+		const types = await this.sweepTypes();
+		if (typeof types === 'string') return [];
+		const ids: number[] = [];
+		// the WIQL here joins its clauses by AND only, so each type is asked for alone
+		for (const type of types) {
+			const query =
+				'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
+				` AND [System.WorkItemType] = ${quoted(type)}` +
+				` AND [System.Description] CONTAINS ${quoted('Repos')}` +
+				' ORDER BY [System.Id]';
+			const found = await this.api.parse(
+				`find the ${type} items that are Sweeps`,
+				{
+					method: 'POST',
+					url: this.api.at(`${this.project}/_apis/wit/wiql?${API}`),
+					body: { query }
+				},
+				WiqlSchema
+			);
+			ids.push(...found.workItems.map((w) => w.id));
+		}
+		const items = await this.items(ids, true);
+		return items
+			.filter((i) => i.fields[CLOSED_DATE] === undefined && reposOf(this.body(i)) !== null)
+			.sort((a, b) => a.id - b.id)
+			.map((i) => String(i.id));
 	}
 
 	// A Sweep is an item of the type one level above `featureType` (docs/adr/0019); its children of `featureType` are its Features and the others its Tickets.

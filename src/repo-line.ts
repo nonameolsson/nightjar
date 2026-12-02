@@ -59,6 +59,9 @@ export function namesRepo(named: string, own: string): boolean {
 	return wanted.every((part, i) => part === parts[parts.length - wanted.length + i]);
 }
 
+// Whether two names, either of which may leave off leading parts, name one repo.
+export const sameRepo = (a: string, b: string): boolean => namesRepo(a, b) || namesRepo(b, a);
+
 // The full name of the repo `named` names in the project of `own`, or null when it names one outside it. Its leading parts must be own's, whatever the case, so `other`, `proj/other` and `org/proj/other` all name `org/proj/other` beside `org/proj/app`.
 export function inProject(named: string, own: string): string | null {
 	const wanted = named.split('/');

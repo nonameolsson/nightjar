@@ -79,7 +79,7 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
-To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One change for many repos"), give it the two methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason.
+To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One change for many repos"), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
 
 ```js
 		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
@@ -87,6 +87,8 @@ To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One ch
 		sweep: todo('sweep'),
 		// a Feature made a child of the Sweep, carrying no Signal and assigned to no one, as createFeature makes one; resolves to its id
 		createFeatureUnder: todo('createFeatureUnder'),
+		// the open Sweeps, oldest first: the open items one level above the Feature's type that carry a **Repos:** line; resolves to their ids
+		sweeps: todo('sweeps'),
 ```
 
 To let Waiting on you in the live views list Features, give the Tracker one more optional method. A Tracker without it builds as before, and Waiting on you says the Tracker cannot list Features.
@@ -274,6 +276,15 @@ To give `nightjar ui`'s Measures panel its Autonomy, give the Code host one more
 Nightjar commits under the person's own git identity, so an author's name cannot tell its commits from a person's: a commit is Nightjar's when its message carries a `Factory-` trailer. Autonomy is the share of merged pull requests whose commits all do. The contract suite for `pullState` has a person merge a pull request, so the harness's `drafts` world needs `merge(pull)` ([Test the module](#test-the-module)).
 
 `pullState` also feeds the Board: with `openPulls`, it is how `nightjar ui` knows a pull request merged, so its Feature stands in Merged for 7 days. Add `mergedAt`, an ISO time, to the answer of a merged pull request to date the merge; without it the page dates a merge by the read that found it. Without `openPulls` or `pullState` the Board knows a pull request only from a Logbook, shows it in Pull request with its state unknown, and says Merged is not available from this Code host.
+
+To fill the release cell of the Fleet's Sweep grid, give the Code host one more optional method. Without it the cell stays blank.
+
+```js
+		// Whether the merged pull request's commits are on the repo's newest release/ branch, read now:
+		// 'in release', 'not yet', or 'no release branch' when the repo has none. Read-only: it never
+		// cherry-picks a change into a release branch.
+		releaseState: todo('releaseState'),
+```
 
 To post the build's last Review as a code review, with a Review thread on the line of each issue, give the Code host one more optional method. Without it, Nightjar posts the Review as one plain comment, as it always has.
 
