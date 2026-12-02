@@ -89,7 +89,7 @@ function ticketHtml(
 ): string {
 	const state = ticket.open ? 'open' : 'closed';
 	return (
-		`<li class="${state}"><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
+		`<li class="${state}"><i class="egg ${ticket.open ? 'waiting' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
 		verdictHtml(ticket, checks) +
 		signalsHtml(ticket.signals, links) +
 		blockersHtml(ticket, own, links) +
@@ -204,10 +204,14 @@ const openFeature = async (button) => {
 		if (n === reading) unreachable(id, href);
 	}
 };
-document.getElementById('panels').addEventListener('click', (e) => {
+// a title in the panels, or in the run header's Your move line, opens its drawer
+const opens = (e) => {
 	const button = e.target && e.target.closest ? e.target.closest('button[data-feature]') : null;
 	if (button) openFeature(button);
-});
+};
+document.getElementById('panels').addEventListener('click', opens);
+const runHeader = document.getElementById('top');
+if (runHeader) runHeader.addEventListener('click', opens);
 dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
 // a click on the backdrop, beside the panel, closes it as Escape does
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });

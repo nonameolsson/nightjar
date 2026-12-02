@@ -18,4 +18,20 @@ describe('the page stylesheet', () => {
 	it('has no theme switch', () => {
 		expect(STYLE).not.toContain('#themes');
 	});
+
+	it('keeps the mark in the bar of every page on a phone', () => {
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		expect(phone).toContain('.mark {');
+		expect(phone).not.toMatch(/\.mark \{[^}]*display: none/);
+	});
+
+	it('underlines a link in a spec, as the page’s other text links are', () => {
+		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
+	});
+
+	it('sets a Shelf card’s date apart from its Give the Go', () => {
+		expect(STYLE).toContain(
+			'.mat[data-state="shelf"] .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px;'
+		);
+	});
 });

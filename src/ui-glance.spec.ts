@@ -1,69 +1,52 @@
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import {
-	changesSince,
-	changesText,
-	glanceOf,
-	tabIcon,
-	tabTitle,
-	type GlanceRow
-} from './ui-glance.js';
+import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 
-const row = (id: string, state: string, built: number | null = null): GlanceRow => ({
-	id,
-	state,
-	built
-});
+// Wed 2 Dec 2026, 09:00 local
+const now = new Date(2026, 11, 2, 9, 0).getTime();
+const midnight = new Date(2026, 11, 2).getTime();
+const minutes = (n: number) => n * 60_000;
 
-describe('what changed while the person was away', () => {
-	it('counts the Tickets built and the Features that moved into Pull request, Merged and Waiting on you', () => {
-		const before = glanceOf([
-			row('1', 'building', 1),
-			row('2', 'building', 2),
-			row('3', 'queue', 0),
-			row('4', 'pull'),
-			row('5', 'shelf')
-		]);
-		const now = [
-			row('1', 'building', 3),
-			row('2', 'pull', 3),
-			row('3', 'waiting', 0),
-			row('4', 'merged'),
-			row('5', 'shelf')
-		];
-		const c = changesSince(before, now);
-		expect(c).toEqual({
-			built: 3,
-			builtIn: ['1', '2'],
-			pull: ['2'],
-			merged: ['4'],
-			waiting: ['3']
-		});
-		expect(changesText(c)).toEqual([
-			['built', '3 Tickets built'],
-			['pull', '1 pull request opened'],
-			['merged', '1 merged'],
-			['waiting', '1 Feature needs you']
-		]);
+describe("Today's window, since the person left", () => {
+	it('starts at the local day on a first visit, or when what was kept does not read', () => {
+		for (const kept of [null, undefined, 'x', 7, {}, { since: 1 }, { seen: 'then' }]) {
+			expect(windowStart(kept, now)).toBe(midnight);
+		}
+		// a moment kept in the future is a clock that moved, not a visit
+		expect(windowStart({ since: now, seen: now + minutes(5) }, now)).toBe(midnight);
 	});
 
-	it('counts only Features the person saw before, and no move within a Standing', () => {
-		const before = glanceOf([row('1', 'waiting'), row('2', 'queue', null)]);
-		// a Feature new to the page is no change the person missed; one still waiting has not moved; an unknown count builds nothing
-		const c = changesSince(before, [row('9', 'pull'), row('1', 'waiting'), row('2', 'queue', 2)]);
-		expect(changesText(c)).toEqual([]);
+	it('moves on by itself to when the person left, once they were away half an hour or more', () => {
+		const left = new Date(2026, 11, 1, 18, 2).getTime();
+		expect(windowStart({ since: left - minutes(600), seen: left }, now)).toBe(left);
+		expect(windowStart({ since: 0, seen: now - minutes(30) }, now)).toBe(now - minutes(30));
 	});
 
-	it('says one and many in words', () => {
-		const c = changesSince(glanceOf([row('1', 'queue', 0), row('2', 'queue'), row('3', 'queue')]), [
-			row('1', 'queue', 1),
-			row('2', 'waiting'),
-			row('3', 'waiting')
-		]);
-		expect(changesText(c)).toEqual([
-			['built', '1 Ticket built'],
-			['waiting', '2 Features need you']
-		]);
+	it('stays where it was after a reload or a short look elsewhere', () => {
+		const since = new Date(2026, 11, 1, 18, 2).getTime();
+		expect(windowStart({ since, seen: now - minutes(2) }, now)).toBe(since);
+		// a start after the last look does not read, so the day's start stands
+		expect(windowStart({ since: now, seen: now - minutes(2) }, now)).toBe(midnight);
+	});
+
+	it('says the window as today, a time, a weekday and a time, or a date and a time', () => {
+		expect(sinceText(midnight, now)).toBe('today');
+		const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+		const earlier = new Date(2026, 11, 2, 7, 30);
+		expect(sinceText(earlier.getTime(), now)).toBe(`since ${time(earlier)}`);
+		const yesterday = new Date(2026, 11, 1, 18, 2);
+		const weekday = yesterday.toLocaleDateString([], { weekday: 'short' });
+		expect(sinceText(yesterday.getTime(), now)).toBe(`since ${weekday} ${time(yesterday)}`);
+		const old = new Date(2026, 10, 20, 18, 2);
+		const date = old.toLocaleDateString([], { month: 'short', day: 'numeric' });
+		expect(sinceText(old.getTime(), now)).toBe(`since ${date} ${time(old)}`);
+	});
+
+	it('counts the pull requests opened and merged in words', () => {
+		expect(doneText(2, 1)).toBe('2 pull requests opened, 1 merged');
+		expect(doneText(1, 0)).toBe('1 pull request opened');
+		expect(doneText(0, 3)).toBe('3 merged');
+		expect(doneText(0, 0)).toBe('');
 	});
 });
 
@@ -83,12 +66,14 @@ describe('the tab', () => {
 	});
 
 	it('runs each function in the browser as written, with nothing from outside it', () => {
-		for (const fn of [glanceOf, changesSince, changesText, tabTitle, tabIcon]) {
+		for (const fn of [windowStart, sinceText, doneText, tabTitle, tabIcon]) {
 			expect(() => new Script(`const f = ${String(fn)};`)).not.toThrow();
 		}
 		const run: unknown = new Script(
-			`(${String(changesSince)})({ a: ['queue', 0] }, [{ id: 'a', state: 'pull', built: 1 }])`
-		).runInNewContext({});
-		expect(run).toEqual({ built: 1, builtIn: ['a'], pull: ['a'], merged: [], waiting: [] });
+			`(${String(windowStart)})({ since: 1, seen: ${String(now - minutes(45))} }, ${String(now)})`
+		).runInNewContext({ Date });
+		expect(run).toBe(now - minutes(45));
+		const said: unknown = new Script(`(${String(doneText)})(1, 2)`).runInNewContext({});
+		expect(said).toBe('1 pull request opened, 2 merged');
 	});
 });

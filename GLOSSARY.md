@@ -80,6 +80,10 @@ _Avoid_: status, stage, phase, column, state
 One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Building, Waiting on you, Pull request, Merged), under its name and a count.
 _Avoid_: column, swimlane
 
+**Today**:
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+_Avoid_: home, dashboard, morning, overview (the Overview is another view)
+
 **Egg**:
 One Ticket's status mark on the Board: built, building, needs a person, or waiting.
 _Avoid_: dot, pip, bar
