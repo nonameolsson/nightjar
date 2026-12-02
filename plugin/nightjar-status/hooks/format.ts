@@ -37,7 +37,7 @@ function what(status: Status, nowMs: number): string | undefined {
 	}
 	const where = d.ticket === null ? `#${d.feature}` : `#${d.feature} › #${d.ticket}`;
 	const round =
-		d.round !== null && d.rounds !== null && (d.step === 'fix' || d.round > 1)
+		d.round !== null && d.rounds !== null && (d.step === 'fix' || d.step === 'quick' || d.round > 1)
 			? ` ${String(d.round)}/${String(d.rounds)}`
 			: '';
 	return `nightjar: ${where} ${d.step}${round} · ${minutes(d.startedAt, nowMs)} · ${today}`;

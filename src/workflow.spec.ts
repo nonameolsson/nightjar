@@ -2,7 +2,6 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { CheckResult } from './check.js';
 import type { StepOutcome, StepRequest } from './coding-agent.js';
 import { memorySpend } from './fakes/spend.js';
 import type { Env } from './git.js';
@@ -143,7 +142,6 @@ describe('the Steps of a Workflow', () => {
 	interface Bench {
 		readonly asked: StepRequest[];
 		readonly fixes: FixWork[];
-		readonly checks: { readonly command: string; readonly cwd: string; readonly env: Env }[];
 		readonly logged: StepLog[];
 		readonly said: string[];
 		readonly shown: { ticket: string | null; session: string; round: number; rounds: number }[];
@@ -168,26 +166,33 @@ describe('the Steps of a Workflow', () => {
 		aborted: boolean;
 	}
 
-	const bench = (): Bench => ({
-		asked: [],
-		fixes: [],
-		checks: [],
-		logged: [],
-		said: [],
-		shown: [],
-		commits: [],
-		reverts: [],
-		serves: [],
-		stopped: 0,
-		serveOk: true,
-		checkOk: true,
-		done: [],
-		files: {},
-		agent: (req) => stepDone(req),
-		fixer: (work) => ({ check: work.check, spent: work.spent, summaries: [] }),
-		dailyPause: null,
-		aborted: false
-	});
+	// the fix rounds' stand-in runs the check as the build loop's do after a Session: its result is the bench's `checkOk`
+	const bench = (): Bench => {
+		const b: Bench = {
+			asked: [],
+			fixes: [],
+			logged: [],
+			said: [],
+			shown: [],
+			commits: [],
+			reverts: [],
+			serves: [],
+			stopped: 0,
+			serveOk: true,
+			checkOk: true,
+			done: [],
+			files: {},
+			agent: (req) => stepDone(req),
+			fixer: (work) => ({
+				check: { ok: b.checkOk, tail: 'lint: 1 problem' },
+				spent: work.spent,
+				summaries: []
+			}),
+			dailyPause: null,
+			aborted: false
+		};
+		return b;
+	};
 
 	const open = (b: Bench, workflow: WorkflowConfig, over: Partial<StepsRun['setup']> = {}) => {
 		let id = 0;
@@ -210,7 +215,6 @@ describe('the Steps of a Workflow', () => {
 			snapshot: () => Promise.resolve('snapshot'),
 			restore: () => Promise.resolve()
 		};
-		const check = (): CheckResult => ({ ok: b.checkOk, tail: 'lint: 1 problem' });
 		const run: StepsRun = {
 			sleep: () => Promise.resolve(),
 			codingAgent: {
@@ -218,10 +222,6 @@ describe('the Steps of a Workflow', () => {
 					b.asked.push(req);
 					return Promise.resolve(b.agent(req));
 				}
-			},
-			runCheck: (command, cwd, env) => {
-				b.checks.push({ command, cwd, env });
-				return Promise.resolve(check());
 			},
 			serve: (command, cwd, _env, port) => {
 				b.serves.push({ command, cwd, port });
@@ -281,10 +281,8 @@ describe('the Steps of a Workflow', () => {
 			budgetUsd: 15
 		});
 		expect(second).toMatchObject({ sessionId: 'session-2', step: polish });
-		expect(b.checks).toEqual([
-			{ command: 'make check', cwd: FOLDER, env: ENV },
-			{ command: 'make check', cwd: FOLDER, env: ENV }
-		]);
+		// each Step's Session is followed by its fix rounds' hands, which run the quick command and the check
+		expect(b.fixes.map((f) => f.name)).toEqual(['w/critique', 'w/polish']);
 		expect(b.commits).toEqual([
 			{
 				workflow: 'w',
@@ -500,7 +498,6 @@ describe('the Steps of a Workflow', () => {
 				sessionId: 'session-1',
 				cap: 15,
 				spent: 1,
-				check: { ok: false, tail: 'lint: 1 problem' },
 				of: { kind: 'step', step: critique, extras },
 				stepRound: { name: 'w/critique', round: 1 }
 			}
@@ -519,7 +516,6 @@ describe('the Steps of a Workflow', () => {
 		expect(b.serves).toEqual([{ command: 'npm run dev', cwd: FOLDER, port: 4500 }]);
 		expect(b.stopped).toBe(1);
 		expect(b.said[0]).toBe('#1: serving npm run dev');
-		expect(b.checks[0]?.env).toEqual({ ...ENV, ...PORTS });
 	});
 
 	it('reports every Step not done when the serve command fails to start, and starts no Session', async () => {
@@ -554,7 +550,8 @@ describe('the Steps of a Workflow', () => {
 			name: 'its fix rounds pause',
 			end: { kind: 'paused', why: WHY },
 			fixer: (work: FixWork): FixEnd => ({
-				...work,
+				check: { ok: false, tail: '' },
+				spent: work.spent,
 				summaries: [],
 				halt: { kind: 'paused', why: WHY }
 			}),
@@ -563,7 +560,12 @@ describe('the Steps of a Workflow', () => {
 		{
 			name: 'a person stops it during its check or fix rounds',
 			end: { kind: 'aborted' },
-			fixer: (work: FixWork): FixEnd => ({ ...work, summaries: [], halt: { kind: 'aborted' } }),
+			fixer: (work: FixWork): FixEnd => ({
+				check: { ok: false, tail: '' },
+				spent: work.spent,
+				summaries: [],
+				halt: { kind: 'aborted' }
+			}),
 			outcome: 'w/critique: round 1'
 		}
 	] as const)(

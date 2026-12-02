@@ -390,6 +390,16 @@ class MemoryWorktree implements Worktree {
 
 	changed = () => Promise.resolve([...this.folder.dirty.keys()].sort());
 
+	branchFiles = () =>
+		Promise.resolve(
+			[
+				...new Set([
+					...this.folder.commits.flatMap((c) => [...c.files.keys()]),
+					...this.folder.dirty.keys()
+				])
+			].sort()
+		);
+
 	discard(before: string, ticket: string) {
 		const kept = [
 			...this.folder.commits.slice(Number(before)).flatMap((c) => [...c.files.keys()]),

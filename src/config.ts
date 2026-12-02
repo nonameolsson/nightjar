@@ -114,6 +114,9 @@ export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
 
+// How many Quick rounds one piece of work may get while its quickCheck is red: a fixed limit beside the fix rounds', with no key.
+export const QUICK_ROUNDS = 2;
+
 // How many rounds a Step with an `until` runs when it names no maxRounds.
 export const DEFAULT_ROUNDS = 3;
 
@@ -441,6 +444,13 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					'The shell command that checks the work in the worktree, run after each Ticket; it fails with a non-zero exit'
+			}),
+		quickCheck: z
+			.string()
+			.regex(/\S/, 'name the quick command, or leave quickCheck out')
+			.optional()
+			.meta({
+				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after ${String(QUICK_ROUNDS)} Quick rounds the check runs anyway. Left out, the check runs alone.`
 			}),
 		gate: Gate.optional(),
 		allowedCommands: z

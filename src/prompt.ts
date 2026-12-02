@@ -1,5 +1,6 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
 import type { Feedback } from './code-host.js';
+import { sandboxBlockedIn } from './gate.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
@@ -200,21 +201,76 @@ ${c.ticket.body}
 ${quote(c.ticketComments)}`;
 }
 
-export function fixPrompt(round: number, rounds: number, check: string, tail: string): string {
-	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. The same rules hold: fix the cause, do not commit, and answer with the same structured output.
+// The rules a fix round and a Quick round both spell out, for a red `report`; `quick` is factory.json's quickCheck, when it is set; `outside` are the failing tests in files the Feature did not change, which stayed red when the check ran again.
+function redRules(
+	report: string,
+	quick: string | undefined,
+	outside: readonly string[] = []
+): string {
+	const blocked = sandboxBlockedIn(report);
+	const unrelated =
+		outside.length === 0
+			? ''
+			: `\n- These failing tests are in files your Feature's change did not touch, and they failed again when Nightjar ran the check a second time on the same commit:\n${outside.map((name) => `  - ${name}`).join('\n')}\n  Fix them only if your change caused them. Otherwise leave them alone and name them in your answer.`;
+	const cannotRun =
+		blocked.length === 0
+			? ''
+			: `\n- You cannot re-run these failing tests here, because the sandbox refuses what they need (a port, a browser):\n${blocked.map((name) => `  - ${name}`).join('\n')}\n  Their errors from Nightjar's own run are in the report below. You may still edit them: the next check verifies the edit. Say in your summary that you could not run them.`;
+	const runFirst =
+		quick === undefined
+			? 'Run the parts of the check that run here before you answer, such as its typecheck and lint'
+			: `Run the quick command, ${code(quick)}, and the parts of the check that run here before you answer, such as its typecheck and lint`;
+	return `- Fix the cause of the failure.
+- Do not commit or push; Nightjar commits your work.
+- Answer with the same structured output as in your last answer: a summary of what you changed (one line, then detail), or, when you cannot fix it from here, the outcome that hands the work back, each question with the answer you recommend.
+- ${runFirst}, and fix what they report: a fix that breaks them costs a round, and this may be the last.
+- The sandbox you run in has no network and opens no port, so a test the check runs can fail here for that reason alone; Nightjar's own run, outside the sandbox, is what the report below shows.${cannotRun}
+- Do not fix broken tests your change did not touch. Name them in your answer instead.${unrelated}
+- The report cuts a long output from the middle. Where it names a file holding the whole output, grep that file for what is cut.`;
+}
 
-Before you answer, run the parts of the check that run here, such as its typecheck and lint, and fix what they report: a fix that breaks them costs a round, and this may be the last. Change a test you cannot run here only where the output below shows why it fails; otherwise leave it, and say in your summary that you could not run it.
+// `quick` is factory.json's quickCheck, when it is set: the fix round runs it before it answers. `outside` names the failing tests the Feature's change did not touch, when the check's re-run left them red.
+export function fixPrompt(
+	round: number,
+	rounds: number,
+	check: string,
+	tail: string,
+	quick?: string,
+	outside?: readonly string[]
+): string {
+	return `The repo's check, ${code(check)}, fails after your work. This is fix round ${String(round)} of ${String(rounds)}. These are the rules:
+
+${redRules(tail, quick, outside)}
 
 ${tail}`;
 }
 
-// What the Pull checks failing means, and what a fix is.
-const pullChecksCause = (check: string) =>
-	`The draft pull request of this branch is open, and its Pull checks fail. The Code host runs them on the head commit in its own environment, apart from the repo's check, ${code(check)}, which passed here; they can fail where it passed, such as on a missing setting, another OS or a step the repo's check leaves out. Fix the cause in the code or in the repo's own files, so that the Pull checks pass and ${code(check)} still does. Nightjar runs ${code(check)} after you and pushes only a green fix, as a new commit.`;
+// A Quick round: the Session that did the work, resumed because factory.json's quickCheck, `quick`, failed on it, before the check ran; `report` is its output in the gate report's shape.
+export function quickPrompt(
+	round: number,
+	rounds: number,
+	quick: string,
+	check: string,
+	report: string
+): string {
+	return `The repo's quick command, ${code(quick)}, fails after your work. Nightjar runs it outside the sandbox before the check, ${code(check)}, and the check does not run while it fails. This is Quick round ${String(round)} of ${String(rounds)}; it uses up none of the fix rounds a red check gets. These are the rules:
+
+${redRules(report, quick)}
+
+${report}`;
+}
+
+// The output of factory.json's quickCheck, `quick`, that was still red after the Quick rounds, put before the check's own report in the first fix round.
+export const quickSection = (quick: string, report: string) =>
+	`## The quick command, ${code(quick)}, still fails\n\nIt was red after the Quick rounds, so the check ran anyway. Its last output:\n\n${report}\n\n## The check`;
+
+// What the Pull checks failing means, and what a fix is; `quick` is factory.json's quickCheck, when it is set: Nightjar runs it after the Session, before the check.
+const pullChecksCause = (check: string, quick?: string) =>
+	`The draft pull request of this branch is open, and its Pull checks fail. The Code host runs them on the head commit in its own environment, apart from the repo's check, ${code(check)}, which passed here; they can fail where it passed, such as on a missing setting, another OS or a step the repo's check leaves out. Fix the cause in the code or in the repo's own files, so that the Pull checks pass and ${code(check)} still does. Nightjar runs ${code(check)} after you and pushes only a green fix, as a new commit.${quick === undefined ? '' : ` Before that it runs the quick command, ${code(quick)}; run it yourself before you answer, as a red one costs a Quick round.`}`;
 
 // The Session that made the branch's head commit, resumed after the draft pull request's Pull checks failed; `report` is in the gate report's shape.
-export function pullChecksPrompt(check: string, report: string): string {
-	return `${pullChecksCause(check)}
+export function pullChecksPrompt(check: string, report: string, quick?: string): string {
+	return `${pullChecksCause(check, quick)}
 
 The same rules hold: do not commit or push, and answer with the same structured output: outcome "built" with a summary of what you changed, or outcome "questions" when you cannot fix it from here, each question with the answer you recommend.
 
@@ -229,6 +285,8 @@ export interface FreshPullChecksContext {
 	readonly allowed: readonly string[];
 	readonly check: string;
 	readonly rules?: string;
+	// factory.json's quickCheck, when it is set
+	readonly quick?: string;
 	// the failed Pull checks, in the gate report's shape
 	readonly report: string;
 }
@@ -263,7 +321,7 @@ ${c.diff.text}
 
 # The failed Pull checks
 
-${pullChecksCause(c.check)}
+${pullChecksCause(c.check, c.quick)}
 
 ${c.report}`;
 }

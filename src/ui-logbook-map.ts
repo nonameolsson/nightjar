@@ -1,4 +1,5 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
+import { resumes } from './build-cost.js';
 import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { escapeHtml as escape } from './markdown.js';
@@ -38,7 +39,7 @@ export interface Part {
 
 // The live build's step, as the part it works in.
 function liveKey(doing: Building): string {
-	if (doing.ticket !== null && (doing.step === 'build' || doing.step === 'fix')) {
+	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
 	const own: Readonly<Record<string, string>> = {
@@ -83,7 +84,10 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'ticketStarted':
 		case 'ticketBuilt':
 		case 'thrownAway':
+		case 'quickRed':
 		case 'checkRed':
+		case 'flaky':
+		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
 			return `step:${e.step}`;
@@ -104,10 +108,11 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	}
 }
 
-// Which part a Session works in: a Ticket's build or fix round, else by its kind. A Review round, or a fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
+// Which part a Session works in: a Ticket's build, Quick round or fix round, else by its kind. A Review round, or a Quick or fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
 function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean): string {
-	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'fix')) return `ticket:${s.ticket}`;
+	if (s.ticket !== null && (s.kind === 'build' || resumes(s.kind))) return `ticket:${s.ticket}`;
 	switch (s.kind) {
+		case 'quick':
 		case 'fix':
 			return reviewed ? 'reviewRounds' : (current ?? 'start');
 		case 'step':
@@ -133,11 +138,20 @@ function standingOf(e: LogbookEntry): { state: PartState; said: string } | null 
 			return { state: 'neutral', said: 'started' };
 		case 'ticketBuilt':
 			return { state: 'done', said: 'built' };
+		case 'quickRed':
+			return {
+				state: 'neutral',
+				said: `quick check red, Quick round ${String(e.round)} of ${String(e.rounds)}`
+			};
 		case 'checkRed':
 			return {
 				state: 'neutral',
 				said: `check red, fix round ${String(e.round)} of ${String(e.rounds)}`
 			};
+		case 'flaky':
+			return { state: 'neutral', said: 'check flaky, green on re-run' };
+		case 'fixStopped':
+			return { state: 'neutral', said: `fix rounds ended: ${e.cause}` };
 		case 'thrownAway':
 			return { state: 'failed', said: 'thrown away' };
 		case 'stepVerdict':
@@ -256,12 +270,16 @@ const timeOf = (sessions: readonly LoggedSession[]) =>
 
 const sessionsWord = (count: number) => (count === 1 ? '1 Session' : `${String(count)} Sessions`);
 
-// The rounds a part went round, as its loop says them: a Ticket's fix rounds, another part's Sessions past its first, or else its visits.
+// The rounds a part went round, as its loop says them: a Ticket's Quick rounds and fix rounds, another part's Sessions past its first, or else its visits.
 function roundsText(part: Part): string | null {
 	const sessions = sessionsIn(part);
 	if (part.kind === 'ticket') {
-		const fixes = sessions.filter((s) => s.kind === 'fix').length;
-		if (fixes > 0) return `${String(fixes)} fix round${fixes === 1 ? '' : 's'}`;
+		const count = (kind: LoggedSession['kind'], word: string) => {
+			const n = sessions.filter((s) => s.kind === kind).length;
+			return n === 0 ? [] : [`${String(n)} ${word}${n === 1 ? '' : 's'}`];
+		};
+		const rounds = [...count('quick', 'Quick round'), ...count('fix', 'fix round')];
+		if (rounds.length > 0) return rounds.join(', ');
 	} else if (sessions.length > 1) {
 		return `${String(sessions.length)} rounds`;
 	}

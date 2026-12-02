@@ -18,7 +18,7 @@ import {
 	type FeatureOutcome,
 	type Setup
 } from './build.js';
-import { runCheck } from './check.js';
+import { CHECK_OUTPUT, QUICK_OUTPUT, runCheck } from './check.js';
 import { checkMachine, Refusal, type Ready } from './checks.js';
 import { codingAgent } from './coding-agent.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -272,6 +272,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		worktrees: worktreesFor(env.HOME ?? homedir(), root),
 		baseBranch: ready.baseBranch,
 		check: config.check,
+		...(config.quickCheck === undefined ? {} : { quickCheck: config.quickCheck }),
 		allowedCommands: config.allowedCommands,
 		signals: config.signals,
 		...(ready.rules === null ? {} : { rules: ready.rules }),
@@ -306,7 +307,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		tracker: adapters.tracker,
 		codeHost: adapters.codeHost,
 		codingAgent: codingAgent(setup, session),
-		runCheck: (command, cwd, env) => runCheck(command, cwd, env, config.gate ?? {}),
+		runCheck: (command, cwd, env) =>
+			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: CHECK_OUTPUT }),
+		// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
+		runQuick: (command, cwd, env) =>
+			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: QUICK_OUTPUT }),
 		runSetup: runCheck,
 		serve: startServe,
 		spend,

@@ -1,8 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runCheck } from './check.js';
+import { CHECK_OUTPUT, runCheck } from './check.js';
 
 let dir: string;
 beforeEach(() => {
@@ -34,16 +43,18 @@ describe('runCheck', () => {
 		expect(await runCheck('true', dir, env)).not.toHaveProperty('broken');
 	});
 
-	it('hands on the end of the output without colour codes, and says it was cut', async () => {
+	it('hands on the head and the end of a long output without colour codes, and says how much was cut from the middle', async () => {
 		const got = await runCheck(
-			"for i in $(seq 1 500); do echo line $i; done; printf '\\033[31mred\\033[0m\\n'; exit 1",
+			"for i in $(seq 1 5000); do echo line $i; done; printf '\\033[31mred\\033[0m\\n'; exit 1",
 			dir,
 			env
 		);
-		expect(got.tail).toContain('line 500\nred');
+		expect(got.tail).toMatch(/^The output, \d+ of its 5001 lines cut from the middle:\nline 1\n/);
+		expect(got.tail).toContain('line 5000\nred');
 		expect(got.tail).not.toContain('\u001b');
-		expect(got.tail).not.toContain('line 1\n');
-		expect(got.tail).toMatch(/^End of the output \(last 40 lines\):/);
+		expect(got.tail).not.toContain('\nline 2500\n');
+		// the draft's excerpt is the end alone
+		expect(got.excerpt).toMatch(/^End of the output \(last 40 lines\):\nline 4962\n/);
 	});
 
 	it('names every failing test, from the stage log and without colour codes, when the check is red', async () => {
@@ -55,13 +66,15 @@ describe('runCheck', () => {
 		const command =
 			"printf 'unit  \\033[31mred\\033[0m\\n'; for i in $(seq 1 100); do echo line $i; done; exit 1";
 		const got = await runCheck(command, dir, env, {
-			stages: { red: '^(\\S+)\\s+red\\b', log: 'logs/{stage}.log' }
+			gate: { stages: { red: '^(\\S+)\\s+red\\b', log: 'logs/{stage}.log' } }
 		});
 		expect(got.ok).toBe(false);
 		expect(got.tail).toContain('Red: unit');
 		expect(got.tail).toContain('Failing tests (2):\n- a.spec > one\n- b.spec > two');
 		expect(got.tail).toContain('line 100');
 		expect(got.tail).not.toContain('\u001b');
+		expect(got.excerpt).toContain('Red: unit');
+		expect(got.fingerprint).toBe('tests:\na.spec > one\nb.spec > two');
 	});
 
 	it('reads no stage log from outside the worktree', async () => {
@@ -69,13 +82,35 @@ describe('runCheck', () => {
 		mkdirSync(tree);
 		writeFileSync(join(dir, 'outside.log'), ' FAIL  leaked > test\n');
 		const got = await runCheck("echo 'unit red'; exit 1", tree, env, {
-			stages: { red: '^(\\S+)\\s+red\\b', log: '../outside.log' }
+			gate: { stages: { red: '^(\\S+)\\s+red\\b', log: '../outside.log' } }
 		});
 		expect(got.tail).not.toContain('leaked');
 	});
 
-	it('hands on only the plain tail when it is given no gate, as for the setup command', async () => {
+	it('hands on only the plain output when it is given no gate, as for the setup command', async () => {
 		const got = await runCheck("echo ' FAIL  setup > step'; exit 1", dir, env);
-		expect(got.tail).toBe('End of the output:\n FAIL  setup > step');
+		expect(got.tail).toBe('The output:\n FAIL  setup > step');
+	});
+
+	it('writes the whole red output to a file in the worktree that no commit holds, names it in the report, and removes it once the check is green', async () => {
+		const git = (...args: string[]) =>
+			execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+		git('init', '-q');
+		const red = await runCheck(
+			"for i in $(seq 1 5000); do echo line $i; done; printf '\\033[31mred\\033[0m\\n'; exit 1",
+			dir,
+			env,
+			{ gate: {}, save: CHECK_OUTPUT }
+		);
+		expect(red.tail).toContain(`\`${CHECK_OUTPUT}\``);
+		const saved = readFileSync(join(dir, CHECK_OUTPUT), 'utf8');
+		expect(saved).toContain('line 1\nline 2\n');
+		expect(saved).toContain('line 2500\n');
+		expect(saved).toContain('line 5000\nred\n');
+		expect(saved).not.toContain('\u001b');
+		git('add', '-A');
+		expect(git('status', '--porcelain', '--ignored=no')).toBe('');
+		await runCheck('true', dir, env, { gate: {}, save: CHECK_OUTPUT });
+		expect(existsSync(join(dir, CHECK_OUTPUT))).toBe(false);
 	});
 });
