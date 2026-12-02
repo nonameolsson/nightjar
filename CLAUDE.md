@@ -18,7 +18,7 @@ Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise ins
 - `npm run lint`, `npm run format`, `npm run typecheck`. Lint one file: `npx eslint src/ui.spec.ts`.
 - CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; after any other edit (a script, `sed`), run `npx --no-install prettier --write <file>`, after `npm install`. A Nightjar Session runs no hooks and may not run `npx`: there, run `npm run format` after your edits.
 - `npm run schema`: rewrites `schema/factory.schema.json` from the zod schema in `src/config.ts`. A spec fails while the two differ.
-- `npm run ui:dev [building|two-builds|review-round|conflict-fix|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files, restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario).
+- `npm run ui:dev [building|two-builds|review-round|conflict-fix|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files, restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario). To check a change, `-- building --get /features/264` prints that route's HTML once the mock Tracker is read, and exits.
 
 ## Architecture
 

@@ -866,6 +866,27 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(reads).toBe(2);
 	});
 
+	it('says when its read in flight has ended, so a caller need not poll the page', async () => {
+		let release = () => {};
+		const held = new Promise<void>((done) => (release = done));
+		const read = readsOf(fakeTracker());
+		const opened = await openOn(() => held.then(read));
+		let ended = false;
+		const reading = opened.trackerRead().then(() => (ended = true));
+		await new Promise((done) => setTimeout(done, 50));
+		expect(ended).toBe(false);
+		expect(await page()).toContain('reading the Tracker');
+		release();
+		await reading;
+		expect(await page()).toContain('Saved filters');
+		expect(await page()).not.toContain('reading the Tracker');
+	});
+
+	it('says its read has ended at once when it has no Tracker', async () => {
+		ui = await startUi({ root, port: 0, now: () => at, alive: () => alive });
+		await ui.trackerRead();
+	});
+
 	it('keeps the last lists when a read fails, marked with their age, and stays up', async () => {
 		let down = false;
 		await openOn(readsOf(fakeTracker(), () => down));
