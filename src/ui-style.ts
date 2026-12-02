@@ -422,7 +422,10 @@ header + .meta { margin: 2px 0 0; }
 .wf-views button:hover { color: var(--ink); }
 .wf-views button[aria-pressed="true"] { background: var(--bg); border-color: var(--line); color: var(--ink); font-weight: 500; }
 .wf-map { margin: 8px -16px 0; overflow-x: auto; padding: 0 16px 4px; }
-.wf-map.wf-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 40px), transparent); }
+/* a map clipped by its region fades out on each side it runs on past, so the cut-off box reads as more to scroll to; a mask on the region's edge, not a shadow and not a hue, so the Flat Page Rule holds */
+.wf-map.wf-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 56px), transparent); }
+.wf-map.wf-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 56px), transparent); }
+.wf-map.wf-less.wf-more { mask-image: linear-gradient(to right, transparent, var(--ink) 56px, var(--ink) calc(100% - 56px), transparent); }
 .wf-map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wf-table { margin-top: 12px; }
 .wf-table td:nth-child(4) { white-space: normal; }
@@ -501,12 +504,13 @@ header + .meta { margin: 2px 0 0; }
 .lb-cross { stroke: var(--fault); stroke-linecap: round; stroke-width: 1.5; }
 .lb-neutral { fill: var(--pending); }
 .lb-now .wm-name { font-weight: 600; }
-/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a dashed ring that runs round it */
-.wm-svg g[class]:is(.lb-is-live, .lb-is-failed) > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 2; }
-.wm-svg g:is(.lb-is-live, .lb-is-failed) .wm-who, .lb-is-failed .wm-name { font-weight: 600; }
+/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a dashed ring that runs round it. A failure the build got past (.lb-past) keeps only its edge in full red and its mark, so an old failure never outshouts where the build is now */
+.wm-svg g[class]:is(.lb-is-live, .lb-is-failed:not(.lb-past)) > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 2; }
+.wm-svg g.lb-is-failed.lb-past > a > .wm-box { stroke: var(--h); }
+.wm-svg g:is(.lb-is-live, .lb-is-failed:not(.lb-past)) .wm-who, .lb-is-failed:not(.lb-past) .wm-name { font-weight: 600; }
 .wm-run { animation: march 1.2s linear infinite; fill: none; stroke: var(--blue); stroke-dasharray: 1.6 1; stroke-linecap: round; stroke-width: 1.5; }
-.wf-table tr:is(.lb-is-live, .lb-is-failed) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
-.wf-table tr:is(.lb-is-live, .lb-is-failed) td { font-weight: 500; }
+.wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
+.wf-table tr:is(.lb-is-live, .lb-is-failed:not(.lb-past)) td { font-weight: 500; }
 .book > li.failed::before { background: linear-gradient(45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%); border: 1.5px solid var(--fault); height: 14px; left: 0; top: 10px; width: 14px; }
 @keyframes march { to { stroke-dashoffset: -5.2; } }
 .lb-cost { font-size: 12.5px; margin-top: 6px; }
