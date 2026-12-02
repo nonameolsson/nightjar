@@ -135,6 +135,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--blue); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.mover .mw { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1; }
 td.col-state .mover { margin-left: 10px; }
 .facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .kind { align-items: center; color: var(--ink); display: inline-flex; gap: 6px; }
@@ -351,6 +352,9 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .split dd { margin: 0; overflow-wrap: anywhere; }
 .split .empty { margin: 4px 0; }
 .stepsbar { display: flex; gap: 2px; list-style: none; margin: 6px 0 0; padding: 0; }
+.stepsrow { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 6px; }
+.stepsrow .stepsbar { margin: 0; }
+.segcap { color: var(--muted); font-size: 12px; }
 .seg { border-radius: 2px; display: inline-block; flex: none; height: 8px; width: 18px; }
 .seg.passed { background: var(--built); }
 .seg.retried { background: repeating-linear-gradient(135deg, var(--built) 0 2px, transparent 2px 4px); border: 1px solid var(--built); }
@@ -550,11 +554,12 @@ header + .meta { margin: 2px 0 0; }
 .mat button.fold:hover { background: var(--bg); border-color: var(--h); color: var(--ink); }
 .mat .entry { border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
 .mat .entry:hover { border-color: var(--h); }
-/* The next mover sits in a card's top right corner at every width, so it never falls onto a line of its own; a card's clock gives it room */
+/* The next mover, its mark and its word, sits in a card's top right corner at every width, so it never falls onto a line of its own; a card's clock, and its id line where the card is one column, give it room */
 .mat .entry { position: relative; }
-.mat .entry .now .mover { margin: 0; position: absolute; right: 14px; top: 13px; }
+.mat .entry .now .mover { gap: 5px; margin: 0; position: absolute; right: 14px; top: 13px; }
 .mat .entry .now:has(> .mover:only-child) { height: 0; margin-top: -8px; }
-.mat .entry:has(.now > .mover) .clock { padding-right: 18px; }
+.mat .entry:has(.now > .mover.you) .clock { padding-right: 40px; }
+.mat .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
 tbody tr[data-state] { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
@@ -626,7 +631,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lines, .mat[data-state="waiting"] .lines { grid-template-columns: minmax(0, 1fr); }
 	.entry, .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; grid-template-columns: minmax(0, 1fr); }
 	.clock { text-align: left; }
-	.mat .entry:has(.now > .mover) .clock { padding-right: 0; }
+	.mat .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
+	.mat .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
+	.mat .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
 	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under) { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
 	.stepsbar { flex-wrap: wrap; }
 }

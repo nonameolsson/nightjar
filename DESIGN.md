@@ -209,7 +209,7 @@ Known drift: the track's diamond puts Focus Blue on a place in a Feature's life.
 - **Title** (600, 16px, 1.4): the run header and the drawer's Feature title.
 - **Name** (600, 14px, 1.4): a Feature's title on a card.
 - **Body** (400, 13px, 1.4): everything else; secondary lines are 12 to 13.5px in Muted.
-- **Label** (500, 12px, 1.4, Muted): Mat names beside their mark (600, 13px, Ink), a Mat's sentence (400), the next mover's word (Ink), section heads, column heads (11.5px), meter captions (11.5px). Sentence case, never uppercase, never tracked. The drawer's "Your move" line is 13.5px, 600.
+- **Label** (500, 12px, 1.4, Muted): Mat names beside their mark (600, 13px, Ink), a Mat's sentence (400), the drawer's next-mover words (Ink), a card's mover word and running-segment caption (400), section heads, column heads (11.5px), meter captions (11.5px). Sentence case, never uppercase, never tracked. The drawer's "Your move" line is 13.5px, 600.
 - **Code** (400, 12px, 1.5, mono): code, commands, tool calls and the folded logs.
 
 ### Type ramp
@@ -272,7 +272,7 @@ A 40px bar on Paper over a Hairline. The mark is 13px, 600, in Ink. View tabs ar
 
 One Standing's Features. Its head is a line at least 28px tall: a 10px mark in the Standing's hue and shape, the name (13px, 600), a bare count in Muted, and the fold button at the right. The sentence that says what puts a Feature there ("Has the Go. Waits for a free Slot.") is for a screen reader only; a sighted person finds it in the Board's Key. Then its cards, or a Muted line that says why there are none.
 
-**Marks and colour speak; words are kept for what they cannot say.** A card does not repeat its Mat: no "On the Shelf", "Queued" or "Building" word (the Mat's name, hue and mark say it; a building card's progress ring stands in its place, and only "Finishing" is said). The next mover is its mark alone, at the card's top-right corner at every width (stacked, the card's clock leaves it room, so it never falls onto a line of its own), with "Moves next: You" as its tooltip and for a screen reader. No line counts the Tickets again over their eggs. A Queue card's place is "1st in line". A Next step shows its first line and folds the rest; a waiting card's recorded reason folds under Details beneath its plain sentence. The legends of the marks, the Steps bar's segments, the two movers and each Standing's sentence sit folded under one **Key** at the top of the Board (and of the Table, the Logbook's map and a Workflow's map): a 12px Muted summary with a chevron, open across a live swap.
+**Marks and colour speak; words are kept for what they cannot say, and a mark a glance needs carries its word.** A card does not repeat its Mat: no "On the Shelf", "Queued" or "Building" word (the Mat's name, hue and mark say it; a building card's progress ring stands in its place, and only "Finishing" is said). The next mover is its mark with a short 12px Muted word beside it, "you" or "Nightjar", at the card's top-right corner at every width (stacked, the card's clock steps aside 40px for "you", 70px for "Nightjar"; on the wide Board the id line does), so it never falls onto a line of its own, with "Moves next: You" as its tooltip and for a screen reader (the word itself is `aria-hidden`). The Table keeps the mark alone: its one no-wrap line already says the Standing beside it ("Waiting on you"), and the Key sits over its chips. A Board card names its Steps bar's running segment in a 12px Muted caption beside the bar ("Tickets, running"), only that one; the Table's bar has none. No line counts the Tickets again over their eggs. A Queue card's place is "1st in line". A Next step shows its first line and folds the rest; a waiting card's recorded reason folds under Details beneath its plain sentence. The legends of the marks, the Steps bar's segments, the two movers and each Standing's sentence sit under one **Key** at the top of the Board (and of the Table, the Logbook's map and a Workflow's map): a 12px Muted summary with a chevron. It is open on a person's first visit; after that the browser keeps the fold they last chose, one choice for every page's Key, and a live swap keeps it.
 
 ### Fold
 
@@ -284,7 +284,7 @@ Paper, 1px Hairline, 8px radius, 12 by 14px padding, border to Pending on hover.
 
 ### Next-Mover Mark
 
-Who moves next, on every card but a Merged one, as a 10px mark and a word in Ink (12px, 500): a solid Ink disc and "You", or a Building Blue hexagon and "Nightjar". A screen reader hears "Moves next:" first. It sits first in the card's Standing area, above the Standing's words, and in the Table after the Standing's word. The drawer repeats it larger.
+Who moves next, on every card but a Merged one, as a 10px mark and a 12px Muted word 5px beside it: a solid Ink disc and "you", or a Building Blue hexagon and "Nightjar". A screen reader hears "Moves next: You" (or "Nightjar") instead. It sits in the card's top-right corner, and in the Table after the Standing's word, the mark alone. The drawer repeats it larger.
 
 ### Status Mark
 
@@ -294,7 +294,7 @@ A build in flight leads its card's Building word, and the Logbook's Building now
 
 ### Steps Bar
 
-One 18 by 8px, 2px-radius segment per stage of a Feature's latest build (Tickets, Steps, Review, Review rounds, Pull checks, Feedback), 2px apart, in an `<ol>` beneath the Tickets on a card and in the Table's Progress cell. It keeps the Hue-Plus-Shape Rule. Each segment's `title` and a visually hidden text name the stage, its state, its Sessions and their cost. A legend of the forms, folded under the Key, sits once above the Board and once above the Table's chips.
+One 18 by 8px, 2px-radius segment per stage of a Feature's latest build (Tickets, Steps, Review, Review rounds, Pull checks, Feedback), 2px apart, in an `<ol>` beneath the Tickets on a card and in the Table's Progress cell. It keeps the Hue-Plus-Shape Rule. Each segment's `title` and a visually hidden text name the stage, its state, its Sessions and their cost. On a Board card the running segment is also named beside the bar in a 12px Muted caption ("Review rounds, running"), wrapping under it where the card is narrow. A legend of the forms, folded under the Key, sits once above the Board and once above the Table's chips.
 
 ### Chips and Table
 
@@ -359,5 +359,5 @@ The side's first card, "What it adds to the loop", lists the Steps (each a link 
 - **Don't** use uppercase or tracked labels.
 - **Don't** shadow a card, a Mat or a box; only the modal drawer is lifted.
 - **Don't** rely on colour alone for state.
-- **Don't** add a theme, a toggle or a stored preference beyond a Mat's fold: the page follows the machine's scheme and nothing else.
+- **Don't** add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.
 - **Don't** add a hue outside the set of the five states plus Focus Blue.

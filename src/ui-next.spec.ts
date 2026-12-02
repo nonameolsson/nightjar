@@ -155,9 +155,9 @@ describe('every card says who moves next', () => {
 			['waiting', 'Asked']
 		] as const) {
 			const card = cardOf(html, state, title);
-			// the mark says who moves; the words are for a screen reader and a pointer's tooltip
+			// the mark and a short word beside it say who moves; the whole words are for a screen reader and a pointer's tooltip
 			expect(card).toContain(
-				'<p class="mover you" title="Moves next: You"><i class="mv"></i><span class="sr">Moves next: You</span></p>'
+				'<p class="mover you" title="Moves next: You"><i class="mv"></i><span class="mw" aria-hidden="true">you</span><span class="sr">Moves next: You</span></p>'
 			);
 		}
 		for (const [state, title] of [
@@ -166,9 +166,24 @@ describe('every card says who moves next', () => {
 		] as const) {
 			const card = cardOf(html, state, title);
 			expect(card).toContain(
-				'<p class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="sr">Moves next: Nightjar</span></p>'
+				'<p class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="mw" aria-hidden="true">Nightjar</span><span class="sr">Moves next: Nightjar</span></p>'
 			);
 		}
+		// the Table's one line keeps the mark alone after the Standing's word
+		expect(rowOf(html, '2')).toContain(
+			'<span class="mover you" title="Moves next: You"><i class="mv"></i><span class="sr">Moves next: You</span></span>'
+		);
+	});
+
+	it("leaves the word beside a card's mover room in its corner: the clock, and the id line on the wide Board, step aside", () => {
+		expect(STYLE).toMatch(/\.mover \.mw \{[^}]*color: var\(--muted\);[^}]*font-size: 12px/);
+		expect(STYLE).toContain('.mat .entry:has(.now > .mover.you) .clock { padding-right: 40px; }');
+		expect(STYLE).toContain(
+			'.mat .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
+		);
+		expect(STYLE).toMatch(
+			/@container board \(min-width: 1200px\) \{[^@]*\.mat \.entry:has\(\.now > \.mover\.nightjar\) \.who > b \{ padding-right: 70px; \}/
+		);
 	});
 
 	it('draws the two marks in different shapes, not by hue alone', () => {

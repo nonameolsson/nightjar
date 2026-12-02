@@ -98,7 +98,7 @@ import {
 	type EntriesHtml
 } from './ui-logbook-map.js';
 import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
-import { keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
+import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
@@ -738,12 +738,16 @@ const notesText = (card: FeatureCard) => {
 };
 
 const MOVER_WORD: Readonly<Record<Mover, string>> = { you: 'You', nightjar: 'Nightjar' };
+// the short word a card shows beside the mark, so the mark needs no Key
+const MOVER_SHOWN: Readonly<Record<Mover, string>> = { you: 'you', nightjar: 'Nightjar' };
 
-// Who moves next on a card, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. Nothing for a card with no next move (Merged).
+// Who moves next, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. A card (`p`) shows its word beside the mark; the Table's cell (`span`) keeps the mark alone, after the Standing's word on its one line. Nothing for a card with no next move (Merged).
 function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p'): string {
 	const next = card.answer?.next;
 	if (next === undefined) return '';
-	return `<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i><span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
+	const shown =
+		tag === 'p' ? `<span class="mw" aria-hidden="true">${MOVER_SHOWN[next]}</span>` : '';
+	return `<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i>${shown}<span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
 }
 
 // How long a card has stood where it is, counted by the browser from `iso`; nothing where the page does not know when it began
@@ -826,8 +830,8 @@ const stagesOfCard = (card: FeatureCard) =>
 	card.stages ?? card.stoppedStages ?? card.earlier?.done.stages;
 
 // The Steps bar: one segment per stage of the Feature's latest build, its own or, on a card that is active again, its last run's.
-// Nothing for a Feature with no build to show, or one whose build has no Session yet and nothing running.
-function stepsBar(card: FeatureCard): string {
+// Nothing for a Feature with no build to show, or one whose build has no Session yet and nothing running. On a card (`caption`), the running segment is named in words beside the bar, so the stage in flight needs no Key.
+function stepsBar(card: FeatureCard, caption = false): string {
 	const stages = stagesOfCard(card);
 	if (stages?.some((s) => s.sessions > 0 || s.state === 'running') !== true) return '';
 	const of = card.stages === undefined ? 'its last run' : 'this build';
@@ -837,7 +841,11 @@ function stepsBar(card: FeatureCard): string {
 			return `<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 		.join('');
-	return `<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
+	const bar = `<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
+	const running = caption ? stages.find((s) => s.state === 'running') : undefined;
+	if (running === undefined) return bar;
+	// a screen reader has the segment's own words already
+	return `<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${STAGE_TEXT[running.stage]}, ${STATE_TEXT.running}</span></div>`;
 }
 
 const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>${(
@@ -1330,7 +1338,7 @@ function nest(
 	under = ''
 ): string {
 	const below = under === '' ? '' : `<div class="under">${under}</div>`;
-	return `<article class="entry ${cls}"${card.id === '' ? '' : ` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return `<article class="entry ${cls}"${card.id === '' ? '' : ` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): string {
@@ -2110,6 +2118,7 @@ ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
 <script>${FEATURE_SCRIPT}</script>
 <script>${GLANCE_SCRIPT}</script>
+<script>${KEY_SCRIPT}</script>
 </body>
 </html>
 `;
@@ -2584,7 +2593,8 @@ const place = () => { scroller.tabIndex = flow.matches ? -1 : 0; };
 place();
 flow.addEventListener('change', place);
 </script>
-${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n<script>${MAP_SCRIPT}</script>\n`}</body>
+${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n<script>${MAP_SCRIPT}</script>\n`}<script>${KEY_SCRIPT}</script>
+</body>
 </html>
 `;
 }

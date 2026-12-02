@@ -459,7 +459,7 @@
 			"Don't use uppercase or tracked labels.",
 			"Don't shadow a card, a Mat or a box; only the modal drawer is lifted.",
 			"Don't rely on colour alone for state.",
-			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold: the page follows the machine's scheme and nothing else.",
+			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.",
 			"Don't add a hue outside the set of the five states plus Focus Blue."
 		]
 	}

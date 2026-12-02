@@ -4,9 +4,33 @@ import { escapeHtml as escape } from './markdown.js';
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number) => String(Math.round(value * 10) / 10);
 
-// What a page's marks mean, folded shut under Key: the marks say it, and the Key is there for a first look. It keeps its fold across a live swap.
+// What a page's marks mean, under Key: open on a person's first visit, then as they last left it (KEY_SCRIPT), and kept across a live swap.
 export const keyOf = (legend: string) =>
 	`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
+
+// Every page's Key opens on a person's first visit and after that keeps the fold they last chose, one choice for every page, in local storage; each read and write is wrapped, so the page works without it. The Keys on a page fold together.
+export const KEY_SCRIPT = `
+(() => {
+	let keyOpen = true;
+	try {
+		const kept = localStorage.getItem('nightjar-key');
+		if (kept === 'open' || kept === 'shut') keyOpen = kept === 'open';
+	} catch {}
+	const keys = () => Array.from(document.querySelectorAll('details.key'));
+	const applyKey = () => { for (const d of keys()) if (d.open !== keyOpen) d.open = keyOpen; };
+	if (document.addEventListener) document.addEventListener('toggle', (e) => {
+		const d = e.target;
+		if (!d || !d.matches || !d.matches('details.key') || d.open === keyOpen) return;
+		keyOpen = d.open;
+		try { localStorage.setItem('nightjar-key', keyOpen ? 'open' : 'shut'); } catch {}
+		applyKey();
+	}, true);
+	applyKey();
+	// a live swap brings the Key again as the server draws it
+	const panels = document.getElementById ? document.getElementById('panels') : null;
+	if (panels && typeof MutationObserver === 'function') new MutationObserver(applyKey).observe(panels, { childList: true });
+})();
+`;
 
 // A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. A fainter arc runs round the track to say the build is moving. No Tickets, no ring.
 export function progressRing(built: number, total: number): string {

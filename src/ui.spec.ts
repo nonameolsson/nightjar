@@ -15,6 +15,7 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
+import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
 import {
 	detailFrom,
@@ -3625,6 +3626,13 @@ describe('nightjar ui Logbook page', () => {
 		await reader.cancel();
 	});
 
+	it('runs the Key script on the Board and on a Logbook, so every Key opens on a first visit and keeps the fold after', async () => {
+		seed();
+		expect(drawn()).toContain(`<script>${KEY_SCRIPT}</script>`);
+		await open();
+		expect((await get('/')).text).toContain(`<script>${KEY_SCRIPT}</script>`);
+	});
+
 	it("ends its Waiting on you line with the Answer the Board's card gives, and gives none to a failed build", async () => {
 		writeFileSync(
 			join(root, 'factory.json'),
@@ -4249,6 +4257,31 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '272')).toContain(
 			segment('notReached', 'Review rounds: not reached, no Session')
 		);
+	});
+
+	it('names the running segment in words beside the bar on its card, and only the running one; the Table keeps the bar alone', () => {
+		line('272', 'build', 'a', 'built');
+		line('7', 'build', 'b', 'built');
+		pulled('7');
+		status().doing({
+			kind: 'building',
+			feature: '272',
+			title: 'Custom views',
+			ticket: null,
+			step: 'review',
+			round: null,
+			rounds: null,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		const page = panels();
+		expect(cardOf(page, '272')).toMatch(
+			/<div class="stepsrow"><ol class="stepsbar"[^>]*>.*<\/ol><span class="segcap" aria-hidden="true">Review, running<\/span><\/div>/
+		);
+		expect(rowOf(page, '272')).not.toContain('segcap');
+		// a build with nothing running has no caption
+		expect(cardOf(page, '7')).toContain('<ol class="stepsbar"');
+		expect(cardOf(page, '7')).not.toContain('segcap');
 	});
 
 	it('shows the Preflight first on the build it ran in, naming its answer and cost, or that it gave none and the build went on', () => {
