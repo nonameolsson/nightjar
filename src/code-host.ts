@@ -143,6 +143,12 @@ export interface PullState {
 	readonly commits: readonly PullCommit[];
 }
 
+// A pull request of a branch that a person merged: the commit its branch was at, and the commit the merge made on the base, which a squash or rebase merge makes under another hash.
+export interface MergedPull {
+	readonly head: string;
+	readonly mergeCommit: string;
+}
+
 export interface CodeHost {
 	// pushes the worktree's HEAD in `folder` to `branch` on the host
 	push(folder: string, branch: string): Promise<void>;
@@ -172,4 +178,6 @@ export interface CodeHost {
 	pullState?(pull: Pull): Promise<PullState>;
 	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict and the summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment is the issue's problem ending with the footer; every other issue goes in the top text as `file:line` (`placeIssues`). The verdict changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
 	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
+	// optional, so a Code host module written before it still loads: the merged pull requests whose head is `branch`, newest first; a Code host without it leaves a branch whose pull request merged as it is, and the next build goes on from its old commits
+	mergedPulls?(branch: string): Promise<MergedPull[]>;
 }

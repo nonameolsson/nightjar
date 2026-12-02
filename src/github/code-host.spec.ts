@@ -24,6 +24,13 @@ function onePull(body = '') {
 
 const PULL = { id: 9, url: 'https://github.com/o/r/pull/9' };
 
+// a pull request as GitHub lists it, whose head branch is at `head<n>`
+const PULL_ROW = (n: number) => ({
+	number: n,
+	html_url: `https://github.com/o/r/pull/${String(n)}`,
+	head: { ref: 'factory/1-a', sha: `head${String(n)}` }
+});
+
 describe('GitHubCodeHost', () => {
 	it("pushes the worktree's HEAD to the branch on origin", async () => {
 		const ran: { args: readonly string[]; cwd: string }[] = [];
@@ -82,6 +89,33 @@ describe('GitHubCodeHost', () => {
 		expect(await host.openPull('factory/1-a')).toEqual(PULL);
 		expect(await host.openPull('factory/2-b')).toBeNull();
 		expect(calls[0]?.query.get('state')).toBe('open');
+	});
+
+	it("lists a branch's merged pull requests, newest first, by the head they merged and the commit the merge made", async () => {
+		const { gh, calls } = fakeGh(
+			on('GET', 'repos/o/r/pulls', (call) =>
+				ok(
+					call.query.get('head') === 'o:factory/1-a'
+						? [
+								{ ...PULL_ROW(12), merged_at: null, merge_commit_sha: 'test-merge' },
+								{
+									...PULL_ROW(11),
+									merged_at: '2026-12-01T18:04:18Z',
+									merge_commit_sha: 'squash11'
+								},
+								{ ...PULL_ROW(9), merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: 'squash9' }
+							]
+						: []
+				)
+			)
+		);
+		const host = new GitHubCodeHost('o/r', gh, noGit);
+		expect(await host.mergedPulls('factory/1-a')).toEqual([
+			{ head: 'head11', mergeCommit: 'squash11' },
+			{ head: 'head9', mergeCommit: 'squash9' }
+		]);
+		expect(await host.mergedPulls('factory/2-b')).toEqual([]);
+		expect(calls[0]?.query.get('state')).toBe('closed');
 	});
 
 	it('opens a draft pull request with each field as its own argument', async () => {
