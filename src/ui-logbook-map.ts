@@ -561,7 +561,7 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): string {
 	);
 }
 
-// Where the build stands, as a line under the page's heading: building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it.
+// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it.
 export function standingLine(
 	parts: readonly Part[],
 	book: LogbookView,
@@ -571,7 +571,7 @@ export function standingLine(
 	answer = ''
 ): string {
 	if (liveText !== null) {
-		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> ${liveText}</p>`;
+		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
 	}
 	const last = [...book.items]
 		.reverse()
@@ -589,7 +589,7 @@ export function standingLine(
 	};
 	// Waiting on you carries the Answer its Board card gives, so the fix is on the Logbook too
 	const act = last.kind === 'handed' ? answer : '';
-	return `<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> ${said(last)}${act}</p>`;
+	return `<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> <span>${said(last)}</span>${act}</p>`;
 }
 
 // The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind.

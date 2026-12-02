@@ -52,6 +52,7 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
+import { FIX_THE_CAUSE } from './next-step.js';
 import {
 	watchTracker,
 	type FeatureDetail,
@@ -1263,10 +1264,14 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`
-function nextStepHtml(back: HandBack | undefined, key: string): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. The comment names the cause above its Next step; a card that folds the reason under Details (`folded`) points there instead.
+function nextStepHtml(back: HandBack | undefined, key: string, folded = false): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
-	const line = (l: string) => escape(l).replace(/`([^`]*)`/g, '<code>$1</code>');
+	const line = (l: string) =>
+		escape(folded && l === FIX_THE_CAUSE ? 'Fix the cause under Details.' : l).replace(
+			/`([^`]*)`/g,
+			'<code>$1</code>'
+		);
 	const [first = '', ...rest] = back.next;
 	const more =
 		rest.length === 0
@@ -1303,7 +1308,7 @@ function waitingCard(card: WaitingCard, links: Links): string {
 		`<p class="plain">${remedyText(u)}</p>` +
 			why +
 			waitingTicketsHtml(card, links) +
-			nextStepHtml(back, card.id)
+			nextStepHtml(back, card.id, raw !== '')
 	);
 }
 
@@ -2751,7 +2756,6 @@ export function logbookMain(
 ): string {
 	const title = titlesOf(view).get(book.feature);
 	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
-	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
 	// a Session's summary shows in its part under the map and in the whole list, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
 	const summary = (session: LoggedSession) => {
@@ -2779,7 +2783,7 @@ export function logbookMain(
 		`<header><h1>${title === undefined ? escape(idText(book.feature)) : `<b>${escape(idText(book.feature))}</b> ${escape(title)}`}</h1> <span>Logbook of ${idHtml(book.feature, links)}</span></header>` +
 		(book.items.length === 0 && live === ''
 			? ''
-			: `<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`);
+			: `<p class="meta">${countText(sessions, doing !== null)}</p>`);
 	const parts = partsOf(book, doing);
 	if (parts.length === 0) {
 		return head + note + (list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`);
@@ -2810,10 +2814,22 @@ export function logbookMain(
 	);
 }
 
-// The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
-export function logbookSection(book: LogbookView, links: Links = NO_LINKS): string {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+// A Logbook's Sessions and their cost. While the Feature builds, its running Session has no ledger line yet: it counts as running, and its cost waits for its end, as the live part says.
+function countText(sessions: readonly LoggedSession[], building: boolean): string {
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
+	if (!building) return `${sessionsText(sessions.length)}, ${dollars(cost)}`;
+	return sessions.length === 0
+		? '1 Session running'
+		: `${sessionsText(sessions.length)} done, 1 running, ${dollars(cost)} so far`;
+}
+
+// The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
+export function logbookSection(
+	book: LogbookView,
+	links: Links = NO_LINKS,
+	building = false
+): string {
+	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
 	const head = '<h3>Logbook</h3>';
 	if (book.items.length === 0) {
 		return `<section class="logbook">${head}<p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>`;
@@ -2829,7 +2845,7 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS): stri
 		)
 		.join('');
 	return (
-		`<section class="logbook">${head}<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>${note}` +
+		`<section class="logbook">${head}<p class="meta">${countText(sessions, building)}</p>${note}` +
 		`<ol class="book" aria-label="Logbook">${items}</ol>` +
 		`<p class="more"><a class="open" href="${featureHref(book.feature)}" target="_blank" rel="noopener">Open the Logbook page</a></p></section>`
 	);
@@ -3046,7 +3062,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);
 			const answered = featureAnswer(searchOf(req.url), o.feature, links, (id) =>
-				logbookSection(readLogbook(o.root, id), links)
+				logbookSection(readLogbook(o.root, id), links, liveBuild(factoryNow(), id) !== null)
 			);
 			void answered.then(({ status, body }) => {
 				res.writeHead(status, {

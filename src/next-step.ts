@@ -43,8 +43,11 @@ export function ticketStep(n: SignalNames, kind: TicketHandBack): NextStep {
 const featureGo = (n: SignalNames) =>
 	`on this Feature, remove ${tag(n.needsInfo)} and add ${tag(n.go)} ${KEEP}.`;
 
+// The comment names the cause above its Next step; a page that shows the cause elsewhere words this line for itself.
+export const FIX_THE_CAUSE = 'Fix the cause named above.';
+
 export const featureStopStep = (n: SignalNames): NextStep => [
-	'Fix the cause named above.',
+	FIX_THE_CAUSE,
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
 ];
 

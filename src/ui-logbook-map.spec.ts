@@ -398,10 +398,10 @@ describe('the run card', () => {
 		const parts = partsOf(whole(), null);
 		const said = () => 'Draft pull request opened';
 		expect(standingLine(parts, whole(), null, said)).toContain(
-			'<strong>Pull request open</strong> Draft pull request opened'
+			'<strong>Pull request open</strong> <span>Draft pull request opened'
 		);
 		expect(standingLine(parts, whole(), 'Ticket 2 of 3', said)).toContain(
-			'<strong>Building now</strong> Ticket 2 of 3'
+			'<strong>Building now</strong> <span>Ticket 2 of 3'
 		);
 		expect(standingLine([], book(), null, said)).toBe('');
 	});
@@ -412,7 +412,7 @@ describe('the run card', () => {
 			decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' })
 		);
 		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed to a person');
-		expect(line).toContain('<strong>Waiting on you</strong> Handed to a person');
+		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed to a person');
 		expect(line).not.toContain('Waiting on a person');
 	});
 
@@ -424,7 +424,7 @@ describe('the run card', () => {
 		);
 		const said = () => 'Handed to a person';
 		const line = standingLine(partsOf(handed, null), handed, null, said, '', answer);
-		expect(line).toMatch(/Handed to a person<a class="act ext"[^>]*>Answer<\/a><\/p>$/);
+		expect(line).toMatch(/Handed to a person<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
 		// a build still going, or one whose pull request opened, has no Answer to give
 		expect(standingLine(partsOf(whole(), null), whole(), null, said, '', answer)).not.toContain(
 			'Answer'

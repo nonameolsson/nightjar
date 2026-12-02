@@ -1531,9 +1531,9 @@ describe('nightjar ui board', () => {
 		expect(under('Webhooks')).toMatch(
 			/^<p class="plain">Nightjar could not go on without an answer: answer what it asked, then give the Go again\.<\/p><details class="raw" data-key="why-3"><summary>Details<\/summary><p>git commit failed: error: 1Password: agent returned an error<\/p><\/details>/
 		);
-		// a lone Next step is in view, with nothing folded after it
+		// a lone Next step is in view, with nothing folded after it; the cause the comment names above it is under Details here
 		expect(under('Webhooks')).toContain(
-			'<div class="nexts"><p class="first"><span>Next step</span> Fix the cause named above.</p></div>'
+			'<div class="nexts"><p class="first"><span>Next step</span> Fix the cause under Details.</p></div>'
 		);
 		expect(under('Exports')).toMatch(
 			/^<p class="plain">Nightjar reached something only a person can do: do it, then give the Go again\.<\/p><details class="raw"/
@@ -3411,7 +3411,7 @@ describe('nightjar ui Logbook page', () => {
 			return page.indexOf(p);
 		});
 		expect(order).toEqual([...order].sort((a, b) => a - b));
-		expect(page).toContain('<strong>Pull request open</strong> Draft pull request opened');
+		expect(page).toContain('<strong>Pull request open</strong> <span>Draft pull request opened');
 		// the whole Logbook is folded, as the open part's entries are under the map already; the fold keeps its state across a live swap by its key
 		expect(page).toContain(
 			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
@@ -3434,6 +3434,10 @@ describe('nightjar ui Logbook page', () => {
 		const section = logbookSection(readLogbook(root, '261'));
 		expect(section.startsWith('<section class="logbook"><h3>Logbook</h3>')).toBe(true);
 		expect(section).toContain('<p class="meta">3 Sessions, $3.00</p>');
+		// while the Feature builds, its count says a Session is running, as the Logbook page's does
+		expect(logbookSection(readLogbook(root, '261'), NO_LINKS, true)).toContain(
+			'<p class="meta">3 Sessions done, 1 running, $3.00 so far</p>'
+		);
 		const where = (s: string) => {
 			const i = section.indexOf(s);
 			expect(i, s).toBeGreaterThan(-1);
@@ -3542,6 +3546,8 @@ describe('nightjar ui Logbook page', () => {
 			'<h1><b>#261</b> Logbook &#60;page&#62;</h1> <span>Logbook of #261</span>'
 		);
 		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
+		// the count under the heading says a Session is running, and the cost is so far, as the live part does
+		expect(page).toContain('<p class="meta">3 Sessions done, 1 running, $3.00 so far</p>');
 		const live = page.split('<li class="live">')[1] ?? '';
 		expect(live).toContain('<span class="label">Building now</span> Ticket #267 (1 of 1), build');
 		expect(live).toContain('<a class="open" href="/sessions/sess-3">Open this Session</a>');

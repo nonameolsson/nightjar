@@ -248,6 +248,7 @@ th button[data-on="true"]::after { border: solid currentColor; border-width: 0 1
 th button[data-dir="asc"]::after { transform: rotate(-135deg) translate(-0.1em, -0.1em); }
 tr[hidden] { display: none; }
 .overview section { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 10px; }
+.overview > section:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .overview h2 { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
 .overview li { padding: 3px 0; }
 .overview #shelf { --h: var(--gray); }
@@ -410,6 +411,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .wf-sum { display: grid; gap: 10px 24px; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin: 0; }
 .wf-sum dt { color: var(--muted); font-size: 11.5px; font-weight: 500; margin-bottom: 2px; }
 .wf-sum dd { margin: 0; overflow-wrap: anywhere; }
+.wf-sum a.ext, .decision.pullOpened a.ext { text-decoration: underline; }
 .wf-wide { grid-column: 1 / -1; }
 .wf-prompt { white-space: pre-wrap; }
 .wf-none { color: var(--muted); }
@@ -560,6 +562,13 @@ header + .meta { margin: 2px 0 0; }
 .mat .entry .now:has(> .mover:only-child) { height: 0; margin-top: -8px; }
 .mat .entry:has(.now > .mover.you) .clock { padding-right: 40px; }
 .mat .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }
+/* A Shelf card's clock holds its date and the Go, too wide to share the top row with the title: it sits under the title at every width, as a wide Board's card does, and the id line gives the mover its room */
+.mat[data-state="shelf"] .entry { grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
+.mat[data-state="shelf"] .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
+.mat[data-state="shelf"] .clock { text-align: left; }
+.mat[data-state="shelf"] .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
+.mat[data-state="shelf"] .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
+.mat[data-state="shelf"] .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
 tbody tr[data-state] { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
@@ -629,7 +638,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.mat[data-folded="true"] button.fold { order: -1; }
 	.mat[data-folded="true"] .tab h2 { writing-mode: vertical-rl; }
 	.lines, .mat[data-state="waiting"] .lines { grid-template-columns: minmax(0, 1fr); }
-	.entry, .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; grid-template-columns: minmax(0, 1fr); }
+	.entry { grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
+	.entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
 	.clock { text-align: left; }
 	.mat .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
 	.mat .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
