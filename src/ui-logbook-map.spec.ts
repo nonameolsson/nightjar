@@ -442,5 +442,44 @@ describe('the run card', () => {
 		expect(about).toContain('<td>build <span>× 2</span></td><td>$2.00</td>');
 		expect(about).toContain('<td>fix round <span>× 2</span></td><td>$1.50</td>');
 		expect(about).toMatch(/Total, 7m 00s in Sessions<\/th><td>\$6\.50<\/td>/);
+		expect(about).not.toContain('running');
+	});
+
+	it('totals only the Sessions done while the Feature builds, and says the running one costs what it costs when it ends', () => {
+		const about = aboutCard(whole(), (at) => at.slice(11, 16), true);
+		expect(about).toMatch(/Total so far, 7m 00s in Sessions done<\/th><td>\$6\.50<\/td>/);
+		expect(about).toContain(
+			'<p class="wm-line">1 Session running: its cost is known when it ends.</p>'
+		);
+		// before any Session has ended, the running one is all there is
+		const started = book(decision({ kind: 'ticketStarted', ticket: '1' }));
+		expect(aboutCard(started, (at) => at, true)).toContain(
+			'<p class="wm-line">No Session has ended yet: 1 is running, and its cost is known when it ends.</p>'
+		);
+		expect(aboutCard(started, (at) => at)).toContain(
+			'<p class="wm-line">No Session has ended yet.</p>'
+		);
+	});
+
+	it('gives a part that ran no Session no empty Session figures', () => {
+		const card = runCard(partsOf(whole(), null), entries);
+		// a part's id counts from 1
+		const pull = partsOf(whole(), null).findIndex((p) => p.name === 'Draft pull request') + 1;
+		expect(pull).toBeGreaterThan(0);
+		const panel =
+			card.split(`<section class="wf-box" id="part-${String(pull)}"`)[1]?.split('</section>')[0] ??
+			'';
+		expect(panel).toContain('<dt>Sessions</dt><dd>none, so no cost</dd>');
+		expect(panel).not.toContain('<dt>Cost</dt>');
+		expect(panel).not.toContain('<dt>Time in Sessions</dt>');
+		expect(panel).not.toContain('<dd>0</dd>');
+		expect(panel).not.toContain('$0.00');
+		const row =
+			card.match(
+				new RegExp(`<tr class="[^"]*"><td><a href="#part-${String(pull)}".*?</tr>`)
+			)?.[0] ?? '';
+		expect(row).toContain('<td>none</td><td></td><td></td>');
+		// a part with Sessions keeps every figure
+		expect(card).toContain('<dt>Cost</dt>');
 	});
 });

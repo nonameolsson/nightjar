@@ -11,6 +11,8 @@ import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
 import { SHELF_MAX } from '../src/tracker.js';
+import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
+import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { detailFrom, listsFrom } from '../src/ui-tracker.js';
@@ -649,18 +651,12 @@ if (scenario === 'preflight-stopped') {
 	tracker
 		.add({ id: '285', title: 'Sync with the CRM', assignees: ['ann'], signals: ['needsInfo'] })
 		.add({ id: '286', title: 'Live chat widget', assignees: ['ann'], signals: ['human'] });
-	const questions = [
-		'Answer in a comment each question the Preflight asked.',
-		'Remove `needs-info` and add `factory-go` (keep it assigned to you).',
-		'Nightjar runs the Preflight again.'
-	];
+	// the Next steps a run writes, whose "above" and "here" the card words for itself
+	const questions = [...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)];
 	const asks = 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
 	const reach =
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
-	const fixes = [
-		'Fix it (a missing tool goes in `setup`, a command in `allowedCommands`), or say in a comment why it is buildable.',
-		'Remove `ready-for-human` and add `factory-go` (keep it assigned to you).'
-	];
+	const fixes = [...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)];
 	await tracker.statusNote('285', waitingNote('285', asks, questions));
 	await tracker.statusNote('286', waitingNote('286', reach, fixes));
 	file.happened({
@@ -674,7 +670,8 @@ if (scenario === 'preflight-stopped') {
 		kind: 'needs-info',
 		feature: '286',
 		ticket: null,
-		why: 'the Preflight says it is out of reach'
+		why: 'the Preflight says it is out of reach',
+		next: fixes
 	});
 	file.happened({
 		kind: 'pull',

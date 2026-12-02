@@ -52,7 +52,7 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
-import { FIX_THE_CAUSE } from './next-step.js';
+import { pageStepLine } from './next-step.js';
 import {
 	watchTracker,
 	type FeatureDetail,
@@ -1264,14 +1264,11 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. The comment names the cause above its Next step; a card that folds the reason under Details (`folded`) points there instead.
-function nextStepHtml(back: HandBack | undefined, key: string, folded = false): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. A line that points at the comment's own layout ("above", "here") is worded for the card, which folds the reason under Details when `details`.
+function nextStepHtml(back: HandBack | undefined, key: string, details = false): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
 	const line = (l: string) =>
-		escape(folded && l === FIX_THE_CAUSE ? 'Fix the cause under Details.' : l).replace(
-			/`([^`]*)`/g,
-			'<code>$1</code>'
-		);
+		escape(pageStepLine(l, { details })).replace(/`([^`]*)`/g, '<code>$1</code>');
 	const [first = '', ...rest] = back.next;
 	const more =
 		rest.length === 0
@@ -1605,13 +1602,15 @@ const shelfLine = (card: ShelfCard) => {
 };
 
 function shelfCard(card: ShelfCard, links: Links): string {
+	const updated = updatedHtml(card.updated);
 	return nest(
 		'shelf',
 		card,
 		links,
 		`<p class="meta count">${shelfLine(card)}</p>`,
 		`${notesHtml(card)}${earlierHtml(card)}`,
-		updatedHtml(card.updated) + giveTheGo(card, links)
+		// the date and Give the Go each a flex item, so they sit apart and the button wraps under the date where the card is narrow
+		(updated === '' ? '' : `<span>${updated}</span>`) + giveTheGo(card, links)
 	);
 }
 
@@ -2942,7 +2941,7 @@ export function logbookMain(
 		note +
 		(list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`) +
 		'</details></section></div>' +
-		`<div class="wf-side">${aboutCard(book, stampHtml)}</div>` +
+		`<div class="wf-side">${aboutCard(book, stampHtml, doing !== null)}</div>` +
 		'</div>'
 	);
 }

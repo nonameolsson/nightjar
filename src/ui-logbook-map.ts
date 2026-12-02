@@ -315,6 +315,10 @@ const sessionsWord = (count: number) => (count === 1 ? '1 Session' : `${String(c
 // How a part stands in words: a failure the build got past also says what came of it.
 const saidText = (part: Part) => (part.then === null ? part.said : `${part.said}, ${part.then}`);
 
+// A part that ran no Session, such as Start or the draft pull request: it has no Session figures to show, so it says so once instead of a zero of each.
+const idle = (part: Part, sessions: readonly LoggedSession[]) =>
+	part.state !== 'live' && sessions.length === 0;
+
 // A part's Sessions, cost and time, as its panel and its row say them. The part building now also has its running Session, which the ledger has no line for until it ends: it counts as running, its time ticks from when its step began, and its cost waits for its end, so no zero stands for it.
 function sessionsText(part: Part, sessions: readonly LoggedSession[]): string {
 	if (part.state !== 'live') return String(sessions.length);
@@ -481,8 +485,10 @@ function tableHtml(parts: readonly Part[]): string {
 			const sessions = sessionsIn(p);
 			return (
 				`<tr class="${stateClass(p)}"><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
-				`<td>${stateIcon(p.state)} ${escape(saidText(p))}</td><td>${sessionsText(p, sessions)}</td>` +
-				`<td>${costText(p, sessions)}</td><td>${timeHtml(p, sessions, '')}</td>` +
+				`<td>${stateIcon(p.state)} ${escape(saidText(p))}</td>` +
+				(idle(p, sessions)
+					? '<td>none</td><td></td><td></td>'
+					: `<td>${sessionsText(p, sessions)}</td><td>${costText(p, sessions)}</td><td>${timeHtml(p, sessions, '')}</td>`) +
 				`<td>${escape(roundsText(p) ?? '')}</td></tr>`
 			);
 		})
@@ -528,10 +534,13 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 		`<h3>${escape(part.name)}</h3>` +
 		`<p class="wf-box-who">${stateIcon(part.state)}${escape(saidText(part))}</p>` +
 		'<dl class="wf-facts">' +
-		field('Sessions', sessionsText(part, sessions)) +
-		field('Cost', costText(part, sessions)) +
-		field('Time in Sessions', timeHtml(part, sessions, 'none')) +
-		field('Rounds', escape(rounds ?? '1')) +
+		(idle(part, sessions)
+			? field('Sessions', 'none, so no cost') +
+				(rounds === null ? '' : field('Rounds', escape(rounds)))
+			: field('Sessions', sessionsText(part, sessions)) +
+				field('Cost', costText(part, sessions)) +
+				field('Time in Sessions', timeHtml(part, sessions, 'none')) +
+				field('Rounds', escape(rounds ?? '1'))) +
 		'</dl>' +
 		list +
 		'</section>'
@@ -592,8 +601,12 @@ export function standingLine(
 	return `<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> <span>${said(last)}</span>${act}</p>`;
 }
 
-// The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind.
-export function aboutCard(book: LogbookView, stamp: (at: string) => string): string {
+// The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
+export function aboutCard(
+	book: LogbookView,
+	stamp: (at: string) => string,
+	building = false
+): string {
 	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
 	const started = decisions.find((e) => e.kind === 'buildStarted');
@@ -632,13 +645,18 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => string): str
 		)
 		.join('');
 	const time = timeOf(sessions);
+	const total = building ? 'Total so far' : 'Total';
+	const spent = time === 0 ? '' : `, ${elapsed(time)} in Sessions${building ? ' done' : ''}`;
+	const running = building
+		? '<p class="wm-line">1 Session running: its cost is known when it ends.</p>'
+		: '';
 	return (
 		'<section class="wf-card" aria-labelledby="about"><h2 id="about">This build</h2>' +
 		(facts.length === 0 ? '' : `<dl class="wf-sum">${facts.join('')}</dl>`) +
 		'<h3>Cost</h3>' +
 		(sessions.length === 0
-			? '<p class="wm-line">No Session has ended yet.</p>'
-			: `<table class="lb-cost"><tbody>${rows}</tbody><tfoot><tr><th scope="row">Total${time === 0 ? '' : `, ${elapsed(time)} in Sessions`}</th><td>${dollars(costOf(sessions))}</td></tr></tfoot></table>`) +
+			? `<p class="wm-line">No Session has ended yet${building ? ': 1 is running, and its cost is known when it ends' : ''}.</p>`
+			: `<table class="lb-cost"><tbody>${rows}</tbody><tfoot><tr><th scope="row">${total}${spent}</th><td>${dollars(costOf(sessions))}</td></tr></tfoot></table>${running}`) +
 		'</section>'
 	);
 }
