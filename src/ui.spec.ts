@@ -1213,7 +1213,7 @@ describe('nightjar ui board', () => {
 			expect(page).toContain(`<h2>${name}</h2>`);
 		expect(page).toContain('Exports');
 		expect(page).toContain('Ticket 2 of 3, build, round 1 of 3');
-		expect(page).toContain('<li class="built">');
+		expect(page).toContain('<li class="built"><i class="egg built"></i>');
 		expect(page).toContain('Webhooks');
 		expect(page).toContain('Facets <small>needs info</small>');
 		expect(page).toContain('<h2>Current build</h2>');
@@ -1568,8 +1568,8 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('<div data-drawer="272">');
 		expect(panel).toContain('Building now');
 		expect(panel).toContain('Custom views');
-		expect(panel).toContain('<li class="built">');
-		expect(panel).toContain('<li class="building">');
+		expect(panel).toContain('<li class="built"><i class="egg built"></i>');
+		expect(panel).toContain('<li class="building"><i class="egg building"></i>');
 		expect(panel).toContain('data-since');
 	});
 
@@ -2265,6 +2265,42 @@ describe('nightjar ui page, more', () => {
 			const page = (await get('/')).text;
 			expect(page).toContain('<small>needs a person: needs info</small>');
 			expect(page).not.toContain('<small>waiting');
+		});
+
+		it("marks each Ticket in the drawer with the card's own egg: one waiting its turn is dashed, only one left for a person gets the bang", async () => {
+			status().doing({
+				kind: 'building',
+				feature: '272',
+				title: 'Custom views',
+				ticket: '3',
+				step: 'build',
+				round: 1,
+				rounds: 3,
+				session: null,
+				startedAt: at.toISOString(),
+				tickets: [
+					{ id: '1', title: 'Models', state: 'built' },
+					{ id: '3', title: 'Views list', state: 'building' },
+					{ id: '4', title: 'Share links', state: 'waiting', why: 'waits for #3' },
+					{ id: '5', title: 'Facets', state: 'waiting', why: 'needs info' }
+				]
+			});
+			await open();
+			const page = (await get('/')).text;
+			const panel = page.split('<aside class="detail"')[1]?.split('</aside>')[0] ?? '';
+			expect(panel).toContain('<li class="built"><i class="egg built"></i>');
+			expect(panel).toContain('<li class="building"><i class="egg building"></i>');
+			// a dependency wait is the card's dashed egg, not a person's
+			expect(panel).toMatch(
+				/<li class="waiting"><i class="egg waiting"><\/i>.*Share links <small>waits for #3<\/small>/
+			);
+			expect(panel).toMatch(
+				/<li class="need"><i class="egg need"><\/i>.*Facets <small>needs a person: needs info<\/small>/
+			);
+			// the card draws the same four eggs
+			expect(page).toContain(
+				'<i class="slot"><i class="egg built"></i></i><i class="slot"><i class="egg building"></i></i><i class="slot"><i class="egg waiting"></i></i><i class="slot"><i class="egg need"></i></i>'
+			);
 		});
 
 		it('keys an unbuilt Ticket with the socket the board draws', async () => {
@@ -3132,7 +3168,7 @@ describe('nightjar ui Logbook page', () => {
 		seed();
 		const page = drawn();
 		// with no title known, the Feature leads by its id
-		expect(page).toContain('<h1>Feature #261</h1> <span>Logbook of #261</span>');
+		expect(page).toContain('<h1>#261</h1> <span>Logbook of #261</span>');
 		expect(page).toContain('<title>nightjar: Logbook of #261</title>');
 		expect(page).toContain('<p class="meta">3 Sessions, $3.00</p>');
 		// the whole Logbook, under the run view, holds every entry in order
@@ -3313,8 +3349,10 @@ describe('nightjar ui Logbook page', () => {
 			tickets: [{ id: '267', title: 'Logbook page', state: 'building' }]
 		});
 		const page = drawn();
-		// the title is the page's heading, and leads its <title>
-		expect(page).toContain('<h1>Logbook &#60;page&#62;</h1> <span>Logbook of #261</span>');
+		// the id and title are the page's heading, as the Board names a Feature, and the title leads its <title>
+		expect(page).toContain(
+			'<h1><b>#261</b> Logbook &#60;page&#62;</h1> <span>Logbook of #261</span>'
+		);
 		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
 		const live = page.split('<li class="live">')[1] ?? '';
 		expect(live).toContain('<span class="label">Building now</span> Ticket 1 of 1, build');
