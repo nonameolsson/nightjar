@@ -1,5 +1,5 @@
-// `nightjar ui`: a read-only page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events.
-import { createServer, type ServerResponse } from 'node:http';
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0017).
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -75,9 +75,12 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
+import { actionOf, fromAnotherSite, performAction, type FleetAction } from './ui-fleet-actions.js';
+import { why } from './say.js';
 import {
 	watchTracker,
 	type FeatureDetail,
+	type SignalWriter,
 	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
@@ -147,6 +150,8 @@ export interface UiOptions {
 	readonly repos?: () => readonly RecordedRepo[];
 	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
 	readonly limits?: FleetLimits;
+	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0017), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
+	readonly signals?: () => Promise<SignalWriter>;
 }
 
 // What the Fleet needs to list more than the repo whose `.factory/` the page reads.
@@ -155,6 +160,8 @@ interface FleetOptions {
 	readonly now: Date;
 	readonly alive?: (pid: number) => boolean;
 	readonly limits?: FleetLimits;
+	// whether the rows offer Retry and Hand back
+	readonly actions?: boolean;
 }
 
 const clock = (iso: string) =>
@@ -2125,7 +2132,11 @@ export function renderPanels(
 			standingWords: STANDING_WORDS,
 			links,
 			now: fleet.now,
-			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS
+			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS,
+			// the Features with the Go are those the Queue holds, as the page knows it
+			...(fleet.actions === true
+				? { actions: { goes: new Set((all.queue ?? []).map((c) => c.id)) } }
+				: {})
 		}),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
@@ -2390,7 +2401,7 @@ new EventSource('/events').onmessage = (e) => {
 	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'fchip', 'frange', 'fgroup', 'ffilter', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'fchip', 'frange', 'fgroup', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -3039,6 +3050,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			{
 				repos: o.repos?.() ?? [],
 				now: clockNow(),
+				actions: o.signals !== undefined,
 				...(o.alive === undefined ? {} : { alive: o.alive }),
 				...(o.limits === undefined ? {} : { limits: o.limits })
 			}
@@ -3083,10 +3095,51 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
 		});
 
+	// The page's one write (docs/adr/0017): `POST /fleet/<action>?feature=<id>`, the person's own press of Retry or Hand back, which puts a Signal on the Feature in their name. A request that shows another site is refused before anything is read or written.
+	const answerAction = (
+		req: IncomingMessage,
+		res: ServerResponse,
+		action: FleetAction,
+		port: number
+	) => {
+		req.resume();
+		const say = (status: number, body: { ok: boolean; why?: string }) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		const id = featureId(encodeURIComponent(searchOf(req.url).get('feature') ?? ''));
+		if (fromAnotherSite(req.headers, port)) {
+			say(403, { ok: false, why: 'the request came from another site' });
+		} else if (o.signals === undefined) {
+			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
+		} else if (id === null) {
+			say(400, { ok: false, why: 'not a Feature id' });
+		} else {
+			void o
+				.signals()
+				.then((writer) => performAction(writer, action, id))
+				.then(
+					() => {
+						// the Queue and Waiting on you now show the Signal, rather than a minute from now
+						tracker?.refresh();
+						say(200, { ok: true });
+					},
+					(fault: unknown) => say(502, { ok: false, why: why(fault) })
+				);
+		}
+	};
+
 	const server = createServer((req, res) => {
 		const { port } = server.address() as AddressInfo;
+		const action = req.method === 'POST' ? actionOf(pathOf(req.url)) : null;
 		if (!hostOk(req.headers.host, port)) {
 			res.writeHead(403).end();
+		} else if (action !== null) {
+			answerAction(req, res, action, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (req.url === '/events') {

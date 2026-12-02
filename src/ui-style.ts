@@ -551,6 +551,14 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .fleet td.col-outcome code { background: none; padding: 0; }
 .fleet td.col-links { width: 1%; }
 .fleet td.col-links a.act { flex: none; }
+.fleet td.col-act { width: 1%; }
+.fleet td.col-act .cell { flex-wrap: wrap; gap: 6px; }
+button.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; flex: none; font: inherit; font-size: 12.5px; height: 28px; min-height: 24px; padding: 0 10px; white-space: nowrap; }
+button.fact:hover { background: var(--surface-2); }
+button.fact:disabled { color: var(--muted); cursor: default; }
+.fresult { color: var(--muted); font-size: 12px; max-width: 22rem; white-space: normal; }
+.fresult[data-ok="false"] { color: var(--fault); font-weight: 500; }
+.fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
 .fleet tr[data-bstate="failed"] :is(td.col-bstate, td.col-outcome) { color: var(--fault); }
 .bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
 .bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
@@ -650,7 +658,7 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, .fleetfilters select, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views button, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }

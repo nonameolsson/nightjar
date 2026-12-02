@@ -65,8 +65,13 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			root,
 			port,
 			limits: { stuckMs: person.stuckMinutes * 60_000, costlyShare: person.costlyShare },
-			// read-only: the page never writes to the Tracker (docs/adr/0009)
+			// the lists are read only; the one write is a Signal the person presses on the Fleet (docs/adr/0017), which never assigns, comments or moves a Tracker state
 			tracker: listsFrom(page),
+			signals: async () => {
+				const { writer } = await page();
+				if (writer === undefined) throw new Error('the Tracker cannot take a Signal from the page');
+				return writer;
+			},
 			feature: detailFrom(page),
 			// the repos the person's runs build in, read afresh for each drawing of the Fleet
 			repos: () => recordedRepos(host.env.HOME ?? homedir()),

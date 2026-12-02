@@ -587,7 +587,7 @@ describe('nightjar ui page', () => {
 		expect(page).not.toContain('href="javascript');
 	});
 
-	it('changes nothing: only GET and HEAD are answered, and only /, /events and /sessions/ID', async () => {
+	it('changes nothing of its own: only GET and HEAD are answered, and only /, /events and /sessions/ID (the Fleet’s two writes are in ui-fleet-actions.spec.ts)', async () => {
 		await open();
 		for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
 			expect((await get('/', method)).status).toBe(405);

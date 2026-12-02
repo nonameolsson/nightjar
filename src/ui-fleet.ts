@@ -1,8 +1,15 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. It only reads: each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. Each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view. Where the page can write to the Tracker, a row also offers Retry and Hand back (src/ui-fleet-actions.ts), each the person's own press.
 import type { Build, BuildKind, BuildState } from './builds.js';
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import type { Standing } from './standing.js';
+import {
+	ACTION_PATH,
+	ACTION_WORDS,
+	FLEET_ACTIONS,
+	offeredActions,
+	type ActionContext
+} from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { keyOf } from './ui-map.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
@@ -77,6 +84,8 @@ export interface FleetInput {
 	readonly links: Links;
 	readonly now: Date;
 	readonly limits: FleetLimits;
+	// present where the page can put a Signal on a Feature: the Features that carry the Go, which Retry is not offered on. Left out, the rows offer no action.
+	readonly actions?: { readonly goes: ReadonlySet<string> };
 }
 
 // What is wrong with a Building Build: Stuck (it has written no Logbook entry and no log line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
@@ -138,7 +147,23 @@ interface Place {
 	readonly group: number;
 }
 
-function row({ repo, build: b, troubles }: Line, place: Place, input: FleetInput): string {
+// The Actions cell of a row: a button for each action offered on its Build, and the place the press's result shows, which the page script fills (and fills again after a live swap)
+function actionsCell(b: Build, context: ActionContext): string {
+	const buttons = offeredActions(b, context)
+		.map(
+			(a) =>
+				`<button type="button" class="fact" data-faction="${a}" data-ftarget="${escape(b.feature)}" aria-label="${ACTION_WORDS[a].button} ${escape(idText(b.feature))}">${ACTION_WORDS[a].button}</button>`
+		)
+		.join(' ');
+	return `<td class="col-act"><div class="cell">${buttons}<span class="fresult" data-fresult role="status" hidden></span></div></td>`;
+}
+
+function row(
+	{ repo, build: b, troubles }: Line,
+	place: Place,
+	input: FleetInput,
+	context: ActionContext | null
+): string {
 	const { links } = input;
 	const standing = repo.standingOf(b.feature);
 	const title = b.title ?? '';
@@ -186,6 +211,7 @@ function row({ repo, build: b, troubles }: Line, place: Place, input: FleetInput
 		`<td class="cost">${b.state === 'queued' ? '' : dollars(b.costUsd)}</td>` +
 		`<td class="col-outcome"><div class="cell">${said}</div></td>` +
 		`<td class="col-links"><div class="cell">${out.join(' ')}</div></td>` +
+		(context === null ? '' : actionsCell(b, context)) +
 		'</tr>'
 	);
 }
@@ -204,6 +230,10 @@ const COLUMNS = [
 	['', 'Doing now, or why it ended'],
 	['', 'Links']
 ] as const;
+
+// the columns, with Actions last where the page offers them
+const columnsOf = (input: FleetInput): readonly (readonly [string, string])[] =>
+	input.actions === undefined ? COLUMNS : [...COLUMNS, ['col-act', 'Actions']];
 
 // What each state's mark looks like, folded under a Key like the other views' legends
 const STATE_KEY = `<p class="legend fleetlegend"><span>A Build's state, by its mark:</span>${(
@@ -334,7 +364,7 @@ function heading(group: number, { repo, build: b }: Line, input: FleetInput): st
 		: escape(text);
 	return (
 		`<tr class="ghead" data-ghead="${String(group)}" hidden${standing === null ? '' : ` data-standing="${standing}"`}>` +
-		`<th colspan="${String(COLUMNS.length)}" scope="colgroup"><div class="cell">${idHtml(b.feature, input.links)}<span class="clip" title="${escape(text)}">${name}</span>${standing === null ? '' : `<span class="gstate">${input.standingWords[standing]}</span>`}<span class="clip grepo" title="${escape(repo.name)}">${escape(repo.name)}</span></div></th>` +
+		`<th colspan="${String(columnsOf(input).length)}" scope="colgroup"><div class="cell">${idHtml(b.feature, input.links)}<span class="clip" title="${escape(text)}">${name}</span>${standing === null ? '' : `<span class="gstate">${input.standingWords[standing]}</span>`}<span class="clip grepo" title="${escape(repo.name)}">${escape(repo.name)}</span></div></th>` +
 		'</tr>'
 	);
 }
@@ -349,15 +379,25 @@ export function fleetPanel(input: FleetInput): string {
 		}))
 	);
 	const rows = ordered(lines);
-	const head = COLUMNS.map(
-		([cls, name]) => `<th${cls === '' ? '' : ` class="${cls}"`}>${name}</th>`
-	).join('');
+	const head = columnsOf(input)
+		.map(([cls, name]) => `<th${cls === '' ? '' : ` class="${cls}"`}>${name}</th>`)
+		.join('');
+	// a Feature with a Build in a Slot is building, whatever its other Builds say
+	const context: ActionContext | null =
+		input.actions === undefined
+			? null
+			: {
+					goes: input.actions.goes,
+					building: new Set(
+						lines.filter((l) => l.build.state === 'building').map((l) => l.build.feature)
+					)
+				};
 	// a group is one Feature in one repo, numbered in the order its first row comes
 	const groups = new Map<string, { index: number; line: Line }>();
 	const placed = rows.map((l, order) => {
 		const key = `${l.repo.name}\u0000${l.build.feature}`;
 		if (!groups.has(key)) groups.set(key, { index: groups.size, line: l });
-		return row(l, { order, group: groups.get(key)?.index ?? 0 }, input);
+		return row(l, { order, group: groups.get(key)?.index ?? 0 }, input, context);
 	});
 	const heads = [...groups.values()].map((g) => heading(g.index, g.line, input));
 	const count = rows.length === 1 ? '1 Build' : `${String(rows.length)} Builds`;
@@ -373,6 +413,10 @@ export const FLEET_SCRIPT = `
 const FLEET_STATES = ${JSON.stringify(Object.keys(BUILD_STATE_WORDS))};
 const FLEET_RANGES = ${JSON.stringify(Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])))};
 const FLEET_MENUS = ['repo', 'feature', 'base'];
+const FLEET_DONE = ${JSON.stringify(Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])))};
+const FLEET_FAILED = { retry: 'Could not give the Go', handBack: 'Could not hand back' };
+// what each press said, by the row it was made on, kept across a live swap
+let fleetResults = {};
 let fleetState = { states: [], range: 'any', repo: '', feature: '', base: '', group: false };
 try {
 	const kept = JSON.parse(localStorage.getItem('nightjar-fleet'));
@@ -439,9 +483,53 @@ function applyFleet() {
 	for (const b of document.querySelectorAll('button[data-fchip]')) on(b, fleetState.states.includes(b.dataset.fchip));
 	for (const b of document.querySelectorAll('button[data-frange]')) on(b, b.dataset.frange === fleetState.range);
 	for (const b of document.querySelectorAll('button[data-fgroup]')) on(b, fleetState.group);
+	showFleetResults();
 }
-// a press on one of the chips or the grouping switch; true when it was one
+const fleetRowKey = (tr) => JSON.stringify([tr.dataset.repo, tr.dataset.feature, tr.dataset.nth]);
+// writes each row's result where its row says it
+function showFleetResults() {
+	// a page the server drew has every result hidden, so with nothing pressed there is nothing to write
+	if (Object.keys(fleetResults).length === 0) return;
+	for (const tr of document.querySelectorAll('tr[data-bstate]')) {
+		const out = tr.querySelector && tr.querySelector('[data-fresult]');
+		if (!out) continue;
+		const r = fleetResults[fleetRowKey(tr)];
+		out.hidden = !r;
+		out.textContent = r ? r.text : '';
+		out.dataset.ok = r ? String(r.ok) : '';
+	}
+}
+// a press on Retry or Hand back: the page posts it to its own server, which puts the Signal on in the person's name, and the row says how it went
+async function fleetAct(button) {
+	const tr = button.closest('tr');
+	const action = button.dataset.faction;
+	if (!tr || !FLEET_DONE[action]) return;
+	const key = fleetRowKey(tr);
+	for (const b of tr.querySelectorAll('button[data-faction]')) b.disabled = true;
+	fleetResults[key] = { ok: true, text: 'Working' };
+	showFleetResults();
+	let result;
+	try {
+		const res = await fetch('${ACTION_PATH}' + action + '?feature=' + encodeURIComponent(button.dataset.ftarget), { method: 'POST' });
+		let said = '';
+		try { said = (await res.json()).why || ''; } catch {}
+		result = res.ok
+			? { ok: true, text: FLEET_DONE[action] }
+			: { ok: false, text: FLEET_FAILED[action] + ': ' + (said || 'the page answered ' + res.status) };
+	} catch (fault) {
+		result = { ok: false, text: FLEET_FAILED[action] + ': the page did not answer' };
+	}
+	fleetResults[key] = result;
+	for (const b of document.querySelectorAll('button[data-faction]')) b.disabled = false;
+	showFleetResults();
+}
+// a press on one of the chips, the grouping switch or an action; true when it was one
 function fleetClick(t) {
+	const act = t && t.closest('[data-faction]');
+	if (act) {
+		fleetAct(act);
+		return true;
+	}
 	const chip = t && t.closest('[data-fchip]');
 	const range = t && t.closest('[data-frange]');
 	const group = t && t.closest('[data-fgroup]');
