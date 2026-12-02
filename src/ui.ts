@@ -1556,13 +1556,15 @@ function pullRequestCard(card: PullCard, links: Links): string {
 				? ''
 				: `<p class="meta facts">${bits.map((b) => b.html).join(' · ')}</p>`;
 	const now = `<p class="label">${STANDING_WORDS.pull}</p>${opened}${said}`;
+	// the link and the run's time and cost each a flex item, so they sit apart and the time wraps under the link where the card is narrow
+	const took = runClock(run);
 	return nest(
 		'pull',
 		card,
 		links,
 		run === undefined ? '' : progressHtml(card.progress),
 		now + notesHtml(card) + runs,
-		pullLinkHtml(card.url, 'Open pull request') + runClock(run),
+		pullLinkHtml(card.url, 'Open pull request') + (took === '' ? '' : `<span>${took}</span>`),
 		runFold(card.id, run)
 	);
 }
@@ -1571,7 +1573,7 @@ function pullRequestCard(card: PullCard, links: Links): string {
 function mergedCard(card: MergedCard, links: Links): string {
 	const age = inStanding(card.at);
 	const when = `merged ${stampHtml(card.at)}${age === '' ? '' : `, ${age} ago`}`;
-	const now = `<p class="label">${STANDING_WORDS.merged}</p><p>${pullLinkHtml(card.url, 'pull request')} <small>${when}</small></p>`;
+	const now = `<p class="label">${STANDING_WORDS.merged}</p><p class="merged-pr">${pullLinkHtml(card.url, 'pull request')} <small>${when}</small></p>`;
 	const { total } = card;
 	const took = total?.ms == null ? '' : `<time class="took">${elapsed(total.ms)}</time> `;
 	const clock = total === undefined ? '' : `${took}${dollars(total.costUsd)}`;
@@ -1823,13 +1825,22 @@ const doneCard = (html: string, at: string, done: 'opened' | 'merged') =>
 		`<article data-at="${escape(at)}" data-done="${done}" class="entry `
 	);
 
+// A pull request in Your move that opened, by when: no card in Done, as a Feature shows in one band only, but Done still counts it and says where it sits
+const doneInYours = (at: string) =>
+	`<i data-at="${escape(at)}" data-done="opened" data-yours hidden></i>`;
+
 // Today's second band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts them and says the window. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
 function todayDone(all: Features, links: Links): string {
 	const merged = typeof all.merged === 'string' ? [] : all.merged;
 	const items = [
 		...all.pull
 			.filter((c) => c.since !== '')
-			.map((c) => ({ at: c.since, html: doneCard(pullRequestCard(c, links), c.since, 'opened') })),
+			.map((c) => ({
+				at: c.since,
+				html: asksOfYou(c)
+					? doneInYours(c.since)
+					: doneCard(pullRequestCard(c, links), c.since, 'opened')
+			})),
 		...merged.map((c) => ({ at: c.at, html: doneCard(mergedCard(c, links), c.at, 'merged') }))
 	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
 	// Merged is known only from a Code host that says which pull requests merged
@@ -2637,26 +2648,31 @@ function applyToday() {
 	const words = sinceText(since, Date.now());
 	let opened = 0;
 	let merged = 0;
-	for (const card of band.querySelectorAll('article.entry[data-at]')) {
+	// the opened pull requests that sit in Your move: counted, with no card here
+	let yours = 0;
+	let cards = 0;
+	for (const card of band.querySelectorAll('[data-at]')) {
 		const inside = !(Date.parse(card.dataset.at) < since);
-		card.hidden = !inside || opened + merged >= DONE_SHOWN;
+		if (card.dataset.yours === undefined) card.hidden = !inside || cards >= DONE_SHOWN;
 		if (!inside) continue;
 		if (card.dataset.done === 'merged') merged += 1;
 		else opened += 1;
+		if (card.dataset.yours === undefined) cards += 1;
+		else yours += 1;
 	}
 	const count = opened + merged;
 	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
 	const tally = band.querySelector('[data-done-count]');
 	if (tally) tally.textContent = String(count);
 	const said = band.querySelector('[data-done-said]');
-	if (said) said.textContent = doneText(opened, merged);
+	if (said) said.textContent = doneText(opened, merged, yours);
 	const none = band.querySelector('[data-done-none]');
 	if (none) none.hidden = count > 0;
 	const more = band.querySelector('[data-done-more]');
 	if (more) {
-		more.hidden = count <= DONE_SHOWN;
+		more.hidden = cards <= DONE_SHOWN;
 		const link = more.querySelector('a');
-		if (link) link.textContent = 'and ' + (count - DONE_SHOWN) + ' more: every completed Feature in the Table';
+		if (link) link.textContent = 'and ' + (cards - DONE_SHOWN) + ' more: every completed Feature in the Table';
 	}
 }
 document.addEventListener('visibilitychange', () => {

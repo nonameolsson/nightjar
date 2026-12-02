@@ -29,9 +29,20 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/[,{]?\s?\.md a\.ext[^{]*\{ text-decoration: underline; \}/);
 	});
 
-	it('sets a Shelf card’s date apart from its Give the Go', () => {
+	it('sets a Shelf card’s date apart from its Give the Go, and a Pull request card’s link apart from its time, on the Board and on Today', () => {
 		expect(STYLE).toContain(
-			'.mat[data-state="shelf"] .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px;'
+			'.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px;'
+		);
+		// the time and cost stay together when they wrap under the link
+		expect(STYLE).toContain('.entry.pull .clock > span { white-space: nowrap; }');
+		expect(STYLE).toContain(
+			'.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }'
+		);
+	});
+
+	it('leaves Done’s Tickets and cost split to the Board, so Running starts sooner', () => {
+		expect(STYLE).toContain(
+			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'
 		);
 	});
 });
