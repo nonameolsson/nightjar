@@ -254,12 +254,16 @@ function waitingCount(all: Features): number | undefined {
 
 function cards(view: FactoryView, all: Features): string {
 	const status = view.status;
+	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at"; the pause itself is the header's to say
+	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
 	const spent =
 		status === null
 			? 'no spend recorded'
-			: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
+			: limit
+				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} ${dollars(status.dailyUsd)}`
+				: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
 	const waiting = waitingCount(all);
-	return `<section id="cards"><div class="stat"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
+	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here

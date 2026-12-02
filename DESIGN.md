@@ -296,7 +296,7 @@ Chips are 24px-tall pills on a Hairline in Muted; the pressed chip is on Paper S
 
 ### Run Header
 
-The run's name (Title), a Paper Shade pill with the run's state in Ink (11.5px, 500), and Muted 12px facts on one wrapping baseline. When the Tracker could not be read, that fact turns Needs-Person Amber and says when and why. The numbers beneath are Muted 12px with their figures in Ink at 500.
+The run's name (Title), a Paper Shade pill with the run's state in Ink (11.5px, 500), and Muted 12px facts on one wrapping baseline. When the Tracker could not be read, that fact turns Needs-Person Amber and says when and why. The numbers beneath are Muted 12px with their figures in Ink at 500. Once the day's spend reaches the daily limit, the spend number turns Needs-Person Amber at 600 with a plus mark of its own shape, and says it in words ("spent today $20.20, over $8.00", "at" when equal); below the limit it reads "$3.50 of $8.00". A pause for the limit is the header's fact, not this number's.
 
 ### Drawer
 
