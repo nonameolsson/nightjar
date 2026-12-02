@@ -21,7 +21,7 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
-import { RETRO_SCHEMA } from './prompt.js';
+import { AXIS_NAMES, RETRO_SCHEMA, REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import {
 	BUILD_TOOLS,
 	REVIEW_TOOLS,
@@ -545,8 +545,9 @@ describe('a Step round', () => {
 	});
 });
 
-const reviewRequest = (): ReviewRequest => ({
+const reviewRequest = (axis: ReviewAxis = 'spec'): ReviewRequest => ({
 	kind: 'review',
+	axis,
 	at,
 	sessionId: 's-9',
 	feature,
@@ -570,19 +571,59 @@ const verdict = {
 };
 
 describe('the review', () => {
-	it('starts a reading Session on the Feature, its Tickets and the diff against the base', async () => {
+	it.each(REVIEW_AXES)(
+		'starts a reading Session for the %s axis on the diff against the base, on the Review cap',
+		async (axis) => {
+			const { sent, session } = fakeSession(done(verdict));
+			await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
+				reviewRequest(axis)
+			);
+			const req = sent[0];
+			expect(req?.prompt).toContain(`on the Review's ${AXIS_NAMES[axis]} axis`);
+			expect(req?.prompt).toContain('Review `git diff origin/main...HEAD` against');
+			expect(req?.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
+			expect(req?.schema).toHaveProperty('properties.issues.items.required', [
+				'file',
+				'problem',
+				'fix'
+			]);
+			expect([req?.budgetUsd, req?.minutes]).toEqual([3, 10]);
+		}
+	);
+
+	it('gives the Spec axis the Feature and its Tickets, and none of the rules', async () => {
 		const { sent, session } = fakeSession(done(verdict));
 		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
-			reviewRequest()
+			reviewRequest('spec')
 		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# The Feature: #1 One escape');
+		expect(prompt).toContain('- #2 Share the function\n\nMove it.');
+		expect(prompt).toContain('- #3 Share the function\n\nUse it.');
+		expect(prompt).toContain('is the behaviour they ask for tested?');
+		expect(prompt).not.toContain('# Rules of this repo');
+		expect(prompt).not.toContain('Tabs.');
+	});
+
+	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
+			reviewRequest('standards')
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# Rules of this repo\n\n## CLAUDE.md\n\nTabs.');
+		expect(prompt).not.toContain('One escape');
+		expect(prompt).not.toContain('Share the function');
+		expect(prompt).not.toContain('Move it.');
+	});
+
+	it('starts a reading Session in the worktree, on the review schema', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review(reviewRequest());
 		const req = sent[0];
 		expect(req?.cwd).toBe('/w/1-one-escape');
 		expect(req?.sessionId).toBe('s-9');
 		expect(req?.resume).toBeUndefined();
-		expect(req?.prompt).toContain('Review `git diff origin/main...HEAD` against:');
-		expect(req?.prompt).toContain('- #2 Share the function\n\nMove it.');
-		expect(req?.prompt).toContain('- #3 Share the function\n\nUse it.');
-		expect(req?.prompt).toContain('# Rules of this repo\n\n## CLAUDE.md\n\nTabs.');
 		expect(req?.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
 		expect(JSON.stringify(req?.settings)).not.toContain('make test');
 		expect(req?.schema).not.toHaveProperty('properties.verdict');
@@ -609,7 +650,7 @@ describe('the review', () => {
 			return baseBranch(folder, ref, path);
 		};
 		await codingAgent({ ...SETUP, rules: 'Spaces, said the Feature.', readBase }, session).review(
-			reviewRequest()
+			reviewRequest('standards')
 		);
 		const prompt = sent[0]?.prompt ?? '';
 		expect(prompt).toContain(
@@ -634,7 +675,7 @@ describe('the review', () => {
 				reviewFiles: { standards: 'docs/standards.md', rules: 'docs/rules.md' }
 			},
 			session
-		).review(reviewRequest());
+		).review(reviewRequest('standards'));
 		const prompt = sent[0]?.prompt ?? '';
 		expect(prompt).toContain(
 			'## docs/standards.md\n\nSmall functions.\n\n## AGENTS.md\n\nBe brief.\n\n## docs/rules.md\n\nPrefer fakes.'
@@ -642,10 +683,28 @@ describe('the review', () => {
 		expect(prompt).not.toContain('The default one.');
 	});
 
-	it('carries no rules section when the base branch has none of the files', async () => {
+	it('skips the Standards axis, starting no Session, when the base branch has none of the files', async () => {
 		const { sent, session } = fakeSession(done(verdict));
-		await codingAgent({ ...SETUP, readBase: baseWith({}) }, session).review(reviewRequest());
-		expect(sent[0]?.prompt).not.toContain('# Rules of this repo');
+		const got = await codingAgent({ ...SETUP, readBase: baseWith({}) }, session).review(
+			reviewRequest('standards')
+		);
+		expect(sent).toEqual([]);
+		expect(got).toEqual({ kind: 'skipped', sessionId: 's-9', costUsd: 0 });
+	});
+
+	it('reads no rules for the Spec axis, so it runs whatever the base branch holds', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const reads: string[] = [];
+		const readBase: BaseReader = (_folder, _ref, path) => {
+			reads.push(path);
+			return Promise.resolve(null);
+		};
+		await codingAgent(
+			{ ...SETUP, readBase, reviewFiles: { standards: 'docs/standards.md' } },
+			session
+		).review(reviewRequest('spec'));
+		expect(reads).toEqual([]);
+		expect(sent).toHaveLength(1);
 	});
 
 	it('does not start a Session when review.standards names a file the base branch lacks, and says which', async () => {
@@ -653,7 +712,7 @@ describe('the review', () => {
 		const got = await codingAgent(
 			{ ...SETUP, readBase: baseWith({}), reviewFiles: { standards: 'docs/standards.md' } },
 			session
-		).review(reviewRequest());
+		).review(reviewRequest('standards'));
 		expect(sent).toEqual([]);
 		expect(got).toEqual({
 			kind: 'failed',

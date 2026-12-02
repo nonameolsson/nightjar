@@ -127,8 +127,16 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules (its coding standards, `CLAUDE.md`, `AGENTS.md` and the `rules` file, read from the base branch) and lists the issues it found, each a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not the Session, gives the verdict: approve exactly when the Review found no issue, else changes. It is on unless the repo switches it off. Its findings are never Feedback.
+What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not a Session, gives the verdict: approve exactly when both axes finished and found no issue, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
+
+**Standards**:
+The Review's axis that holds the diff to the repo's rules as the base branch has them: its standards file (`review.standards`, `CODING_STANDARDS.md` when there is one), `CLAUDE.md`, `AGENTS.md` and the `rules` file. It never sees the Feature or its Tickets, so it judges the code, not the intent. It is skipped, and starts no Session, when the base branch has none of those files.
+_Avoid_: lint review, style review, conventions check
+
+**Spec**:
+The Review's axis that holds the diff to the Feature and its Tickets: does the code do what they ask, correctly, with nothing they rule out, and is that behaviour tested? Bugs are its concern. It is given none of the rules, which are Standards'.
+_Avoid_: intent review, correctness review, acceptance check
 
 **Review thread**:
 A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
@@ -147,7 +155,7 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a fix round resumes the Session of the work it fixes, where that Session still exists.
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, or a Retro. Nightjar starts and ends it; a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job
 
 **Logbook**:

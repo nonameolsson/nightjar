@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FOOTER } from './footer.js';
-import type { Review, ReviewIssue } from './prompt.js';
+import { joinAxes, SKIPPED_TEXT, type Review, type ReviewIssue } from './prompt.js';
 import {
 	isReviewThread,
 	personReplied,
@@ -81,6 +81,54 @@ describe("a Review's text", () => {
 			"- `src/a.ts:3`: Pick a size. (a person's to settle)"
 		);
 		expect(threadText(call)).toBe(`Pick a size. (a person's to settle)${FOOTER}`);
+	});
+});
+
+describe("a Review's text on its two axes", () => {
+	const style: ReviewIssue = {
+		file: 'README.md',
+		problem: 'Wrap at 100.',
+		fix: 'agent',
+		axis: 'standards'
+	};
+	const bug: ReviewIssue = {
+		file: 'src/a.ts',
+		line: 3,
+		problem: 'Escape it.',
+		fix: 'agent',
+		axis: 'spec'
+	};
+	const review = joinAxes({
+		standards: { kind: 'reviewed', summary: 'One rule broken.', issues: [style] },
+		spec: { kind: 'reviewed', summary: 'One bug.', issues: [bug] }
+	});
+
+	it('shows Standards and Spec side by side, each with its summary and its own issues', () => {
+		expect(review === null ? '' : reviewText(review)).toBe(
+			`**Nightjar review: changes**\n\n**Standards**: One rule broken.\n\n- \`README.md\`: Wrap at 100.\n\n**Spec**: One bug.\n\n- \`src/a.ts:3\`: Escape it.${FOOTER}`
+		);
+	});
+
+	it('says an axis was skipped, or did not finish, in its place', () => {
+		const skipped = joinAxes({
+			standards: { kind: 'skipped' },
+			spec: { kind: 'reviewed', summary: 'Reads well.', issues: [] }
+		});
+		expect(skipped === null ? '' : reviewText(skipped)).toBe(
+			`**Nightjar review: approve**\n\n**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: Reads well.${FOOTER}`
+		);
+		const unfinished = joinAxes({
+			standards: { kind: 'reviewed', summary: 'Reads well.', issues: [] },
+			spec: { kind: 'unfinished' }
+		});
+		expect(unfinished === null ? '' : reviewText(unfinished)).toBe(
+			`**Nightjar review: changes**\n\n**Standards**: Reads well.\n\n**Spec**: did not finish.${FOOTER}`
+		);
+	});
+
+	it("starts a Review thread naming the issue's axis", () => {
+		const [thread] = placeIssues([bug], onDiff).threads;
+		expect(thread === undefined ? '' : threadText(thread)).toBe(`**Spec**: Escape it.${FOOTER}`);
 	});
 });
 

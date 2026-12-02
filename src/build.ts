@@ -53,13 +53,19 @@ import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
 	agentIssues,
+	AXIS_NAMES,
+	joinAxes,
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
+	REVIEW_AXES,
+	SKIPPED_TEXT,
+	type AxisReview,
 	type Declined,
 	type PreflightAnswer,
 	type Question,
 	type Review,
+	type ReviewAxis,
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
@@ -3045,6 +3051,7 @@ async function setAsideOnFault(
 	return new Error(`${why(fault)}; the work is kept on ${side}`);
 }
 
+// The Review: its Standards and Spec axes, each a Session of its own on the Review's cap and with its own retry, run at the same time and joined by Nightjar (`joinAxes`). A pause of either pauses the run; null when neither axis finished.
 async function reviewFeature(
 	deps: Deps,
 	setup: Setup,
@@ -3058,6 +3065,50 @@ async function reviewFeature(
 	note: Note
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
+	const ended = await Promise.all(
+		REVIEW_AXES.map((axis) =>
+			reviewAxis({
+				deps,
+				setup,
+				tree,
+				before,
+				feature,
+				built,
+				// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
+				declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+				tickets,
+				show,
+				log,
+				note,
+				axis
+			})
+		)
+	);
+	const pause = ended.find((e) => e.kind === 'paused');
+	if (pause?.kind === 'paused') return { paused: pause.pause };
+	const [standards, spec] = ended as [AxisReview, AxisReview];
+	return joinAxes({ standards, spec });
+}
+
+// One axis of the Review: its Session, retried after a passing fault, logged with its axis.
+async function reviewAxis(o: {
+	readonly deps: Deps;
+	readonly setup: Setup;
+	readonly tree: Worktree;
+	readonly before: string;
+	readonly feature: Feature;
+	readonly built: readonly Ticket[];
+	readonly declined: readonly Declined[];
+	readonly tickets: TicketProgress[];
+	readonly show: ShowBuilding;
+	readonly log: (entry: LogEntry) => void;
+	readonly note: Note;
+	readonly axis: ReviewAxis;
+}): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
+	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
+	const name = AXIS_NAMES[axis];
+	// each axis's ledger line is its own, so its cost and Session read apart
+	const log = (entry: LogEntry) => o.log({ ...entry, axis });
 	const { outcome: got } = await retryPassing<ReviewOutcome>({
 		budgetUsd: setup.limits.reviewUsd,
 		enough: (usd) => allowanceOf(deps)(usd, 0).enough,
@@ -3066,7 +3117,7 @@ async function reviewFeature(
 		signal: setup.signal,
 		run: (budgetUsd, attempt) => {
 			const sessionId = deps.newId();
-			deps.say(`${hash(feature.id)}: review, session ${sessionId}`);
+			deps.say(`${hash(feature.id)}: review, ${name} axis, session ${sessionId}`);
 			deps.status.doing(
 				show({
 					ticket: null,
@@ -3080,6 +3131,7 @@ async function reviewFeature(
 			);
 			return deps.codingAgent.review({
 				kind: 'review',
+				axis,
 				at: tree.at,
 				sessionId,
 				feature,
@@ -3100,7 +3152,7 @@ async function reviewFeature(
 			}),
 		retrying: (attempt, why) =>
 			deps.say(
-				`${hash(feature.id)}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				`${hash(feature.id)}: ${name} axis: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
 			)
 	});
 	const entry = {
@@ -3110,41 +3162,41 @@ async function reviewFeature(
 		costUsd: got.costUsd,
 		...modelsOf(got)
 	};
-	const unfinished = () =>
+	const unfinished = (): AxisReview => {
 		note({
 			kind: 'review',
+			axis,
 			verdict: null,
 			summary: null,
 			issues: [],
 			session: got.sessionId
 		});
+		return { kind: 'unfinished' };
+	};
 	switch (got.kind) {
 		case 'paused':
 			log({ ...entry, outcome: `paused: ${got.why}` });
-			return { paused: { why: got.why, ...resetOf(got) } };
+			return { kind: 'paused', pause: { why: got.why, ...resetOf(got) } };
+		// no Session ran, so nothing is logged
+		case 'skipped':
+			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
+			return { kind: 'skipped' };
 		case 'reviewed': {
-			// Nightjar's verdict, whatever the Coding agent's answer says: approve exactly when the Review found no issue
-			const { summary, issues } = got.review;
+			// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+			const { summary } = got.review;
+			const issues = got.review.issues.map((i) => ({ ...i, axis }));
 			const verdict = verdictOf(issues);
 			log({ ...entry, outcome: verdict });
-			note({
-				kind: 'review',
-				verdict,
-				summary,
-				issues: issues.map((i) => ({ ...i })),
-				session: got.sessionId
-			});
-			return { ...got.review, verdict };
+			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
+			return { kind: 'reviewed', summary, issues };
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
 			log({ ...entry, outcome: 'failed: stopped by a person' });
-			unfinished();
-			return null;
+			return unfinished();
 		case 'failed':
 			log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
-			unfinished();
-			return null;
+			return unfinished();
 	}
 }
 
@@ -3393,7 +3445,10 @@ function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
 			: open.kind === 'exhausted'
 				? `${ran(open.rounds)}, and the last Review still says changes`
 				: `${open.rounds === 0 ? 'The Review' : `${ran(open.rounds)}, and the last Review`} left ${plural(open.issues, 'issue')} for a person to settle, a decision or a trade-off no Review round is given`;
-	return `${cause}: ${review.summary}`;
+	// a Review on its axes has a paragraph per axis
+	return review.axes === undefined
+		? `${cause}: ${review.summary}`
+		: `${cause}:\n\n${review.summary}`;
 }
 
 // What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.

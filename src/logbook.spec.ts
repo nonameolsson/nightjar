@@ -142,4 +142,31 @@ describe('the Logbook file', () => {
 		logbook.write(red);
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
+
+	it("reads a Review's entry tagged with its axis, and one written before the Review had axes", () => {
+		const root = join(dir, 'app');
+		const old = {
+			at: at(9),
+			feature: '1',
+			kind: 'review',
+			verdict: 'changes',
+			summary: 'One bug.',
+			issues: [{ file: 'a.ts', line: 2, problem: 'nit' }],
+			session: 'session-3'
+		};
+		const standards: LogbookEntry = {
+			at: at(10),
+			feature: '1',
+			kind: 'review',
+			axis: 'standards',
+			verdict: 'changes',
+			summary: 'One rule broken.',
+			issues: [{ file: 'a.ts', line: 1, problem: 'Tabs.', fix: 'agent', axis: 'standards' }],
+			session: 'session-4'
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(standards);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([standards, old]);
+	});
 });

@@ -29,8 +29,9 @@ import {
 	readReviewRoundAnswer,
 	readStepAnswer,
 	retroPrompt,
-	reviewPrompt,
 	reviewRoundPrompt,
+	specPrompt,
+	standardsPrompt,
 	stepPrompt,
 	stepRoundPrompt,
 	type FeedbackItem,
@@ -38,7 +39,8 @@ import {
 	type Question,
 	type Declined,
 	type PreflightAnswer,
-	type Review
+	type Review,
+	type ReviewAxis
 } from './prompt.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
@@ -213,12 +215,14 @@ export interface ConflictsRequest extends Work {
 	readonly minutes: number;
 }
 
+// One axis of the Review, a Session of its own: Standards is given the rules the base branch has and never the Feature, Spec the Feature and its Tickets and never the rules.
 export interface ReviewRequest extends Work {
 	readonly kind: 'review';
+	readonly axis: ReviewAxis;
 	readonly sessionId: string;
 	readonly feature: Feature;
 	readonly tickets: readonly Ticket[];
-	// the issues a Review round declined earlier in the build, each with its reason
+	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
 }
 
@@ -313,7 +317,10 @@ export type ConflictsOutcome = Outcome<
 	| { readonly kind: 'blocked'; readonly blocker: string }
 >;
 
-export type ReviewOutcome = Outcome<{ readonly kind: 'reviewed'; readonly review: Review }>;
+// `skipped`: the Standards axis, when the base branch has none of the files it reviews against; no Session ran
+export type ReviewOutcome = Outcome<
+	{ readonly kind: 'reviewed'; readonly review: Review } | { readonly kind: 'skipped' }
+>;
 
 export type PreflightOutcome = Outcome<{
 	readonly kind: 'answered';
@@ -741,7 +748,27 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		preflight,
 		retro,
 		review: async (req) => {
-			// The Review's rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
+			const ask = (prompt: string) =>
+				outcomeOf(
+					request(req, {
+						prompt,
+						sessionId: req.sessionId,
+						schema: REVIEW_SCHEMA,
+						tools: REVIEW_TOOLS,
+						settings: reviewSettings(),
+						minutes: setup.limits.reviewMinutes,
+						...pick(setup.review)
+					}),
+					(output) => {
+						const review = readReview(output);
+						return review === null ? null : { kind: 'reviewed' as const, review };
+					}
+				);
+			// Spec carries no rules: Standards holds the code to them
+			if (req.axis === 'spec') {
+				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined));
+			}
+			// Standards' rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
 			let rules: string | null;
 			try {
 				rules = await loadReviewRules(
@@ -760,27 +787,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					costUsd: 0
 				};
 			}
-			return outcomeOf(
-				request(req, {
-					prompt: reviewPrompt(
-						req.feature,
-						req.at.base,
-						req.tickets,
-						rules ?? undefined,
-						req.declined
-					),
-					sessionId: req.sessionId,
-					schema: REVIEW_SCHEMA,
-					tools: REVIEW_TOOLS,
-					settings: reviewSettings(),
-					minutes: setup.limits.reviewMinutes,
-					...pick(setup.review)
-				}),
-				(output) => {
-					const review = readReview(output);
-					return review === null ? null : { kind: 'reviewed' as const, review };
-				}
-			);
+			if (rules === null) return { kind: 'skipped', sessionId: req.sessionId, costUsd: 0 };
+			return ask(standardsPrompt(req.at.base, rules, req.declined));
 		}
 	};
 }

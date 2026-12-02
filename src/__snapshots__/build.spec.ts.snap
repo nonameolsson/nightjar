@@ -14,9 +14,11 @@ Nightjar built all of #1 One escape.
 
 ### Review 1: Approve
 
-Reads well.
+**Standards**: skipped: the base branch has no standards file, CLAUDE.md, AGENTS.md or rules file to review against.
 
-No issues on [the posted review](https://code.example/pull/100#review-1).
+**Spec**: Reads well.
+
+On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
 
 ## Cost
 
@@ -48,9 +50,11 @@ Nightjar built all of #1 One escape.
 
 ### Review 1: Approve
 
-Reads well.
+**Standards**: skipped: the base branch has no standards file, CLAUDE.md, AGENTS.md or rules file to review against.
 
-No issues on [the posted review](https://code.example/pull/100#review-1).
+**Spec**: Reads well.
+
+On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
 
 <!-- nightjar-pull-checks-section -->
 ## Pull checks
