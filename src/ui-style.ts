@@ -40,6 +40,13 @@ header .state { background: var(--surface-3); border-radius: 9999px; color: var(
 header .stale { color: var(--ask); }
 #cards, #measures .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
+#yours { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 0 10px; }
+#yours h2 { align-items: center; display: inline-flex; font-weight: 600; gap: 8px; }
+#yours h2::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg); width: 8px; }
+#yours ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; min-width: 0; padding: 0; }
+#yours li { align-items: baseline; display: inline-flex; gap: 6px; list-style: none; max-width: 100%; min-width: 0; }
+#yours li button.open { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#yours a.act { align-self: center; height: 24px; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
 .empty { margin: 8px 0; }

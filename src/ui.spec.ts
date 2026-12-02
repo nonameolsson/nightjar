@@ -145,7 +145,11 @@ describe('nightjar ui page', () => {
 		);
 		await open();
 		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
-		const card = (title: string) => board.split('<article').find((a) => a.includes(title)) ?? '';
+		const card = (title: string) =>
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
 		// the eggs and their count say how many Tickets; no line says it again
 		expect(card('Saved filters')).not.toContain('4 Tickets');
 		expect(card('Saved filters')).toContain('1 of 4 built');
@@ -190,6 +194,7 @@ describe('nightjar ui page', () => {
 		const cardOf = (page: string, title: string) =>
 			(page.split('<div class="table">')[0] ?? '')
 				.split('<article')
+				.slice(1)
 				.find((a) => a.includes(title)) ?? '';
 
 		it('shows the median Ticket duration times the Ticket count, marked est., on a queued card and row', async () => {
@@ -283,7 +288,10 @@ describe('nightjar ui page', () => {
 		const [board = '', rest = ''] = page.split('<div class="table">');
 		const table = rest.split('<div class="overview">')[0] ?? '';
 		const card = (html: string, title: string) =>
-			html.split('<article').find((a) => a.includes(title)) ?? '';
+			html
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
 		const row = (title: string) => table.split('<tr ').find((a) => a.includes(title)) ?? '';
 		// each bar says what it counts: what is built now, or what a past run built
 		expect(card(board, 'Billing')).toContain('2 of 6 built now');
@@ -729,7 +737,7 @@ describe('nightjar ui reads the Tracker', () => {
 				logbook: { feature: '4', session: null }
 			});
 		const cardOf = (html: string) => {
-			const articles = board(html).split('<article');
+			const articles = board(html).split('<article').slice(1);
 			return articles.find((a) => a.includes('Audit log')) ?? '';
 		};
 
@@ -1168,7 +1176,10 @@ describe('nightjar ui events', () => {
 		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
 		expect(await nextPanels(reader)).toContain('idle');
 		file.happened({ kind: 'failed', feature: '12', why: 'check red' });
-		expect(await nextPanels(reader)).toContain('failed: check red');
+		const swapped = await nextPanels(reader);
+		expect(swapped).toContain('failed: check red');
+		// the run header's Your move line comes with each swap, so it names the Feature that now waits
+		expect(swapped.split('<!--main-->')[0]).toContain('<h2 id="yours-head">Your move</h2>');
 		await reader.cancel();
 	});
 
@@ -1218,7 +1229,11 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('Facets <small>needs info</small>');
 		expect(page).toContain('<h2>Current build</h2>');
 		const board = page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
-		const card = board.split('<article').find((a) => a.includes('entry building')) ?? '';
+		const card =
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('entry building')) ?? '';
 		// one egg per Ticket: built, being built, needs a person
 		expect(card).toContain(
 			'<i class="slot"><i class="egg built"></i></i><i class="slot"><i class="egg building"></i></i><i class="slot"><i class="egg need"></i></i>'
@@ -1286,7 +1301,11 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const board = page.split('<div class="table">')[0] ?? '';
-		const card = board.split('<article').find((a) => a.includes('entry building')) ?? '';
+		const card =
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('entry building')) ?? '';
 		expect(card).not.toContain('Facets');
 		expect(card).not.toContain('Ranking');
 		// an egg still waiting its turn, not one that needs a person
@@ -1315,12 +1334,20 @@ describe('nightjar ui board', () => {
 		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
 		// the drawers' content follows the Overview
 		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
-		const cards = board.split('<article').filter((a) => a.includes('Retries'));
+		const cards = board
+			.split('<article')
+			.slice(1)
+			.filter((a) => a.includes('Retries'));
 		expect(cards).toHaveLength(1);
 		expect(cards[0]).toContain('pull/42"');
 		expect(cards[0]).not.toContain('pull/41"');
 		expect(cards[0]).toContain('latest of 3 recent runs');
-		expect(board.split('<article').find((a) => a.includes('Exports'))).toContain('1 recent run');
+		expect(
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('Exports'))
+		).toContain('1 recent run');
 		// newest first: the latest run of #132 came after #147's
 		expect(board.indexOf('Retries')).toBeLessThan(board.indexOf('Exports'));
 		expect(page).toContain('<h2>Pull request</h2><i class="tally">2</i>');
@@ -1417,7 +1444,11 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const [board = '', rest = ''] = page.split('<div class="table">');
-		const card = board.split('<article').find((a) => a.includes('Webhooks')) ?? '';
+		const card =
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('Webhooks')) ?? '';
 		expect(card).toContain('<p>1 Ticket waits</p>');
 		expect(card).toContain('0 of 3 built now');
 		expect(card).toContain(
@@ -1442,7 +1473,11 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
-		const card = board.split('<article').find((a) => a.includes('Webhooks')) ?? '';
+		const card =
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('Webhooks')) ?? '';
 		expect(card).toContain('no reason recorded; see its comments on the Tracker');
 		expect(card).not.toContain('Next step');
 	});
@@ -1511,7 +1546,11 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
-		const card = board.split('<article').find((a) => a.includes('Facets')) ?? '';
+		const card =
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('Facets')) ?? '';
 		expect(card).toContain('#3');
 		expect(card).toContain('needs info');
 	});
@@ -1861,7 +1900,7 @@ describe('nightjar ui Table', () => {
 	const tableHtml = async () =>
 		(await get('/')).text.split('<div class="table">')[1]?.split('<div class="overview">')[0] ?? '';
 
-	it('adds Table to the toggle and renders a row per Feature with six columns, in state then Queue order', async () => {
+	it('adds Table to the toggle and renders a row per Feature with six columns, what needs the person first, then in Queue order', async () => {
 		seed();
 		await open();
 		const page = (await get('/')).text;
@@ -1873,7 +1912,8 @@ describe('nightjar ui Table', () => {
 			(m) => `${m[1] ?? ''}:${m[2] ?? ''}`
 		);
 		// #32's last build failed and it carries no Signal, so it waits on the person
-		expect(ids).toEqual(['queue:9', 'queue:10', 'waiting:3', 'waiting:32', 'pull:31']);
+		// in the stacked Board's order: Waiting on you, Building, Pull request, Queue, Shelf, Merged
+		expect(ids).toEqual(['waiting:3', 'waiting:32', 'pull:31', 'queue:9', 'queue:10']);
 		expect(table).toContain('href="https://example.test/pull/31"');
 		expect(table).toContain('>draft pull request</a>');
 		expect(table).toContain('failed: check red');
@@ -1977,7 +2017,7 @@ describe('nightjar ui Table', () => {
 		const store: Record<string, string> = {};
 		const s = sandbox(page, store);
 		s.load();
-		expect(order(s)).toEqual(['9', '10', '3', '32', '31']);
+		expect(order(s)).toEqual(['3', '32', '31', '9', '10']);
 		const idSort = s.sorts[0] as (typeof s.sorts)[number];
 		s.click(idSort, 'sort');
 		expect(order(s)).toEqual(['3', '9', '10', '31', '32']);
@@ -2040,7 +2080,7 @@ describe('nightjar ui Table', () => {
 		const ids = (x: ReturnType<typeof sandbox>) => visible(x).map((r) => r.dataset['id']);
 		const pick = (i: number) => s.picks[i] as (typeof s.picks)[number];
 		const [any, done, failed, waiting] = [pick(0), pick(1), pick(2), pick(3)];
-		expect(ids(s)).toEqual(['9', '10', '3', '32', '31']);
+		expect(ids(s)).toEqual(['3', '32', '31', '9', '10']);
 		expect(s.shown.textContent).toBe('');
 		expect(s.picks.map((p) => p.dataset['on'])).toEqual(['true', 'false', 'false', 'false']);
 
@@ -2055,7 +2095,7 @@ describe('nightjar ui Table', () => {
 		s.click(waiting, 'pick');
 		expect(ids(s)).toEqual(['3', '32']);
 		s.click(any, 'pick');
-		expect(ids(s)).toEqual(['9', '10', '3', '32', '31']);
+		expect(ids(s)).toEqual(['3', '32', '31', '9', '10']);
 		expect(s.shown.textContent).toBe('');
 
 		// it works with the state chips and the sort
@@ -2838,6 +2878,61 @@ describe('nightjar ui guidance and links', () => {
 		expect(page).toContain('<code>ready-for-agent</code>');
 		expect(page).toContain('<code>factory-go</code>');
 		expect(page).toContain('aria-label="Answer #268 on GitHub"');
+	});
+
+	it("names each Feature in Waiting on you in the run header's Your move line, with its Answer, and the Overview and Table lead with them", async () => {
+		writeFileSync(join(root, 'factory.json'), JSON.stringify(config));
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.happened({
+			kind: 'pull',
+			feature: '259',
+			title: 'Exports',
+			url: 'https://github.com/o/app/pull/9'
+		});
+		file.happened({ kind: 'failed', feature: '270', title: 'Broke', why: 'check red' });
+		file.refreshed([{ id: '9', title: 'Alerts' }], {
+			items: [{ kind: 'feature', id: '268', title: 'Webhook retries', why: 'needs info' }],
+			trackerCannotList: false
+		});
+		await open();
+		const page = (await get('/')).text;
+		const top = page.split('<div id="top">')[1]?.split('<section id="away"')[0] ?? '';
+		const line = top.split('<section id="yours"')[1]?.split('</section>')[0] ?? '';
+		// under the run's numbers, led by Waiting on you's mark and words
+		expect(top.indexOf('<section id="cards">')).toBeLessThan(top.indexOf('<section id="yours"'));
+		expect(line).toContain('<h2 id="yours-head">Your move</h2>');
+		const items = line.split('<li>').slice(1);
+		expect(items).toHaveLength(2);
+		const [asks = '', failed = ''] = items;
+		expect(asks).toContain('href="https://github.com/o/app/issues/268"');
+		expect(asks).toContain('Webhook retries');
+		expect(asks).toContain('aria-label="Answer #268 on GitHub"');
+		// a Feature whose last build failed waits too, with no Answer to give
+		expect(failed).toContain('Broke');
+		expect(failed).not.toContain('Answer');
+		// only what waits on the person
+		expect(line).not.toContain('Exports');
+		expect(line).not.toContain('Alerts');
+		// the Overview's Standings in the stacked Board's order, what needs the person first
+		const overview = page.split('<div class="overview">')[1] ?? '';
+		const place = (id: string) => overview.indexOf(`<section id="${id}">`);
+		const order = ['waiting', 'current', 'pull', 'queue', 'shelf', 'merged'].map(place);
+		expect(order.every((n) => n >= 0)).toBe(true);
+		expect([...order].sort((x, y) => x - y)).toEqual(order);
+		// the wide Board keeps its Mats in the order a Feature moves
+		const mats = [...page.matchAll(/<section class="mat" data-state="(\w+)"/g)].map((m) => m[1]);
+		expect(mats).toEqual(['shelf', 'queue', 'building', 'waiting', 'pull', 'merged']);
+	});
+
+	it('has no Your move line while nothing waits on the person', async () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.refreshed([{ id: '9', title: 'Alerts' }], { items: [], trackerCannotList: false });
+		await open();
+		const page = (await get('/')).text;
+		expect(page).toMatch(/waiting on you<\/span> <b>0<\/b>/);
+		expect(page).not.toContain('id="yours"');
 	});
 
 	it('keeps the run state and the view switcher outside the scrolling content', async () => {
@@ -3751,7 +3846,7 @@ describe('nightjar ui cost by stage and model', () => {
 		});
 	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
 	const cardOf = (page: string, id: string) => {
-		const cards = (page.split('<div class="table">')[0] ?? '').split('<article');
+		const cards = (page.split('<div class="table">')[0] ?? '').split('<article').slice(1);
 		return cards.find((a) => a.includes(`#${id}`)) ?? '';
 	};
 	const rowOf = (page: string, id: string) => {
@@ -3913,6 +4008,7 @@ describe('nightjar ui Steps bar', () => {
 	const cardOf = (page: string, id: string) =>
 		boardOf(page)
 			.split('<article')
+			.slice(1)
 			.find((a) => a.includes(`#${id}`)) ?? '';
 	const rowOf = (page: string, id: string) =>
 		tableOf(page)
