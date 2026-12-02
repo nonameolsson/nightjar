@@ -568,7 +568,16 @@ async function startFeature(
 	return run.build();
 }
 
-// Runs the repo's `setup` outside the sandbox when the worktree was never set up, or when what a run before set up is gone (a reused worktree whose `node_modules` was removed), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
+// Why setup runs again in a worktree it ran in before: the whole reason, which the comment on a failure gives, and the short one the line said gives.
+const SETUP_AGAIN: Record<'lost' | 'stale', { readonly why: string; readonly short: string }> = {
+	lost: { why: 'what the last setup left there was gone', short: 'its result was gone' },
+	stale: {
+		why: 'a lock file, `.nvmrc` or `mise.toml` had changed after it last ran',
+		short: 'a file it installs from changed'
+	}
+};
+
+// Runs the repo's `setup` outside the sandbox when the worktree was never set up, when what a run before set up is gone (a reused worktree whose `node_modules` was removed), or when a file it installs from changed since (a merge of the base that bumped a lock file; the check would run over the old install, and no fix round in the sandbox can install), and notes that it ran. Nothing when no setup is configured or its result is still there. A failure is the setup's own, not the code's: the caller stops before any Session or check, so no fix round is spent. `again` says what was gone, when this is a rerun.
 export async function ensureSetUp(
 	deps: Pick<Deps, 'say' | 'runSetup'>,
 	setup: Pick<Setup, 'setupCommand' | 'env' | 'portEnv'>,
@@ -580,9 +589,10 @@ export async function ensureSetUp(
 	if (command === undefined) return null;
 	const status = await tree.setupStatus();
 	if (status === 'done') return null;
-	const again = status === 'lost' ? 'what the last setup left there was gone' : undefined;
+	const rerun = status === 'fresh' ? undefined : SETUP_AGAIN[status];
+	const again = rerun?.why;
 	deps.say(
-		`${hash(id)}: setup: ${command}${again === undefined ? '' : ' (again: its result was gone)'}`
+		`${hash(id)}: setup: ${command}${rerun === undefined ? '' : ` (again: ${rerun.short})`}`
 	);
 	const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
 	note({ kind: 'setup', command, ok: got.ok });
