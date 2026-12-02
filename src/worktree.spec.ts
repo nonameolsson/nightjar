@@ -697,6 +697,30 @@ describe('the git worktree setup', () => {
 	});
 });
 
+describe('the git worktree under the repo’s own commit hook', () => {
+	it('commits what a Session left though a pre-commit hook would refuse it', async () => {
+		const world = gitHarness();
+		world.moveBase('hooked', 'README.md', 'hooked\n');
+		const tree = await world.open('/unused', world.worktrees, 'factory/hooked', 'hooked', {});
+		const hooks = join(repo, 'refusing-hooks');
+		mkdirSync(hooks, { recursive: true });
+		writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\necho refused >&2\nexit 1\n', {
+			mode: 0o755
+		});
+		inTree(tree, 'config', 'core.hooksPath', hooks);
+		try {
+			world.write(tree, 'a.txt');
+			expect(() => {
+				world.personCommit(tree, 'mine.txt');
+			}).toThrow(/refused/);
+			expect(await tree.commitTicket('2', 'Share it', 'Done.', 's1')).toBe(true);
+			expect(world.subjects(tree)).toHaveLength(1);
+		} finally {
+			inTree(tree, 'config', '--unset', 'core.hooksPath');
+		}
+	});
+});
+
 describe('the git worktree merging its base', () => {
 	it('commits a true merge: the branch and the base are its two parents, and the base is never rebased onto', async () => {
 		const world = gitHarness();
