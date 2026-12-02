@@ -1255,13 +1255,16 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code, folded shut under its heading and kept open across a live swap by `key`
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`
 function nextStepHtml(back: HandBack | undefined, key: string): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
-	const lines = back.next
-		.map((l) => `<li>${escape(l).replace(/`([^`]*)`/g, '<code>$1</code>')}</li>`)
-		.join('');
-	return `<details class="next" data-key="next-${escape(key)}"><summary>Next step</summary><ol>${lines}</ol></details>`;
+	const line = (l: string) => escape(l).replace(/`([^`]*)`/g, '<code>$1</code>');
+	const [first = '', ...rest] = back.next;
+	const more =
+		rest.length === 0
+			? ''
+			: `<details class="next" data-key="next-${escape(key)}"><summary>${rest.length === 1 ? '1 more step' : `${String(rest.length)} more steps`}</summary><ol start="2">${rest.map((l) => `<li>${line(l)}</li>`).join('')}</ol></details>`;
+	return `<div class="nexts"><p class="first"><span>Next step</span> ${line(first)}</p>${more}</div>`;
 }
 
 const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
@@ -1269,18 +1272,18 @@ const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 		? ''
 		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
-// A Feature that waits on a person. Its reason sits beneath the row, under the title, where a long one has the room
-// to read on a line or two; its own Next step comes last, as it speaks of the Tickets above
+// A Feature that waits on a person. It leads, under its title, with one plain sentence of what happened and the person's move; the recorded reason, often a raw error, folds under Details beneath it, kept open across a live swap. Its own Next step comes last, as it speaks of the Tickets above
 function waitingCard(card: WaitingCard, links: Links): string {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
+	const u = unblock(card, links);
+	const raw = back?.why ?? '';
 	const why =
-		back !== undefined
-			? `<p>${escape(back.why)}</p>`
+		raw !== ''
+			? `<details class="raw" data-key="why-${escape(card.id)}"><summary>Details</summary><p>${escape(raw)}</p></details>`
 			: known
 				? ''
 				: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
-	const u = unblock(card, links);
 	return nest(
 		card.why === LAST_FAILED ? 'waiting failed' : 'waiting',
 		card,
@@ -1289,7 +1292,10 @@ function waitingCard(card: WaitingCard, links: Links): string {
 		whyHtml(card, u) + stoppedHtml(card) + notesHtml(card) + pullHtml(card) + earlierHtml(card),
 		actionLink(u, links) + runClock(card.done),
 		helpHtml(card, u, links) + runFold(card.id, card.done),
-		why + waitingTicketsHtml(card, links) + nextStepHtml(back, card.id)
+		`<p class="plain">${remedyText(u)}</p>` +
+			why +
+			waitingTicketsHtml(card, links) +
+			nextStepHtml(back, card.id)
 	);
 }
 
@@ -1377,13 +1383,7 @@ function moveAction(card: FeatureCard, links: Links): string {
 			return '<p>Nightjar is building it now.</p>';
 		case 'waiting': {
 			const u = unblock(card as WaitingCard, links);
-			const said =
-				u === null
-					? 'Look into why the last build failed, then give the Go again.'
-					: u.kind === 'info'
-						? 'Answer what Nightjar asked, then give the Go again.'
-						: 'Do what Nightjar asked of a person, then give the Go again.';
-			return `<p>${said}</p>${actionLink(u, links)}`;
+			return `<p>${remedyText(u)}</p>${actionLink(u, links)}`;
 		}
 		case 'pull': {
 			const p = card as PullCard;
@@ -1674,6 +1674,25 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
+// What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
+function remedyText(u: Unblock | null): string {
+	if (u === null) return 'Look into why the last build failed, then give the Go again.';
+	return u.kind === 'info'
+		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
+		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
+}
+
+// The Answer the Board's Waiting card gives a Feature, for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+export function answerOf(
+	feature: string,
+	view: FactoryView,
+	links: Links,
+	tracker?: TrackerLists
+): string {
+	const card = features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
+	return card === undefined ? '' : actionLink(unblock(card, links), links);
+}
+
 function actionLink(u: Unblock | null, links: Links): string {
 	if (u?.href == null) return '';
 	return `<a class="act ext" href="${escape(u.href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(u.target))} on ${onTracker(links)}">Answer</a>`;
@@ -1704,11 +1723,8 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): string {
 			: 'Do what the comment asks, then say so in a comment.',
 		`Take ${code(u.kind === 'info' ? s.needsInfo : s.human)} off, put ${code(s.ready)} back on, and give the Go (${code(s.go)}) again.`
 	];
-	const lead =
-		u.kind === 'info'
-			? 'Nightjar could not go on without an answer, so it stopped and asked.'
-			: 'Nightjar reached something only a person can do, so it stopped.';
-	return `<div class="help" id="help-${escape(card.id)}" hidden><p>${lead}</p><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
+	// what happened is the card's plain sentence already; the box holds the how
+	return `<div class="help" id="help-${escape(card.id)}" hidden><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
 const LEGEND =
@@ -2720,7 +2736,8 @@ export function logbookMain(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
-	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary
+	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
+	tracker?: TrackerLists
 ): string {
 	const title = titlesOf(view).get(book.feature);
 	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
@@ -2764,7 +2781,8 @@ export function logbookMain(
 		book,
 		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
 		(entry) => decisionLine(entry, links),
-		doing === null ? '' : ticketsRing(doing.tickets ?? [])
+		doing === null ? '' : ticketsRing(doing.tickets ?? []),
+		answerOf(book.feature, view, links, tracker)
 	);
 	return (
 		head +
@@ -2818,12 +2836,13 @@ export function logbookPage(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
-	summaryOf?: (session: LoggedSession) => SessionView['lines']
+	summaryOf?: (session: LoggedSession) => SessionView['lines'],
+	tracker?: TrackerLists
 ): string {
 	return shell(
 		`nightjar: ${titleOf(book.feature, view)}Logbook of ${idText(book.feature)}`,
 		'Logbook',
-		logbookMain(book, view, links, summaryOf),
+		logbookMain(book, view, links, summaryOf, tracker),
 		links,
 		`${featureHref(book.feature)}/events`
 	);
@@ -2960,7 +2979,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow()
 		);
 	const logbookNow = (feature: string) =>
-		logbookMain(readLogbook(o.root, feature), factoryNow(), linksFor(o.root, origin));
+		logbookMain(
+			readLogbook(o.root, feature),
+			factoryNow(),
+			linksFor(o.root, origin),
+			undefined,
+			tracker?.lists()
+		);
 	const send = (res: ServerResponse, panels: string) =>
 		res.write(`data: ${JSON.stringify(panels)}\n\n`);
 
@@ -3067,7 +3092,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			} else {
 				html(res, 200, true);
 				const links = linksFor(o.root, origin);
-				const page = logbookPage(readLogbook(o.root, id), factoryNow(), links);
+				const page = logbookPage(
+					readLogbook(o.root, id),
+					factoryNow(),
+					links,
+					undefined,
+					tracker?.lists()
+				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {

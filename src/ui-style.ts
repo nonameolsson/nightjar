@@ -147,15 +147,18 @@ td.col-state .mover { margin-left: 10px; }
 .now .facts .ask { color: var(--ask); font-weight: 500; }
 .clock { color: var(--muted); font-size: 12px; text-align: right; }
 .under { grid-area: under; }
-.under > p { font-size: 12.5px; margin-top: 2px; }
-.under > p + .next > p { margin-top: 8px; }
-.next { color: var(--muted); font-size: 12.5px; margin: 0; }
-.next summary, .key > summary { align-items: center; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
-.next summary::-webkit-details-marker, .key > summary::-webkit-details-marker { display: none; }
-.next summary::before, .key > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; transform: rotate(-45deg); width: 5px; }
-:is(.next, .key)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
-.next summary:hover, .key > summary:hover { color: var(--ink); }
-.next summary:focus-visible, .key > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.under > p { font-size: 12.5px; margin-top: 2px; text-wrap: pretty; }
+.under > .plain { color: var(--ink); }
+.raw p { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; }
+.nexts .first { color: var(--ink); font-size: 12.5px; margin-top: 4px; text-wrap: pretty; }
+.nexts .first > span { color: var(--muted); font-weight: 500; margin-right: 2px; }
+.next, .raw { color: var(--muted); font-size: 12.5px; margin: 0; }
+.next summary, .raw > summary, .key > summary { align-items: center; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
+.next summary::-webkit-details-marker, .raw > summary::-webkit-details-marker, .key > summary::-webkit-details-marker { display: none; }
+.next summary::before, .raw > summary::before, .key > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; transform: rotate(-45deg); width: 5px; }
+:is(.next, .raw, .key)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.next summary:hover, .raw > summary:hover, .key > summary:hover { color: var(--ink); }
+.next summary:focus-visible, .raw > summary:focus-visible, .key > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .key { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
 .key > summary + * { margin-top: 6px; }
 .key .legend { margin-bottom: 6px; }
@@ -504,6 +507,7 @@ header + .meta { margin: 2px 0 0; }
 .wm-head { fill: var(--muted); }
 .lb-standing { align-items: center; display: flex; flex-wrap: wrap; font-size: 13px; gap: 4px 8px; margin: 12px 0 0; }
 .lb-standing strong { font-weight: 600; }
+.lb-standing a.act { background: var(--bg); margin-left: 4px; }
 .lb-done { fill: var(--built); }
 .lb-live { fill: none; stroke: var(--blue); stroke-width: 1.5; }
 .lb-live-half { fill: var(--blue); }
@@ -591,7 +595,7 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
 button, a.act, .wf-nav a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
 .wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
-button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
 #feature[open] { animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
 #feature[open]::backdrop { animation: scrim-in 200ms ease-out; }
 .wf-box.wf-in { animation: panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
@@ -608,8 +612,8 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 @keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
 	:root { interpolate-size: allow-keywords; }
-	:is(.key, .next, .lb-all details)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
-	:is(.key, .next, .lb-all details)[open]::details-content { block-size: auto; }
+	:is(.key, .next, .raw, .lb-all details)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
+	:is(.key, .next, .raw, .lb-all details)[open]::details-content { block-size: auto; }
 }
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
@@ -636,7 +640,7 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
@@ -655,5 +659,5 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.split dl div { grid-template-columns: 1fr; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
 `;

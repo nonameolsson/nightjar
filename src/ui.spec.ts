@@ -782,9 +782,12 @@ describe('nightjar ui reads the Tracker', () => {
 			const notes = vi.spyOn(tracker, 'statusNote');
 			await openOn(readsOf(tracker));
 			const card = cardOf(await read());
-			expect(card).toContain('<p>The Review still asks for changes.</p>');
 			expect(card).toContain(
-				'<details class="next" data-key="next-4"><summary>Next step</summary><ol><li>Read the issues above and fix the ones that are right on the branch.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
+				'<details class="raw" data-key="why-4"><summary>Details</summary><p>The Review still asks for changes.</p></details>'
+			);
+			// the first Next step in view, the rest folded
+			expect(card).toContain(
+				'<p class="first"><span>Next step</span> Read the issues above and fix the ones that are right on the branch.</p><details class="next" data-key="next-4"><summary>1 more step</summary><ol start="2"><li>Then hand it back: add <code>go</code>.</li></ol></details>'
 			);
 			expect(card).not.toContain('no reason recorded');
 			// read-only: the page wrote nothing to the Tracker
@@ -1482,19 +1485,65 @@ describe('nightjar ui board', () => {
 				.split('<article')
 				.slice(1)
 				.find((a) => a.includes('Webhooks')) ?? '';
-		expect(card).toContain('<p>1 Ticket waits</p>');
+		expect(card).toContain('<summary>Details</summary><p>1 Ticket waits</p>');
 		expect(card).toContain('0 of 3 built now');
 		expect(card).toContain(
 			'Facets <small>needs info</small> <span class="reason">it asked 1 question, round 1</span>'
 		);
 		expect(card).toContain(
-			'<summary>Next step</summary><ol><li>Answer the questions above in a comment here.</li><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
+			'<p class="first"><span>Next step</span> Answer the questions above in a comment here.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
-		const deal = card.indexOf('<li>Deal with the waiting Tickets above');
+		const deal = card.indexOf('<span>Next step</span> Deal with the waiting Tickets above');
 		expect(deal).toBeGreaterThan(card.indexOf('Facets'));
 		const row = rest.split('<tr ').find((r) => r.includes('Webhooks')) ?? '';
 		expect(row).toContain('needs info: 1 Ticket waits');
+	});
+
+	it('leads a Waiting card with one plain sentence of what happened and the move, the recorded reason folded under Details', async () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.happened({
+			kind: 'needs-info',
+			feature: '3',
+			ticket: null,
+			why: 'git commit failed: error: 1Password: agent returned an error',
+			next: ['Fix the cause named above.']
+		});
+		file.happened({ kind: 'needs-info', feature: '4', ticket: null, why: 'the Review asks' });
+		file.happened({ kind: 'failed', feature: '5', title: 'Broke', why: 'check red' });
+		file.refreshed([], {
+			items: [
+				{ kind: 'feature', id: '3', title: 'Webhooks', why: 'needs info' },
+				{ kind: 'feature', id: '4', title: 'Exports', why: 'needs a person' }
+			],
+			trackerCannotList: false
+		});
+		await open();
+		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const cardOf = (title: string) =>
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes(title)) ?? '';
+		const under = (title: string) => cardOf(title).split('<div class="under">')[1] ?? '';
+		expect(under('Webhooks')).toMatch(
+			/^<p class="plain">Nightjar could not go on without an answer: answer what it asked, then give the Go again\.<\/p><details class="raw" data-key="why-3"><summary>Details<\/summary><p>git commit failed: error: 1Password: agent returned an error<\/p><\/details>/
+		);
+		// a lone Next step is in view, with nothing folded after it
+		expect(under('Webhooks')).toContain(
+			'<div class="nexts"><p class="first"><span>Next step</span> Fix the cause named above.</p></div>'
+		);
+		expect(under('Exports')).toMatch(
+			/^<p class="plain">Nightjar reached something only a person can do: do it, then give the Go again\.<\/p><details class="raw"/
+		);
+		expect(under('Broke')).toMatch(
+			/^<p class="plain">Look into why the last build failed, then give the Go again\.<\/p><details class="raw" data-key="why-5"><summary>Details<\/summary><p>check red<\/p>/
+		);
+		// the help box holds the how; the card's sentence already said what happened
+		const help = cardOf('Webhooks').split('<div class="help"')[1]?.split('</div>')[0] ?? '';
+		expect(help).toContain('<ol>');
+		expect(help).not.toContain('could not go on');
 	});
 
 	it('says so when no reason is recorded for a waiting Feature', async () => {
@@ -3574,6 +3623,40 @@ describe('nightjar ui Logbook page', () => {
 		note(11, { kind: 'paused', why: 'the day is over $8.00' });
 		expect(await nextPanels(reader)).toContain('Paused: the day is over $8.00');
 		await reader.cancel();
+	});
+
+	it("ends its Waiting on you line with the Answer the Board's card gives, and gives none to a failed build", async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		note(4, { kind: 'handed', to: 'needsInfo', why: 'git commit failed', ticket: '266' });
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.refreshed([], {
+			items: [{ kind: 'feature', id: '261', title: 'Logbook', why: 'needs info' }],
+			trackerCannotList: false
+		});
+		await open();
+		const answer = 'aria-label="Answer #261 on GitHub">Answer</a>';
+		const line = (page: string) => page.split('<p class="lb-standing')[1]?.split('</p>')[0] ?? '';
+		expect((await get('/')).text).toContain(answer);
+		const asks = line((await get('/features/261')).text);
+		expect(asks).toContain('<strong>Waiting on you</strong>');
+		expect(asks).toContain(answer);
+		// the Board shows a failed build no Answer, so neither does its Logbook
+		file.refreshed([], { items: [], trackerCannotList: false });
+		file.happened({ kind: 'failed', feature: '261', why: 'git commit failed' });
+		const failed = line((await get('/features/261')).text);
+		expect(failed).toContain('<strong>Waiting on you</strong>');
+		expect(failed).not.toContain('Answer');
 	});
 
 	it('keeps a fold the person opened open, and their focus, when the Logbook comes again, and ticks the running Session', async () => {

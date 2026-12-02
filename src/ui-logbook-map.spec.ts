@@ -416,6 +416,24 @@ describe('the run card', () => {
 		expect(line).not.toContain('Waiting on a person');
 	});
 
+	it('ends Waiting on you with the Answer its Board card gives, and no other line with it', () => {
+		const answer = '<a class="act ext" href="https://example.test/issues/1">Answer</a>';
+		const handed = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'handed', to: 'needsInfo', why: 'asked', ticket: '1' })
+		);
+		const said = () => 'Handed to a person';
+		const line = standingLine(partsOf(handed, null), handed, null, said, '', answer);
+		expect(line).toMatch(/Handed to a person<a class="act ext"[^>]*>Answer<\/a><\/p>$/);
+		// a build still going, or one whose pull request opened, has no Answer to give
+		expect(standingLine(partsOf(whole(), null), whole(), null, said, '', answer)).not.toContain(
+			'Answer'
+		);
+		expect(standingLine(partsOf(handed, null), handed, 'Ticket 1', said, '', answer)).not.toContain(
+			'Answer'
+		);
+	});
+
 	it('says what the build is and what its Sessions cost, by kind', () => {
 		const about = aboutCard(whole(), (at) => at.slice(11, 16));
 		expect(about).toContain('<dt>Branch</dt><dd><code>nightjar/9</code></dd>');
