@@ -2,9 +2,13 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import { watchFactory } from './factory-watch.js';
-import { lastRepo, ledgerPath } from './ledger.js';
+import { lastRepo, ledgerPath, readEntries } from './ledger.js';
+import { localDay } from './spend.js';
+import { inProject, namesRepo } from './repo-line.js';
+import type { RecordedRepo } from './repo-record.js';
 import { loadConfig } from './config.js';
 import {
 	featureTotals,
@@ -32,8 +36,8 @@ import {
 	safeUrl,
 	type Links
 } from './ui-links.js';
-import { opensBuild, readBuilds } from './builds.js';
-import { buildAnchor, fleetPanel, stampHtml } from './ui-fleet.js';
+import { opensBuild, queuedOnly, readBuilds } from './builds.js';
+import { buildAnchor, fleetPanel, stampHtml, type FleetRepo } from './ui-fleet.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
 import type {
@@ -130,6 +134,15 @@ export interface UiOptions {
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
+	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
+	readonly repos?: () => readonly RecordedRepo[];
+}
+
+// What the Fleet needs to list more than the repo whose `.factory/` the page reads.
+interface FleetOptions {
+	readonly repos: readonly RecordedRepo[];
+	readonly now: Date;
+	readonly alive?: (pid: number) => boolean;
 }
 
 const clock = (iso: string) =>
@@ -1946,8 +1959,111 @@ function allLogbooks(
 // Splits what stays in view (the run's state and numbers) from the content that scrolls beneath it.
 const MAIN = '<!--main-->';
 
+// What the repo's Sessions cost on the local day of `now`, from its ledger.
+function spentOn(root: string, now: Date): number {
+	const day = localDay(now);
+	let sum = 0;
+	for (const e of readEntries(ledgerPath(root))) {
+		if (localDay(new Date(e.at)) === day) sum += e.costUsd;
+	}
+	return sum;
+}
+
+// The repos the Fleet lists (docs/adr/0018): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
+function fleetRepos(
+	root: string,
+	view: FactoryView,
+	all: Features,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	fleet: FleetOptions
+): FleetRepo[] {
+	const named = new Map((tracker?.last?.queue ?? []).map((q) => [q.id, q.repo]));
+	const queued = (all.queue ?? []).map((c) => ({
+		id: c.id,
+		...(c.title === undefined ? {} : { title: c.title }),
+		repo: named.get(c.id)
+	}));
+	const homeName =
+		fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+	const others = new Map(fleet.repos.filter((r) => r.root !== root).map((r) => [r.root, r.name]));
+	const known = [
+		{ name: homeName, root, home: true },
+		...[...others].map(([at, name]) => ({ name, root: at, home: false }))
+	];
+	const queues = known.map(() => [] as typeof queued);
+	const unfetched = new Map<string, { name: string; queue: typeof queued }>();
+	for (const q of queued) {
+		const at = q.repo === undefined ? 0 : known.findIndex((k) => namesRepo(q.repo ?? '', k.name));
+		if (at >= 0) {
+			queues[at]?.push(q);
+			continue;
+		}
+		// a Feature naming a repo outside the Home repo's project is one the run skips, so the Fleet has no row for it
+		const full = q.repo === undefined ? null : inProject(q.repo, homeName);
+		if (full === null) continue;
+		const key = full.toLowerCase();
+		unfetched.set(key, { name: full, queue: [...(unfetched.get(key)?.queue ?? []), q] });
+	}
+	const standingOf = (f: string) => all.standings.get(f)?.standing ?? null;
+	const queueOnly = (
+		name: string,
+		at: string | null,
+		problem: 'missing' | 'unreadable' | 'unfetched',
+		queue: typeof queued
+	): FleetRepo => ({
+		name,
+		root: at,
+		home: false,
+		problem,
+		builds: queuedOnly(queue),
+		spentTodayUsd: 0,
+		standingOf
+	});
+	const repos = known.map((k, i): FleetRepo => {
+		const queue = queues[i] ?? [];
+		if (k.home) {
+			return {
+				name: k.name,
+				root: k.root,
+				home: true,
+				problem: null,
+				builds: readBuilds(k.root, view, { signals: links.signals, queue }),
+				spentTodayUsd: spentOn(k.root, fleet.now),
+				standingOf
+			};
+		}
+		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
+		try {
+			const own = readFactory(k.root, {
+				now: () => fleet.now,
+				...(fleet.alive === undefined ? {} : { alive: fleet.alive })
+			});
+			// its Features' Standing, read without the Code host: the page holds the Home repo's alone
+			const placed = features(own, listsOf(own, tracker, false), undefined, {
+				publishes: publishes(k.root),
+				totals: featureTotals(k.root)
+			});
+			return {
+				name: k.name,
+				root: k.root,
+				home: false,
+				problem: null,
+				builds: readBuilds(k.root, own, { signals: links.signals, queue }),
+				spentTodayUsd: spentOn(k.root, fleet.now),
+				standingOf: (f) => placed.standings.get(f)?.standing ?? null
+			};
+		} catch {
+			return queueOnly(k.name, k.root, 'unreadable', queue);
+		}
+	});
+	for (const { name, queue } of unfetched.values())
+		repos.push(queueOnly(name, null, 'unfetched', queue));
+	return repos;
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
-// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none.
+// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
 	root: string,
 	view: FactoryView,
@@ -1955,7 +2071,8 @@ export function renderPanels(
 	tracker?: TrackerLists,
 	opens = false,
 	measures?: MeasuresView,
-	code?: PullsView
+	code?: PullsView,
+	fleet: FleetOptions = { repos: [], now: new Date() }
 ): string {
 	const lists = listsOf(view, tracker, opens);
 	// one list of Features, each in its one Standing, which every view reads
@@ -1975,13 +2092,7 @@ export function renderPanels(
 		allLogbooks(listLogbooks(root), titlesOf(view))
 	].join('\n');
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
-	const builds = readBuilds(root, view, {
-		signals: links.signals,
-		queue: (all.queue ?? []).map((c) => ({
-			id: c.id,
-			...(c.title === undefined ? {} : { title: c.title })
-		}))
-	});
+	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 		cards(view, all),
@@ -1989,12 +2100,7 @@ export function renderPanels(
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
-		fleetPanel({
-			builds,
-			standingOf: (feature) => all.standings.get(feature)?.standing ?? null,
-			standingWords: STANDING_WORDS,
-			links
-		}),
+		fleetPanel({ repos, standingWords: STANDING_WORDS, links, now: fleet.now }),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
 	].join('\n');
@@ -2898,7 +3004,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.lists(),
 			o.feature !== undefined,
 			measuresNow(),
-			pullsNow()
+			pullsNow(),
+			{
+				repos: o.repos?.() ?? [],
+				now: clockNow(),
+				...(o.alive === undefined ? {} : { alive: o.alive })
+			}
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(readLogbook(o.root, feature), factoryNow(), linksFor(o.root, origin));

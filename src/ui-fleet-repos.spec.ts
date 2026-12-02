@@ -1,0 +1,410 @@
+// The Fleet of `nightjar ui` over several repos: temporary .factory/ folders, one per repo, and a fake Tracker, as the page serves it over HTTP.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeTracker } from './fakes/tracker.js';
+import { fileSpend, ledgerPath, record } from './ledger.js';
+import { fileLogbook } from './logbook.js';
+import { repoLine } from './repo-line.js';
+import type { RecordedRepo } from './repo-record.js';
+import { StatusFile, type Building } from './status.js';
+import { startUi, type Ui } from './ui.js';
+import { readUpcoming } from './ui-tracker.js';
+
+const HOME = 'contoso/Fabrikam/app';
+const API = 'contoso/Fabrikam/api';
+const WEB = 'contoso/Fabrikam/web';
+
+// noon on the machine's own day, so a Session an hour before is on the same local day whatever the zone
+const at = new Date(2026, 9, 30, 12, 0);
+const ago = (minutes: number) => new Date(at.getTime() - minutes * 60_000).toISOString();
+const DAY = 24 * 60;
+
+let made: string[];
+let ui: Ui | null;
+beforeEach(() => {
+	made = [];
+	ui = null;
+});
+afterEach(async () => {
+	await ui?.close();
+	for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+// a repo's folder with its own factory.json
+function repo(): string {
+	const root = mkdtempSync(join(tmpdir(), 'nightjar-fleet-repos-'));
+	made.push(root);
+	writeFileSync(
+		join(root, 'factory.json'),
+		JSON.stringify({
+			tracker: { type: 'github', repo: 'o/app' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm run check',
+			allowedCommands: ['npm run check']
+		})
+	);
+	return root;
+}
+
+// a build begun `minutes` ago in the repo, which ended with a fault `lasted` minutes later when it has one
+function built(root: string, feature: string, minutes: number, lasted: number | null) {
+	const book = fileLogbook(root);
+	book.write({
+		at: ago(minutes),
+		feature,
+		kind: 'buildStarted',
+		by: 'go',
+		branch: `factory/${feature}`,
+		base: 'main',
+		workflow: null
+	});
+	if (lasted !== null) {
+		book.write({
+			at: ago(minutes - lasted),
+			feature,
+			kind: 'fault',
+			place: 'while building Ticket #3',
+			why: 'out of budget',
+			passing: false
+		});
+	}
+}
+
+// what a Session of the repo cost, `minutes` ago
+const spent = (root: string, name: string, feature: string, minutes: number, usd: number) =>
+	record(ledgerPath(root), {
+		at: ago(minutes),
+		repo: name,
+		feature,
+		ticket: null,
+		branch: `factory/${feature}`,
+		step: 'build',
+		session: `s-${feature}-${String(minutes)}`,
+		costUsd: usd,
+		outcome: 'ok',
+		durationMs: 60_000
+	});
+
+const slot = (feature: string): Building => ({
+	kind: 'building',
+	feature,
+	title: `Feature ${feature}`,
+	ticket: null,
+	step: 'build',
+	round: null,
+	rounds: null,
+	session: null,
+	startedAt: ago(5),
+	featureStartedAt: ago(5)
+});
+
+// the repo's run has the Feature in a Slot
+function inASlot(root: string, feature: string) {
+	new StatusFile({
+		path: join(root, '.factory', 'status.json'),
+		spend: fileSpend(ledgerPath(root)),
+		now: () => at,
+		pid: 42,
+		dailyUsd: 20
+	}).doing(slot(feature));
+}
+
+const open = async (
+	repos: readonly RecordedRepo[],
+	extra: Partial<Parameters<typeof startUi>[0]> = {}
+) => {
+	const home = repos[0];
+	if (home === undefined) throw new Error('the Home repo comes first');
+	ui = await startUi({
+		root: home.root,
+		port: 0,
+		now: () => at,
+		alive: () => true,
+		every: () => () => {},
+		repos: () => repos,
+		...extra
+	});
+	return ui;
+};
+const get = async (path = '/') =>
+	(await fetch(`http://127.0.0.1:${String(ui?.port)}${path}`)).text();
+
+const rows = (html: string) =>
+	html
+		.split('<tr data-bstate=')
+		.slice(1)
+		.map((row) => row.split('</tr>')[0] ?? '');
+const rowOf = (html: string, repoName: string, feature: string) =>
+	rows(html).find((row) => row.includes(`data-repo="${repoName}" data-feature="${feature}"`)) ?? '';
+const stat = (html: string, name: string) =>
+	new RegExp(`data-stat="${name}"[^>]*><span>[^<]*</span> <b>([^<]*)</b>`).exec(html)?.[1];
+
+// the Tracker read as the page reads it, with a Feature that has the Go for each body
+function queue(...features: readonly { id: string; title: string; body?: string }[]) {
+	const mine = new FakeTracker('ann', () => at);
+	for (const f of features) mine.add({ ...f, assignees: ['ann'], signals: ['go'] });
+	return { tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) };
+}
+
+describe('the Fleet over several repos', () => {
+	it('lists the Builds of every recorded repo, each row naming its repo', async () => {
+		const [app, api, web] = [repo(), repo(), repo()];
+		built(app, '1', 120, 10);
+		built(api, '2', 90, 10);
+		built(web, '3', 60, null);
+		inASlot(web, '3');
+		await open([
+			{ name: HOME, root: app },
+			{ name: API, root: api },
+			{ name: WEB, root: web }
+		]);
+		const page = await get();
+		expect(rows(page)).toHaveLength(3);
+		expect(rowOf(page, HOME, '1')).toContain('Failed');
+		expect(rowOf(page, API, '2')).toContain('Failed');
+		expect(rowOf(page, WEB, '3')).toContain('Building');
+		expect(page).toContain('<th>Repo</th>');
+		expect(page).toContain(`<span class="clip" title="${API}">${API}</span>`);
+	});
+
+	it('names the Home repo by the record, and without one by its ledger', async () => {
+		const app = repo();
+		spent(app, HOME, '1', 30, 1);
+		built(app, '1', 60, 5);
+		await open([{ name: 'recorded/Name/app', root: app }]);
+		expect(rowOf(await get(), 'recorded/Name/app', '1')).toContain('Failed');
+		await ui?.close();
+		ui = await startUi({
+			root: app,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			every: () => () => {}
+		});
+		expect(rowOf(await get(), HOME, '1')).toContain('Failed');
+	});
+
+	it('links the Home repo’s Builds to its Logbook pages and no other repo’s, which this page cannot open', async () => {
+		const [app, api] = [repo(), repo()];
+		built(app, '1', 60, 5);
+		built(api, '2', 60, 5);
+		await open([
+			{ name: HOME, root: app },
+			{ name: API, root: api }
+		]);
+		const page = await get();
+		expect(rowOf(page, HOME, '1')).toContain('href="/features/1#build-1"');
+		expect(rowOf(page, API, '2')).not.toContain('href="/features/');
+	});
+
+	it('lists a repo whose run is off from its .factory/, and the Queue from the Tracker by each Feature’s Repo line', async () => {
+		const [app, api] = [repo(), repo()];
+		// the api repo has no status.json: its run is off
+		built(api, '2', 90, 10);
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			queue(
+				{ id: '10', title: 'Queued in api', body: `${repoLine(API)}\n\nThe body.` },
+				{ id: '11', title: 'Queued in app', body: `${repoLine(HOME)}\n\nThe body.` },
+				{ id: '12', title: 'Names no repo' }
+			)
+		);
+		await vi.waitFor(async () => {
+			expect(rows(await get()).length).toBe(4);
+		});
+		const page = await get();
+		expect(rowOf(page, API, '2')).toContain('Failed');
+		expect(rowOf(page, API, '10')).toContain('Queued');
+		expect(rowOf(page, HOME, '11')).toContain('Queued');
+		// the Home repo takes the Feature with no Repo line
+		expect(rowOf(page, HOME, '12')).toContain('Queued');
+		expect(rows(page).filter((r) => r.includes(`data-repo="${API}"`))).toHaveLength(2);
+	});
+
+	it('lists a repo the run has not fetched yet by its Queue, and says so', async () => {
+		const app = repo();
+		await open(
+			[{ name: HOME, root: app }],
+			queue(
+				{ id: '30', title: 'First in web', body: repoLine(WEB) },
+				{ id: '31', title: 'Second in web', body: repoLine('web') },
+				{ id: '32', title: 'Outside the project', body: repoLine('elsewhere/other/repo') }
+			)
+		);
+		await vi.waitFor(async () => {
+			expect(rows(await get()).length).toBe(2);
+		});
+		const page = await get();
+		expect(rowOf(page, WEB, '30')).toContain('Queued');
+		expect(rowOf(page, WEB, '31')).toContain('Queued');
+		expect(page).toContain(`data-problem="unfetched"`);
+		// a repo of another project is one the run skips, so the Fleet has no row for it
+		expect(page).not.toContain('elsewhere/other/repo');
+	});
+
+	it('shows a recorded repo that is gone from disk as missing, with its Queue, not as an error page', async () => {
+		const [app, api] = [repo(), repo()];
+		rmSync(api, { recursive: true, force: true });
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			queue({ id: '10', title: 'Queued in api', body: repoLine(API) })
+		);
+		await vi.waitFor(async () => {
+			expect(rows(await get()).length).toBe(1);
+		});
+		const page = await get();
+		expect(page).toContain(`data-repo="${API}" data-problem="missing"`);
+		expect(page).toContain('is missing');
+		expect(rowOf(page, API, '10')).toContain('Queued');
+		// its spend is not a number it can give
+		expect(page).toContain(
+			`<li data-repo="${API}"><span class="clip" title="${API}">${API}</span> <b>missing</b></li>`
+		);
+		// the page and the events the live page listens to answer
+		const res = await fetch(`http://127.0.0.1:${String(ui?.port)}/`);
+		expect(res.status).toBe(200);
+		await res.body?.cancel();
+		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/events`);
+		expect(events.status).toBe(200);
+		await events.body?.cancel();
+	});
+
+	it('answers the page for a repo whose .factory/ is a file, not a folder', async () => {
+		const [app, api] = [repo(), repo()];
+		writeFileSync(join(api, '.factory'), 'not a folder');
+		await open([
+			{ name: HOME, root: app },
+			{ name: API, root: api }
+		]);
+		expect(await get()).toContain('<div class="fleet">');
+		const res = await fetch(`http://127.0.0.1:${String(ui?.port)}/`);
+		expect(res.status).toBe(200);
+		await res.body?.cancel();
+	});
+
+	it('counts the Builds building now, the Queued and the Failed in the last 24 hours across repos', async () => {
+		const [app, api, web] = [repo(), repo(), repo()];
+		built(app, '1', 60, 10);
+		built(api, '2', 120, 10);
+		// failed two days ago: not in the last 24 hours
+		built(api, '3', 2 * DAY, 10);
+		built(web, '4', 30, null);
+		inASlot(web, '4');
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api },
+				{ name: WEB, root: web }
+			],
+			queue({ id: '10', title: 'Waits', body: repoLine(API) }, { id: '11', title: 'Waits too' })
+		);
+		await vi.waitFor(async () => {
+			expect(stat(await get(), 'queued')).toBe('2');
+		});
+		const page = await get();
+		expect(stat(page, 'building')).toBe('1');
+		expect(stat(page, 'failed')).toBe('2');
+		// a failure in the last day marks its count as one to look at
+		expect(page).toContain('data-stat="failed" data-hot');
+		expect(rows(page)).toHaveLength(6);
+	});
+
+	it('shows no failure in its count when none ended in the last 24 hours', async () => {
+		const app = repo();
+		built(app, '3', 3 * DAY, 10);
+		await open([{ name: HOME, root: app }]);
+		const page = await get();
+		expect(stat(page, 'failed')).toBe('0');
+		expect(page).not.toContain('data-stat="failed" data-hot');
+	});
+
+	it('sums the spend of today across repos, and opens into each repo’s', async () => {
+		const [app, api, web] = [repo(), repo(), repo()];
+		spent(app, HOME, '1', 30, 1.5);
+		spent(api, API, '2', 20, 2.25);
+		spent(api, API, '3', 10, 0.25);
+		// not today
+		spent(api, API, '4', 3 * DAY, 9);
+		await open([
+			{ name: HOME, root: app },
+			{ name: API, root: api },
+			{ name: WEB, root: web }
+		]);
+		const page = await get();
+		expect(page).toContain('<span>spent today</span> <b>$4.00</b> <small>across 3 repos</small>');
+		const fold = /<details class="spend"[\s\S]*?<\/details>/.exec(page)?.[0] ?? '';
+		expect(fold).toContain(
+			`<li data-repo="${API}"><span class="clip" title="${API}">${API}</span> <b>$2.50</b></li>`
+		);
+		expect(fold).toContain(
+			`<li data-repo="${HOME}"><span class="clip" title="${HOME}">${HOME}</span> <b>$1.50</b></li>`
+		);
+		expect(fold).toContain(
+			`<li data-repo="${WEB}"><span class="clip" title="${WEB}">${WEB}</span> <b>$0.00</b></li>`
+		);
+		// the repo that spent most first
+		expect(fold.indexOf(API)).toBeLessThan(fold.indexOf(HOME));
+		expect(fold.indexOf(HOME)).toBeLessThan(fold.indexOf(WEB));
+		// a native fold, which the page keeps open across a live swap, with a summary that takes focus back
+		expect(page).toContain(
+			'<details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend">'
+		);
+	});
+
+	it('shows the health strip over the one repo when only the Home repo is known', async () => {
+		const app = repo();
+		built(app, '1', 60, null);
+		inASlot(app, '1');
+		ui = await startUi({
+			root: app,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			every: () => () => {}
+		});
+		const page = await get();
+		expect(stat(page, 'building')).toBe('1');
+		expect(stat(page, 'queued')).toBe('0');
+		expect(stat(page, 'failed')).toBe('0');
+		expect(page).toContain('<span>spent today</span> <b>$0.00</b> <small>in 1 repo</small>');
+	});
+
+	it('reads the repos again for each drawing, so a repo a run fetched shows at once', async () => {
+		const [app, api] = [repo(), repo()];
+		built(api, '2', 90, 10);
+		const known: RecordedRepo[] = [{ name: HOME, root: app }];
+		ui = await startUi({
+			root: app,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			every: () => () => {},
+			repos: () => known
+		});
+		expect(rows(await get())).toHaveLength(0);
+		known.push({ name: API, root: api });
+		expect(rowOf(await get(), API, '2')).toContain('Failed');
+	});
+
+	it('writes a repo name, a folder and a title as text, never markup', async () => {
+		const [app, api] = [repo(), repo()];
+		const odd = 'contoso/Fabrikam/<b>';
+		built(api, '2', 90, 10);
+		mkdirSync(join(api, '.factory'), { recursive: true });
+		await open([
+			{ name: HOME, root: app },
+			{ name: odd, root: api }
+		]);
+		const page = await get();
+		expect(page).toContain('contoso/Fabrikam/&#60;b&#62;');
+		expect(page).not.toContain('Fabrikam/<b>');
+	});
+});

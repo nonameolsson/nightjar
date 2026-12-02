@@ -7,6 +7,7 @@ import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
 import { loadPersonConfig } from './person-config.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { repoOf } from './repo-line.js';
 import { why } from './say.js';
 import { waitingOfNote } from './status-note.js';
 import type { FeaturePull, HandBack, Queued, TicketCounts, WaitingItem } from './status-shape.js';
@@ -124,7 +125,14 @@ export async function readUpcoming(page: PageTracker, now: () => Date): Promise<
 		const note = notes.get(w.id);
 		return note === undefined ? w : { ...w, note };
 	});
-	const queue = features.map((f): Queued => ({ id: f.id, title: f.title }));
+	const queue = features.map((f): Queued => {
+		const named = repoOf(f.body);
+		return {
+			id: f.id,
+			title: f.title,
+			...(named !== null && 'repo' in named ? { repo: named.repo } : {})
+		};
+	});
 	const counts = await countsOf(tracker, [...queue, ...waiting]);
 	// left out when the Tracker cannot count, as the run writes it
 	const withCount = <T extends { readonly id: ItemId }>(item: T): T =>

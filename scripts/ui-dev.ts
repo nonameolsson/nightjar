@@ -10,6 +10,8 @@ import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
+import { repoLine } from '../src/repo-line.js';
+import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
@@ -21,6 +23,7 @@ const SCENARIOS = [
 	'review-round',
 	'conflict-fix',
 	'fleet',
+	'many-repos',
 	'idle',
 	'paused',
 	'stopped',
@@ -700,7 +703,8 @@ if (
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
 	scenario === 'conflict-fix' ||
-	scenario === 'fleet'
+	scenario === 'fleet' ||
+	scenario === 'many-repos'
 ) {
 	const log = (name: string, texts: readonly string[]) =>
 		writeFileSync(
@@ -816,6 +820,118 @@ if (
 	file.doing({ kind: 'off' });
 }
 
+// `many-repos`: the Fleet over several repos. The run's Home repo is this folder; each other repo has a folder of its own with its .factory/, as a run that fetched it leaves, and one is recorded though its folder is gone. Queued Features name their repos in a Repo line, one a repo the run has not fetched yet.
+const repos: RecordedRepo[] = [];
+const siblings: string[] = [];
+if (scenario === 'many-repos') {
+	const home = 'contoso/Fabrikam/app';
+	const api = 'contoso/Fabrikam/api';
+	const web = 'contoso/Fabrikam/web';
+	const gone = 'contoso/Fabrikam/legacy';
+	const folder = () => {
+		const dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-repo-'));
+		siblings.push(dir);
+		mkdirSync(join(dir, '.factory'), { recursive: true });
+		return dir;
+	};
+	// a build that began `minutes` ago in the repo and, with `lasted`, ended in a fault that long after; its Session cost `costUsd`
+	const buildIn = (
+		dir: string,
+		name: string,
+		feature: string,
+		minutes: number,
+		lasted: number | null,
+		costUsd: number
+	) => {
+		const book = fileLogbook(dir);
+		book.write({
+			at: ago(minutes),
+			feature,
+			kind: 'buildStarted',
+			by: 'go',
+			branch: `factory/${feature}`,
+			base: 'main',
+			workflow: null
+		});
+		if (lasted !== null) {
+			book.write({
+				at: ago(minutes - lasted),
+				feature,
+				kind: 'fault',
+				place: 'while building Ticket #1',
+				why: 'the check failed after 3 fix rounds',
+				passing: false
+			});
+		}
+		record(join(dir, '.factory', 'runs.jsonl'), {
+			at: ago(minutes - (lasted ?? 0)),
+			repo: name,
+			feature,
+			ticket: null,
+			branch: `factory/${feature}`,
+			step: 'build',
+			session: `s-${name}-${feature}`,
+			costUsd,
+			outcome: lasted === null ? 'built' : 'failed',
+			durationMs: (lasted ?? 5) * 60_000
+		});
+	};
+	const apiDir = folder();
+	const webDir = folder();
+	const goneDir = folder();
+	rmSync(goneDir, { recursive: true, force: true });
+	buildIn(apiDir, api, '502', 7, null, 0.8);
+	buildIn(apiDir, api, '503', 300, 12, 3.4);
+	buildIn(webDir, web, '504', 180, 25, 5.1);
+	// the api repo's run has a Build in a Slot; the web repo's run is off
+	new StatusFile({
+		path: join(apiDir, '.factory', 'status.json'),
+		spend: fileSpend(join(apiDir, '.factory', 'runs.jsonl')),
+		now: () => new Date(),
+		pid: process.pid,
+		dailyUsd: 8
+	}).doing({
+		kind: 'building',
+		feature: '502',
+		title: 'Rate limit the API',
+		ticket: '1',
+		step: 'build',
+		round: 1,
+		rounds: 3,
+		session: null,
+		startedAt: ago(7),
+		featureStartedAt: ago(7)
+	});
+	tracker
+		.add({
+			id: '505',
+			title: 'Rate limit the web client',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: repoLine(web)
+		})
+		.add({
+			id: '506',
+			title: 'Rate limit the mobile client',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: repoLine('mobile')
+		})
+		.add({
+			id: '507',
+			title: 'Retire the legacy login',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: repoLine(gone)
+		});
+	repos.push(
+		{ name: home, root },
+		{ name: api, root: apiDir },
+		{ name: web, root: webDir },
+		{ name: gone, root: goneDir }
+	);
+}
+
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
 const codeHost = new FakeCodeHost();
 codeHost.commitsAt = () => [ticketCommitMessage('277', 'Ticket 277', 'Built it.', 'dev')];
@@ -832,7 +948,8 @@ const ui = await startUi({
 	root,
 	port: Number(process.env.PORT ?? UI_PORT),
 	tracker: listsFrom(page),
-	feature: detailFrom(page)
+	feature: detailFrom(page),
+	repos: () => repos
 });
 console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
@@ -840,6 +957,7 @@ console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
 const stop = async () => {
 	await ui.close();
 	rmSync(root, { recursive: true, force: true });
+	for (const dir of siblings) rmSync(dir, { recursive: true, force: true });
 	process.exit(0);
 };
 process.once('SIGINT', () => void stop());

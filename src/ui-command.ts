@@ -1,5 +1,7 @@
 // `nightjar ui`: the argument, the repo root, the Tracker the page reads, and keeping the page up until it is told to stop.
+import { homedir } from 'node:os';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { recordedRepos } from './repo-record.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
 import { say, why } from './say.js';
@@ -62,6 +64,8 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			// read-only: the page never writes to the Tracker (docs/adr/0009)
 			tracker: listsFrom(page),
 			feature: detailFrom(page),
+			// the repos the person's runs build in, read afresh for each drawing of the Fleet
+			repos: () => recordedRepos(host.env.HOME ?? homedir()),
 			// read-only (docs/adr/0014): the open pull requests every minute, and whether one that left them merged; the Measures ask for the rest an hour apart at the most
 			codeHost: async () => (await page()).codeHost
 		});

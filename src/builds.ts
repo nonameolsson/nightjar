@@ -199,6 +199,25 @@ const kindOfStep = (step: string): BuildKind => {
 	return step === 'feedback' ? 'feedbackRound' : 'build';
 };
 
+// The Queued Builds of a repo whose own files are not read (its folder is gone, it cannot be read, or it was never fetched): the Features the Tracker holds for it, each the next Build, of which nothing else is known.
+export function queuedOnly(queue: NonNullable<BuildsOptions['queue']>): Build[] {
+	return queue.map((q) => ({
+		feature: q.id,
+		title: q.title ?? null,
+		kind: 'build',
+		state: 'queued',
+		nth: 1,
+		startedAt: null,
+		durationMs: null,
+		costUsd: 0,
+		base: null,
+		branch: null,
+		lastStep: null,
+		reason: null,
+		pullUrl: null
+	}));
+}
+
 // The Builds of the repo at `root`: those that ended or are in a Slot (from the Logbooks, the ledger and the Slots), then those Queued (the Features waiting for a Slot). A Feature's Builds are numbered in the order they began. The order of the rows is the page's to choose.
 export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): Build[] {
 	const signals = o.signals ?? DEFAULT_SIGNAL_NAMES;

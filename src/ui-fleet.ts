@@ -1,10 +1,10 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the repo's Builds, one row per Build, beside the Board, the Table and the Overview. It only reads: each row says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. It only reads: each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view.
 import type { Build, BuildKind, BuildState } from './builds.js';
 import { escapeHtml as escape } from './markdown.js';
 import type { Standing } from './standing.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { keyOf } from './ui-map.js';
-import { dollars, elapsed, ordinal } from './view-text.js';
+import { dollars, elapsed, idText, ordinal } from './view-text.js';
 
 const STAMP: Intl.DateTimeFormatOptions = {
 	month: 'short',
@@ -40,33 +40,63 @@ export const BUILD_STATE_WORDS: Readonly<Record<BuildState, string>> = {
 // The anchor of a Build in its Feature's Logbook page: the Logbook numbers the Builds as the Fleet does
 export const buildAnchor = (nth: number) => `build-${String(nth)}`;
 
-export interface FleetInput {
+// Why a repo of the Fleet lists no Builds from its .factory/: its folder is gone from disk (`missing`), its .factory/ could not be read (`unreadable`), or the run has not fetched it yet and only a Feature of the Tracker names it (`unfetched`). The Queued Builds the Tracker names stay in every case.
+export type RepoProblem = 'missing' | 'unreadable' | 'unfetched';
+
+// One repo the Fleet lists: the Home repo, or another the run has built in or a Feature is queued for.
+export interface FleetRepo {
+	// as its Code host names it
+	readonly name: string;
+	// where its .factory/ is; null for a repo never fetched
+	readonly root: string | null;
+	// the repo `nightjar ui` was started in, whose Logbook pages the page serves
+	readonly home: boolean;
+	readonly problem: RepoProblem | null;
 	readonly builds: readonly Build[];
-	// each Feature's Standing, as every view reads it; null for a Feature the page cannot place
+	// what its Sessions cost on the local day of the Fleet's `now`
+	readonly spentTodayUsd: number;
+	// each of its Features' Standing, as every view reads it; null for a Feature the page cannot place
 	readonly standingOf: (feature: string) => Standing | null;
+}
+
+export interface FleetInput {
+	readonly repos: readonly FleetRepo[];
 	readonly standingWords: Readonly<Record<Standing, string>>;
 	readonly links: Links;
+	readonly now: Date;
+}
+
+// a Build and the repo it belongs to
+interface Line {
+	readonly repo: FleetRepo;
+	readonly build: Build;
 }
 
 // Builds in a Slot or waiting for one come first, then those that ended, the latest to begin first.
-function ordered(builds: readonly Build[]): Build[] {
+function ordered(lines: readonly Line[]): Line[] {
 	const live = (b: Build) => b.state === 'building' || b.state === 'queued';
 	const began = (b: Build) => Date.parse(b.startedAt ?? '') || 0;
-	return [...builds].sort(
-		(a, b) => Number(live(b)) - Number(live(a)) || began(b) - began(a) || b.nth - a.nth
+	return [...lines].sort(
+		(a, b) =>
+			Number(live(b.build)) - Number(live(a.build)) ||
+			began(b.build) - began(a.build) ||
+			b.build.nth - a.build.nth
 	);
 }
 
 const outLink = (href: string, text: string, title: string) =>
 	`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 
-function row(b: Build, input: FleetInput): string {
+function row({ repo, build: b }: Line, input: FleetInput): string {
 	const { links } = input;
-	const standing = input.standingOf(b.feature);
+	const standing = repo.standingOf(b.feature);
 	const title = b.title ?? '';
 	const href = `${featureHref(b.feature)}#${buildAnchor(b.nth)}`;
 	const shown = title === '' ? 'Logbook' : title;
-	const name = `<a class="open" href="${href}" title="Open the Logbook of ${escape(title === '' ? b.feature : title)} at its ${ordinal(b.nth)} Build">${escape(shown)}</a>`;
+	// the Logbook pages are the Home repo's: another repo's Build names its Feature without a link that would open an empty page
+	const name = repo.home
+		? `<a class="open" href="${href}" title="Open the Logbook of ${escape(title === '' ? b.feature : title)} at its ${ordinal(b.nth)} Build">${escape(shown)}</a>`
+		: escape(title === '' ? idText(b.feature) : title);
 	// a running Build counts in the browser, as the Table's does, so the row stays the same between events
 	let time = '';
 	if (b.state === 'building' && b.startedAt !== null)
@@ -85,9 +115,10 @@ function row(b: Build, input: FleetInput): string {
 		b.state === 'building' && b.branch !== null ? links.compare(b.branch, b.base) : null;
 	if (compare !== null) out.push(outLink(compare, 'compare', "Compare the Feature's branch"));
 	return (
-		`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${standing === null ? '' : ` data-standing="${standing}"`}>` +
+		`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${standing === null ? '' : ` data-standing="${standing}"`}>` +
 		`<td>${idHtml(b.feature, links)}</td>` +
 		`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span></div></td>` +
+		`<td class="col-repo"><div class="cell"><span class="clip" title="${escape(repo.name)}">${escape(repo.name)}</span></div></td>` +
 		`<td class="col-kind">${KIND_WORDS[b.kind]} <small>${ordinal(b.nth)} Build</small></td>` +
 		`<td class="col-bstate"><span class="bmark" data-bstate="${b.state}" aria-hidden="true"></span>${BUILD_STATE_WORDS[b.state]}</td>` +
 		`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? '' : input.standingWords[standing]}</td>` +
@@ -104,6 +135,7 @@ function row(b: Build, input: FleetInput): string {
 const COLUMNS = [
 	['', 'Id'],
 	['', 'Feature'],
+	['', 'Repo'],
 	['', 'Build'],
 	['', 'State'],
 	['', 'Standing'],
@@ -125,17 +157,65 @@ const STATE_KEY = `<p class="legend fleetlegend"><span>A Build's state, by its m
 	)
 	.join('')}</p>`;
 
-// The Fleet's panel: a row per Build in a table in the Table's style, each washed in its Feature's Standing's hue, with a mark of its own for the Build's state.
+const DAY_MS = 24 * 60 * 60_000;
+
+// Whether a Build failed within the day before `now`: it ended when it began plus the time it ran.
+function failedLately(b: Build, now: Date): boolean {
+	if (b.state !== 'failed' || b.startedAt === null) return false;
+	const ended = Date.parse(b.startedAt) + (b.durationMs ?? 0);
+	return !Number.isNaN(ended) && ended > now.getTime() - DAY_MS && ended <= now.getTime();
+}
+
+const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => string>> = {
+	missing: (r) =>
+		`is missing: its folder${r.root === null ? '' : ` <code>${escape(r.root)}</code>`} is gone from disk, so only its Queue is listed`,
+	unreadable: () => 'could not be read: its .factory/ failed to load, so only its Queue is listed',
+	unfetched: () => 'is not fetched yet: the run fetches it when it builds there'
+};
+
+// The health of the Fleet: the Builds building now, the Queued, the Failed in the last 24 hours, and the spend today across repos, which opens into each repo's. A repo that cannot be listed has its note beneath.
+function strip(lines: readonly Line[], input: FleetInput): string {
+	const count = (state: BuildState) => lines.filter((l) => l.build.state === state).length;
+	const failed = lines.filter((l) => failedLately(l.build, input.now)).length;
+	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
+	const spent = [...input.repos]
+		.sort((a, b) => b.spentTodayUsd - a.spentTodayUsd || a.name.localeCompare(b.name))
+		.map(
+			(r) =>
+				`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.problem === 'missing' ? 'missing' : dollars(r.spentTodayUsd)}</b></li>`
+		)
+		.join('');
+	const noted = input.repos
+		.flatMap((r) => (r.problem === null ? [] : [{ repo: r, problem: r.problem }]))
+		.map(
+			({ repo: r, problem }) =>
+				`<p class="fleetnote" data-repo="${escape(r.name)}" data-problem="${problem}"><code>${escape(r.name)}</code> ${PROBLEM_WORDS[problem](r)}</p>`
+		)
+		.join('');
+	const repos =
+		input.repos.length === 1 ? 'in 1 repo' : `across ${String(input.repos.length)} repos`;
+	return (
+		'<section class="fleetstrip" aria-label="Fleet health"><div class="stats">' +
+		`<div class="stat" data-stat="building"><span>building now</span> <b>${String(count('building'))}</b></div>` +
+		`<div class="stat" data-stat="queued"><span>queued</span> <b>${String(count('queued'))}</b></div>` +
+		`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${String(failed)}</b></div>` +
+		`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${dollars(total)}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>` +
+		`</div>${noted}</section>`
+	);
+}
+
+// The Fleet's panel: the health strip, then a row per Build of every repo in a table in the Table's style, each washed in its Feature's Standing's hue, with a mark of its own for the Build's state.
 export function fleetPanel(input: FleetInput): string {
-	const rows = ordered(input.builds);
+	const lines = input.repos.flatMap((repo) => repo.builds.map((build): Line => ({ repo, build })));
+	const rows = ordered(lines);
 	const head = COLUMNS.map(
 		([cls, name]) => `<th${cls === '' ? '' : ` class="${cls}"`}>${name}</th>`
 	).join('');
-	const body = rows.map((b) => row(b, input)).join('');
+	const body = rows.map((l) => row(l, input)).join('');
 	const count = rows.length === 1 ? '1 Build' : `${String(rows.length)} Builds`;
 	const table =
 		rows.length === 0
 			? '<p class="empty">no Builds yet</p>'
 			: `<p class="meta">${count}</p><div class="scroll" tabindex="0" role="region" aria-label="Builds"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
-	return `<div class="fleet">${keyOf(STATE_KEY)}${table}</div>`;
+	return `<div class="fleet">${strip(lines, input)}${keyOf(STATE_KEY)}${table}</div>`;
 }

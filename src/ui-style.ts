@@ -38,7 +38,7 @@ h1 { font-size: 16px; font-weight: 600; }
 header span { color: var(--muted); font-size: 12px; }
 header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
 header .stale { color: var(--ask); }
-#cards, #measures .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
+#cards, #measures .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
@@ -560,6 +560,18 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); border-radius: 1px; }
 .fleetlegend .bmark { margin-right: 0; }
+.fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
+.fleet td.col-repo .clip { color: var(--muted); }
+.fleetstrip .stat[data-hot] b { color: var(--fault); font-weight: 600; }
+.fleetstrip details.spend summary { align-items: baseline; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
+.fleetstrip details.spend summary::-webkit-details-marker { display: none; }
+.fleetstrip details.spend summary b { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.fleetstrip details.spend summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fleetstrip .spend ul { list-style: none; margin: 4px 0 6px; min-width: 16rem; padding: 0; }
+.fleetstrip .spend li { align-items: baseline; border-bottom: 1px solid var(--line); display: flex; gap: 16px; justify-content: space-between; padding: 3px 0; }
+.fleetstrip .spend li .clip { max-width: 24rem; }
+.fleetnote { color: var(--ask); font-size: 12px; margin: 0 0 4px; }
+.fleetnote code { background: none; padding: 0; }
 #cards .stat:nth-child(2) b { color: var(--built); font-weight: 600; }
 #cards .stat:nth-child(3) b { color: var(--ask); font-weight: 600; }
 .wm-by-agent { --h: var(--blue); }
