@@ -100,6 +100,8 @@ const HOST = '127.0.0.1';
 export interface Ui {
 	readonly address: string;
 	readonly port: number;
+	// the Tracker read in flight, done at once when there is none or no Tracker
+	readonly trackerRead: () => Promise<void>;
 	readonly close: () => Promise<void>;
 }
 
@@ -3056,6 +3058,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			done({
 				address,
 				port,
+				trackerRead: () => tracker?.reading() ?? Promise.resolve(),
 				close: () =>
 					new Promise<void>((ended) => {
 						tracker?.stop();
