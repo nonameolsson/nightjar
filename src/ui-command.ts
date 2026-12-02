@@ -1,6 +1,7 @@
 // `nightjar ui`: the argument, the repo root, the Tracker the page reads, and keeping the page up until it is told to stop.
 import { homedir } from 'node:os';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { loadPersonConfig } from './person-config.js';
 import { recordedRepos } from './repo-record.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
@@ -58,9 +59,12 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 	// one Tracker for the lists and the Feature detail panel, opened on the first read
 	const page = openOnce(() => openPageTracker(root, env, seams));
 	try {
+		// the person's own limits for Stuck and Costly; a wrong value is a fault they can read, not a silent default
+		const person = loadPersonConfig(host.env);
 		const ui = await startUi({
 			root,
 			port,
+			limits: { stuckMs: person.stuckMinutes * 60_000, costlyShare: person.costlyShare },
 			// read-only: the page never writes to the Tracker (docs/adr/0009)
 			tracker: listsFrom(page),
 			feature: detailFrom(page),

@@ -37,7 +37,15 @@ import {
 	type Links
 } from './ui-links.js';
 import { opensBuild, queuedOnly, readBuilds } from './builds.js';
-import { buildAnchor, fleetPanel, stampHtml, type FleetRepo } from './ui-fleet.js';
+import { capsOf } from './session-cap.js';
+import {
+	buildAnchor,
+	DEFAULT_FLEET_LIMITS,
+	fleetPanel,
+	stampHtml,
+	type FleetLimits,
+	type FleetRepo
+} from './ui-fleet.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
 import type {
@@ -136,6 +144,8 @@ export interface UiOptions {
 	readonly every?: (ms: number, read: () => void) => () => void;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
 	readonly repos?: () => readonly RecordedRepo[];
+	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
+	readonly limits?: FleetLimits;
 }
 
 // What the Fleet needs to list more than the repo whose `.factory/` the page reads.
@@ -143,6 +153,7 @@ interface FleetOptions {
 	readonly repos: readonly RecordedRepo[];
 	readonly now: Date;
 	readonly alive?: (pid: number) => boolean;
+	readonly limits?: FleetLimits;
 }
 
 const clock = (iso: string) =>
@@ -2028,7 +2039,11 @@ function fleetRepos(
 				root: k.root,
 				home: true,
 				problem: null,
-				builds: readBuilds(k.root, view, { signals: links.signals, queue }),
+				builds: readBuilds(k.root, view, {
+					signals: links.signals,
+					queue,
+					capOf: capsOf(k.root)
+				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf
 			};
@@ -2049,7 +2064,11 @@ function fleetRepos(
 				root: k.root,
 				home: false,
 				problem: null,
-				builds: readBuilds(k.root, own, { signals: links.signals, queue }),
+				builds: readBuilds(k.root, own, {
+					signals: links.signals,
+					queue,
+					capOf: capsOf(k.root)
+				}),
 				spentTodayUsd: spentOn(k.root, fleet.now),
 				standingOf: (f) => placed.standings.get(f)?.standing ?? null
 			};
@@ -2100,7 +2119,13 @@ export function renderPanels(
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
-		fleetPanel({ repos, standingWords: STANDING_WORDS, links, now: fleet.now }),
+		fleetPanel({
+			repos,
+			standingWords: STANDING_WORDS,
+			links,
+			now: fleet.now,
+			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS
+		}),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
 	].join('\n');
@@ -3008,7 +3033,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			{
 				repos: o.repos?.() ?? [],
 				now: clockNow(),
-				...(o.alive === undefined ? {} : { alive: o.alive })
+				...(o.alive === undefined ? {} : { alive: o.alive }),
+				...(o.limits === undefined ? {} : { limits: o.limits })
 			}
 		);
 	const logbookNow = (feature: string) =>

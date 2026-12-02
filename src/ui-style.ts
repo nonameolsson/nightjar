@@ -560,6 +560,11 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); border-radius: 1px; }
 .fleetlegend .bmark { margin-right: 0; }
+.tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
+.tmark[data-trouble="stuck"] { background: linear-gradient(90deg, var(--th) 0 35%, transparent 35% 65%, var(--th) 65%); }
+.tmark[data-trouble="costly"] { background: linear-gradient(90deg, var(--th) 0 80%, transparent 80%); border: 1.5px solid var(--th); border-radius: 2px; height: 8px; vertical-align: 0; width: 14px; }
+.fleet .trouble { font-weight: 500; margin-left: 8px; white-space: nowrap; }
+.fleetlegend .tmark { margin-right: 0; }
 .fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
 .fleet td.col-repo .clip { color: var(--muted); }
 .fleetstrip .stat[data-hot] b { color: var(--fault); font-weight: 600; }

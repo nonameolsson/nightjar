@@ -1,5 +1,5 @@
 // The Builds of a repo, read from .factory/ in a temporary folder: the Logbooks, the ledger and status.json, as a run writes them.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -109,7 +109,10 @@ describe('the Builds of a repo', () => {
 				branch: 'factory/1',
 				lastStep: null,
 				reason: null,
-				pullUrl: 'https://github.com/o/app/pull/9'
+				pullUrl: 'https://github.com/o/app/pull/9',
+				lastActivityAt: null,
+				sessionUsd: null,
+				capUsd: null
 			}
 		]);
 	});
@@ -252,6 +255,8 @@ describe('the Builds of a repo', () => {
 				.map((line) => JSON.stringify(line))
 				.join('\n')
 		);
+		const wrote = new Date(t(105));
+		utimesSync(join(root, '.factory', 'logs', 'live.jsonl'), wrote, wrote);
 		status().doing(slot('8', 'build', 'live'));
 		expect(of('8')).toEqual([
 			{
@@ -267,9 +272,69 @@ describe('the Builds of a repo', () => {
 				branch: 'factory/8',
 				lastStep: 'Bash: npm test',
 				reason: null,
-				pullUrl: null
+				pullUrl: null,
+				// the latest of the step's start, the Logbook's entry and the log's write
+				lastActivityAt: t(105),
+				// the step began after the Session, so none of its Sessions count; no cap is known without `capOf`
+				sessionUsd: 0,
+				capUsd: null
 			}
 		]);
+	});
+
+	it('reads when a Build in a Slot last showed life: the latest of the step’s start, a Logbook entry and a write to its Session’s log', () => {
+		started('20', 0);
+		log('20', 130, { kind: 'handed', to: 'needsInfo', why: 'a Ticket asked' });
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		const logFile = join(root, '.factory', 'logs', 'live-20.jsonl');
+		writeFileSync(logFile, '{}\n');
+		const wrote = new Date(t(120));
+		utimesSync(logFile, wrote, wrote);
+		const file = status();
+		file.doing(slot('20', 'build', 'live-20'));
+		// the Logbook's entry at minute 130 is the latest
+		expect(of('20').at(-1)?.lastActivityAt).toBe(t(130));
+		utimesSync(logFile, new Date(t(140)), new Date(t(140)));
+		expect(of('20').at(-1)?.lastActivityAt).toBe(t(140));
+		// a step that began later than all of them
+		file.doing({ ...slot('20', 'build', 'live-20'), startedAt: t(150) });
+		expect(of('20').at(-1)?.lastActivityAt).toBe(t(150));
+		// no Session log yet: the step's start and the Logbook are all there is
+		file.doing({ ...slot('20', 'build', null), startedAt: t(100) });
+		expect(of('20').at(-1)?.lastActivityAt).toBe(t(130));
+	});
+
+	it('reads what the running work’s Sessions cost and its cap, only for a Build in a Slot', () => {
+		started('21', 0);
+		const own = { ...slot('21', 'build'), ticket: '9' };
+		// a Ticket's own Sessions since the Feature began count; another Ticket's, and one before the Feature, do not
+		const line = (ticket: string | null, minute: number, usd: number, id: string) =>
+			record(ledgerPath(root), {
+				at: t(minute),
+				repo: 'o/app',
+				feature: '21',
+				ticket,
+				branch: 'factory/21',
+				step: 'build',
+				session: id,
+				costUsd: usd,
+				outcome: 'ok'
+			});
+		line('9', 85, 5, 'before');
+		line('9', 95, 3, 'a');
+		line('9', 98, 4, 'b');
+		line('8', 99, 7, 'other');
+		status().doing(own);
+		const view = readFactory(root, { now: () => now, alive: () => true });
+		const caps: Building['step'][] = [];
+		const [live] = readBuilds(root, view, {
+			capOf: (step) => {
+				caps.push(step);
+				return 15;
+			}
+		});
+		expect(live).toMatchObject({ state: 'building', sessionUsd: 7, capUsd: 15 });
+		expect(caps).toEqual(['build']);
 	});
 
 	it("says the Feature's latest Logbook entry when the running Session has no line yet", () => {

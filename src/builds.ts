@@ -1,4 +1,7 @@
 // The Builds of one repo (GLOSSARY.md): the pieces of a run's work on a Feature, one row each on the Fleet. They are read from what .factory/ already keeps (each Feature's Logbook, the ledger of Sessions, and status.json's Slots and Queue) and never written.
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { logsPath } from './coding-agent.js';
 import { everyLogbook } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
@@ -6,7 +9,7 @@ import { ledgerPath, spends, type Spent } from './ledger.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import type { FactoryView } from './status-reader.js';
-import { featureStart } from './status.js';
+import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
 import { buildViews, running, titlesOf } from './view-text.js';
 
@@ -41,12 +44,20 @@ export interface Build {
 	readonly reason: string | null;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
+	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's log file, and the start of the step the Slot is in; null otherwise, and where no file gives a time
+	readonly lastActivityAt: string | null;
+	// only while Building: what the Sessions of the running work have cost, as the ledger holds them (a Session's line is written when it ends, so the Session in flight is not in it yet); null otherwise
+	readonly sessionUsd: number | null;
+	// only while Building: the most that work's Sessions may cost, where `BuildsOptions.capOf` gives it; null otherwise
+	readonly capUsd: number | null;
 }
 
 export interface BuildsOptions {
 	// the Features waiting for a Slot, in the order the Queue holds them; the Queue status.json keeps by default
 	readonly queue?: readonly { readonly id: ItemId; readonly title?: string }[];
 	readonly signals?: SignalNames;
+	// what a Session of this step of a Slot may cost; null where the step starts none or its cap is not known. Left out, no Build has a `capUsd`.
+	readonly capOf?: (step: Building['step']) => number | null;
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -193,6 +204,32 @@ function lastStepOf(
 	return entry === undefined ? null : oneLine(decisionText(entry, signals).line);
 }
 
+// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's log, and the start of the step. A file that is not there gives no time; null when none does.
+function lastActivity(
+	root: string,
+	slot: Building,
+	entries: readonly LogbookEntry[]
+): string | null {
+	const times = [Date.parse(slot.startedAt), ...entries.map((e) => Date.parse(e.at))];
+	if (slot.session !== null) {
+		try {
+			times.push(statSync(join(logsPath(root), `${slot.session}.jsonl`)).mtimeMs);
+		} catch {
+			// no log written yet
+		}
+	}
+	const known = times.filter((t) => !Number.isNaN(t));
+	return known.length === 0 ? null : new Date(Math.max(...known)).toISOString();
+}
+
+// What the running work's Sessions have cost: a Ticket's own Sessions since the Feature began (its cap holds across the Quick and fix rounds, each a step of its own), else the Sessions since the step began.
+function workUsd(slot: Building, own: readonly Spent[]): number {
+	const since = Date.parse(slot.ticket === null ? slot.startedAt : featureStart(slot));
+	return own
+		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
+		.reduce((sum, s) => sum + s.costUsd, 0);
+}
+
 const kindOfStep = (step: string): BuildKind => {
 	if (step === 'pullChecks') return 'pullCheckFix';
 	if (step === 'conflicts') return 'conflictFix';
@@ -214,7 +251,10 @@ export function queuedOnly(queue: NonNullable<BuildsOptions['queue']>): Build[] 
 		branch: null,
 		lastStep: null,
 		reason: null,
-		pullUrl: null
+		pullUrl: null,
+		lastActivityAt: null,
+		sessionUsd: null,
+		capUsd: null
 	}));
 }
 
@@ -296,7 +336,10 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				branch: piece.branch,
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,
 				reason,
-				pullUrl: piece.pullUrl
+				pullUrl: piece.pullUrl,
+				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
+				sessionUsd: live ? workUsd(slot.build, own) : null,
+				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null
 			});
 		});
 	}
@@ -317,7 +360,10 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 			branch: last?.branch ?? null,
 			lastStep: null,
 			reason: null,
-			pullUrl: last?.pullUrl ?? null
+			pullUrl: last?.pullUrl ?? null,
+			lastActivityAt: null,
+			sessionUsd: null,
+			capUsd: null
 		});
 	}
 	return found;

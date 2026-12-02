@@ -194,6 +194,10 @@ _Avoid_: run, attempt, job, agent run, retry
 A Build that is Building but has written no Logbook entry and no log line for a set time, 10 minutes unless the person sets another. A long Build is not Stuck while it moves.
 _Avoid_: hung, long-running, slow, stalled
 
+**Costly**:
+A Build that is Building and whose running work has spent more than a set share of its cap, 80% unless the person sets another. The Fleet counts the Sessions of that work the ledger holds, which does not yet include a Session still running. A Build can be both Stuck and Costly.
+_Avoid_: expensive, over budget
+
 **Logbook**:
 Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
 _Avoid_: log, run log, build log, history, timeline, attach, tail

@@ -265,6 +265,8 @@ What is yours rather than the repo's lives outside it, in `config.json` under `$
 | `dailyUsd` | `60`                   | The estimated spend per local day in a repo, from its `.factory/runs.jsonl`, at which a run pauses. `--watch` looks again after 30 minutes.                                          |
 | `pollSeconds` | `120`               | How often `--watch` looks again when idle, at least `30`. `--poll` beats it. |
 | `parallel` | `1`                    | How many Slots a run holds: how many Features `--watch` or `--once` builds at once, a whole number from `1` to `8`. `--parallel N` beats it. |
+| `stuckMinutes` | `10`               | How many minutes a Building Build may write no Logbook entry and no log line before `nightjar ui`'s Fleet shows it as Stuck. Above `0`. |
+| `costlyShare` | `0.8`               | The share of its cap a running Session may pass before the Fleet shows its Build as Costly: above `0`, at most `1`. |
 | `assignee` | the signed-in person   | Whose Features to build: `--once`, `--watch` and `doctor` take the Features assigned to this login with the Go, and `nightjar <id>` refuses one assigned to anyone else. |
 | `profile`  | none, the terminal's own login | Which Claude login the sessions use: a name (`work` is `~/.claude-work`), a path to the config folder, or `default` for `~/.claude`. `--profile` beats it. |
 

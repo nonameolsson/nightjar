@@ -1,5 +1,5 @@
 // The Fleet of `nightjar ui`, over temporary .factory/ folders and a fake Tracker, as the page serves it over HTTP.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -312,5 +312,277 @@ describe('the Fleet', () => {
 		expect(book).not.toContain('id="build-3"');
 		// a decision that opens none has no anchor
 		expect(book).not.toMatch(/<li class="decision pullOpened" id=/);
+	});
+});
+
+// The clock is `at`, 12:00; `t(m)` is minute m after 09:00, so `t(180)` is `at`
+describe('the Fleet puts problems first', () => {
+	const slots = () =>
+		new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 20
+		});
+
+	// a Session log last written at minute `minute`
+	const touch = (name: string, minute: number) => {
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		const file = join(root, '.factory', 'logs', `${name}.jsonl`);
+		writeFileSync(file, '{}\n');
+		const when = new Date(t(minute));
+		utimesSync(file, when, when);
+	};
+
+	// a Build in a Slot that began at `began`, whose Logbook last wrote at `entry`, whose log last wrote at `logged`, and whose Ticket's Sessions have cost `spent` dollars
+	function live(
+		file: StatusFile,
+		feature: string,
+		o: { began: number; entry?: number; logged: number; spent?: number }
+	) {
+		started(feature, o.entry ?? o.began);
+		touch(`s-${feature}`, o.logged);
+		file.doing({
+			...building(feature, `s-${feature}`),
+			ticket: '9',
+			startedAt: t(o.began),
+			featureStartedAt: t(o.began)
+		});
+		if (o.spent !== undefined)
+			record(ledgerPath(root), {
+				at: t(o.began + 1),
+				repo: 'o/app',
+				feature,
+				ticket: '9',
+				branch: `factory/${feature}`,
+				step: 'build',
+				session: `l-${feature}`,
+				costUsd: o.spent,
+				outcome: 'ok'
+			});
+	}
+
+	const order = (html: string) =>
+		[
+			...html.matchAll(
+				/<tr data-bstate="[^"]*" data-kind="[^"]*" data-repo="[^"]*" data-feature="([^"]*)"/g
+			)
+		].map((m) => m[1]);
+	const troubles = (html: string, feature: string) =>
+		/data-trouble="([^"]*)"/.exec(rowOf(html, feature, 1))?.[1] ?? null;
+
+	it('orders the rows Failed, Handed back, Stuck, Costly, Building, Queued, then the rest newest first', async () => {
+		// the rest: a draft opened at minute 40 and a Build a person stopped at minute 20
+		started('27', 40);
+		log('27', 50, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/27', created: true });
+		started('28', 20);
+		log('28', 25, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
+		started('22', 0);
+		log('22', 5, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
+		started('21', 0);
+		log('21', 12, { kind: 'fault', place: 'while building', why: 'out of budget', passing: false });
+		const file = slots();
+		live(file, '25', { began: 175, logged: 178 });
+		live(file, '24', { began: 170, logged: 178, spent: 13 });
+		live(file, '23', { began: 100, logged: 150 });
+		file.refreshed([{ id: '26', title: 'Waits for a Slot' }], {
+			items: [],
+			trackerCannotList: false
+		});
+		await open();
+		const page = await get();
+		expect(order(page)).toEqual(['21', '22', '23', '24', '25', '26', '27', '28']);
+		expect(troubles(page, '23')).toBe('stuck');
+		expect(troubles(page, '24')).toBe('costly');
+		for (const plain of ['21', '22', '25', '26', '27', '28'])
+			expect(troubles(page, plain)).toBeNull();
+	});
+
+	it('puts the Failed before the Handed back whatever their times, the latest to begin first within each', async () => {
+		started('31', 10);
+		log('31', 20, { kind: 'fault', place: 'while building', why: 'old', passing: false });
+		started('32', 90);
+		log('32', 95, { kind: 'fault', place: 'while building', why: 'new', passing: false });
+		started('33', 100);
+		log('33', 105, { kind: 'handed', to: 'human', why: 'newest' });
+		await open();
+		expect(order(await get())).toEqual(['32', '31', '33']);
+	});
+
+	it('keeps the Queued in the order the Queue holds them', async () => {
+		const file = slots();
+		// the Queue shows while the run is on, so one Build is in a Slot
+		live(file, '43', { began: 175, logged: 178 });
+		file.refreshed(
+			[
+				{ id: '42', title: 'Second by number, first in the Queue' },
+				{ id: '41', title: 'First by number' }
+			],
+			{ items: [], trackerCannotList: false }
+		);
+		await open();
+		expect(order(await get())).toEqual(['43', '42', '41']);
+	});
+
+	describe('Stuck', () => {
+		it('is a Building Build that wrote no Logbook entry and no log line for 10 minutes, by default', async () => {
+			const file = slots();
+			// 11 minutes without a line or an entry; 10, exactly; 9
+			live(file, '51', { began: 100, logged: 169 });
+			live(file, '52', { began: 100, logged: 170 });
+			live(file, '53', { began: 100, logged: 171 });
+			await open();
+			const page = await get();
+			expect(troubles(page, '51')).toBe('stuck');
+			expect(troubles(page, '52')).toBe('stuck');
+			expect(troubles(page, '53')).toBeNull();
+			expect(rowOf(page, '51', 1)).toContain(
+				'<i class="tmark" data-trouble="stuck" aria-hidden="true"></i>Stuck</span>'
+			);
+		});
+
+		it('is never a long Build that moves: a line or a Logbook entry within the time keeps it Building', async () => {
+			const file = slots();
+			// two hours old, its log written a minute ago
+			live(file, '54', { began: 60, logged: 179 });
+			// its log silent for 40 minutes, its Logbook written 5 minutes ago
+			live(file, '55', { began: 100, entry: 175, logged: 140 });
+			await open();
+			const page = await get();
+			expect(troubles(page, '54')).toBeNull();
+			expect(troubles(page, '55')).toBeNull();
+			expect(rowOf(page, '54', 1)).toContain('Building');
+		});
+
+		it('counts from the start of its step when it has written nothing at all', async () => {
+			const file = slots();
+			started('56', 100);
+			file.doing({ ...building('56', null), startedAt: t(100), featureStartedAt: t(100) });
+			started('57', 175);
+			file.doing({ ...building('57', null), startedAt: t(175), featureStartedAt: t(175) });
+			await open();
+			const page = await get();
+			expect(troubles(page, '56')).toBe('stuck');
+			expect(troubles(page, '57')).toBeNull();
+		});
+
+		it('takes the time from the person’s own config', async () => {
+			const file = slots();
+			live(file, '58', { began: 100, logged: 169 });
+			live(file, '59', { began: 100, logged: 140 });
+			await open({ limits: { stuckMs: 30 * 60_000, costlyShare: 0.8 } });
+			const page = await get();
+			expect(troubles(page, '58')).toBeNull();
+			expect(troubles(page, '59')).toBe('stuck');
+			expect(rowOf(page, '59', 1)).toContain(
+				'title="No Logbook entry or log line for 30m 00s or more"'
+			);
+		});
+
+		it('marks no Build that is not in a Slot', async () => {
+			started('60', 0);
+			log('60', 10, { kind: 'fault', place: 'while building', why: 'out', passing: false });
+			await open();
+			expect(troubles(await get(), '60')).toBeNull();
+		});
+	});
+
+	describe('Costly', () => {
+		it('is a Building Build whose running work has passed 80% of its cap, by default', async () => {
+			const file = slots();
+			// of the $15 a Ticket may cost: $13 is 87%, $12 is exactly 80%, $11 is 73%
+			live(file, '61', { began: 170, logged: 178, spent: 13 });
+			live(file, '62', { began: 170, logged: 178, spent: 12 });
+			live(file, '63', { began: 170, logged: 178, spent: 11 });
+			await open();
+			const page = await get();
+			expect(troubles(page, '61')).toBe('costly');
+			expect(troubles(page, '62')).toBeNull();
+			expect(troubles(page, '63')).toBeNull();
+			expect(rowOf(page, '61', 1)).toContain(
+				'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
+			);
+			expect(rowOf(page, '61', 1)).toContain(
+				'title="Sessions of the running work cost $13.00 of their $15.00 cap, more than 80%"'
+			);
+		});
+
+		it('takes the share from the person’s own config', async () => {
+			const file = slots();
+			live(file, '64', { began: 170, logged: 178, spent: 8 });
+			live(file, '65', { began: 170, logged: 178, spent: 5 });
+			await open({ limits: { stuckMs: 10 * 60_000, costlyShare: 0.5 } });
+			const page = await get();
+			expect(troubles(page, '64')).toBe('costly');
+			expect(troubles(page, '65')).toBeNull();
+		});
+
+		it('reads the cap of the step from the repo’s factory.json: a Pull-check fix gets its own', async () => {
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/app' },
+					codeHost: { type: 'github', repo: 'o/app' },
+					check: 'npm run check',
+					allowedCommands: ['npm run check'],
+					pullChecks: { fixUsd: 2 }
+				})
+			);
+			const file = slots();
+			// a Pull-check fix in a Slot has no Logbook entry until it ends, so this Feature's one Build is the fix
+			touch('s-66', 178);
+			file.doing({
+				...building('66', 's-66'),
+				ticket: null,
+				step: 'pullChecks',
+				startedAt: t(170),
+				featureStartedAt: t(150)
+			});
+			record(ledgerPath(root), {
+				at: t(172),
+				repo: 'o/app',
+				feature: '66',
+				ticket: null,
+				branch: 'factory/66',
+				step: 'pullChecks',
+				session: 'fix-66',
+				costUsd: 1.7,
+				outcome: 'ok'
+			});
+			await open();
+			expect(troubles(await get(), '66')).toBe('costly');
+		});
+
+		it('is none for a Build whose Sessions have cost nothing yet', async () => {
+			const file = slots();
+			live(file, '67', { began: 170, logged: 178 });
+			await open();
+			expect(troubles(await get(), '67')).toBeNull();
+		});
+	});
+
+	it('shows a Build both Stuck and Costly with both marks, ranked as Stuck', async () => {
+		const file = slots();
+		live(file, '71', { began: 100, logged: 140, spent: 14 });
+		live(file, '72', { began: 100, logged: 140 });
+		live(file, '73', { began: 170, logged: 178, spent: 14 });
+		await open();
+		const page = await get();
+		expect(troubles(page, '71')).toBe('stuck costly');
+		expect(order(page)).toEqual(['71', '72', '73']);
+	});
+
+	it('gives Stuck and Costly each a mark of its own shape in the stylesheet and the Key, so no hue tells them alone', async () => {
+		await open();
+		const page = await get();
+		expect(page).toContain('.tmark[data-trouble="stuck"] { background: linear-gradient(90deg');
+		expect(page).toContain('.tmark[data-trouble="costly"] { background: linear-gradient(90deg');
+		expect(page).toContain(
+			'<i class="tmark" data-trouble="stuck" aria-hidden="true"></i>Stuck</span>'
+		);
+		expect(page).toContain(
+			'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
+		);
 	});
 });
