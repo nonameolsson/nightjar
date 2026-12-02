@@ -17,6 +17,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		by: z.enum(['go', 'feedback']),
 		asked: z.string().optional(),
 		branch: z.string(),
+		// the branch `branch` is cut from; older entries lack it
+		base: z.string().optional(),
 		// the Feature's Workflow, null with none
 		workflow: z.string().nullable()
 	}),

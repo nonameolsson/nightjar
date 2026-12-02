@@ -23,7 +23,17 @@ import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
-import { EXTERNAL, idHtml, linksFor, NO_LINKS, type Links } from './ui-links.js';
+import {
+	EXTERNAL,
+	featureHref,
+	idHtml,
+	linksFor,
+	NO_LINKS,
+	safeUrl,
+	type Links
+} from './ui-links.js';
+import { opensBuild, readBuilds } from './builds.js';
+import { buildAnchor, fleetPanel, stampHtml } from './ui-fleet.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
 import type {
@@ -64,6 +74,7 @@ import {
 	dollars,
 	elapsed,
 	idText,
+	ordinal,
 	pauseOf,
 	KIND_TEXT,
 	pollAfter,
@@ -71,6 +82,7 @@ import {
 	retryText,
 	runState,
 	stepText,
+	titlesOf,
 	tokensText,
 	two
 } from './view-text.js';
@@ -424,9 +436,6 @@ function overviewPull(all: Features, links: Links): string {
 	return overviewSection('pull', all.pull.length, body);
 }
 
-// a javascript: link in a pull request url would run on click
-const safeUrl = (url: string) => /^https?:\/\//.test(url);
-
 // A link to a pull request, a draft unless `text` says otherwise; a url that is not http stays text
 const pullLinkHtml = (url: string, text = 'draft pull request') =>
 	safeUrl(url) ? `<a class="act ext" href="${escape(url)}" ${EXTERNAL}>${text}</a>` : escape(url);
@@ -723,22 +732,6 @@ function stoppedText(card: FeatureCard): string {
 	return at === null ? '' : `stopped ${at === 'pullChecks' ? 'at' : 'in'} ${STAGE_TEXT[at]}`;
 }
 
-// 1st, 2nd, 3rd, 4th, 11th, 22nd
-function ordinal(n: number): string {
-	const rest = n % 100;
-	if (rest >= 11 && rest <= 13) return `${String(n)}th`;
-	switch (n % 10) {
-		case 1:
-			return `${String(n)}st`;
-		case 2:
-			return `${String(n)}nd`;
-		case 3:
-			return `${String(n)}rd`;
-		default:
-			return `${String(n)}th`;
-	}
-}
-
 const progressText = (p: Progress | null) =>
 	p === null ? '?' : `${String(p.built)} of ${String(p.total)} ${p.counts}`;
 
@@ -833,6 +826,8 @@ interface Features {
 	// how many the Tracker left out of its list
 	readonly shelfLeftOut: number;
 	readonly shelfCannotList: boolean;
+	// every Feature's Standing, which the Fleet shows beside its Builds
+	readonly standings: ReadonlyMap<string, StandingAnswer>;
 }
 
 // Each Feature's History: its marks from its Logbook and the ledger, and the pull and failed events of status.json, which keep a fault that stopped a run before its Logbook could say so.
@@ -1203,7 +1198,8 @@ function features(
 		shelf: shelf?.map(placed),
 		shelfTotal: total - moved,
 		shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
-		shelfCannotList: shelved === null
+		shelfCannotList: shelved === null,
+		standings: answers
 	};
 }
 
@@ -1425,9 +1421,6 @@ function sessionLink(session: string | null, text = 'Open this Session', apart =
 	const tab = apart ? ' target="_blank" rel="noopener"' : '';
 	return `<a class="open" href="/sessions/${session}"${tab}>${text}</a>`;
 }
-
-// A Feature's Logbook page, its id made safe as one part of the path
-const featureHref = (id: string) => escape(`/features/${encodeURIComponent(id)}`);
 
 // The link to a Feature's Logbook on its card and its row; none for a card that names no Feature
 const logbookLink = (id: string) =>
@@ -1903,21 +1896,6 @@ function table(all: Features, lists: Lists, links: Links): string {
 	return `<div class="table">${keyOf(STEPS_LEGEND)}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? '<p class="empty">no Features</p>' : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
-// The titles the page knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events.
-function titlesOf(view: FactoryView): ReadonlyMap<string, string> {
-	const titles = new Map<string, string>();
-	const put = (id: string, title: string | undefined) => {
-		if (title !== undefined && title !== '') titles.set(id, title);
-	};
-	for (const done of view.completed) put(done.event.feature, done.event.title);
-	for (const item of view.status?.waitingOnYou?.items ?? [])
-		if (item.kind === 'feature') put(item.id, item.title);
-	for (const q of view.status?.queue ?? []) put(q.id, q.title);
-	const doing = view.status?.doing;
-	if (doing?.kind === 'building') put(doing.feature, doing.title);
-	return titles;
-}
-
 const sessionsText = (n: number) => (n === 1 ? '1 Session' : `${String(n)} Sessions`);
 
 const share = (s: Extract<Measures['autonomy'], { kind: 'share' }>) =>
@@ -1965,20 +1943,6 @@ function allLogbooks(
 	return `<section id="logbooks"><h2>All Logbooks</h2>${items === '' ? '<p class="empty">no Logbook yet</p>' : `<ul>${items}</ul>`}</section>`;
 }
 
-const STAMP: Intl.DateTimeFormatOptions = {
-	month: 'short',
-	day: 'numeric',
-	hour: '2-digit',
-	minute: '2-digit'
-};
-
-// A moment in a Logbook, with its day, as Logbooks reach back past today
-const stampHtml = (iso: string) => {
-	const when = new Date(iso);
-	const text = Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
-	return `<time datetime="${escape(iso)}">${escape(text)}</time>`;
-};
-
 // Splits what stays in view (the run's state and numbers) from the content that scrolls beneath it.
 const MAIN = '<!--main-->';
 
@@ -2010,6 +1974,14 @@ export function renderPanels(
 		...(measures === undefined ? [] : [measuresPanel(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
 	].join('\n');
+	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
+	const builds = readBuilds(root, view, {
+		signals: links.signals,
+		queue: (all.queue ?? []).map((c) => ({
+			id: c.id,
+			...(c.title === undefined ? {} : { title: c.title })
+		}))
+	});
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 		cards(view, all),
@@ -2017,6 +1989,12 @@ export function renderPanels(
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
+		fleetPanel({
+			builds,
+			standingOf: (feature) => all.standings.get(feature)?.standing ?? null,
+			standingWords: STANDING_WORDS,
+			links
+		}),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
 	].join('\n');
@@ -2048,7 +2026,7 @@ const PAGE = (panels: string, links: Links) => {
 <body>
 <a class="skip" href="#panels">Skip to Features</a>
 <p id="live" class="sr" role="status"></p>
-<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links, true)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button><button type="button" data-view="fleet">Fleet</button></nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
 <section id="away" aria-label="While you were away" hidden></section>
 <div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="board" tabindex="-1">${main}</main></div>
@@ -2075,7 +2053,7 @@ const MAIN = '<!' + '--main-->';
 const two = ${String(two)};
 const elapsed = ${String(elapsed)};
 const countdown = ${String(countdown)};
-const VIEWS = ['board', 'table', 'overview'];
+const VIEWS = ['board', 'table', 'overview', 'fleet'];
 const OUTCOMES = ${JSON.stringify(OUTCOMES.map(([k]) => k))};
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState = { sort: null, dir: 1, states: [], outcome: 'any' };
@@ -2626,7 +2604,13 @@ function logbookSession(
 }
 
 // One decision in a Logbook, in a line, with what it holds folded beneath it.
-function logbookDecision(entry: LogbookEntry, key: string, links: Links): string {
+function logbookDecision(
+	entry: LogbookEntry,
+	key: string,
+	links: Links,
+	// the number of the Build this decision opens, which the Fleet's row links to
+	build?: number
+): string {
 	const said = decisionText(entry, links.signals);
 	let line = escape(said.line).replace(/`([^`]*)`/g, '<code>$1</code>');
 	if (entry.kind === 'pullOpened' && safeUrl(entry.url)) {
@@ -2643,7 +2627,8 @@ function logbookDecision(entry: LogbookEntry, key: string, links: Links): string
 			`<pre>${escape(said.more.text)}</pre>`
 		);
 	}
-	return `<li class="decision ${entry.kind}"><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
+	const anchor = build === undefined ? '' : ` id="${buildAnchor(build)}"`;
+	return `<li class="decision ${entry.kind}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
 }
 
 // The Feature's build in flight, if it is building now.
@@ -2683,11 +2668,16 @@ export function logbookMain(
 		summaries.set(session, had);
 		return had;
 	};
-	const itemHtml = (item: LogbookView['items'][number], key: string) =>
+	// the decisions that open a Build, numbered as the Fleet numbers the Feature's Builds
+	const opens = new Map<LogbookEntry, number>();
+	for (const item of book.items)
+		if (item.kind === 'decision' && opensBuild(item.entry)) opens.set(item.entry, opens.size + 1);
+	// only the whole list holds the anchors, as a part's entries show the same decisions again
+	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) =>
 		item.kind === 'session'
 			? logbookSession(item.session, key, links, summary(item.session))
-			: logbookDecision(item.entry, key, links);
-	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`)).join('');
+			: logbookDecision(item.entry, key, links, anchored ? opens.get(item.entry) : undefined);
+	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`, true)).join('');
 	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature);
 	let note = '';

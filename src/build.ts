@@ -480,11 +480,15 @@ async function startFeature(
 		setup.refused === undefined
 			? chooseWorkflow(setup, feature.body)
 			: { kind: 'refused', why: setup.refused };
+	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
+	const base = baseOf(feature.body);
 	note({
 		kind: 'buildStarted',
 		by: started === undefined ? 'go' : 'feedback',
 		...(started === undefined ? {} : { asked: started.asked }),
 		branch,
+		// the branch its own is cut from, which the Fleet shows beside the Build
+		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
 		workflow: chosen.kind === 'workflow' ? chosen.name : null
 	});
 	await signals.on('working');
@@ -517,8 +521,6 @@ async function startFeature(
 			setup.signals
 		);
 	}
-	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
-	const base = baseOf(feature.body);
 	if (base !== null && 'fault' in base) {
 		return needsInfoStop(
 			deps,

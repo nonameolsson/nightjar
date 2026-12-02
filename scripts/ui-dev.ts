@@ -20,6 +20,7 @@ const SCENARIOS = [
 	'two-builds',
 	'review-round',
 	'conflict-fix',
+	'fleet',
 	'idle',
 	'paused',
 	'stopped',
@@ -324,7 +325,13 @@ ran('264', 46, null, 'review', 's-264-r2', 0.6, 'changes');
 const logbook = fileLogbook(root);
 const note = (minutes: number, entry: Decision & Place) =>
 	logbook.write({ at: ago(minutes), feature: '270', ...entry });
-note(56, { kind: 'buildStarted', by: 'go', branch: 'nightjar/270', workflow: null });
+note(56, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/270',
+	base: 'main',
+	workflow: null
+});
 note(56, { kind: 'signal', signal: 'working', on: true });
 note(55, { kind: 'setup', command: 'npm ci', ok: true });
 note(55, { kind: 'ticketStarted', ticket: '1' });
@@ -355,7 +362,13 @@ const entry = (feature: string, minutes: number, e: Decision & Place) =>
 	logbook.write({ at: ago(minutes), feature, ...e });
 
 // #271's Logbook: the hard build, so every kind of entry the page draws shows once
-entry('271', 141, { kind: 'buildStarted', by: 'go', branch: 'nightjar/271', workflow: 'design' });
+entry('271', 141, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/271',
+	base: 'main',
+	workflow: 'design'
+});
 entry('271', 141, { kind: 'preflight', answer: 'buildable' });
 entry('271', 141, { kind: 'setup', command: 'npm ci', ok: true });
 entry('271', 140, { kind: 'ticketStarted', ticket: '1' });
@@ -428,6 +441,15 @@ entry('271', 30, {
 	conflicting: ['src/table.ts', 'package-lock.json'],
 	end: 'pushed'
 });
+// a request for changes on the pull request starts a Feedback round, a Build of its own
+entry('271', 21, {
+	kind: 'buildStarted',
+	by: 'feedback',
+	asked: 'r-900',
+	branch: 'nightjar/271',
+	base: 'main',
+	workflow: 'design'
+});
 entry('271', 20, {
 	kind: 'feedbackRound',
 	end: 'answered',
@@ -437,7 +459,13 @@ entry('271', 20, {
 });
 
 // #262's Logbook: the commit failed, so it waits on the person
-entry('262', 31, { kind: 'buildStarted', by: 'go', branch: 'nightjar/262', workflow: null });
+entry('262', 31, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/262',
+	base: 'main',
+	workflow: null
+});
 entry('262', 31, { kind: 'signal', signal: 'working', on: true });
 entry('262', 31, { kind: 'setup', command: 'npm ci', ok: true });
 entry('262', 31, { kind: 'ticketStarted', ticket: '1' });
@@ -460,7 +488,13 @@ entry('262', 26, {
 });
 
 // #264's Logbook: the Review kept asking for changes after its rounds, so a person takes it
-entry('264', 66, { kind: 'buildStarted', by: 'go', branch: 'nightjar/264', workflow: null });
+entry('264', 66, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/264',
+	base: 'main',
+	workflow: null
+});
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: false });
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: true });
 entry('264', 65, { kind: 'ticketStarted', ticket: '1' });
@@ -485,6 +519,17 @@ entry('264', 45, {
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
 entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
+
+// #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
+ran('280', 9, '1', 'build', 's-280-1', 0.4, 'stopped by a person');
+entry('280', 12, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/280',
+	base: 'main',
+	workflow: null
+});
+entry('280', 9, { kind: 'thrownAway', branch: null, why: 'stopped by a person', ticket: '1' });
 
 const file = new StatusFile({
 	path: join(root, '.factory', 'status.json'),
@@ -654,7 +699,8 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
-	scenario === 'conflict-fix'
+	scenario === 'conflict-fix' ||
+	scenario === 'fleet'
 ) {
 	const log = (name: string, texts: readonly string[]) =>
 		writeFileSync(
@@ -688,7 +734,13 @@ if (
 	// the build in flight writes its Logbook as it goes: open /features/272 to watch it
 	const building = (minutes: number, entry: Decision & Place) =>
 		logbook.write({ at: ago(minutes), feature: '272', ...entry });
-	building(20, { kind: 'buildStarted', by: 'go', branch: 'nightjar/272', workflow: 'default' });
+	building(20, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'nightjar/272',
+		base: 'main',
+		workflow: 'default'
+	});
 	building(20, { kind: 'signal', signal: 'working', on: true });
 	building(20, { kind: 'preflight', answer: 'buildable' });
 	building(20, { kind: 'setup', command: 'npm ci', ok: true });

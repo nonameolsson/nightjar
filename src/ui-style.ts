@@ -46,7 +46,7 @@ small { font-size: 12px; }
 .note { font-size: 12.5px; }
 ul, ol { list-style: none; margin: 4px 0; padding: 0; }
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); margin: 8px 0 0; max-height: 14rem; overflow: auto; padding: 8px 10px; white-space: pre-wrap; }
-#panels[data-view="board"] :is(.overview, .table), #panels[data-view="table"] :is(.overview, .board), #panels[data-view="overview"] :is(.board, .table) { display: none; }
+#panels[data-view="board"] :is(.overview, .table, .fleet), #panels[data-view="table"] :is(.overview, .board, .fleet), #panels[data-view="overview"] :is(.board, .table, .fleet), #panels[data-view="fleet"] :is(.board, .table, .overview) { display: none; }
 .egg, .slot:empty { border-radius: 50%; display: inline-block; flex: none; height: 14px; position: relative; vertical-align: middle; width: 14px; }
 .egg { background: var(--built); }
 .egg::after { border: solid var(--on-fill); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; left: 5px; position: absolute; top: 2.5px; transform: rotate(45deg); width: 3px; }
@@ -537,6 +537,29 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .chips button[data-chip]:hover { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 .chips button[data-chip][data-on="true"] { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border-color: var(--h); }
 #views button[data-on="true"], .wf-nav a[aria-current="page"] { background: var(--accent-bg); }
+.fleet th { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.fleet tbody tr { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
+.fleet tbody tr:hover { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); }
+.fleet tr:not([data-standing]) { --h: var(--gray); }
+.fleet tr[data-standing="waiting"] { --h: var(--ask); }
+.fleet tr[data-standing="queue"] { --h: var(--purple); }
+.fleet tr[data-standing="shelf"] { --h: var(--gray); }
+.fleet tr[data-standing="pull"] { --h: var(--built); }
+.fleet tr[data-standing="merged"] { --h: var(--ink); }
+.fleet td.col-kind small { margin-left: 4px; }
+.fleet td.col-base code { display: inline-block; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.fleet td.col-outcome code { background: none; padding: 0; }
+.fleet td.col-links { width: 1%; }
+.fleet td.col-links a.act { flex: none; }
+.fleet tr[data-bstate="failed"] :is(td.col-bstate, td.col-outcome) { color: var(--fault); }
+.bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
+.bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
+.bmark[data-bstate="building"] { --bh: var(--blue); background: conic-gradient(var(--bh) 0 50%, transparent 0); border: 1.5px solid var(--bh); }
+.bmark[data-bstate="handedBack"] { --bh: var(--ask); border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+.bmark[data-bstate="draftOpened"] { --bh: var(--built); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
+.bmark[data-bstate="stopped"] { --bh: var(--gray); border-radius: 1px; }
+.fleetlegend .bmark { margin-right: 0; }
 #cards .stat:nth-child(2) b { color: var(--built); font-weight: 600; }
 #cards .stat:nth-child(3) b { color: var(--ask); font-weight: 600; }
 .wm-by-agent { --h: var(--blue); }

@@ -20,7 +20,7 @@ Local, single-person tool: runs on macOS, Linux or WSL2 with the person's own `g
 
 ## Capabilities and Constraints
 - Domain vocabulary is fixed by `GLOSSARY.md` (Feature, Ticket, Signal, Go, Queue, Workflow, Step, ...); UI copy uses these terms exactly.
-- UI views today: Board, Table, Overview (`src/ui.ts`, `src/ui-command.ts`).
+- UI views today: Board, Table, Overview, Fleet (`src/ui.ts`, `src/ui-fleet.ts`, `src/ui-command.ts`).
 - Hosted/team-wide oversight of many people's Queues is not a goal confirmed here.
 
 ## Brand Commitments
