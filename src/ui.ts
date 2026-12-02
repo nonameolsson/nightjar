@@ -339,13 +339,13 @@ function ticketState(t: TicketProgress): string {
 	return escape(t.why ?? 'not reached');
 }
 
-// One `<li>` per Ticket, in order, with its state and why.
+// One `<li>` per Ticket, in order, led by the egg the card draws for it, with its state and why.
 function ticketItems(tickets: readonly TicketProgress[], links: Links): string {
 	return tickets
-		.map(
-			(t) =>
-				`<li class="${t.state}">${idHtml(t.id, links)} ${escape(t.title)} <small>${ticketState(t)}</small></li>`
-		)
+		.map((t) => {
+			const egg = eggOf(t);
+			return `<li class="${egg}"><i class="egg ${egg}"></i>${idHtml(t.id, links)} ${escape(t.title)} <small>${ticketState(t)}</small></li>`;
+		})
 		.join('');
 }
 
@@ -2711,8 +2711,8 @@ export function logbookMain(
 	const list = items + live;
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
-		// the Feature leads by its title, and the page says what it is beside it
-		`<header><h1>${title === undefined ? `Feature ${escape(idText(book.feature))}` : escape(title)}</h1> <span>Logbook of ${idHtml(book.feature, links)}</span></header>` +
+		// the Feature leads by its id and title, as the Board names it, and the page says what it is beside it
+		`<header><h1>${title === undefined ? escape(idText(book.feature)) : `<b>${escape(idText(book.feature))}</b> ${escape(title)}`}</h1> <span>Logbook of ${idHtml(book.feature, links)}</span></header>` +
 		(book.items.length === 0 && live === ''
 			? ''
 			: `<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`);

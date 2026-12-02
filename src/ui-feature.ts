@@ -89,7 +89,7 @@ function ticketHtml(
 ): string {
 	const state = ticket.open ? 'open' : 'closed';
 	return (
-		`<li class="${state}"><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
+		`<li class="${state}"><i class="egg ${ticket.open ? 'waiting' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
 		verdictHtml(ticket, checks) +
 		signalsHtml(ticket.signals, links) +
 		blockersHtml(ticket, own, links) +

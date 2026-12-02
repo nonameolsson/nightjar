@@ -36,6 +36,7 @@ h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 12px 0 2px; }
 h1 { font-size: 16px; font-weight: 600; }
 header span { color: var(--muted); font-size: 12px; }
+h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
 header .stale { color: var(--ask); }
 #cards, #measures .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
@@ -174,13 +175,11 @@ td.col-state .mover { margin-left: 10px; }
 .sub { color: var(--muted); font-size: 12px; margin: 0; }
 .steps { margin: 12px 0; }
 .steps li { padding: 4px 0 4px 22px; position: relative; }
-.steps > li::before { border: 1.5px dashed var(--pending); border-radius: 50%; content: ""; height: 12px; left: 0; position: absolute; top: 6px; width: 12px; }
+.steps > li > .egg { left: 0; position: absolute; top: 5px; }
+#current li > .egg { margin-right: 6px; }
 .steps li.built { color: var(--muted); }
-.steps > li.built::before { background: var(--built); border: 1.5px solid var(--built); }
 .steps li.building { font-weight: 500; }
-.steps > li.building::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); }
-.steps li.waiting { color: var(--ask); }
-.steps > li.waiting::before { background: var(--ask); border: 1.5px solid var(--ask); }
+.steps li.need small { color: var(--ask); }
 .meters { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 .meters div { background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
 .meters small { display: block; font-size: 11.5px; }
@@ -318,7 +317,7 @@ button.close:hover { background: var(--surface-2); }
 #feature .steps { margin: 4px 0 0; }
 #feature .steps li p { margin: 2px 0; }
 #feature .steps li.closed { color: var(--muted); }
-#feature .steps > li.closed::before { background: var(--built); border: 1.5px solid var(--built); }
+#feature .steps > li > .egg { top: 7px; }
 .tk b { color: var(--muted); font-size: 12.5px; font-weight: 400; margin-right: 6px; }
 .blockers { color: var(--muted); }
 #feature .contract { font-size: 12px; margin: 6px 0; }

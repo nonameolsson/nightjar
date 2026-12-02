@@ -504,7 +504,7 @@ export function standingLine(
 	const standing = standingOf(last);
 	const state = standing?.state ?? 'neutral';
 	const label: Readonly<Record<string, string>> = {
-		handed: 'Waiting on a person',
+		handed: 'Waiting on you',
 		fault: 'Stopped',
 		thrownAway: 'Thrown away',
 		pullOpened: 'Pull request open',

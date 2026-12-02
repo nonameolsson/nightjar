@@ -270,6 +270,16 @@ describe('the run card', () => {
 		expect(standingLine([], book(), null, said)).toBe('');
 	});
 
+	it('names a build handed to a person by its Standing, Waiting on you', () => {
+		const handed = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' })
+		);
+		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed to a person');
+		expect(line).toContain('<strong>Waiting on you</strong> Handed to a person');
+		expect(line).not.toContain('Waiting on a person');
+	});
+
 	it('says what the build is and what its Sessions cost, by kind', () => {
 		const about = aboutCard(whole(), (at) => at.slice(11, 16));
 		expect(about).toContain('<dt>Branch</dt><dd><code>nightjar/9</code></dd>');
