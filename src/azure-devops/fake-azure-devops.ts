@@ -327,6 +327,14 @@ export class FakeAzureDevOps {
 		return id;
 	}
 
+	// Rewrites a work item's description, as a person editing its spec does.
+	setDescription(id: number, description: string): void {
+		const item = this.get(id);
+		const fields = { ...item.fields, 'System.Description': storedMarkdown(description) };
+		this.items.set(id, { ...item, rev: item.rev + 1, fields });
+		this.touch(id);
+	}
+
 	// Links `child` under `parent`, last among its children.
 	addChild(parent: number, child: number): void {
 		this.link(parent, CHILD, child);
@@ -668,6 +676,10 @@ export class FakeAzureDevOps {
 		if (call.method === 'GET' && path === named) {
 			this.query(url, { 'api-version': API, includeCapabilities: 'true' });
 			return this.renderProject();
+		}
+		if (call.method === 'GET' && path === `${project}/_apis/work/backlogconfiguration`) {
+			this.query(url, { 'api-version': API });
+			return this.renderBacklogs();
 		}
 		const process = new RegExp(`^${org}/_apis/work/processes/([^/]+)$`).exec(path);
 		if (call.method === 'GET' && process) {
@@ -1028,6 +1040,29 @@ export class FakeAzureDevOps {
 			'system' in own ? own.system : 'inherited' in own ? own.inherited : own.custom;
 		const processTemplate = { templateName, templateTypeId: processId(own) };
 		return json(200, { id: PROJECT_ID, name: this.project, capabilities: { processTemplate } });
+	}
+
+	// The backlog levels of the project's process, as Azure DevOps ranks them: Task 0, the requirement level, then the portfolio levels. An inherited process has its system process's; one uploaded as XML is shaped as Agile.
+	private renderBacklogs(): AzureDevOpsReply {
+		const own = this.process;
+		const system: SystemProcess =
+			'system' in own ? own.system : 'inherited' in own ? own.from : 'Agile';
+		const level = (rank: number, ...types: string[]) => ({
+			rank,
+			workItemTypes: types.map((name) => ({ name }))
+		});
+		const requirement = {
+			Agile: 'User Story',
+			Scrum: 'Product Backlog Item',
+			CMMI: 'Requirement',
+			Basic: 'Issue'
+		};
+		return json(200, {
+			portfolioBacklogs:
+				system === 'Basic' ? [level(2, 'Epic')] : [level(3, 'Epic'), level(2, 'Feature')],
+			requirementBacklog: level(1, requirement[system]),
+			taskBacklog: level(0, 'Task')
+		});
 	}
 
 	// A process by id: the project's own, or a system one.

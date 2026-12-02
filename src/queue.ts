@@ -19,7 +19,15 @@ import { faultStep, feedbackLimitStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook } from './logbook.js';
 import { markPublished, readyToPublish } from './publish.js';
-import { manyRepos, otherRepo, repoOf, skipWhy, type RepoReach } from './repo-line.js';
+import {
+	manyRepos,
+	otherRepo,
+	repoOf,
+	reposOf,
+	skipWhy,
+	sweepNeverBuilt,
+	type RepoReach
+} from './repo-line.js';
 import type { Signal, SignalNames } from './signals.js';
 import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
 import {
@@ -332,6 +340,9 @@ export async function cannotClaim(
 	if (parent !== undefined) {
 		return `#${id} is a Ticket of #${parent}, so that Feature owns it and Nightjar leaves it alone. Build #${parent} instead.`;
 	}
+	// a Sweep is never built (docs/adr/0019), whatever it carries
+	const { body } = await deps.tracker.feature(id);
+	if (reposOf(body) !== null) return sweepNeverBuilt(id);
 	if (signals.includes('working')) {
 		return `#${id} already carries the working Signal: another run is building it, or one stopped without clearing it. If none is running, take the Signal off and run again.`;
 	}
@@ -344,7 +355,6 @@ export async function cannotClaim(
 	// a Feature of a repo this run does not build in is built by a run there, with its Go and Signals as they are
 	const reach = deps.reach?.();
 	if (reach === undefined) return null;
-	const { body } = await deps.tracker.feature(id);
 	const other = skipWhy(body, reach, manyRepos(reach, [body]));
 	if (other === null) return null;
 	const fix =

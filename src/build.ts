@@ -43,7 +43,7 @@ import {
 } from './feedback-round.js';
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
-import { repoOf } from './repo-line.js';
+import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
 import type { Env } from './git.js';
 import { stopClause, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note } from './logbook.js';
@@ -538,6 +538,16 @@ async function startFeature(
 			deps,
 			{ feature, note, signals, tickets, built: new Set() },
 			repo.fault,
+			{ text: 'No Ticket was started.' },
+			setup.signals
+		);
+	}
+	// a Sweep holds the spec for many repos and is never built (docs/adr/0019); its Features are
+	if (reposOf(feature.body) !== null) {
+		return needsInfoStop(
+			deps,
+			{ feature, note, signals, tickets, built: new Set() },
+			sweepNeverBuilt(id),
 			{ text: 'No Ticket was started.' },
 			setup.signals
 		);

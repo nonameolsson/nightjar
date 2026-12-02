@@ -31,6 +31,7 @@ import { runInitCommand, type TourBuild } from './init.js';
 import { runContractCommand } from './contract/command.js';
 import { runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
+import { runSweepCommand } from './sweep.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
@@ -182,6 +183,7 @@ export async function runNightjar(
 	}
 	if (argv[0] === 'contract') return runContractCommand(argv.slice(1));
 	if (argv[0] === 'create') return runCreateCommand(argv.slice(1));
+	if (argv[0] === 'sweep') return runSweepCommand(argv.slice(1), host);
 	if (argv[0] === 'ui') return runUiCommand(argv.slice(1), host);
 	if (argv[0] === 'intake') return runIntakeCommand(argv.slice(1), host);
 	if (argv[0] === 'logbook') return runLogbookCommand(argv.slice(1), host);

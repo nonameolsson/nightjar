@@ -22,8 +22,10 @@ import { createSignalLabels } from './github/labels.js';
 import { GitHubTracker } from './github/tracker.js';
 import {
 	canCreate,
+	canSweep,
 	FEATURE_WRITER_METHODS,
 	type FeatureWriter,
+	type SweepMaker,
 	type TicketReference,
 	type Tracker
 } from './tracker.js';
@@ -47,6 +49,8 @@ export interface Adapters {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
+	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0019), or why it cannot
+	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
 	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0018); left out where the Code host reaches no other repo: only Azure Repos does
 	readonly sibling?: (repo: string) => SiblingRepo;
 }
@@ -124,6 +128,8 @@ interface TrackerBundle {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// why this Tracker makes no Features though it may have the methods; null when it may
 	readonly cannotCreate: string | null;
+	// why this Tracker reads no Sweeps though it may have the methods; null when it may
+	readonly cannotSweep: string | null;
 	// set for Azure DevOps Boards, whose work items Azure Repos of the same organization links
 	readonly organization?: string;
 	// the link to an item's page, for a Code host that cannot read the Tracker's own reference
@@ -148,7 +154,10 @@ const TRACKERS: {
 				]),
 			cannotCreate: canCreate(tracker)
 				? null
-				: `${CONFIG_FILE}: tracker: ${spec.path} makes no Features; its Tracker needs ${WRITER_LIST}`
+				: `${CONFIG_FILE}: tracker: ${spec.path} makes no Features; its Tracker needs ${WRITER_LIST}`,
+			cannotSweep: canSweep(tracker)
+				? null
+				: `${CONFIG_FILE}: tracker: ${spec.path} reads no Sweeps; its Tracker needs sweep and createFeatureUnder`
 		};
 	},
 	'azure-devops': (spec, m) => {
@@ -168,6 +177,7 @@ const TRACKERS: {
 				spec.ticketType === undefined
 					? `${CONFIG_FILE}: tracker.ticketType: name the work item type each Ticket is made as, such as User Story`
 					: null,
+			cannotSweep: null,
 			organization,
 			page: (id) => `[work item ${id}](${items}${id})`
 		});
@@ -180,6 +190,8 @@ const TRACKERS: {
 			fix: ghFix,
 			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals),
 			cannotCreate: null,
+			cannotSweep:
+				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
 			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`
 		};
 	}
@@ -351,6 +363,11 @@ export async function makeAdapters(
 		t.cannotCreate === null && canCreate(t.tracker)
 			? t.tracker
 			: (t.cannotCreate ?? `${CONFIG_FILE}: tracker: this Tracker makes no Features`);
+	const sweeper =
+		typeof writer === 'string'
+			? writer
+			: (t.cannotSweep ??
+				(canSweep(writer) ? writer : `${CONFIG_FILE}: tracker: this Tracker reads no Sweeps`));
 	const host = await codeHostFor(config.codeHost, machine, t);
 	return {
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
@@ -363,6 +380,7 @@ export async function makeAdapters(
 		codeHostFix: host.codeHostFix,
 		prepareSignals: t.prepareSignals,
 		writer,
+		sweeper,
 		...(host.sibling === undefined ? {} : { sibling: host.sibling })
 	};
 }

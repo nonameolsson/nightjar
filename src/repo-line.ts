@@ -22,6 +22,35 @@ export function repoOf(body: string): Repo | null {
 	return { repo };
 }
 
+const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?[ \t]*(.*?)\s*$/im;
+
+export type Repos = { readonly repos: readonly string[] } | { readonly fault: string };
+
+// The repos a Sweep's `**Repos:**` line lists (docs/adr/0019), separated by commas or spaces and each named as `**Repo:**` names one, once whatever the case; a fault when the line lists none or a bad name, or null when the body has no such line.
+export function reposOf(body: string): Repos | null {
+	const found = REPOS_LINE.exec(body);
+	if (found === null) return null;
+	const repos: string[] = [];
+	for (const part of (found[1] ?? '').split(/[,\s]+/)) {
+		const name = part.replace(/^`(.*)`$/, '$1');
+		if (name === '') continue;
+		const named = repoOf(repoLine(name));
+		if (named === null || 'fault' in named) {
+			return { fault: `its \`**Repos:**\` line names \`${name}\`, which is no repo name` };
+		}
+		if (!repos.some((r) => r.toLowerCase() === named.repo.toLowerCase())) repos.push(named.repo);
+	}
+	return repos.length === 0 ? { fault: 'its `**Repos:**` line names no repo' } : { repos };
+}
+
+// A Sweep's spec as each of its Features carries it: without the `**Repos:**` line, which lists many repos where a Feature builds in one.
+export const withoutReposLine = (body: string): string =>
+	body.replace(/^(?:\*\*)?Repos:(?:\*\*)?[^\n]*(?:\n[ \t]*\n|\n|$)/im, '').trim();
+
+// Why a run never builds an item that has a `**Repos:**` line.
+export const sweepNeverBuilt = (id: string): string =>
+	`#${id} is a Sweep, as its \`**Repos:**\` line says, and a Sweep is never built. Run \`nightjar sweep ${id}\` to make its Features, and build those.`;
+
 // Whether `named` is the repo `own`: the whole name or its last parts, whatever the case, so `app` and `proj/app` name `org/proj/app`.
 export function namesRepo(named: string, own: string): boolean {
 	const wanted = named.toLowerCase().split('/');

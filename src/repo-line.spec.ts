@@ -7,7 +7,9 @@ import {
 	otherRepo,
 	repoLine,
 	repoOf,
+	reposOf,
 	skipWhy,
+	withoutReposLine,
 	type RepoReach
 } from './repo-line.js';
 
@@ -34,6 +36,37 @@ describe('the **Repo:** line', () => {
 		for (const bad of ['a b', 'a/b/c/d', 'a//b', '/a', 'a/']) {
 			expect(repoOf(`**Repo:** ${bad}`), bad).toHaveProperty('fault');
 		}
+	});
+});
+
+describe('the **Repos:** line of a Sweep', () => {
+	it('lists the repos, separated by commas or spaces, each once, in the order written', () => {
+		const body = 'The spec.\n\n**Repos:** o/a, `o/b`  O/A\tc,\nnot-a-repo-line';
+		expect(reposOf(body)).toEqual({ repos: ['o/a', 'o/b', 'c'] });
+	});
+
+	it('takes the line in any case, with or without the bold', () => {
+		for (const line of ['**Repos:** a, b', 'repos: a, b', '**REPOS:**  a,b  ']) {
+			expect(reposOf(line), line).toEqual({ repos: ['a', 'b'] });
+		}
+	});
+
+	it('is null when the body has no such line, and never reads the **Repo:** line', () => {
+		expect(reposOf('A Feature.\n\n**Repo:** o/a')).toBeNull();
+		expect(reposOf('A report on the repos: none, as prose.')).toBeNull();
+	});
+
+	it('is a fault when the line names no repo, or one that is no repo name', () => {
+		expect(reposOf('**Repos:**')).toEqual({ fault: 'its `**Repos:**` line names no repo' });
+		expect(reposOf('**Repos:** a, a/b/c/d')).toEqual({
+			fault: 'its `**Repos:**` line names `a/b/c/d`, which is no repo name'
+		});
+	});
+
+	it('is left out of the spec a Feature carries', () => {
+		expect(withoutReposLine('The spec.\n\n**Repos:** a, b\n\nMore.')).toBe('The spec.\n\nMore.');
+		expect(withoutReposLine('**Repos:** a\nThe spec.')).toBe('The spec.');
+		expect(withoutReposLine('No line.')).toBe('No line.');
 	});
 });
 

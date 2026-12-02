@@ -458,6 +458,28 @@ The name is the repo as its Code host spells it: `owner/name` on GitHub, `organi
 - Each repo keeps its own `.factory/`: the ledger, the Logbooks and `status.json` of a fetched repo sit in its clone. The Queue and Waiting on you stay in the Home repo's. The run records each repo it builds in, the Home repo included, in `~/.nightjar/repos.json`; a client lists them with `readRepos()` from `@nonameolsson/nightjar/run` and reads each with `readRun(root)`. `nightjar ui` and the terminal's live block still show the Home repo alone.
 - With Pull checks, Conflict fix, Publish or Feedback rounds on, the run looks at the drafts of every repo it has fetched, each as its own `factory.json` sets them.
 
+**One change for many repos: a Sweep (Azure DevOps Boards).** A Feature builds in exactly one repo, so the same change for fifty repos is fifty Features. Write it once as a **Sweep** and let Nightjar make them ([ADR 0019](docs/adr/0019-a-sweep-is-one-feature-per-repo.md)). A Sweep is a work item of the type one level above `featureType` on the project's backlog (an Epic over Features), with the spec in its body, a `**Repos:**` line listing the repos, and the Tickets every repo gets as its children:
+
+```markdown
+Replace the print calls with the logger.
+
+**Repos:** fabrikam-app, other-app, contoso/Fabrikam/third-app
+```
+
+The repos are separated by commas or spaces and named as a `**Repo:**` line names one. Then:
+
+```bash
+nightjar sweep 40          # makes the Features, which carry no Signal: read them first
+nightjar sweep 40 --go     # also assigns each new Feature to you and gives it the Go
+```
+
+- For each listed repo that has no Feature under the Sweep, `nightjar sweep` makes one Feature under it, titled `<Sweep title>: <repo>`. Its body is a `**Repo:**` line and the Sweep's spec (without the `**Repos:**` line). It gets its own copies of the Sweep's open Tickets in their Build order, with their blocking links, `**Model:**` and `**Effort:**` lines and ready Signal. A Ticket closed on the Sweep is not copied.
+- Without `--go` no Feature gets a Signal or an assignee. With `--go`, each Feature is made whole first, then assigned to you (the `assignee` of `config.json`, else the signed-in person) and given the Go, in your name; it refuses before it makes anything when the Tracker does not trust you (`trusted`).
+- Run it again after you add a repo to the line and it makes only that repo's Feature. It **never edits** a Feature that exists, open or closed, so one that is mid-build, has answers or has a draft is never overwritten, and a change to the Sweep's spec does not reach the Features already made: edit them, or delete them and run the command again. A repo you take off the line keeps its Feature, and the command says so.
+- From then on each Feature is an ordinary one, with its own Go, Signals, Status note and draft pull request, built by a run in its repo or by one run that builds in many ([above](#write-a-feature)). The Sweep itself is never built: a run does not look for it (it is not of `featureType`), and `nightjar <sweep id>` refuses it, as does a build of any Feature whose body has a `**Repos:**` line.
+- An item that is not of the type one level above `featureType`, or that has no `**Repos:**` line, or no open Ticket, is refused with the reason, and nothing is made. If the Tracker fails part way, the command says what it made and exits 1; nothing is undone, and the Feature that failed stands as it is, so finish or delete it before you run the command again.
+- GitHub refuses `nightjar sweep` with a reason: its issues have no level above them. A Tracker module makes Sweeps with `sweep` and `createFeatureUnder` ([docs/custom-adapters.md](docs/custom-adapters.md)).
+
 This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds two skills. `/nightjar:feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself. Install them from inside Claude Code:
 
 ```

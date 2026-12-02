@@ -79,6 +79,16 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
+To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One change for many repos"), give it the two methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason.
+
+```js
+		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
+		// ({ id, title, body, tickets, features: [{ id, title, body }] }); or a string saying why it is no Sweep, such as that it is not one level above the Feature's type
+		sweep: todo('sweep'),
+		// a Feature made a child of the Sweep, carrying no Signal and assigned to no one, as createFeature makes one; resolves to its id
+		createFeatureUnder: todo('createFeatureUnder'),
+```
+
 To let Waiting on you in the live views list Features, give the Tracker one more optional method. A Tracker without it builds as before, and Waiting on you says the Tracker cannot list Features.
 
 ```js
