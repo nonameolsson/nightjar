@@ -128,7 +128,7 @@ function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean)
 }
 
 // How a decision leaves its part, if it says; null for one that does not.
-function standingOf(e: LogbookEntry): { state: PartState; said: string } | null {
+export function standingOf(e: LogbookEntry): { state: PartState; said: string } | null {
 	switch (e.kind) {
 		case 'buildStarted':
 			return { state: 'neutral', said: 'started' };
@@ -326,6 +326,8 @@ const LOOP_Y = 30;
 const LOOPS_TOP = 46;
 const BARE_TOP = 4;
 const MARK_W = 16;
+// how far outside its box the ring of the part in flight runs
+const RUN_GAP = 4;
 
 // The id of a part's detail on the page.
 const partId = (at: number) => `part-${String(at + 1)}`;
@@ -355,8 +357,14 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 		})
 		.join('');
 	const group = ` class="lb-is-${part.state}${part.state === 'live' ? ' lb-now' : ''}"`;
+	// the part in flight wears a dashed ring just outside its box, which runs round it while the build works
+	const run =
+		part.state === 'live'
+			? `<rect class="wm-run" x="${n(x - RUN_GAP + 0.5)}" y="${n(top - RUN_GAP + 0.5)}" width="${n(BOX_W + RUN_GAP * 2 - 1)}" height="${n(height + RUN_GAP * 2 - 1)}" rx="9" pathLength="100"/>`
+			: '';
 	return (
 		`<g${group}><a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title>` +
+		run +
 		`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>` +
 		stateMark(part.state, x + PAD + 5, base(names.length) - 4) +
 		`<text>${spans}</text></a></g>`
@@ -397,7 +405,7 @@ function tableHtml(parts: readonly Part[]): string {
 			const sessions = sessionsIn(p);
 			const time = timeOf(sessions);
 			return (
-				`<tr><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
+				`<tr class="lb-is-${p.state}"><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
 				`<td>${stateIcon(p.state)} ${escape(p.said)}</td><td>${String(sessions.length)}</td>` +
 				`<td>${dollars(costOf(sessions))}</td><td>${time === 0 ? '' : elapsed(time)}</td>` +
 				`<td>${escape(roundsText(p) ?? '')}</td></tr>`

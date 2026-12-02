@@ -233,6 +233,22 @@ describe('the run card', () => {
 		expect(runCard([], entries)).toBe('');
 	});
 
+	it('rings the part building now and no other, and tags each row with how its part stands', () => {
+		const live = { kind: 'building', ticket: '2', step: 'build' } as Building;
+		const failed = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'fault', ticket: '1', place: 'commit', why: 'boom', passing: false })
+		);
+		const card = runCard(partsOf(failed, live), entries);
+		expect(card.match(/<rect class="wm-run"/g)).toHaveLength(1);
+		expect(card).toMatch(
+			/<g class="lb-is-live lb-now"><a [^>]*><title>Ticket #2<\/title><rect class="wm-run"/
+		);
+		expect(card).toContain('<tr class="lb-is-failed"><td><a href="#part-1"');
+		expect(card).toContain('<tr class="lb-is-live"><td><a href="#part-2"');
+		expect(runCard(partsOf(failed, null), entries)).not.toContain('wm-run');
+	});
+
 	it('draws each state with a mark of its own shape, and says it in words', () => {
 		const card = runCard(partsOf(whole(), null), entries);
 		expect(card).toMatch(/<circle class="lb-done"/);

@@ -467,7 +467,7 @@ header + .meta { margin: 2px 0 0; }
 .wm-way-cause-off { color: var(--muted); }
 .wf-pause { align-items: flex-start; border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 12px; gap: 8px; margin: 14px 0 0; padding-top: 12px; }
 .wm-pause-mark { border-inline: 2px solid var(--muted); flex: none; height: 9px; margin: 3px 3px 0; width: 7px; }
-.wm-svg { display: block; }
+.wm-svg { display: block; overflow: visible; }
 .wm-svg a { cursor: pointer; }
 .wm-svg a:hover .wm-box { stroke: var(--muted); }
 .wm-svg a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -502,6 +502,14 @@ header + .meta { margin: 2px 0 0; }
 .lb-cross { stroke: var(--fault); stroke-linecap: round; stroke-width: 1.5; }
 .lb-neutral { fill: var(--pending); }
 .lb-now .wm-name { font-weight: 600; }
+/* A Logbook's part in flight and a part that failed stand out from the rest: a strong wash and a 2px edge of their hue, their words in weight; the part in flight also wears a dashed ring that runs round it */
+.wm-svg g[class]:is(.lb-is-live, .lb-is-failed) > a > .wm-box { fill: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); stroke: var(--h); stroke-width: 2; }
+.wm-svg g:is(.lb-is-live, .lb-is-failed) .wm-who, .lb-is-failed .wm-name { font-weight: 600; }
+.wm-run { animation: march 1.2s linear infinite; fill: none; stroke: var(--blue); stroke-dasharray: 1.6 1; stroke-linecap: round; stroke-width: 1.5; }
+.wf-table tr:is(.lb-is-live, .lb-is-failed) { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
+.wf-table tr:is(.lb-is-live, .lb-is-failed) td { font-weight: 500; }
+.book > li.failed::before { background: linear-gradient(45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--fault) 44% 56%, transparent 56%); border: 1.5px solid var(--fault); height: 14px; left: 0; top: 10px; width: 14px; }
+@keyframes march { to { stroke-dashoffset: -5.2; } }
 .lb-cost { font-size: 12.5px; margin-top: 6px; }
 .lb-cost :is(td, th) { padding: 5px 0; white-space: normal; }
 .lb-cost td:last-child { text-align: right; }
@@ -628,5 +636,5 @@ tr[data-state="building"] td.col-state::before { animation: blip 2s ease-out inf
 	.split dl div { grid-template-columns: 1fr; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .egg.building, .mat[data-state="building"]:has(.entry) .tab::before, .steps > li.building::before, .book > li.live::before, .lb-turn { animation: none; } .ring-run { animation: none; display: none; } :is(.entry.building, tr[data-state="building"]) .seg.running { animation: none; } tr[data-state="building"] td.col-state::before { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .egg.building, .mat[data-state="building"]:has(.entry) .tab::before, .steps > li.building::before, .book > li.live::before, .lb-turn { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building, tr[data-state="building"]) .seg.running { animation: none; } tr[data-state="building"] td.col-state::before { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
 `;

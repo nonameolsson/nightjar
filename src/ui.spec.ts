@@ -3279,6 +3279,16 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it('marks an entry that failed, and leaves the rest plain', () => {
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		note(1, { kind: 'thrownAway', branch: null, why: 'the commit failed', ticket: '266' });
+		const page = drawn();
+		expect(page).toContain(
+			`<li class="decision thrownAway failed"><p><time datetime="${minute(1)}">`
+		);
+		expect(page).toContain(`<li class="decision ticketStarted"><p><time datetime="${minute(0)}">`);
+	});
+
 	it('shows a Feature built before the Logbook as its Sessions, with a quiet note', () => {
 		ran(4);
 		const page = drawn();

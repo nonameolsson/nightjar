@@ -89,7 +89,14 @@ import {
 	type StandingAnswer
 } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
-import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './ui-logbook-map.js';
+import {
+	aboutCard,
+	partsOf,
+	runCard,
+	standingLine,
+	standingOf as partStandingOf,
+	type EntriesHtml
+} from './ui-logbook-map.js';
 import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
 import { keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
@@ -2643,7 +2650,8 @@ function logbookDecision(entry: LogbookEntry, key: string, links: Links): string
 			`<pre>${escape(said.more.text)}</pre>`
 		);
 	}
-	return `<li class="decision ${entry.kind}"><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
+	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
+	return `<li class="decision ${entry.kind}${failed}"><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
 }
 
 // The Feature's build in flight, if it is building now.
