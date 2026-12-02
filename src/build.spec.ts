@@ -5091,6 +5091,74 @@ describe('the Conflict fix in --watch', () => {
 		expect(pushesOf(world)).toBe(2);
 	});
 
+	describe('a merge that takes in a lock file', () => {
+		const SETUP = { setupCommand: 'npm ci' };
+		// the setups and checks that ran, in order, from here on; `failAt` makes that setup fail, counting from 1
+		const ordered = (world: World, failAt?: number) => {
+			const order: string[] = [];
+			const inner = deps(world);
+			const seams: Partial<Deps> = {
+				runSetup: (command, cwd, env) => {
+					order.push('setup');
+					const n = order.filter((o) => o === 'setup').length;
+					if (n === failAt) {
+						world.setups.push({ command, cwd, env });
+						return Promise.resolve({ ok: false, tail: 'npm ERR! registry unreachable' });
+					}
+					return inner.runSetup(command, cwd, env);
+				},
+				runCheck: (command, cwd, env) => {
+					order.push('check');
+					return inner.runCheck(command, cwd, env);
+				}
+			};
+			return { order, seams };
+		};
+
+		it('runs setup again after the Session resolved the conflicts, before the check runs on the merge', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			world.trees.moveBase('main', 'package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+			const { order, seams } = ordered(world);
+			await queue(watch(world, { deps: seams, setup: SETUP }), false);
+
+			expect(askedOf(world, 'conflicts')).toHaveLength(1);
+			// once as the worktree opens, never set up, and again for the lock file the merge took in
+			expect(order.slice(0, 3)).toEqual(['setup', 'setup', 'check']);
+			expect(pushesOf(world)).toBe(2);
+		});
+
+		it('runs setup again before the check on a merge with no conflict', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), setup(world, SETUP), '1');
+			const pull = world.host.pulls[0];
+			if (pull === undefined) throw new Error('no draft was opened');
+			world.trees.moveBase('main', 'package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+			world.host.setConflict(pull, 'yes');
+			world.asked.length = 0;
+			const { order, seams } = ordered(world);
+			await queue(watch(world, { deps: seams, setup: SETUP }), false);
+
+			expect(askedOf(world, 'conflicts')).toHaveLength(0);
+			expect(order.slice(0, 2)).toEqual(['setup', 'check']);
+			expect(pushesOf(world)).toBe(2);
+		});
+
+		it('gives up with no check and no push when that setup fails', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			world.trees.moveBase('main', 'package-lock.json', '{"cross-spawn":"7.1.2"}\n');
+			const { order, seams } = ordered(world, 2);
+			await queue(watch(world, { deps: seams, setup: SETUP }), false);
+
+			expect(order.slice(0, 2)).toEqual(['setup', 'setup']);
+			// no check ran in Feature 1's worktree; Feature 10 builds in its own after it
+			expect(world.checks.filter((c) => c.cwd === tree())).toEqual([]);
+			expect(pushesOf(world)).toBe(1);
+			expect(lastSaid(world)).toContain('npm ci');
+		});
+	});
+
 	it('pushes one merge commit with a Factory-Conflicts trailer, keeping every commit Nightjar’s, before the next Feature', async () => {
 		const world = makeWorld();
 		await conflictingDraft(world);
