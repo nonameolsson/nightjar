@@ -544,6 +544,11 @@ header + .meta { margin: 2px 0 0; }
 .mat button.fold:hover { background: var(--bg); border-color: var(--h); color: var(--ink); }
 .mat .entry { border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
 .mat .entry:hover { border-color: var(--h); }
+/* The next mover sits in a card's top right corner at every width, so it never falls onto a line of its own; a card's clock gives it room */
+.mat .entry { position: relative; }
+.mat .entry .now .mover { margin: 0; position: absolute; right: 14px; top: 13px; }
+.mat .entry .now:has(> .mover:only-child) { height: 0; margin-top: -8px; }
+.mat .entry:has(.now > .mover) .clock { padding-right: 18px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
 tbody tr[data-state] { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
@@ -615,9 +620,8 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.lines, .mat[data-state="waiting"] .lines { grid-template-columns: minmax(0, 1fr); }
 	.entry, .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; grid-template-columns: minmax(0, 1fr); }
 	.clock { text-align: left; }
-	.mat .entry { position: relative; }
-	.mat .entry .now .mover { margin: 0; position: absolute; right: 14px; top: 13px; }
-	.mat .entry .now:has(> .mover:only-child) { height: 0; }
+	.mat .entry:has(.now > .mover) .clock { padding-right: 0; }
+	.mat[data-state="waiting"] .entry, .mat[data-state="waiting"] .entry:has(> .under) { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
 	.stepsbar { flex-wrap: wrap; }
 }
 @media (min-width: 1100px) {
