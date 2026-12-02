@@ -273,6 +273,16 @@ function cards(view: FactoryView, all: Features): string {
 	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
 }
 
+// The run header's last line: each Feature in Waiting on you, its title opening the drawer as on its card, with its Answer; nothing while none waits
+function yourMove(all: Features, links: Links): string {
+	if (all.waiting.length === 0) return '';
+	const item = (c: WaitingCard) => {
+		const answer = actionLink(unblock(c, links), links);
+		return `<li>${c.id === '' ? '' : idHtml(c.id, links)} ${titleHtml(c)}${answer === '' ? '' : ` ${answer}`}</li>`;
+	};
+	return `<section id="yours" aria-labelledby="yours-head"><h2 id="yours-head">Your move</h2><ul>${all.waiting.map(item).join('')}</ul></section>`;
+}
+
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
 const OUTCOMES = [
 	['any', 'Any'],
@@ -683,6 +693,16 @@ const STANDING_WORDS: Readonly<Record<Standing, string>> = {
 
 // The Mats in the page's source, so Tab and a screen reader meet them in the columns' order, left to right. Stacked they are moved by CSS, what needs the person first (src/ui-style.ts).
 const BOARD_ORDER: Standing[] = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'];
+
+// What needs the person first, as the stacked Board orders its Mats: the Overview's sections and the Table's rows go in this order
+const PERSON_FIRST: readonly Standing[] = [
+	'waiting',
+	'building',
+	'pull',
+	'queue',
+	'shelf',
+	'merged'
+];
 
 // What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it. As text unless `html`, which marks a time up for the browser.
 function notesOf(card: FeatureCard, html = false): string[] {
@@ -1764,7 +1784,7 @@ const COLUMNS = [
 	['progress', 'Progress']
 ] as const;
 
-// One row per Feature, in Standing then Queue order; the page script sorts and filters them in the browser.
+// One row per Feature, what needs the person first (PERSON_FIRST), then in Queue order; the page script sorts and filters them in the browser.
 function table(all: Features, lists: Lists, links: Links): string {
 	interface Row {
 		readonly card: FeatureCard;
@@ -1793,7 +1813,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 					);
 		return fold === '' ? dollars(r.cost) : fold;
 	};
-	// in the order a Feature moves, as the state filter runs
+	// gathered in the order a Feature moves, then sorted below
 	const rows: Row[] = [];
 	for (const card of all.shelf ?? []) {
 		const said = [shelfNote(card), ...notesOf(card)].filter((n) => n !== '').join(', ');
@@ -1897,10 +1917,12 @@ function table(all: Features, lists: Lists, links: Links): string {
 		([k, name]) =>
 			`<th class="col-${k}"><button type="button" data-sort="${k}">${name}</button></th>`
 	).join('');
+	// what needs the person first, as the stacked Board; the sort is stable, so each Standing keeps its own order
+	rows.sort((a, b) => PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state));
 	const body = rows
 		.map(
 			(r, i) =>
-				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(STANDINGS.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}" data-built="${r.progress === null ? '' : String(r.progress.built)}">` +
+				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(PERSON_FIRST.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}" data-built="${r.progress === null ? '' : String(r.progress.built)}">` +
 				`<td>${r.card.id === '' ? '' : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${label(r.state)}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : ` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? '' : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 		)
 		.join('');
@@ -2012,11 +2034,12 @@ export function renderPanels(
 	});
 	const overview = [
 		week(view),
-		current(view, links),
-		overviewShelf(all, lists, links),
-		overviewQueue(all, lists, links),
+		// what needs the person first, as the stacked Board (PERSON_FIRST)
 		overviewWaiting(all, lists, links),
+		current(view, links),
 		overviewPull(all, links),
+		overviewQueue(all, lists, links),
+		overviewShelf(all, lists, links),
 		overviewMerged(all, links),
 		...(measures === undefined ? [] : [measuresPanel(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
@@ -2024,6 +2047,7 @@ export function renderPanels(
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 		cards(view, all),
+		yourMove(all, links),
 		MAIN,
 		board(view, all, lists, links),
 		table(all, lists, links),
@@ -2107,7 +2131,7 @@ function rowKey(row, key, now) {
 	if (key === 'progress') return d.progress === '' || d.progress === undefined ? null : Number(d.progress);
 	return d[key] ?? '';
 }
-// default: state, then Queue order; a header sorts by its column, rows without a value last
+// default: what needs the person first, then Queue order; a header sorts by its column, rows without a value last
 function compareRows(a, b, sort, dir, now) {
 	const by = (x, y) => {
 		if (x === y) return 0;

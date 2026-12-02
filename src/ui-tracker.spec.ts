@@ -556,7 +556,10 @@ describe('the page over what it read of the Tracker', () => {
 		const html = renderPanels(root, view, NO_LINKS, lists, true);
 		const opener = /<button type="button" class="open" data-feature="(\d+)"/g;
 		const opened = (part: string) => [...part.matchAll(opener)].map((m) => m[1]);
-		const [board = '', rest = ''] = html.split('<div class="table">');
+		// the run header names only what waits on the person: its Your move line opens them too
+		const [top = '', main = ''] = html.split('<!--main-->');
+		expect(opened(top).sort()).toEqual(['4', '5']);
+		const [board = '', rest = ''] = main.split('<div class="table">');
 		const [table = '', overview = ''] = rest.split('<div class="overview">');
 		for (const part of [board, table, overview])
 			expect(opened(part).sort()).toEqual(['1', '4', '5', '6', '7']);

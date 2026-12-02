@@ -353,7 +353,8 @@ describe('the panel script', () => {
 			feature: dialog,
 			'feature-body': content,
 			'feature-top': top,
-			panels: { addEventListener: listen('panels') }
+			panels: { addEventListener: listen('panels') },
+			top: { addEventListener: listen('top') }
 		};
 		const context: Record<string, unknown> = {
 			document: {
@@ -397,6 +398,13 @@ describe('the panel script', () => {
 		expect(p.top.innerHTML).toBe('<p class="move">Your move</p>');
 		p.fire('close-button', 'click');
 		expect(p.top.innerHTML).toBe('');
+	});
+
+	it("opens the drawer from a title in the run header's Your move line", () => {
+		const p = page(() => Promise.resolve('never'), [['1', '<p>where it is</p>']], false);
+		p.fire('top', 'click', { target: p.title });
+		expect(p.dialog.showModal).toHaveBeenCalled();
+		expect(p.top.innerHTML).toBe('<p>where it is</p>');
 	});
 
 	it('opens a title that carries no data-read without asking the Tracker', () => {
