@@ -1710,6 +1710,10 @@ describe('nightjar ui board', () => {
 		const board = page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
 		expect(board.match(/<time class="took">14m 00s<\/time>/g)).toHaveLength(2);
 		expect(board.match(/class="took"/g)).toHaveLength(2);
+		// a Pull request card's time and cost are one item of its clock, set apart from Open pull request
+		expect(board).toMatch(
+			/>Open pull request<\/a><span><time class="took">14m 00s<\/time> \$\d+\.\d\d<\/span><\/div>/
+		);
 	});
 
 	it('labels the ledger columns under a CSP that allows only data images, and says when a count is unknown', async () => {

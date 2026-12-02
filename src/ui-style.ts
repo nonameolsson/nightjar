@@ -555,14 +555,17 @@ header + .meta { margin: 2px 0 0; }
 :is(.mat, .band) .entry .now:has(> .mover:only-child) { height: 0; margin-top: -8px; }
 :is(.mat, .band) .entry:has(.now > .mover.you) .clock { padding-right: 40px; }
 :is(.mat, .band) .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }
-/* A Shelf card's clock holds its date and the Go, too wide to share the top row with the title: it sits under the title at every width, as a wide Board's card does, and the id line gives the mover its room */
-.mat[data-state="shelf"] .entry { grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
-.mat[data-state="shelf"] .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
-.mat[data-state="shelf"] .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; text-align: left; }
-.mat[data-state="shelf"] .clock a.act { margin-left: 0; }
-.mat[data-state="shelf"] .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
-.mat[data-state="shelf"] .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
-.mat[data-state="shelf"] .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
+/* A Shelf card's clock holds its date and the Go, and a Pull request card's its Open pull request and the run's time and cost, too wide to share the top row with the title: it sits under the title at every width, as a wide Board's card does, the two 12px apart and the second wrapping under the first where the card is narrow, and the id line gives the mover its room */
+.mat:is([data-state="shelf"], [data-state="pull"]) .entry { grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
+.mat:is([data-state="shelf"], [data-state="pull"]) .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
+.mat:is([data-state="shelf"], [data-state="pull"]) .clock, .band .entry.pull .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; text-align: left; }
+.mat:is([data-state="shelf"], [data-state="pull"]) .clock a.act, .band .entry.pull .clock a.act { margin-left: 0; }
+.entry.pull .clock > span { white-space: nowrap; }
+.mat:is([data-state="shelf"], [data-state="pull"]) .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
+.mat:is([data-state="shelf"], [data-state="pull"]) .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
+.mat:is([data-state="shelf"], [data-state="pull"]) .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
+/* a Merged card's link and when it merged sit 12px apart, as a Pull request card's do */
+.now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
 /* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. The run header's Your move line would say the first band again, so Today leaves it out */
@@ -582,8 +585,8 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
 .band .entry.waiting, .band .entry.waiting:has(> .under) { grid-template-areas: "who" "now" "under" "clock" "eggs"; }
 .band .clock { text-align: left; }
-/* what needs the person is read for its reason and its Answer; its Tickets are a click away, on the Board and in the drawer */
-.band[data-band="yours"] .eggcell { display: none; }
+/* what needs the person is read for its reason and its Answer, and what got done for what it is and where it went; their Tickets, and a finished run's cost by stage, are a click away, on the Board and in the drawer, so Done stays short enough that Running starts above the fold */
+.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }
 .band .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
 .band .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
 .band .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
