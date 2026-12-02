@@ -162,15 +162,6 @@ describe('the Fleet’s filters and grouping, as served', () => {
 		expect(fleet).toContain(
 			'<button type="button" data-fchip="failed" aria-pressed="false"><i class="bmark" data-bstate="failed" aria-hidden="true"></i>Failed</button>'
 		);
-		// the time range, in a labelled group
-		expect(fleet).toContain('role="group" aria-label="Started"');
-		const ranges = [...fleet.matchAll(/data-frange="(\w+)" aria-pressed="false">([^<]*)</g)];
-		expect(ranges.map((m) => `${m[1] ?? ''}:${m[2] ?? ''}`)).toEqual([
-			'any:Any time',
-			'hour:Last hour',
-			'day:Last 24 hours',
-			'week:Last 7 days'
-		]);
 		// the grouping
 		expect(fleet).toContain(
 			'<button type="button" data-fgroup="feature" aria-pressed="false">Group by Feature</button>'
@@ -198,7 +189,15 @@ describe('the Fleet’s filters and grouping, as served', () => {
 			'31=#31 Feature 31'
 		]);
 		expect(menu('base')).toEqual(['=Any base', 'main=main', 'release/1=release/1']);
-		for (const label of ['Repo', 'Feature', 'Base'])
+		// the time range is a menu too, so the filter bar stays short, with no limit first
+		expect(menu('range')).toEqual([
+			'any=Any time',
+			'hour=Last hour',
+			'day=Last 24 hours',
+			'week=Last 7 days'
+		]);
+		expect(fleet).not.toContain('data-frange');
+		for (const label of ['Started', 'Repo', 'Feature', 'Base'])
 			expect(fleet).toContain(`<span class="chips-label">${label}</span><select`);
 		// the line that says how many show is empty until a filter is on
 		expect(fleet).toContain('<p class="meta" data-fshown></p>');
@@ -284,7 +283,6 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 			(m) => ({ dataset: { [attr]: m[1] ?? '' }, focused: false })
 		);
 	const chips = button('fchip');
-	const ranges = button('frange');
 	const groups = button('fgroup');
 	const menus = [...fleet.matchAll(/<select data-ffilter="(\w+)">(.*?)<\/select>/g)].map((m) => ({
 		dataset: { ffilter: m[1] ?? '' },
@@ -316,15 +314,13 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 							? headNodes()
 							: sel === 'button[data-fchip]'
 								? chips
-								: sel === 'button[data-frange]'
-									? ranges
-									: sel === 'button[data-fgroup]'
-										? groups
-										: sel === 'select[data-ffilter]'
-											? menus
-											: sel === '[data-fshown]'
-												? [shown]
-												: []
+								: sel === 'button[data-fgroup]'
+									? groups
+									: sel === 'select[data-ffilter]'
+										? menus
+										: sel === '[data-fshown]'
+											? [shown]
+											: []
 			},
 			localStorage: {
 				getItem: (k: string) => store[k] ?? null,
@@ -341,7 +337,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 			Date: { now: () => nowAt.getTime(), parse: Date.parse }
 		});
 	};
-	const press = (item: { dataset: Record<string, string> }, attr: 'fchip' | 'frange' | 'fgroup') =>
+	const press = (item: { dataset: Record<string, string> }, attr: 'fchip' | 'fgroup') =>
 		panels.onclick?.({
 			target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
 		});
@@ -355,7 +351,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	const swap = () => {
 		body.list = [...server];
 		for (const n of server) n.hidden = n.dataset['ghead'] !== undefined;
-		for (const c of [...chips, ...ranges, ...groups]) c.dataset['on'] = 'false';
+		for (const c of [...chips, ...groups]) c.dataset['on'] = 'false';
 		for (const m of menus) m.value = '';
 		shown.textContent = '';
 		message?.({ data: JSON.stringify('') });
@@ -366,7 +362,6 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		choose,
 		swap,
 		chips,
-		ranges,
 		groups,
 		menus,
 		shown,
@@ -380,7 +375,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 				),
 		shownRows: () => rowNodes().filter((n) => !n.hidden),
 		pressed: () =>
-			[...chips, ...ranges, ...groups]
+			[...chips, ...groups]
 				.filter((c) => c.dataset['on'] === 'true')
 				.map((c) => Object.values(c.dataset)[0] ?? '')
 	};
@@ -396,16 +391,15 @@ const chip = (s: Sandbox, state: string) =>
 		s.chips.find((c) => c.dataset['fchip'] === state),
 		`chip ${state}`
 	);
-const range = (s: Sandbox, key: string) =>
-	must(
-		s.ranges.find((c) => c.dataset['frange'] === key),
-		`range ${key}`
-	);
 const menu = (s: Sandbox, key: string) =>
 	must(
 		s.menus.find((m) => m.dataset['ffilter'] === key),
 		`menu ${key}`
 	);
+// picks a time range in its menu
+const range = (s: Sandbox, key: string) => {
+	s.choose(menu(s, 'range'), key);
+};
 const grouping = (s: Sandbox) => must(s.groups[0], 'grouping switch');
 const features = (s: Sandbox) => s.shownRows().map((n) => n.dataset['feature']);
 
@@ -420,7 +414,8 @@ describe('the Fleet’s filters', () => {
 		s.load();
 		expect(features(s)).toEqual(['11', '21', '12', '31', '22', '11']);
 		expect(s.shown.textContent).toBe('');
-		expect(s.pressed()).toEqual(['any']);
+		expect(s.pressed()).toEqual([]);
+		expect(menu(s, 'range').value).toBe('any');
 	});
 
 	it('narrows the rows to the Build states chosen, and says how many of the Builds show', async () => {
@@ -462,18 +457,18 @@ describe('the Fleet’s filters', () => {
 		const s = sandbox(await served(), {});
 		s.load();
 		// began 3 days, 20 minutes, 2 hours, 4 days, 10 minutes and 5 minutes ago
-		s.press(range(s, 'hour'), 'frange');
+		range(s, 'hour');
 		expect(features(s)).toEqual(['11', '31', '22']);
 		expect(s.shown.textContent).toBe('Showing 3 of 6 Builds');
-		s.press(range(s, 'day'), 'frange');
+		range(s, 'day');
 		expect(features(s)).toEqual(['11', '12', '31', '22']);
-		s.press(range(s, 'week'), 'frange');
+		range(s, 'week');
 		expect(features(s)).toEqual(['11', '21', '12', '31', '22', '11']);
 		// "Last 7 days" is a filter, so it says so; "Any time" is not
 		expect(s.shown.textContent).toBe('Showing 6 of 6 Builds');
-		s.press(range(s, 'any'), 'frange');
+		range(s, 'any');
 		expect(s.shown.textContent).toBe('');
-		expect(s.pressed()).toEqual(['any']);
+		expect(menu(s, 'range').value).toBe('any');
 	});
 
 	it('keeps a Build in a Slot in view over a range that began before it', async () => {
@@ -482,7 +477,7 @@ describe('the Fleet’s filters', () => {
 		const later = new Date(at.getTime() + 2 * 60 * 60_000);
 		const s = sandbox(page, {}, later);
 		s.load();
-		s.press(range(s, 'hour'), 'frange');
+		range(s, 'hour');
 		expect(features(s)).toEqual(['31']);
 	});
 
@@ -493,7 +488,7 @@ describe('the Fleet’s filters', () => {
 		s.press(chip(s, 'draftOpened'), 'fchip');
 		s.choose(menu(s, 'repo'), HOME);
 		expect(features(s)).toEqual(['11', '11']);
-		s.press(range(s, 'day'), 'frange');
+		range(s, 'day');
 		expect(features(s)).toEqual(['11']);
 		expect(s.shown.textContent).toBe('Showing 1 of 6 Builds');
 		s.choose(menu(s, 'base'), 'release/1');
@@ -511,19 +506,21 @@ describe('the Fleet’s filters', () => {
 		s.load();
 		s.press(chip(s, 'failed'), 'fchip');
 		s.choose(menu(s, 'repo'), HOME);
-		s.press(range(s, 'day'), 'frange');
+		range(s, 'day');
 		expect(features(s)).toEqual(['11']);
 		s.swap();
 		expect(features(s)).toEqual(['11']);
 		expect(s.shown.textContent).toBe('Showing 1 of 6 Builds');
 		expect(menu(s, 'repo').value).toBe(HOME);
-		expect(s.pressed()).toEqual(['failed', 'day']);
+		expect(s.pressed()).toEqual(['failed']);
+		expect(menu(s, 'range').value).toBe('day');
 		// a reload reads the choices back from local storage
 		const again = sandbox(page, store);
 		again.load();
 		expect(features(again)).toEqual(['11']);
 		expect(menu(again, 'repo').value).toBe(HOME);
-		expect(again.pressed()).toEqual(['failed', 'day']);
+		expect(again.pressed()).toEqual(['failed']);
+		expect(menu(again, 'range').value).toBe('day');
 	});
 
 	it('drops a repo, a Feature or a base the Fleet no longer lists, and what an older page or a stranger stored', async () => {
@@ -541,7 +538,8 @@ describe('the Fleet’s filters', () => {
 		// only the known state is kept, and no menu hides every row behind an "Any"
 		expect(features(gone)).toEqual(['11', '21']);
 		expect(menu(gone, 'repo').value).toBe('');
-		expect(gone.pressed()).toEqual(['failed', 'any']);
+		expect(gone.pressed()).toEqual(['failed']);
+		expect(menu(gone, 'range').value).toBe('any');
 		for (const kept of ['not json', '[]', 'null', '{"states":"all"}']) {
 			const s = sandbox(page, { 'nightjar-fleet': kept });
 			s.load();
@@ -558,7 +556,7 @@ describe('the Fleet grouped by Feature', () => {
 		s.press(grouping(s), 'fgroup');
 		// 11's Failed Build comes first, so both of its Builds sit there, under its heading
 		expect(s.drawn()).toEqual(['#0', '11', '11', '#1', '21', '#2', '12', '#3', '31', '#4', '22']);
-		expect(s.pressed()).toEqual(['any', 'feature']);
+		expect(s.pressed()).toEqual(['feature']);
 		// grouping is no filter: no count of Builds shown
 		expect(s.shown.textContent).toBe('');
 		// within a group the Builds keep the problems-first order: the Failed before the draft
@@ -593,7 +591,7 @@ describe('the Fleet grouped by Feature', () => {
 		expect(s.drawn()).toEqual(['#0', '11', '#1', '21']);
 		s.swap();
 		expect(s.drawn()).toEqual(['#0', '11', '#1', '21']);
-		expect(s.pressed()).toEqual(['failed', 'any', 'feature']);
+		expect(s.pressed()).toEqual(['failed', 'feature']);
 		const again = sandbox(page, store);
 		again.load();
 		expect(again.drawn()).toEqual(['#0', '11', '#1', '21']);

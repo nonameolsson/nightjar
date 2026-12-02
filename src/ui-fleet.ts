@@ -33,7 +33,8 @@ export const stampHtml = (iso: string) => {
 
 // The same words the Logbook's map uses for a piece of work
 const KIND_WORDS: Readonly<Record<BuildKind, string>> = {
-	build: 'Build',
+	// "From the Go", not "Build", so the cell does not read "Build 4th Build"
+	build: 'From the Go',
 	pullCheckFix: 'Pull-check fix',
 	conflictFix: 'Conflict fix',
 	feedbackRound: 'Feedback round'
@@ -231,7 +232,7 @@ const COLUMNS = [
 	['', 'Id'],
 	['', 'Feature'],
 	['', 'Repo'],
-	['', 'Build'],
+	['', 'Kind'],
 	['', 'State'],
 	['', 'Standing'],
 	['', 'Base'],
@@ -281,6 +282,10 @@ const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => string>> 
 function strip(lines: readonly Line[], input: FleetInput): string {
 	const count = (state: BuildState) => lines.filter((l) => l.build.state === state).length;
 	const failed = lines.filter((l) => failedLately(l.build, input.now)).length;
+	// the Builds that wait on the person or should be looked at now: Handed back, Stuck or Costly
+	const needYou = lines.filter(
+		(l) => l.build.state === 'handedBack' || l.troubles.length > 0
+	).length;
 	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
 	const spent = [...input.repos]
 		.sort((a, b) => b.spentTodayUsd - a.spentTodayUsd || a.name.localeCompare(b.name))
@@ -303,6 +308,7 @@ function strip(lines: readonly Line[], input: FleetInput): string {
 		`<div class="stat" data-stat="building"><span>building now</span> <b>${String(count('building'))}</b></div>` +
 		`<div class="stat" data-stat="queued"><span>queued</span> <b>${String(count('queued'))}</b></div>` +
 		`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${String(failed)}</b></div>` +
+		`<div class="stat" data-stat="needyou"${needYou > 0 ? ' data-ask' : ''} title="Handed back, Stuck or Costly"><span>need you</span> <b>${String(needYou)}</b></div>` +
 		`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${dollars(total)}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>` +
 		`</div>${noted}</section>`
 	);
@@ -318,7 +324,7 @@ const RANGES = [
 
 const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever the range';
 
-// The filters: the Build's state and the time range as chips, the repo, the Feature and the base branch as menus, and the switch that groups the rows by Feature. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
+// The filters: the Build's state as chips, the time range, the repo, the Feature and the base branch as menus, and the switch that groups the rows by Feature. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
 function filters(lines: readonly Line[], sweeps: readonly SweepRead[]): string {
 	const states = (Object.keys(BUILD_STATE_WORDS) as BuildState[])
 		.map(
@@ -326,9 +332,10 @@ function filters(lines: readonly Line[], sweeps: readonly SweepRead[]): string {
 				`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
 		)
 		.join('');
-	const ranges = RANGES.map(
-		([k, name]) => `<button type="button" data-frange="${k}" aria-pressed="false">${name}</button>`
-	).join('');
+	// one native select, not four chips, so the filter bar stays short; "any" is its value with no limit
+	const ranges = `<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${RANGES.map(
+		([k, name]) => `<option value="${k}">${name}</option>`
+	).join('')}</select></label>`;
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 	const titles = new Map<string, string>();
 	for (const { build: b } of lines)
@@ -357,8 +364,7 @@ function filters(lines: readonly Line[], sweeps: readonly SweepRead[]): string {
 	return (
 		'<div class="filters fleetfilters">' +
 		`<div class="chips" role="group" aria-label="Build state">${states}</div>` +
-		`<div class="chips" role="group" aria-label="Started" title="${FILTER_NOTE}"><span class="chips-label">Started</span>${ranges}</div>` +
-		`<div class="chips">${menu(
+		`<div class="chips">${ranges}${menu(
 			'repo',
 			'Repo',
 			'Any repo',
@@ -508,7 +514,7 @@ function sweepGrids(lines: readonly Line[], input: FleetInput): string {
 	return `${fault}${known.reads.map((s) => sweepGrid(s, lines, input)).join('')}`;
 }
 
-// The Fleet's panel: the health strip, then a grid for each Sweep, then a row per Build of every repo in a table in the Table's style, each washed in its Feature's Standing's hue, with a mark of its own for the Build's state. The filters and the grouping narrow and arrange the rows in the browser, each keeping the problems-first order.
+// The Fleet's panel: the health strip, then a grid for each Sweep, then a row per Build of every repo in a table in the Table's style, on Paper unless it is in trouble, with a mark of its own for the Build's state. The filters and the grouping narrow and arrange the rows in the browser, each keeping the problems-first order.
 export function fleetPanel(input: FleetInput): string {
 	const lines = input.repos.flatMap((repo) =>
 		repo.builds.map((build): Line => ({
@@ -586,6 +592,10 @@ function saveFleet() {
 function applyFleet() {
 	for (const sel of document.querySelectorAll('select[data-ffilter]')) {
 		const k = sel.dataset.ffilter;
+		if (k === 'range') {
+			sel.value = fleetState.range;
+			continue;
+		}
 		if (!FLEET_MENUS.includes(k)) continue;
 		if (fleetState[k] !== '' && !Array.from(sel.options || []).some((o) => o.value === fleetState[k])) {
 			fleetState[k] = '';
@@ -632,7 +642,6 @@ function applyFleet() {
 	for (const n of document.querySelectorAll('[data-fshown]')) n.textContent = filtered ? 'Showing ' + visible.length + ' of ' + rows.length + (rows.length === 1 ? ' Build' : ' Builds') : '';
 	const on = (b, yes) => { b.dataset.on = String(yes); attr(b, 'aria-pressed', b.dataset.on); };
 	for (const b of document.querySelectorAll('button[data-fchip]')) on(b, fleetState.states.includes(b.dataset.fchip));
-	for (const b of document.querySelectorAll('button[data-frange]')) on(b, b.dataset.frange === fleetState.range);
 	for (const b of document.querySelectorAll('button[data-fgroup]')) on(b, fleetState.group);
 	showFleetResults();
 }
@@ -671,7 +680,8 @@ async function fleetAct(button) {
 		result = { ok: false, text: FLEET_FAILED[action] + ': the page did not answer' };
 	}
 	fleetResults[key] = result;
-	for (const b of document.querySelectorAll('button[data-faction]')) b.disabled = false;
+	// only this row's: another row's press may still be in flight
+	for (const b of tr.querySelectorAll('button[data-faction]')) b.disabled = false;
 	showFleetResults();
 }
 // a press on one of the chips, the grouping switch or an action; true when it was one
@@ -682,13 +692,10 @@ function fleetClick(t) {
 		return true;
 	}
 	const chip = t && t.closest('[data-fchip]');
-	const range = t && t.closest('[data-frange]');
 	const group = t && t.closest('[data-fgroup]');
 	if (chip) {
 		const s = chip.dataset.fchip;
 		fleetState = { ...fleetState, states: fleetState.states.includes(s) ? fleetState.states.filter((x) => x !== s) : [...fleetState.states, s] };
-	} else if (range) {
-		fleetState = { ...fleetState, range: range.dataset.frange };
 	} else if (group) {
 		fleetState = { ...fleetState, group: !fleetState.group };
 	} else return false;
@@ -699,8 +706,12 @@ function fleetClick(t) {
 // a choice in one of the menus
 function fleetChange(e) {
 	const menu = e.target && e.target.closest ? e.target.closest('[data-ffilter]') : null;
-	if (!menu || !FLEET_MENUS.includes(menu.dataset.ffilter)) return;
-	fleetState = { ...fleetState, [menu.dataset.ffilter]: menu.value };
+	if (!menu) return;
+	if (menu.dataset.ffilter === 'range') {
+		fleetState = { ...fleetState, range: Object.hasOwn(FLEET_RANGES, menu.value) ? menu.value : 'any' };
+	} else if (FLEET_MENUS.includes(menu.dataset.ffilter)) {
+		fleetState = { ...fleetState, [menu.dataset.ffilter]: menu.value };
+	} else return;
 	saveFleet();
 	applyFleet();
 }

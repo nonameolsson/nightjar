@@ -187,7 +187,7 @@ describe('the Fleet', () => {
 		const page = await get();
 		const first = rowOf(page, '1', 1);
 		expect(first).toContain('data-kind="build"');
-		expect(first).toContain('Build <small>1st Build</small>');
+		expect(first).toContain('From the Go <small>1st Build</small>');
 		expect(first).toContain('data-bstate="draftOpened" aria-hidden="true"></span>Draft opened');
 		expect(first).toContain('<code>main</code>');
 		expect(first).toContain(`<time datetime="${t(0)}">`);
@@ -219,6 +219,8 @@ describe('the Fleet', () => {
 		// each state's mark has its shape in the stylesheet, so no state is told by its hue alone
 		for (const s of ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'])
 			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
+		// the Handed back Build counts in the health strip as one that needs the person
+		expect(page).toMatch(/data-stat="needyou" data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});
 
 	it('shows a Building row’s clock and the Session’s latest tool call, and a Queued one with no time or cost', async () => {
