@@ -110,6 +110,38 @@ describe('nightjar ui page', () => {
 		expect(page).not.toContain('<export>');
 	});
 
+	it.each([
+		[7.99, false, '$7.99 of $8.00'],
+		[8, true, '$8.00</b>, at $8.00'],
+		[20.2, true, '$20.20</b>, over $8.00']
+	])(
+		'marks the spend stat in amber, with a shape and a word, once spend reaches the limit (%s)',
+		async (spent, limit, text) => {
+			const stats = async () => {
+				record(ledgerFile(), {
+					at: at.toISOString(),
+					repo: 'o/falcon',
+					feature: '7',
+					ticket: '8',
+					branch: 'b',
+					step: 'build',
+					session: 's',
+					costUsd: spent,
+					outcome: 'built'
+				});
+				status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+				await open();
+				const page = (await get('/')).text;
+				return page.split('<section id="cards">')[1]?.split('</div>')[0] ?? '';
+			};
+			const stat = await stats();
+			expect(stat).toContain(text);
+			expect(stat.includes('class="stat limit"')).toBe(limit);
+			expect(stat.includes('class="over-mark" aria-hidden="true"')).toBe(limit);
+			expect(stat.includes('of $8.00')).toBe(!limit);
+		}
+	);
+
 	it('says which Tracker account the run is signed in as, by its name, as text', async () => {
 		const file = new StatusFile({
 			path: join(root, '.factory', 'status.json'),
