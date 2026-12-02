@@ -7,8 +7,12 @@ A command-line tool that builds a repo's Features with nobody at the keyboard: i
 ### Work
 
 **Feature**:
-The tracker item that holds a spec and that a person gives the go to build. A role, not a tracker type: in Azure DevOps it may be a Feature, an Epic or a Product Backlog Item.
+The tracker item that holds a spec and that a person gives the go to build. A role, not a tracker type: in Azure DevOps it may be a Feature, an Epic or a Product Backlog Item. It builds in exactly one repo, which its `**Repo:**` line names where the person's run builds in more than one.
 _Avoid_: parent issue, epic, story
+
+**Sweep**:
+The tracker item, one level above a Feature (an Epic over Features), that holds one change meant for many repos, the list of those repos in its `**Repos:**` line, and the Tickets every repo gets. It is never built itself. When the person asks, Nightjar makes one Feature under it for each listed repo that has none yet, with that repo's `**Repo:**` line and its own copies of the Tickets; from then on each is an ordinary Feature with its own Go, Signals, Status note and draft pull request, and Nightjar never rewrites it from the Sweep. The Fleet shows a Sweep as a grid of its Features, one row per repo.
+_Avoid_: fan-out, change, campaign, rollout, batch, multi-repo Feature
 
 **Lone issue**:
 A tracker item with no sub-issues, open or closed, and no parent, that has the Go. It is built as a Feature of one Ticket, itself: its body is both the spec and the Ticket.
@@ -62,6 +66,10 @@ _Avoid_: label, tag, status (when the generic mark is meant)
 The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in one place only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
+**Hand back**:
+The person's press in the Fleet that puts needs a person on a Build's Feature, so the build hands it to a person as it would on its own. Stop does the same once it has ended the Build's Session.
+_Avoid_: escalate, flag, needs attention
+
 **Trusted comment**:
 A comment on a Feature or Ticket whose author Nightjar trusts, so it reaches the Coding agent. No other comment does.
 _Avoid_: approved comment
@@ -71,6 +79,10 @@ The one comment Nightjar keeps on a Feature and rewrites as its build goes on: i
 _Avoid_: tracking comment, sticky comment, progress comment
 
 ### The page
+
+**Fleet**:
+The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Builds across every repo their run builds in on their own machine, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
+_Avoid_: fleet view, control room, dashboard, runs view
 
 **Standing**:
 Where a Feature stands in its life, as the page works it out from its Signals, its run and its pull request. A Feature has exactly one Standing at a time, and each Standing has one Mat.
@@ -169,6 +181,18 @@ _Avoid_: run, conversation, chat, job, trace
 **Move**:
 One thing the Coding agent does in a Session: a stretch of its own words, or one call of a tool with what came back. A Session is its Moves, in order.
 _Avoid_: step, event, span, action, turn
+
+**Home repo**:
+The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these; each repo still sets its own check, setup, Workflows and Model defaults.
+_Avoid_: main repo, root repo, primary repo
+
+**Build**:
+One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Handed back (it ended with needs info or needs a person), Draft opened, Failed or Stopped; whether the draft was merged is the Feature's Standing, not the Build's. A Feature has many Builds over its life, counted per repo. Not the run, which is the `nightjar` process that holds the Slots.
+_Avoid_: run, attempt, job, agent run, retry
+
+**Stuck**:
+A Build that is Building but has written no Logbook entry and no log line for a set time, 10 minutes unless the person sets another. A long Build is not Stuck while it moves.
+_Avoid_: hung, long-running, slow, stalled
 
 **Logbook**:
 Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
