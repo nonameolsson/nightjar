@@ -63,6 +63,11 @@ const get = async (path: string, method = 'GET') => {
 
 // the page asks the browser whether it is in reflow mode; the specs say it is not
 const noMedia = () => ({ matches: false, addEventListener: () => {} });
+// The page cut where the Table starts, Today's band left out: what is before the Table is the Board, and Today shows the same Features again
+const atTable = (html: string) =>
+	html
+		.replace(/<div class="today">[\s\S]*?(?=<div class="board">)/, '')
+		.split('<div class="table">');
 
 describe('nightjar ui page', () => {
 	it('binds 127.0.0.1 only and, with no .factory/, shows the run as off with nothing else', async () => {
@@ -177,7 +182,7 @@ describe('nightjar ui page', () => {
 			{ items: [], trackerCannotList: false }
 		);
 		await open();
-		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const board = atTable((await get('/')).text)[0] ?? '';
 		const card = (title: string) =>
 			board
 				.split('<article')
@@ -225,7 +230,7 @@ describe('nightjar ui page', () => {
 			);
 		};
 		const cardOf = (page: string, title: string) =>
-			(page.split('<div class="table">')[0] ?? '')
+			(atTable(page)[0] ?? '')
 				.split('<article')
 				.slice(1)
 				.find((a) => a.includes(title)) ?? '';
@@ -318,7 +323,7 @@ describe('nightjar ui page', () => {
 		file.happened({ kind: 'failed', feature: '8', title: 'Retry', why: 'it broke' });
 		await open();
 		const page = (await get('/')).text;
-		const [board = '', rest = ''] = page.split('<div class="table">');
+		const [board = '', rest = ''] = atTable(page);
 		const table = rest.split('<div class="overview">')[0] ?? '';
 		const card = (html: string, title: string) =>
 			html
@@ -700,7 +705,7 @@ describe('nightjar ui reads the Tracker', () => {
 		await vi.waitFor(async () => expect(await page()).not.toContain('reading the Tracker'));
 		return page();
 	};
-	const board = (html: string) => html.split('<div class="table">')[0] ?? '';
+	const board = (html: string) => atTable(html)[0] ?? '';
 	const mat = (html: string, state: string) =>
 		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
 
@@ -718,7 +723,7 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(html).toMatch(/waiting on you<\/span> <b>1<\/b>/);
 		expect(html).toContain(`Tracker read <time datetime="${at.toISOString()}">`);
 		// the Table and Overview read the same lists
-		expect(html.split('<div class="table">')[1]).toContain('data-title="Saved filters"');
+		expect(atTable(html)[1]).toContain('data-title="Saved filters"');
 		expect(html.split('<div class="overview">')[1]).toContain('Audit log');
 		// read-only: nothing on the Tracker changed
 		expect([...tracker.items.values()]).toEqual(before);
@@ -747,7 +752,7 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(mat(html, 'waiting')).toContain(stopped);
 		expect(mat(html, 'waiting')).toContain(notBuilt);
 		expect(mat(html, 'waiting')).toContain('stopped in Preflight');
-		expect(html.split('<div class="table">')[1]).toContain(stopped);
+		expect(atTable(html)[1]).toContain(stopped);
 		// a Feature with no Preflight Session has no bar, as before
 		expect(mat(html, 'queue')).not.toContain('stepsbar');
 	});
@@ -1229,7 +1234,7 @@ describe('nightjar ui events', () => {
 });
 
 describe('nightjar ui board', () => {
-	it('opens on a Board of six Mats with a card per Feature, and keeps Overview', async () => {
+	it('opens on Today, and draws a Board of six Mats with a card per Feature, and keeps Overview', async () => {
 		const file = status();
 		file.doing({
 			kind: 'building',
@@ -1256,7 +1261,7 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toContain('<main id="panels" data-view="board" tabindex="-1">');
+		expect(page).toContain('<main id="panels" data-view="today" tabindex="-1">');
 		for (const name of ['Shelf', 'Queue', 'Building', 'Waiting on you', 'Pull request', 'Merged'])
 			expect(page).toContain(`<h2>${name}</h2>`);
 		expect(page).toContain('Exports');
@@ -1298,7 +1303,7 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		const [board = '', rest = ''] = page.split('<div class="table">');
+		const [board = '', rest = ''] = atTable(page);
 		const table = rest.split('<div class="overview">')[0] ?? '';
 		const cards = board
 			.split('<article')
@@ -1337,7 +1342,7 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		const board = page.split('<div class="table">')[0] ?? '';
+		const board = atTable(page)[0] ?? '';
 		const card =
 			board
 				.split('<article')
@@ -1367,7 +1372,7 @@ describe('nightjar ui board', () => {
 		file.happened({ kind: 'pull', feature: '132', title: 'Retries', url: url(42) });
 		await open();
 		const page = (await get('/')).text;
-		const [board = '', rest = ''] = page.split('<div class="table">');
+		const [board = '', rest = ''] = atTable(page);
 		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
 		// the drawers' content follows the Overview
 		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
@@ -1418,7 +1423,7 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		const [board = '', rest = ''] = page.split('<div class="table">');
+		const [board = '', rest = ''] = atTable(page);
 		const [table = '', afterTable = ''] = rest.split('<div class="overview">');
 		// the drawers' content follows the Overview
 		const overview = afterTable.split('<div class="drawers"')[0] ?? '';
@@ -1480,7 +1485,7 @@ describe('nightjar ui board', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		const [board = '', rest = ''] = page.split('<div class="table">');
+		const [board = '', rest = ''] = atTable(page);
 		const card =
 			board
 				.split('<article')
@@ -1521,7 +1526,7 @@ describe('nightjar ui board', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const board = atTable((await get('/')).text)[0] ?? '';
 		const cardOf = (title: string) =>
 			board
 				.split('<article')
@@ -1555,7 +1560,7 @@ describe('nightjar ui board', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const board = atTable((await get('/')).text)[0] ?? '';
 		const card =
 			board
 				.split('<article')
@@ -1613,7 +1618,7 @@ describe('nightjar ui board', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const board = atTable((await get('/')).text)[0] ?? '';
 		const cards = board.split('<article').slice(1);
 		const webhooks = cards.find((a) => a.includes('Webhooks')) ?? '';
 		expect(webhooks).toContain('Facets <small>needs info</small>');
@@ -1628,7 +1633,7 @@ describe('nightjar ui board', () => {
 			trackerCannotList: true
 		});
 		await open();
-		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const board = atTable((await get('/')).text)[0] ?? '';
 		const card =
 			board
 				.split('<article')
@@ -1926,17 +1931,17 @@ describe('nightjar ui board', () => {
 		expect(JSON.parse(lines[1] ?? '{}')).not.toHaveProperty('durationMs');
 	});
 
-	it('gives each view its own URL: opens the view the URL names, the first view on a bare URL, and follows Back', async () => {
+	it('gives each view its own URL: opens the view the URL names, Today on a bare URL, and follows Back', async () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<nav id="views" aria-label="View"><a href="#board" data-view="board" data-on="true" aria-current="page">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a></nav>'
+			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a></nav>'
 		);
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
 			const store: Record<string, string> = { 'nightjar-view': 'table' };
 			const panels = { dataset: {} as Record<string, string> };
-			const links = ['board', 'table', 'overview'].map((view) => ({
+			const links = ['today', 'board', 'table', 'overview'].map((view) => ({
 				dataset: { view },
 				attrs: new Map<string, string>(),
 				setAttribute(name: string, value: string) {
@@ -1975,8 +1980,8 @@ describe('nightjar ui board', () => {
 		expect(named.panels.dataset['view']).toBe('overview');
 		expect(named.current().map((l) => l.dataset['view'])).toEqual(['overview']);
 		// a bare URL, or one that names no view, opens the first
-		expect(load('').panels.dataset['view']).toBe('board');
-		expect(load('#nothing').panels.dataset['view']).toBe('board');
+		expect(load('').panels.dataset['view']).toBe('today');
+		expect(load('#nothing').panels.dataset['view']).toBe('today');
 		// Back to another view's URL shows it; the skip link's #panels leaves the view as it is
 		named.location.hash = '#table';
 		named.moved();
@@ -2019,7 +2024,7 @@ describe('nightjar ui Table', () => {
 		);
 	};
 	const tableHtml = async () =>
-		(await get('/')).text.split('<div class="table">')[1]?.split('<div class="overview">')[0] ?? '';
+		atTable((await get('/')).text)[1]?.split('<div class="overview">')[0] ?? '';
 
 	it('adds Table to the toggle and renders a row per Feature with six columns, what needs the person first, then in Queue order', async () => {
 		seed();
@@ -2618,7 +2623,7 @@ describe('nightjar ui audit fixes', () => {
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();
 		const page = (await get('/')).text;
-		const board = page.split('<div class="table">')[0] ?? '';
+		const board = atTable(page)[0] ?? '';
 		const sentences: Record<string, string> = {
 			shelf: 'Yours, with no Go yet. Give the Go to build it.',
 			queue: 'Has the Go. Waits for a free Slot.',
@@ -2657,7 +2662,7 @@ describe('nightjar ui audit fixes', () => {
 	it('folds a Mat with a button that shows its state in aria-expanded, and starts Merged folded', async () => {
 		status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		await open();
-		const board = (await get('/')).text.split('<div class="table">')[0] ?? '';
+		const board = atTable((await get('/')).text)[0] ?? '';
 		for (const state of ['shelf', 'queue', 'building', 'waiting', 'pull'])
 			expect(board).toContain(
 				`<button type="button" class="fold" data-mat="${state}" aria-expanded="true" aria-controls="mat-${state}"`
@@ -2999,7 +3004,7 @@ describe('nightjar ui audit fixes', () => {
 	it('offers a skip link to the panels', async () => {
 		const { page } = await css();
 		expect(page).toContain('<a class="skip" href="#panels">Skip to Features</a>');
-		expect(page).toContain('<main id="panels" data-view="board" tabindex="-1">');
+		expect(page).toContain('<main id="panels" data-view="today" tabindex="-1">');
 	});
 });
 
@@ -3102,10 +3107,12 @@ describe('nightjar ui guidance and links', () => {
 	it('keeps the run state and the view switcher outside the scrolling content', async () => {
 		await open();
 		const page = (await get('/')).text;
-		// the line of what changed while the person was away sits with them, outside the scroll
 		expect(page).toMatch(
-			/<div id="top">.*<header>.*<\/div>\s*<section id="away" aria-label="While you were away" hidden><\/section>\s*<div id="scroll"/s
+			/<div class="bar">.*<nav id="views".*<div id="top">.*<header>.*<\/div>\s*<div id="scroll"/s
 		);
+		// Today's Done takes the place of the line that said what changed while the person was away, and of its Seen button
+		expect(page).not.toContain('id="away"');
+		expect(page).not.toContain('data-seen');
 	});
 
 	it('carries the glance in a script of its own, which the panels script calls around each swap only when it is there', async () => {
@@ -3118,9 +3125,9 @@ describe('nightjar ui guidance and links', () => {
 		const glance = scripts.find((c) => c.includes('function glanceAfter(')) ?? '';
 		expect(glance).not.toBe('');
 		expect(() => new Script(glance)).not.toThrow();
-		// it counts Features waiting on the person from the Table's rows, and keeps what they saw per repo, nowhere but this browser
+		// it counts Features waiting on the person from the Table's rows, and keeps Today's window per repo, nowhere but this browser
 		expect(glance).toContain('tr[data-state="waiting"]');
-		expect(glance).toContain("'nightjar-seen:' + repoName()");
+		expect(glance).toContain("'nightjar-left:' + repoName()");
 		expect(scripts[0]).toContain("typeof glanceBefore === 'function' ? glanceBefore() : null");
 		expect(scripts[0]).toContain("if (typeof glanceAfter === 'function') glanceAfter(before);");
 	});
@@ -3626,7 +3633,7 @@ describe('nightjar ui Logbook page', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		const [board = '', rest = ''] = page.split('<div class="table">');
+		const [board = '', rest = ''] = atTable(page);
 		const table = rest.split('<div class="overview">')[0] ?? '';
 		const link = (id: string) =>
 			`<a class="open book-link" href="/features/${id}" aria-label="Logbook of #${id}">Logbook</a>`;
@@ -4071,11 +4078,11 @@ describe('nightjar ui cost by stage and model', () => {
 		});
 	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
 	const cardOf = (page: string, id: string) => {
-		const cards = (page.split('<div class="table">')[0] ?? '').split('<article').slice(1);
+		const cards = (atTable(page)[0] ?? '').split('<article').slice(1);
 		return cards.find((a) => a.includes(`#${id}`)) ?? '';
 	};
 	const rowOf = (page: string, id: string) => {
-		const rows = (page.split('<div class="table">')[1] ?? '').split('<tr ');
+		const rows = (atTable(page)[1] ?? '').split('<tr ');
 		return rows.find((r) => r.includes(`data-id="${id}"`)) ?? '';
 	};
 	const pulled = (id: string) => {
@@ -4228,8 +4235,8 @@ describe('nightjar ui Steps bar', () => {
 			...(failure === undefined ? {} : { failure })
 		});
 	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
-	const boardOf = (page: string) => page.split('<div class="table">')[0] ?? '';
-	const tableOf = (page: string) => page.split('<div class="table">')[1] ?? '';
+	const boardOf = (page: string) => atTable(page)[0] ?? '';
+	const tableOf = (page: string) => atTable(page)[1] ?? '';
 	const cardOf = (page: string, id: string) =>
 		boardOf(page)
 			.split('<article')

@@ -559,10 +559,13 @@ describe('the page over what it read of the Tracker', () => {
 		// the run header names only what waits on the person: its Your move line opens them too
 		const [top = '', main = ''] = html.split('<!--main-->');
 		expect(opened(top).sort()).toEqual(['4', '5']);
-		const [board = '', rest = ''] = main.split('<div class="table">');
+		const [today = '', views = ''] = main.split('<div class="board">');
+		const [board = '', rest = ''] = views.split('<div class="table">');
 		const [table = '', overview = ''] = rest.split('<div class="overview">');
 		for (const part of [board, table, overview])
 			expect(opened(part).sort()).toEqual(['1', '4', '5', '6', '7']);
+		// Today opens what it shows: what waits on the person, the draft #7 opened, in Done, and the next in the Queue
+		expect(opened(today).sort()).toEqual(['1', '4', '5', '7']);
 		expect(mat(html, 'queue')).toContain('aria-haspopup="dialog" aria-controls="feature"');
 		// the title is still text, never markup
 		expect(mat(html, 'pull')).toContain('>Reports &#60;b&#62;</button>');

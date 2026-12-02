@@ -98,7 +98,7 @@ import {
 	standingOf as partStandingOf,
 	type EntriesHtml
 } from './ui-logbook-map.js';
-import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
+import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
@@ -1286,7 +1286,8 @@ const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
 // A Feature that waits on a person. It leads, under its title, with one plain sentence of what happened and the person's move; the recorded reason, often a raw error, folds under Details beneath it, kept open across a live swap. Its own Next step comes last, as it speaks of the Tickets above
-function waitingCard(card: WaitingCard, links: Links): string {
+// `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
+function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
 	const u = unblock(card, links);
@@ -1302,9 +1303,13 @@ function waitingCard(card: WaitingCard, links: Links): string {
 		card,
 		links,
 		progressHtml(card.progress),
-		whyHtml(card, u) + stoppedHtml(card) + notesHtml(card) + pullHtml(card) + earlierHtml(card),
+		whyHtml(card, u, place) +
+			stoppedHtml(card) +
+			notesHtml(card) +
+			pullHtml(card) +
+			earlierHtml(card),
 		actionLink(u, links) + runClock(card.done),
-		helpHtml(card, u, links) + runFold(card.id, card.done),
+		helpHtml(card, u, links, place) + runFold(card.id, card.done),
 		`<p class="plain">${remedyText(u)}</p>` +
 			why +
 			waitingTicketsHtml(card, links) +
@@ -1712,15 +1717,16 @@ function actionLink(u: Unblock | null, links: Links): string {
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
-function whyHtml(card: WaitingCard, u: Unblock | null): string {
+function whyHtml(card: WaitingCard, u: Unblock | null, place = ''): string {
 	const egg = '<i class="egg need"></i>';
 	if (u === null) return `<p class="label">${egg}${escape(card.why)}</p>`;
 	const id = escape(card.id);
-	return `<p class="label"><button type="button" class="why" data-help="${id}" aria-expanded="false" aria-controls="help-${id}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
+	const panel = `help-${escape(place)}${id}`;
+	return `<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
 }
 
 // The steps that put a stopped Feature back in the Queue, in the repo's own Signal names
-function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): string {
+function helpHtml(card: WaitingCard, u: Unblock | null, links: Links, place = ''): string {
 	if (u === null) return '';
 	const s = links.signals;
 	const id = escape(idText(u.target));
@@ -1737,7 +1743,7 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): string {
 		`Take ${code(u.kind === 'info' ? s.needsInfo : s.human)} off, put ${code(s.ready)} back on, and give the Go (${code(s.go)}) again.`
 	];
 	// what happened is the card's plain sentence already; the box holds the how
-	return `<div class="help" id="help-${escape(card.id)}" hidden><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
+	return `<div class="help" id="help-${escape(place)}${escape(card.id)}" hidden><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
 const LEGEND =
@@ -1781,6 +1787,123 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 		`<div class="mats">${BOARD_ORDER.map((s) => mats[s]).join('')}</div>` +
 		'</div></div></div>'
 	);
+}
+
+// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks)
+const asksOfYou = (c: PullCard) =>
+	c.answer?.next === 'you' &&
+	(c.open?.changes === true || c.open?.conflict === true || c.open?.checks === 'red');
+
+// The most Today's Done shows at once; the page script hides the rest and links the Table
+const DONE_SHOWN = 8;
+
+// A Today band's head: its mark (by `data-band`), its name, and a count pill where it has one
+const bandHead = (band: string, name: string, count: number | null, attrs = '') =>
+	`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? '' : `<i class="tally"${attrs}>${String(count)}</i>`}</div>`;
+
+// Today's first band: each Feature in Waiting on you, as its Board card, then each pull request that asks the person for more than a review. Only this band carries Waiting on you's amber.
+function todayYours(all: Features, lists: Lists, links: Links): string {
+	const asks = all.pull.filter(asksOfYou);
+	const cards =
+		all.waiting.map((c) => waitingCard(c, links, 'today-')).join('') +
+		asks.map((c) => pullRequestCard(c, links)).join('');
+	let note = '';
+	if (!lists.known) note = lists.empty;
+	else if (!all.waitingRead) note = '<p class="empty">not read yet</p>';
+	else if (cards === '') note = '<p class="empty">Nothing needs you.</p>';
+	const count = lists.known && all.waitingRead ? all.waiting.length + asks.length : null;
+	return `<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${note}${cards}</div></section>`;
+}
+
+// One Feature in Done, with when it finished, which the page script holds against the window
+const doneCard = (html: string, at: string, done: 'opened' | 'merged') =>
+	html.replace(
+		'<article class="entry ',
+		`<article data-at="${escape(at)}" data-done="${done}" class="entry `
+	);
+
+// Today's second band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts them and says the window. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
+function todayDone(all: Features, links: Links): string {
+	const merged = typeof all.merged === 'string' ? [] : all.merged;
+	const items = [
+		...all.pull
+			.filter((c) => c.since !== '')
+			.map((c) => ({ at: c.since, html: doneCard(pullRequestCard(c, links), c.since, 'opened') })),
+		...merged.map((c) => ({ at: c.at, html: doneCard(mergedCard(c, links), c.at, 'merged') }))
+	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+	// Merged is known only from a Code host that says which pull requests merged
+	const unknown =
+		all.merged === 'unavailable'
+			? `<p class="meta">Merged is not known: ${MERGED_UNKNOWN}.</p>`
+			: all.merged === 'unread'
+				? '<p class="meta">Merged is not known yet: the Code host has not been read.</p>'
+				: '';
+	return (
+		`<section class="band" data-band="done" aria-labelledby="band-done">` +
+		bandHead('done', 'Done <span data-since>today</span>', items.length, ' data-done-count') +
+		`<p class="meta said" data-done-said></p>${unknown}` +
+		`<div class="lines">${items.map((i) => i.html).join('')}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>` +
+		`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="completed"></a></p>` +
+		'</section>'
+	);
+}
+
+// What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
+function runSaid(view: FactoryView, builds: number): string {
+	const state = runState(view);
+	const start = hint(`Start it in this repo: ${copyable('nightjar --watch')}`);
+	if (state === 'off')
+		return `<p class="said">Nightjar is off, so nothing is being built.${start}</p>`;
+	if (state === 'stopped')
+		return `<p class="said">Nightjar stopped, so nothing is being built.${start}</p>`;
+	const pause = pauseOf(view);
+	if (pause !== null) {
+		const until =
+			pause.until === null
+				? ''
+				: ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`;
+		const then = builds > 0 ? 'the builds in flight finish, and' : '';
+		return `<p class="said">Paused${until}: ${escape(pause.why)}. ${then === '' ? 'No' : `${then} no`} new build starts.</p>`;
+	}
+	if (builds > 0) return '';
+	const doing = view.status?.doing;
+	const poll =
+		doing?.kind === 'idle'
+			? ` The next poll is in <time data-until="${escape(doing.nextPollAt)}"></time>.`
+			: '';
+	return `<p class="said">Nothing is being built.${poll}</p>`;
+}
+
+// The Queue in one line: how many, and the next Feature to build, with a link to the Board's Queue
+function queueLine(all: Features, lists: Lists, links: Links): string {
+	const mark = '<i class="sm" data-state="queue"></i>';
+	if (!lists.known || all.queue === undefined) return '';
+	const [next] = all.queue;
+	const n = all.queue.length;
+	const said =
+		next === undefined
+			? 'The Queue is empty.'
+			: `${String(n)} ${n === 1 ? 'Feature' : 'Features'} in the Queue; next ${next.id === '' ? '' : `${idHtml(next.id, links)} `}${titleHtml(next)}`;
+	return `<p class="queue">${mark}<span>${said}</span> <a class="open" href="#board">Board</a></p>`;
+}
+
+// Today's third band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
+function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Links): string {
+	const on = running(view);
+	const cards = all.building.map((b) => buildingCard(b, links)).join('');
+	return (
+		`<section class="band" data-band="running" aria-labelledby="band-running">` +
+		bandHead('running', 'Running', on ? all.building.length : null) +
+		runSaid(view, all.building.length) +
+		(cards === '' ? '' : `<div class="lines">${cards}</div>`) +
+		queueLine(all, lists, links) +
+		'</section>'
+	);
+}
+
+// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running).
+function today(view: FactoryView, all: Features, lists: Lists, links: Links): string {
+	return `<div class="today">${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
 }
 
 // Merged's count; none while the Code host cannot say which pull requests merged, or has not been read
@@ -2081,6 +2204,7 @@ export function renderPanels(
 		cards(view, all),
 		yourMove(all, links),
 		MAIN,
+		today(view, all, lists, links),
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
@@ -2102,14 +2226,15 @@ function elsewhere(links: Links, board = false): string {
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
 }
 
-// The page's views, each at its own URL (`/#board`, `/#table`, `/#overview`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first
+// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
 const VIEWS = [
+	['today', 'Today'],
 	['board', 'Board'],
 	['table', 'Table'],
 	['overview', 'Overview']
 ] as const;
 type View = (typeof VIEWS)[number][0];
-const FIRST_VIEW: View = 'board';
+const FIRST_VIEW: View = 'today';
 
 // The bar's view switch: a link per view, the one in view marked by the page script
 const VIEW_LINKS = VIEWS.map(
@@ -2132,7 +2257,6 @@ const PAGE = (panels: string, links: Links) => {
 <p id="live" class="sr" role="status"></p>
 <div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View">${VIEW_LINKS}</nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
-<section id="away" aria-label="While you were away" hidden></section>
 <div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
@@ -2238,7 +2362,7 @@ function applyHelp() {
 		if (!b.dataset || !b.dataset.help) continue;
 		const open = helpOpen.has(b.dataset.help);
 		attr(b, 'aria-expanded', String(open));
-		const panel = document.getElementById('help-' + b.dataset.help);
+		const panel = document.getElementById(b.dataset.panel || 'help-' + b.dataset.help);
 		if (panel) panel.hidden = !open;
 	}
 }
@@ -2417,16 +2541,19 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Board's glance: the tab's title and icon, the cards that land on a live event, and what changed while the person was away. The panels script calls glanceBefore and glanceAfter around each swap.
+// The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
 const GLANCE_SCRIPT = `
 // The tab says how many Features wait on the person, in its title and as an amber dot on its icon, drawn in the page's own tokens.
-const glanceOf = ${String(glanceOf)};
-const changesSince = ${String(changesSince)};
-const changesText = ${String(changesText)};
+const windowStart = ${String(windowStart)};
+const sinceText = ${String(sinceText)};
+const doneText = ${String(doneText)};
 const tabTitle = ${String(tabTitle)};
 const tabIcon = ${String(tabIcon)};
+const DONE_SHOWN = ${String(DONE_SHOWN)};
 const repoName = () => { const h = document.querySelector('#top h1'); return h ? h.textContent.trim() : ''; };
-const rowsNow = () => Array.from(document.querySelectorAll('tr[data-id]')).filter((r) => r.dataset.id).map((r) => ({ id: r.dataset.id, state: r.dataset.state, built: r.dataset.built ? Number(r.dataset.built) : null }));
+const statesNow = () => new Map(Array.from(document.querySelectorAll('tr[data-id]')).filter((r) => r.dataset.id).map((r) => [r.dataset.id, r.dataset.state]));
+// the cards a live event can move: the Board's, and Today's, which show the same Features
+const CARDS = ':is(.mat, .band) article.entry[data-id]';
 let iconWas = '';
 function applyTab() {
 	const waiting = document.querySelectorAll('tr[data-state="waiting"]').length;
@@ -2448,18 +2575,18 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
 // A card that moved into Pull request or Waiting on you on this event lands there once, and its Mat's count pulses once; the style stills both under reduced motion.
 function glanceBefore() {
 	const rings = new Map();
-	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+	for (const card of document.querySelectorAll(CARDS)) {
 		const ring = card.querySelector('svg.ring');
 		if (!ring) continue;
 		const done = ring.querySelector('.ring-done');
 		rings.set(card.dataset.id, done ? done.getAttribute('stroke-dasharray') : '0 100');
 	}
-	return { states: new Map(rowsNow().map((r) => [r.id, r.state])), rings };
+	return { states: statesNow(), rings };
 }
 // A Ticket built on this event: its card's ring sweeps from the share it had to the share it has, the one moment the page marks work landing.
 function fillRings(rings) {
 	if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+	for (const card of document.querySelectorAll(CARDS)) {
 		const done = card.querySelector('svg.ring .ring-done');
 		const was = rings.get(card.dataset.id);
 		const now = done && done.getAttribute('stroke-dasharray');
@@ -2468,14 +2595,15 @@ function fillRings(rings) {
 	}
 }
 function arrive(before) {
+	const now = statesNow();
 	const landed = new Set();
-	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
-		const mat = card.closest('.mat');
-		const now = mat ? mat.dataset.state : '';
-		const was = before.get(card.dataset.id);
-		if (was && was !== now && (now === 'pull' || now === 'waiting')) {
+	for (const card of document.querySelectorAll(CARDS)) {
+		const id = card.dataset.id;
+		const was = before.get(id);
+		const is = now.get(id);
+		if (was && was !== is && (is === 'pull' || is === 'waiting')) {
 			card.classList.add('arrived');
-			landed.add(now);
+			landed.add(is);
 		}
 	}
 	for (const s of landed) {
@@ -2483,93 +2611,69 @@ function arrive(before) {
 		if (tally) tally.classList.add('pulse');
 	}
 }
-// While you were away: what the person last saw is kept in local storage while the page is in view; on coming back, a line says what changed since, each part a button to its first card, and those cards are ringed until the person says they have seen them.
-const away = document.getElementById('away');
-const seenKey = () => 'nightjar-seen:' + repoName();
-let fresh = new Map();
-function remember(always) {
-	if (!always && document.visibilityState !== 'visible') return;
-	try { localStorage.setItem(seenKey(), JSON.stringify({ at: Date.now(), f: glanceOf(rowsNow()) })); } catch {}
+// Today's window, "since you left": the browser keeps, by repo and nowhere else, where the window starts and when the person last had the page in view. It moves on by itself (windowStart): back after half an hour or more, Done starts when they left; nothing to press clears it.
+const leftKey = () => 'nightjar-left:' + repoName();
+let since = Date.now();
+function keepWindow() {
+	try { localStorage.setItem(leftKey(), JSON.stringify({ since, seen: Date.now() })); } catch {}
 }
-function sinceText(at) {
-	const then = new Date(at);
-	const now = new Date();
-	const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-	if (then.toDateString() === now.toDateString()) return time;
-	if (now - then < 6 * 86400000) return then.toLocaleDateString([], { weekday: 'short' }) + ' ' + time;
-	return then.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
-}
-function applyFresh() {
-	for (const card of document.querySelectorAll('article.entry[data-id]')) card.classList.toggle('fresh', fresh.has(card.dataset.id));
-}
-function welcome() {
+function openWindow() {
 	let kept = null;
-	try { kept = JSON.parse(localStorage.getItem(seenKey())); } catch {}
-	if (!kept || !kept.f) return;
-	const c = changesSince(kept.f, rowsNow());
-	const parts = changesText(c);
-	if (!parts.length) return;
-	fresh = new Map();
-	for (const id of c.builtIn) fresh.set(id, 'built');
-	for (const k of ['pull', 'merged', 'waiting']) for (const id of c[k]) fresh.set(id, k);
-	const line = document.createElement('p');
-	line.append('Since ' + sinceText(kept.at) + ': ');
-	parts.forEach(([k, words], i) => {
-		if (i) line.append(i === parts.length - 1 ? ' and ' : ', ');
-		const b = document.createElement('button');
-		b.type = 'button';
-		b.dataset.away = k;
-		b.textContent = words;
-		line.append(b);
-	});
-	const seen = document.createElement('button');
-	seen.type = 'button';
-	seen.className = 'seen';
-	seen.dataset.seen = 'away';
-	seen.textContent = 'Seen';
-	away.replaceChildren(line, seen);
-	away.hidden = false;
-	applyFresh();
+	try { kept = JSON.parse(localStorage.getItem(leftKey())); } catch {}
+	since = windowStart(kept, Date.now());
+	keepWindow();
 }
-away.addEventListener('click', (e) => {
-	const b = e.target.closest('button');
-	if (!b) return;
-	if (b.dataset.seen) {
-		fresh = new Map();
-		away.hidden = true;
-		away.replaceChildren();
-		applyFresh();
-		remember(true);
-		panels.focus();
-		return;
+// Done shows the Features that finished inside the window, newest first and at most DONE_SHOWN, says how many and which, and says so when none did
+function applyToday() {
+	const band = document.querySelector('[data-band="done"]');
+	if (!band) return;
+	const words = sinceText(since, Date.now());
+	let opened = 0;
+	let merged = 0;
+	for (const card of band.querySelectorAll('article.entry[data-at]')) {
+		const inside = !(Date.parse(card.dataset.at) < since);
+		card.hidden = !inside || opened + merged >= DONE_SHOWN;
+		if (!inside) continue;
+		if (card.dataset.done === 'merged') merged += 1;
+		else opened += 1;
 	}
-	showView('board');
-	const id = Array.from(fresh).find(([, k]) => k === b.dataset.away);
-	const card = id && document.querySelector('article.entry[data-id="' + CSS.escape(id[0]) + '"]');
-	if (!card) return;
-	card.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-	const first = card.querySelector('button, a[href]');
-	if (first) first.focus({ preventScroll: true });
-});
+	const count = opened + merged;
+	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
+	const tally = band.querySelector('[data-done-count]');
+	if (tally) tally.textContent = String(count);
+	const said = band.querySelector('[data-done-said]');
+	if (said) said.textContent = doneText(opened, merged);
+	const none = band.querySelector('[data-done-none]');
+	if (none) none.hidden = count > 0;
+	const more = band.querySelector('[data-done-more]');
+	if (more) {
+		more.hidden = count <= DONE_SHOWN;
+		const link = more.querySelector('a');
+		if (link) link.textContent = 'and ' + (count - DONE_SHOWN) + ' more: every completed Feature in the Table';
+	}
+}
 document.addEventListener('visibilitychange', () => {
-	if (document.visibilityState === 'hidden') remember(true);
-	else welcome();
+	if (document.visibilityState === 'hidden') keepWindow();
+	else {
+		openWindow();
+		applyToday();
+	}
 });
-addEventListener('pagehide', () => remember(true));
+addEventListener('pagehide', keepWindow);
+// a page left open in view still marks the person as here, so a closed laptop counts as leaving
+setInterval(() => { if (document.visibilityState === 'visible') keepWindow(); }, 60000);
 function glanceAfter(before) {
 	applyTab();
 	if (before) {
 		arrive(before.states);
 		fillRings(before.rings);
 	}
-	applyFresh();
-	remember();
+	applyToday();
 }
 applyTab();
-welcome();
-remember();
+openWindow();
+applyToday();
 `;
-
 // The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
 const LOGBOOK_SCRIPT = `
 const panels = document.getElementById('panels');

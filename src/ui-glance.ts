@@ -1,73 +1,38 @@
-// What the Board says to a person who comes back: what changed while they were away, and how many Features wait on them in the tab's own title.
+// What the page says to a person who comes back: Today's window, "since you left", and how many Features wait on them in the tab's own title.
 // Each function here runs in the browser as written (the page script inlines it with `String(fn)`), so it uses nothing from outside itself.
 
-// A Feature as the Table's row holds it: its id, its Standing, and its Tickets built, when the row knows them.
-export interface GlanceRow {
-	readonly id: string;
-	readonly state: string;
-	readonly built: number | null;
+// Where Today's window starts at `now`, from what the browser kept by repo: `{ since, seen }`, where the window started and when the person last had the page in view (both in ms). It moves on by itself: away for half an hour or more, it starts when the person left; back sooner (a reload, a glance at another tab) it stays where it was. With nothing kept, or nothing that reads, it is the start of the local day.
+export function windowStart(kept: unknown, now: number): number {
+	const day = new Date(now);
+	day.setHours(0, 0, 0, 0);
+	const start = day.getTime();
+	if (kept === null || typeof kept !== 'object') return start;
+	const { since, seen } = kept as { since?: unknown; seen?: unknown };
+	if (typeof seen !== 'number' || !(seen <= now)) return start;
+	if (now - seen >= 30 * 60_000) return seen;
+	return typeof since === 'number' && since <= seen ? since : start;
 }
 
-// What the person last saw, by Feature id: its Standing and its Tickets built.
-export type Glance = Record<string, readonly [string, number | null]>;
-
-// What changed between what the person last saw and now, each by the Features it names.
-export interface Changes {
-	readonly built: number;
-	readonly builtIn: readonly string[];
-	readonly pull: readonly string[];
-	readonly merged: readonly string[];
-	readonly waiting: readonly string[];
+// The window in words: "today" when it starts at the local day's start, else "since" its time, with the weekday for another day and the date for a week or more.
+export function sinceText(since: number, now: number): string {
+	const then = new Date(since);
+	const day = new Date(now);
+	day.setHours(0, 0, 0, 0);
+	if (since === day.getTime()) return 'today';
+	const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+	if (then.toDateString() === new Date(now).toDateString()) return `since ${time}`;
+	if (now - since < 6 * 86_400_000)
+		return `since ${then.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+	return `since ${then.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
 }
 
-export function glanceOf(rows: readonly GlanceRow[]): Glance {
-	const out: Record<string, readonly [string, number | null]> = {};
-	for (const r of rows) out[r.id] = [r.state, r.built];
-	return out;
-}
-
-// Only a Feature the person saw before counts: one the page had not read then (a Tracker not read yet, a Merged list that grew) is no change of theirs. A Feature that moved into a Standing counts once, in the Standing it is in now.
-export function changesSince(before: Glance, rows: readonly GlanceRow[]): Changes {
-	let built = 0;
-	const builtIn: string[] = [];
-	const pull: string[] = [];
-	const merged: string[] = [];
-	const waiting: string[] = [];
-	for (const r of rows) {
-		const was = before[r.id];
-		if (was === undefined) continue;
-		const [state, wasBuilt] = was;
-		if (r.built !== null && wasBuilt !== null && r.built > wasBuilt) {
-			built += r.built - wasBuilt;
-			builtIn.push(r.id);
-		}
-		if (r.state === state) continue;
-		if (r.state === 'pull') pull.push(r.id);
-		else if (r.state === 'merged') merged.push(r.id);
-		else if (r.state === 'waiting') waiting.push(r.id);
-	}
-	return { built, builtIn, pull, merged, waiting };
-}
-
-// The changes in words, each part with the Standing it leads to, or none when nothing the person would care about moved.
-export function changesText(c: Changes): readonly (readonly [string, string])[] {
-	const parts: [string, string][] = [];
-	if (c.built > 0)
-		parts.push(['built', `${String(c.built)} ${c.built === 1 ? 'Ticket' : 'Tickets'} built`]);
-	if (c.pull.length > 0)
-		parts.push([
-			'pull',
-			`${String(c.pull.length)} ${c.pull.length === 1 ? 'pull request' : 'pull requests'} opened`
-		]);
-	if (c.merged.length > 0) parts.push(['merged', `${String(c.merged.length)} merged`]);
-	if (c.waiting.length > 0)
-		parts.push([
-			'waiting',
-			c.waiting.length === 1
-				? '1 Feature needs you'
-				: `${String(c.waiting.length)} Features need you`
-		]);
-	return parts;
+// What Done counts, in words: the pull requests opened and those merged; nothing when neither.
+export function doneText(opened: number, merged: number): string {
+	const parts: string[] = [];
+	if (opened > 0)
+		parts.push(`${String(opened)} ${opened === 1 ? 'pull request' : 'pull requests'} opened`);
+	if (merged > 0) parts.push(`${String(merged)} merged`);
+	return parts.join(', ');
 }
 
 // The tab's title: the count of Features waiting on the person first, so a pinned tab says it, then the repo.

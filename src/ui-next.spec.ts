@@ -177,9 +177,11 @@ describe('every card says who moves next', () => {
 
 	it("leaves the word beside a card's mover room in its corner: the clock, and the id line on the wide Board, step aside", () => {
 		expect(STYLE).toMatch(/\.mover \.mw \{[^}]*color: var\(--muted\);[^}]*font-size: 12px/);
-		expect(STYLE).toContain('.mat .entry:has(.now > .mover.you) .clock { padding-right: 40px; }');
 		expect(STYLE).toContain(
-			'.mat .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
+			':is(.mat, .band) .entry:has(.now > .mover.you) .clock { padding-right: 40px; }'
+		);
+		expect(STYLE).toContain(
+			':is(.mat, .band) .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
 		);
 		expect(STYLE).toMatch(
 			/@container board \(min-width: 1200px\) \{[^@]*\.mat \.entry:has\(\.now > \.mover\.nightjar\) \.who > b \{ padding-right: 70px; \}/
