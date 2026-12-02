@@ -244,9 +244,52 @@ describe('the run card', () => {
 		expect(card).toMatch(
 			/<g class="lb-is-live lb-now"><a [^>]*><title>Ticket #2<\/title><rect class="wm-run"/
 		);
-		expect(card).toContain('<tr class="lb-is-failed"><td><a href="#part-1"');
+		// the build went on to Ticket #2, so Ticket #1's failure is one it got past
+		expect(card).toContain('<tr class="lb-is-failed lb-past"><td><a href="#part-1"');
 		expect(card).toContain('<tr class="lb-is-live"><td><a href="#part-2"');
-		expect(runCard(partsOf(failed, null), entries)).not.toContain('wm-run');
+		const stopped = runCard(partsOf(failed, null), entries);
+		expect(stopped).not.toContain('wm-run');
+		expect(stopped).toContain('<tr class="lb-is-failed"><td><a href="#part-1"');
+	});
+
+	it('quiets a failure the build got past, keeps a failure that ended it loud, and opens on the one that ended it', () => {
+		// Start's setup failed, then the Ticket was built and the pull request opened
+		const recovered = book(
+			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+			decision({ kind: 'setup', command: 'npm ci', ok: false }),
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created: true })
+		);
+		const parts = partsOf(recovered, null);
+		expect(parts.map((p) => [p.name, p.state, p.past])).toEqual([
+			['Start', 'failed', true],
+			['Ticket #1', 'done', false],
+			['Draft pull request', 'done', false]
+		]);
+		const card = runCard(parts, entries);
+		expect(card).toContain('<g class="lb-is-failed lb-past"><a href="#part-1"');
+		expect(card).toContain('<tr class="lb-is-failed lb-past"><td><a href="#part-1"');
+		expect(card).toContain('data-first="part-3"');
+		// a part done before the failure does not get the build past it: Ticket #1 was thrown away after Ticket #2 was built, and nothing moved on
+		const ended = book(
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '2' }),
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '3' })
+		);
+		const endedParts = partsOf(ended, null);
+		expect(endedParts.map((p) => [p.name, p.state, p.past])).toEqual([
+			['Ticket #2', 'done', false],
+			['Ticket #1', 'failed', false],
+			['Ticket #3', 'neutral', false]
+		]);
+		const endedCard = runCard(endedParts, entries);
+		expect(endedCard).toContain('<g class="lb-is-failed"><a href="#part-2"');
+		expect(endedCard).toContain('<tr class="lb-is-failed"><td><a href="#part-2"');
+		expect(endedCard).toContain('data-first="part-2"');
 	});
 
 	it('draws each state with a mark of its own shape, and says it in words', () => {

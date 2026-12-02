@@ -35,6 +35,8 @@ export interface Part {
 	state: PartState;
 	// how it stands, in a few words
 	said: string;
+	// a part that failed which the build got past: a later part was done, handed to a person or is building now
+	past: boolean;
 }
 
 // The live build's step, as the part it works in.
@@ -197,10 +199,20 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	const parts = new Map<string, Part>();
 	let current: string | null = null;
 	let reviewed = false;
+	// where in the Logbook each part last took its standing
+	const settled = new Map<string, number>();
 	const into = (key: string, item: LogbookItem, at: number) => {
 		let part = parts.get(key);
 		if (part === undefined) {
-			part = { key, ...partOfKey(key), items: [], visits: 1, state: 'neutral', said: '' };
+			part = {
+				key,
+				...partOfKey(key),
+				items: [],
+				visits: 1,
+				state: 'neutral',
+				said: '',
+				past: false
+			};
 			parts.set(key, part);
 		} else if (current !== key) {
 			part.visits += 1;
@@ -224,6 +236,8 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 				const named = { ...pending, key: `step:${e.step}`, name: e.step };
 				parts.set(named.key, named);
 				current = named.key;
+				const was = settled.get('step:?');
+				if (was !== undefined) settled.set(named.key, was);
 			}
 		}
 		if (e.kind === 'review') reviewed = true;
@@ -234,6 +248,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		if (standing !== null && part !== undefined) {
 			part.state = standing.state;
 			part.said = standing.said;
+			settled.set(key, at);
 		}
 	});
 	for (const part of parts.values()) {
@@ -250,13 +265,26 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			items: [],
 			visits: 1,
 			state: 'live' as const,
-			said: ''
+			said: '',
+			past: false
 		};
 		part.state = 'live';
 		part.said = 'building now';
 		parts.set(key, part);
+		settled.set(key, Infinity);
 	}
-	return [...parts.values()];
+	const all = [...parts.values()];
+	for (const part of all) {
+		if (part.state !== 'failed') continue;
+		const failedAt = settled.get(part.key) ?? -1;
+		part.past = all.some(
+			(other) =>
+				other !== part &&
+				['done', 'handed', 'live'].includes(other.state) &&
+				(settled.get(other.key) ?? -1) > failedAt
+		);
+	}
+	return all;
 }
 
 const sessionsIn = (part: Part) =>
@@ -329,6 +357,9 @@ const MARK_W = 16;
 // how far outside its box the ring of the part in flight runs
 const RUN_GAP = 4;
 
+// How a part stands, as its class: a failure the build got past also says so, which quiets it.
+const stateClass = (part: Part) => `lb-is-${part.state}${part.past ? ' lb-past' : ''}`;
+
 // The id of a part's detail on the page.
 const partId = (at: number) => `part-${String(at + 1)}`;
 
@@ -356,7 +387,7 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 			return `<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
-	const group = ` class="lb-is-${part.state}${part.state === 'live' ? ' lb-now' : ''}"`;
+	const group = ` class="${stateClass(part)}${part.state === 'live' ? ' lb-now' : ''}"`;
 	// the part in flight wears a dashed ring just outside its box, which runs round it while the build works
 	const run =
 		part.state === 'live'
@@ -405,7 +436,7 @@ function tableHtml(parts: readonly Part[]): string {
 			const sessions = sessionsIn(p);
 			const time = timeOf(sessions);
 			return (
-				`<tr class="lb-is-${p.state}"><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
+				`<tr class="${stateClass(p)}"><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
 				`<td>${stateIcon(p.state)} ${escape(p.said)}</td><td>${String(sessions.length)}</td>` +
 				`<td>${dollars(costOf(sessions))}</td><td>${time === 0 ? '' : elapsed(time)}</td>` +
 				`<td>${escape(roundsText(p) ?? '')}</td></tr>`
@@ -464,10 +495,12 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 	);
 }
 
-// The part a page opens on: the one building now, else the last.
+// The part a page opens on: the one building now, else the last failure that ended the build, else the last.
 const openAt = (parts: readonly Part[]) => {
 	const live = parts.findIndex((p) => p.state === 'live');
-	return live >= 0 ? live : parts.length - 1;
+	if (live >= 0) return live;
+	const ended = parts.findLastIndex((p) => p.state === 'failed' && !p.past);
+	return ended >= 0 ? ended : parts.length - 1;
 };
 
 // The run card: the map of the build's parts, the table of the same, the legend, and the open part's entries.

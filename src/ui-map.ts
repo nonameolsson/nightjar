@@ -108,19 +108,23 @@ export const MAP_SCRIPT = `
 let mapChosen = null;
 let mapView = null;
 const mapLoop = () => document.querySelector('.wf-loop');
-// whether the map runs on past the region's right edge, which fades it there
+// whether the map runs on past the region's left or right edge, which fades it on that side
 function mapEdge() {
 	const region = document.querySelector('.wf-map');
-	if (region) region.classList.toggle('wf-more', region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
+	if (!region) return;
+	region.classList.toggle('wf-less', region.scrollLeft > 1);
+	region.classList.toggle('wf-more', region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
 }
-// scrolls the map sideways so the open box shows, unless it shows already
+// scrolls the map sideways so the open box shows clear of the edges' fades, in the middle of the region, unless it shows already
 function mapReveal() {
 	const region = document.querySelector('.wf-map');
 	const box = region ? region.querySelector('a.wm-on') : null;
 	if (!region || !box) return;
 	const b = box.getBoundingClientRect();
 	const r = region.getBoundingClientRect();
-	if (r.left > b.left || b.right > r.right) region.scrollLeft += b.left - r.left - 24;
+	const fade = 56;
+	const clipped = (r.left + fade > b.left && region.scrollLeft > 1) || (b.right > r.right - fade && region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
+	if (clipped) region.scrollLeft += b.left + b.width / 2 - (r.left + r.width / 2);
 	mapEdge();
 }
 function mapSelect(id, reveal = true) {
