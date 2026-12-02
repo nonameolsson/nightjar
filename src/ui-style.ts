@@ -534,6 +534,8 @@ header + .meta { margin: 2px 0 0; }
 .mat button.fold:hover { background: var(--bg); border-color: var(--h); color: var(--ink); }
 .mat .entry { border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); }
 .mat .entry:hover { border-color: var(--h); }
+/* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
+.mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
 tbody tr[data-state] { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); }
 .chips button[data-chip] { --h: var(--blue); border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); color: var(--ink); }
@@ -577,13 +579,10 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 @keyframes scrim-in { from { opacity: 0; } }
 @keyframes panel-in { from { opacity: 0.35; transform: translateY(4px); } }
 @keyframes away-in { from { opacity: 0; transform: translateY(-6px); } }
-/* Work in flight moves: every half-filled building mark turns like a dial, the ring's arc runs round its track, a running Step's fill shuttles, and the Table's building dot blips; a mark in a Key stands still, and a Building Mat with nothing in it does not turn */
-.egg.building, .mat[data-state="building"]:has(.entry) .tab::before, .steps > li.building::before, .book > li.live::before, .lb-turn { animation: turn 1.6s linear infinite; }
-.lb-turn { transform-box: fill-box; transform-origin: center; }
+/* Work in flight moves, once per building Feature: the progress ring's arc runs round its track; a card with no ring (no Tickets counted) and a Table row shuttle the running Step's fill instead. Every other building mark stands still, and a Logbook's one loop is the dashed ring round its part in flight */
 .ring-run { animation: turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-linecap: round; stroke-opacity: 0.8; stroke-width: 2; transform-box: fill-box; transform-origin: center; }
-:is(.entry.building, tr[data-state="building"]) .seg.running { animation: shuttle 1.1s ease-in-out infinite alternate; }
-tr[data-state="building"] td.col-state::before { animation: blip 2s ease-out infinite; }
-:is(.legend, .key) :is(.egg.building, .lb-turn) { animation: none; }
+.lb-standing .ring-run { animation: none; display: none; }
+:is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: shuttle 1.1s ease-in-out infinite alternate; }
 @keyframes turn { to { transform: rotate(1turn); } }
 @keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
@@ -636,5 +635,5 @@ tr[data-state="building"] td.col-state::before { animation: blip 2s ease-out inf
 	.split dl div { grid-template-columns: 1fr; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .egg.building, .mat[data-state="building"]:has(.entry) .tab::before, .steps > li.building::before, .book > li.live::before, .lb-turn { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building, tr[data-state="building"]) .seg.running { animation: none; } tr[data-state="building"] td.col-state::before { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
 `;

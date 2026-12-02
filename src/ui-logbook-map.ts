@@ -286,7 +286,7 @@ function roundsText(part: Part): string | null {
 	return part.visits > 1 ? `×${String(part.visits)} visits` : null;
 }
 
-// A part's mark, centred on (cx, cy): a filled disc for done, a half-filled ring for building that turns, a disc with a bang for handed to a person, a ring with a cross for failed, a small dot for anything else. Each a shape of its own, so no hue alone tells them apart.
+// A part's mark, centred on (cx, cy): a filled disc for done, a half-filled ring for building, a disc with a bang for handed to a person, a ring with a cross for failed, a small dot for anything else. Each a shape of its own, so no hue alone tells them apart.
 export function stateMark(state: PartState, cx: number, cy: number): string {
 	const c = `cx="${n(cx)}" cy="${n(cy)}"`;
 	switch (state) {
@@ -294,8 +294,8 @@ export function stateMark(state: PartState, cx: number, cy: number): string {
 			return `<circle class="lb-done" ${c} r="5"/>`;
 		case 'live':
 			return (
-				`<g class="lb-turn"><circle class="lb-live" ${c} r="4.5"/>` +
-				`<path class="lb-live-half" d="M${n(cx)} ${n(cy - 4.5)}A4.5 4.5 0 0 1 ${n(cx)} ${n(cy + 4.5)}Z"/></g>`
+				`<circle class="lb-live" ${c} r="4.5"/>` +
+				`<path class="lb-live-half" d="M${n(cx)} ${n(cy - 4.5)}A4.5 4.5 0 0 1 ${n(cx)} ${n(cy + 4.5)}Z"/>`
 			);
 		case 'handed':
 			return (

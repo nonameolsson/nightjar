@@ -268,22 +268,22 @@
 			{
 				"name": "blip",
 				"value": "2s ease-out infinite",
-				"purpose": "The live dot's expanding ring, and a building row's dot in the Table; off under prefers-reduced-motion."
+				"purpose": "The live dot's expanding ring; off under prefers-reduced-motion."
 			},
 			{
 				"name": "turn",
 				"value": "1.6s linear infinite",
-				"purpose": "A building mark's half-fill turning like a dial, and the progress ring's running arc; only on work in flight, never in a Key; off under prefers-reduced-motion."
+				"purpose": "The progress ring's running arc on a building card: the one loop per building Feature; the Logbook's Building now line hides it; off (and hidden) under prefers-reduced-motion."
 			},
 			{
 				"name": "march",
 				"value": "1.2s linear infinite",
-				"purpose": "The dashed ring round a Logbook map's part in flight, running round its box; off under prefers-reduced-motion."
+				"purpose": "The dashed ring round a Logbook map's part in flight, running round its box: the Logbook page's one loop; off under prefers-reduced-motion."
 			},
 			{
 				"name": "shuttle",
 				"value": "1.1s ease-in-out infinite alternate",
-				"purpose": "A building Feature's running Steps bar segment sliding its half-fill side to side; off under prefers-reduced-motion."
+				"purpose": "The running Steps bar segment sliding its half-fill side to side, only where a building Feature has no ring: a building card with no Tickets counted, and a building Table row; off under prefers-reduced-motion."
 			}
 		],
 		"breakpoints": [
