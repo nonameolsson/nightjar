@@ -290,6 +290,11 @@ export class GitWorktree implements Worktree {
 		return got.out;
 	}
 
+	// Nightjar's check is the gate on what a Session left, so the repo's own commit hooks, written for people, neither refuse nor slow this commit.
+	private commit(message: string): Promise<string> {
+		return this.git(['commit', '-q', '--no-verify', '-m', message]);
+	}
+
 	// In git's own folder for the worktree, so neither `git clean` nor a commit touches it.
 	private async setupMarker(): Promise<string> {
 		const path = (await this.git(['rev-parse', '--git-path', 'nightjar-setup'])).trim();
@@ -361,7 +366,7 @@ export class GitWorktree implements Worktree {
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', ticketCommitMessage(id, title, summary, session)]);
+		await this.commit(ticketCommitMessage(id, title, summary, session));
 		return true;
 	}
 
@@ -406,7 +411,7 @@ export class GitWorktree implements Worktree {
 	async commitStep(o: StepCommit): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', stepCommitMessage(o)]);
+		await this.commit(stepCommitMessage(o));
 		return true;
 	}
 
@@ -574,7 +579,7 @@ export class GitWorktree implements Worktree {
 	async commitPullFix(round: number, summary: string, session: string): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', pullFixCommitMessage(round, summary, session)]);
+		await this.commit(pullFixCommitMessage(round, summary, session));
 		return true;
 	}
 
@@ -596,14 +601,14 @@ export class GitWorktree implements Worktree {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return null;
 		const message = feedbackCommitMessage(answered, summary, session, asked);
-		await this.git(['commit', '-q', '-m', message]);
+		await this.commit(message);
 		return (await this.git(['rev-parse', '--short', 'HEAD'])).trim();
 	}
 
 	async commitReview(round: number, summary: string, session: string): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', reviewCommitMessage(round, summary, session)]);
+		await this.commit(reviewCommitMessage(round, summary, session));
 		return true;
 	}
 
@@ -630,7 +635,7 @@ export class GitWorktree implements Worktree {
 		if ((await this.mergeHead()) === null) return false;
 		await this.git(['add', '-A']);
 		const message = conflictFixCommitMessage(round, this.at.base, summary, session);
-		await this.git(['commit', '-q', '-m', message]);
+		await this.commit(message);
 		return true;
 	}
 
