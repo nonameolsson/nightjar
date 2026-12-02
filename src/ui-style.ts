@@ -436,6 +436,8 @@ header + .meta { margin: 2px 0 0; }
 .wf-map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wf-table { margin-top: 12px; }
 .wf-table td:nth-child(4) { white-space: normal; }
+/* a Logbook's fourth column is its parts' cost, a figure or a few words while a Session runs, which stays on one line like the rest of the row */
+.lb-table td:nth-child(4) { white-space: nowrap; }
 .wf-row-off td { color: var(--muted); }
 .wf-table tr:has(a.wm-on) { background: var(--surface-2); }
 .wf-table a.wm-on { font-weight: 600; }

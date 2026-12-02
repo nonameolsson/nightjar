@@ -292,6 +292,99 @@ describe('the run card', () => {
 		expect(endedCard).toContain('data-first="part-2"');
 	});
 
+	it('says in words what came of a failure the build got past: passed when the Logbook shows it ran again, else went on', () => {
+		// the Start's own setup ran again and passed
+		const rerun = book(
+			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+			decision({ kind: 'setup', command: 'npm ci', ok: false }),
+			decision({ kind: 'setup', command: 'npm ci', ok: true }),
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		const passed = partsOf(rerun, null);
+		expect(passed[0]?.then).toBe('then passed');
+		expect(passed[1]?.then).toBeNull();
+		const card = runCard(passed, entries);
+		// the box says it on a line of its own, the row and the panel in one
+		expect(card).toContain('>setup failed, </tspan><tspan class="wm-who wm-then" x="');
+		expect(card).toContain('>then passed </tspan>');
+		expect(card).toContain('</svg> setup failed, then passed</td>');
+		const opened = card.replace(
+			' id="part-1" aria-label="Start" hidden',
+			' id="part-1" aria-label="Start"'
+		);
+		expect(opened).toContain('<p class="wf-box-who">');
+		expect(opened).toMatch(/<p class="wf-box-who"><svg[^]*?<\/svg>setup failed, then passed<\/p>/);
+		// a Ticket thrown away which the build went on past, with no run of its own again
+		const onward = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '2' })
+		);
+		const went = partsOf(onward, null);
+		expect(went[0]?.then).toBe('then went on');
+		expect(runCard(went, entries)).toContain('</svg> thrown away, then went on</td>');
+		// a failure that ended the build says nothing more
+		const ended = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' })
+		);
+		expect(partsOf(ended, null)[0]?.then).toBeNull();
+		expect(runCard(partsOf(ended, null), entries)).not.toContain('then ');
+	});
+
+	it('shows the running Session of the part building now, never a zero: running, its ticking time, and its cost when it ends', () => {
+		const live = {
+			kind: 'building',
+			ticket: '2',
+			step: 'build',
+			startedAt: '2026-01-01T10:00:00.000Z'
+		} as Building;
+		const started = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '2' })
+		);
+		const card = runCard(partsOf(started, live), entries);
+		const panel = card.split('id="part-2"')[1] ?? '';
+		expect(panel).toContain('<dt>Sessions</dt><dd>1 running</dd>');
+		expect(panel).toContain('<dt>Cost</dt><dd>known when it ends</dd>');
+		expect(panel).toContain(
+			'<dt>Time in Sessions</dt><dd><time data-since="2026-01-01T10:00:00.000Z"></time> running</dd>'
+		);
+		expect(panel).toContain('<dt>Rounds</dt><dd>1</dd>');
+		expect(panel).not.toContain('$0.00');
+		expect(panel).not.toContain('<dd>0</dd>');
+		expect(panel).not.toContain('<dd>none</dd>');
+		expect(card).toContain('>Session running</tspan>');
+		const row = card.match(/<tr class="lb-is-live">.*?<\/tr>/)?.[0] ?? '';
+		expect(row).toContain('<td>1 running</td><td>known when it ends</td>');
+		expect(row).toContain('<time data-since="2026-01-01T10:00:00.000Z"></time> running');
+		// with Sessions done in it already, it counts them and their cost, and the running one beside them
+		const again = book(
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			session({ ticket: '2', costUsd: 1.2, durationMs: 360_000 }),
+			decision({ kind: 'checkRed', report: 'x', round: 1, rounds: 3, ticket: '2' })
+		);
+		const fixing = { ...live, step: 'fix' } as Building;
+		const more = runCard(partsOf(again, fixing), entries);
+		expect(more).toContain('<dt>Sessions</dt><dd>1 done, 1 running</dd>');
+		expect(more).toContain('<dt>Cost</dt><dd>$1.20, more when it ends</dd>');
+		expect(more).toContain(
+			'<dt>Time in Sessions</dt><dd>6m 00s done, <time data-since="2026-01-01T10:00:00.000Z"></time> running</dd>'
+		);
+		expect(more).toContain('>1 done, 1 running</tspan>');
+	});
+
+	it('writes every figure in a part as a digit', () => {
+		const card = runCard(partsOf(whole(), null), entries);
+		expect(card).toContain('<dt>Rounds</dt><dd>1</dd>');
+		expect(card).not.toContain('<dd>one</dd>');
+	});
+
 	it('draws each state with a mark of its own shape, and says it in words', () => {
 		const card = runCard(partsOf(whole(), null), entries);
 		expect(card).toMatch(/<circle class="lb-done"/);

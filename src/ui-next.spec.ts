@@ -316,7 +316,7 @@ describe('what each Standing adds to its card', () => {
 		});
 		const html = page(await read(t));
 		const card = cardOf(html, 'building', 'Sixteen');
-		expect(card).toContain('Ticket 3 of 3, Review round, round 1 of 2');
+		expect(card).toContain('Ticket #3 (3 of 3), Review round, round 1 of 2');
 		expect(card).toContain(`data-since="${minutesAgo(90)}"`);
 	});
 

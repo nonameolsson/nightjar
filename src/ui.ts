@@ -324,12 +324,15 @@ function overviewQueue(all: Features, lists: Lists, links: Links): string {
 	return overviewSection('queue', all.queue?.length ?? null, body, refreshed);
 }
 
-// Where a build stands, in words: `Ticket 2 of 3, step, round 1 of 2`.
+// Where a build stands, in words: `Ticket #3 (2 of 3), build, round 1 of 2`. The Ticket leads by its id, as every list names it, and its place among the Feature's Tickets follows in brackets, so the place never reads as an id.
 // `brief`, for a card: a build's question round only once it has asked, as its first says nothing; any other step's round still shows.
 function stepLine(doing: Building, brief = false): string {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
-	const where = at < 0 ? '' : `Ticket ${String(at + 1)} of ${String(tickets.length)}, `;
+	const where =
+		at < 0
+			? ''
+			: `Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${String(at + 1)} of ${String(tickets.length)}), `;
 	const first = brief && doing.step === 'build' && doing.round === 1;
 	const round =
 		doing.round === null || doing.rounds === null || first
@@ -2511,6 +2514,13 @@ remember();
 // The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
 const LOGBOOK_SCRIPT = `
 const panels = document.getElementById('panels');
+const two = ${String(two)};
+const elapsed = ${String(elapsed)};
+// the running Session's time, from when its step began
+function tick() {
+	const now = Date.now();
+	for (const t of panels.querySelectorAll('time[data-since]')) t.textContent = elapsed(now - Date.parse(t.dataset.since));
+}
 new EventSource(panels.dataset.events).onmessage = (e) => {
 	const opened = Array.from(panels.querySelectorAll('details[open]')).map((d) => d.dataset.key);
 	const was = document.activeElement;
@@ -2524,7 +2534,10 @@ new EventSource(panels.dataset.events).onmessage = (e) => {
 		: fold ? Array.from(panels.querySelectorAll('details[data-key]')).find((d) => d.dataset.key === fold)?.querySelector('summary')
 		: null;
 	if (back) back.focus();
+	tick();
 };
+tick();
+setInterval(tick, 1000);
 `;
 
 // A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again.

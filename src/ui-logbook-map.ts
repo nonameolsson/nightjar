@@ -37,6 +37,10 @@ export interface Part {
 	said: string;
 	// a part that failed which the build got past: a later part was done, handed to a person or is building now
 	past: boolean;
+	// what came of a failure the build got past, in words: `then passed` when the part itself ran again and passed (a setup run again), else `then went on`; null for any other part
+	then: string | null;
+	// the part building now: when its step began, from status, as the ledger has no line for its running Session yet
+	since?: string;
 }
 
 // The live build's step, as the part it works in.
@@ -211,7 +215,8 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 				visits: 1,
 				state: 'neutral',
 				said: '',
-				past: false
+				past: false,
+				then: null
 			};
 			parts.set(key, part);
 		} else if (current !== key) {
@@ -266,10 +271,12 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			visits: 1,
 			state: 'live' as const,
 			said: '',
-			past: false
+			past: false,
+			then: null
 		};
 		part.state = 'live';
 		part.said = 'building now';
+		part.since = live.startedAt;
 		parts.set(key, part);
 		settled.set(key, Infinity);
 	}
@@ -283,6 +290,13 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 				['done', 'handed', 'live'].includes(other.state) &&
 				(settled.get(other.key) ?? -1) > failedAt
 		);
+		if (!part.past) continue;
+		// the Logbook shows the part ran again and passed only for a setup that failed and then passed
+		const passed = part.items.some(
+			({ item, at }) =>
+				at > failedAt && item.kind === 'decision' && item.entry.kind === 'setup' && item.entry.ok
+		);
+		part.then = passed ? 'then passed' : 'then went on';
 	}
 	return all;
 }
@@ -297,6 +311,44 @@ const timeOf = (sessions: readonly LoggedSession[]) =>
 	sessions.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
 
 const sessionsWord = (count: number) => (count === 1 ? '1 Session' : `${String(count)} Sessions`);
+
+// How a part stands in words: a failure the build got past also says what came of it.
+const saidText = (part: Part) => (part.then === null ? part.said : `${part.said}, ${part.then}`);
+
+// A part's Sessions, cost and time, as its panel and its row say them. The part building now also has its running Session, which the ledger has no line for until it ends: it counts as running, its time ticks from when its step began, and its cost waits for its end, so no zero stands for it.
+function sessionsText(part: Part, sessions: readonly LoggedSession[]): string {
+	if (part.state !== 'live') return String(sessions.length);
+	return sessions.length === 0 ? '1 running' : `${String(sessions.length)} done, 1 running`;
+}
+
+function costText(part: Part, sessions: readonly LoggedSession[]): string {
+	if (part.state !== 'live') return dollars(costOf(sessions));
+	return sessions.length === 0
+		? 'known when it ends'
+		: `${dollars(costOf(sessions))}, more when it ends`;
+}
+
+// `none` is what a part with no time in Sessions says.
+function timeHtml(part: Part, sessions: readonly LoggedSession[], none: string): string {
+	const time = timeOf(sessions);
+	const done = time === 0 ? none : elapsed(time);
+	if (part.state !== 'live' || part.since === undefined) return done;
+	const running = `<time data-since="${escape(part.since)}"></time> running`;
+	return sessions.length === 0 ? running : `${elapsed(time)} done, ${running}`;
+}
+
+// The map box's last line: its Sessions and their cost, or that its Session is running.
+function noteText(part: Part, sessions: readonly LoggedSession[]): string {
+	if (part.state === 'live') {
+		return sessions.length === 0 ? 'Session running' : `${String(sessions.length)} done, 1 running`;
+	}
+	return sessions.length === 0
+		? 'no Session'
+		: `${sessionsWord(sessions.length)} · ${dollars(costOf(sessions))}`;
+}
+
+// How many text lines a part's box holds: its name, how it stands, what came of a failure the build got past, and its Sessions.
+const boxLines = (part: Part) => nameLines(part.name).length + (part.then === null ? 2 : 3);
 
 // The rounds a part went round, as its loop says them: a Ticket's Quick rounds and fix rounds, another part's Sessions past its first, or else its visits.
 function roundsText(part: Part): string | null {
@@ -368,22 +420,15 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 	const names = nameLines(part.name);
 	const lines = [
 		...names.map((text) => ({ cls: 'wm-name', text })),
-		{ cls: 'wm-who', text: part.said },
-		{
-			cls: 'wm-note',
-			text:
-				sessions.length === 0
-					? part.state === 'live'
-						? 'Session running'
-						: 'no Session'
-					: `${sessionsWord(sessions.length)} · ${dollars(costOf(sessions))}`
-		}
+		{ cls: 'wm-who', text: part.then === null ? part.said : `${part.said},` },
+		...(part.then === null ? [] : [{ cls: 'wm-who wm-then', text: part.then }]),
+		{ cls: 'wm-note', text: noteText(part, sessions) }
 	];
 	const base = (i: number) => top + PAD + 12 + i * LINE;
 	const spans = lines
 		.map(({ cls, text }, i) => {
 			const space = i < lines.length - 1 ? ' ' : '';
-			const left = cls === 'wm-who' ? x + PAD + MARK_W : x + PAD;
+			const left = cls.startsWith('wm-who') ? x + PAD + MARK_W : x + PAD;
 			return `<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
@@ -403,7 +448,7 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 }
 
 function mapSvg(parts: readonly Part[]): string {
-	const height = PAD * 2 + (Math.max(...parts.map((p) => nameLines(p.name).length)) + 2) * LINE;
+	const height = PAD * 2 + Math.max(...parts.map(boxLines)) * LINE;
 	const looped = parts.some((p) => roundsText(p) !== null);
 	const top = looped ? LOOPS_TOP : BARE_TOP;
 	const mid = top + height / 2;
@@ -434,17 +479,16 @@ function tableHtml(parts: readonly Part[]): string {
 	const rows = parts
 		.map((p, i) => {
 			const sessions = sessionsIn(p);
-			const time = timeOf(sessions);
 			return (
 				`<tr class="${stateClass(p)}"><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
-				`<td>${stateIcon(p.state)} ${escape(p.said)}</td><td>${String(sessions.length)}</td>` +
-				`<td>${dollars(costOf(sessions))}</td><td>${time === 0 ? '' : elapsed(time)}</td>` +
+				`<td>${stateIcon(p.state)} ${escape(saidText(p))}</td><td>${sessionsText(p, sessions)}</td>` +
+				`<td>${costText(p, sessions)}</td><td>${timeHtml(p, sessions, '')}</td>` +
 				`<td>${escape(roundsText(p) ?? '')}</td></tr>`
 			);
 		})
 		.join('');
 	return (
-		'<div class="scroll wf-table"><table><thead><tr><th>Part</th><th>State</th><th>Sessions</th><th>Cost</th><th>Time</th><th>Rounds</th></tr></thead>' +
+		'<div class="scroll wf-table lb-table"><table><thead><tr><th>Part</th><th>State</th><th>Sessions</th><th>Cost</th><th>Time</th><th>Rounds</th></tr></thead>' +
 		`<tbody>${rows}</tbody></table></div>`
 	);
 }
@@ -473,7 +517,6 @@ export type EntriesHtml = (items: Part['items'], key: string) => string;
 
 function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml): string {
 	const sessions = sessionsIn(part);
-	const time = timeOf(sessions);
 	const field = (label: string, value: string) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
 	const rounds = roundsText(part);
 	const list =
@@ -483,12 +526,12 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 	return (
 		`<section class="wf-box" id="${partId(at)}" aria-label="${escape(part.name)}"${open ? '' : ' hidden'}>` +
 		`<h3>${escape(part.name)}</h3>` +
-		`<p class="wf-box-who">${stateIcon(part.state)}${escape(part.said)}</p>` +
+		`<p class="wf-box-who">${stateIcon(part.state)}${escape(saidText(part))}</p>` +
 		'<dl class="wf-facts">' +
-		field('Sessions', String(sessions.length)) +
-		field('Cost', dollars(costOf(sessions))) +
-		field('Time in Sessions', time === 0 ? 'none' : elapsed(time)) +
-		field('Rounds', escape(rounds ?? 'one')) +
+		field('Sessions', sessionsText(part, sessions)) +
+		field('Cost', costText(part, sessions)) +
+		field('Time in Sessions', timeHtml(part, sessions, 'none')) +
+		field('Rounds', escape(rounds ?? '1')) +
 		'</dl>' +
 		list +
 		'</section>'

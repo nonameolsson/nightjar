@@ -406,8 +406,9 @@ describe('nightjar ui page', () => {
 		expect(page).toContain('#272');
 		expect(page).toContain('Custom &#60;views&#62;');
 		expect(page).toContain('data-since="2026-10-30T06:48:00.000Z"');
-		expect(page).toContain('Ticket 2 of 3');
-		expect(page).toContain('build, round 1 of 3');
+		// the Ticket leads by its id, as the list beside it names it, and its place follows in brackets
+		expect(page).toContain('Ticket #3 (2 of 3), build, round 1 of 3');
+		expect(page).not.toContain('Ticket 2 of 3');
 		expect(page).toContain('$1.18');
 		expect(page).toContain('Views list');
 		expect(page).toContain('waits for #3');
@@ -1255,7 +1256,7 @@ describe('nightjar ui board', () => {
 		for (const name of ['Shelf', 'Queue', 'Building', 'Waiting on you', 'Pull request', 'Merged'])
 			expect(page).toContain(`<h2>${name}</h2>`);
 		expect(page).toContain('Exports');
-		expect(page).toContain('Ticket 2 of 3, build, round 1 of 3');
+		expect(page).toContain('Ticket #7 (2 of 3), build, round 1 of 3');
 		expect(page).toContain('<li class="built"><i class="egg built"></i>');
 		expect(page).toContain('Webhooks');
 		expect(page).toContain('Facets <small>needs info</small>');
@@ -1346,7 +1347,7 @@ describe('nightjar ui board', () => {
 		);
 		expect(card).not.toContain('egg need');
 		// a build's first question round says nothing, so the card leaves it out
-		expect(card).toContain('Ticket 2 of 4, build<');
+		expect(card).toContain('Ticket #7 (2 of 4), build<');
 		expect(page).toMatch(/waiting on you<\/span> <b>0<\/b>/);
 		// the drawer names why it waits, without saying a person is needed
 		expect(page).toContain('Facets <small>blocked by #7</small>');
@@ -1683,7 +1684,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		const panel = page.split('<aside class="detail"')[1]?.split('</aside>')[0] ?? '';
-		expect(panel).toContain('Ticket 2 of 3, build, round 1 of 3');
+		expect(panel).toContain('Ticket #2 (2 of 3), build, round 1 of 3');
 		expect(panel.indexOf('First')).toBeLessThan(panel.indexOf('Second'));
 		expect(panel.indexOf('Second')).toBeLessThan(panel.indexOf('Third'));
 		expect(panel).toContain('waits for #2');
@@ -3492,7 +3493,7 @@ describe('nightjar ui Logbook page', () => {
 		);
 		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
 		const live = page.split('<li class="live">')[1] ?? '';
-		expect(live).toContain('<span class="label">Building now</span> Ticket 1 of 1, build');
+		expect(live).toContain('<span class="label">Building now</span> Ticket #267 (1 of 1), build');
 		expect(live).toContain('<a class="open" href="/sessions/sess-3">Open this Session</a>');
 		expect(page.indexOf('Draft pull request opened')).toBeLessThan(page.indexOf('class="live"'));
 		// where it stands leads with the ring of its Tickets: none of one built yet
@@ -3575,7 +3576,7 @@ describe('nightjar ui Logbook page', () => {
 		await reader.cancel();
 	});
 
-	it('keeps a fold the person opened open, and their focus, when the Logbook comes again', async () => {
+	it('keeps a fold the person opened open, and their focus, when the Logbook comes again, and ticks the running Session', async () => {
 		seed();
 		await open();
 		const page = (await get('/features/261')).text;
@@ -3594,6 +3595,12 @@ describe('nightjar ui Logbook page', () => {
 		};
 		const again = { dataset: { key: 'i3' }, open: false, querySelector: () => summary };
 		const other = { dataset: { key: 'i2' }, open: false, querySelector: () => null };
+		// the running Session's time, which the page ticks from when its step began
+		const clock = {
+			dataset: { since: new Date(Date.now() - 65_000).toISOString() },
+			textContent: ''
+		};
+		let every = 0;
 		const panels = {
 			dataset: { events: '/features/261/events' },
 			// no map in this stand-in, so no sideways scroll to keep
@@ -3605,10 +3612,14 @@ describe('nightjar ui Logbook page', () => {
 			querySelectorAll: (sel: string) => {
 				if (sel === 'details[open]') return state === 'before' ? [opened] : [];
 				if (sel === 'details[data-key]') return state === 'after' ? [other, again] : [opened];
+				if (sel === 'time[data-since]') return [clock];
 				return [];
 			}
 		};
 		runInNewContext(code, {
+			setInterval: (_: () => void, ms: number) => {
+				every = ms;
+			},
 			document: {
 				getElementById: () => panels,
 				activeElement: { tagName: 'SUMMARY', parentNode: opened }
@@ -3623,6 +3634,8 @@ describe('nightjar ui Logbook page', () => {
 			}
 		});
 		expect(url).toBe('/features/261/events');
+		expect(clock.textContent).toMatch(/^1m 0[56]s$/);
+		expect(every).toBe(1000);
 		message?.({ data: JSON.stringify('<p>again</p>') });
 		expect(swapped).toBe('<p>again</p>');
 		expect(again.open).toBe(true);
