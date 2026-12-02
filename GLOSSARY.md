@@ -164,7 +164,11 @@ _Avoid_: bot, AI, model, worker
 
 **Session**:
 One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
-_Avoid_: run, conversation, chat, job
+_Avoid_: run, conversation, chat, job, trace
+
+**Move**:
+One thing the Coding agent does in a Session: a stretch of its own words, or one call of a tool with what came back. A Session is its Moves, in order.
+_Avoid_: step, event, span, action, turn
 
 **Logbook**:
 Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
