@@ -2048,7 +2048,7 @@ const PAGE = (panels: string, links: Links) => {
 <body>
 <a class="skip" href="#panels">Skip to Features</a>
 <p id="live" class="sr" role="status"></p>
-<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links, true)}</div>
+<div class="bar"><p class="mark">💩 nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
 <section id="away" aria-label="While you were away" hidden></section>
 <div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="board" tabindex="-1">${main}</main></div>
@@ -2511,7 +2511,7 @@ function shell(
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
+<div class="bar"><p class="mark">💩 nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}>${main}</main></div>
 <script>
 const scroller = document.getElementById('scroll');

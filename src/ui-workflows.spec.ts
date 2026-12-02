@@ -369,7 +369,11 @@ describe('nightjar ui Workflows page', () => {
 		expect(board).toMatch(
 			/<nav class="elsewhere" aria-label="Open elsewhere"><a class="open" href="\/workflows">Workflows<\/a>/
 		);
+		// both bars lead with the wordmark; the tab's title keeps the bare name
+		expect(board).toContain('<p class="mark">💩 nightjar</p>');
+		expect(board).toContain('<title>nightjar</title>');
 		const html = await page();
+		expect(html).toContain('<p class="mark">💩 nightjar</p>');
 		expect(html).toContain('<title>nightjar: Workflows</title>');
 		expect(html).toContain(
 			'<nav aria-label="Pages"><a class="open" href="/">Back to the Board</a></nav>'
