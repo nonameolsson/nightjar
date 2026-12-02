@@ -1,4 +1,4 @@
-// A Feature's `**Repo:**` line through runNightjar, over a fake Azure DevOps and the machine of stand-ins: a run keeps the Features that name its repo or none, and skips one that names another.
+// A Feature's `**Repo:**` line through runNightjar, over a fake Azure DevOps and the machine of stand-ins: a run keeps the Features that name its repo, another repo of its project, or none, and skips one that names a repo of another project. Building in the other repo is in many-repos.spec.ts.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -91,20 +91,29 @@ describe('a run in one repo and a Feature’s Repo line', () => {
 		expect(writes()).toEqual([]);
 	});
 
-	it('would skip a Feature that names another repo, and says why', async () => {
-		world('**Repo:** other-app');
+	// a repo of another project, which a run in this one never builds in
+	const ELSEWHERE = 'Tailspin/other-app';
+	const elsewhere = `its \`**Repo:**\` line names \`${ELSEWHERE}\`, which is not a repo of \`contoso/Fabrikam\`, the project this run builds in`;
+
+	it('would skip a Feature that names a repo of another project, and says why', async () => {
+		world(`**Repo:** ${ELSEWHERE}`);
 		expect(await run(['doctor'])).toBe(0);
-		expect(out).toContain(
-			`nightjar: would skip #1 One escape: its \`**Repo:**\` line names \`other-app\`, and this run builds in \`${OWN}\``
-		);
+		expect(out).toContain(`nightjar: would skip #1 One escape: ${elsewhere}`);
 		expect(out.join('\n')).not.toContain('would build');
 		expect(writes()).toEqual([]);
 	});
 
-	it('skips a Feature that names another repo: it keeps its Go and Signals, and nothing is pushed or commented', async () => {
-		const feature = world('**Repo:** other-app');
+	it('would build a Feature that names another repo of its project, and says which', async () => {
+		world('**Repo:** other-app');
+		expect(await run(['doctor'])).toBe(0);
+		expect(out).toContain('nightjar: would build #1 One escape in contoso/Fabrikam/other-app');
+		expect(writes()).toEqual([]);
+	});
+
+	it('skips a Feature that names a repo of another project: it keeps its Go and Signals, and nothing is pushed or commented', async () => {
+		const feature = world(`**Repo:** ${ELSEWHERE}`);
 		expect(await run(['--once'])).toBe(0);
-		const why = `its \`**Repo:**\` line names \`other-app\`, and this run builds in \`${OWN}\``;
+		const why = elsewhere;
 		expect(out).toContain(`nightjar: skipped #1 One escape: ${why}`);
 		expect(ado.tagsOf(feature)).toEqual(['factory-go']);
 		expect(writes()).toEqual([]);
@@ -113,10 +122,12 @@ describe('a run in one repo and a Feature’s Repo line', () => {
 		expect(JSON.parse(logbook.trim())).toMatchObject({ kind: 'skipped', feature: '1', why });
 	});
 
-	it('refuses nightjar FEATURE for a Feature that names another repo, and changes nothing', async () => {
-		const feature = world('**Repo:** other-app');
+	it('refuses nightjar FEATURE for a Feature that names a repo of another project, and changes nothing', async () => {
+		const feature = world(`**Repo:** ${ELSEWHERE}`);
 		expect(await run(['1'])).toBe(2);
-		expect(err.join('\n')).toMatch(/#1 is skipped: its `\*\*Repo:\*\*` line names `other-app`/);
+		expect(err.join('\n')).toMatch(
+			/#1 is skipped: its `\*\*Repo:\*\*` line names `Tailspin\/other-app`.*Run Nightjar in that repo instead\./
+		);
 		expect(ado.tagsOf(feature)).toEqual(['factory-go']);
 		expect(writes()).toEqual([]);
 	});

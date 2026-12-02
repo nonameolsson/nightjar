@@ -284,6 +284,8 @@ export interface Setup extends WorkflowSettings {
 	readonly signals: SignalNames;
 	readonly limits: Limits;
 	readonly signal?: AbortSignal;
+	// why the repo the Feature names cannot be built in, such as a repo with no committed factory.json (docs/adr/0018): the Feature is handed back with it, with needs info, and no Ticket is started
+	readonly refused?: string;
 }
 
 export type FeatureOutcome =
@@ -474,7 +476,10 @@ async function startFeature(
 	// the Feature's start, before anything else reads the clock
 	const show = buildingOf(feature, deps.now);
 	const signals = signalsOf(tracker, feature.id, note);
-	const chosen = chooseWorkflow(setup, feature.body);
+	const chosen: ReturnType<typeof chooseWorkflow> =
+		setup.refused === undefined
+			? chooseWorkflow(setup, feature.body)
+			: { kind: 'refused', why: setup.refused };
 	note({
 		kind: 'buildStarted',
 		by: started === undefined ? 'go' : 'feedback',
@@ -502,7 +507,8 @@ async function startFeature(
 		}
 	}
 	if (chosen.kind === 'refused') {
-		const why = `its Workflow cannot be used: ${chosen.why}`;
+		const why =
+			setup.refused === undefined ? `its Workflow cannot be used: ${chosen.why}` : setup.refused;
 		return needsInfoStop(
 			deps,
 			{ feature, note, signals, tickets, built: new Set() },

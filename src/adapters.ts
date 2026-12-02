@@ -7,6 +7,7 @@ import {
 	azureDevOpsSignIn,
 	fetchRequest,
 	openAzureDevOps,
+	siblingRemote,
 	type AzureDevOpsApi,
 	type AzureDevOpsRequest,
 	type AzureDevOpsSignIn,
@@ -46,6 +47,19 @@ export interface Adapters {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
+	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0018); left out where the Code host reaches no other repo: only Azure Repos does
+	readonly sibling?: (repo: string) => SiblingRepo;
+}
+
+// Another repo of the Home repo's project on its Code host.
+export interface SiblingRepo {
+	readonly codeHost: CodeHost;
+	// what the ledger names the repo by
+	readonly repo: string;
+	// the repo as a Feature's `**Repo:**` line names it in full
+	readonly repoName: string;
+	// where git fetches the repo from, for a run that has not fetched it yet
+	readonly remote: () => Promise<string>;
 }
 
 // How a check's failure is said with its fix; one whose message says it already is kept as it is.
@@ -98,6 +112,8 @@ interface Machine {
 	readonly gh: GhRunner;
 	readonly env: Env;
 	readonly fromOrigin: (field: string) => Promise<string>;
+	// origin's URL, or null when the checkout has no origin
+	readonly origin: () => Promise<string | null>;
 	readonly azureDevOps: (organization: string) => AzureDevOpsApi;
 }
 
@@ -171,7 +187,7 @@ const TRACKERS: {
 
 type HostBundle = Pick<
 	Adapters,
-	'codeHost' | 'repo' | 'repoName' | 'reachCodeHost' | 'codeHostFix'
+	'codeHost' | 'repo' | 'repoName' | 'reachCodeHost' | 'codeHostFix' | 'sibling'
 > & {
 	// what the preflight line adds after the Tracker
 	readonly checkedTail: string;
@@ -220,17 +236,20 @@ const CODE_HOSTS: {
 		const { organization, project, repo } = spec;
 		const linked = t.organization !== undefined && sameName(t.organization, organization);
 		const referencesAs: ReferencesAs = linked ? 'work items' : 'text';
-		const codeHost = new AzureReposCodeHost(
-			m.azureDevOps(organization),
-			{
-				project,
-				repo,
-				referencesAs,
-				trusted: m.config.trusted,
-				trustedChecks: spec.trustedChecks
-			},
-			(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
-		);
+		const api = m.azureDevOps(organization);
+		const hostOf = (name: string) =>
+			new AzureReposCodeHost(
+				api,
+				{
+					project,
+					repo: name,
+					referencesAs,
+					trusted: m.config.trusted,
+					trustedChecks: spec.trustedChecks
+				},
+				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
+			);
+		const codeHost = hostOf(repo);
 		// Azure Repos reads #N as a work item of its own organization, so any other Ticket is named by its page
 		const page = t.page;
 		const fit = linked
@@ -238,10 +257,24 @@ const CODE_HOSTS: {
 			: page === undefined
 				? null
 				: (r: TicketReference) => ({ ...r, text: page(r.id) });
+		const sibling = (name: string): SiblingRepo => ({
+			codeHost: hostOf(name),
+			repo: `${organization}/${project}/${name}`,
+			repoName: `${organization}/${project}/${name}`,
+			// in the form origin is in, so the login that fetches the Home repo fetches this one; else where the Code host pushes
+			remote: async () => {
+				const origin = await m.origin();
+				return (
+					(origin === null ? null : siblingRemote(origin, name)) ??
+					api.at(`${encodeURIComponent(project)}/_git/${encodeURIComponent(name)}`)
+				);
+			}
+		});
 		return Promise.resolve({
 			codeHost,
 			repo: `${organization}/${project}/${repo}`,
 			repoName: `${organization}/${project}/${repo}`,
+			sibling,
 			reachCodeHost: () => codeHost.check(),
 			codeHostFix: asSaid,
 			checkedTail: `, Azure Repos ${organization}/${project}/${repo}`,
@@ -276,7 +309,14 @@ export async function makeAdapters(
 	seams: Seams = {}
 ): Promise<Adapters> {
 	const request = seams.request ?? fetchRequest;
-	let origin: string | null | undefined;
+	let url: string | null | undefined;
+	const originUrl = async () => {
+		if (url === undefined) {
+			const got = await run('git', ['remote', 'get-url', 'origin'], root, env);
+			url = got.ok ? got.out.trim() : null;
+		}
+		return url;
+	};
 	// one sign-in for every Azure DevOps Adapter, made when the first needs it
 	let signIn: AzureDevOpsSignIn | undefined;
 	const machine: Machine = {
@@ -288,11 +328,10 @@ export async function makeAdapters(
 			signals: config.signals,
 			...(config.trusted === undefined ? {} : { trusted: config.trusted })
 		},
+		origin: originUrl,
 		fromOrigin: async (field) => {
-			if (origin === undefined) {
-				const got = await run('git', ['remote', 'get-url', 'origin'], root, env);
-				origin = got.ok ? repoFromRemote(got.out) : null;
-			}
+			const got = await originUrl();
+			const origin = got === null ? null : repoFromRemote(got);
 			if (origin === null) {
 				throw new ConfigError(
 					`origin is not a GitHub repo; set ${field} to owner/name in factory.json`
@@ -323,6 +362,7 @@ export async function makeAdapters(
 		reachCodeHost: host.reachCodeHost,
 		codeHostFix: host.codeHostFix,
 		prepareSignals: t.prepareSignals,
-		writer
+		writer,
+		...(host.sibling === undefined ? {} : { sibling: host.sibling })
 	};
 }

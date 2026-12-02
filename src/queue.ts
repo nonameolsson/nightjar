@@ -19,7 +19,7 @@ import { faultStep, feedbackLimitStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook } from './logbook.js';
 import { markPublished, readyToPublish } from './publish.js';
-import { skipWhy } from './repo-line.js';
+import { manyRepos, otherRepo, repoOf, skipWhy, type RepoReach } from './repo-line.js';
 import type { Signal, SignalNames } from './signals.js';
 import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
 import {
@@ -49,8 +49,8 @@ export interface QueueDeps {
 	readonly tracker: Tracker;
 	// whose Features to build
 	readonly person: string;
-	// the repo the run builds in, as a Feature's `**Repo:**` line names it; a Feature whose line names another repo is skipped. Null or left out when the Code host names none, which skips none.
-	readonly repo?: string | null;
+	// the repos the run builds in, as a Feature's `**Repo:**` line names them, read afresh on each look: a Feature whose line names another repo is skipped, and so is one with no line where the run builds in more than one. Left out when the Code host names no repo, which skips none.
+	readonly reach?: () => RepoReach;
 	// where a skipped Feature's reason is written; left out, it is said alone
 	readonly logbook?: Logbook;
 	// `say` is the Slot's own, which marks each line with the Feature's id when the run holds several Slots; `portEnv` is the block of ports the Slot claimed for this work, when the repo reserves ports
@@ -141,7 +141,7 @@ export function feedbackPass(
 }
 
 // A revisit pass: the Code host's open drafts on Nightjar's branches, and one fix of a draft it takes.
-interface DraftsPass<O> {
+export interface DraftsPass<O> {
 	readonly drafts: () => Promise<NightjarDraft[]>;
 	readonly fix: (taken: RevisitedDraft, say: Say, portEnv?: PortEnv) => Promise<O>;
 }
@@ -275,14 +275,35 @@ export async function buildOne(
 	}
 }
 
-// The Features a run in `deps.repo` builds: those whose `**Repo:**` line names no other repo. Each one skipped is said, and written to its Logbook, once for each time it is added to `told`; it keeps its Go and its Signals, and nothing is pushed or commented. A line that names no repo is no skip: the build hands that Feature back with the fault.
+// Why the run skips each of `features`, by its id, as `deps.reach` says; none for a Feature it keeps.
+function skipsOf(
+	deps: Pick<QueueDeps, 'reach'>,
+	features: readonly { readonly id: ItemId; readonly body: string }[]
+): Map<ItemId, string> {
+	const reach = deps.reach?.() ?? null;
+	const many =
+		reach !== null &&
+		manyRepos(
+			reach,
+			features.map((f) => f.body)
+		);
+	const skips = new Map<ItemId, string>();
+	for (const f of features) {
+		const reason = skipWhy(f.body, reach, many);
+		if (reason !== null) skips.set(f.id, reason);
+	}
+	return skips;
+}
+
+// The Features the run builds: those whose `**Repo:**` line names a repo it builds in, and those with no line where it builds in one repo. Each one skipped is said, and written to its Logbook, once for each time it is added to `told`; it keeps its Go and its Signals, and nothing is pushed or commented. A line that names no repo is no skip: the build hands that Feature back with the fault.
 function inRepo<F extends { readonly id: ItemId; readonly title: string; readonly body: string }>(
-	deps: Pick<QueueDeps, 'repo' | 'say' | 'logbook' | 'now'>,
+	deps: Pick<QueueDeps, 'reach' | 'say' | 'logbook' | 'now'>,
 	features: readonly F[],
 	told: Set<string> = new Set()
 ): F[] {
+	const skips = skipsOf(deps, features);
 	return features.filter((f) => {
-		const reason = skipWhy(f.body, deps.repo ?? null);
+		const reason = skips.get(f.id) ?? null;
 		if (reason === null) return true;
 		if (!told.has(`${f.id} ${reason}`)) {
 			told.add(`${f.id} ${reason}`);
@@ -303,7 +324,7 @@ const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 // Why `nightjar <id>` may not claim this Feature, or null when it may. Working comes first: a claim takes the Go off.
 export async function cannotClaim(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'repo'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'reach'>,
 	id: ItemId
 ): Promise<string | null> {
 	const { assignees, signals, parent } = await deps.tracker.standing(id);
@@ -320,10 +341,17 @@ export async function cannotClaim(
 	if (!signals.includes('go')) {
 		return `#${id} does not carry the Go, so Nightjar leaves it alone. Give it the Go first.`;
 	}
-	// a Feature of another repo is built by a run in that repo, with its Go and Signals as they are
-	if (deps.repo === undefined || deps.repo === null) return null;
-	const other = skipWhy((await deps.tracker.feature(id)).body, deps.repo);
-	return other === null ? null : `#${id} is skipped: ${other}. Run Nightjar in that repo instead.`;
+	// a Feature of a repo this run does not build in is built by a run there, with its Go and Signals as they are
+	const reach = deps.reach?.();
+	if (reach === undefined) return null;
+	const { body } = await deps.tracker.feature(id);
+	const other = skipWhy(body, reach, manyRepos(reach, [body]));
+	if (other === null) return null;
+	const fix =
+		repoOf(body) === null
+			? 'Add a `**Repo:**` line naming the repo it builds in.'
+			: 'Run Nightjar in that repo instead.';
+	return `#${id} is skipped: ${other}. ${fix}`;
 }
 
 // The Features waiting on the person, each with the Signal it carries; the last answer when the Tracker fails, so a bad poll does not empty the panel.
@@ -984,7 +1012,7 @@ export async function buildNamed(
 
 // doctor and init: the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests.
 export async function dryRun(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'repo'> & {
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'reach'> & {
 		readonly codeHost?: CodeHost;
 		// when factory.json sets `publish`: the drafts it would publish are listed too
 		readonly publish?: PublishPass;
@@ -994,7 +1022,14 @@ export async function dryRun(
 	}
 ): Promise<void> {
 	const listed = await deps.tracker.assignedFeatures(deps.person);
-	const features = listed.filter((f) => skipWhy(f.body, deps.repo ?? null) === null);
+	const skips = skipsOf(deps, listed);
+	const features = listed.filter((f) => !skips.has(f.id));
+	const reach = deps.reach?.();
+	// a Feature of another repo of the run says which
+	const where = (body: string) => {
+		const other = reach === undefined ? null : otherRepo(body, reach);
+		return other === null ? '' : ` in ${other}`;
+	};
 	const pulls = deps.codeHost === undefined ? null : openPullsOf(deps.codeHost);
 	const asked = pulls === null ? [] : await askedFeatures(deps, await pulls());
 	const resolving = deps.conflicts === undefined ? [] : await resolvable(deps, deps.conflicts);
@@ -1008,11 +1043,13 @@ export async function dryRun(
 		deps.say(none(deps));
 	}
 	for (const f of features) {
-		deps.say(`would build #${f.id} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}`);
+		deps.say(
+			`would build #${f.id} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`
+		);
 	}
 	for (const f of listed) {
-		const reason = skipWhy(f.body, deps.repo ?? null);
-		if (reason !== null) deps.say(`would skip #${f.id} ${f.title}: ${reason}`);
+		const reason = skips.get(f.id);
+		if (reason !== undefined) deps.say(`would skip #${f.id} ${f.title}: ${reason}`);
 	}
 	for (const a of asked) {
 		const { id, title } = a.feature;

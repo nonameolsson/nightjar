@@ -4,7 +4,7 @@ import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
-import { repoOf, skipWhy } from './repo-line.js';
+import { oneRepo, otherRepo, repoOf, skipWhy, type RepoReach } from './repo-line.js';
 import { checkTickets } from './feature-faults.js';
 import { say, why } from './say.js';
 import type { ItemId, Tracker } from './tracker.js';
@@ -32,11 +32,11 @@ export async function checkFeatureTickets(
 	return failing;
 }
 
-// The line that says which repo a Feature's `**Repo:**` line names, or that it names none; `failing` when the line names no repo. `own` is the repo this checkout's Code host names, null when it names none.
+// The line that says which repo a Feature's `**Repo:**` line names, or that it names none; `failing` when the line names no repo. `reach` is the repos a run in this checkout builds in, null when its Code host names no repo.
 export function repoNote(
 	feature: ItemId,
 	body: string,
-	own: string | null
+	reach: RepoReach | null
 ): { readonly line: string; readonly failing: boolean } {
 	const named = repoOf(body);
 	if (named === null) {
@@ -46,12 +46,15 @@ export function repoNote(
 		};
 	}
 	if ('fault' in named) return { line: `#${feature}: ${named.fault}`, failing: true };
-	const skip = skipWhy(body, own);
+	const skip = skipWhy(body, reach);
+	const other = reach === null ? null : otherRepo(body, reach);
 	return {
 		line:
-			skip === null
-				? `#${feature}: names the repo ${named.repo}`
-				: `#${feature}: names the repo ${named.repo}, so a run in ${own ?? ''} skips it`,
+			skip !== null
+				? `#${feature}: names the repo ${named.repo}, so a run in ${reach?.own ?? ''} skips it`
+				: other !== null
+					? `#${feature}: names the repo ${named.repo}, which a run in ${reach?.own ?? ''} fetches and builds in as ${other}`
+					: `#${feature}: names the repo ${named.repo}`,
 		failing: false
 	};
 }
@@ -75,7 +78,7 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 	if (!top.ok) return refuse('not inside a git checkout');
 	const root = top.out.trim();
 	let tracker: Tracker;
-	let own: string | null;
+	let reach: RepoReach | null;
 	let workflows: string[];
 	try {
 		const config = loadConfig(root);
@@ -85,14 +88,20 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 			...(o.gh === undefined ? {} : { gh: o.gh })
 		});
 		tracker = adapters.tracker;
-		own = adapters.repoName;
+		const own = adapters.repoName;
+		reach =
+			own === null
+				? null
+				: adapters.sibling === undefined
+					? oneRepo(own)
+					: { own, others: true, recorded: [] };
 	} catch (fault) {
 		if (fault instanceof ConfigError) return refuse(fault.message);
 		return refuse(why(fault));
 	}
 	let failing: number;
 	try {
-		const repo = repoNote(o.feature, (await tracker.feature(o.feature)).body, own);
+		const repo = repoNote(o.feature, (await tracker.feature(o.feature)).body, reach);
 		say(repo.line);
 		failing =
 			(repo.failing ? 1 : 0) + (await checkFeatureTickets(tracker, o.feature, workflows, say));

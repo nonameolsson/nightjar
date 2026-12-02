@@ -49,10 +49,19 @@ import {
 	pullChecksPass,
 	revisitExit,
 	queue,
+	type DraftsPass,
+	type FeedbackPass,
 	type PortEnv,
+	type PublishPass,
 	type QueueDeps,
 	type Say
 } from './queue.js';
+import { readyToPublish } from './publish.js';
+import { oneRepo } from './repo-line.js';
+import { recordRepo } from './repo-record.js';
+import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
+import { RunStatus } from './run-status.js';
+import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
@@ -225,19 +234,31 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
+	// the HOME the command is given, as the Claude login and config.json are read under it
+	const homeDir = env.HOME ?? homedir();
+	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0018)
+	const homeName = adapters.repoName ?? adapters.repo;
+	recordRepo(homeDir, { name: homeName, root });
 
-	const spend = fileSpend(ledgerPath(root));
+	// each repo the run builds in, by the name its ledger lines carry, for the one spend across them
+	const roots = new Map<string, string>([[adapters.repo, root]]);
+	const spend = spendOver(runLedgers({ homeRoot: root, homeDir, roots }));
 	// who the run builds as, for a client to check; a read that fails writes none and the run goes on
 	const trackerAccount = await readTrackerAccount(adapters.tracker);
-	const status = new StatusFile({
-		path: statusPath(root),
-		spend,
-		now: () => new Date(),
-		pid: process.pid,
-		dailyUsd: ready.person.dailyUsd,
-		slots: slotsFor(args.parallel, ready.person),
-		...(trackerAccount === undefined ? {} : { trackerAccount })
-	});
+	// each repo's status.json says its own spend and builds, and the run's state
+	const status = new RunStatus(
+		root,
+		(at) =>
+			new StatusFile({
+				path: statusPath(at),
+				spend: fileSpend(ledgerPath(at)),
+				now: () => new Date(),
+				pid: process.pid,
+				dailyUsd: ready.person.dailyUsd,
+				slots: slotsFor(args.parallel, ready.person),
+				...(trackerAccount === undefined ? {} : { trackerAccount })
+			})
+	);
 	// Each Slot claims its own block of ports when it takes work and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
 	const held = new Set<PortLease>();
 	const reserved = config.ports;
@@ -267,112 +288,177 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		: null;
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
-	const setup: Setup = {
-		root,
-		repo: adapters.repo,
-		// the HOME the command is given, as the Claude login and config.json are read under it
-		worktrees: worktreesFor(env.HOME ?? homedir(), root),
-		baseBranch: ready.baseBranch,
-		check: config.check,
-		...(config.quickCheck === undefined ? {} : { quickCheck: config.quickCheck }),
-		allowedCommands: config.allowedCommands,
-		signals: config.signals,
-		...(ready.rules === null ? {} : { rules: ready.rules }),
-		...(config.plugins === undefined ? {} : { plugins: config.plugins }),
-		defaults: { model: config.model, effort: config.effort },
-		review: config.review,
-		preflight: config.preflight,
-		...(config.setup === undefined ? {} : { setupCommand: config.setup }),
-		...(config.workflows === undefined ? {} : { workflows: config.workflows }),
-		...(config.defaultWorkflow === undefined ? {} : { defaultWorkflow: config.defaultWorkflow }),
-		brokenWorkflows: ready.workflowProblems,
-		allowApiKey: args.useApiKey,
-		env: ready.env,
-		...(args.model === undefined ? {} : { model: args.model }),
-		...(args.effort === undefined ? {} : { effort: args.effort }),
-		limits: {
-			...LIMITS,
-			dailyUsd: ready.person.dailyUsd,
-			...pullFixLimits(config.pullChecks),
-			...conflictFixLimits(config.conflicts)
-		},
-		signal: stop.signal
-	};
-	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
 	const session: Session = heldSession(
 		(req) => runSession(req),
 		spend,
 		() => new Date(),
-		setup.limits.dailyUsd
+		ready.person.dailyUsd
 	);
-	const deps: Deps = {
-		tracker: adapters.tracker,
-		codeHost: adapters.codeHost,
-		codingAgent: codingAgent(setup, session),
-		runCheck: (command, cwd, env) =>
-			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: CHECK_OUTPUT }),
-		// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
-		runQuick: (command, cwd, env) =>
-			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: QUICK_OUTPUT }),
-		runSetup: runCheck,
-		serve: startServe,
-		spend,
-		// written on a terminal or not, as the ledger is
-		logbook: fileLogbook(root),
-		openWorktree,
-		now: () => new Date(),
-		sleep,
-		newId: () => randomUUID(),
-		sessionExists: (id) => sessionExists(id, ready.env),
-		say: runSay,
-		status,
-		// --watch tries a paused Feature again after PAUSE_MS, which its Status note gives as the time it is paused until
-		...(args.mode === 'watch' ? { pauseMs: PAUSE_MS } : {})
+	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
+	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
+		const own = parts.config;
+		roots.set(parts.repo, parts.root);
+		const setup: Setup = {
+			root: parts.root,
+			repo: parts.repo,
+			worktrees: worktreesFor(homeDir, parts.root),
+			baseBranch: parts.baseBranch,
+			check: own.check,
+			...(own.quickCheck === undefined ? {} : { quickCheck: own.quickCheck }),
+			allowedCommands: own.allowedCommands,
+			// the Home repo's, which every repo the run builds in agrees with
+			signals: config.signals,
+			...(parts.rules === null ? {} : { rules: parts.rules }),
+			...(own.plugins === undefined ? {} : { plugins: own.plugins }),
+			defaults: { model: own.model, effort: own.effort },
+			review: own.review,
+			preflight: own.preflight,
+			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
+			...(own.workflows === undefined ? {} : { workflows: own.workflows }),
+			...(own.defaultWorkflow === undefined ? {} : { defaultWorkflow: own.defaultWorkflow }),
+			brokenWorkflows: parts.workflowProblems,
+			allowApiKey: args.useApiKey,
+			env: ready.env,
+			...(args.model === undefined ? {} : { model: args.model }),
+			...(args.effort === undefined ? {} : { effort: args.effort }),
+			limits: {
+				...LIMITS,
+				dailyUsd: ready.person.dailyUsd,
+				...pullFixLimits(own.pullChecks),
+				...conflictFixLimits(own.conflicts)
+			},
+			signal: stop.signal
+		};
+		const deps: Deps = {
+			tracker: adapters.tracker,
+			codeHost: parts.codeHost,
+			codingAgent: codingAgent(setup, session),
+			runCheck: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: CHECK_OUTPUT }),
+			// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
+			runQuick: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
+			runSetup: runCheck,
+			serve: startServe,
+			spend,
+			// written on a terminal or not, as the ledger is
+			logbook: fileLogbook(parts.root),
+			openWorktree,
+			now: () => new Date(),
+			sleep,
+			newId: () => randomUUID(),
+			sessionExists: (id) => sessionExists(id, ready.env),
+			say: runSay,
+			status,
+			// --watch tries a paused Feature again after PAUSE_MS, which its Status note gives as the time it is paused until
+			...(args.mode === 'watch' ? { pauseMs: PAUSE_MS } : {})
+		};
+		return { setup, deps };
 	};
+	const repos = new RunRepos({
+		home: {
+			name: homeName,
+			root,
+			config,
+			codeHost: adapters.codeHost,
+			repo: adapters.repo,
+			baseBranch: ready.baseBranch,
+			rules: ready.rules,
+			workflowProblems: ready.workflowProblems
+		},
+		homeDir,
+		env,
+		...(adapters.sibling === undefined ? {} : { sibling: adapters.sibling }),
+		make: workOf
+	});
+	// whether the run may build in other repos than its Home repo, so its passes look at each
+	const spans = adapters.sibling !== undefined;
 	// the Features being built, so a fault that escapes every catch can still hand them back
 	const building = new Set<Named>();
-	// a Slot's work speaks through the Slot's own say
-	const slotDeps = (say: Say): Deps => (say === deps.say ? deps : { ...deps, say });
-	// What one Slot's work runs on: its own say, and the block of ports the Slot claimed, which its Sessions and commands see. With no ports, the run's own setup and Coding agent.
-	const workOf = (say: Say, portEnv?: PortEnv): { deps: Deps; setup: Setup } => {
-		if (portEnv === undefined) return { deps: slotDeps(say), setup };
-		const own: Setup = { ...setup, portEnv };
+	// What one Slot's work in a repo runs on: its own say, and the block of ports the Slot claimed, which its Sessions and commands see. With no ports, the repo's own setup and Coding agent.
+	const slotWork = (work: RepoWork, say: Say, portEnv?: PortEnv): { deps: Deps; setup: Setup } => {
+		const deps = say === work.deps.say ? work.deps : { ...work.deps, say };
+		if (portEnv === undefined) return { deps, setup: work.setup };
+		const own: Setup = { ...work.setup, portEnv };
+		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
+	};
+	// A revisit pass over every repo the run builds in, each draft fixed in its own repo; with one repo, that repo's pass alone.
+	const revisitPass = <O>(
+		passOf: (work: RepoWork) => DraftsPass<O> | null
+	): DraftsPass<O> | null => {
+		if (!spans) return passOf(repos.home);
+		const across = acrossRepos(repos, passOf);
 		return {
-			deps: { ...slotDeps(say), codingAgent: codingAgent(own, session) },
-			setup: own
+			drafts: across.drafts,
+			fix: (taken, say, portEnv) => across.owner(taken.draft).fix(taken, say, portEnv)
 		};
 	};
-	const pullChecks = pullChecksPass(config.pullChecks, adapters.codeHost, (red, say, portEnv) => {
-		const work = workOf(say, portEnv);
-		return fixPullChecks(work.deps, work.setup, red);
-	});
-	const conflicts = conflictsPass(
-		config.conflicts,
-		adapters.codeHost,
-		(conflicting, say, portEnv) => {
-			const work = workOf(say, portEnv);
-			return fixConflicts(work.deps, work.setup, conflicting);
-		}
+	const pullChecks = revisitPass((work) =>
+		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
+			status.place(red.feature, work.root);
+			const slot = slotWork(work, say, portEnv);
+			return fixPullChecks(slot.deps, slot.setup, red);
+		})
 	);
-	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
-	// the build of one Feature, with the request for changes that started it when it has no Go
+	const conflicts = revisitPass((work) =>
+		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
+			status.place(conflicting.feature, work.root);
+			const slot = slotWork(work, say, portEnv);
+			return fixConflicts(slot.deps, slot.setup, conflicting);
+		})
+	);
+	const publishOf = (work: RepoWork) =>
+		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
+	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
+		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
+		readyToPublish(draft, new Date(), { conflicts: pass.conflicts === true })
+	);
+	const publish: PublishPass | null = spans
+		? {
+				drafts: publishAcross.drafts,
+				publish: (draft) => publishAcross.owner(draft).publish(draft)
+			}
+		: publishOf(repos.home);
+	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
-			const work = workOf(say, portEnv);
-			return await buildFeature(work.deps, work.setup, feature.id, started);
+			const work = spans
+				? await repos.forFeature((await adapters.tracker.feature(feature.id)).body)
+				: repos.home;
+			status.place(feature.id, work.root);
+			if (work !== repos.home && work.setup.refused === undefined) {
+				say(`#${feature.id} builds in ${work.name}`);
+			}
+			const slot = slotWork(work, say, portEnv);
+			return await buildFeature(slot.deps, slot.setup, feature.id, started);
 		} finally {
 			building.delete(feature);
 		}
 	};
-	const feedback = feedbackPass(adapters.codeHost, (feature, asked, say, portEnv) =>
-		build(feature, say, portEnv, { asked })
-	);
+	const answer: FeedbackPass['answer'] = (feature, asked, say, portEnv) =>
+		build(feature, say, portEnv, { asked });
+	const homeFeedback = feedbackPass(adapters.codeHost, answer);
+	// with many repos, the open pull requests of each one whose Code host answers feedback
+	const feedback: FeedbackPass | null = spans
+		? {
+				pulls: async () => {
+					const all = [];
+					for (const work of await repos.known()) {
+						const pass = feedbackPass(work.codeHost, answer);
+						if (pass !== null) all.push(...(await pass.pulls()));
+					}
+					return all;
+				},
+				answer
+			}
+		: homeFeedback;
 	const queueDeps: QueueDeps = {
 		tracker: adapters.tracker,
 		person: ready.assignee,
-		repo: adapters.repoName,
-		logbook: deps.logbook,
+		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
+		logbook: repos.home.deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
 		...(claimBlock === undefined ? {} : { claimPorts: claimBlock }),
 		...(feedback === null ? {} : { feedback }),

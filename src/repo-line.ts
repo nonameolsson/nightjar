@@ -30,10 +30,60 @@ export function namesRepo(named: string, own: string): boolean {
 	return wanted.every((part, i) => part === parts[parts.length - wanted.length + i]);
 }
 
-// Why a run in the repo `own` skips a Feature with this body, or null when it keeps it: the body has no `**Repo:**` line, the line names `own`, or it names no repo (a fault the build hands back, as it does a bad `**Base:**` line). A run that does not know its repo's name (`own` null) keeps every Feature.
-export function skipWhy(body: string, own: string | null): string | null {
-	if (own === null) return null;
+// The full name of the repo `named` names in the project of `own`, or null when it names one outside it. Its leading parts must be own's, whatever the case, so `other`, `proj/other` and `org/proj/other` all name `org/proj/other` beside `org/proj/app`.
+export function inProject(named: string, own: string): string | null {
+	const wanted = named.split('/');
+	const parts = own.split('/');
+	if (wanted.length > parts.length) return null;
+	const lead = parts.slice(parts.length - wanted.length, -1);
+	if (!wanted.slice(0, -1).every((part, i) => part.toLowerCase() === lead[i]?.toLowerCase())) {
+		return null;
+	}
+	return [...parts.slice(0, -1), wanted.at(-1) ?? ''].join('/');
+}
+
+// Which repos a run builds in (docs/adr/0018): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project.
+export interface RepoReach {
+	// the Home repo, as its Code host names it
+	readonly own: string;
+	// whether the run may build in another repo of own's project, fetching it into ~/.nightjar/
+	readonly others: boolean;
+	// the repos the person's runs have built in, as ~/.nightjar/ records them
+	readonly recorded: readonly string[];
+}
+
+// A run that builds in its one repo, as before ADR 0018: it skips a Feature that names another.
+export const oneRepo = (own: string): RepoReach => ({ own, others: false, recorded: [] });
+
+// The full name of the repo other than the Home repo that a Feature's body names and the run may build in, or null: the body names none, names the Home repo, or names one the run does not reach.
+export function otherRepo(body: string, reach: RepoReach): string | null {
 	const named = repoOf(body);
-	if (named === null || 'fault' in named || namesRepo(named.repo, own)) return null;
-	return `its \`**Repo:**\` line names \`${named.repo}\`, and this run builds in \`${own}\``;
+	if (named === null || 'fault' in named || namesRepo(named.repo, reach.own)) return null;
+	return reach.others ? inProject(named.repo, reach.own) : null;
+}
+
+// Whether the run builds in more than one repo: it reaches others, and either a repo of the Home repo's project other than it is recorded, or one of `bodies` names one.
+export function manyRepos(reach: RepoReach, bodies: readonly string[]): boolean {
+	if (!reach.others) return false;
+	const other = (name: string) =>
+		!namesRepo(name, reach.own) && inProject(name, reach.own) !== null;
+	return reach.recorded.some(other) || bodies.some((b) => otherRepo(b, reach) !== null);
+}
+
+// Why a run skips a Feature with this body, or null when it keeps it. It keeps a Feature whose `**Repo:**` line names a repo it builds in, or names no repo (a fault the build hands back, as it does a bad `**Base:**` line). With no line, it keeps the Feature unless it builds in more than one repo (`many`), as it never guesses which. A run that does not know its repo's name (`reach` null) keeps every Feature.
+export function skipWhy(body: string, reach: RepoReach | null, many = false): string | null {
+	if (reach === null) return null;
+	const named = repoOf(body);
+	if (named === null) {
+		return many
+			? 'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+			: null;
+	}
+	if ('fault' in named || namesRepo(named.repo, reach.own)) return null;
+	if (!reach.others) {
+		return `its \`**Repo:**\` line names \`${named.repo}\`, and this run builds in \`${reach.own}\``;
+	}
+	if (inProject(named.repo, reach.own) !== null) return null;
+	const project = reach.own.split('/').slice(0, -1).join('/');
+	return `its \`**Repo:**\` line names \`${named.repo}\`, which is not a repo of \`${project}\`, the project this run builds in`;
 }

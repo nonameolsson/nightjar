@@ -1,6 +1,10 @@
 // `nightjar doctor`: runs every check, says how to fix each that fails, and lists what it would build.
+import { homedir } from 'node:os';
 import { checkMachine, type CheckOptions, type Line, type Ready } from './checks.js';
+import type { Env } from './git.js';
 import { conflictsPass, dryRun, publishPass } from './queue.js';
+import { oneRepo, type RepoReach } from './repo-line.js';
+import { recordedRepos } from './repo-record.js';
 import { say, why } from './say.js';
 
 const MARKS = { ok: 'ok  ', fail: 'FAIL', skip: 'skip', warn: 'warn' } as const;
@@ -18,8 +22,20 @@ export function printLines(lines: readonly Line[]): void {
 export const failures = (lines: readonly Line[]) => lines.filter((l) => l.status === 'fail').length;
 
 // What it would build, answer feedback on, resolve conflicts on and publish, over the Adapters the checks made ready.
-export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | 'config'>) {
+export async function dryRunReady(
+	ready: Pick<Ready, 'adapters' | 'assignee' | 'config'> & { readonly env?: Env }
+) {
 	const { adapters, assignee, config } = ready;
+	const own = adapters.repoName;
+	// the repos the run would build in, read as the run reads them (docs/adr/0018)
+	const reach = (): RepoReach =>
+		own === null || adapters.sibling === undefined
+			? oneRepo(own ?? '')
+			: {
+					own,
+					others: true,
+					recorded: recordedRepos(ready.env?.HOME ?? homedir()).map((r) => r.name)
+				};
 	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
 	// the pass's own fix never runs in a dry run; only its drafts are listed
 	const conflicts = conflictsPass(config.conflicts, adapters.codeHost, () =>
@@ -29,7 +45,7 @@ export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | '
 		tracker: adapters.tracker,
 		codeHost: adapters.codeHost,
 		person: assignee,
-		repo: adapters.repoName,
+		...(own === null ? {} : { reach }),
 		say,
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish })

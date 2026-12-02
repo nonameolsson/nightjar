@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { namesRepo, repoLine, repoOf, skipWhy } from './repo-line.js';
+import {
+	inProject,
+	manyRepos,
+	namesRepo,
+	oneRepo,
+	otherRepo,
+	repoLine,
+	repoOf,
+	skipWhy,
+	type RepoReach
+} from './repo-line.js';
 
 describe('the **Repo:** line', () => {
 	it('reads back the repo it writes', () => {
@@ -43,23 +53,74 @@ describe('which repo a name is', () => {
 	});
 });
 
-describe('when a run skips a Feature', () => {
-	const own = 'o/app';
+describe('which repo of the project a name is', () => {
+	const own = 'contoso/Fabrikam/app';
+
+	it('is the repo of that name beside the Home repo, named whole or by its last parts', () => {
+		expect(inProject('other', own)).toBe('contoso/Fabrikam/other');
+		expect(inProject('fabrikam/other', own)).toBe('contoso/Fabrikam/other');
+		expect(inProject('CONTOSO/Fabrikam/other', own)).toBe('contoso/Fabrikam/other');
+	});
+
+	it('is none for a repo of another project or organization', () => {
+		expect(inProject('Tailspin/other', own)).toBeNull();
+		expect(inProject('adatum/Fabrikam/other', own)).toBeNull();
+		expect(inProject('x/contoso/Fabrikam/other', own)).toBeNull();
+	});
+});
+
+describe('when a run in one repo skips a Feature', () => {
+	const reach = oneRepo('o/app');
 
 	it('does not for a body with no line, a line naming the run’s repo, or a line naming no repo', () => {
-		expect(skipWhy('No line.', own)).toBeNull();
-		expect(skipWhy('**Repo:** o/app', own)).toBeNull();
+		expect(skipWhy('No line.', reach)).toBeNull();
+		expect(skipWhy('**Repo:** o/app', reach)).toBeNull();
 		// the build hands this one back with the fault
-		expect(skipWhy('**Repo:**', own)).toBeNull();
+		expect(skipWhy('**Repo:**', reach)).toBeNull();
 	});
 
 	it('does for a line naming another repo, with a reason that names both', () => {
-		expect(skipWhy('**Repo:** o/other', own)).toBe(
+		expect(skipWhy('**Repo:** o/other', reach)).toBe(
 			'its `**Repo:**` line names `o/other`, and this run builds in `o/app`'
 		);
 	});
 
 	it('never skips when the run does not know its repo’s name', () => {
 		expect(skipWhy('**Repo:** o/other', null)).toBeNull();
+	});
+
+	it('never builds in more than one repo', () => {
+		expect(manyRepos({ ...reach, recorded: ['o/other'] }, ['**Repo:** o/other'])).toBe(false);
+	});
+});
+
+describe('when a run that reaches its project’s repos skips a Feature', () => {
+	const reach: RepoReach = { own: 'contoso/Fabrikam/app', others: true, recorded: [] };
+
+	it('keeps a Feature that names another repo of the project, and knows which', () => {
+		expect(skipWhy('**Repo:** other', reach)).toBeNull();
+		expect(otherRepo('**Repo:** Fabrikam/other', reach)).toBe('contoso/Fabrikam/other');
+		expect(otherRepo('**Repo:** app', reach)).toBeNull();
+	});
+
+	it('skips one that names a repo of another project, saying which project it builds in', () => {
+		expect(skipWhy('**Repo:** Tailspin/other', reach)).toBe(
+			'its `**Repo:**` line names `Tailspin/other`, which is not a repo of `contoso/Fabrikam`, the project this run builds in'
+		);
+	});
+
+	it('builds in more than one repo once another is recorded or a Feature names one', () => {
+		expect(manyRepos(reach, ['No line.', '**Repo:** app'])).toBe(false);
+		expect(manyRepos({ ...reach, recorded: ['contoso/Fabrikam/app'] }, [])).toBe(false);
+		expect(manyRepos({ ...reach, recorded: ['adatum/Other/x'] }, [])).toBe(false);
+		expect(manyRepos({ ...reach, recorded: ['contoso/Fabrikam/other'] }, [])).toBe(true);
+		expect(manyRepos(reach, ['**Repo:** other'])).toBe(true);
+	});
+
+	it('skips a Feature with no line only where it builds in more than one repo', () => {
+		expect(skipWhy('No line.', reach, false)).toBeNull();
+		expect(skipWhy('No line.', reach, true)).toBe(
+			'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+		);
 	});
 });

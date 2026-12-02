@@ -1,8 +1,10 @@
 // @nonameolsson/nightjar/run: a client's read of a repo's run state (docs/adr/0015), projected from the reader the page uses. It loads no Adapter.
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
+import { recordedRepos, type RecordedRepo } from './repo-record.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
@@ -10,6 +12,7 @@ import { readStatus, statusPath, type Building } from './status.js';
 import { buildViews, pauseOf, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
+export type { RecordedRepo } from './repo-record.js';
 
 // The one format of .factory/ this reader knows; a status.json that names none is in it.
 const FORMAT = 1;
@@ -170,6 +173,11 @@ export function readRun(root: string, options: RunReadOptions = {}): RunRead {
 		configuration,
 		trackerAccount
 	};
+}
+
+// The repos the person's runs build in (docs/adr/0018), as ~/.nightjar/repos.json records them under `home`, the person's home folder; pass each `root` to readRun or watchRun. None when nothing is recorded.
+export function readRepos(home: string = homedir()): RecordedRepo[] {
+	return recordedRepos(home);
 }
 
 // What a client holds to stop watching.
