@@ -2102,6 +2102,21 @@ function elsewhere(links: Links, board = false): string {
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
 }
 
+// The page's views, each at its own URL (`/#board`, `/#table`, `/#overview`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first
+const VIEWS = [
+	['board', 'Board'],
+	['table', 'Table'],
+	['overview', 'Overview']
+] as const;
+type View = (typeof VIEWS)[number][0];
+const FIRST_VIEW: View = 'board';
+
+// The bar's view switch: a link per view, the one in view marked by the page script
+const VIEW_LINKS = VIEWS.map(
+	([view, word]) =>
+		`<a href="#${view}" data-view="${view}"${view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}</a>`
+).join('');
+
 const PAGE = (panels: string, links: Links) => {
 	const [top = '', main = ''] = panels.split(MAIN);
 	return `<!doctype html>
@@ -2115,10 +2130,10 @@ const PAGE = (panels: string, links: Links) => {
 <body>
 <a class="skip" href="#panels">Skip to Features</a>
 <p id="live" class="sr" role="status"></p>
-<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button></nav>${elsewhere(links, true)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View">${VIEW_LINKS}</nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
 <section id="away" aria-label="While you were away" hidden></section>
-<div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="board" tabindex="-1">${main}</main></div>
+<div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
 <script>${FEATURE_SCRIPT}</script>
@@ -2143,7 +2158,8 @@ const MAIN = '<!' + '--main-->';
 const two = ${String(two)};
 const elapsed = ${String(elapsed)};
 const countdown = ${String(countdown)};
-const VIEWS = ['board', 'table', 'overview'];
+const VIEWS = ${JSON.stringify(VIEWS.map(([v]) => v))};
+const FIRST_VIEW = ${JSON.stringify(FIRST_VIEW)};
 const OUTCOMES = ${JSON.stringify(OUTCOMES.map(([k]) => k))};
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState = { sort: null, dir: 1, states: [], outcome: 'any' };
@@ -2300,24 +2316,37 @@ panels.onclick = (e) => {
 	saveTable();
 	applyTable();
 };
-// the choice lives on the panels element and in local storage, so a refresh of its content keeps it
-function show(view) {
-	panels.dataset.view = view;
-	for (const b of document.querySelectorAll('button[data-view]')) {
-		b.dataset.on = String(b.dataset.view === view);
-		attr(b, 'aria-pressed', b.dataset.on);
+// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The choice lives on the panels element, so a refresh of its content keeps it.
+function viewOfUrl() {
+	try {
+		const view = decodeURIComponent(location.hash.slice(1));
+		return VIEWS.includes(view) ? view : null;
+	} catch {
+		return null;
 	}
 }
+function show(view) {
+	panels.dataset.view = view;
+	for (const b of document.querySelectorAll('#views [data-view]')) {
+		if (!b.dataset) continue;
+		b.dataset.on = String(b.dataset.view === view);
+		if (b.dataset.on === 'true') attr(b, 'aria-current', 'page');
+		else if (b.removeAttribute) b.removeAttribute('aria-current');
+	}
+}
+// a view the page itself moves to, as a count on the Overview moves to the Table: its URL too, so Back returns
 function showView(view) {
 	show(view);
-	try { localStorage.setItem('nightjar-view', view); } catch {}
+	try {
+		if (location.hash !== '#' + view) location.hash = view;
+	} catch {}
 }
-let saved = null;
-try { saved = localStorage.getItem('nightjar-view'); } catch {}
-show(VIEWS.includes(saved) ? saved : 'board');
-for (const b of document.querySelectorAll('button[data-view]')) {
-	b.onclick = () => showView(b.dataset.view);
-}
+show(viewOfUrl() ?? FIRST_VIEW);
+// a link to another part of the page (the skip link) leaves the view as it is
+if (typeof addEventListener === 'function') addEventListener('hashchange', () => {
+	const view = viewOfUrl();
+	if (view !== null) show(view);
+});
 // inner scrollers a swap would reset, matched by position
 const SCROLLERS = ['.detail', '.scroll', 'pre'];
 const idText = ${String(idText)};
@@ -2589,7 +2618,7 @@ function shell(
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}>${main}</main></div>
 <script>
 const scroller = document.getElementById('scroll');

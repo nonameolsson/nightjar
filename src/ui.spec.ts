@@ -1926,27 +1926,65 @@ describe('nightjar ui board', () => {
 		expect(JSON.parse(lines[1] ?? '{}')).not.toHaveProperty('durationMs');
 	});
 
-	it('remembers the view in local storage and applies it again', async () => {
+	it('gives each view its own URL: opens the view the URL names, the first view on a bare URL, and follows Back', async () => {
 		await open();
-		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
-		const store: Record<string, string> = { 'nightjar-view': 'overview' };
-		const panels = { dataset: {} as Record<string, string> };
-		const button = { dataset: { view: 'board' } as Record<string, string>, onclick: () => {} };
-		runInNewContext(script, {
-			matchMedia: noMedia,
-			document: { getElementById: () => panels, querySelectorAll: () => [button] },
-			localStorage: {
-				getItem: (k: string) => store[k] ?? null,
-				setItem: (k: string, v: string) => (store[k] = v)
-			},
-			EventSource: function EventSource() {
-				return {};
-			},
-			setInterval: () => 0
-		});
-		expect(panels.dataset['view']).toBe('overview');
-		button.onclick();
-		expect([panels.dataset['view'], store['nightjar-view']]).toEqual(['board', 'board']);
+		const page = (await get('/')).text;
+		expect(page).toContain(
+			'<nav id="views" aria-label="View"><a href="#board" data-view="board" data-on="true" aria-current="page">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a></nav>'
+		);
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const load = (hash: string) => {
+			const store: Record<string, string> = { 'nightjar-view': 'table' };
+			const panels = { dataset: {} as Record<string, string> };
+			const links = ['board', 'table', 'overview'].map((view) => ({
+				dataset: { view },
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				removeAttribute(name: string) {
+					this.attrs.delete(name);
+				}
+			}));
+			const location = { hash };
+			let moved: (() => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				location,
+				addEventListener: (type: string, f: () => void) => {
+					if (type === 'hashchange') moved = f;
+				},
+				document: {
+					getElementById: () => panels,
+					querySelectorAll: (sel: string) => (sel === '#views [data-view]' ? links : [])
+				},
+				localStorage: {
+					getItem: (k: string) => store[k] ?? null,
+					setItem: (k: string, v: string) => (store[k] = v)
+				},
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const current = () => links.filter((l) => l.attrs.get('aria-current') === 'page');
+			return { panels, location, moved: () => moved?.(), current };
+		};
+		// the URL names the view; the view a person last chose elsewhere does not
+		const named = load('#overview');
+		expect(named.panels.dataset['view']).toBe('overview');
+		expect(named.current().map((l) => l.dataset['view'])).toEqual(['overview']);
+		// a bare URL, or one that names no view, opens the first
+		expect(load('').panels.dataset['view']).toBe('board');
+		expect(load('#nothing').panels.dataset['view']).toBe('board');
+		// Back to another view's URL shows it; the skip link's #panels leaves the view as it is
+		named.location.hash = '#table';
+		named.moved();
+		expect(named.panels.dataset['view']).toBe('table');
+		named.location.hash = '#panels';
+		named.moved();
+		expect(named.panels.dataset['view']).toBe('table');
+		expect(named.current().map((l) => l.dataset['view'])).toEqual(['table']);
 	});
 });
 
@@ -1987,7 +2025,7 @@ describe('nightjar ui Table', () => {
 		seed();
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toContain('data-view="table">Table</button>');
+		expect(page).toContain('<a href="#table" data-view="table">Table</a>');
 		const table = await tableHtml();
 		for (const name of ['Id', 'Title', 'State', 'Time', 'Cost', 'Outcome'])
 			expect(table).toContain(`data-sort="${name.toLowerCase()}">${name}</button>`);
@@ -2042,6 +2080,8 @@ describe('nightjar ui Table', () => {
 		const shown = { textContent: '' };
 		let message: ((e: { data: string }) => void) | undefined;
 		const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
+		// the page's URL, whose # names the view
+		const location = { hash: '#overview' };
 		const withRows = rows.map((r) => Object.assign(r, { parentNode: body }));
 		return {
 			rows: () => body.list,
@@ -2051,9 +2091,11 @@ describe('nightjar ui Table', () => {
 			shown,
 			focused: () => focused,
 			panels,
+			location,
 			load: () => {
 				runInNewContext(code, {
 					matchMedia: noMedia,
+					location,
 					document: {
 						getElementById: () => panels,
 						querySelectorAll: (sel: string) =>
@@ -2219,12 +2261,14 @@ describe('nightjar ui Table', () => {
 		seed();
 		await open();
 		const page = (await get('/')).text;
-		const store: Record<string, string> = { 'nightjar-view': 'overview' };
+		const store: Record<string, string> = {};
 		const s = sandbox(page, store);
 		s.load();
+		expect(s.panels.dataset['view']).toBe('overview');
 		s.click({ dataset: { goto: 'failed' } }, 'goto');
+		// the Table, at its own URL, so Back returns to the Overview
 		expect(s.panels.dataset['view']).toBe('table');
-		expect(store['nightjar-view']).toBe('table');
+		expect(s.location.hash).toBe('table');
 		expect(JSON.parse(store['nightjar-table'] ?? '{}')).toMatchObject({ outcome: 'failed' });
 		const shown = s.rows().filter((r) => !r.hidden);
 		expect(shown.map((r) => r.dataset['id'])).toEqual(['32']);
@@ -2441,8 +2485,9 @@ describe('nightjar ui page, more', () => {
 			expect(page).toContain(
 				'<div class="scroll" tabindex="0" role="region" aria-label="Feature table">'
 			);
+			// a chip is a toggle and says it is pressed; a view is a link and says it is the current page
 			expect(page).toContain("'aria-pressed'");
-			expect(page).not.toContain("'aria-current'");
+			expect(page).toContain("attr(b, 'aria-current', 'page')");
 		});
 	});
 });
@@ -2519,7 +2564,7 @@ describe('nightjar ui audit fixes', () => {
 		expect(live.textContent).toBe('#4 Audit log moved to Waiting on you');
 	});
 
-	const BUTTONS = ['th button', '#views button', '.chips button', 'button.copy', 'a.act', 'a.open'];
+	const BUTTONS = ['th button', '#views a', '.chips button', 'button.copy', 'a.act', 'a.open'];
 	it('gives sort buttons, view tabs, chips, copy buttons and links a 24px hit area, 44px on touch', async () => {
 		const { style } = await css();
 		for (const s of BUTTONS) expect(rule(style, s), s).toContain('min-height: 24px');
@@ -3211,7 +3256,7 @@ describe('nightjar ui Session page', () => {
 		expect(got.status).toBe(404);
 		expect(got.text).toContain('Session not found');
 		expect(got.text).toContain('There is no transcript for this Session on this machine.');
-		expect(got.text).toContain('href="/"');
+		expect(got.text).toContain('href="/#board"');
 	});
 
 	it('refuses an id that is not a Session id, and reads nothing outside the logs', async () => {
@@ -3238,7 +3283,7 @@ describe('nightjar ui Session page', () => {
 		const page = (await get('/sessions/sess-1')).text;
 		expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
 		expect(page).toContain('<a class="skip" href="#panels">');
-		expect(page).toContain('<a class="open" href="/">Back to the Board</a>');
+		expect(page).toContain('<a class="open" href="/#board">Back to the Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Session" tabindex="0"');
 		expect(page).toContain('<main id="panels" tabindex="-1">');
 		expect(page).toContain('grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr))');
@@ -3765,7 +3810,7 @@ describe('nightjar ui Logbook page', () => {
 		const page = (await get('/features/261')).text;
 		expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
 		expect(page).toContain('<a class="skip" href="#panels">Skip to the Logbook</a>');
-		expect(page).toContain('<a class="open" href="/">Back to the Board</a>');
+		expect(page).toContain('<a class="open" href="/#board">Back to the Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Logbook" tabindex="0"');
 		expect(page).toContain('<ol class="book" aria-label="Logbook">');
 		expect(page).toMatch(/@media \(pointer: coarse\) \{[^}]*\.book summary[^}]*min-height: 44px/);

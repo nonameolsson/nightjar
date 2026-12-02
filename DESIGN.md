@@ -266,7 +266,7 @@ Native and restrained: every control is the platform face on Paper, a text butto
 
 ### Navigation
 
-A 40px bar on Paper over a Hairline. The mark is 13px, 600, in Ink. View tabs are 28px high, 6px-radius, borderless text buttons in Muted; hover steps to Paper Wash and Ink; the active view is on Focus Blue's 20% wash in Ink at weight 500. The links to the Tracker and pull requests sit at the right as bordered action links with a small external-link mask icon. Focus is a 2px Focus Blue outline, 1px offset.
+A 40px bar on Paper over a Hairline. The mark is 13px, 600, in Ink. View tabs are links, each to its view's own URL (`/#board`, `/#table`, `/#overview`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the Board. They are 28px high, 6px-radius, undecorated text in Muted; hover steps to Paper Wash and Ink; the active view, `aria-current="page"`, is on Focus Blue's 20% wash in Ink at weight 500. The Session, Logbook and Workflows pages link back to `/#board`. The links to the Tracker and pull requests sit at the right as bordered action links with a small external-link mask icon. Focus is a 2px Focus Blue outline, 1px offset.
 
 ### Mat
 

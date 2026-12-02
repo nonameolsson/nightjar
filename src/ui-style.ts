@@ -28,9 +28,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .elsewhere { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .mark { font-size: 13px; font-weight: 600; margin: 0 16px 0 0; }
 #views { display: flex; gap: 2px; }
-#views button { background: none; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; height: 28px; padding: 0 10px; }
-#views button:hover { background: var(--surface-2); color: var(--ink); }
-#views button[data-on="true"] { background: var(--surface-3); color: var(--ink); font-weight: 500; }
+#views a { align-items: center; border-radius: 6px; color: var(--muted); display: inline-flex; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; }
+#views a:hover { background: var(--surface-2); color: var(--ink); }
+#views a[data-on="true"] { background: var(--surface-3); color: var(--ink); font-weight: 500; }
 #panels { min-width: 0; padding: 16px var(--gut) 48px; }
 h1, h2 { font-size: 1em; margin: 0; }
 header { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 12px 0 2px; }
@@ -581,7 +581,7 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .chips button[data-chip="merged"] { --h: var(--ink); }
 .chips button[data-chip]:hover { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 .chips button[data-chip][data-on="true"] { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border-color: var(--h); }
-#views button[data-on="true"], .wf-nav a[aria-current="page"] { background: var(--accent-bg); }
+#views a[data-on="true"], .wf-nav a[aria-current="page"] { background: var(--accent-bg); }
 #cards .stat.limit, #cards .stat.limit b { color: var(--ask); }
 #cards .stat.limit b { font-weight: 600; }
 #cards .stat.limit span { color: var(--muted); }
@@ -657,8 +657,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
-	#views button, .chips button { padding-inline: 14px; }
+	th button, #views a, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
 }

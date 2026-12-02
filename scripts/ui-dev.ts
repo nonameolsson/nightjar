@@ -486,6 +486,31 @@ entry('264', 45, {
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
 entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
 
+// The drafts the Code host stand-in holds below, as each Feature's Logbook shows it opened: #268 and #266 merged since this morning, #260 two days ago, and #269 is open with a conflict
+const DAY = 24 * 60;
+entry('268', 70, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/301', created: true });
+entry('266', 6 * 60, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/266',
+	workflow: null
+});
+entry('266', 5 * 60, {
+	kind: 'pullOpened',
+	url: 'https://github.com/o/app/pull/296',
+	created: true
+});
+entry('260', 3 * DAY, {
+	kind: 'pullOpened',
+	url: 'https://github.com/o/app/pull/290',
+	created: true
+});
+entry('269', 4 * 60, {
+	kind: 'pullOpened',
+	url: 'https://github.com/o/app/pull/303',
+	created: true
+});
+
 const file = new StatusFile({
 	path: join(root, '.factory', 'status.json'),
 	spend: fileSpend(ledger),
@@ -511,6 +536,31 @@ file.happened({
 	title: 'Webhook retries',
 	url: 'https://github.com/o/app/pull/301',
 	startedAt: ago(100),
+	tickets: { built: 2, total: 2 }
+});
+// the runs that opened the drafts the Code host stand-in holds, which give the page their titles
+file.happened({
+	kind: 'pull',
+	feature: '260',
+	title: 'Rate limits',
+	url: 'https://github.com/o/app/pull/290',
+	startedAt: ago(3 * 24 * 60 + 40),
+	tickets: { built: 3, total: 3 }
+});
+file.happened({
+	kind: 'pull',
+	feature: '266',
+	title: 'Bulk import',
+	url: 'https://github.com/o/app/pull/296',
+	startedAt: ago(6 * 60),
+	tickets: { built: 4, total: 4 }
+});
+file.happened({
+	kind: 'pull',
+	feature: '269',
+	title: 'Slack alerts',
+	url: 'https://github.com/o/app/pull/303',
+	startedAt: ago(5 * 60),
 	tickets: { built: 2, total: 2 }
 });
 file.happened({
@@ -640,7 +690,12 @@ ticket('301');
 tracker
 	.add({ id: '300', title: 'Dark <mode>', assignees: ['ann'], children: ['301'] })
 	.add({ id: '302', title: 'Fix the typo on the pricing page', assignees: ['ann'] })
-	.add({ id: '303', title: 'Theirs', assignees: ['bob'] });
+	.add({ id: '303', title: 'Theirs', assignees: ['bob'] })
+	// open, with no Signal, while their drafts wait for review on the Code host stand-in: the page puts them in Pull request
+	.add({ id: '271', title: 'Bulk edit', assignees: ['ann'] })
+	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
+if (scenario === 'preflight-stopped')
+	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
 if (scenario === 'shelf') {
 	for (let i = 1; i <= SHELF_MAX + 7; i += 1) {
@@ -774,11 +829,51 @@ await codeHost.createDraft({
 	base: 'main',
 	body: `Nightjar built part of #275.\n\n${featureMarker('275')}`
 });
+// The Code host stand-in's other pull requests, at the addresses the Logbooks and status.json name, so Pull request and Merged show: open drafts, one with a conflict, and the ones a person merged, when
+const pull = async (
+	feature: string,
+	title: string,
+	id: number,
+	openedMinutes: number,
+	more: { readonly mergedMinutes?: number; readonly conflict?: true; readonly draft?: false } = {}
+) => {
+	const head = `factory/${feature}`;
+	await codeHost.push(`/dev/${feature}`, head);
+	const made = await codeHost.createDraft({
+		title,
+		head,
+		base: 'main',
+		body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+	});
+	const url = `https://github.com/o/app/pull/${String(id)}`;
+	codeHost.pulls = codeHost.pulls.map((p) =>
+		p.id === made.id
+			? {
+					...p,
+					id,
+					url,
+					openedAt: ago(openedMinutes),
+					...(more.conflict === true ? { conflict: 'yes' as const } : {}),
+					...(more.draft === false ? { draft: false } : {})
+				}
+			: p
+	);
+	if (more.mergedMinutes !== undefined) codeHost.merge({ id, url }, ago(more.mergedMinutes));
+};
+await pull('271', 'Bulk edit', 298, 100);
+await pull('264', 'SSO', 305, 44);
+await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
+await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
+await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
+await pull('260', 'Rate limits', 290, 3 * DAY, { mergedMinutes: 2 * DAY });
+if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
 
 const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
 const ui = await startUi({
 	root,
 	port: Number(process.env.PORT ?? UI_PORT),
+	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
+	codeHost: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page)
 });
