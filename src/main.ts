@@ -57,6 +57,7 @@ import { slotsFor } from './person-config.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
 import { runRetroCommand } from './retro.js';
+import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
@@ -222,6 +223,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
 
 	const spend = fileSpend(ledgerPath(root));

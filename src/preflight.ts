@@ -22,6 +22,10 @@ export const PREFLIGHT_SENTENCE =
 export const preflightMissText = (why: string) =>
 	`The Preflight gave no answer (${why}), so the build went on without it.`;
 
+// Where a fix for a Feature that is out of reach usually goes, which a person is told after the Preflight's reason.
+export const OUT_OF_REACH_FIX =
+	'A fix usually goes in `factory.json`: `setup` for something missing in the worktree, such as a dependency or a tool, or `allowedCommands` for a command a Session may run. A Session has no network, so what needs one cannot be fetched there.';
+
 // Whether this machine's ledger holds a `buildable` answer from an earlier Preflight for the branch, which the next Go does not ask for again. Questions, out of reach and no answer are not remembered, so the next Go runs it once more; another machine has no such line and runs it once more too.
 export const preflightRemembered = (
 	entries: readonly Entry[],
@@ -54,10 +58,12 @@ export interface PreflightContext {
 	readonly building: (session: string) => void;
 }
 
-// One Preflight Session. Whatever it left in the worktree is thrown away, and an answer from a Session that changed a file counts as none.
+// One Preflight Session. Whatever it left in the worktree is thrown away, and an answer from a Session that changed a file counts as none; a file left before it started is not its own.
 export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 	const { tree, feature } = ctx;
 	const before = await tree.head();
+	// what setup or a run before left is not the Session's: only a file changed since it started counts
+	const left = new Set(await tree.changed());
 	const sessionId = ctx.newId();
 	ctx.say(`#${feature.id}: Preflight, session ${sessionId}`);
 	ctx.building(sessionId);
@@ -73,7 +79,8 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 		minutes: ctx.caps.minutes ?? DEFAULT_PREFLIGHT.minutes,
 		budgetUsd: ctx.caps.usd ?? DEFAULT_PREFLIGHT.usd
 	});
-	const changed = (await tree.head()) !== before || (await tree.changed()).length > 0;
+	const changed =
+		(await tree.head()) !== before || (await tree.changed()).some((file) => !left.has(file));
 	if (changed) {
 		await tree.revert(before);
 		ctx.note({
