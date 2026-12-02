@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
 import {
@@ -610,6 +610,11 @@ describe('the git worktree setup', () => {
 		const open = () => world.open('/unused', world.worktrees, `factory/${base}`, base, {});
 		return { open, tree: await open() };
 	};
+	const commitAll = (tree: Worktree) => {
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: tree.at.folder });
+		git('add', '-A');
+		git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'inputs');
+	};
 	const install = (tree: Worktree, dir: string) => {
 		mkdirSync(join(tree.at.folder, dir), { recursive: true });
 		writeFileSync(join(tree.at.folder, dir, 'pkg'), 'x\n');
@@ -626,6 +631,60 @@ describe('the git worktree setup', () => {
 		expect(await (await open()).setupStatus()).toBe('lost');
 
 		install(tree, 'node_modules');
+		expect(await (await open()).setupStatus()).toBe('done');
+	});
+
+	it('says the setup is stale when a lock file, .nvmrc or mise.toml changed since it ran, and done once it ran again', async () => {
+		const { open, tree } = await opened();
+		// committed, as a merge or a pull brings it: opening the worktree cleans what is not
+		const put = (file: string, text: string) => {
+			writeFileSync(join(tree.at.folder, file), text);
+			commitAll(tree);
+		};
+		install(tree, 'node_modules');
+		put('package-lock.json', '{"cross-spawn":"7.0.6"}\n');
+		await tree.markSetUp();
+		expect(await (await open()).setupStatus()).toBe('done');
+
+		put('README.md', 'not something setup installs from\n');
+		expect(await (await open()).setupStatus()).toBe('done');
+
+		for (const [file, text] of [
+			['package-lock.json', '{"cross-spawn":"7.1.2"}\n'],
+			['.nvmrc', '24\n'],
+			['mise.toml', '[tools]\nnode = "24"\n']
+		] as const) {
+			put(file, text);
+			expect(await (await open()).setupStatus()).toBe('stale');
+			await tree.markSetUp();
+			expect(await (await open()).setupStatus()).toBe('done');
+		}
+
+		rmSync(join(tree.at.folder, '.nvmrc'));
+		commitAll(tree);
+		expect(await (await open()).setupStatus()).toBe('stale');
+	});
+
+	it('says lost, not stale, when a folder setup left is gone as well', async () => {
+		const { open, tree } = await opened();
+		install(tree, 'node_modules');
+		await tree.markSetUp();
+		writeFileSync(join(tree.at.folder, 'package-lock.json'), '{}\n');
+		commitAll(tree);
+		rmSync(join(tree.at.folder, 'node_modules'), { recursive: true });
+		expect(await (await open()).setupStatus()).toBe('lost');
+	});
+
+	it('says stale once for a marker an older Nightjar wrote, which named no fingerprint', async () => {
+		const { open, tree } = await opened();
+		install(tree, 'node_modules');
+		const marker = execFileSync('git', ['rev-parse', '--git-path', 'nightjar-setup'], {
+			cwd: tree.at.folder,
+			encoding: 'utf8'
+		}).trim();
+		writeFileSync(resolve(tree.at.folder, marker), 'node_modules\n');
+		expect(await (await open()).setupStatus()).toBe('stale');
+		await tree.markSetUp();
 		expect(await (await open()).setupStatus()).toBe('done');
 	});
 

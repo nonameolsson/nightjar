@@ -713,6 +713,39 @@ describe('worktree setup', () => {
 		expect(world.host.pulls).toHaveLength(1);
 	});
 
+	it('runs it again when a lock file changed since it ran, as a merge of main brings, before any Session', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+		expect(world.setups).toHaveLength(1);
+
+		world.trees.moveSetupInputs(tree());
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+		expect(world.setups).toHaveLength(2);
+		expect(world.host.pulls).toHaveLength(1);
+	});
+
+	it('says a lock file changed when the setup it reran for that fails', async () => {
+		const world = makeWorld();
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+		world.trees.moveSetupInputs(tree());
+		world.setupOk = false;
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		const checks = world.checks.length;
+		await buildFeature(deps(world), setup(world, { setupCommand: 'npm ci' }), '1');
+
+		expect(world.checks).toHaveLength(checks);
+		expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+		expect(world.tracker.said('1').at(-1)).toContain('could not run again');
+		expect(world.tracker.said('1').at(-1)).toContain('a lock file');
+	});
+
 	it('stops with no fix round when the rerun setup fails, saying it could not run', async () => {
 		const world = makeWorld();
 		world.acts['3'] = 'ask';

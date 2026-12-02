@@ -146,14 +146,33 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
-export type SetupStatus = 'fresh' | 'done' | 'lost';
+export type SetupStatus = 'fresh' | 'done' | 'lost' | 'stale';
+
+// The files at a worktree's root that setup installs from: each package manager's lock file, and the files that pin the Node version. When one of them changes after setup ran (a merge of the base, a pull), the installed dependencies no longer match it, so setup runs again.
+export const SETUP_INPUTS = [
+	'package-lock.json',
+	'npm-shrinkwrap.json',
+	'pnpm-lock.yaml',
+	'yarn.lock',
+	'bun.lock',
+	'bun.lockb',
+	'.nvmrc',
+	'mise.toml',
+	'Gemfile.lock',
+	'poetry.lock',
+	'uv.lock',
+	'Pipfile.lock',
+	'Cargo.lock',
+	'go.sum',
+	'composer.lock'
+] as const;
 
 // The git in a Feature's worktree, behind the seam `Deps.openWorktree` hands the build loop.
 export interface Worktree {
 	readonly at: FeatureBranch;
-	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), or run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show.
+	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show, or run and its folders there but a file it installs from (`SETUP_INPUTS`) changed since (`stale`), as a merge of the base can bring.
 	setupStatus(): Promise<SetupStatus>;
-	// A note that setup ran, with the ignored folders it left, which `setupStatus` looks for later.
+	// A note that setup ran, with the ignored folders it left and a fingerprint of the files it installs from, which `setupStatus` compares later.
 	markSetUp(): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
@@ -277,14 +296,13 @@ export class GitWorktree implements Worktree {
 		return resolve(this.at.folder, path);
 	}
 
-	// The marker holds one line for each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager. A marker with no lines, as an older run wrote it, checks nothing more than itself.
+	// The marker is JSON: `left`, each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager, and `inputs`, the fingerprint of `SETUP_INPUTS` when it ran. A marker an older run wrote, one folder a line and no fingerprint, reads as stale once its folders are there, so setup runs again and writes the new one.
 	async setupStatus(): Promise<SetupStatus> {
 		const marker = await this.setupMarker();
 		if (!existsSync(marker)) return 'fresh';
-		const left = readFileSync(marker, 'utf8')
-			.split('\n')
-			.filter((l) => l !== '');
-		return left.every((dir) => existsSync(join(this.at.folder, dir))) ? 'done' : 'lost';
+		const { left, inputs } = readMarker(readFileSync(marker, 'utf8'));
+		if (!left.every((dir) => existsSync(join(this.at.folder, dir)))) return 'lost';
+		return inputs === this.setupInputs() ? 'done' : 'stale';
 	}
 
 	async markSetUp(): Promise<void> {
@@ -295,11 +313,27 @@ export class GitWorktree implements Worktree {
 			'--exclude-standard',
 			'--directory'
 		]);
-		const dirs = ignored
+		const left = ignored
 			.split('\n')
 			.filter((l) => l.endsWith('/') && !l.slice(0, -1).includes('/'))
 			.map((l) => l.slice(0, -1));
-		writeFileSync(await this.setupMarker(), dirs.map((d) => `${d}\n`).join(''));
+		const marker: SetupMarker = { left, inputs: this.setupInputs() };
+		writeFileSync(await this.setupMarker(), `${JSON.stringify(marker)}\n`);
+	}
+
+	// One hash of each `SETUP_INPUTS` file at the worktree's root, by name and content; a file added or removed changes it too.
+	private setupInputs(): string {
+		const hash = createHash('sha256');
+		for (const name of SETUP_INPUTS) {
+			let body: Buffer;
+			try {
+				body = readFileSync(join(this.at.folder, name));
+			} catch {
+				continue;
+			}
+			hash.update(`${name}\0${String(body.length)}\0`).update(body);
+		}
+		return hash.digest('hex');
 	}
 
 	head = async () => (await this.git(['rev-parse', 'HEAD'])).trim();
@@ -701,4 +735,29 @@ export async function signing(root: string, env: Env): Promise<'signs' | 'unsign
 	if (sign.out.trim() !== 'true') return 'unsigned';
 	const probe = ['commit-tree', '-S', '-p', 'HEAD', '-m', 'nightjar preflight', 'HEAD^{tree}'];
 	return (await inRoot(root, probe, env)).ok ? 'signs' : 'fails';
+}
+
+// What the setup marker holds; `inputs` is null for a marker an older run wrote.
+interface SetupMarker {
+	readonly left: readonly string[];
+	readonly inputs: string | null;
+}
+
+function readMarker(text: string): SetupMarker {
+	try {
+		const got: unknown = JSON.parse(text);
+		if (typeof got === 'object' && got !== null && 'left' in got && 'inputs' in got) {
+			const { left, inputs } = got;
+			if (
+				Array.isArray(left) &&
+				left.every((d) => typeof d === 'string') &&
+				typeof inputs === 'string'
+			) {
+				return { left, inputs };
+			}
+		}
+	} catch {
+		// an older marker: one folder a line
+	}
+	return { left: text.split('\n').filter((l) => l !== ''), inputs: null };
 }
