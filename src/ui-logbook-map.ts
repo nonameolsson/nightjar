@@ -78,6 +78,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'setup':
 		case 'madeBySource':
 		case 'standingGo':
+		case 'skipped':
 			return 'start';
 		case 'preflight':
 			return 'preflight';

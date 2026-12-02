@@ -4,6 +4,7 @@ import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
+import { repoOf, skipWhy } from './repo-line.js';
 import { checkTickets } from './feature-faults.js';
 import { say, why } from './say.js';
 import type { ItemId, Tracker } from './tracker.js';
@@ -31,6 +32,30 @@ export async function checkFeatureTickets(
 	return failing;
 }
 
+// The line that says which repo a Feature's `**Repo:**` line names, or that it names none; `failing` when the line names no repo. `own` is the repo this checkout's Code host names, null when it names none.
+export function repoNote(
+	feature: ItemId,
+	body: string,
+	own: string | null
+): { readonly line: string; readonly failing: boolean } {
+	const named = repoOf(body);
+	if (named === null) {
+		return {
+			line: `#${feature}: names no repo (no \`**Repo:**\` line), so a run builds it in whichever repo it holds`,
+			failing: false
+		};
+	}
+	if ('fault' in named) return { line: `#${feature}: ${named.fault}`, failing: true };
+	const skip = skipWhy(body, own);
+	return {
+		line:
+			skip === null
+				? `#${feature}: names the repo ${named.repo}`
+				: `#${feature}: names the repo ${named.repo}, so a run in ${own ?? ''} skips it`,
+		failing: false
+	};
+}
+
 export interface FeatureDoctorOptions {
 	readonly feature: ItemId;
 	readonly env: Env;
@@ -50,23 +75,27 @@ export async function runFeatureDoctor(o: FeatureDoctorOptions): Promise<number>
 	if (!top.ok) return refuse('not inside a git checkout');
 	const root = top.out.trim();
 	let tracker: Tracker;
+	let own: string | null;
 	let workflows: string[];
 	try {
 		const config = loadConfig(root);
 		workflows = Object.keys(config.workflows ?? {});
-		tracker = (
-			await makeAdapters(config, root, o.env, {
-				...(o.request === undefined ? {} : { request: o.request }),
-				...(o.gh === undefined ? {} : { gh: o.gh })
-			})
-		).tracker;
+		const adapters = await makeAdapters(config, root, o.env, {
+			...(o.request === undefined ? {} : { request: o.request }),
+			...(o.gh === undefined ? {} : { gh: o.gh })
+		});
+		tracker = adapters.tracker;
+		own = adapters.repoName;
 	} catch (fault) {
 		if (fault instanceof ConfigError) return refuse(fault.message);
 		return refuse(why(fault));
 	}
 	let failing: number;
 	try {
-		failing = await checkFeatureTickets(tracker, o.feature, workflows, say);
+		const repo = repoNote(o.feature, (await tracker.feature(o.feature)).body, own);
+		say(repo.line);
+		failing =
+			(repo.failing ? 1 : 0) + (await checkFeatureTickets(tracker, o.feature, workflows, say));
 	} catch (fault) {
 		return refuse(`cannot read the Feature ${o.feature}: ${why(fault)}`);
 	}

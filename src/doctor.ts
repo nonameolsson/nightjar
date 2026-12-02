@@ -29,6 +29,7 @@ export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | '
 		tracker: adapters.tracker,
 		codeHost: adapters.codeHost,
 		person: assignee,
+		repo: adapters.repoName,
 		say,
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish })

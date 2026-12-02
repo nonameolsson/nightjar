@@ -161,6 +161,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `The Source ${entry.source} gave the standing Go and assigned it to ${entry.owner}`
 			};
+		case 'skipped':
+			return { line: `Skipped${why(entry.why)}` };
 		case 'handed':
 			return {
 				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`

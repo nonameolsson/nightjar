@@ -371,6 +371,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const queueDeps: QueueDeps = {
 		tracker: adapters.tracker,
 		person: ready.assignee,
+		repo: adapters.repoName,
+		logbook: deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
 		...(claimBlock === undefined ? {} : { claimPorts: claimBlock }),
 		...(feedback === null ? {} : { feedback }),

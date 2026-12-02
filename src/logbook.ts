@@ -116,6 +116,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('happenedAgain'), source: z.string(), times: z.number() }),
 	// the Source assigned the Feature to `owner` and gave it the Go
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
+	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
+	z.object({ kind: z.literal('skipped'), why: z.string() }),
 	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person
 	z.object({ kind: z.literal('handed'), to: z.enum(['needsInfo', 'human']), why: z.string() }),
 	// a fault stopped the build: where, as the comment says it, its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker

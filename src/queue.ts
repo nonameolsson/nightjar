@@ -17,7 +17,9 @@ import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
 import { faultStep, feedbackLimitStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { noteFor, type Logbook } from './logbook.js';
 import { markPublished, readyToPublish } from './publish.js';
+import { skipWhy } from './repo-line.js';
 import type { Signal, SignalNames } from './signals.js';
 import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
 import {
@@ -47,6 +49,10 @@ export interface QueueDeps {
 	readonly tracker: Tracker;
 	// whose Features to build
 	readonly person: string;
+	// the repo the run builds in, as a Feature's `**Repo:**` line names it; a Feature whose line names another repo is skipped. Null or left out when the Code host names none, which skips none.
+	readonly repo?: string | null;
+	// where a skipped Feature's reason is written; left out, it is said alone
+	readonly logbook?: Logbook;
 	// `say` is the Slot's own, which marks each line with the Feature's id when the run holds several Slots; `portEnv` is the block of ports the Slot claimed for this work, when the repo reserves ports
 	readonly build: (feature: Named, say: Say, portEnv?: PortEnv) => Promise<FeatureOutcome>;
 	// Claims a block of ports for a Slot's work, or null when none is free; left out when the repo reserves none. The queue releases the lease when the work ends.
@@ -269,11 +275,35 @@ export async function buildOne(
 	}
 }
 
+// The Features a run in `deps.repo` builds: those whose `**Repo:**` line names no other repo. Each one skipped is said, and written to its Logbook, once for each time it is added to `told`; it keeps its Go and its Signals, and nothing is pushed or commented. A line that names no repo is no skip: the build hands that Feature back with the fault.
+function inRepo<F extends { readonly id: ItemId; readonly title: string; readonly body: string }>(
+	deps: Pick<QueueDeps, 'repo' | 'say' | 'logbook' | 'now'>,
+	features: readonly F[],
+	told: Set<string> = new Set()
+): F[] {
+	return features.filter((f) => {
+		const reason = skipWhy(f.body, deps.repo ?? null);
+		if (reason === null) return true;
+		if (!told.has(`${f.id} ${reason}`)) {
+			told.add(`${f.id} ${reason}`);
+			deps.say(`skipped #${f.id} ${f.title}: ${reason}`);
+			if (deps.logbook !== undefined) {
+				try {
+					noteFor(deps.logbook, f.id, deps.now)({ kind: 'skipped', why: reason });
+				} catch {
+					// the line above says it; a Logbook that cannot be written never stops the run
+				}
+			}
+		}
+		return false;
+	});
+}
+
 const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 // Why `nightjar <id>` may not claim this Feature, or null when it may. Working comes first: a claim takes the Go off.
 export async function cannotClaim(
-	deps: Pick<QueueDeps, 'tracker' | 'person'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'repo'>,
 	id: ItemId
 ): Promise<string | null> {
 	const { assignees, signals, parent } = await deps.tracker.standing(id);
@@ -290,7 +320,10 @@ export async function cannotClaim(
 	if (!signals.includes('go')) {
 		return `#${id} does not carry the Go, so Nightjar leaves it alone. Give it the Go first.`;
 	}
-	return null;
+	// a Feature of another repo is built by a run in that repo, with its Go and Signals as they are
+	if (deps.repo === undefined || deps.repo === null) return null;
+	const other = skipWhy((await deps.tracker.feature(id)).body, deps.repo);
+	return other === null ? null : `#${id} is skipped: ${other}. Run Nightjar in that repo instead.`;
 }
 
 // The Features waiting on the person, each with the Signal it carries; the last answer when the Tracker fails, so a bad poll does not empty the panel.
@@ -690,6 +723,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const asked = new Set<string>();
 	// the pull requests Publish failed on this run
 	const unpublished = new Set<number>();
+	// the Features of other repos this run said it skips, with why, so a tick does not say it again
+	const skipped = new Set<string>();
 	// the Features in a Slot, each with a promise that settles once its work ended and was told
 	const running = new Map<ItemId, Promise<void>>();
 	// the Queue last read, less the Features in a Slot
@@ -730,7 +765,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				// each ready draft, oldest first
 			}
 		}
-		const features = (await deps.tracker.assignedFeatures(deps.person)).filter(
+		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
 			(f) => !busy.has(f.id)
 		);
 		const next = features[0];
@@ -949,7 +984,7 @@ export async function buildNamed(
 
 // doctor and init: the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests.
 export async function dryRun(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'> & {
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'repo'> & {
 		readonly codeHost?: CodeHost;
 		// when factory.json sets `publish`: the drafts it would publish are listed too
 		readonly publish?: PublishPass;
@@ -958,7 +993,8 @@ export async function dryRun(
 		readonly now?: () => Date;
 	}
 ): Promise<void> {
-	const features = await deps.tracker.assignedFeatures(deps.person);
+	const listed = await deps.tracker.assignedFeatures(deps.person);
+	const features = listed.filter((f) => skipWhy(f.body, deps.repo ?? null) === null);
 	const pulls = deps.codeHost === undefined ? null : openPullsOf(deps.codeHost);
 	const asked = pulls === null ? [] : await askedFeatures(deps, await pulls());
 	const resolving = deps.conflicts === undefined ? [] : await resolvable(deps, deps.conflicts);
@@ -973,6 +1009,10 @@ export async function dryRun(
 	}
 	for (const f of features) {
 		deps.say(`would build #${f.id} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}`);
+	}
+	for (const f of listed) {
+		const reason = skipWhy(f.body, deps.repo ?? null);
+		if (reason !== null) deps.say(`would skip #${f.id} ${f.title}: ${reason}`);
 	}
 	for (const a of asked) {
 		const { id, title } = a.feature;

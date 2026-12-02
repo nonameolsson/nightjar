@@ -71,6 +71,10 @@ function init(
 
 const written = () => join(m.root, 'factory.json');
 
+// what `nightjar doctor 1` says first of a Feature with no `**Repo:**` line
+const NAMES_NO_REPO =
+	'nightjar: #1: names no repo (no `**Repo:**` line), so a run builds it in whichever repo it holds';
+
 // A module Tracker that has every method, and answers only who is signed in.
 function writeTrackerModule() {
 	const methods = [
@@ -1682,7 +1686,7 @@ describe('nightjar init on a terminal', () => {
 
 			out.length = 0;
 			expect(await doctor()).toBe(0);
-			expect(out).toEqual(['nightjar: #2: ok']);
+			expect(out).toEqual([NAMES_NO_REPO, 'nightjar: #2: ok']);
 		});
 
 		it('creates nothing on no, and ends with the recap', async () => {
@@ -1780,7 +1784,7 @@ describe('nightjar init on a terminal', () => {
 			out.length = 0;
 			expect(await doctor(ado)).toBe(0);
 			// Azure Repos of the same organization links a work item as #N
-			expect(out).toEqual(['nightjar: #2: ok']);
+			expect(out).toEqual([NAMES_NO_REPO, 'nightjar: #2: ok']);
 		});
 
 		it.each([

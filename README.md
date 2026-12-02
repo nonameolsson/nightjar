@@ -439,6 +439,14 @@ nightjar create plans/escape.md
 
 `nightjar create` makes the Feature with no Signal and each Ticket ready, linked to its blockers. It works with GitHub Issues, with Azure DevOps Boards once `tracker.ticketType` is set, and with a Tracker module that makes Features ([docs/custom-adapters.md](docs/custom-adapters.md)).
 
+**Which repo a Feature builds in.** A Feature may name the one repo it builds in with a `**Repo:**` line in its body, on a line of its own, in any case, with or without the bold:
+
+```markdown
+**Repo:** contoso/Fabrikam/fabrikam-app
+```
+
+The name is the repo as its Code host spells it: `owner/name` on GitHub, `organization/project/repo` on Azure Repos. The whole name, or its last parts (`project/repo`, or the repo's name alone), counts. A run builds a Feature whose line names its repo, and one with no line, as it always did. A run **skips** a Feature whose line names another repo: it says why (`skipped #12 …: its **Repo:** line names …, and this run builds in …`) and writes the reason to the Feature's Logbook, once for each run. The Feature keeps its Go and its Signals, and nothing is pushed or commented, so a run in that repo can build it. `nightjar 12` refuses such a Feature the same way, and `nightjar doctor` lists it as `would skip`. A line that names no repo marks the Feature as needing info, as a bad `**Base:**` line does. `nightjar doctor 12` says which repo Feature #12 names, or that it names none. A Code host module that names no repo skips nothing.
+
 This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds two skills. `/nightjar:feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself. Install them from inside Claude Code:
 
 ```

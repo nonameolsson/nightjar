@@ -43,6 +43,7 @@ import {
 } from './feedback-round.js';
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
+import { repoOf } from './repo-line.js';
 import type { Env } from './git.js';
 import { stopClause, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note } from './logbook.js';
@@ -517,6 +518,17 @@ async function startFeature(
 			deps,
 			{ feature, note, signals, tickets, built: new Set() },
 			base.fault,
+			{ text: 'No Ticket was started.' },
+			setup.signals
+		);
+	}
+	// the repo a Feature names is read as the Base line is: a line that names none is a fault the person reads
+	const repo = repoOf(feature.body);
+	if (repo !== null && 'fault' in repo) {
+		return needsInfoStop(
+			deps,
+			{ feature, note, signals, tickets, built: new Set() },
+			repo.fault,
 			{ text: 'No Ticket was started.' },
 			setup.signals
 		);

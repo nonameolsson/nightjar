@@ -32,6 +32,8 @@ export interface Adapters {
 	readonly codeHost: CodeHost;
 	// what the ledger names the repo by
 	readonly repo: string;
+	// the repo as a Feature's `**Repo:**` line names it (`owner/name`, `organization/project/repo`); null for a Code host module, which names none
+	readonly repoName: string | null;
 	// how the preflight line names the Tracker it reached, as `person`, and the Code host
 	readonly checked: (person: string) => string;
 	// a failed `tracker.me` said with how to fix it on this Tracker
@@ -167,7 +169,10 @@ const TRACKERS: {
 	}
 };
 
-type HostBundle = Pick<Adapters, 'codeHost' | 'repo' | 'reachCodeHost' | 'codeHostFix'> & {
+type HostBundle = Pick<
+	Adapters,
+	'codeHost' | 'repo' | 'repoName' | 'reachCodeHost' | 'codeHostFix'
+> & {
 	// what the preflight line adds after the Tracker
 	readonly checkedTail: string;
 	// how a Ticket's reference is rewritten for this Code host; null keeps the Tracker's own
@@ -187,6 +192,7 @@ const CODE_HOSTS: {
 	module: async (spec, m) => ({
 		codeHost: await codeHostFromModule(spec, m.context),
 		repo: spec.path,
+		repoName: null,
 		reachCodeHost: () => Promise.resolve(),
 		codeHostFix: asSaid,
 		checkedTail: '',
@@ -200,6 +206,7 @@ const CODE_HOSTS: {
 				trustedChecks: spec.trustedChecks
 			}),
 			repo,
+			repoName: repo,
 			// the branch is pushed and the pull request opened as the person gh is signed in as
 			reachCodeHost: async () => {
 				await new GitHubApi(repo, m.gh).call('read the signed-in user', ['user']);
@@ -234,6 +241,7 @@ const CODE_HOSTS: {
 		return Promise.resolve({
 			codeHost,
 			repo: `${organization}/${project}/${repo}`,
+			repoName: `${organization}/${project}/${repo}`,
 			reachCodeHost: () => codeHost.check(),
 			codeHostFix: asSaid,
 			checkedTail: `, Azure Repos ${organization}/${project}/${repo}`,
@@ -309,6 +317,7 @@ export async function makeAdapters(
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
 		codeHost: host.codeHost,
 		repo: host.repo,
+		repoName: host.repoName,
 		checked: (person) => `${t.checked(person)}${host.checkedTail}`,
 		trackerFix: t.fix,
 		reachCodeHost: host.reachCodeHost,
