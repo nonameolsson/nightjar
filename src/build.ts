@@ -528,6 +528,7 @@ async function startFeature(
 		base?.branch ?? setup.baseBranch,
 		setup.env
 	);
+	await catchUpMerged(deps, tree, id);
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -566,6 +567,24 @@ async function startFeature(
 	const run = new FeatureRun(deps, setup, feature, tree, tickets, built, workflow, show, started);
 	where.now = () => run.whereabouts();
 	return run.build();
+}
+
+// A person merged the branch's pull request, and the Feature still has Tickets to build: the base that holds the merge is taken in first, so the next draft holds only the new work and merging the base later clashes with nothing the branch already holds.
+async function catchUpMerged(
+	deps: Pick<Deps, 'codeHost' | 'say'>,
+	tree: Pick<Worktree, 'at' | 'catchUpMerged'>,
+	id: ItemId
+): Promise<void> {
+	const [merged] = (await deps.codeHost.mergedPulls?.(tree.at.branch)) ?? [];
+	if (merged === undefined) return;
+	const got = await tree.catchUpMerged(merged);
+	if (got === 'merged') {
+		deps.say(`${hash(id)}: took in ${tree.at.base}, which holds the branch's merged pull request`);
+	} else if (got === 'conflicts') {
+		deps.say(
+			`${hash(id)}: the branch's merged pull request is in ${tree.at.base}, and what the branch did since clashes with it; it goes on as it was`
+		);
+	}
 }
 
 // Why setup runs again in a worktree it ran in before: the whole reason, which the comment on a failure gives, and the short one the line said gives.

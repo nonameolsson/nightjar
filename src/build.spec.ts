@@ -791,6 +791,51 @@ describe('worktree setup', () => {
 	});
 });
 
+// A person squash-merged the Feature's draft while a Ticket was still to build: the next build goes on from the same branch.
+describe('a Feature whose pull request a person merged', () => {
+	const mergedFirst = async (world: World) => {
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+		const [first] = world.host.pulls;
+		if (first === undefined) throw new Error('no draft');
+		world.host.merge(first, '2026-10-30T10:00:00Z');
+		world.tracker.close('2');
+		world.acts['3'] = 'build';
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+	};
+
+	it('takes in the base that holds it before the next Ticket, so the new draft holds only the new work', async () => {
+		const world = makeWorld();
+		await mergedFirst(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(subjects(world).slice(0, 3)).toEqual([
+			'Use it in marks (#3)',
+			"Merge origin/main, which holds this branch's merged pull request",
+			'Share the function (#2)'
+		]);
+		expect(world.host.branchMessages('factory/1-one-escape')?.[1]).toContain(
+			'Factory-Merged: merge-of-100'
+		);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([false, true]);
+	});
+
+	it('builds as before over a Code host that cannot say which of its pull requests merged', async () => {
+		const world = makeWorld();
+		await mergedFirst(world);
+		const host: CodeHost = Object.assign(Object.create(world.host) as FakeCodeHost, {
+			mergedPulls: undefined
+		});
+		await buildFeature({ ...deps(world), codeHost: host }, setup(world), '1');
+
+		expect(subjects(world).slice(0, 2)).toEqual([
+			'Use it in marks (#3)',
+			'Share the function (#2)'
+		]);
+	});
+});
+
 describe('reserved ports', () => {
 	it('hands them to the check and the setup command as environment variables', async () => {
 		const world = makeWorld();

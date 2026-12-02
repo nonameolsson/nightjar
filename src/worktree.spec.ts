@@ -960,3 +960,88 @@ describe('the git worktree against its remote', () => {
 		});
 	});
 });
+
+// A person squash-merged the Feature's draft, and the build went on from the same branch: the base holds the merged commits under another hash.
+describe('the git worktree after its pull request merged', () => {
+	let n = 0;
+	const origin = () => join(repo, 'origin.git');
+	// a branch off a base of its own, with Ticket 2 pushed; the pull request's head is that commit
+	const landed = async () => {
+		n += 1;
+		const base = `landing-${String(n)}`;
+		const branch = `factory/m${String(n)}-feature`;
+		gitHarness().moveBase(base, 'seed.txt', 'seed\n');
+		const open = () =>
+			openWorktree(join(repo, 'app'), join(repo, 'merged-worktrees'), branch, base, env);
+		const tree = await open();
+		writeFileSync(join(tree.at.folder, 'a.txt'), 'work\n');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		inTree(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+		const head = await tree.head();
+		// the squash merge, one commit on the base with the branch's changes
+		const clone = join(repo, `squash-${String(n)}`);
+		sh('clone', '-q', '-b', base, origin(), clone);
+		sh('-C', clone, 'fetch', '-q', 'origin', branch);
+		sh('-C', clone, 'merge', '-q', '--squash', 'FETCH_HEAD');
+		sh('-C', clone, 'commit', '-q', '-m', 'Share it (#7)');
+		const mergeCommit = sh('-C', clone, 'rev-parse', 'HEAD');
+		sh('-C', clone, 'push', '-q', 'origin', base);
+		return { base, branch, open, tree, clone, merged: { head, mergeCommit } };
+	};
+	const moveOn = (clone: string, base: string, file: string, text: string) => {
+		writeFileSync(join(clone, file), text);
+		sh('-C', clone, 'add', '-A');
+		sh('-C', clone, 'commit', '-q', '-m', `The base writes ${file}`);
+		sh('-C', clone, 'push', '-q', 'origin', base);
+	};
+
+	it('merges the base in with only what the branch did since, so the merged Tickets stay built', async () => {
+		const { base, open, tree, clone, merged } = await landed();
+		moveOn(clone, base, 'c.txt', 'from the base\n');
+		writeFileSync(join(tree.at.folder, 'b.txt'), 'work\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		const ticket = await tree.head();
+
+		const again = await open();
+		expect(await again.catchUpMerged(merged)).toBe('merged');
+
+		expect(inTree(again, 'rev-parse', 'HEAD^1')).toBe(ticket);
+		expect(inTree(again, 'rev-parse', 'HEAD^2')).toBe(inTree(again, 'rev-parse', again.at.base));
+		expect(lines(inTree(again, 'diff', '--name-only', again.at.base, 'HEAD'))).toEqual(['b.txt']);
+		expect(inTree(again, 'status', '--porcelain')).toBe('');
+		expect(await again.built()).toEqual(new Set(['2', '3']));
+		expect(await again.behindBase()).toBe(false);
+		// once merged, the branch holds the merge commit, and a second open does nothing
+		expect(await again.catchUpMerged(merged)).toBe('none');
+	});
+
+	it('merges the base in when the branch has done nothing since, so its content is the base', async () => {
+		const { open, merged } = await landed();
+		const again = await open();
+		expect(await again.catchUpMerged(merged)).toBe('merged');
+		expect(inTree(again, 'diff', '--name-only', again.at.base, 'HEAD')).toBe('');
+		expect(await again.built()).toEqual(new Set(['2']));
+	});
+
+	it('leaves the branch as it was when what it did since clashes with the base', async () => {
+		const { base, open, tree, clone, merged } = await landed();
+		moveOn(clone, base, 'a.txt', 'the base changed it\n');
+		writeFileSync(join(tree.at.folder, 'a.txt'), 'the branch changed it\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		const ticket = await tree.head();
+
+		const again = await open();
+		expect(await again.catchUpMerged(merged)).toBe('conflicts');
+		expect(await again.head()).toBe(ticket);
+		expect(inTree(again, 'status', '--porcelain')).toBe('');
+		expect(inTree(again, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(again.at.branch);
+	});
+
+	it('does nothing when the merged head is not on the branch', async () => {
+		const { open, merged } = await landed();
+		const again = await open();
+		const head = await again.head();
+		expect(await again.catchUpMerged({ ...merged, head: merged.mergeCommit })).toBe('none');
+		expect(await again.head()).toBe(head);
+	});
+});

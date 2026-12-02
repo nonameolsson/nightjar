@@ -9,6 +9,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
+import type { MergedPull } from './code-host.js';
 import { firstLine, run, type Env } from './git.js';
 
 // A git command Nightjar cannot go on without.
@@ -34,6 +35,9 @@ export const REVIEW_TRAILER = 'Factory-Review';
 
 // Names the Session a commit came from, so a later round can resume it.
 export const SESSION_TRAILER = 'Factory-Session';
+
+// The trailer of the merge commit that takes a merged pull request's base in; its value is the merge's commit on the base.
+export const MERGED_TRAILER = 'Factory-Merged';
 
 // Every trailer Nightjar writes starts with it; a head commit without one is not Nightjar's.
 export const TRAILER_PREFIX = 'Factory-';
@@ -98,6 +102,14 @@ export function conflictFixCommitMessage(
 // What merging the base into the branch came to: it completed, or it stopped on the files it names.
 export type MergeOutcome =
 	{ readonly kind: 'clean' } | { readonly kind: 'conflicts'; readonly files: readonly string[] };
+
+// What taking in the base that holds the branch's merged pull request came to: a merge commit, nothing to do, or a clash that left the branch as it was.
+export type CatchUp = 'merged' | 'none' | 'conflicts';
+
+// The merge commit `catchUpMerged` makes; `base` is the ref it merged in.
+export function catchUpCommitMessage(base: string, merged: MergedPull): string {
+	return `Merge ${base}, which holds this branch's merged pull request\n\nWhat the branch did after ${merged.head.slice(0, 9)} stays on top of the base.\n\n${MERGED_TRAILER}: ${merged.mergeCommit}`;
+}
 
 // The commit of one Review round, the `round`th of its build.
 export function reviewCommitMessage(round: number, summary: string, session: string): string {
@@ -232,6 +244,8 @@ export interface Worktree {
 	conflictFixes(): Promise<number>;
 	// The base's commits the branch lacks, the ones since it forked or was last merged, each naming the files it writes, as a log cut at `limit` characters; the same while a merge of them is pending.
 	baseCommits(limit: number): Promise<{ text: string; truncated: boolean }>;
+	// After a person merged the branch's pull request under other hashes (a squash or a rebase merge), one merge commit of the base whose content is the base and what the branch did after the merged head, so merging the base again clashes with nothing it already holds, and the Tickets built before stay built by their trailers. None when the merged head is not on the branch, is on the base itself (a true merge), or the base was taken in since; conflicts when what the branch did since clashes with the base, the branch left as it was.
+	catchUpMerged(merged: MergedPull): Promise<CatchUp>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
@@ -629,6 +643,35 @@ export class GitWorktree implements Worktree {
 			throw new GitFailure(`git merge failed: ${why}`);
 		}
 		return { kind: 'conflicts', files };
+	}
+
+	async catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+		const base = this.at.base;
+		if (!(await this.isAncestor(merged.head, 'HEAD'))) return 'none';
+		if (await this.isAncestor(merged.head, base)) return 'none';
+		if (!(await this.isAncestor(merged.mergeCommit, base))) return 'none';
+		if (await this.isAncestor(merged.mergeCommit, 'HEAD')) return 'none';
+		const before = await this.head();
+		// the replay runs off the branch, so a clash leaves the branch where it was
+		await this.git(['checkout', '-q', '--detach']);
+		const replayed = await run(
+			'git',
+			['rebase', '-q', '--onto', base, merged.head],
+			this.at.folder,
+			this.env
+		);
+		if (replayed.missing) throw new GitFailure('git is not on the PATH.');
+		if (!replayed.ok) {
+			await run('git', ['rebase', '--abort'], this.at.folder, this.env);
+			await this.git(['checkout', '-q', '-f', this.at.branch]);
+			return 'conflicts';
+		}
+		const tree = (await this.git(['rev-parse', 'HEAD^{tree}'])).trim();
+		await this.git(['checkout', '-q', this.at.branch]);
+		const message = catchUpCommitMessage(base, merged);
+		const commit = await this.git(['commit-tree', tree, '-p', before, '-p', base, '-m', message]);
+		await this.git(['reset', '-q', '--hard', commit.trim()]);
+		return 'merged';
 	}
 
 	async commitConflictFix(round: number, summary: string, session: string): Promise<boolean> {
