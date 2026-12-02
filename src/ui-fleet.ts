@@ -132,7 +132,13 @@ function troubleTitle(t: Trouble, b: Build, input: FleetInput): string {
 const outLink = (href: string, text: string, title: string) =>
 	`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 
-function row({ repo, build: b, troubles }: Line, input: FleetInput): string {
+// where a row sits in the problems-first order, and which group (a Feature in a repo) it belongs to: the page script reorders and hides rows by these
+interface Place {
+	readonly order: number;
+	readonly group: number;
+}
+
+function row({ repo, build: b, troubles }: Line, place: Place, input: FleetInput): string {
 	const { links } = input;
 	const standing = repo.standingOf(b.feature);
 	const title = b.title ?? '';
@@ -167,7 +173,7 @@ function row({ repo, build: b, troubles }: Line, input: FleetInput): string {
 		)
 		.join('');
 	return (
-		`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${troubles.length === 0 ? '' : ` data-trouble="${troubles.join(' ')}"`}${standing === null ? '' : ` data-standing="${standing}"`}>` +
+		`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${troubles.length === 0 ? '' : ` data-trouble="${troubles.join(' ')}"`}${standing === null ? '' : ` data-standing="${standing}"`}${b.base === null ? '' : ` data-base="${escape(b.base)}"`}${b.startedAt === null ? '' : ` data-started="${escape(b.startedAt)}"`} data-order="${String(place.order)}" data-group="${String(place.group)}">` +
 		`<td>${idHtml(b.feature, links)}</td>` +
 		`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span></div></td>` +
 		`<td class="col-repo"><div class="cell"><span class="clip" title="${escape(repo.name)}">${escape(repo.name)}</span></div></td>` +
@@ -261,7 +267,79 @@ function strip(lines: readonly Line[], input: FleetInput): string {
 	);
 }
 
-// The Fleet's panel: the health strip, then a row per Build of every repo in a table in the Table's style, each washed in its Feature's Standing's hue, with a mark of its own for the Build's state.
+// The time ranges of the filter, by the length of the span before now that a Build began in; 0 is no limit
+const RANGES = [
+	['any', 'Any time', 0],
+	['hour', 'Last hour', 60 * 60_000],
+	['day', 'Last 24 hours', DAY_MS],
+	['week', 'Last 7 days', 7 * DAY_MS]
+] as const;
+
+const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever the range';
+
+// The filters: the Build's state and the time range as chips, the repo, the Feature and the base branch as menus, and the switch that groups the rows by Feature. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
+function filters(lines: readonly Line[]): string {
+	const states = (Object.keys(BUILD_STATE_WORDS) as BuildState[])
+		.map(
+			(s) =>
+				`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
+		)
+		.join('');
+	const ranges = RANGES.map(
+		([k, name]) => `<button type="button" data-frange="${k}" aria-pressed="false">${name}</button>`
+	).join('');
+	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+	const titles = new Map<string, string>();
+	for (const { build: b } of lines)
+		if (!titles.has(b.feature)) titles.set(b.feature, b.title ?? '');
+	const menu = (key: string, label: string, any: string, items: readonly [string, string][]) =>
+		`<label class="fpick"><span class="chips-label">${label}</span><select data-ffilter="${key}"><option value="">${any}</option>${items
+			.map(([value, text]) => `<option value="${escape(value)}">${escape(text)}</option>`)
+			.join('')}</select></label>`;
+	const repos = [...new Set(lines.map((l) => l.repo.name))].sort(natural);
+	const features = [...titles]
+		.map(([id, title]): [string, string] => [id, `${idText(id)} ${title}`.trim()])
+		.sort((a, b) => natural(a[1], b[1]));
+	const bases = [
+		...new Set(lines.flatMap((l) => (l.build.base === null ? [] : [l.build.base])))
+	].sort(natural);
+	return (
+		'<div class="filters fleetfilters">' +
+		`<div class="chips" role="group" aria-label="Build state">${states}</div>` +
+		`<div class="chips" role="group" aria-label="Started" title="${FILTER_NOTE}"><span class="chips-label">Started</span>${ranges}</div>` +
+		`<div class="chips">${menu(
+			'repo',
+			'Repo',
+			'Any repo',
+			repos.map((r) => [r, r])
+		)}${menu('feature', 'Feature', 'Any Feature', features)}${menu(
+			'base',
+			'Base',
+			'Any base',
+			bases.map((b) => [b, b])
+		)}</div>` +
+		`<div class="chips"><button type="button" data-fgroup="feature" aria-pressed="false">Group by Feature</button></div>` +
+		'</div><p class="meta" data-fshown></p>'
+	);
+}
+
+// The heading a Feature's Builds sit under when the rows are grouped by Feature: its id, title and Standing, and its repo. It stays hidden until the page script groups the rows.
+function heading(group: number, { repo, build: b }: Line, input: FleetInput): string {
+	const standing = repo.standingOf(b.feature);
+	const title = b.title ?? '';
+	const text = title === '' ? idText(b.feature) : title;
+	// as a row names its Feature: only the Home repo's links to its Logbook
+	const name = repo.home
+		? `<a class="open" href="${featureHref(b.feature)}" title="Open the Logbook of ${escape(text)}">${escape(title === '' ? 'Logbook' : title)}</a>`
+		: escape(text);
+	return (
+		`<tr class="ghead" data-ghead="${String(group)}" hidden${standing === null ? '' : ` data-standing="${standing}"`}>` +
+		`<th colspan="${String(COLUMNS.length)}" scope="colgroup"><div class="cell">${idHtml(b.feature, input.links)}<span class="clip" title="${escape(text)}">${name}</span>${standing === null ? '' : `<span class="gstate">${input.standingWords[standing]}</span>`}<span class="clip grepo" title="${escape(repo.name)}">${escape(repo.name)}</span></div></th>` +
+		'</tr>'
+	);
+}
+
+// The Fleet's panel: the health strip, then a row per Build of every repo in a table in the Table's style, each washed in its Feature's Standing's hue, with a mark of its own for the Build's state. The filters and the grouping narrow and arrange the rows in the browser, each keeping the problems-first order.
 export function fleetPanel(input: FleetInput): string {
 	const lines = input.repos.flatMap((repo) =>
 		repo.builds.map((build): Line => ({
@@ -274,11 +352,117 @@ export function fleetPanel(input: FleetInput): string {
 	const head = COLUMNS.map(
 		([cls, name]) => `<th${cls === '' ? '' : ` class="${cls}"`}>${name}</th>`
 	).join('');
-	const body = rows.map((l) => row(l, input)).join('');
+	// a group is one Feature in one repo, numbered in the order its first row comes
+	const groups = new Map<string, { index: number; line: Line }>();
+	const placed = rows.map((l, order) => {
+		const key = `${l.repo.name}\u0000${l.build.feature}`;
+		if (!groups.has(key)) groups.set(key, { index: groups.size, line: l });
+		return row(l, { order, group: groups.get(key)?.index ?? 0 }, input);
+	});
+	const heads = [...groups.values()].map((g) => heading(g.index, g.line, input));
 	const count = rows.length === 1 ? '1 Build' : `${String(rows.length)} Builds`;
 	const table =
 		rows.length === 0
 			? '<p class="empty">no Builds yet</p>'
-			: `<p class="meta">${count}</p><div class="scroll" tabindex="0" role="region" aria-label="Builds"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+			: `${filters(lines)}<p class="meta">${count}</p><div class="scroll" tabindex="0" role="region" aria-label="Builds"><table><thead><tr>${head}</tr></thead><tbody>${placed.join('')}${heads.join('')}</tbody></table></div>`;
 	return `<div class="fleet">${strip(lines, input)}${keyOf(STATE_KEY)}${table}</div>`;
 }
+
+// The page script's half of the filters and the grouping, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the rows keep the order the server gave them, and grouping only gathers them under their Feature's heading, the groups in the order of their first row. A value a menu no longer lists is dropped, so no filter hides every row behind a menu that says "any".
+export const FLEET_SCRIPT = `
+const FLEET_STATES = ${JSON.stringify(Object.keys(BUILD_STATE_WORDS))};
+const FLEET_RANGES = ${JSON.stringify(Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])))};
+const FLEET_MENUS = ['repo', 'feature', 'base'];
+let fleetState = { states: [], range: 'any', repo: '', feature: '', base: '', group: false };
+try {
+	const kept = JSON.parse(localStorage.getItem('nightjar-fleet'));
+	if (kept && typeof kept === 'object') {
+		const text = (v) => (typeof v === 'string' ? v : '');
+		fleetState = {
+			states: Array.isArray(kept.states) ? kept.states.filter((s) => FLEET_STATES.includes(s)) : [],
+			range: typeof kept.range === 'string' && Object.hasOwn(FLEET_RANGES, kept.range) ? kept.range : 'any',
+			repo: text(kept.repo),
+			feature: text(kept.feature),
+			base: text(kept.base),
+			group: kept.group === true
+		};
+	}
+} catch {}
+function saveFleet() {
+	try { localStorage.setItem('nightjar-fleet', JSON.stringify(fleetState)); } catch {}
+}
+function applyFleet() {
+	for (const sel of document.querySelectorAll('select[data-ffilter]')) {
+		const k = sel.dataset.ffilter;
+		if (!FLEET_MENUS.includes(k)) continue;
+		if (fleetState[k] !== '' && !Array.from(sel.options || []).some((o) => o.value === fleetState[k])) {
+			fleetState[k] = '';
+			saveFleet();
+		}
+		sel.value = fleetState[k];
+	}
+	const now = Date.now();
+	const within = FLEET_RANGES[fleetState.range];
+	const rows = Array.from(document.querySelectorAll('tr[data-bstate]'));
+	const heads = Array.from(document.querySelectorAll('tr[data-ghead]'));
+	// a Build in a Slot, or waiting for one, is current, so no range hides it
+	const shows = (d) =>
+		(fleetState.states.length === 0 || fleetState.states.includes(d.bstate)) &&
+		(fleetState.repo === '' || d.repo === fleetState.repo) &&
+		(fleetState.feature === '' || d.feature === fleetState.feature) &&
+		(fleetState.base === '' || d.base === fleetState.base) &&
+		(within === 0 || d.bstate === 'queued' || d.bstate === 'building' || !d.started || now - Date.parse(d.started) <= within);
+	const byOrder = (a, b) => Number(a.dataset.order) - Number(b.dataset.order);
+	const visible = rows.filter((r) => shows(r.dataset)).sort(byOrder);
+	let sequence = visible;
+	if (fleetState.group) {
+		// a group sits where its first visible row does
+		const first = new Map();
+		for (const r of visible) if (!first.has(r.dataset.group)) first.set(r.dataset.group, r);
+		sequence = [];
+		for (const [g] of first) {
+			const head = heads.find((h) => h.dataset.ghead === g);
+			if (head) sequence.push(head);
+			for (const r of visible) if (r.dataset.group === g) sequence.push(r);
+		}
+	}
+	const shown = new Set(sequence);
+	const parent = rows[0] && rows[0].parentNode;
+	if (parent) {
+		for (const n of sequence) parent.appendChild(n);
+		for (const n of [...rows, ...heads]) if (!shown.has(n)) parent.appendChild(n);
+	}
+	for (const n of [...rows, ...heads]) n.hidden = !shown.has(n);
+	const filtered = fleetState.states.length > 0 || fleetState.range !== 'any' || fleetState.repo !== '' || fleetState.feature !== '' || fleetState.base !== '';
+	for (const n of document.querySelectorAll('[data-fshown]')) n.textContent = filtered ? 'Showing ' + visible.length + ' of ' + rows.length + (rows.length === 1 ? ' Build' : ' Builds') : '';
+	const on = (b, yes) => { b.dataset.on = String(yes); attr(b, 'aria-pressed', b.dataset.on); };
+	for (const b of document.querySelectorAll('button[data-fchip]')) on(b, fleetState.states.includes(b.dataset.fchip));
+	for (const b of document.querySelectorAll('button[data-frange]')) on(b, b.dataset.frange === fleetState.range);
+	for (const b of document.querySelectorAll('button[data-fgroup]')) on(b, fleetState.group);
+}
+// a press on one of the chips or the grouping switch; true when it was one
+function fleetClick(t) {
+	const chip = t && t.closest('[data-fchip]');
+	const range = t && t.closest('[data-frange]');
+	const group = t && t.closest('[data-fgroup]');
+	if (chip) {
+		const s = chip.dataset.fchip;
+		fleetState = { ...fleetState, states: fleetState.states.includes(s) ? fleetState.states.filter((x) => x !== s) : [...fleetState.states, s] };
+	} else if (range) {
+		fleetState = { ...fleetState, range: range.dataset.frange };
+	} else if (group) {
+		fleetState = { ...fleetState, group: !fleetState.group };
+	} else return false;
+	saveFleet();
+	applyFleet();
+	return true;
+}
+// a choice in one of the menus
+function fleetChange(e) {
+	const menu = e.target && e.target.closest ? e.target.closest('[data-ffilter]') : null;
+	if (!menu || !FLEET_MENUS.includes(menu.dataset.ffilter)) return;
+	fleetState = { ...fleetState, [menu.dataset.ffilter]: menu.value };
+	saveFleet();
+	applyFleet();
+}
+`;

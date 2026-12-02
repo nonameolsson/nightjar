@@ -41,6 +41,7 @@ import { capsOf } from './session-cap.js';
 import {
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
+	FLEET_SCRIPT,
 	fleetPanel,
 	stampHtml,
 	type FleetLimits,
@@ -2256,6 +2257,7 @@ function applyTable() {
 		attr(b, 'aria-pressed', b.dataset.on);
 	}
 }
+${FLEET_SCRIPT}
 // the "what to do" panels the person opened, kept across each swap of the panels
 const helpOpen = new Set();
 function applyHelp() {
@@ -2294,6 +2296,7 @@ function copied(button) {
 }
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
+	if (fleetClick(t)) return;
 	const sorter = t && t.closest('[data-sort]');
 	const chip = t && t.closest('[data-chip]');
 	const pick = t && t.closest('[data-pick]');
@@ -2341,6 +2344,7 @@ panels.onclick = (e) => {
 	saveTable();
 	applyTable();
 };
+panels.onchange = fleetChange;
 // the choice lives on the panels element and in local storage, so a refresh of its content keeps it
 function show(view) {
 	panels.dataset.view = view;
@@ -2386,7 +2390,7 @@ new EventSource('/events').onmessage = (e) => {
 	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'fchip', 'frange', 'fgroup', 'ffilter', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -2415,6 +2419,7 @@ new EventSource('/events').onmessage = (e) => {
 		if (back) back.focus();
 	}
 	applyTable();
+	applyFleet();
 	announce();
 	applyHelp();
 	applyFolds();
@@ -2423,6 +2428,7 @@ new EventSource('/events').onmessage = (e) => {
 	if (typeof glanceAfter === 'function') glanceAfter(before);
 };
 applyTable();
+applyFleet();
 announce();
 applyFolds();
 tick();
