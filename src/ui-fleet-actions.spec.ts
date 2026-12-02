@@ -1,6 +1,6 @@
-// Retry and Hand back on the Fleet (docs/adr/0017), over temporary .factory/ folders and a fake Tracker, as the page serves them over HTTP: which rows offer which action, what a press writes, what the page refuses, and what the row says.
+// Stop, Retry and Hand back on the Fleet (docs/adr/0017), over temporary .factory/ folders and a fake Tracker, as the page serves them over HTTP: which rows offer which action, what a press writes or asks of a stand-in run, what the page refuses, and what the row says.
 import { request } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
@@ -10,8 +10,10 @@ import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { StatusFile, type Building } from './status.js';
-import { startUi, type Ui } from './ui.js';
+import { stopsFolder, watchStops } from './stop-request.js';
+import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
+import { STOP_ENDED } from './ui-fleet-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -103,15 +105,21 @@ function tracker(): FakeTracker {
 	return mine;
 }
 
-const open = async (mine: FakeTracker, signals: SignalWriter | null = mine) => {
+const open = async (
+	mine: FakeTracker,
+	signals: SignalWriter | null = mine,
+	extra: Partial<UiOptions> = {}
+) => {
 	ui = await startUi({
 		root,
 		port: 0,
 		now: () => at,
 		alive: () => true,
+		stopWaitMs: 2000,
 		every: () => () => {},
 		tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
-		...(signals === null ? {} : { signals: () => Promise.resolve(signals) })
+		...(signals === null ? {} : { signals: () => Promise.resolve(signals) }),
+		...extra
 	});
 	// the Queue is read as the page opens
 	await vi.waitFor(async () => {
@@ -162,7 +170,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 		expect(offered(rowOf(page, '3', 1))).toEqual(['retry']);
 		expect(offered(rowOf(page, '4', 1))).toEqual(['retry']);
 		expect(offered(rowOf(page, '1', 1))).toEqual(['handBack']);
-		expect(offered(rowOf(page, '5', 1))).toEqual(['handBack']);
+		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'handBack']);
 		expect(offered(rowOf(page, '6', 1))).toEqual(['handBack']);
 		// each button names its Feature to a screen reader, and the Actions column heads them
 		expect(rowOf(page, '3', 1)).toContain('aria-label="Retry #3"');
@@ -210,7 +218,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
 		expect(offered(rowOf(page, '5', 1))).toEqual(['handBack']);
 		expect(rowOf(page, '5', 2)).toContain('data-bstate="building"');
-		expect(offered(rowOf(page, '5', 2))).toEqual(['handBack']);
+		expect(offered(rowOf(page, '5', 2))).toEqual(['stop', 'handBack']);
 	});
 
 	it('does not offer Hand back on a Handed back or Stopped Build, which already waits on the person', async () => {
@@ -357,6 +365,174 @@ describe('the Fleet’s Retry and Hand back', () => {
 	});
 });
 
+// The page's half of a Stop, against a stand-in run: one that looks for requests under the repos it builds in and answers as `holds` says, recording each Feature it was asked to stop.
+describe('the Fleet’s Stop', () => {
+	let unwatch: (() => void) | null = null;
+	let others: string[] = [];
+	afterEach(() => {
+		unwatch?.();
+		unwatch = null;
+		for (const other of others) rmSync(other, { recursive: true, force: true });
+		others = [];
+	});
+	const standIn = (roots: readonly string[], holds: (feature: string) => boolean) => {
+		const asked: string[] = [];
+		unwatch = watchStops(
+			() => roots,
+			(feature) => {
+				asked.push(feature);
+				return holds(feature);
+			},
+			20
+		);
+		return asked;
+	};
+	const requestsIn = (at: string) =>
+		existsSync(stopsFolder(at)) ? readdirSync(stopsFolder(at)) : [];
+
+	it('offers Stop on a Building Build alone, first in its row', async () => {
+		world();
+		await open(tracker());
+		const page = await get();
+		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'handBack']);
+		expect(rowOf(page, '5', 1)).toContain('aria-label="Stop #5"');
+		for (const id of ['1', '2', '3', '4', '6'])
+			expect(offered(rowOf(page, id, 1))).not.toContain('stop');
+	});
+
+	it('offers no Stop on a Build whose run is gone: it is no longer Building', async () => {
+		world();
+		await open(tracker(), undefined, { alive: () => false });
+		const row = rowOf(await get(), '5', 1);
+		expect(row).toContain('data-bstate="stopped"');
+		expect(offered(row)).not.toContain('stop');
+	});
+
+	it('asks the run that holds the Slot to stop the Build, and answers once the run says it is stopping', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		const asked = standIn([root], () => true);
+		const answer = await post('/fleet/stop?feature=5');
+		expect(answer.status).toBe(200);
+		expect(JSON.parse(answer.body)).toEqual({ ok: true });
+		expect(asked).toEqual(['5']);
+		// the request is gone, so no later run acts on it; the run, not the page, puts needs a person on
+		expect(requestsIn(root)).toEqual([]);
+		expect(mine.signalsOf('5')).toEqual(['working']);
+	});
+
+	it('reaches the run of another repo the person’s runs build in, where that repo’s Slot holds the Build', async () => {
+		world();
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-fleet-stop-other-'));
+		others.push(other);
+		fileLogbook(other).write({
+			at: t(95),
+			feature: '7',
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/7',
+			base: 'main',
+			workflow: null
+		});
+		new StatusFile({
+			path: join(other, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(other)),
+			now: () => at,
+			pid: 43,
+			dailyUsd: 20
+		}).doing(building('7'));
+		await open(tracker(), undefined, {
+			repos: () => [
+				{ name: 'o/app', root },
+				{ name: 'o/other', root: other }
+			]
+		});
+		expect(offered(rowOf(await get(), '7', 1))).toEqual(['stop', 'handBack']);
+		const asked = standIn([other], () => true);
+		expect((await post('/fleet/stop?feature=7')).status).toBe(200);
+		expect(asked).toEqual(['7']);
+		// written where the run that holds it looks, and nowhere else
+		expect(requestsIn(root)).toEqual([]);
+		expect(requestsIn(other)).toEqual([]);
+	});
+
+	it('changes nothing and says so when the Build ended before the Stop reached its run', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		// the run looks and holds the Feature in no Slot by now
+		const asked = standIn([root], () => false);
+		const answer = await post('/fleet/stop?feature=5');
+		expect(answer.status).toBe(409);
+		expect(JSON.parse(answer.body)).toEqual({ ok: false, why: STOP_ENDED });
+		expect(asked).toEqual(['5']);
+		expect(requestsIn(root)).toEqual([]);
+		expect(mine.signalsOf('5')).toEqual(['working']);
+	});
+
+	it('changes nothing and says so for a Build no live run holds in a Slot, and asks no run', async () => {
+		world();
+		await open(tracker());
+		const asked = standIn([root], () => true);
+		const answer = await post('/fleet/stop?feature=1');
+		expect(answer.status).toBe(409);
+		expect(JSON.parse(answer.body)).toEqual({ ok: false, why: STOP_ENDED });
+		expect(asked).toEqual([]);
+		expect(requestsIn(root)).toEqual([]);
+	});
+
+	it('says so when the run does not answer, and leaves no request behind for a later run', async () => {
+		world();
+		await open(tracker(), undefined, { stopWaitMs: 200 });
+		const answer = await post('/fleet/stop?feature=5');
+		expect(answer.status).toBe(504);
+		expect(JSON.parse(answer.body)).toMatchObject({ ok: false });
+		expect(requestsIn(root)).toEqual([]);
+	});
+
+	it('refuses a Stop from another site: no request reaches the run', async () => {
+		world();
+		await open(tracker());
+		const asked = standIn([root], () => true);
+		const sites: Record<string, string>[] = [
+			{ origin: 'https://evil.example' },
+			{ 'sec-fetch-site': 'cross-site' }
+		];
+		for (const headers of sites) {
+			const answer = await post('/fleet/stop?feature=5', headers);
+			expect(answer.status).toBe(403);
+			expect(JSON.parse(answer.body)).toEqual({
+				ok: false,
+				why: 'the request came from another site'
+			});
+		}
+		expect((await post('/fleet/stop?feature=5', { host: 'evil.example' })).status).toBe(403);
+		expect((await post('/fleet/stop')).status).toBe(400);
+		// a look of the stand-in finds nothing to answer
+		await new Promise((done) => setTimeout(done, 100));
+		expect(asked).toEqual([]);
+		expect(requestsIn(root)).toEqual([]);
+	});
+
+	it('shows a Build its Logbook records a Stop on as Stopped, offers Retry on it, and its Logbook page says the Stop', async () => {
+		world();
+		started('8', 0);
+		log('8', 4, { kind: 'ticketBuilt', commit: 'abc1234' });
+		log('8', 7, { kind: 'stopped' });
+		log('8', 7, { kind: 'signal', signal: 'human', on: true });
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['human'] });
+		await open(mine);
+		const row = rowOf(await get(), '8', 1);
+		expect(row).toContain('data-bstate="stopped"');
+		expect(row).toContain(STOPPED_BY_A_PERSON);
+		expect(offered(row)).toEqual(['retry']);
+		const logbook = await (await fetch(`${origin()}/features/8`)).text();
+		expect(logbook).toContain('Stopped by a person from the Fleet');
+	});
+});
+
 // the page script's half: a press posts to the page, and the row says how it went
 describe('the Fleet’s page script on a press', () => {
 	interface Row {
@@ -364,10 +540,10 @@ describe('the Fleet’s page script on a press', () => {
 		querySelector: (sel: string) => unknown;
 		querySelectorAll: (sel: string) => unknown[];
 	}
-	function stage(answer: () => Promise<unknown>) {
+	function stage(answer: () => Promise<unknown>, action = 'retry') {
 		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
 		const button = {
-			dataset: { faction: 'retry', ftarget: '3' } as Record<string, string>,
+			dataset: { faction: action, ftarget: '3' } as Record<string, string>,
 			disabled: false,
 			closest: (sel: string) => (sel === 'tr' ? row : null)
 		};
@@ -423,6 +599,28 @@ describe('the Fleet’s page script on a press', () => {
 		expect(s.out.hidden).toBe(false);
 		expect(s.out.textContent).toBe('Could not give the Go: 403 Forbidden: no write access to #3');
 		expect(s.out.dataset['ok']).toBe('false');
+	});
+
+	it('posts a Stop, and the row says Stopping, or why the run stopped nothing', async () => {
+		const s = stage(
+			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
+			'stop'
+		);
+		await s.press();
+		expect(s.posted).toEqual(['POST /fleet/stop?feature=3']);
+		expect(s.out.textContent).toBe('Stopping');
+		const ended = stage(
+			() =>
+				Promise.resolve({
+					ok: false,
+					status: 409,
+					json: () => Promise.resolve({ ok: false, why: STOP_ENDED })
+				}),
+			'stop'
+		);
+		await ended.press();
+		expect(ended.out.textContent).toBe(`Could not stop: ${STOP_ENDED}`);
+		expect(ended.out.dataset['ok']).toBe('false');
 	});
 
 	it('shows a page that does not answer as a fault too', async () => {

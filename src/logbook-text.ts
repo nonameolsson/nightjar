@@ -167,6 +167,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
 			};
+		case 'stopped':
+			return {
+				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
+			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;
 			return entry.stack === undefined

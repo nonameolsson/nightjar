@@ -700,8 +700,14 @@ const builtPause = (outcome: FeatureOutcome | null): { readonly paused?: Pause }
 	return {};
 };
 
+// A Build a person stopped from the Fleet gives --once no exit code, so its Slot takes the next Feature, as it does under --watch.
 const builtEnd = (feature: Named, outcome: FeatureOutcome | null): Ended => ({
-	code: outcome === null || outcome.kind === 'paused' ? 1 : 0,
+	code:
+		outcome?.kind === 'stopped' && outcome.freed === true
+			? null
+			: outcome === null || outcome.kind === 'paused'
+				? 1
+				: 0,
 	...builtPause(outcome),
 	built: { feature, outcome }
 });

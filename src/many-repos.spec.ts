@@ -7,6 +7,7 @@ import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar } from './main.js';
 import { readRepos, readRun } from './run.js';
+import { requestStop } from './stop-request.js';
 
 const ANN = 'ann@contoso.com';
 const HOME_REPO = 'contoso/Fabrikam/fabrikam-app';
@@ -65,10 +66,11 @@ function remoteRepo(name: string, files: Record<string, string>) {
 
 const json = (value: unknown) => JSON.stringify(value, null, '\t');
 
-// The Home repo fabrikam-app, checked out at the machine's root, and other-app beside it with `otherFiles` committed; the person's config.json holds `person`.
+// The Home repo fabrikam-app, checked out at the machine's root, with `homeConfig` in its factory.json, and other-app beside it with `otherFiles` committed; the person's config.json holds `person`.
 function world(
 	otherFiles: Record<string, string> = { 'factory.json': json(config('other-app')) },
-	person: Record<string, unknown> = {}
+	person: Record<string, unknown> = {},
+	homeConfig: Record<string, unknown> = {}
 ) {
 	m = machine();
 	env = { ...m.env, PATH: `${m.env.PATH ?? ''}:${process.env.PATH ?? ''}` };
@@ -82,7 +84,7 @@ function world(
 	writeFileSync(personConfig, json(person));
 	ado = new FakeAzureDevOps('contoso', 'Fabrikam', ANN);
 	remoteRepo('fabrikam-app', {
-		'factory.json': json(config('fabrikam-app')),
+		'factory.json': json(config('fabrikam-app', homeConfig)),
 		'.gitignore': '.factory/\n'
 	});
 	remoteRepo('other-app', { 'README.md': 'other\n', ...otherFiles });
@@ -300,5 +302,81 @@ describe('a run started in its Home repo', () => {
 		).toHaveLength(1);
 		expect(pushed('fabrikam-app', 'factory/1-one-escape')).toBe(false);
 		expect(pushed('other-app', 'factory/3-two-escapes')).toBe(false);
+	});
+});
+
+// The run's half of a Stop from the Fleet (docs/adr/0017): the page's request, as `requestStop` writes it, reaching the run while its Slot builds.
+describe('a Stop from the Fleet', () => {
+	// The check of the second Ticket, the first one on a branch that holds the first Ticket's commit, leaves work in the worktree, says the Build is under way, and runs on for a while, so the Stop comes while its Slot holds the Feature.
+	const STOPPING_CHECK = [
+		'echo fabrikam-app >> "$HOME/checks.txt"',
+		'if git log --format=%s | grep -q \'^First half\'; then echo half > half.txt; : > "$HOME/building.txt"; sleep 4; fi'
+	].join('\n');
+
+	it('ends the one Build: its committed Ticket kept, its uncommitted work thrown away, needs a person on, and the Slot takes the next Feature', async () => {
+		world(undefined, {}, { check: STOPPING_CHECK });
+		const id = ado.workItem({
+			type: 'Product Backlog Item',
+			title: 'Stopped one',
+			description: 'Some words about it.',
+			assignedTo: ANN,
+			tags: ['factory-go']
+		});
+		for (const title of ['First half', 'Second half']) {
+			const ticket = ado.workItem({
+				type: 'Task',
+				title,
+				description: CRITERIA,
+				tags: ['ready-for-agent']
+			});
+			ado.addChild(id, ticket);
+		}
+		const next = feature('Next one', 'Some words about it.');
+
+		const running = run(['--once']);
+		await vi.waitFor(
+			() => {
+				expect(existsSync(join(home(), 'building.txt'))).toBe(true);
+			},
+			{ timeout: 50_000, interval: 50 }
+		);
+		expect(await requestStop(m.root, String(id))).toBe('stopping');
+		expect(await running).toBe(0);
+		expect(err).toEqual([]);
+
+		// the branch holds the Ticket committed before the Stop, and nothing of the one it stopped
+		const branch = `factory/${String(id)}-stopped-one`;
+		const subjects = git(m.root, 'log', '--format=%s', branch).stdout;
+		expect(subjects).toMatch(/^First half/m);
+		expect(subjects).not.toMatch(/^Second half/m);
+		expect(git(m.root, 'show', `${branch}:half.txt`).status).not.toBe(0);
+		// the worktree holds no uncommitted change
+		const trees = git(m.root, 'worktree', 'list', '--porcelain').stdout.split('\n\n');
+		const tree = trees.find((t) => t.includes(`branch refs/heads/${branch}`));
+		const folder = tree?.split('\n')[0]?.replace(/^worktree /, '');
+		if (folder !== undefined) expect(git(folder, 'status', '--porcelain').stdout.trim()).toBe('');
+		expect(pushed('fabrikam-app', branch)).toBe(false);
+
+		// it waits on the person, not on the Shelf, and nothing builds it again
+		expect(ado.tagsOf(id)).toContain('ready-for-human');
+		expect(ado.tagsOf(id)).not.toContain('agent-working');
+		expect(ado.tagsOf(id)).not.toContain('factory-go');
+
+		// the Build is Stopped, and its Logbook records the Stop as a decision
+		const read = readRun(m.root);
+		expect(read.supported && read.builds.filter((b) => b.feature.id === String(id))).toMatchObject([
+			{ state: 'stopped', reason: 'stopped by a person' }
+		]);
+		const book = lines(join(m.root, '.factory', 'logbook', `${String(id)}.jsonl`)).map(
+			(l) => JSON.parse(l) as { kind: string; signal?: string; on?: boolean }
+		);
+		expect(book.map((e) => e.kind)).toContain('stopped');
+		expect(book).toContainEqual(
+			expect.objectContaining({ kind: 'signal', signal: 'human', on: true })
+		);
+
+		// the freed Slot took the next Feature, which built into its draft
+		expect(ado.tagsOf(next)).not.toContain('factory-go');
+		expect(draftsOn('fabrikam-app')).toHaveLength(1);
 	});
 });

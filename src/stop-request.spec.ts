@@ -1,0 +1,87 @@
+// The file a Stop passes between the page and the run (src/stop-request.ts), over a temporary repo root: the page's request, the run's answer, and what neither leaves behind.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { answerStops, requestStop, stopsFolder, watchStops } from './stop-request.js';
+
+let root: string;
+let unwatch: (() => void) | null;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-stop-'));
+	unwatch = null;
+});
+afterEach(() => {
+	unwatch?.();
+	rmSync(root, { recursive: true, force: true });
+});
+
+const requests = () => (existsSync(stopsFolder(root)) ? readdirSync(stopsFolder(root)) : []);
+
+describe('a Stop between the page and the run', () => {
+	it('gives the page the run’s answer, and leaves no request behind', async () => {
+		const asked: string[] = [];
+		unwatch = watchStops(
+			() => [root],
+			(feature) => {
+				asked.push(feature);
+				return feature === 'PROJ-1';
+			},
+			10
+		);
+		expect(await requestStop(root, 'PROJ-1')).toBe('stopping');
+		expect(await requestStop(root, '2')).toBe('notBuilding');
+		// an id that is no file name stays one file
+		expect(await requestStop(root, 'a/b')).toBe('notBuilding');
+		expect(asked).toEqual(['PROJ-1', '2', 'a/b']);
+		expect(requests()).toEqual([]);
+	});
+
+	it('answers each request once', async () => {
+		let times = 0;
+		unwatch = watchStops(
+			() => [root],
+			() => {
+				times += 1;
+				return true;
+			},
+			5
+		);
+		expect(
+			await requestStop(root, '1', { sleep: () => new Promise((d) => setTimeout(d, 60)) })
+		).toBe('stopping');
+		expect(times).toBe(1);
+	});
+
+	it('says no run answered when none looks, and removes its request', async () => {
+		expect(await requestStop(root, '1', { waitMs: 100 })).toBe('unanswered');
+		expect(requests()).toEqual([]);
+	});
+
+	it('never acts on a request whose page gave up long ago: a run started later removes it unanswered', () => {
+		mkdirSync(stopsFolder(root), { recursive: true });
+		writeFileSync(
+			join(stopsFolder(root), '1.json'),
+			JSON.stringify({ id: 'x', at: new Date(Date.now() - 60_000).toISOString() })
+		);
+		const asked: string[] = [];
+		answerStops([root], (feature) => {
+			asked.push(feature);
+			return true;
+		});
+		expect(asked).toEqual([]);
+		expect(requests()).toEqual([]);
+	});
+
+	it('leaves a file it cannot read alone, and a repo with no requests is no fault', () => {
+		mkdirSync(stopsFolder(root), { recursive: true });
+		writeFileSync(join(stopsFolder(root), '1.json'), 'not json');
+		const asked: string[] = [];
+		answerStops([root, join(root, 'gone')], (feature) => {
+			asked.push(feature);
+			return true;
+		});
+		expect(asked).toEqual([]);
+		expect(requests()).toEqual(['1.json']);
+	});
+});

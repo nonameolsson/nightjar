@@ -75,7 +75,13 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
-import { actionOf, fromAnotherSite, performAction, type FleetAction } from './ui-fleet-actions.js';
+import {
+	actionOf,
+	fromAnotherSite,
+	performAction,
+	stopBuild,
+	type FleetAction
+} from './ui-fleet-actions.js';
 import { why } from './say.js';
 import {
 	watchTracker,
@@ -152,6 +158,8 @@ export interface UiOptions {
 	readonly limits?: FleetLimits;
 	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0017), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
+	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
+	readonly stopWaitMs?: number;
 }
 
 // What the Fleet needs to list more than the repo whose `.factory/` the page reads.
@@ -3095,7 +3103,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
 		});
 
-	// The page's one write (docs/adr/0017): `POST /fleet/<action>?feature=<id>`, the person's own press of Retry or Hand back, which puts a Signal on the Feature in their name. A request that shows another site is refused before anything is read or written.
+	// The page's one write (docs/adr/0017): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -3114,6 +3122,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		const id = featureId(encodeURIComponent(searchOf(req.url).get('feature') ?? ''));
 		if (fromAnotherSite(req.headers, port)) {
 			say(403, { ok: false, why: 'the request came from another site' });
+		} else if (action === 'stop') {
+			if (id === null) {
+				say(400, { ok: false, why: 'not a Feature id' });
+				return;
+			}
+			// the Home repo and each repo the person's runs build in, whichever run holds the Slot
+			const roots = [o.root, ...(o.repos?.() ?? []).map((r) => r.root)];
+			void stopBuild(roots, id, {
+				...(o.alive === undefined ? {} : { alive: o.alive }),
+				...(o.stopWaitMs === undefined ? {} : { waitMs: o.stopWaitMs })
+			}).then(
+				({ status, body }) => say(status, body),
+				(fault: unknown) => say(500, { ok: false, why: why(fault) })
+			);
 		} else if (o.signals === undefined) {
 			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
 		} else if (id === null) {

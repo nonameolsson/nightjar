@@ -34,7 +34,7 @@ import { runIntakeCommand } from './intake.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLogbook } from './logbook.js';
+import { fileLogbook, noteFor } from './logbook.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -72,6 +72,8 @@ import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { readTrackerAccount } from './tracker-account.js';
 import { StatusFile, statusPath, type Named } from './status.js';
+import { watchStops } from './stop-request.js';
+import type { ItemId } from './tracker.js';
 import { openWorktree, worktreesFor } from './worktree.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
@@ -376,12 +378,50 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const spans = adapters.sibling !== undefined;
 	// the Features being built, so a fault that escapes every catch can still hand them back
 	const building = new Set<Named>();
-	// What one Slot's work in a repo runs on: its own say, and the block of ports the Slot claimed, which its Sessions and commands see. With no ports, the repo's own setup and Coding agent.
-	const slotWork = (work: RepoWork, say: Say, portEnv?: PortEnv): { deps: Deps; setup: Setup } => {
+	// What one Slot's work in a repo runs on: its own say, the block of ports the Slot claimed, which its Sessions and commands see, and its own stop, which a Stop from the Fleet ends that Slot's work by and Ctrl-C ends every Slot's by.
+	const slotWork = (
+		work: RepoWork,
+		say: Say,
+		portEnv: PortEnv | undefined,
+		signal: AbortSignal
+	): { deps: Deps; setup: Setup } => {
 		const deps = say === work.deps.say ? work.deps : { ...work.deps, say };
-		if (portEnv === undefined) return { deps, setup: work.setup };
-		const own: Setup = { ...work.setup, portEnv };
+		const own: Setup = { ...work.setup, signal, ...(portEnv === undefined ? {} : { portEnv }) };
 		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
+	};
+	// A Stop from the Fleet (docs/adr/0017): each Slot's work has a stop of its own, by its Feature, which the page reaches through a request under the .factory/ of the repo the Build is in (src/stop-request.ts).
+	const slotStops = new Map<ItemId, AbortController>();
+	const stopSlot = (feature: ItemId): boolean => {
+		const own = slotStops.get(feature);
+		if (own === undefined || own.signal.aborted) return own !== undefined;
+		runSay(`#${feature}: stopping, as a person asked from the Fleet`);
+		own.abort();
+		return true;
+	};
+	// One Slot's work on a Feature in `work`'s repo, under a stop of its own. Work a Stop ended leaves the Feature waiting on the person: needs a person on, and the Go and working off, so it neither builds again nor falls back to the Shelf; its Logbook records the Stop. The Tickets it committed stay on the branch, and the Session's uncommitted work is thrown away, as on any stop.
+	const inSlot = async <O extends { readonly kind: string }>(
+		feature: ItemId,
+		work: RepoWork,
+		run: (signal: AbortSignal) => Promise<O>
+	): Promise<O> => {
+		const own = new AbortController();
+		slotStops.set(feature, own);
+		const got = await run(AbortSignal.any([stop.signal, own.signal])).finally(() =>
+			slotStops.delete(feature)
+		);
+		if (!own.signal.aborted || stop.signal.aborted || got.kind !== 'stopped') return got;
+		const note = noteFor(work.deps.logbook, feature, () => new Date());
+		note({ kind: 'stopped' });
+		const tracker = adapters.tracker;
+		try {
+			await tracker.addSignal(feature, 'human');
+			note({ kind: 'signal', signal: 'human', on: true });
+			await tracker.removeSignal(feature, 'working');
+			await tracker.removeSignal(feature, 'go');
+		} catch (fault) {
+			runSay(`#${feature}: stopped, but could not put needs a person on it: ${why(fault)}`);
+		}
+		return got;
 	};
 	// A revisit pass over every repo the run builds in, each draft fixed in its own repo; with one repo, that repo's pass alone.
 	const revisitPass = <O>(
@@ -397,15 +437,19 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const pullChecks = revisitPass((work) =>
 		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
 			status.place(red.feature, work.root);
-			const slot = slotWork(work, say, portEnv);
-			return fixPullChecks(slot.deps, slot.setup, red);
+			return inSlot(red.feature, work, (signal) => {
+				const slot = slotWork(work, say, portEnv, signal);
+				return fixPullChecks(slot.deps, slot.setup, red);
+			});
 		})
 	);
 	const conflicts = revisitPass((work) =>
 		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
 			status.place(conflicting.feature, work.root);
-			const slot = slotWork(work, say, portEnv);
-			return fixConflicts(slot.deps, slot.setup, conflicting);
+			return inSlot(conflicting.feature, work, (signal) => {
+				const slot = slotWork(work, say, portEnv, signal);
+				return fixConflicts(slot.deps, slot.setup, conflicting);
+			});
 		})
 	);
 	const publishOf = (work: RepoWork) =>
@@ -431,8 +475,14 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			if (work !== repos.home && work.setup.refused === undefined) {
 				say(`#${feature.id} builds in ${work.name}`);
 			}
-			const slot = slotWork(work, say, portEnv);
-			return await buildFeature(slot.deps, slot.setup, feature.id, started);
+			return await inSlot(feature.id, work, async (signal) => {
+				const slot = slotWork(work, say, portEnv, signal);
+				const got = await buildFeature(slot.deps, slot.setup, feature.id, started);
+				// a Build a person stopped from the Fleet frees its Slot for the next Feature, as work that was never taken does
+				return got.kind === 'stopped' && signal.aborted && !stop.signal.aborted
+					? { ...got, freed: true as const }
+					: got;
+			});
 		} finally {
 			building.delete(feature);
 		}
@@ -496,6 +546,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		void Promise.all(now).finally(() => process.exit(1));
 	});
 
+	// the requests to stop a Build, under the .factory/ of each repo the run builds in
+	const unwatchStops = watchStops(() => roots.values(), stopSlot);
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
 			// the one Feature holds one block of ports, as a Slot's work does
@@ -540,6 +592,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		}
 		return ended(await queue(queueDeps, args.mode === 'once'));
 	} finally {
+		unwatchStops();
 		// the redraws would keep the process alive; the block ends on "stopped"
 		status.doing({ kind: 'off' });
 		live?.stop();

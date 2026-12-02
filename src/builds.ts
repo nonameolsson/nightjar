@@ -171,6 +171,7 @@ function endOf(piece: Piece): NonNullable<Piece['ended']> | null {
 	if (fault?.kind === 'fault') return { state: 'failed', at: fault.at, reason: oneLine(fault.why) };
 	const stopped = piece.entries.findLast(
 		(e) =>
+			e.kind === 'stopped' ||
 			(e.kind === 'thrownAway' && e.why === STOPPED_BY_A_PERSON) ||
 			(e.kind === 'feedbackRound' && e.end === 'stopped')
 	);

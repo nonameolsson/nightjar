@@ -1,4 +1,4 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. Each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view. Where the page can write to the Tracker, a row also offers Retry and Hand back (src/ui-fleet-actions.ts), each the person's own press.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. Each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view. Where the page can write to the Tracker, a row also offers Stop, Retry and Hand back (src/ui-fleet-actions.ts), each the person's own press.
 import type { Build, BuildKind, BuildState } from './builds.js';
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
@@ -414,7 +414,7 @@ const FLEET_STATES = ${JSON.stringify(Object.keys(BUILD_STATE_WORDS))};
 const FLEET_RANGES = ${JSON.stringify(Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])))};
 const FLEET_MENUS = ['repo', 'feature', 'base'];
 const FLEET_DONE = ${JSON.stringify(Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])))};
-const FLEET_FAILED = { retry: 'Could not give the Go', handBack: 'Could not hand back' };
+const FLEET_FAILED = ${JSON.stringify(Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])))};
 // what each press said, by the row it was made on, kept across a live swap
 let fleetResults = {};
 let fleetState = { states: [], range: 'any', repo: '', feature: '', base: '', group: false };
@@ -499,7 +499,7 @@ function showFleetResults() {
 		out.dataset.ok = r ? String(r.ok) : '';
 	}
 }
-// a press on Retry or Hand back: the page posts it to its own server, which puts the Signal on in the person's name, and the row says how it went
+// a press on Stop, Retry or Hand back: the page posts it to its own server, which asks the run to stop the Build or puts the Signal on in the person's name, and the row says how it went
 async function fleetAct(button) {
 	const tr = button.closest('tr');
 	const action = button.dataset.faction;

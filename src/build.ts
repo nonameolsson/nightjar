@@ -300,7 +300,8 @@ export type FeatureOutcome =
 	| { readonly kind: 'nothing'; readonly waiting: Waiting[] }
 	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later
 	| ({ readonly kind: 'paused' } & Pause)
-	| { readonly kind: 'stopped' }
+	// `freed`: a person stopped this one Build from the Fleet, not the whole run, so its Slot takes the next Feature
+	| { readonly kind: 'stopped'; readonly freed?: true }
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
