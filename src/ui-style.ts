@@ -346,7 +346,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .seg.passed { background: var(--built); }
 .seg.retried { background: repeating-linear-gradient(135deg, var(--built) 0 2px, transparent 2px 4px); border: 1px solid var(--built); }
 .seg.failed { background: linear-gradient(90deg, var(--fault) 0 40%, transparent 40% 60%, var(--fault) 60%); }
-.seg.running { background: linear-gradient(90deg, var(--blue) 0 50%, transparent 50%); border: 1px solid var(--blue); }
+.seg.running { background: linear-gradient(var(--blue), var(--blue)) 0 0 / 50% 100% no-repeat; border: 1px solid var(--blue); }
 .seg.stopped { background: linear-gradient(var(--ask), var(--ask)) center / 4px 100% no-repeat; border: 2px solid var(--ask); }
 .seg.notReached { border: 1px dashed var(--pending); }
 .seg.notNeeded { background: linear-gradient(var(--pending), var(--pending)) center / 100% 2px no-repeat; }
@@ -569,6 +569,15 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 @keyframes scrim-in { from { opacity: 0; } }
 @keyframes panel-in { from { opacity: 0.35; transform: translateY(4px); } }
 @keyframes away-in { from { opacity: 0; transform: translateY(-6px); } }
+/* Work in flight moves: every half-filled building mark turns like a dial, the ring's arc runs round its track, a running Step's fill shuttles, and the Table's building dot blips; a mark in a Key stands still, and a Building Mat with nothing in it does not turn */
+.egg.building, .mat[data-state="building"]:has(.entry) .tab::before, .steps > li.building::before, .book > li.live::before, .lb-turn { animation: turn 1.6s linear infinite; }
+.lb-turn { transform-box: fill-box; transform-origin: center; }
+.ring-run { animation: turn 1.6s linear infinite; fill: none; stroke: var(--blue); stroke-linecap: round; stroke-opacity: 0.8; stroke-width: 2; transform-box: fill-box; transform-origin: center; }
+:is(.entry.building, tr[data-state="building"]) .seg.running { animation: shuttle 1.1s ease-in-out infinite alternate; }
+tr[data-state="building"] td.col-state::before { animation: blip 2s ease-out infinite; }
+:is(.legend, .key) :is(.egg.building, .lb-turn) { animation: none; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
 	:root { interpolate-size: allow-keywords; }
 	:is(.key, .next, .lb-all details)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
@@ -619,5 +628,5 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.split dl div { grid-template-columns: 1fr; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } #away:not([hidden]) { animation: none; } .egg.building, .mat[data-state="building"]:has(.entry) .tab::before, .steps > li.building::before, .book > li.live::before, .lb-turn { animation: none; } .ring-run { animation: none; display: none; } :is(.entry.building, tr[data-state="building"]) .seg.running { animation: none; } tr[data-state="building"] td.col-state::before { animation: none; } :is(.key, .next, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
 `;

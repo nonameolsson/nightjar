@@ -3322,7 +3322,7 @@ describe('nightjar ui Logbook page', () => {
 		expect(page.indexOf('Draft pull request opened')).toBeLessThan(page.indexOf('class="live"'));
 		// where it stands leads with the ring of its Tickets: none of one built yet
 		expect(page).toMatch(
-			/<p class="lb-standing lb-is-live"><svg class="ring"[^>]*aria-label="0 of 1 Ticket built"><circle class="ring-track"[^>]*\/><\/svg><strong>Building now<\/strong>/
+			/<p class="lb-standing lb-is-live"><svg class="ring"[^>]*aria-label="0 of 1 Ticket built"><circle class="ring-track"[^>]*\/><circle class="ring-run"[^>]*\/><\/svg><strong>Building now<\/strong>/
 		);
 		// another Feature's build is not this one's
 		expect(drawn('262')).not.toContain('class="live"');

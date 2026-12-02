@@ -8,7 +8,7 @@ export const n = (value: number) => String(Math.round(value * 10) / 10);
 export const keyOf = (legend: string) =>
 	`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
 
-// A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. No Tickets, no ring.
+// A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. A fainter arc runs round the track to say the build is moving. No Tickets, no ring.
 export function progressRing(built: number, total: number): string {
 	if (total <= 0) return '';
 	const share = Math.min(1, Math.max(0, built / total));
@@ -19,7 +19,7 @@ export function progressRing(built: number, total: number): string {
 			: `<circle class="ring-done" cx="7" cy="7" r="5" pathLength="100" stroke-dasharray="${n(share * 100)} 100" transform="rotate(-90 7 7)"/>`;
 	return (
 		`<svg class="ring" viewBox="0 0 14 14" width="14" height="14" role="img" aria-label="${said}">` +
-		`<circle class="ring-track" cx="7" cy="7" r="5"/>${done}</svg>`
+		`<circle class="ring-track" cx="7" cy="7" r="5"/><circle class="ring-run" cx="7" cy="7" r="5" pathLength="100" stroke-dasharray="24 76"/>${done}</svg>`
 	);
 }
 

@@ -91,6 +91,13 @@ describe('the ring of a build in flight', () => {
 		expect(progressRing(1, 1)).toContain('aria-label="1 of 1 Ticket built"');
 	});
 
+	it('carries an arc that runs round the track, under the built share, even with nothing built yet', () => {
+		expect(progressRing(0, 4)).toMatch(
+			/<circle class="ring-track"[^>]*\/><circle class="ring-run"[^>]*stroke-dasharray="24 76"\/><\/svg>/
+		);
+		expect(progressRing(2, 3)).toMatch(/class="ring-run"[^>]*\/><circle class="ring-done"/);
+	});
+
 	it('draws no ring when there is no Ticket to count', () => {
 		expect(progressRing(0, 0)).toBe('');
 	});
