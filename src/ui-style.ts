@@ -411,7 +411,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .wf-sum { display: grid; gap: 10px 24px; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin: 0; }
 .wf-sum dt { color: var(--muted); font-size: 11.5px; font-weight: 500; margin-bottom: 2px; }
 .wf-sum dd { margin: 0; overflow-wrap: anywhere; }
-.wf-sum a.ext, .decision.pullOpened a.ext { text-decoration: underline; }
+.wf-sum a.ext, .decision.pullOpened a.ext, .md a.ext { text-decoration: underline; }
 .wf-wide { grid-column: 1 / -1; }
 .wf-prompt { white-space: pre-wrap; }
 .wf-none { color: var(--muted); }
@@ -565,7 +565,8 @@ header + .meta { margin: 2px 0 0; }
 /* A Shelf card's clock holds its date and the Go, too wide to share the top row with the title: it sits under the title at every width, as a wide Board's card does, and the id line gives the mover its room */
 .mat[data-state="shelf"] .entry { grid-template-areas: "who" "clock" "now" "eggs"; grid-template-columns: minmax(0, 1fr); }
 .mat[data-state="shelf"] .entry:has(> .under) { grid-template-areas: "who" "clock" "now" "under" "eggs"; }
-.mat[data-state="shelf"] .clock { text-align: left; }
+.mat[data-state="shelf"] .clock { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; text-align: left; }
+.mat[data-state="shelf"] .clock a.act { margin-left: 0; }
 .mat[data-state="shelf"] .entry:has(.now > .mover.you, .now > .mover.nightjar) .clock { padding-right: 0; }
 .mat[data-state="shelf"] .entry:has(.now > .mover.you) .who > b { padding-right: 40px; }
 .mat[data-state="shelf"] .entry:has(.now > .mover.nightjar) .who > b { padding-right: 70px; }
@@ -669,7 +670,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (max-width: 760px) {
 	body { --gut: 12px; }
 	#cards, #measures .stats { gap: 2px 14px; }
-	.mark { display: none; }
+	.mark { margin-right: 12px; }
 	.bar { flex-wrap: wrap; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }

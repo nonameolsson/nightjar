@@ -21,30 +21,37 @@ const giveGo = (n: SignalNames) =>
 const handBack = (n: SignalNames, from: string) =>
 	`${HAND_BACK} on this Ticket, remove ${tag(from)} and add ${tag(n.ready)}; then ${giveGo(n)}`;
 
+// The lines a Tracker comment words for its own layout: "above" for what it says over its Next step, "here" for the issue it is on.
+const ANSWER_HERE = 'Answer the questions above in a comment here.';
+const RETRY_TICKET = 'Read the reason above and fix what it names, or edit the Ticket.';
+const BUILD_IT = 'Build it yourself, or answer the questions above and make the Ticket clear.';
+const FIX_THE_CAUSE = 'Fix the cause named above.';
+const OUT_OF_REACH =
+	'Fix what the reason above names, or say in a comment here why the Feature is buildable.';
+const FAILING_CHECKS =
+	'Read the failing Pull checks above and fix them on the branch, or review the pull request: Nightjar leaves a pull request alone for good once a person pushes to it, reviews it or comments on it.';
+const REVIEW_ISSUES =
+	"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong.";
+const FEEDBACK_WHY =
+	'Read why above: answer the feedback yourself on the pull request, or make it clear enough to act on there.';
+const FIX_THE_FAULT =
+	'Fix what the fault above names first: in the repo, in its setup, or on the machine that ran Nightjar.';
+
 export type TicketHandBack = 'answer' | 'retry' | 'human';
 
 export function ticketStep(n: SignalNames, kind: TicketHandBack): NextStep {
 	switch (kind) {
 		case 'answer':
-			return ['Answer the questions above in a comment here.', handBack(n, n.needsInfo)];
+			return [ANSWER_HERE, handBack(n, n.needsInfo)];
 		case 'retry':
-			return [
-				'Read the reason above and fix what it names, or edit the Ticket.',
-				handBack(n, n.needsInfo)
-			];
+			return [RETRY_TICKET, handBack(n, n.needsInfo)];
 		case 'human':
-			return [
-				'Build it yourself, or answer the questions above and make the Ticket clear.',
-				handBack(n, n.human)
-			];
+			return [BUILD_IT, handBack(n, n.human)];
 	}
 }
 
 const featureGo = (n: SignalNames) =>
 	`on this Feature, remove ${tag(n.needsInfo)} and add ${tag(n.go)} ${KEEP}.`;
-
-// The comment names the cause above its Next step; a page that shows the cause elsewhere words this line for itself.
-export const FIX_THE_CAUSE = 'Fix the cause named above.';
 
 export const featureStopStep = (n: SignalNames): NextStep => [
 	FIX_THE_CAUSE,
@@ -77,13 +84,13 @@ export function featureAfterRunStep(
 
 // The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.
 export const preflightQuestionsStep = (n: SignalNames): NextStep => [
-	'Answer the questions above in a comment here.',
+	ANSWER_HERE,
 	`${HAND_BACK} ${featureGo(n)} The Preflight runs again and reads your answer before any Ticket is built.`
 ];
 
 // The Preflight says the Sessions cannot build the Feature: the person fixes what is missing, or overrules it in a comment.
 export const preflightOutOfReachStep = (n: SignalNames): NextStep => [
-	'Fix what the reason above names, or say in a comment here why the Feature is buildable.',
+	OUT_OF_REACH,
 	`${HAND_BACK} on this Feature, remove ${tag(n.human)} and add ${tag(n.go)} ${KEEP}. The Preflight runs again and reads your comment before any Ticket is built.`
 ];
 
@@ -101,7 +108,7 @@ export const noteStep = (url: string): NextStep => [
 
 // A draft pull request whose Pull checks Nightjar could not make green: the person's now, and its fix rounds still count.
 export const pullChecksStep = (n: SignalNames): NextStep => [
-	'Read the failing Pull checks above and fix them on the branch, or review the pull request: Nightjar leaves a pull request alone for good once a person pushes to it, reviews it or comments on it.',
+	FAILING_CHECKS,
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. The Pull-check fix rounds it had still count.`
 ];
 
@@ -113,13 +120,13 @@ export const conflictsStep = (n: SignalNames, base: string): NextStep => [
 
 // A Feature whose Review still asks for changes after Nightjar's Review rounds: the issues are the person's now.
 export const reviewStep = (n: SignalNames): NextStep => [
-	"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong.",
+	REVIEW_ISSUES,
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A new build gets its Review rounds again.`
 ];
 
 // A Feedback round that was thrown away: its feedback stays unanswered, so the next Go starts a round on it again.
 export const feedbackStep = (n: SignalNames): NextStep => [
-	'Read why above: answer the feedback yourself on the pull request, or make it clear enough to act on there.',
+	FEEDBACK_WHY,
 	`${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch, and answers the feedback no commit has answered yet.`
 ];
 
@@ -150,7 +157,7 @@ export function faultStep(
 ): NextStep {
 	const task = o.passing
 		? 'Nothing to fix first: this kind of fault usually goes away by itself.'
-		: 'Fix what the fault above names first: in the repo, in its setup, or on the machine that ran Nightjar.';
+		: FIX_THE_FAULT;
 	const fix = revisitFix(o.place);
 	const back =
 		fix !== null
@@ -164,3 +171,50 @@ export const stoppedStep = (n: SignalNames): NextStep => [
 	'Settle whatever made you stop the run, on the branch or in the Tickets.',
 	`${HAND_BACK} add ${tag(n.go)} to this Feature ${KEEP}. Nightjar goes on from the branch.`
 ];
+
+// Where Nightjar's comment on the Tracker holds what a line points "above" or "here" at
+const IN_COMMENT = "in Nightjar's comment on the Tracker";
+
+// How a page that shows a Next step without its comment words each line that points at the comment's own layout: at what the page shows (the reason folded under Details, when `details`; the waiting Tickets and a Ticket's reason sit above its Next step on a card too, so those lines stay), else at the comment on the Tracker or the pull request that holds it. Keyed by the comment's own words, so a status file written before this reads the same.
+const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
+	[ANSWER_HERE, () => "Reply on the Tracker to the questions in Nightjar's comment."],
+	[
+		BUILD_IT,
+		() => `Build it yourself, or answer the questions ${IN_COMMENT} and make the Ticket clear.`
+	],
+	[
+		FIX_THE_CAUSE,
+		(details: boolean) =>
+			details ? 'Fix the cause under Details.' : `Fix the cause named ${IN_COMMENT}.`
+	],
+	[
+		OUT_OF_REACH,
+		() =>
+			`Read the Preflight's reason ${IN_COMMENT}: fix what it names, or say in a comment there why the Feature is buildable.`
+	],
+	[
+		FAILING_CHECKS,
+		() => FAILING_CHECKS.replace('Pull checks above', 'Pull checks on the pull request')
+	],
+	[
+		REVIEW_ISSUES,
+		() => REVIEW_ISSUES.replace('the issues above', "the Review's issues in the pull request")
+	],
+	[
+		FEEDBACK_WHY,
+		(details: boolean) =>
+			FEEDBACK_WHY.replace('why above', details ? 'why under Details' : `why ${IN_COMMENT}`)
+	],
+	[
+		FIX_THE_FAULT,
+		(details: boolean) =>
+			FIX_THE_FAULT.replace(
+				'the fault above',
+				details ? 'the fault under Details' : `the fault ${IN_COMMENT}`
+			)
+	]
+]);
+
+// A Next step's line as a page words it; `details` when the page folds the recorded reason under Details.
+export const pageStepLine = (line: string, o: { readonly details: boolean }): string =>
+	ON_PAGE.get(line)?.(o.details) ?? line;

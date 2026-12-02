@@ -1492,7 +1492,8 @@ describe('nightjar ui board', () => {
 			'Facets <small>needs info</small> <span class="reason">it asked 1 question, round 1</span>'
 		);
 		expect(card).toContain(
-			'<p class="first"><span>Next step</span> Answer the questions above in a comment here.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
+			// the questions are in the Tracker comment, not on the card, so the step says where they are
+			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
 		const deal = card.indexOf('<span>Next step</span> Deal with the waiting Tickets above');
@@ -1511,7 +1512,15 @@ describe('nightjar ui board', () => {
 			why: 'git commit failed: error: 1Password: agent returned an error',
 			next: ['Fix the cause named above.']
 		});
-		file.happened({ kind: 'needs-info', feature: '4', ticket: null, why: 'the Review asks' });
+		file.happened({
+			kind: 'needs-info',
+			feature: '4',
+			ticket: null,
+			why: 'the Review asks',
+			next: [
+				"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong."
+			]
+		});
 		file.happened({ kind: 'failed', feature: '5', title: 'Broke', why: 'check red' });
 		file.refreshed([], {
 			items: [
@@ -1537,6 +1546,10 @@ describe('nightjar ui board', () => {
 		);
 		expect(under('Exports')).toMatch(
 			/^<p class="plain">Nightjar reached something only a person can do: do it, then give the Go again\.<\/p><details class="raw"/
+		);
+		// the Review's issues are in the pull request, not above the step on the card
+		expect(under('Exports')).toContain(
+			'<span>Next step</span> Read the Review&#39;s issues in the pull request and fix the ones that are right'
 		);
 		expect(under('Broke')).toMatch(
 			/^<p class="plain">Look into why the last build failed, then give the Go again\.<\/p><details class="raw" data-key="why-5"><summary>Details<\/summary><p>check red<\/p>/
@@ -3548,6 +3561,12 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('<title>nightjar: Logbook &#60;page&#62;, Logbook of #261</title>');
 		// the count under the heading says a Session is running, and the cost is so far, as the live part does
 		expect(page).toContain('<p class="meta">3 Sessions done, 1 running, $3.00 so far</p>');
+		// and "This build" totals the Sessions done so far, not the build
+		const about = page.split('<h2 id="about">This build</h2>')[1] ?? '';
+		expect(about).toMatch(
+			/<th scope="row">Total so far, [^<]* in Sessions done<\/th><td>\$3\.00<\/td>/
+		);
+		expect(about).toContain('1 Session running: its cost is known when it ends.');
 		const live = page.split('<li class="live">')[1] ?? '';
 		expect(live).toContain('<span class="label">Building now</span> Ticket #267 (1 of 1), build');
 		expect(live).toContain('<a class="open" href="/sessions/sess-3">Open this Session</a>');
