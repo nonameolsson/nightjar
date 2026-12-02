@@ -682,6 +682,22 @@ describe('nightjar ui reads the Tracker', () => {
 		expect([...tracker.items.values()]).toEqual(before);
 	});
 
+	it('names a Feature on its Logbook page by the title the Board read from the Tracker', async () => {
+		// nothing under .factory/ names #4: only the Tracker's Waiting on you does
+		await openOn(readsOf(fakeTracker()));
+		await read();
+		const logbook = (await get('/features/4')).text;
+		expect(logbook).toContain('<h1>Audit log</h1> <span>Logbook of #4</span>');
+		expect(logbook).toContain('<title>nightjar: Audit log, Logbook of #4</title>');
+		// and its live stream draws the same heading
+		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/features/4/events`);
+		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+		expect(await nextPanels(reader)).toContain('<h1>Audit log</h1>');
+		await reader.cancel();
+		// a Feature no source names leads by its id
+		expect((await get('/features/9')).text).toContain('<h1>Feature #9</h1>');
+	});
+
 	it('draws the Steps bar of a Feature the Preflight stopped on its Waiting on you card and its row', async () => {
 		// a stop leaves no pull or failure event, so the bar reads the ledger: the Feature's last Session is the Preflight's
 		record(ledgerFile(), {
@@ -848,6 +864,27 @@ describe('nightjar ui reads the Tracker', () => {
 		minutes[0]?.read();
 		await vi.waitFor(async () => expect(mat(await page(), 'queue')).toContain('Reports'));
 		expect(reads).toBe(2);
+	});
+
+	it('says when its read in flight has ended, so a caller need not poll the page', async () => {
+		let release = () => {};
+		const held = new Promise<void>((done) => (release = done));
+		const read = readsOf(fakeTracker());
+		const opened = await openOn(() => held.then(read));
+		let ended = false;
+		const reading = opened.trackerRead().then(() => (ended = true));
+		await new Promise((done) => setTimeout(done, 50));
+		expect(ended).toBe(false);
+		expect(await page()).toContain('reading the Tracker');
+		release();
+		await reading;
+		expect(await page()).toContain('Saved filters');
+		expect(await page()).not.toContain('reading the Tracker');
+	});
+
+	it('says its read has ended at once when it has no Tracker', async () => {
+		ui = await startUi({ root, port: 0, now: () => at, alive: () => alive });
+		await ui.trackerRead();
 	});
 
 	it('keeps the last lists when a read fails, marked with their age, and stays up', async () => {

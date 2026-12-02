@@ -12,13 +12,13 @@ Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement c
 
 Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise install`).
 
-- `npm run check`: typecheck, lint, format check, every spec, then the build. Run it before a commit, except in a Nightjar Session: there the sandbox refuses the ports `ui`, `intake`, `serve` and the CLI specs open (EPERM), so run only the specs for the files you change, and Nightjar runs the whole check outside the sandbox after you.
+- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background. Run it before a commit, except in a Nightjar Session: there the sandbox refuses the ports `ui`, `intake`, `serve` and the CLI specs open (EPERM), so run only the specs for the files you change, and Nightjar runs the whole check outside the sandbox after you.
 - `npm test`: every spec (Vitest). One file: `npx vitest run src/build.spec.ts`; one test: `npx vitest run src/build.spec.ts -t 'hands back a Ticket'`.
 - `npm run build`: compiles `src/` to `dist/`; `dist/cli.js` is the `nightjar` bin.
-- `npm run lint`, `npm run format`, `npm run typecheck`.
+- `npm run lint`, `npm run format`, `npm run typecheck`. Lint one file: `npx eslint src/ui.spec.ts`.
 - CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; a pre-commit hook (`.husky/`) refuses a staged file prettier or eslint rejects: fix it with `npx --no-install prettier --write <file>`. A Nightjar Session runs no hooks and may not run `npx`: there, run `npm run format` after your edits.
 - `npm run schema`: rewrites `schema/factory.schema.json` from the zod schema in `src/config.ts`. A spec fails while the two differ.
-- `npm run ui:dev [building|two-builds|review-round|conflict-fix|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files, restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario).
+- `npm run ui:dev [building|two-builds|review-round|conflict-fix|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files, restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario). To check a change, `-- building --get /features/264` prints that route's HTML once the mock Tracker is read, and exits.
 
 ## Architecture
 
