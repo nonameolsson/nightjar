@@ -1903,12 +1903,18 @@ function table(all: Features, lists: Lists, links: Links): string {
 	return `<div class="table">${keyOf(STEPS_LEGEND)}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? '<p class="empty">no Features</p>' : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
-// The titles the page knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events.
-function titlesOf(view: FactoryView): ReadonlyMap<string, string> {
+// The titles the page knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events; then, for a Feature none of them names, the Tracker's last read (`listed`), as the Board names it.
+function titlesOf(view: FactoryView, listed: Upcoming | null = null): ReadonlyMap<string, string> {
 	const titles = new Map<string, string>();
 	const put = (id: string, title: string | undefined) => {
 		if (title !== undefined && title !== '') titles.set(id, title);
 	};
+	for (const f of [
+		...(listed?.shelf?.features ?? []),
+		...(listed?.waiting ?? []),
+		...(listed?.queue ?? [])
+	])
+		put(f.id, f.title);
 	for (const done of view.completed) put(done.event.feature, done.event.title);
 	for (const item of view.status?.waitingOnYou?.items ?? [])
 		if (item.kind === 'feature') put(item.id, item.title);
@@ -2671,9 +2677,11 @@ export function logbookMain(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
-	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary
+	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
+	// the Tracker's last read, which names a Feature .factory/ has no title for
+	listed: Upcoming | null = null
 ): string {
-	const title = titlesOf(view).get(book.feature);
+	const title = titlesOf(view, listed).get(book.feature);
 	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
 	// a Session's summary shows in its part under the map and in the whole list, read once
@@ -2759,8 +2767,8 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS): stri
 }
 
 // The Feature's title for a page's <title>, ahead of what the page is, when the page knows it.
-const titleOf = (feature: string, view: FactoryView) => {
-	const title = titlesOf(view).get(feature);
+const titleOf = (feature: string, view: FactoryView, listed: Upcoming | null) => {
+	const title = titlesOf(view, listed).get(feature);
 	return title === undefined ? '' : `${title}, `;
 };
 
@@ -2769,12 +2777,13 @@ export function logbookPage(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
-	summaryOf?: (session: LoggedSession) => SessionView['lines']
+	summaryOf?: (session: LoggedSession) => SessionView['lines'],
+	listed: Upcoming | null = null
 ): string {
 	return shell(
-		`nightjar: ${titleOf(book.feature, view)}Logbook of ${idText(book.feature)}`,
+		`nightjar: ${titleOf(book.feature, view, listed)}Logbook of ${idText(book.feature)}`,
 		'Logbook',
-		logbookMain(book, view, links, summaryOf),
+		logbookMain(book, view, links, summaryOf, listed),
 		links,
 		`${featureHref(book.feature)}/events`
 	);
@@ -2911,7 +2920,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow()
 		);
 	const logbookNow = (feature: string) =>
-		logbookMain(readLogbook(o.root, feature), factoryNow(), linksFor(o.root, origin));
+		logbookMain(
+			readLogbook(o.root, feature),
+			factoryNow(),
+			linksFor(o.root, origin),
+			undefined,
+			tracker?.lists().last ?? null
+		);
 	const send = (res: ServerResponse, panels: string) =>
 		res.write(`data: ${JSON.stringify(panels)}\n\n`);
 
@@ -3018,7 +3033,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			} else {
 				html(res, 200, true);
 				const links = linksFor(o.root, origin);
-				const page = logbookPage(readLogbook(o.root, id), factoryNow(), links);
+				const page = logbookPage(
+					readLogbook(o.root, id),
+					factoryNow(),
+					links,
+					undefined,
+					tracker?.lists().last ?? null
+				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
