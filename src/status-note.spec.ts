@@ -11,6 +11,7 @@ import {
 	readAgain,
 	readStatusNote,
 	statusNoteText,
+	strandedSentence,
 	withEarlier,
 	untilText,
 	waitingCommentText,
@@ -158,6 +159,14 @@ describe('buildingSentence', () => {
 		expect(buildingSentence({ ticket: null })).toBe('Nightjar is building this issue.');
 		expect(buildingSentence({ ticket: null, retry: { attempt: 3, of: 3 } })).toBe(
 			'Nightjar is building this issue, retrying after a fault (try 3 of 3).'
+		);
+	});
+});
+
+describe('strandedSentence', () => {
+	it('says when the run that took the Feature began, in UTC, and that it ended without an outcome', () => {
+		expect(headline('waiting', strandedSentence('2026-12-03T14:14:59.000Z'))).toBe(
+			'**Waiting on you**: the run that took this Feature at 14:14 UTC ended without an outcome.'
 		);
 	});
 });

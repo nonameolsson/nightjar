@@ -15,9 +15,11 @@ import {
 } from './build.js';
 import type { ConflictState, OpenPull, PullChecks } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault } from './fault.js';
-import { faultStep, nextStepText, pausedStep } from './next-step.js';
+import type { Decision, Place } from './logbook.js';
+import { faultStep, nextStepText, pausedStep, strandedStep } from './next-step.js';
 import type { Waiting } from './plan.js';
 import {
 	buildNamed,
@@ -33,14 +35,15 @@ import {
 	revisitExit,
 	queue,
 	slotSay,
+	takeInStranded,
 	type PortEnv,
 	type QueueDeps
 } from './queue.js';
 import { publishMark, type PublishMark } from './publish.js';
 import { RateLimit } from './rate-limit.js';
-import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
-import { untilText } from './status-note.js';
+import { statusNoteText, untilText } from './status-note.js';
 import { branchFor } from './worktree.js';
 
 function world() {
@@ -3074,5 +3077,208 @@ describe('publishPass', () => {
 		expect(publishPass(true, noPublish)).toBeNull();
 		const { nightjarDrafts: _gone, ...noDrafts } = new FakeCodeHost();
 		expect(publishPass(true, noDrafts)).toBeNull();
+	});
+});
+
+describe('the Stranded Features', () => {
+	const HEADLINE =
+		'**Waiting on you**: the run that took this Feature at 14:14 UTC ended without an outcome.';
+
+	// Feature #10, which a run on this machine took for a Feedback round at 14:14 and a person stopped, then the process ended before it let the Feature go
+	async function strandedWorld(
+		signals: readonly Signal[],
+		o: {
+			readonly note?: 'building' | 'waiting';
+			readonly assignees?: readonly string[];
+			// the entries the run logged; the run's own by default
+			readonly entries?: readonly Decision[];
+		} = {}
+	) {
+		const w = world();
+		w.tracker.add({
+			id: '10',
+			title: 'Dropped',
+			assignees: o.assignees ?? ['ann'],
+			signals,
+			children: ['11']
+		});
+		w.tracker.add({ id: '11', title: 'Ticket 11' });
+		if (o.note !== undefined) {
+			await w.tracker.statusNote(
+				'10',
+				statusNoteText({
+					state: o.note,
+					sentence: 'Nightjar is building this Feature again, for a request for changes.',
+					tickets: [],
+					pull: null,
+					next: null,
+					earlier: [],
+					logbook: { feature: '10', session: null }
+				})
+			);
+		}
+		const logbook = memoryLogbook();
+		const entries = o.entries ?? [
+			{
+				kind: 'buildStarted',
+				by: 'feedback',
+				asked: 'r1',
+				branch: 'factory/10-dropped',
+				workflow: null
+			},
+			{ kind: 'signal', signal: 'working', on: true, pid: 4242 },
+			{ kind: 'feedbackRound', end: 'stopped', answered: [], left: [], session: 's-1' }
+		];
+		entries.forEach((d: Decision & Place, i) => {
+			logbook.write({ at: `2026-12-03T14:${String(13 + i)}:00.000Z`, feature: '10', ...d });
+		});
+		const live = new Set<number>();
+		const pushed = { branch: false };
+		// the Signals #10 carried when each Feature's build began
+		const atBuild: (readonly Signal[])[] = [];
+		const deps: QueueDeps = {
+			...w.deps,
+			logbook,
+			signals: DEFAULT_SIGNAL_NAMES,
+			alive: (pid) => live.has(pid),
+			branchPushed: () => Promise.resolve(pushed.branch),
+			build: (feature, say, portEnv) => {
+				atBuild.push(w.tracker.signalsOf('10'));
+				return w.deps.build(feature, say, portEnv);
+			}
+		};
+		const stranded = () => (logbook.read('10') ?? []).filter((e) => e.kind === 'stranded');
+		return { ...w, deps, logbook, live, pushed, atBuild, stranded };
+	}
+
+	it('takes in a Feature its last run left with working, before it builds anything (--once)', async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['2']);
+		expect(w.atBuild).toEqual([['needsInfo']]);
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		const said = w.tracker.said('10');
+		expect(said).toHaveLength(1);
+		const [comment = ''] = said;
+		expect(comment.startsWith(HEADLINE)).toBe(true);
+		expect(comment).toContain(
+			'The last thing it recorded: stopped by a person during the Feedback round.'
+		);
+		expect(comment).toContain(
+			"Nothing it left on `factory/10-dropped` since that branch's last push was pushed"
+		);
+		expect(comment).toContain(nextStepText(strandedStep(DEFAULT_SIGNAL_NAMES)));
+		expect(comment).toContain('Logbook: nightjar ui → #10 · session s-1');
+		expect(w.tracker.note('10')).toContain(HEADLINE);
+		expect(w.happened).toContainEqual(
+			expect.objectContaining({ kind: 'needs-info', feature: '10', ticket: null })
+		);
+		expect(w.lines.some((l) => l.startsWith('#10: the run that took it at'))).toBe(true);
+	});
+
+	it('takes working off last, and logs `stranded` after it', async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		await takeInStranded(w.deps);
+		const kinds = (w.logbook.read('10') ?? [])
+			.slice(3)
+			.map((e) => (e.kind === 'signal' ? `${e.signal} ${e.on ? 'on' : 'off'}` : e.kind));
+		expect(kinds).toEqual(['needsInfo on', 'working off', 'stranded']);
+		expect(w.stranded()).toEqual([
+			expect.objectContaining({
+				started: '2026-12-03T14:14:00.000Z',
+				why: 'stopped by a person during the Feedback round',
+				pushed: false
+			})
+		]);
+	});
+
+	it('says the branch was pushed when its head is on the remote', async () => {
+		const w = await strandedWorld(['working']);
+		w.pushed.branch = true;
+		await takeInStranded(w.deps);
+		expect(w.tracker.said('10')[0]).toContain(
+			'Its branch `factory/10-dropped` was pushed as the run left it.'
+		);
+		expect(w.stranded()[0]).toMatchObject({ pushed: true });
+	});
+
+	it('takes in a Feature with a Building note and no Signal', async () => {
+		const w = await strandedWorld([], { note: 'building' });
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.atBuild).toEqual([['needsInfo']]);
+		expect(w.tracker.note('10')).toContain(HEADLINE);
+		expect(w.tracker.said('10')[0]?.startsWith(HEADLINE)).toBe(true);
+	});
+
+	it('takes it in under --watch, before the first pick', async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		expect(await queue(w.deps, false)).toBe(130);
+		expect(w.atBuild[0]).toEqual(['needsInfo']);
+		expect(w.stranded()).toHaveLength(1);
+	});
+
+	it('is not Stranded again once taken in, though a person takes needs info off', async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		await takeInStranded(w.deps);
+		await w.tracker.removeSignal('10', 'needsInfo');
+		await takeInStranded(w.deps);
+		expect(w.tracker.said('10')).toHaveLength(1);
+		expect(w.stranded()).toHaveLength(1);
+	});
+
+	// each Feature is left with the Signals and the comments it had, and no `stranded` entry
+	const untouched = async (w: Awaited<ReturnType<typeof strandedWorld>>, signals: Signal[]) => {
+		await takeInStranded(w.deps);
+		expect(w.tracker.signalsOf('10')).toEqual(signals);
+		expect(w.tracker.said('10')).toEqual([]);
+		expect(w.stranded()).toEqual([]);
+	};
+
+	it('leaves alone a Feature no run on this machine took', async () => {
+		await untouched(
+			await strandedWorld(['working'], {
+				note: 'building',
+				entries: [{ kind: 'madeBySource', source: 'sentry' }]
+			}),
+			['working']
+		);
+	});
+
+	it('leaves alone a Feature whose run is still going', async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		w.live.add(4242);
+		await untouched(w, ['working']);
+	});
+
+	it('judges a start that names no process by the pid status.json named', async () => {
+		const w = await strandedWorld(['working'], {
+			entries: [
+				{ kind: 'buildStarted', by: 'go', branch: 'factory/10-dropped', workflow: null },
+				{ kind: 'signal', signal: 'working', on: true }
+			]
+		});
+		w.live.add(77);
+		await untouched({ ...w, deps: { ...w.deps, lastPid: 77 } }, ['working']);
+		await takeInStranded({ ...w.deps, lastPid: 78 });
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.tracker.said('10')[0]).toContain(
+			'The last thing it recorded: it had just started the build.'
+		);
+	});
+
+	it('leaves alone a Feature already handed back, or with the Go', async () => {
+		for (const signals of [['needsInfo'], ['human'], ['go'], ['working', 'go']] as Signal[][]) {
+			await untouched(await strandedWorld(signals, { note: 'building' }), signals);
+		}
+	});
+
+	it('leaves alone a Feature with no Signal whose note a run ended on', async () => {
+		await untouched(await strandedWorld([], { note: 'waiting' }), []);
+	});
+
+	it("leaves alone a Feature that is not the person's", async () => {
+		await untouched(await strandedWorld(['working'], { note: 'building', assignees: ['bob'] }), [
+			'working'
+		]);
 	});
 });

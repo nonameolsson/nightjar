@@ -36,6 +36,8 @@ const FEEDBACK_WHY =
 	'Read why above: answer the feedback yourself on the pull request, or make it clear enough to act on there.';
 const FIX_THE_FAULT =
 	'Fix what the fault above names first: in the repo, in its setup, or on the machine that ran Nightjar.';
+const STRANDED_WHY =
+	'Read what the run last recorded above, and settle it first if it names something to fix.';
 
 export type TicketHandBack = 'answer' | 'retry' | 'human';
 
@@ -172,6 +174,12 @@ export const stoppedStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} add ${tag(n.go)} to this Feature ${KEEP}. Nightjar goes on from the branch.`
 ];
 
+// A run ended without an outcome and a later run took the Feature in (docs/adr/0021): the reason it recorded may name something to settle, and the Go builds it again from the branch.
+export const strandedStep = (n: SignalNames): NextStep => [
+	STRANDED_WHY,
+	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again, going on from the branch.`
+];
+
 // Where Nightjar's comment on the Tracker holds what a line points "above" or "here" at
 const IN_COMMENT = "in Nightjar's comment on the Tracker";
 
@@ -212,6 +220,11 @@ const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
 				'the fault above',
 				details ? 'the fault under Details' : `the fault ${IN_COMMENT}`
 			)
+	],
+	[
+		STRANDED_WHY,
+		(details: boolean) =>
+			STRANDED_WHY.replace('recorded above', details ? 'recorded, under Details' : IN_COMMENT)
 	]
 ]);
 

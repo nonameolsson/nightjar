@@ -22,12 +22,15 @@ import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-ho
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
-import { faultStep, feedbackLimitStep } from './next-step.js';
+import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
-import { noteFor, type Logbook, type Note } from './logbook.js';
+import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
 import { markPublished, readyToPublish } from './publish.js';
-import type { Signal, SignalNames } from './signals.js';
+import { DEFAULT_SIGNAL_NAMES, type Signal, type SignalNames } from './signals.js';
+import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
+import { pidAlive } from './status-reader.js';
+import { lastRunOf, strandedOf, type LoggedRun } from './stranded.js';
 import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
 import {
 	waitingTickets,
@@ -36,7 +39,7 @@ import {
 	type TicketCounts,
 	type WaitingItem
 } from './status.js';
-import type { ItemId, Tracker } from './tracker.js';
+import { statusNoteOf, type ItemId, type Tracker } from './tracker.js';
 import { why } from './say.js';
 import type { Newer } from './stale.js';
 import type { PortLease } from './ports.js';
@@ -89,6 +92,12 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
+	readonly alive?: (pid: number) => boolean;
+	// the pid status.json named when this run began, the run's before it: it judges a run whose Logbook start names no process
+	readonly lastPid?: number | null;
+	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
+	readonly branchPushed?: (branch: string) => Promise<boolean>;
 }
 
 export interface PublishPass {
@@ -320,6 +329,109 @@ export async function cannotClaim(
 		return `#${id} does not carry the Go, so Nightjar leaves it alone. Give it the Go first.`;
 	}
 	return null;
+}
+
+// Takes in the Features this machine's runs left Stranded (docs/adr/0021), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose local Logbook has a run that never ended is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
+export async function takeInStranded(deps: QueueDeps): Promise<void> {
+	const { logbook } = deps;
+	if (logbook?.features === undefined) return;
+	const live = deps.alive ?? pidAlive;
+	// this run has taken nothing yet, so a run whose start names this process is an earlier one whose pid came round again
+	const alive = (pid: number) => pid !== process.pid && live(pid);
+	let me: string | null = null;
+	for (const id of logbook.features()) {
+		const entries = logbook.read(id) ?? [];
+		const run = lastRunOf(entries);
+		if (run === null || run.endedAt !== null) continue;
+		try {
+			me ??= await deps.tracker.me();
+			await takeIn(deps, { id, entries, run }, { alive, me, logbook });
+		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
+			deps.say(`#${id}: could not take in the run that ended without an outcome: ${why(fault)}`);
+		}
+	}
+}
+
+// The state the Feature's Status note says, null with no note or one whose headline cannot be read.
+async function noteStateOf(
+	deps: Pick<QueueDeps, 'tracker' | 'now'>,
+	id: ItemId,
+	me: string
+): Promise<NoteState | null> {
+	if (deps.tracker.statusNote === undefined) return null;
+	const found = statusNoteOf(await deps.tracker.comments(id), me);
+	if (found === undefined) return null;
+	return readStatusNote(found.body, deps.now().toISOString()).current?.state ?? null;
+}
+
+// One Feature whose last local run never ended: repaired when `strandedOf` says it is Stranded, else left as it is.
+async function takeIn(
+	deps: QueueDeps,
+	of: { readonly id: ItemId; readonly entries: readonly LogbookEntry[]; readonly run: LoggedRun },
+	o: { readonly alive: (pid: number) => boolean; readonly me: string; readonly logbook: Logbook }
+): Promise<void> {
+	const { tracker } = deps;
+	const { id, entries, run } = of;
+	const { assignees, signals, parent } = await tracker.standing(id);
+	if (parent !== undefined || !assignees.some((a) => samePerson(a, deps.person))) return;
+	const note = signals.includes('working') ? null : await noteStateOf(deps, id, o.me);
+	const pushed =
+		run.branch === null || deps.branchPushed === undefined
+			? false
+			: await deps.branchPushed(run.branch);
+	const stranded = strandedOf({
+		lastRun: { ...run, pid: run.pid ?? deps.lastPid ?? null, pushed },
+		alive: o.alive,
+		tracker: { signals, note }
+	});
+	if (stranded === null) return;
+	const feature = await tracker.feature(id);
+	const built = new Set(
+		entries.flatMap((e) => (e.kind === 'ticketBuilt' && e.ticket !== undefined ? [e.ticket] : []))
+	);
+	const tickets = noteTickets(feature, await tracker.tickets(id), built);
+	const pull = entries.findLast((e) => e.kind === 'pullOpened');
+	const session = run.entries.findLast((e) => e.session !== undefined)?.session ?? null;
+	const next = strandedStep(deps.signals ?? DEFAULT_SIGNAL_NAMES);
+	const left =
+		run.branch === null
+			? 'Nothing was pushed.'
+			: pushed
+				? `Its branch \`${run.branch}\` was pushed as the run left it.`
+				: `Nothing it left on \`${run.branch}\` since that branch's last push was pushed: it stays on the machine that ran it, and the next build goes on from it there.`;
+	const log = noteFor(o.logbook, id, deps.now);
+	await letGo(
+		deps,
+		{ id },
+		handedEnd(id, 'needsInfo', {
+			ask: {
+				sentence: strandedSentence(stranded.startedAt),
+				cause: `It stopped before it said how the Feature stands, and the next run found it still taken. The last thing it recorded: ${stranded.reason}. ${left}`,
+				...(pull?.kind === 'pullOpened' ? { pull: { url: pull.url } } : {}),
+				next
+			},
+			tickets,
+			session
+		}),
+		log
+	);
+	deps.status.happened({
+		kind: 'needs-info',
+		feature: id,
+		ticket: null,
+		why: `the run that took it ended without an outcome: ${stranded.reason}`,
+		next
+	});
+	log({
+		kind: 'stranded',
+		started: stranded.startedAt,
+		why: stranded.reason,
+		pushed: stranded.pushed
+	});
+	deps.say(
+		`#${id}: the run that took it at ${clock(new Date(stranded.startedAt))} ended without an outcome (${stranded.reason}); handed back with needs info`
+	);
 }
 
 // The Features waiting on the person, each with the Signal it carries; the last answer when the Tracker fails, so a bad poll does not empty the panel.
@@ -985,6 +1097,23 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	// whether the Stranded Features are still to be taken in: once, before any Slot takes work
+	let strandedLeft = true;
+	// Takes in the Stranded Features. A Rate limit pauses --watch, which takes them in once the pause ends; --once says it and goes on, as does a fault of any other kind.
+	const strandedTick = async () => {
+		if (!strandedLeft || run.pausing !== null || stop?.aborted === true) return;
+		try {
+			await takeInStranded(deps);
+		} catch (error) {
+			if (error instanceof RateLimit && !once) {
+				pauseAll(rateLimitPause(error));
+				return;
+			}
+			deps.say(`could not take in the Stranded Features: ${why(error)}`);
+		}
+		strandedLeft = false;
+	};
+
 	const start = (work: Work, lease: PortLease | null) => {
 		taken += 1;
 		const say = slots > 1 ? slotSay(work.feature, deps.say) : deps.say;
@@ -1101,6 +1230,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	};
 
 	for (;;) {
+		await strandedTick();
 		await payTick();
 		await fill();
 		const stopped = stop?.aborted === true;

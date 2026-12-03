@@ -251,6 +251,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'paid':
 			return { line: `The run made the ${OWED_TEXT[entry.what]} it owed` };
+		case 'stranded':
+			return {
+				line: `Stranded: the run that took this Feature at ${untilText(entry.started)} ended without an outcome${why(entry.why)}. Handed back with \`${signals.needsInfo}\`; ${entry.pushed ? 'its branch was pushed' : 'nothing was pushed'}`
+			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;
 			return entry.stack === undefined

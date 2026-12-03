@@ -130,6 +130,15 @@ describe('decisionText', () => {
 			[{ kind: 'reviewSkipped', axis: 'standards' }, `Review Standards axis ${SKIPPED_TEXT}`],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
+				{
+					kind: 'stranded',
+					started: '2026-12-03T14:14:00.000Z',
+					why: 'stopped by a person during the Feedback round',
+					pushed: false
+				},
+				'Stranded: the run that took this Feature at 2026-12-03 14:14 UTC ended without an outcome: stopped by a person during the Feedback round. Handed back with `needs-info`; nothing was pushed'
+			],
+			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
 				'Draft pull request updated: https://example.test/pull/1'
 			],

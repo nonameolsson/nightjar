@@ -84,6 +84,10 @@ export function buildingSentence(at: {
 	return at.built === true ? `${which} built: ${title}` : `${which}: ${title}${retry}`;
 }
 
+// The Waiting on you sentence of a Stranded Feature (docs/adr/0021): the run that took it at `startedAt`, an ISO date, said nothing of how it ended. The hour and minute are UTC, as every time a note gives.
+export const strandedSentence = (startedAt: string): string =>
+	`the run that took this Feature at ${startedAt.slice(11, 16)} UTC ended without an outcome.`;
+
 export function logbookLine({ feature, session }: LogbookPointer): string {
 	const where = session === null ? '' : ` · session ${session}`;
 	return `Logbook: nightjar ui → #${feature}${where} (on the machine that ran it)`;

@@ -123,8 +123,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// an axis of the Review that ran no Session: Standards, when the base branch has none of the files it reviews against. It has no ledger line, so this entry is all the views have of it.
 	z.object({ kind: z.literal('reviewSkipped'), axis: z.enum(REVIEW_AXES) }),
-	// a Signal put on (`on`) or taken off the Feature, or off the entry's Ticket
-	z.object({ kind: z.literal('signal'), signal: z.enum(SIGNALS), on: z.boolean() }),
+	// a Signal put on (`on`) or taken off the Feature, or off the entry's Ticket; `pid`, on working put on the Feature, is the process of the run that took it, so a later run can tell whether it still runs (left out of the entries logged before it was kept)
+	z.object({
+		kind: z.literal('signal'),
+		signal: z.enum(SIGNALS),
+		on: z.boolean(),
+		pid: z.int().optional()
+	}),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body
 	z.object({ kind: z.literal('pullOpened'), url: z.string(), created: z.boolean() }),
 	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out
@@ -184,7 +189,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		comment: z.string().optional()
 	}),
 	// the run made a write the Logbook says it owed
-	z.object({ kind: z.literal('paid'), what: z.enum(OWED_WRITES) })
+	z.object({ kind: z.literal('paid'), what: z.enum(OWED_WRITES) }),
+	// a later run took in the Feature the run that put working on it at `started` left Stranded (docs/adr/0021): needs info on, the Status note and a comment saying `why`, the last thing that run recorded, and whether its branch's head was `pushed`. It ends that run.
+	z.object({
+		kind: z.literal('stranded'),
+		started: z.string(),
+		why: z.string(),
+		pushed: z.boolean()
+	})
 ]);
 
 export type Decision = z.infer<typeof DecisionSchema>;

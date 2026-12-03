@@ -988,7 +988,7 @@ export const noteTickets = (
 				return handBack === undefined ? t : { ...t, handBack };
 			});
 
-// The Signal calls on a Feature and its Tickets, each written to the Feature's Logbook once the Tracker has it; with `ticket`, the Signal is that Ticket's.
+// The Signal calls on a Feature and its Tickets, each written to the Feature's Logbook once the Tracker has it; with `ticket`, the Signal is that Ticket's. Working put on the Feature names this process, which a later run asks to tell a run still going from one that ended without an outcome (`strandedOf`).
 interface FeatureSignals {
 	on(signal: Signal, ticket?: ItemId): Promise<void>;
 	off(signal: Signal, ticket?: ItemId): Promise<void>;
@@ -998,7 +998,14 @@ function signalsOf(tracker: Tracker, feature: ItemId, note: Note): FeatureSignal
 	const set = async (signal: Signal, on: boolean, ticket?: ItemId) => {
 		const item = ticket ?? feature;
 		await (on ? tracker.addSignal(item, signal) : tracker.removeSignal(item, signal));
-		note({ kind: 'signal', signal, on, ...(ticket === undefined ? {} : { ticket }) });
+		const taken = on && signal === 'working' && ticket === undefined;
+		note({
+			kind: 'signal',
+			signal,
+			on,
+			...(taken ? { pid: process.pid } : {}),
+			...(ticket === undefined ? {} : { ticket })
+		});
 	};
 	return {
 		on: (signal, ticket) => set(signal, true, ticket),
