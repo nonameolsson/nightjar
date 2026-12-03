@@ -11,4 +11,4 @@ A `--watch` run built one Feature at a time. Worktrees and reserved ports alread
 
 ## Consequences
 
-The usage limit and the number of Slots belong to a Claude login, which Nightjar takes from the terminal (`CLAUDE_CONFIG_DIR`). Two runs in two repos on one login do not coordinate: each pauses on its own usage limit, and `dailyUsd` stays per repo.
+The usage limit and the number of Slots belong to a Claude login, which Nightjar takes from the terminal (`CLAUDE_CONFIG_DIR`). `dailyUsd` stays per repo. A Pause on the usage limit is the login's and holds every run on it (ADR 0019).
