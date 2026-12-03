@@ -135,6 +135,10 @@ describe('decisionText', () => {
 			],
 			[{ kind: 'paused', why: 'the day is over' }, 'Paused: the day is over'],
 			[
+				{ kind: 'paused', why: "GitHub's rate limit", until: '2026-10-30T09:45:00.000Z' },
+				"Paused until 2026-10-30 09:45 UTC: GitHub's rate limit"
+			],
+			[
 				{
 					kind: 'feedbackRound',
 					end: 'answered',

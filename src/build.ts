@@ -56,6 +56,7 @@ import {
 	withConflicts,
 	withoutConflicts
 } from './conflicts-section.js';
+import { RateLimit } from './rate-limit.js';
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
@@ -305,16 +306,24 @@ export type FeatureOutcome =
 			readonly pause?: Pause;
 	  }
 	| { readonly kind: 'nothing'; readonly waiting: Waiting[] }
-	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later
-	| ({ readonly kind: 'paused' } & Pause)
+	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later. A Rate limit's pause wrote nothing, and `owed` is what its Status note lists once the run writes it.
+	| ({ readonly kind: 'paused'; readonly owed?: PausedNote } & Pause)
 	| { readonly kind: 'stopped' }
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's reset time, when it gave one.
+// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's or the Rate limit's reset time, when it gave one. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
+	readonly rateLimit?: true;
+}
+
+// What the Status note of a Feature a Rate limit stopped lists, as the run had it then.
+export interface PausedNote {
+	readonly tickets: readonly NoteTicket[];
+	readonly session: string | null;
+	readonly pull: string | null;
 }
 
 // A comment for a person: what happened, then what they do next.
@@ -463,8 +472,58 @@ export async function buildFeature(
 	try {
 		return await startFeature(deps, setup, feature, note, where, started);
 	} catch (fault) {
+		if (fault instanceof RateLimit) return rateLimited(fault, where.now(), note);
 		throw faultAt(fault, where.now(), note);
 	}
+}
+
+// A build a Rate limit stopped ends as a pause, not a fault: no Signal, comment or Status note, as none can be written while the limit holds, and no attempt branch, as the worktree keeps its commits. The Logbook says it paused, and until when.
+function rateLimited(limit: RateLimit, run: FaultRun, note: Note): FeatureOutcome {
+	note(rateLimitEntry(limit));
+	return {
+		kind: 'paused',
+		...rateLimitPause(limit),
+		owed: { tickets: run.tickets, session: run.session, pull: run.pull }
+	};
+}
+
+// What the Logbook says of a Rate limit: it paused, and until when. A limit with no reset time of its own is waited out by the run's backoff, which the build cannot know, so the entry names no end time.
+const rateLimitEntry = (limit: RateLimit) => ({
+	kind: 'paused' as const,
+	why: limit.why,
+	...(limit.resetsAt === undefined ? {} : { until: new Date(limit.resetsAt).toISOString() })
+});
+
+// The pause a Rate limit asks of the run, its reset time in epoch seconds as a Pause keeps it.
+export const rateLimitPause = (limit: RateLimit): Pause => ({
+	why: limit.why,
+	...(limit.resetsAt === undefined ? {} : { resetsAt: Math.ceil(limit.resetsAt / 1000) }),
+	rateLimit: true
+});
+
+// What a Rate limit's pause owes a Feature once it ends: the Go back and working off, so the run builds it again, and the Status note saying Paused, why, and `until`, when the run picks it up again. No comment, on any Tracker: a pause that ended by itself notifies no one.
+export async function payRateLimit(
+	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	feature: ItemId,
+	pause: Pause,
+	owed: PausedNote,
+	until: string
+): Promise<void> {
+	await deps.tracker.removeSignal(feature, 'working');
+	await deps.tracker.addSignal(feature, 'go');
+	await writeStatusNote(
+		deps,
+		{ id: feature },
+		{
+			state: 'paused',
+			until,
+			sentence: pausedSentence(pause.why),
+			tickets: owed.tickets,
+			pull: owed.pull === null ? null : { url: owed.pull },
+			next: pausedStep(true),
+			session: owed.session
+		}
+	);
 }
 
 async function startFeature(
@@ -758,6 +817,8 @@ export async function writeStatusNote(
 		);
 		if (beginning) newRuns.get(tracker)?.delete(feature.id);
 	} catch (fault) {
+		// the run pauses on it, and writes the note once the limit lifts
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${why(fault)}`);
 	}
 }
@@ -1254,10 +1315,15 @@ class FeatureRun {
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
 		if (faults.length === 0) await this.signals.on('working', ticket.id);
+		let limited = false;
 		try {
 			return await this.buildWorking(ticket, before, faults);
+		} catch (fault) {
+			limited = fault instanceof RateLimit;
+			throw fault;
 		} finally {
-			if (faults.length === 0) await this.signals.off('working', ticket.id);
+			// nothing is written while a Rate limit holds: the next build's claim takes working off the Ticket
+			if (faults.length === 0 && !limited) await this.signals.off('working', ticket.id);
 		}
 	}
 
@@ -2080,6 +2146,8 @@ class FeatureRun {
 		try {
 			await this.deps.codeHost.comment(bot, text);
 		} catch (fault) {
+			// the comment is written once, so the build pauses and redoes this step
+			if (fault instanceof RateLimit) throw fault;
 			this.deps.say(`could not comment on ${bot.url}: ${why(fault)}`);
 		}
 	}
@@ -2532,12 +2600,12 @@ interface Where {
 	note: Note | null;
 }
 
-// One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted.
+// One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted. A Rate limit is no fault: the fix ends as a pause, with no give-up mark, no Signal and no attempt branch, so the draft is taken again once the limit lifts and the round does not count against the pass's rounds.
 async function revisiting<O>(
 	kind: 'pullFix' | 'conflictFix',
 	{ draft }: RevisitedDraft,
 	fix: (where: Where) => Promise<O>
-): Promise<O> {
+): Promise<O | ({ readonly kind: 'paused' } & Pause)> {
 	const where: Where = {
 		run: { place: { kind, round: null }, tickets: [], session: null, pull: draft.pull.url },
 		note: null
@@ -2545,6 +2613,14 @@ async function revisiting<O>(
 	try {
 		return await fix(where);
 	} catch (fault) {
+		if (fault instanceof RateLimit) {
+			try {
+				where.note?.(rateLimitEntry(fault));
+			} catch {
+				// the Logbook itself may be the fault
+			}
+			return { kind: 'paused', ...rateLimitPause(fault) };
+		}
 		throw faultAt(fault, where.run, where.note);
 	}
 }
@@ -2599,6 +2675,7 @@ async function fixRedDraft(
 	}
 	await signals.on('working');
 	let got: PullFixRound;
+	let limited = false;
 	try {
 		got = await pullFixRound(deps, setup, {
 			feature,
@@ -2639,8 +2716,12 @@ async function fixRedDraft(
 				body
 			);
 		}
+	} catch (fault) {
+		limited = fault instanceof RateLimit;
+		throw fault;
 	} finally {
-		await signals.off('working');
+		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
+		if (!limited) await signals.off('working');
 	}
 	return got;
 }
@@ -2676,6 +2757,8 @@ async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string)
 	try {
 		conflicting = await conflicts(codeHost, pull, deps.sleep, setup.signal);
 	} catch (fault) {
+		// a Rate limit pauses the build, which reads it again after
+		if (fault instanceof RateLimit) throw fault;
 		// the note is advice for a reviewer, so a read that fails leaves the body as it is and never stops the build
 		deps.say(`could not read whether ${pull.url} conflicts with ${base}: ${why(fault)}`);
 		return body;
@@ -3010,7 +3093,14 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault.
 		push: async (summary: string, usd: number) => {
 			const of = { feature: feature.id, note, signals: o.signals };
-			const pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+			let pushed: PushEnd;
+			try {
+				pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+			} catch (fault) {
+				// the commit is dropped, with no attempt branch: a branch ahead of the Code host's would leave the draft alone, and its trailer would count as a round used. The fix runs again after the pause.
+				if (fault instanceof RateLimit) await tree.revert(before);
+				throw fault;
+			}
 			if (pushed.kind === 'diverged') {
 				return { kind: 'diverged' as const, pull, round, side: pushed.side, usd };
 			}
@@ -3165,6 +3255,7 @@ async function resolveConflicting(
 		`${hash(feature.id)}: ${pull.url} conflicts with ${base}, Conflict fix ${String(round)}`
 	);
 	await signals.on('working');
+	let limited = false;
 	try {
 		const got = await conflictFixRound(deps, setup, {
 			feature,
@@ -3203,8 +3294,12 @@ async function resolveConflicting(
 		}
 		// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
 		return got.kind === 'faulted' ? { ...got, fault: faultAt(got.fault, where.run, note) } : got;
+	} catch (fault) {
+		limited = fault instanceof RateLimit;
+		throw fault;
 	} finally {
-		await signals.off('working');
+		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
+		if (!limited) await signals.off('working');
 	}
 }
 
@@ -3385,6 +3480,8 @@ async function pushBranch(
 		await deps.codeHost.push(tree.at.folder, branch);
 		return { kind: 'pushed' };
 	} catch (fault) {
+		// the commits stay on the branch, unpushed, and go out when the build runs again after the pause
+		if (fault instanceof RateLimit) throw fault;
 		const outcome = await tree.pushOutcome();
 		if (outcome === 'pushed') {
 			deps.say(
