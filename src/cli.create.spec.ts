@@ -26,6 +26,8 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 // gh: opens issues numbered from 1, each with the id 1000 + its number; every call is kept in $FAKE_GH_CALLS
 const GH = String.raw`
+# a read asked with -i gets a status line and a blank line before the body, as gh prints them
+[ "$1" = api ] && [ "$2" = -i ] && { shift 2; set -- api "$@"; printf 'HTTP/2.0 200 OK\r\n\r\n'; }
 printf '%s\n' "$*" >> "$FAKE_GH_CALLS"
 issue() { printf '{"id":%s,"number":%s,"title":"t","body":"","state":"open","labels":[],"user":{"login":"ann"}}' "$((1000 + $1))" "$1"; }
 case "$*" in
