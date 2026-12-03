@@ -88,6 +88,10 @@ _Avoid_: rate limit, quota, tokens, 5-hour window, daily limit
 The part of each Usage limit window a person keeps for their own use of Claude, which Nightjar pauses before it spends. None unless the person sets one.
 _Avoid_: headroom, buffer, margin, reserve (alone)
 
+**Rate limit**:
+How many requests the Tracker or the Code host takes from one person's login in a window, set by the host and not by Nightjar, such as GitHub's 5,000 an hour. Everything signed in as that person spends against it: the run, `nightjar ui`, `intake` and the person's own use of `gh`. Once it runs out the host refuses every request until a time it names, and the run Pauses until then.
+_Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
+
 **Pause**:
 The whole run waiting, taking no new work, until a limit it reached resets. Sessions already running finish, and a Feature keeps its Go. A Pause is neither a failure nor a hand-back to a person, and it always says which limit, whose, and when it goes on.
 _Avoid_: stop, stopped, blocked, waiting, throttled

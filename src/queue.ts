@@ -5,12 +5,16 @@ import {
 	featureOfBody,
 	handedOver,
 	noteTickets,
+	payRateLimit,
+	rateLimitPause,
 	type ConflictFixOutcome,
 	type FeatureOutcome,
 	type Pause,
+	type PausedNote,
 	type PullFixOutcome,
 	type RevisitedDraft
 } from './build.js';
+import { RateLimit } from './rate-limit.js';
 import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-host.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
@@ -37,6 +41,10 @@ import { DEFAULT_POLL_SECONDS } from './person-config.js';
 export const POLL_MS = DEFAULT_POLL_SECONDS * 1000;
 // how long --watch waits after a pause (the daily limit, the plan's usage limit) before it looks again
 export const PAUSE_MS = 30 * 60_000;
+
+// 09:05, the hour and minute on this machine's clock, as a person at its terminal reads the time
+const clock = (at: Date) =>
+	`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 
 export type Say = (line: string) => void;
 
@@ -254,7 +262,10 @@ export async function handBack(
 	}
 }
 
-// One Feature; a fault after the claim leaves it with the person, not stuck as being worked on.
+// What the Status note of a Feature lists when a Rate limit stopped its build before the build knew its Tickets.
+const NOTHING_LISTED: PausedNote = { tickets: [], session: null, pull: null };
+
+// One Feature; a fault after the claim leaves it with the person, not stuck as being worked on. A Rate limit is no fault: the build pauses, and nothing is written while it holds.
 export async function buildOne(
 	deps: QueueDeps,
 	feature: Named,
@@ -264,6 +275,9 @@ export async function buildOne(
 	try {
 		return await build(feature);
 	} catch (fault) {
+		if (fault instanceof RateLimit) {
+			return { kind: 'paused', ...rateLimitPause(fault), owed: NOTHING_LISTED };
+		}
 		await handBack(deps, feature, fault, startedAt);
 		return null;
 	}
@@ -615,6 +629,8 @@ export function slotSay(id: ItemId, say: Say): Say {
 interface Ended {
 	readonly code: number | null;
 	readonly paused?: Pause;
+	// a Rate limit's pause: what the Feature's Status note lists once the run writes it
+	readonly owed?: PausedNote;
 	readonly built?: { readonly feature: Named; readonly outcome: FeatureOutcome | null };
 }
 
@@ -625,14 +641,22 @@ interface Work {
 	readonly untake?: () => void;
 }
 
-const pauseOf = ({ why, resetsAt }: Pause): Pause => ({
+const pauseOf = ({ why, resetsAt, rateLimit }: Pause): Pause => ({
 	why,
-	...(resetsAt === undefined ? {} : { resetsAt })
+	...(resetsAt === undefined ? {} : { resetsAt }),
+	...(rateLimit === true ? { rateLimit } : {})
 });
 
 // A Feature that ended on a pause asks it of the run, even when its pull request was opened first.
-const builtPause = (outcome: FeatureOutcome | null): { readonly paused?: Pause } => {
-	if (outcome?.kind === 'paused') return { paused: pauseOf(outcome) };
+const builtPause = (
+	outcome: FeatureOutcome | null
+): { readonly paused?: Pause; readonly owed?: PausedNote } => {
+	if (outcome?.kind === 'paused') {
+		return {
+			paused: pauseOf(outcome),
+			...(outcome.rateLimit === true ? { owed: outcome.owed ?? NOTHING_LISTED } : {})
+		};
+	}
 	if (outcome?.kind === 'pull' && outcome.pause !== undefined) {
 		return { paused: pauseOf(outcome.pause) };
 	}
@@ -676,13 +700,16 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.doing({ kind: 'idle', nextPollAt });
 		await deps.sleep(pollMs, stop);
 	};
-	// Every Slot waits out one pause together: until the plan's reset time when the limit gave one still ahead, else PAUSE_MS.
-	const pause = async ({ why: reason, resetsAt }: Pause) => {
+	// Every Slot waits out one pause together: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
+	const pause = async ({ why: reason, resetsAt, rateLimit }: Pause): Promise<string> => {
 		const now = deps.now().getTime();
 		const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
 		const ms = reset > 0 ? reset : PAUSE_MS;
-		deps.status.doing({ kind: 'paused', why: reason, until: new Date(now + ms).toISOString() });
+		const until = new Date(now + ms);
+		deps.status.doing({ kind: 'paused', why: reason, until: until.toISOString() });
+		if (rateLimit === true) deps.say(`paused until ${clock(until)}: ${reason}`);
 		await deps.sleep(ms, stop);
+		return until.toISOString();
 	};
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
 	const tried = new Set<string>();
@@ -792,10 +819,32 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	// the Features a Rate limit stopped, whose pause's writes the run owes them once the limit lifts; in memory only
+	const owed = new Map<ItemId, { readonly pause: Pause; readonly note: PausedNote }>();
+	// Each owed Feature's writes, before any Slot takes work again: a Rate limit on the way is the pause the run waits out next, and the Features not yet written stay owed. Another fault is said, and the Feature is no longer owed.
+	const payOwed = async (until: string): Promise<Pause | null> => {
+		// a Feature a Slot owes meanwhile is paid in this same pass
+		for (;;) {
+			const [first] = owed;
+			if (first === undefined) return null;
+			const [feature, { pause: paused, note }] = first;
+			try {
+				await payRateLimit(deps, feature, paused, note, until);
+			} catch (fault) {
+				if (fault instanceof RateLimit) return rateLimitPause(fault);
+				deps.say(`#${feature}: could not put the Go back after the pause: ${why(fault)}`);
+			}
+			owed.delete(feature);
+		}
+	};
+
+	// A further pause while one is under way joins it. Once it ends, the run first pays what it owes, unless a person stopped it.
 	const pauseAll = (why: Pause) => {
 		if (run.pausing !== null) return;
-		run.pausing = pause(why).then(() => {
+		run.pausing = pause(why).then(async (until) => {
+			const again = stop?.aborted === true ? null : await payOwed(until);
 			run.pausing = null;
+			if (again !== null) pauseAll(again);
 		});
 	};
 
@@ -818,7 +867,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
-					if (once) takesMore = false;
+					if (end.paused.rateLimit === true) {
+						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
+						owed.set(work.feature, { pause: end.paused, note: end.owed ?? NOTHING_LISTED });
+						if (once) takesMore = false;
+						pauseAll(end.paused);
+					} else if (once) takesMore = false;
 					else {
 						await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);

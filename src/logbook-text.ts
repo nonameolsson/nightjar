@@ -4,6 +4,7 @@ import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
+import { untilText } from './status-note.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -187,7 +188,9 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line: `${entry.created ? 'Draft pull request opened' : 'Draft pull request updated'}: ${entry.url}`
 			};
 		case 'paused':
-			return { line: `Paused${why(entry.why)}` };
+			return {
+				line: `Paused${entry.until === undefined ? '' : ` until ${untilText(entry.until)}`}${why(entry.why)}`
+			};
 		case 'feedbackRound': {
 			const commit = entry.commit === undefined ? '' : ` in commit ${entry.commit}`;
 			const line = `Feedback round ${FEEDBACK_END[entry.end]}${commit}${why(entry.why)}: ${String(entry.answered.length)} answered, ${String(entry.left.length)} left`;

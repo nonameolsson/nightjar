@@ -15,7 +15,7 @@ import type { ConflictState, OpenPull, PullChecks } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault } from './fault.js';
-import { faultStep, nextStepText } from './next-step.js';
+import { faultStep, nextStepText, pausedStep } from './next-step.js';
 import type { Waiting } from './plan.js';
 import {
 	buildNamed,
@@ -34,8 +34,10 @@ import {
 	type QueueDeps
 } from './queue.js';
 import { publishMark, type PublishMark } from './publish.js';
+import { RateLimit } from './rate-limit.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
+import { untilText } from './status-note.js';
 import { branchFor } from './worktree.js';
 
 function world() {
@@ -1284,6 +1286,175 @@ describe('queue with several Slots', () => {
 			expect(await run).toBe(1);
 			expect(w.built).toEqual(['2', '4']);
 			expect(s.naps).toEqual([]);
+		});
+	});
+
+	describe('on a Rate limit', () => {
+		const LIMIT = "GitHub's rate limit";
+		const at = (minutes: number) => new Date(2026, 9, 30, 9, minutes);
+		const epoch = (minutes: number) => Math.floor(at(minutes).getTime() / 1000);
+		const pull = 'https://example.test/o/app/pull/7';
+		// a build the limit stopped: it wrote nothing, and claimed the Feature before it was refused
+		const limited = (minutes = 45): FeatureOutcome => ({
+			kind: 'paused',
+			why: LIMIT,
+			resetsAt: epoch(minutes),
+			rateLimit: true,
+			owed: {
+				tickets: [{ id: '3', title: 'Ticket 3', state: 'built' }],
+				session: 'session-1',
+				pull
+			}
+		});
+		const claimed = async (w: ReturnType<typeof world>, id: string) => {
+			await w.tracker.addSignal(id, 'working');
+		};
+		function four() {
+			const w = world();
+			for (const [id, title] of [
+				['10', 'Third'],
+				['12', 'Fourth']
+			] as const) {
+				w.tracker.add({ id, title, assignees: ['ann'], signals: ['go'], children: [`${id}1`] });
+				w.tracker.add({ id: `${id}1`, title: `Ticket ${id}1` });
+			}
+			return w;
+		}
+
+		it('pauses every Slot until the reset, says so, and writes nothing until it ends', async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			await claimed(w, '2');
+			await s.end('2', limited());
+			await settle();
+			expect(s.running()).toEqual(['4']);
+			expect(s.naps.map((n) => n.ms)).toEqual([45 * 60_000]);
+			expect(w.lines).toContain(`paused until 09:45: ${LIMIT}`);
+			expect(w.doing.at(-1)).toEqual({ kind: 'paused', why: LIMIT, until: at(45).toISOString() });
+			// nothing written: the Feature keeps the claim it had, and has no note or comment
+			expect(w.tracker.signalsOf('2')).toEqual(['working']);
+			expect(w.tracker.note('2')).toBeUndefined();
+			expect(w.tracker.said('2')).toEqual([]);
+			await s.end('4');
+			expect(s.running()).toEqual([]);
+			s.naps[0]?.wake();
+			await settle();
+			// paid before any Slot took work: working off and the Go back, so Feature 2 is the oldest with the Go again
+			expect(w.tracker.signalsOf('2')).not.toContain('working');
+			expect(w.built).toEqual(['2', '4', '2', '10']);
+			expect(s.running()).toEqual(['2', '10']);
+			s.stop.abort();
+			await s.end('2');
+			await s.end('10');
+			await run;
+		});
+
+		it('sets the Status note to Paused with the reason, its Tickets and its pull request, and posts no comment', async () => {
+			const w = three();
+			const s = slotted(w, 1);
+			const run = queue(w.deps, false);
+			await settle();
+			await claimed(w, '2');
+			await s.end('2', limited());
+			s.naps[0]?.wake();
+			await settle();
+			const note = w.tracker.note('2') ?? '';
+			expect(note).toContain(`**Paused** until ${untilText(at(45).toISOString())}: ${LIMIT}.`);
+			expect(note).toContain('- #3 Ticket 3: built');
+			expect(note).toContain(`**Pull request**: ${pull}`);
+			expect(note).toContain(nextStepText(pausedStep(true)));
+			expect(w.tracker.said('2')).toEqual([]);
+			s.stop.abort();
+			await s.end('2');
+			await run;
+		});
+
+		it('posts no comment on a Tracker with no Status note either', async () => {
+			const w = three();
+			const s = slotted(w, 1);
+			const { statusNote: _gone, ...older } = w.tracker;
+			const run = queue({ ...w.deps, tracker: older }, false);
+			await settle();
+			await s.end('2', limited());
+			s.naps[0]?.wake();
+			await settle();
+			expect(w.tracker.said('2')).toEqual([]);
+			expect(w.built).toEqual(['2', '2']);
+			s.stop.abort();
+			await s.end('2');
+			await run;
+		});
+
+		it('joins a second Rate limit to the pause under way, and pays both Features when it ends', async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			await s.end('2', limited(45));
+			await s.end('4', limited(50));
+			expect(s.naps.map((n) => n.ms)).toEqual([45 * 60_000]);
+			s.naps[0]?.wake();
+			await settle();
+			// both have the Go back, so both are built again
+			expect(w.built).toEqual(['2', '4', '2', '4']);
+			s.stop.abort();
+			for (const id of s.running()) await s.end(id);
+			await run;
+		});
+
+		it('pauses again when the Tracker refuses the writes the pause owes, and keeps owing them', async () => {
+			const w = three();
+			const s = slotted(w, 1);
+			const run = queue(w.deps, false);
+			await settle();
+			await s.end('2', limited(45));
+			const add = w.tracker.addSignal;
+			w.tracker.addSignal = () => Promise.reject(new RateLimit(LIMIT, at(50).getTime()));
+			s.naps[0]?.wake();
+			await settle();
+			expect(s.naps.map((n) => n.ms)).toEqual([45 * 60_000, 50 * 60_000]);
+			expect(s.running()).toEqual([]);
+			w.tracker.addSignal = add;
+			s.naps[1]?.wake();
+			await settle();
+			expect(w.built).toEqual(['2', '2']);
+			s.stop.abort();
+			for (const id of s.running()) await s.end(id);
+			await run;
+		});
+
+		it('--once waits the limit out, puts the Go back, then exits 1', async () => {
+			const w = three();
+			const s = slotted(w, 2);
+			let returned: number | null = null;
+			const run = queue(w.deps, true).then((code) => (returned = code));
+			await settle();
+			await claimed(w, '2');
+			await s.end('2', limited());
+			await s.end('4');
+			expect(returned).toBeNull();
+			expect(s.naps.map((n) => n.ms)).toEqual([45 * 60_000]);
+			s.naps[0]?.wake();
+			await run;
+			expect(returned).toBe(1);
+			expect(w.tracker.signalsOf('2')).toEqual(['go']);
+			expect(w.built).toEqual(['2', '4']);
+		});
+
+		it('ends a build that throws one as a pause, never a hand-back', async () => {
+			const w = three();
+			const s = slotted(w, 1);
+			w.deps = { ...w.deps, build: () => Promise.reject(new RateLimit(LIMIT, at(45).getTime())) };
+			const run = queue(w.deps, false);
+			await settle();
+			expect(s.naps.map((n) => n.ms)).toEqual([45 * 60_000]);
+			expect(w.tracker.signalsOf('2')).toEqual(['go']);
+			expect(w.happened.filter((h) => h.kind === 'failed')).toEqual([]);
+			expect(w.tracker.said('2')).toEqual([]);
+			s.stop.abort();
+			await run;
 		});
 	});
 

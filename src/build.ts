@@ -56,6 +56,7 @@ import {
 	withConflicts,
 	withoutConflicts
 } from './conflicts-section.js';
+import { RateLimit } from './rate-limit.js';
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
@@ -305,16 +306,24 @@ export type FeatureOutcome =
 			readonly pause?: Pause;
 	  }
 	| { readonly kind: 'nothing'; readonly waiting: Waiting[] }
-	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later
-	| ({ readonly kind: 'paused' } & Pause)
+	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later. A Rate limit's pause wrote nothing, and `owed` is what its Status note lists once the run writes it.
+	| ({ readonly kind: 'paused'; readonly owed?: PausedNote } & Pause)
 	| { readonly kind: 'stopped' }
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's reset time, when it gave one.
+// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's or the Rate limit's reset time, when it gave one. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
+	readonly rateLimit?: true;
+}
+
+// What the Status note of a Feature a Rate limit stopped lists, as the run had it then.
+export interface PausedNote {
+	readonly tickets: readonly NoteTicket[];
+	readonly session: string | null;
+	readonly pull: string | null;
 }
 
 // A comment for a person: what happened, then what they do next.
@@ -463,8 +472,65 @@ export async function buildFeature(
 	try {
 		return await startFeature(deps, setup, feature, note, where, started);
 	} catch (fault) {
+		if (fault instanceof RateLimit) return rateLimited(deps, fault, where.now(), note);
 		throw faultAt(fault, where.now(), note);
 	}
+}
+
+// A build a Rate limit stopped ends as a pause, not a fault: no Signal, comment or Status note, as none can be written while the limit holds, and no attempt branch, as the worktree keeps its commits. The Logbook says it paused, and until when.
+function rateLimited(
+	deps: Pick<Deps, 'now' | 'pauseMs'>,
+	limit: RateLimit,
+	run: FaultRun,
+	note: Note
+): FeatureOutcome {
+	const until = limit.resetsAt ?? pauseEnd(deps);
+	note({
+		kind: 'paused',
+		why: limit.why,
+		...(until === undefined ? {} : { until: new Date(until).toISOString() })
+	});
+	return {
+		kind: 'paused',
+		...rateLimitPause(limit),
+		owed: { tickets: run.tickets, session: run.session, pull: run.pull }
+	};
+}
+
+// The pause a Rate limit asks of the run, its reset time in epoch seconds as a Pause keeps it.
+export const rateLimitPause = (limit: RateLimit): Pause => ({
+	why: limit.why,
+	...(limit.resetsAt === undefined ? {} : { resetsAt: Math.ceil(limit.resetsAt / 1000) }),
+	rateLimit: true
+});
+
+// When a pause with no reset time of its own ends, in epoch milliseconds; nothing where no run waits it out.
+const pauseEnd = ({ now, pauseMs }: Pick<Deps, 'now' | 'pauseMs'>): number | undefined =>
+	pauseMs === undefined ? undefined : now().getTime() + pauseMs;
+
+// What a Rate limit's pause owes a Feature once it ends: the Go back and working off, so the run builds it again, and the Status note saying Paused, why, and `until`, when the run picks it up again. No comment, on any Tracker: a pause that ended by itself notifies no one.
+export async function payRateLimit(
+	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	feature: ItemId,
+	pause: Pause,
+	owed: PausedNote,
+	until: string
+): Promise<void> {
+	await deps.tracker.removeSignal(feature, 'working');
+	await deps.tracker.addSignal(feature, 'go');
+	await writeStatusNote(
+		deps,
+		{ id: feature },
+		{
+			state: 'paused',
+			until,
+			sentence: pausedSentence(pause.why),
+			tickets: owed.tickets,
+			pull: owed.pull === null ? null : { url: owed.pull },
+			next: pausedStep(true),
+			session: owed.session
+		}
+	);
 }
 
 async function startFeature(
@@ -758,6 +824,8 @@ export async function writeStatusNote(
 		);
 		if (beginning) newRuns.get(tracker)?.delete(feature.id);
 	} catch (fault) {
+		// the run pauses on it, and writes the note once the limit lifts
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${why(fault)}`);
 	}
 }
@@ -3385,6 +3453,8 @@ async function pushBranch(
 		await deps.codeHost.push(tree.at.folder, branch);
 		return { kind: 'pushed' };
 	} catch (fault) {
+		// the commits stay on the branch, unpushed, and go out when the build runs again after the pause
+		if (fault instanceof RateLimit) throw fault;
 		const outcome = await tree.pushOutcome();
 		if (outcome === 'pushed') {
 			deps.say(
