@@ -4515,6 +4515,52 @@ describe('the limits of the Pull-check pass', () => {
 	const failRed = (world: World, pull: Pull) =>
 		world.host.setChecks(pull, { pending: false, failed: FAILURES });
 
+	it('ends a fix whose push the Rate limit refused as a pause: no attempt branch, no give-up mark, no Signal, and the round runs again as the first', async () => {
+		const LIMIT = "GitHub's rate limit";
+		const RESET = new Date(2026, 9, 30, 9, 45);
+		const world = makeWorld();
+		const pull = await redDraft(world);
+		const push = world.host.push;
+		let refused = false;
+		world.host.push = (...args) => {
+			if (refused) return push(...args);
+			refused = true;
+			return Promise.reject(new RateLimit(LIMIT, RESET.getTime()));
+		};
+		const red = {
+			feature: '1',
+			draft: {
+				pull: { id: pull.id, url: pull.url },
+				branch: pull.head,
+				headCommit: '',
+				body: pull.body,
+				checks: pull.checks,
+				personEngaged: false
+			}
+		};
+
+		const first = await fixPullChecks(deps(world), setup(world), red);
+		expect(first).toEqual({
+			kind: 'paused',
+			why: LIMIT,
+			resetsAt: Math.ceil(RESET.getTime() / 1000),
+			rateLimit: true
+		});
+		expect(world.trees.sides.size).toBe(0);
+		expect(world.host.pulls[0]?.body).toBe(pull.body);
+		expect(handedOver(world.host.pulls[0]?.body ?? '')).toBe(false);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		expect(world.tracker.said('1')).toEqual([]);
+		expect(pushes(world)).toHaveLength(1);
+		expect(loggedOf(world, 'paused')).toMatchObject([{ why: LIMIT, until: RESET.toISOString() }]);
+
+		// the commit the refused push left is dropped: the branch is the Code host's again, so the draft is not left alone and the round does not count as used
+		const again = await fixPullChecks(deps(world), setup(world), red);
+		expect(again).toMatchObject({ kind: 'fixed', round: 1 });
+		expect(pushes(world)).toHaveLength(2);
+		expect(loggedOf(world, 'pullFix')).toMatchObject([{ round: 1, end: 'pushed' }]);
+	});
+
 	describe("the round's Logbook entries", () => {
 		// the Logbook entries written since `from`: a Signal as +name or -name, any other by its kind
 		const since = (world: World, from: number) =>
@@ -5196,6 +5242,37 @@ describe('the Conflict fix in --watch', () => {
 		expect(asked?.baseCommits.text).toContain('base.txt');
 		// a new Session, not the head commit's
 		expect(asked?.sessionId).not.toBe('session-2');
+	});
+
+	it('pauses when the Rate limit refuses the push: no attempt branch, no give-up mark, no Signal, and the fix runs again after the pause as the first', async () => {
+		const LIMIT = "GitHub's rate limit";
+		const world = makeWorld();
+		await conflictingDraft(world);
+		const push = world.host.push;
+		let refused = false;
+		world.host.push = (...args) => {
+			if (refused) return push(...args);
+			refused = true;
+			return Promise.reject(new RateLimit(LIMIT, new Date(2026, 9, 30, 9, 45).getTime()));
+		};
+
+		// the run ends on the pause, as its sleep stops it
+		const q = watch(world);
+		const lines: string[] = [];
+		expect(await queue({ ...q, say: (line) => lines.push(line) }, false)).toBe(130);
+		expect(lines).toContain(`paused until 09:45: ${LIMIT}`);
+		expect(world.trees.sides.size).toBe(0);
+		expect(conflictsHandedOver(body(world))).toBe(false);
+		expect(body(world)).not.toContain('nightjar-conflicts-section');
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		expect(world.tracker.said('1')).toEqual([]);
+		expect(pushesOf(world)).toBe(1);
+		expect(askedOf(world, 'build')).toEqual([]);
+
+		await queue(watch(world), false);
+		expect(askedOf(world, 'conflicts')).toHaveLength(2);
+		expect(pushesOf(world)).toBe(2);
+		expect(loggedOf(world, 'conflictFix')).toMatchObject([{ round: 1, end: 'pushed' }]);
 	});
 
 	it('runs the quick command after the Session that resolved the conflicts, and a red one starts a Quick round in it before the check', async () => {

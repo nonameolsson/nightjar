@@ -197,6 +197,8 @@ async function publishNext(
 	try {
 		drafts = await pass.drafts();
 	} catch (fault) {
+		// a Rate limit pauses the run, and the draft is read again after it
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not read Nightjar's draft pull requests: ${why(fault)}`);
 		return null;
 	}
@@ -207,6 +209,8 @@ async function publishNext(
 		deps.say(`published ${next.pull.url}`);
 		return next;
 	} catch (fault) {
+		// a Rate limit is no failure that keeps the draft off for the run: it is published after the pause
+		if (fault instanceof RateLimit) throw fault;
 		failed.add(next.pull.id);
 		deps.say(`could not publish ${next.pull.url}: ${why(fault)}`);
 		return null;
@@ -322,6 +326,7 @@ async function readWaitingFeatures(
 			why: f.signal === 'needsInfo' ? NEEDS_INFO : NEEDS_A_PERSON
 		}));
 	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not read what waits on ${deps.person}: ${why(fault)}`);
 		return previous;
 	}
@@ -342,6 +347,7 @@ function waitingOnYou(deps: QueueDeps) {
 			const got = await count(ids);
 			counts = new Map(ids.map((id) => [id, got.get(id) ?? null]));
 		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not count the Tickets of the Features: ${why(fault)}`);
 			counts = new Map(ids.map((id) => [id, null]));
 		}
@@ -392,20 +398,26 @@ async function waitOutPause(
 	return until.toISOString();
 }
 
+// What a Rate limit's pause owes a Feature once it ends. A build owes the Go back and its Status note (`note`, what the note lists). A revisit pass's fix took no Go and left the Feature none, so it owes only the working Signal off (`note` null), and the draft is taken again.
+interface Owing {
+	readonly pause: Pause;
+	readonly note: PausedNote | null;
+}
+
+const payOwing = (deps: QueueDeps, feature: ItemId, { pause, note }: Owing, until: string) =>
+	note === null
+		? deps.tracker.removeSignal(feature, 'working')
+		: payRateLimit(deps, feature, pause, note, until);
+
 // `nightjar <id>`: the Rate limit that stopped the build is waited out, then what its pause owes the Feature is written, so it is left with the Go and not with working, which only a person could clear. A Rate limit on those writes is waited out in turn. A person's stop ends the wait, and writes nothing.
-async function waitOutRateLimit(
-	deps: QueueDeps,
-	feature: ItemId,
-	outcome: Extract<FeatureOutcome, { kind: 'paused' }>
-): Promise<void> {
+async function waitOutRateLimit(deps: QueueDeps, feature: ItemId, owing: Owing): Promise<void> {
 	const backoff = { ms: BACKOFF_MS };
-	const note = outcome.owed ?? NOTHING_LISTED;
-	let paused: Pause = outcome;
+	let paused: Pause = owing.pause;
 	for (;;) {
 		const until = await waitOutPause(deps, paused, backoff);
 		if (deps.signal?.aborted === true) return;
 		try {
-			await payRateLimit(deps, feature, paused, note, until);
+			await payOwing(deps, feature, { ...owing, pause: paused }, until);
 			return;
 		} catch (fault) {
 			if (fault instanceof RateLimit) {
@@ -453,6 +465,7 @@ async function nextDraft(
 			const { assignees, signals } = await deps.tracker.standing(feature);
 			if (!assignees.some((a) => samePerson(a, deps.person)) || signals.length > 0) continue;
 		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${feature} of ${draft.pull.url}: ${why(fault)}`);
 			continue;
 		}
@@ -461,7 +474,7 @@ async function nextDraft(
 	return null;
 }
 
-// The draft a revisit pass takes next, one `wanted` picks, or null when none waits; a fault is said, and the Queue goes on.
+// The draft a revisit pass takes next, one `wanted` picks, or null when none waits; a fault is said, and the Queue goes on. A Rate limit is thrown, for the run to pause on.
 async function findDraft(
 	deps: QueueDeps,
 	pass: DraftsPass<unknown>,
@@ -473,12 +486,13 @@ async function findDraft(
 	try {
 		return await nextDraft(deps, await pass.drafts(), wanted, tried, busy, only);
 	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not read Nightjar's draft pull requests: ${why(fault)}`);
 		return null;
 	}
 }
 
-// One fix of a draft a revisit pass took, the fix `kind` names; a fault is said, the Feature is handed back naming the fix, and the fix is skipped.
+// One fix of a draft a revisit pass took, the fix `kind` names; a fault is said, the Feature is handed back naming the fix, and the fix is skipped. A Rate limit is no fault: the fix pauses, the draft is not marked taken, and it is taken again after the pause.
 async function fixDraft<O extends PullFixOutcome | ConflictFixOutcome>(
 	deps: QueueDeps,
 	pass: DraftsPass<O>,
@@ -487,7 +501,11 @@ async function fixDraft<O extends PullFixOutcome | ConflictFixOutcome>(
 	kind: 'pullFix' | 'conflictFix',
 	say: Say,
 	portEnv?: PortEnv
-): Promise<O | { readonly kind: 'skipped'; readonly why: string }> {
+): Promise<
+	| O
+	| { readonly kind: 'skipped'; readonly why: string }
+	| Extract<PullFixOutcome, { readonly kind: 'paused' }>
+> {
 	try {
 		const got = await pass.fix(taken, say, portEnv);
 		const ended: PullFixOutcome | ConflictFixOutcome = got;
@@ -499,6 +517,7 @@ async function fixDraft<O extends PullFixOutcome | ConflictFixOutcome>(
 		}
 		return got;
 	} catch (fault) {
+		if (fault instanceof RateLimit) return { kind: 'paused', ...rateLimitPause(fault) };
 		tried.add(triedKey(taken.draft));
 		const reason = why(fault);
 		say(`the ${revisitFix(kind) ?? ''} of ${taken.draft.pull.url} stopped on a fault: ${reason}`);
@@ -529,7 +548,14 @@ async function revisit(
 	only?: ItemId,
 	portEnv?: PortEnv
 ): Promise<PullFixOutcome | null> {
-	const red = await findDraft(deps, pass, isRed, tried, new Set(), only);
+	let red: RevisitedDraft | null;
+	try {
+		red = await findDraft(deps, pass, isRed, tried, new Set(), only);
+	} catch (fault) {
+		// the read was refused: the command pauses as it does when the fix is
+		if (fault instanceof RateLimit) return { kind: 'paused', ...rateLimitPause(fault) };
+		throw fault;
+	}
 	return red === null ? null : fixDraft(deps, pass, tried, red, 'pullFix', deps.say, portEnv);
 }
 
@@ -565,7 +591,11 @@ export async function fixNamed(
 	const pass = deps.pullChecks;
 	if (pass === undefined) return null;
 	const got = await revisit(deps, pass, new Set(), id, portEnv);
-	if (got?.kind === 'paused') deps.say(got.why);
+	if (got?.kind === 'paused') {
+		// a Rate limit ends within the hour: it is waited out, so the Feature is not left with working
+		if (got.rateLimit === true) await waitOutRateLimit(deps, id, { pause: got, note: null });
+		else deps.say(got.why);
+	}
 	return didWork(got) ? got : null;
 }
 
@@ -601,6 +631,7 @@ async function askedFeatures(
 			const rounds = feedbackHistory(open.commits).automatic;
 			found.push({ feature: { id, title }, open, request, signals, rounds });
 		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${id} of ${open.pull.url}: ${why(fault)}`);
 		}
 	}
@@ -636,6 +667,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 			session: null
 		});
 	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not hand #${id} to a person: ${why(fault)}`);
 	}
 }
@@ -651,6 +683,7 @@ async function findAsked(
 	try {
 		found = await askedFeatures(deps, await pass.pulls());
 	} catch (fault) {
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not read Nightjar's open pull requests: ${why(fault)}`);
 		return null;
 	}
@@ -684,6 +717,8 @@ interface Ended {
 	readonly paused?: Pause;
 	// a Rate limit's pause: what the Feature's Status note lists once the run writes it
 	readonly owed?: PausedNote;
+	// the pause is a revisit fix's: the Feature was given no Go, so the run owes it only the working Signal off
+	readonly revisit?: true;
 	readonly built?: { readonly feature: Named; readonly outcome: FeatureOutcome | null };
 }
 
@@ -726,7 +761,12 @@ const builtEnd = (feature: Named, outcome: FeatureOutcome | null): Ended => ({
 const revisitEnd = (got: PullFixOutcome | ConflictFixOutcome): Ended =>
 	got.kind === 'skipped'
 		? { code: null }
-		: { code: revisitExit(got), ...(got.kind === 'paused' ? { paused: pauseOf(got) } : {}) };
+		: {
+				code: revisitExit(got),
+				...(got.kind === 'paused'
+					? { paused: pauseOf(got), ...(got.rateLimit === true ? { revisit: true as const } : {}) }
+					: {})
+			};
 
 // Up to `slots` pieces of work at once, one per Slot and a Feature in one Slot at most. A free Slot takes, in order, the oldest conflicting draft (--watch only), the oldest red draft, the oldest Feature assigned to the person with the Go, then a Feedback round; it looks on each tick and whenever another Slot frees up. --once takes up to `slots` and returns when they end; 130 once stopped.
 export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
@@ -791,7 +831,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 					feature: red.feature,
 					run: async (say, portEnv) => {
 						const got = await fixDraft(deps, pass, tried, red, 'pullFix', say, portEnv);
-						if (once && got.kind === 'paused') say(got.why);
+						// a Rate limit's pause says itself, with its end time, as the run waits it out
+						if (once && got.kind === 'paused' && got.rateLimit !== true) say(got.why);
 						return revisitEnd(got);
 					}
 				};
@@ -847,6 +888,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	let taken = 0;
 	let code = 0;
 	let takesMore = true;
+	// --once: whether a read of the Queue's own was refused on a Rate limit, which ends the run on the pause
+	const limited = { read: false };
 
 	// the Features told why they paused on this run, so a retry after each pause does not comment each time
 	const toldPaused = new Set<string>();
@@ -866,16 +909,16 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	};
 
 	// the Features a Rate limit stopped, whose pause's writes the run owes them once the limit lifts; in memory only
-	const owed = new Map<ItemId, { readonly pause: Pause; readonly note: PausedNote }>();
+	const owed = new Map<ItemId, Owing>();
 	// Each owed Feature's writes, before any Slot takes work again: a Rate limit on the way is the pause the run waits out next, and the Features not yet written stay owed. Another fault is said, and the Feature is no longer owed.
 	const payOwed = async (until: string): Promise<Pause | null> => {
 		// a Feature a Slot owes meanwhile is paid in this same pass
 		for (;;) {
 			const [first] = owed;
 			if (first === undefined) return null;
-			const [feature, { pause: paused, note }] = first;
+			const [feature, owing] = first;
 			try {
-				await payRateLimit(deps, feature, paused, note, until);
+				await payOwing(deps, feature, owing, until);
 			} catch (fault) {
 				if (fault instanceof RateLimit) return rateLimitPause(fault);
 				deps.say(`#${feature}: could not put the Go back after the pause: ${why(fault)}`);
@@ -915,7 +958,10 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
-						owed.set(work.feature, { pause: end.paused, note: end.owed ?? NOTHING_LISTED });
+						owed.set(work.feature, {
+							pause: end.paused,
+							note: end.revisit === true ? null : (end.owed ?? NOTHING_LISTED)
+						});
 						if (once) takesMore = false;
 						pauseAll(end.paused);
 					} else if (once) takesMore = false;
@@ -977,6 +1023,16 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			try {
 				work = await pick();
 			} catch (error) {
+				if (error instanceof RateLimit) {
+					// a read of the Queue's own, with no Feature in hand: the run pauses, and no Feature is owed a write. --once waits it out and ends on the pause.
+					pauseAll(rateLimitPause(error));
+					if (once) {
+						takesMore = false;
+						code = Math.max(code, 1);
+						limited.read = true;
+					}
+					return;
+				}
 				if (once) run.fault = { error };
 				else deps.say(why(error));
 				return;
@@ -1022,6 +1078,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	if (!once) return 130;
 	if (taken > 0) return code;
 	if (stop?.aborted === true) return 130;
+	if (limited.read) return 1;
 	// the line saying why came when the Slot found no block; nothing was built
 	if (blocked.ports) return 2;
 	deps.say(none(deps));
@@ -1045,7 +1102,7 @@ export async function buildNamed(
 	deps.status.finished(id);
 	// the daily limit and the plan's usage limit end the command at once; a Rate limit ends within the hour
 	if (outcome?.kind === 'paused' && outcome.rateLimit === true) {
-		await waitOutRateLimit(deps, id, outcome);
+		await waitOutRateLimit(deps, id, { pause: outcome, note: outcome.owed ?? NOTHING_LISTED });
 	}
 	waiting.tell(rest, outcome, { id, title });
 	return outcome;

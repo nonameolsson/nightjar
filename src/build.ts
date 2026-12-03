@@ -479,18 +479,20 @@ export async function buildFeature(
 
 // A build a Rate limit stopped ends as a pause, not a fault: no Signal, comment or Status note, as none can be written while the limit holds, and no attempt branch, as the worktree keeps its commits. The Logbook says it paused, and until when.
 function rateLimited(limit: RateLimit, run: FaultRun, note: Note): FeatureOutcome {
-	// a limit with no reset time of its own is waited out by the run's backoff, which the build cannot know, so the entry names no end time
-	note({
-		kind: 'paused',
-		why: limit.why,
-		...(limit.resetsAt === undefined ? {} : { until: new Date(limit.resetsAt).toISOString() })
-	});
+	note(rateLimitEntry(limit));
 	return {
 		kind: 'paused',
 		...rateLimitPause(limit),
 		owed: { tickets: run.tickets, session: run.session, pull: run.pull }
 	};
 }
+
+// What the Logbook says of a Rate limit: it paused, and until when. A limit with no reset time of its own is waited out by the run's backoff, which the build cannot know, so the entry names no end time.
+const rateLimitEntry = (limit: RateLimit) => ({
+	kind: 'paused' as const,
+	why: limit.why,
+	...(limit.resetsAt === undefined ? {} : { until: new Date(limit.resetsAt).toISOString() })
+});
 
 // The pause a Rate limit asks of the run, its reset time in epoch seconds as a Pause keeps it.
 export const rateLimitPause = (limit: RateLimit): Pause => ({
@@ -2591,12 +2593,12 @@ interface Where {
 	note: Note | null;
 }
 
-// One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted.
+// One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted. A Rate limit is no fault: the fix ends as a pause, with no give-up mark, no Signal and no attempt branch, so the draft is taken again once the limit lifts and the round does not count against the pass's rounds.
 async function revisiting<O>(
 	kind: 'pullFix' | 'conflictFix',
 	{ draft }: RevisitedDraft,
 	fix: (where: Where) => Promise<O>
-): Promise<O> {
+): Promise<O | ({ readonly kind: 'paused' } & Pause)> {
 	const where: Where = {
 		run: { place: { kind, round: null }, tickets: [], session: null, pull: draft.pull.url },
 		note: null
@@ -2604,6 +2606,14 @@ async function revisiting<O>(
 	try {
 		return await fix(where);
 	} catch (fault) {
+		if (fault instanceof RateLimit) {
+			try {
+				where.note?.(rateLimitEntry(fault));
+			} catch {
+				// the Logbook itself may be the fault
+			}
+			return { kind: 'paused', ...rateLimitPause(fault) };
+		}
 		throw faultAt(fault, where.run, where.note);
 	}
 }
@@ -3069,7 +3079,14 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault.
 		push: async (summary: string, usd: number) => {
 			const of = { feature: feature.id, note, signals: o.signals };
-			const pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+			let pushed: PushEnd;
+			try {
+				pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+			} catch (fault) {
+				// the commit is dropped, with no attempt branch: a branch ahead of the Code host's would leave the draft alone, and its trailer would count as a round used. The fix runs again after the pause.
+				if (fault instanceof RateLimit) await tree.revert(before);
+				throw fault;
+			}
 			if (pushed.kind === 'diverged') {
 				return { kind: 'diverged' as const, pull, round, side: pushed.side, usd };
 			}
