@@ -2141,6 +2141,8 @@ class FeatureRun {
 		try {
 			await this.deps.codeHost.comment(bot, text);
 		} catch (fault) {
+			// the comment is written once, so the build pauses and redoes this step
+			if (fault instanceof RateLimit) throw fault;
 			this.deps.say(`could not comment on ${bot.url}: ${why(fault)}`);
 		}
 	}
@@ -2745,6 +2747,8 @@ async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string)
 	try {
 		conflicting = await conflicts(codeHost, pull, deps.sleep, setup.signal);
 	} catch (fault) {
+		// a Rate limit pauses the build, which reads it again after
+		if (fault instanceof RateLimit) throw fault;
 		// the note is advice for a reviewer, so a read that fails leaves the body as it is and never stops the build
 		deps.say(`could not read whether ${pull.url} conflicts with ${base}: ${why(fault)}`);
 		return body;

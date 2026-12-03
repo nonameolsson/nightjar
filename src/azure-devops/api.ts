@@ -46,9 +46,9 @@ export const fetchRequest: AzureDevOpsRequest = async (url, call) => {
 const AZURE_DEVOPS_RATE_LIMIT = "Azure DevOps's rate limit";
 
 // When a 429 lifts, from its Retry-After in seconds; undefined when it gave none we can read.
-const resetOf = (retryAfter: string | undefined): number | undefined => {
+const resetOf = (retryAfter: string | undefined, now: number): number | undefined => {
 	if (retryAfter === undefined || !/^\s*\d+\s*$/.test(retryAfter)) return undefined;
-	return Date.now() + Number(retryAfter) * 1000;
+	return now + Number(retryAfter) * 1000;
 };
 
 export interface Sending {
@@ -76,7 +76,9 @@ export class AzureDevOpsApi {
 	constructor(
 		readonly organization: string,
 		readonly signIn: AzureDevOpsSignIn,
-		private readonly request: AzureDevOpsRequest = fetchRequest
+		private readonly request: AzureDevOpsRequest = fetchRequest,
+		// the clock a Retry-After counts from, injected so a spec can fix it
+		private readonly now: () => number = Date.now
 	) {}
 
 	// An address on the organization's own host: `path` comes after dev.azure.com/<organization>/.
@@ -108,7 +110,7 @@ export class AzureDevOpsApi {
 			reply = await this.send(what, sending);
 		}
 		if (reply.status === 429) {
-			throw new RateLimit(AZURE_DEVOPS_RATE_LIMIT, resetOf(reply.retryAfter));
+			throw new RateLimit(AZURE_DEVOPS_RATE_LIMIT, resetOf(reply.retryAfter, this.now()));
 		}
 		// 203 is the sign-in page Azure DevOps answers a token it does not take with
 		if (reply.status === 401 || reply.status === 403 || reply.status === 203) {

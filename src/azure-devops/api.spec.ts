@@ -135,17 +135,14 @@ describe('the Azure DevOps API', () => {
 
 	it('throws a Rate limit on a 429, resetting when its Retry-After says', async () => {
 		const { request } = scripted({ status: 429, text: '', retryAfter: '30' });
-		const api = new AzureDevOpsApi('contoso', fakeSignIn().signIn, request);
-		const before = Date.now();
+		const api = new AzureDevOpsApi('contoso', fakeSignIn().signIn, request, () => 1_000_000);
 		const fault = await api
 			.call('read', { method: 'GET', url: api.at('_apis/x') })
 			.catch((e: unknown) => e);
-		const after = Date.now();
 		expect(fault).toBeInstanceOf(RateLimit);
 		const limit = fault as RateLimit;
 		expect(limit.why).toBe("Azure DevOps's rate limit");
-		expect(limit.resetsAt).toBeGreaterThanOrEqual(before + 30_000);
-		expect(limit.resetsAt).toBeLessThanOrEqual(after + 30_000);
+		expect(limit.resetsAt).toBe(1_030_000);
 	});
 
 	it('throws a Rate limit with no reset time on a 429 without Retry-After', async () => {
