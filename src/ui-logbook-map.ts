@@ -91,6 +91,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'setup':
 		case 'madeBySource':
 		case 'standingGo':
+		case 'skipped':
 			return 'start';
 		case 'preflight':
 			return 'preflight';
@@ -197,6 +198,8 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			return { state: 'neutral', said: e.end === 'diverged' ? 'set aside' : e.end };
 		case 'handed':
 			return { state: 'handed', said: 'with a person' };
+		case 'stopped':
+			return { state: 'handed', said: 'stopped by a person' };
 		case 'fault':
 			return { state: 'failed', said: 'stopped by a fault' };
 		case 'paused':
@@ -618,12 +621,15 @@ export function standingLine(
 	const last = [...book.items]
 		.reverse()
 		.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))
-		.find((e) => ['handed', 'fault', 'thrownAway', 'pullOpened', 'paused'].includes(e.kind));
+		.find((e) =>
+			['handed', 'fault', 'thrownAway', 'pullOpened', 'paused', 'stopped'].includes(e.kind)
+		);
 	if (last === undefined || parts.length === 0) return '';
 	const standing = standingOf(last);
 	const state = standing?.state ?? 'neutral';
 	const label: Readonly<Record<string, string>> = {
 		handed: 'Waiting on you',
+		stopped: 'Stopped',
 		fault: 'Stopped',
 		thrownAway: 'Thrown away',
 		pullOpened: 'Pull request open',

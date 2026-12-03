@@ -83,7 +83,7 @@ function writePulls(path: string, cache: PullsCache): void {
 }
 
 // The Pull checks of an open pull request: red when one failed, running while one has not finished, green when it has some and all passed; none known when the Code host registered none.
-function checksOf(d: NightjarDraft): OpenFact['checks'] {
+export function checksOf(d: NightjarDraft): OpenFact['checks'] {
 	if (d.checks.failed.length > 0) return 'red';
 	if (d.checks.pending) return 'running';
 	return (d.checkCount ?? 0) > 0 ? 'green' : undefined;

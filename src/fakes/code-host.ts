@@ -16,6 +16,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -212,6 +213,21 @@ export class FakeCodeHost implements CodeHost {
 			commits: this.branchCommits.get(found.head) ?? []
 		});
 	};
+
+	// where each merged pull request's change stands against the release branches, by pull request id; a spec sets it, and a pull request it never set has no release branch to be on
+	private readonly releases = new Map<number, ReleaseState>();
+	// how many times each pull request's release state was asked
+	readonly releaseReads = new Map<number, number>();
+
+	releaseState = (pull: Pull): Promise<ReleaseState> => {
+		this.releaseReads.set(pull.id, (this.releaseReads.get(pull.id) ?? 0) + 1);
+		return Promise.resolve(this.releases.get(pull.id) ?? 'no release branch');
+	};
+
+	// what the host says of the pull request's change against the newest release/ branch
+	setRelease(pull: Pull, state: ReleaseState): void {
+		this.releases.set(pull.id, state);
+	}
 
 	// in the order they were opened, which is the order of their ids
 	nightjarDrafts = (listing: DraftsListing = {}): Promise<NightjarDraft[]> => {

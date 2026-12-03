@@ -15,6 +15,12 @@ export const MIN_POLL_SECONDS = 30;
 export const DEFAULT_PARALLEL = 1;
 export const MAX_PARALLEL = 8;
 
+// How long a Building Build may write no Logbook entry and no log line before the Fleet shows it as Stuck
+export const DEFAULT_STUCK_MINUTES = 10;
+
+// What share of its cap a running Session may pass before the Fleet shows its Build as Costly
+export const DEFAULT_COSTLY_SHARE = 0.8;
+
 const PersonConfigSchema = z.strictObject({
 	dailyUsd: z.number().positive('a dollar amount above 0').optional(),
 	pollSeconds: z
@@ -27,6 +33,12 @@ const PersonConfigSchema = z.strictObject({
 		.min(1, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.max(MAX_PARALLEL, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.optional(),
+	stuckMinutes: z.number().positive('a number of minutes above 0').optional(),
+	costlyShare: z
+		.number()
+		.gt(0, 'a share of the cap above 0 and at most 1, such as 0.8')
+		.max(1, 'a share of the cap above 0 and at most 1, such as 0.8')
+		.optional(),
 	assignee: z.string().regex(/\S/, 'a login on the Tracker').optional(),
 	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional()
 });
@@ -38,6 +50,10 @@ export interface PersonConfig {
 	readonly pollSeconds: number;
 	// how many Slots a run holds: Features built at once, 1 to 8
 	readonly parallel: number;
+	// the minutes a Building Build may go with no Logbook entry and no log line before the Fleet shows it as Stuck
+	readonly stuckMinutes: number;
+	// the share of its cap a running Session may pass before the Fleet shows its Build as Costly, above 0 up to 1
+	readonly costlyShare: number;
 	// whose Features to build; left out, the person signed in to the Tracker
 	readonly assignee?: string;
 	// the Claude login of the sessions: a name, a path, or `default`; left out, the terminal's own
@@ -63,7 +79,9 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		return {
 			dailyUsd: DEFAULT_DAILY_USD,
 			pollSeconds: DEFAULT_POLL_SECONDS,
-			parallel: DEFAULT_PARALLEL
+			parallel: DEFAULT_PARALLEL,
+			stuckMinutes: DEFAULT_STUCK_MINUTES,
+			costlyShare: DEFAULT_COSTLY_SHARE
 		};
 	}
 	let value: unknown;
@@ -82,6 +100,8 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		dailyUsd = DEFAULT_DAILY_USD,
 		pollSeconds = DEFAULT_POLL_SECONDS,
 		parallel = DEFAULT_PARALLEL,
+		stuckMinutes = DEFAULT_STUCK_MINUTES,
+		costlyShare = DEFAULT_COSTLY_SHARE,
 		assignee,
 		profile
 	} = parsed.data;
@@ -89,6 +109,8 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		dailyUsd,
 		pollSeconds,
 		parallel,
+		stuckMinutes,
+		costlyShare,
 		...(assignee === undefined ? {} : { assignee }),
 		...(profile === undefined ? {} : { profile })
 	};

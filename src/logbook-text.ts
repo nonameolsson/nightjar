@@ -233,9 +233,15 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `The Source ${entry.source} gave the standing Go and assigned it to ${entry.owner}`
 			};
+		case 'skipped':
+			return { line: `Skipped${why(entry.why)}` };
 		case 'handed':
 			return {
 				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
+			};
+		case 'stopped':
+			return {
+				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
 			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;

@@ -79,6 +79,18 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
+To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One change for many repos"), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
+
+```js
+		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
+		// ({ id, title, body, tickets, features: [{ id, title, body }] }); or a string saying why it is no Sweep, such as that it is not one level above the Feature's type
+		sweep: todo('sweep'),
+		// a Feature made a child of the Sweep, carrying no Signal and assigned to no one, as createFeature makes one; resolves to its id
+		createFeatureUnder: todo('createFeatureUnder'),
+		// the open Sweeps, oldest first: the open items one level above the Feature's type that carry a **Repos:** line; resolves to their ids
+		sweeps: todo('sweeps'),
+```
+
 To let Waiting on you in the live views list Features, give the Tracker one more optional method. A Tracker without it builds as before, and Waiting on you says the Tracker cannot list Features.
 
 ```js
@@ -272,6 +284,15 @@ When a person squash-merges a draft and gives the Feature the Go again, the next
 		// [{ head, mergeCommit }], the commit the branch was at when it merged and the commit
 		// the merge made on the base. A pull request closed without merging is left out.
 		mergedPulls: todo('mergedPulls'),
+```
+
+To fill the release cell of the Fleet's Sweep grid, give the Code host one more optional method. Without it the cell stays blank.
+
+```js
+		// Whether the merged pull request's commits are on the repo's newest release/ branch, read now:
+		// 'in release', 'not yet', or 'no release branch' when the repo has none. Read-only: it never
+		// cherry-picks a change into a release branch.
+		releaseState: todo('releaseState'),
 ```
 
 To post the build's last Review as a code review, with a Review thread on the line of each issue, give the Code host one more optional method. Without it, Nightjar posts the Review as one plain comment, as it always has.

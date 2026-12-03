@@ -1,4 +1,5 @@
 // A Tracker kept in memory, for the build loop's specs and for anyone testing against the seam.
+import { repoOf, reposOf } from '../repo-line.js';
 import type { Signal } from '../signals.js';
 import type {
 	Comment,
@@ -8,6 +9,8 @@ import type {
 	ItemText,
 	Shelf,
 	Standing,
+	Sweep,
+	SweepMaker,
 	Ticket,
 	TicketCount,
 	TicketReference,
@@ -41,7 +44,7 @@ export interface FakeItem {
 
 export type NewItem = Pick<FakeItem, 'id' | 'title'> & Partial<FakeItem>;
 
-export class FakeTracker implements Tracker, FeatureWriter {
+export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	readonly loneIssues = true;
 	readonly items = new Map<ItemId, FakeItem>();
 	// the people it trusts besides the signed-in person
@@ -223,29 +226,67 @@ export class FakeTracker implements Tracker, FeatureWriter {
 		return Promise.resolve({ assignees, signals, ...(parent === undefined ? {} : { parent }) });
 	};
 
-	tickets = (featureId: ItemId): Promise<Ticket[]> => {
-		const feature = this.get(featureId);
-		const ticket = (t: FakeItem, signals: readonly Signal[]): Ticket => ({
+	private asTicket(t: FakeItem, signals: readonly Signal[]): Ticket {
+		return {
 			id: t.id,
 			title: t.title,
 			body: t.body,
 			open: t.open,
 			signals,
 			blockedBy: t.blockedBy.map((b) => ({ id: b, open: this.items.get(b)?.open ?? true }))
-		});
+		};
+	}
+
+	tickets = (featureId: ItemId): Promise<Ticket[]> => {
+		const feature = this.get(featureId);
 		// a lone issue is its own Ticket, ready by being given the Go
 		if (this.isLone(feature)) {
 			const { signals } = feature;
 			return Promise.resolve([
-				ticket(feature, signals.includes('ready') ? signals : [...signals, 'ready'])
+				this.asTicket(feature, signals.includes('ready') ? signals : [...signals, 'ready'])
 			]);
 		}
 		return Promise.resolve(
 			feature.children.map((child) => {
 				const t = this.get(child);
-				return ticket(t, t.signals);
+				return this.asTicket(t, t.signals);
 			})
 		);
+	};
+
+	// A child of a Sweep is a Feature when it has Tickets of its own or a `**Repo:**` line, else a Ticket every repo gets.
+	private isFeatureUnder(child: FakeItem): boolean {
+		return child.children.length > 0 || repoOf(child.body) !== null;
+	}
+
+	// the open items with a `**Repos:**` line, oldest first
+	sweeps = (): Promise<ItemId[]> =>
+		Promise.resolve(
+			[...this.items.values()]
+				.filter((i) => i.open && reposOf(i.body) !== null)
+				.map((i) => i.id)
+				.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+		);
+
+	sweep = (id: ItemId): Promise<Sweep | string> => {
+		const item = this.get(id);
+		const kids = item.children.map((c) => this.get(c));
+		return Promise.resolve({
+			id,
+			title: item.title,
+			body: item.body,
+			tickets: kids.filter((k) => !this.isFeatureUnder(k)).map((k) => this.asTicket(k, k.signals)),
+			features: kids
+				.filter((k) => this.isFeatureUnder(k))
+				.map(({ id: own, title, body }) => ({ id: own, title, body }))
+		});
+	};
+
+	createFeatureUnder = async (sweep: ItemId, feature: ItemText): Promise<ItemId> => {
+		const parent = this.get(sweep);
+		const id = await this.createFeature(feature);
+		this.put({ ...parent, children: [...parent.children, id] });
+		return id;
 	};
 
 	comments = (id: ItemId): Promise<Comment[]> => Promise.resolve([...this.get(id).comments]);

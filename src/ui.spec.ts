@@ -644,7 +644,7 @@ describe('nightjar ui page', () => {
 		expect(page).not.toContain('href="javascript');
 	});
 
-	it('changes nothing: only GET and HEAD are answered, and only /, /events and /sessions/ID', async () => {
+	it('changes nothing of its own: only GET and HEAD are answered, and only /, /events and /sessions/ID (the Fleet’s two writes are in ui-fleet-actions.spec.ts)', async () => {
 		await open();
 		for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
 			expect((await get('/', method)).status).toBe(405);
@@ -1493,7 +1493,8 @@ describe('nightjar ui board', () => {
 		for (const title of ['Library', 'Several', 'Exports', 'Retries'])
 			expect(table.split('<tr ').filter((r) => r.includes(title))).toHaveLength(1);
 		expect(table.split('<tr ').find((r) => r.includes('Library'))).toContain('2 earlier runs');
-		const done = overview.split('<section id="pull">')[1] ?? '';
+		const done =
+			(overview.split('<section id="pull">')[1] ?? '').split('<div class="fleet">')[0] ?? '';
 		expect(done).toContain('Retries');
 		expect(done).not.toContain('Library');
 	});
@@ -1999,7 +2000,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a></nav>'
+			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a></nav>'
 		);
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
@@ -2115,7 +2116,10 @@ describe('nightjar ui Table', () => {
 			dataset: Record<string, string>;
 			hidden: boolean;
 		}
-		const rows: Row[] = [...html.matchAll(/<tr ([^>]*)>/g)].map((m) => {
+		// the Table's rows only: the Fleet's rows are another view's, with their own script-free markup
+		const tableRows =
+			html.split('<div class="table">')[1]?.split('<div class="overview">')[0] ?? '';
+		const rows: Row[] = [...tableRows.matchAll(/<tr ([^>]*)>/g)].map((m) => {
 			const dataset: Record<string, string> = {};
 			for (const a of (m[1] ?? '').matchAll(/data-([\w-]+)="([^"]*)"/g))
 				dataset[(a[1] ?? '').replace(/-(\w)/g, (_, c: string) => c.toUpperCase())] = a[2] ?? '';

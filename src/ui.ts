@@ -1,10 +1,14 @@
-// `nightjar ui`: a read-only page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events.
-import { createServer, type ServerResponse } from 'node:http';
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0021).
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import { watchFactory } from './factory-watch.js';
-import { lastRepo, ledgerPath } from './ledger.js';
+import { lastRepo, ledgerPath, readEntries } from './ledger.js';
+import { localDay } from './spend.js';
+import { inProject, namesRepo } from './repo-line.js';
+import type { RecordedRepo } from './repo-record.js';
 import { loadConfig } from './config.js';
 import {
 	featureTotals,
@@ -33,8 +37,27 @@ import {
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
+import {
+	EXTERNAL,
+	featureHref,
+	idHtml,
+	linksFor,
+	NO_LINKS,
+	safeUrl,
+	type Links
+} from './ui-links.js';
+import { opensBuild, queuedOnly, readBuilds } from './builds.js';
+import { capsOf } from './session-cap.js';
+import {
+	buildAnchor,
+	DEFAULT_FLEET_LIMITS,
+	FLEET_SCRIPT,
+	fleetPanel,
+	stampHtml,
+	type FleetLimits,
+	type FleetRepo
+} from './ui-fleet.js';
 import { copyCommandForSession } from './session-copy.js';
-import { EXTERNAL, idHtml, linksFor, NO_LINKS, type Links } from './ui-links.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
 import type {
@@ -58,15 +81,26 @@ import {
 	type CodeHostReader,
 	type OpenFact,
 	type PullsKnown,
-	type PullsView
+	type PullsView,
+	type PullsWatch
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
 import { pageStepLine } from './next-step.js';
 import {
+	actionOf,
+	fromAnotherSite,
+	performAction,
+	stopBuild,
+	type FleetAction
+} from './ui-fleet-actions.js';
+import { why } from './say.js';
+import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
+import {
 	watchTracker,
 	type FeatureDetail,
+	type SignalWriter,
 	type TrackerLists,
 	type Upcoming
 } from './ui-tracker.js';
@@ -76,6 +110,7 @@ import {
 	dollars,
 	elapsed,
 	idText,
+	ordinal,
 	pauseOf,
 	KIND_TEXT,
 	pollAfter,
@@ -83,6 +118,7 @@ import {
 	retryText,
 	runState,
 	stepText,
+	titlesOf,
 	tokensText,
 	two
 } from './view-text.js';
@@ -137,8 +173,36 @@ export interface UiOptions {
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Code host, read-only (docs/adr/0014): its open pull requests once a minute with the Tracker, for Pull request, and whether one that left that list merged, for Merged; and the Measures' pull states, at most once an hour. Left out, or without `openPulls` or `pullState`, the page knows a pull request only from a Logbook, and the Measures show no Autonomy
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
+	// the Code host of another repo the person's runs build in, by its recorded name, read as `codeHost` is and kept in that repo's .factory/, so its Features on the Fleet read Pull request and Merged; left out, or undefined for a repo, the Fleet knows its pull requests only from its Logbook
+	readonly codeHostOf?: (repo: string) => Promise<CodeHostReader | undefined>;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
+	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
+	readonly repos?: () => readonly RecordedRepo[];
+	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
+	readonly limits?: FleetLimits;
+	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
+	readonly signals?: () => Promise<SignalWriter>;
+	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
+	readonly stopWaitMs?: number;
+	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
+	readonly sweeps?: () => Promise<readonly SweepRead[]>;
+}
+
+// What the Fleet needs to list more than the repo whose `.factory/` the page reads.
+interface FleetOptions {
+	// the Sweeps' grids as the last read left them; left out, the Fleet has none
+	readonly sweeps?: SweepsKnown;
+	readonly repos: readonly RecordedRepo[];
+	readonly now: Date;
+	readonly alive?: (pid: number) => boolean;
+	readonly limits?: FleetLimits;
+	// whether the rows offer Retry and Hand back
+	readonly actions?: boolean;
+	// the links of another repo the run builds in, from its own factory.json; left out, read with no origin remote
+	readonly linksOf?: (root: string) => Links;
+	// the pull requests of another repo the run builds in, as the last read of its Code host left them; left out, or undefined, its Features read Merged from nothing and stand by their Logbook alone
+	readonly pullsOf?: (root: string, name: string) => PullsView | undefined;
 }
 
 const clock = (iso: string) =>
@@ -462,9 +526,6 @@ function overviewPull(all: Features, links: Links): string {
 	return overviewSection('pull', all.pull.length, body);
 }
 
-// a javascript: link in a pull request url would run on click
-const safeUrl = (url: string) => /^https?:\/\//.test(url);
-
 // A link to a pull request, a draft unless `text` says otherwise; a url that is not http stays text
 const pullLinkHtml = (url: string, text = 'draft pull request') =>
 	safeUrl(url) ? `<a class="act ext" href="${escape(url)}" ${EXTERNAL}>${text}</a>` : escape(url);
@@ -775,22 +836,6 @@ function stoppedText(card: FeatureCard): string {
 	return at === null ? '' : `stopped ${at === 'pullChecks' ? 'at' : 'in'} ${STAGE_TEXT[at]}`;
 }
 
-// 1st, 2nd, 3rd, 4th, 11th, 22nd
-function ordinal(n: number): string {
-	const rest = n % 100;
-	if (rest >= 11 && rest <= 13) return `${String(n)}th`;
-	switch (n % 10) {
-		case 1:
-			return `${String(n)}st`;
-		case 2:
-			return `${String(n)}nd`;
-		case 3:
-			return `${String(n)}rd`;
-		default:
-			return `${String(n)}th`;
-	}
-}
-
 const progressText = (p: Progress | null) =>
 	p === null ? '?' : `${String(p.built)} of ${String(p.total)} ${p.counts}`;
 
@@ -895,6 +940,8 @@ interface Features {
 	// how many the Tracker left out of its list
 	readonly shelfLeftOut: number;
 	readonly shelfCannotList: boolean;
+	// every Feature's Standing, which the Fleet shows beside its Builds
+	readonly standings: ReadonlyMap<string, StandingAnswer>;
 }
 
 // Each Feature's History: its marks from its Logbook and the ledger, and the pull and failed events of status.json, which keep a fault that stopped a run before its Logbook could say so.
@@ -1265,7 +1312,8 @@ function features(
 		shelf: shelf?.map(placed),
 		shelfTotal: total - moved,
 		shelfLeftOut: Math.max(0, total - (shelfCards?.length ?? 0)),
-		shelfCannotList: shelved === null
+		shelfCannotList: shelved === null,
+		standings: answers
 	};
 }
 
@@ -1493,9 +1541,6 @@ function sessionLink(session: string | null, text = 'Open this Session', apart =
 	const tab = apart ? ' target="_blank" rel="noopener"' : '';
 	return `<a class="open" href="/sessions/${session}"${tab}>${text}</a>`;
 }
-
-// A Feature's Logbook page, its id made safe as one part of the path
-const featureHref = (id: string) => escape(`/features/${encodeURIComponent(id)}`);
 
 // The link to a Feature's Logbook on its card and its row; none for a card that names no Feature
 const logbookLink = (id: string) =>
@@ -2120,27 +2165,6 @@ function table(all: Features, lists: Lists, links: Links): string {
 	return `<div class="table">${keyOf(STEPS_LEGEND)}<div class="filters"><div class="chips">${chips}</div><div class="chips" role="group" aria-label="Outcome"><span class="chips-label">Outcome</span>${outcomes}</div></div><p class="meta" data-shown></p>${note}<div class="scroll" tabindex="0" role="region" aria-label="Feature table"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${rows.length === 0 ? '<p class="empty">no Features</p>' : ''}${shelfMore(all, lists, links)}</div>`;
 }
 
-// The titles the page knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events; then, for a Feature none of them names, the Tracker's last read (`listed`), as the Board names it.
-function titlesOf(view: FactoryView, listed: Upcoming | null = null): ReadonlyMap<string, string> {
-	const titles = new Map<string, string>();
-	const put = (id: string, title: string | undefined) => {
-		if (title !== undefined && title !== '') titles.set(id, title);
-	};
-	for (const f of [
-		...(listed?.shelf?.features ?? []),
-		...(listed?.waiting ?? []),
-		...(listed?.queue ?? [])
-	])
-		put(f.id, f.title);
-	for (const done of view.completed) put(done.event.feature, done.event.title);
-	for (const item of view.status?.waitingOnYou?.items ?? [])
-		if (item.kind === 'feature') put(item.id, item.title);
-	for (const q of view.status?.queue ?? []) put(q.id, q.title);
-	const doing = view.status?.doing;
-	if (doing?.kind === 'building') put(doing.feature, doing.title);
-	return titles;
-}
-
 const sessionsText = (n: number) => (n === 1 ? '1 Session' : `${String(n)} Sessions`);
 
 const share = (s: Extract<Measures['autonomy'], { kind: 'share' }>) =>
@@ -2188,25 +2212,126 @@ function allLogbooks(
 	return `<section id="logbooks"><h2>All Logbooks</h2>${items === '' ? '<p class="empty">no Logbook yet</p>' : `<ul>${items}</ul>`}</section>`;
 }
 
-const STAMP: Intl.DateTimeFormatOptions = {
-	month: 'short',
-	day: 'numeric',
-	hour: '2-digit',
-	minute: '2-digit'
-};
-
-// A moment in a Logbook, with its day, as Logbooks reach back past today
-const stampHtml = (iso: string) => {
-	const when = new Date(iso);
-	const text = Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
-	return `<time datetime="${escape(iso)}">${escape(text)}</time>`;
-};
-
 // Splits what stays in view (the run's state and numbers) from the content that scrolls beneath it.
 const MAIN = '<!--main-->';
 
+// What the repo's Sessions cost on the local day of `now`, from its ledger.
+function spentOn(root: string, now: Date): number {
+	const day = localDay(now);
+	let sum = 0;
+	for (const e of readEntries(ledgerPath(root))) {
+		if (localDay(new Date(e.at)) === day) sum += e.costUsd;
+	}
+	return sum;
+}
+
+// The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
+function fleetRepos(
+	root: string,
+	view: FactoryView,
+	all: Features,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	fleet: FleetOptions
+): FleetRepo[] {
+	const named = new Map((tracker?.last?.queue ?? []).map((q) => [q.id, q.repo]));
+	const queued = (all.queue ?? []).map((c) => ({
+		id: c.id,
+		...(c.title === undefined ? {} : { title: c.title }),
+		repo: named.get(c.id)
+	}));
+	const homeName =
+		fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+	const others = new Map(fleet.repos.filter((r) => r.root !== root).map((r) => [r.root, r.name]));
+	const known = [
+		{ name: homeName, root, home: true },
+		...[...others].map(([at, name]) => ({ name, root: at, home: false }))
+	];
+	const queues = known.map(() => [] as typeof queued);
+	const unfetched = new Map<string, { name: string; queue: typeof queued }>();
+	for (const q of queued) {
+		const at = q.repo === undefined ? 0 : known.findIndex((k) => namesRepo(q.repo ?? '', k.name));
+		if (at >= 0) {
+			queues[at]?.push(q);
+			continue;
+		}
+		// a Feature naming a repo outside the Home repo's project is one the run skips, so the Fleet has no row for it
+		const full = q.repo === undefined ? null : inProject(q.repo, homeName);
+		if (full === null) continue;
+		const key = full.toLowerCase();
+		unfetched.set(key, { name: full, queue: [...(unfetched.get(key)?.queue ?? []), q] });
+	}
+	const standingOf = (f: string) => all.standings.get(f)?.standing ?? null;
+	const queueOnly = (
+		name: string,
+		at: string | null,
+		problem: 'missing' | 'unreadable' | 'unfetched',
+		queue: typeof queued
+	): FleetRepo => ({
+		name,
+		root: at,
+		home: false,
+		problem,
+		compare: () => null,
+		builds: queuedOnly(queue),
+		spentTodayUsd: 0,
+		standingOf
+	});
+	const repos = known.map((k, i): FleetRepo => {
+		const queue = queues[i] ?? [];
+		if (k.home) {
+			return {
+				name: k.name,
+				root: k.root,
+				home: true,
+				problem: null,
+				compare: links.compare,
+				builds: readBuilds(k.root, view, {
+					signals: links.signals,
+					queue,
+					capOf: capsOf(k.root)
+				}),
+				spentTodayUsd: spentOn(k.root, fleet.now),
+				standingOf
+			};
+		}
+		if (!existsSync(k.root)) return queueOnly(k.name, k.root, 'missing', queue);
+		try {
+			const own = readFactory(k.root, {
+				now: () => fleet.now,
+				...(fleet.alive === undefined ? {} : { alive: fleet.alive })
+			});
+			// its Features' Standing, with its own Code host's pull requests, so a merged draft reads Merged
+			const placed = features(own, listsOf(own, tracker, false), fleet.pullsOf?.(k.root, k.name), {
+				publishes: publishes(k.root),
+				totals: featureTotals(k.root)
+			});
+			return {
+				name: k.name,
+				root: k.root,
+				home: false,
+				problem: null,
+				// its branches are pushed to its own Code host, which its own factory.json names
+				compare: (fleet.linksOf ?? ((at) => linksFor(at, null)))(k.root).compare,
+				builds: readBuilds(k.root, own, {
+					signals: links.signals,
+					queue,
+					capOf: capsOf(k.root)
+				}),
+				spentTodayUsd: spentOn(k.root, fleet.now),
+				standingOf: (f) => placed.standings.get(f)?.standing ?? null
+			};
+		} catch {
+			return queueOnly(k.name, k.root, 'unreadable', queue);
+		}
+	});
+	for (const { name, queue } of unfetched.values())
+		repos.push(queueOnly(name, null, 'unfetched', queue));
+	return repos;
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
-// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none.
+// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
 	root: string,
 	view: FactoryView,
@@ -2214,7 +2339,8 @@ export function renderPanels(
 	tracker?: TrackerLists,
 	opens = false,
 	measures?: MeasuresView,
-	code?: PullsView
+	code?: PullsView,
+	fleet: FleetOptions = { repos: [], now: new Date() }
 ): string {
 	const lists = listsOf(view, tracker, opens);
 	// one list of Features, each in its one Standing, which every view reads
@@ -2234,6 +2360,8 @@ export function renderPanels(
 		...(measures === undefined ? [] : [measuresPanel(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
 	].join('\n');
+	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
+	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 		cards(view, all),
@@ -2243,6 +2371,18 @@ export function renderPanels(
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
+		fleetPanel({
+			repos,
+			standingWords: STANDING_WORDS,
+			links,
+			now: fleet.now,
+			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS,
+			...(fleet.sweeps === undefined ? {} : { sweeps: fleet.sweeps }),
+			// the Features with the Go are those the Queue holds, as the page knows it
+			...(fleet.actions === true
+				? { actions: { goes: new Set((all.queue ?? []).map((c) => c.id)) } }
+				: {})
+		}),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
 	].join('\n');
@@ -2261,12 +2401,13 @@ function elsewhere(links: Links, board = false): string {
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
 }
 
-// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
+// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
 const VIEWS = [
 	['today', 'Today'],
 	['board', 'Board'],
 	['table', 'Table'],
-	['overview', 'Overview']
+	['overview', 'Overview'],
+	['fleet', 'Fleet']
 ] as const;
 type View = (typeof VIEWS)[number][0];
 const FIRST_VIEW: View = 'today';
@@ -2390,6 +2531,7 @@ function applyTable() {
 		attr(b, 'aria-pressed', b.dataset.on);
 	}
 }
+${FLEET_SCRIPT}
 // the "what to do" panels the person opened, kept across each swap of the panels
 const helpOpen = new Set();
 function applyHelp() {
@@ -2428,6 +2570,7 @@ function copied(button) {
 }
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
+	if (fleetClick(t)) return;
 	const sorter = t && t.closest('[data-sort]');
 	const chip = t && t.closest('[data-chip]');
 	const pick = t && t.closest('[data-pick]');
@@ -2475,6 +2618,7 @@ panels.onclick = (e) => {
 	saveTable();
 	applyTable();
 };
+panels.onchange = fleetChange;
 // Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The choice lives on the panels element, so a refresh of its content keeps it.
 function viewOfUrl() {
 	try {
@@ -2533,7 +2677,7 @@ new EventSource('/events').onmessage = (e) => {
 	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'fchip', 'fgroup', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -2562,6 +2706,7 @@ new EventSource('/events').onmessage = (e) => {
 		if (back) back.focus();
 	}
 	applyTable();
+	applyFleet();
 	announce();
 	applyHelp();
 	applyFolds();
@@ -2570,6 +2715,7 @@ new EventSource('/events').onmessage = (e) => {
 	if (typeof glanceAfter === 'function') glanceAfter(before);
 };
 applyTable();
+applyFleet();
 announce();
 applyFolds();
 tick();
@@ -3072,7 +3218,13 @@ function logbookReview(
 }
 
 // One decision in a Logbook, in a line, with what it holds folded beneath it.
-function logbookDecision(entry: LogbookEntry, key: string, links: Links): string {
+function logbookDecision(
+	entry: LogbookEntry,
+	key: string,
+	links: Links,
+	// the number of the Build this decision opens, which the Fleet's row links to
+	build?: number
+): string {
 	const said = decisionText(entry, links.signals);
 	let line = escape(said.line).replace(/`([^`]*)`/g, '<code>$1</code>');
 	if (entry.kind === 'pullOpened' && safeUrl(entry.url)) {
@@ -3089,8 +3241,9 @@ function logbookDecision(entry: LogbookEntry, key: string, links: Links): string
 			`<pre>${escape(said.more.text)}</pre>`
 		);
 	}
+	const anchor = build === undefined ? '' : ` id="${buildAnchor(build)}"`;
 	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
-	return `<li class="decision ${entry.kind}${failed}"><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
+	return `<li class="decision ${entry.kind}${failed}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
 }
 
 // The Feature's build in flight, if it is building now.
@@ -3131,13 +3284,18 @@ export function logbookMain(
 		summaries.set(session, had);
 		return had;
 	};
-	const itemHtml = (item: LogbookView['items'][number], key: string) => {
+	// the decisions that open a Build, numbered as the Fleet numbers the Feature's Builds
+	const opens = new Map<LogbookEntry, number>();
+	for (const item of book.items)
+		if (item.kind === 'decision' && opensBuild(item.entry)) opens.set(item.entry, opens.size + 1);
+	// only the whole list holds the anchors, as a part's entries show the same decisions again
+	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
 			return logbookSession(item.session, key, links, summary(item.session));
 		if (item.kind === 'review') return logbookReview(item.review, key, links, summary);
-		return logbookDecision(item.entry, key, links);
+		return logbookDecision(item.entry, key, links, anchored ? opens.get(item.entry) : undefined);
 	};
-	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`)).join('');
+	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`, true)).join('');
 	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature);
 	let note = '';
@@ -3234,14 +3392,19 @@ export function logbookPage(
 	view: FactoryView,
 	links: Links = NO_LINKS,
 	summaryOf?: (session: LoggedSession) => SessionView['lines'],
-	tracker?: TrackerLists
+	tracker?: TrackerLists,
+	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
+	repo?: string
 ): string {
+	const events = escape(
+		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
+	);
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
 		'Logbook',
 		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		{ events: `${featureHref(book.feature)}/events` }
+		{ events }
 	);
 }
 
@@ -3317,6 +3480,20 @@ function featuresListed(last: Upcoming | null): Set<string> {
 
 export function startUi(o: UiOptions): Promise<Ui> {
 	const origin = originOf(o.root);
+	// each other repo's origin remote, read once, as the Home repo's is; its factory.json is read again on each drawing
+	const origins = new Map<string, string | null>();
+	const linksOf = (at: string): Links => {
+		if (!origins.has(at)) origins.set(at, originOf(at));
+		return linksFor(at, origins.get(at) ?? null);
+	};
+	// Another repo the person's runs build in, by the name the Fleet gives it: only a recorded repo's root is ever read, never a path from the request. Null for a name no record holds.
+	const otherRoot = (name: string): string | null =>
+		(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name === name)?.root ?? null;
+	const factoryAt = (at: string) =>
+		readFactory(at, {
+			...(o.alive === undefined ? {} : { alive: o.alive }),
+			...(o.now === undefined ? {} : { now: o.now })
+		});
 	const factoryNow = () =>
 		readFactory(o.root, {
 			...(o.alive === undefined ? {} : { alive: o.alive }),
@@ -3357,9 +3534,48 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
+	// The Sweeps are read with the Tracker, once a minute, read-only (docs/adr/0023).
+	const sweeps =
+		o.sweeps === undefined
+			? null
+			: watchSweeps({
+					read: o.sweeps,
+					changed: () => refresh(),
+					...(o.every === undefined ? {} : { every: o.every }),
+					...(o.now === undefined ? {} : { now: o.now })
+				});
 	const clockNow = () => (o.now ?? (() => new Date()))();
 	const measuresNow = () => measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow());
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
+	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time the Fleet draws that repo; each keeps its answers in that repo's .factory/pulls.json.
+	const otherWatches = new Map<string, PullsWatch>();
+	let othersStopped = false;
+	const codeHostOf = o.codeHostOf;
+	const otherPulls =
+		codeHostOf === undefined
+			? undefined
+			: (at: string, name: string): PullsView => {
+					let watch = otherWatches.get(at);
+					// a page that has closed begins no watch
+					if (watch === undefined && othersStopped) return pullsView(at, NO_PULLS_HOST, clockNow());
+					if (watch === undefined) {
+						watch = watchPulls({
+							root: at,
+							codeHost: () => codeHostOf(name),
+							onLists: () => featuresListed(tracker?.lists().last ?? null),
+							changed: () => refresh(),
+							...(o.every === undefined ? {} : { every: o.every }),
+							...(o.now === undefined ? {} : { now: o.now })
+						});
+						otherWatches.set(at, watch);
+					}
+					return pullsView(at, watch.known(), clockNow());
+				};
+	const stopOthers = () => {
+		othersStopped = true;
+		for (const watch of otherWatches.values()) watch.stop();
+		otherWatches.clear();
+	};
 	const panelsNow = () =>
 		renderPanels(
 			o.root,
@@ -3368,7 +3584,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.lists(),
 			o.feature !== undefined,
 			measuresNow(),
-			pullsNow()
+			pullsNow(),
+			{
+				repos: o.repos?.() ?? [],
+				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
+				now: clockNow(),
+				actions: o.signals !== undefined,
+				linksOf,
+				...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
+				...(o.alive === undefined ? {} : { alive: o.alive }),
+				...(o.limits === undefined ? {} : { limits: o.limits })
+			}
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(
@@ -3378,6 +3604,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			undefined,
 			tracker?.lists()
 		);
+	// a Feature's Logbook in another repo the run builds in, read from that repo's root
+	const otherLogbookNow = (feature: string, at: string) =>
+		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at), undefined, tracker?.lists());
 	const send = (res: ServerResponse, panels: string, json = false) =>
 		res.write(`data: ${json ? panels : JSON.stringify(panels)}\n\n`);
 
@@ -3429,19 +3658,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 	// A followed Session's stream: the lines added since it last sent, from line `from` on, and then nothing once the ledger has its line or the run has stopped. Each stream keeps its own place, so its key is its own.
 	let followers = 0;
-	const followSession = (res: ServerResponse, id: string, from: number) => {
+	// the links and run state of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
+	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
+	const viewAt = (at: string) => (at === o.root ? factoryNow() : factoryAt(at));
+	const followSession = (res: ServerResponse, id: string, from: number, at = o.root) => {
 		let sent = from;
 		let previous = '';
 		let shown: string | null = null;
 		let done = false;
 		const render = () => {
 			if (done) return previous;
-			const update = sessionUpdate(
-				readSession(o.root, id),
-				factoryNow(),
-				sent,
-				linksFor(o.root, origin)
-			);
+			const update = sessionUpdate(readSession(at, id), viewAt(at), sent, linksAt(at));
 			// nothing new: the line sent last again, which is not sent twice
 			if (!update.done && update.items === '' && update.head === shown) return previous;
 			sent = update.next;
@@ -3459,10 +3686,65 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
 		});
 
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
+	const answerAction = (
+		req: IncomingMessage,
+		res: ServerResponse,
+		action: FleetAction,
+		port: number
+	) => {
+		req.resume();
+		const say = (status: number, body: { ok: boolean; why?: string }) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		const id = featureId(encodeURIComponent(searchOf(req.url).get('feature') ?? ''));
+		if (fromAnotherSite(req.headers, port)) {
+			say(403, { ok: false, why: 'the request came from another site' });
+		} else if (action === 'stop') {
+			if (id === null) {
+				say(400, { ok: false, why: 'not a Feature id' });
+				return;
+			}
+			// the Home repo and each repo the person's runs build in, whichever run holds the Slot
+			const roots = [o.root, ...(o.repos?.() ?? []).map((r) => r.root)];
+			void stopBuild(roots, id, {
+				...(o.alive === undefined ? {} : { alive: o.alive }),
+				...(o.stopWaitMs === undefined ? {} : { waitMs: o.stopWaitMs })
+			}).then(
+				({ status, body }) => say(status, body),
+				(fault: unknown) => say(500, { ok: false, why: why(fault) })
+			);
+		} else if (o.signals === undefined) {
+			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
+		} else if (id === null) {
+			say(400, { ok: false, why: 'not a Feature id' });
+		} else {
+			void o
+				.signals()
+				.then((writer) => performAction(writer, action, id))
+				.then(
+					() => {
+						// the Queue and Waiting on you now show the Signal, rather than a minute from now
+						tracker?.refresh();
+						say(200, { ok: true });
+					},
+					(fault: unknown) => say(502, { ok: false, why: why(fault) })
+				);
+		}
+	};
+
 	const server = createServer((req, res) => {
 		const { port } = server.address() as AddressInfo;
+		const action = req.method === 'POST' ? actionOf(pathOf(req.url)) : null;
 		if (!hostOk(req.headers.host, port)) {
 			res.writeHead(403).end();
+		} else if (action !== null) {
+			answerAction(req, res, action, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (req.url === '/events') {
@@ -3517,11 +3799,32 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const path = req.url.slice('/features/'.length).split(/[?#]/)[0] ?? '';
 			const [raw = '', events, ...more] = path.split('/');
 			const id = featureId(raw);
+			// `?repo=<name>`: the Logbook of a Build in another repo the run builds in, read from that repo's recorded root
+			const repo = searchOf(req.url).get('repo');
+			const at = repo === null ? null : otherRoot(repo);
 			if (more.length > 0 || (events !== undefined && events !== 'events')) {
 				res.writeHead(404).end();
 			} else if (id === null) {
 				res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
 				res.end('Not a Feature id\n');
+			} else if (repo !== null && at === null) {
+				res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+				res.end('No such repo in this run\n');
+			} else if (repo !== null && at !== null) {
+				if (events !== undefined) {
+					listen(res, `/features/${id}?repo=${repo}`, () => otherLogbookNow(id, at));
+				} else {
+					html(res, 200, true);
+					const page = logbookPage(
+						readLogbook(at, id),
+						factoryAt(at),
+						linksOf(at),
+						undefined,
+						tracker?.lists(),
+						repo
+					);
+					res.end(req.method === 'HEAD' ? undefined : page);
+				}
 			} else if (events !== undefined) {
 				listen(res, `/features/${id}`, () => logbookNow(id));
 			} else {
@@ -3549,23 +3852,32 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.writeHead(404).end();
 				return;
 			}
-			const session = readSession(o.root, id);
+			// a Session of the Home repo, else of another repo the run builds in, whose Logbook links to it; a Session id is the run's own and names one Session wherever it ran
+			let at = o.root;
+			let session = readSession(o.root, id);
+			for (const r of session === null ? (o.repos?.() ?? []) : []) {
+				if (r.root === o.root) continue;
+				session = readSession(r.root, id);
+				if (session === null) continue;
+				at = r.root;
+				break;
+			}
 			if (events !== undefined) {
 				if (session === null) {
 					res.writeHead(404).end();
 				} else {
 					// the line the page was drawn up to, from which the stream goes on
 					const from = Number(searchOf(req.url).get('from'));
-					followSession(res, id, Number.isInteger(from) && from > 0 ? from : 0);
+					followSession(res, id, Number.isInteger(from) && from > 0 ? from : 0, at);
 				}
 				return;
 			}
-			const links = linksFor(o.root, origin);
-			const live = sessionFollowing(session, factoryNow());
+			const links = linksAt(at);
+			const live = sessionFollowing(session, viewAt(at));
 			html(res, session === null ? 404 : 200, live);
 			let page: string;
 			if (session === null) page = noSessionPage(id, links);
-			else page = sessionPage(session, links, live, copyCommandForSession(o.root, session));
+			else page = sessionPage(session, links, live, copyCommandForSession(at, session));
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();
@@ -3581,6 +3893,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.stop();
 			pulls?.stop();
 			onCodeHost?.stop();
+			stopOthers();
+			sweeps?.stop();
 			watcher.close();
 			fail(fault);
 		});
@@ -3595,6 +3909,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						tracker?.stop();
 						pulls?.stop();
 						onCodeHost?.stop();
+						stopOthers();
+						sweeps?.stop();
 						watcher.close();
 						server.closeAllConnections();
 						server.close(() => ended());
