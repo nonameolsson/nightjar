@@ -3,11 +3,13 @@ import type { SessionView } from './logbook-reader.js';
 import { escapeHtml as escape } from './markdown.js';
 import {
 	foldText,
+	loopText,
 	moveField as field,
 	moveKindText as kindWord,
 	moveSpent as spent,
 	moveText,
 	type Fold,
+	type Loop,
 	type Move,
 	type MoveAbout,
 	type MoveDiff,
@@ -24,16 +26,38 @@ function cameOut(move: Move): string {
 
 const movesText = (n: number) => (n === 1 ? '1 Move' : `${String(n)} Moves`);
 
+// The loops each Move is in, by their number on the page (1 for the first loop in the bar).
+type InLoops = ReadonlyMap<number, readonly number[]>;
+
+function inLoops(loops: readonly Loop[]): InLoops {
+	const found = new Map<number, number[]>();
+	loops.forEach((loop, i) => {
+		for (const n of loop.moves) found.set(n, [...(found.get(n) ?? []), i + 1]);
+	});
+	return found;
+}
+
+const loopWords = (loops: readonly number[]) =>
+	loops.length === 1 ? `loop ${String(loops[0])}` : `loops ${loops.join(', ')}`;
+
+// A Move's or a fold's loops, as `data-loop` and as words on its line, so the mark is read and not only seen.
+const loopAttribute = (loops: readonly number[]) =>
+	loops.length === 0 ? '' : ` data-loop="${loops.join(' ')}"`;
+const loopMark = (loops: readonly number[]) =>
+	loops.length === 0 ? '' : `<span class="mv-loop">${loopWords(loops)}</span>`;
+
 // One line of the timeline; the first Move is selected until the page's script reads the address.
-function moveLine(move: Move, selected: boolean): string {
+function moveLine(move: Move, selected: boolean, loops: InLoops): string {
 	const n = String(move.n);
 	const cost = spent(move);
 	const target = move.target === '' ? '' : escape(move.target);
+	const mine = loops.get(move.n) ?? [];
 	return (
-		`<li id="move-${n}" class="mv" data-kind="${move.kind}"${move.errored ? ' data-errored="true"' : ''}>` +
+		`<li id="move-${n}" class="mv" data-kind="${move.kind}"${move.errored ? ' data-errored="true"' : ''}${loopAttribute(mine)}>` +
 		`<a href="#move-${n}" data-move="${n}" aria-controls="move-pane"${selected ? ' aria-current="true"' : ''}>` +
 		`<span class="mv-n">${n}</span><span class="mv-kind">${escape(kindWord(move))}</span>` +
 		`<span class="mv-target"${target === '' ? '' : ` title="${target}"`}>${target}</span>` +
+		loopMark(mine) +
 		cameOut(move) +
 		(cost === '' ? '' : `<span class="mv-spent">${escape(cost)}</span>`) +
 		'</a></li>'
@@ -50,23 +74,25 @@ function resumeHeading(n: number, run: SessionView['runs'][number] | undefined, 
 }
 
 // A run of Moves as one closed line that opens in place to the Moves in it, which keep their own lines and links; `data-key` names the fold by its first Move, so a push of the page can keep it open.
-function foldLine(fold: Fold, inside: readonly Move[]): string {
+function foldLine(fold: Fold, inside: readonly Move[], loops: InLoops): string {
 	const first = inside[0];
 	if (first === undefined) return '';
 	const text = escape(foldText(fold, first));
 	const title = fold.kind === 'repeat' ? ` title="${escape(first.target)}"` : '';
+	// a fold shows the loops of the Moves it holds, so a closed one hides none
+	const held = [...new Set(inside.flatMap((m) => loops.get(m.n) ?? []))].sort((a, b) => a - b);
 	return (
-		`<li class="mv-fold" data-fold="${fold.kind}"><details data-key="fold-${String(fold.first)}">` +
+		`<li class="mv-fold" data-fold="${fold.kind}"${loopAttribute(held)}><details data-key="fold-${String(fold.first)}">` +
 		`<summary><span class="mv-n">${String(fold.first)}–${String(fold.last)}</span>` +
 		`<span class="mv-kind">${fold.kind}</span>` +
-		`<span class="mv-target"${title}>${text}</span></summary>` +
-		`<ol class="mv-fold-list" aria-label="Moves ${String(fold.first)} to ${String(fold.last)}">${inside.map((m) => moveLine(m, m.n === 1)).join('')}</ol>` +
+		`<span class="mv-target"${title}>${text}</span>${loopMark(held)}</summary>` +
+		`<ol class="mv-fold-list" aria-label="Moves ${String(fold.first)} to ${String(fold.last)}">${inside.map((m) => moveLine(m, m.n === 1, loops)).join('')}</ol>` +
 		'</details></li>'
 	);
 }
 
 // The lines of one resume: each Move on a line of its own, and each fold in the place of the Moves it holds.
-function moveLines(moves: readonly Move[], folds: readonly Fold[]): string {
+function moveLines(moves: readonly Move[], folds: readonly Fold[], loops: InLoops): string {
 	const foldAt = new Map(folds.map((f) => [f.first, f]));
 	let html = '';
 	for (let at = 0; at < moves.length;) {
@@ -74,28 +100,63 @@ function moveLines(moves: readonly Move[], folds: readonly Fold[]): string {
 		if (move === undefined) break;
 		const fold = foldAt.get(move.n);
 		if (fold === undefined) {
-			html += moveLine(move, move.n === 1);
+			html += moveLine(move, move.n === 1, loops);
 			at += 1;
 		} else {
-			html += foldLine(fold, moves.slice(at, at + fold.count));
+			html += foldLine(fold, moves.slice(at, at + fold.count), loops);
 			at += fold.count;
 		}
 	}
 	return html;
 }
 
+// a loop names this many of its Moves in the bar; the timeline marks every one
+const LOOP_MOVES_SHOWN = 8;
+
+// A link that jumps to a Move: the page's script selects it, opening the fold it is in.
+const jumpLink = (n: number, text: string) =>
+	`<a href="#move-${String(n)}" data-jump="${String(n)}">${text}</a>`;
+
+// The bar above the timeline: a jump to the first error and to the first Move of the earliest loop, or a line that says the Session has none, then each loop with its Moves.
+function loopBar(found: SessionMoves): string {
+	const { error, loop } = found.jumps;
+	const jump = (n: number | null, name: string, none: string) =>
+		n === null
+			? `<span class="mv-none">${none}</span>`
+			: jumpLink(n, `${name} <small>Move ${String(n)}</small>`);
+	const byN = new Map(found.moves.map((m) => [m.n, m]));
+	const loops = found.loops.map((l, i) => {
+		const first = byN.get(l.moves[0] ?? 0);
+		const shown = l.moves.slice(0, LOOP_MOVES_SHOWN).map((n) => jumpLink(n, String(n)));
+		const more = l.moves.length - shown.length;
+		return (
+			`<li data-loop="${String(i + 1)}"><span class="mv-loop">loop ${String(i + 1)}</span> ` +
+			`<span class="mv-loop-text">${first === undefined ? '' : escape(loopText(l, first))}</span> ` +
+			`<span class="mv-loop-moves">Moves ${shown.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}</span></li>`
+		);
+	});
+	return (
+		'<nav class="mv-bar" aria-label="Errors and loops">' +
+		`<p class="mv-jumps">${jump(error, 'First error', 'No Move errored.')} ${jump(loop, 'First loop', 'No loop.')}</p>` +
+		(loops.length === 0 ? '' : `<ol class="mv-loops">${loops.join('')}</ol>`) +
+		'</nav>'
+	);
+}
+
 function timeline(found: SessionMoves, runs: SessionView['runs']): string {
+	const loops = inLoops(found.loops);
 	const parts = found.resumes.map((resume) => {
 		const moves = found.moves.filter((m) => m.resume === resume.n);
 		const list =
 			moves.length === 0
 				? '<p class="empty">No Move in this resume.</p>'
-				: `<ol class="mv-list" aria-labelledby="resume-${String(resume.n)}">${moveLines(moves, found.folds)}</ol>`;
+				: `<ol class="mv-list" aria-labelledby="resume-${String(resume.n)}">${moveLines(moves, found.folds, loops)}</ol>`;
 		return `<div class="mv-part">${resumeHeading(resume.n, runs[resume.n - 1], moves.length)}${list}</div>`;
 	});
 	return (
 		'<section class="mv-timeline" aria-labelledby="moves-h">' +
 		`<h2 class="part" id="moves-h">Moves <small>${movesText(found.moves.length)}</small></h2>` +
+		loopBar(found) +
 		'<p class="mv-keys"><small>Up and Down move through the Moves, Enter opens one, Escape comes back from it.</small></p>' +
 		parts.join('') +
 		'</section>'
@@ -176,7 +237,24 @@ const copyHtml = (move: Move, about: MoveAbout) =>
 	'<p class="mv-copy"><button type="button" class="copy" data-copy-move>Copy as text</button> <span class="mv-copied" role="status"></span></p>' +
 	`<template data-copy-text>${escape(moveText(move, about))}</template>`;
 
-function moveDetail(move: Move, selected: boolean, about: MoveAbout): string {
+// The loops a Move is in, each in its words, under the Move's facts in the pane.
+function loopsNote(mine: readonly number[], found: SessionMoves): string {
+	const said = mine.flatMap((i) => {
+		const loop = found.loops[i - 1];
+		// Moves are numbered from 1 in order, so Move n is at n - 1
+		const first = found.moves[(loop?.moves[0] ?? 0) - 1];
+		return loop === undefined || first === undefined
+			? []
+			: [
+					`<li><span class="mv-loop">loop ${String(i)}</span> ${escape(loopText(loop, first))}</li>`
+				];
+	});
+	return said.length === 0
+		? ''
+		: `<ul class="mv-in-loops" aria-label="Loops this Move is in">${said.join('')}</ul>`;
+}
+
+function moveDetail(move: Move, selected: boolean, about: MoveAbout, loops: string): string {
 	const n = String(move.n);
 	const facts = [cameOut(move), spent(move) === '' ? '' : escape(spent(move))].filter(
 		(f) => f !== ''
@@ -191,6 +269,7 @@ function moveDetail(move: Move, selected: boolean, about: MoveAbout): string {
 		`<article class="mv-detail" data-move="${n}" aria-labelledby="move-${n}-h"${selected ? '' : ' hidden'}>` +
 		`<h2 id="move-${n}-h">Move ${n} <small>${escape(kind)}</small></h2>` +
 		(facts.length === 0 ? '' : `<p class="mv-facts">${facts.join(' · ')}</p>`) +
+		loops +
 		copyHtml(move, about) +
 		thinking +
 		moveBody(move) +
@@ -208,16 +287,21 @@ function aboutOf(move: Move, session: string, runs: SessionView['runs']): MoveAb
 export function movesHtml(found: SessionMoves, runs: SessionView['runs'], session: string): string {
 	if (found.moves.length === 0)
 		return '<h2 class="part">Moves</h2><p class="empty">The transcript has nothing to show yet.</p>';
+	const loops = inLoops(found.loops);
 	return (
 		'<div class="mv-view">' +
 		timeline(found, runs) +
 		'<section id="move-pane" class="mv-pane" role="region" aria-label="The selected Move" tabindex="0">' +
-		found.moves.map((m) => moveDetail(m, m.n === 1, aboutOf(m, session, runs))).join('') +
+		found.moves
+			.map((m) =>
+				moveDetail(m, m.n === 1, aboutOf(m, session, runs), loopsNote(loops.get(m.n) ?? [], found))
+			)
+			.join('') +
 		'</section></div>'
 	);
 }
 
-// The page's own script: `#move-<n>` selects that Move on load, opening the fold it is in; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a Move's text and says so.
+// The page's own script: `#move-<n>` selects that Move on load, opening the fold it is in, as a jump from the bar does; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a Move's text and says so.
 export const MOVES_SCRIPT = `
 const view = document.querySelector('.mv-view');
 if (view) {
@@ -268,6 +352,13 @@ if (view) {
 			} catch {
 				tell('The browser would not copy it.');
 			}
+			return;
+		}
+		// a jump from the bar selects its Move, opening the fold it is in, and takes focus to its line
+		const jump = e.target.closest && e.target.closest('a[data-jump]');
+		if (jump) {
+			e.preventDefault();
+			select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true });
 			return;
 		}
 		const a = e.target.closest && e.target.closest('.mv-list a[data-move]');

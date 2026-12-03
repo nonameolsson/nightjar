@@ -150,8 +150,9 @@ describe('movesHtml', () => {
 				...call('b', 'Bash', { command: 'npm install <x>' }, 'up to date'),
 				...call('c', 'Bash', { command: 'npm install <x>' }, 'up to date')
 			]);
+			// three of the same call are a loop too, which the fold shows
 			expect(page).toContain(
-				'<li class="mv-fold" data-fold="repeat"><details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">repeat</span><span class="mv-target" title="npm install &#60;x&#62;">npm install &#60;x&#62; · ran 3 times, same result</span></summary>'
+				'<li class="mv-fold" data-fold="repeat" data-loop="1"><details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">repeat</span><span class="mv-target" title="npm install &#60;x&#62;">npm install &#60;x&#62; · ran 3 times, same result</span><span class="mv-loop">loop 1</span></summary>'
 			);
 			expect(foldOf(page, 1).match(/<li id="move-\d+"/g)).toHaveLength(3);
 		});
@@ -193,6 +194,91 @@ describe('movesHtml', () => {
 			// the arrows pass over a Move in a closed fold, and stop at the fold's own line
 			expect(MOVES_SCRIPT).toContain('.mv-list a[data-move], .mv-fold summary');
 			expect(MOVES_SCRIPT).toContain("closest('details:not([open]) > ol')");
+		});
+	});
+
+	describe('loops and jumps', () => {
+		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+			assistant([tool(id, name, input)]),
+			user([{ ...result(id, out), ...(isError ? { is_error: true } : {}) }])
+		];
+		const barOf = (page: string) =>
+			(page.split('<nav class="mv-bar" aria-label="Errors and loops">')[1] ?? '').split(
+				'</nav>'
+			)[0] ?? '';
+
+		it('says in the bar that a Session has no error and no loop', () => {
+			const page = drawn([...call('a', 'Read', { file_path: 'a' })]);
+			expect(barOf(page)).toBe(
+				'<p class="mv-jumps"><span class="mv-none">No Move errored.</span> <span class="mv-none">No loop.</span></p>'
+			);
+			expect(page).not.toContain('data-loop');
+			expect(page).not.toContain('mv-loop');
+		});
+
+		it('offers a jump to the first error and to the first loop, and lists each loop with its Moves', () => {
+			const page = drawn([
+				assistant([{ type: 'text', text: 'Starting.' }]),
+				...call('a', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				...call('b', 'Edit', { file_path: 'x.ts', old_string: 'a', new_string: 'b' }),
+				...call('c', 'Bash', { command: 'npm test' }, 'FAIL <x>', true),
+				...call('d', 'Bash', { command: 'npm test' }, 'FAIL <x>', true)
+			]);
+			const bar = barOf(page);
+			// the bar comes above the timeline's lines
+			expect(page.indexOf('class="mv-bar"')).toBeLessThan(page.indexOf('<li id="move-1"'));
+			expect(bar).toContain(
+				'<p class="mv-jumps"><a href="#move-2" data-jump="2">First error <small>Move 2</small></a> <a href="#move-2" data-jump="2">First loop <small>Move 2</small></a></p>'
+			);
+			expect(bar).toContain(
+				'<li data-loop="1"><span class="mv-loop">loop 1</span> <span class="mv-loop-text">Bash npm test · called 3 times with the same input</span> <span class="mv-loop-moves">Moves <a href="#move-2" data-jump="2">2</a>, <a href="#move-4" data-jump="4">4</a>, <a href="#move-5" data-jump="5">5</a></span></li>'
+			);
+			expect(bar).toContain(
+				'<li data-loop="2"><span class="mv-loop">loop 2</span> <span class="mv-loop-text">npm test · failed 3 times with the same output</span>'
+			);
+			// each Move of a loop is marked on its line, in words, and one in two loops names both
+			expect(page).toContain(
+				'<li id="move-2" class="mv" data-kind="check" data-errored="true" data-loop="1 2">'
+			);
+			expect(lineOf(page, 2)).toContain('<span class="mv-loop">loops 1, 2</span>');
+			expect(lineOf(page, 3)).not.toContain('mv-loop');
+			// the pane says which loops the Move is in
+			expect(detailOf(page, 4)).toContain(
+				'<ul class="mv-in-loops" aria-label="Loops this Move is in"><li><span class="mv-loop">loop 1</span> Bash npm test · called 3 times with the same input</li><li><span class="mv-loop">loop 2</span> npm test · failed 3 times with the same output</li></ul>'
+			);
+			expect(detailOf(page, 3)).not.toContain('mv-in-loops');
+		});
+
+		it('names the first Moves of a long loop in the bar, and counts the rest', () => {
+			const page = drawn(
+				Array.from({ length: 10 }, (_, i) => [
+					...call(`r${String(i)}`, 'Read', { file_path: 'a.ts' }),
+					assistant([{ type: 'text', text: `Again ${String(i)}.` }])
+				]).flat()
+			);
+			expect(barOf(page)).toContain('<a href="#move-15" data-jump="15">15</a> and 2 more</span>');
+		});
+
+		it('marks a fold that holds a Move of a loop, closed or open', () => {
+			const page = drawn([
+				...call('a', 'Read', { file_path: 'a.ts' }),
+				...call('b', 'Read', { file_path: 'b.ts' }),
+				...call('c', 'Read', { file_path: 'a.ts' }),
+				...call('d', 'Edit', { file_path: 'x.ts', old_string: 'a', new_string: 'b' }),
+				...call('e', 'Read', { file_path: 'a.ts' })
+			]);
+			expect(page).toContain(
+				'<li class="mv-fold" data-fold="reads" data-loop="1"><details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">reads</span><span class="mv-target">read 3 files</span><span class="mv-loop">loop 1</span></summary>'
+			);
+			expect(lineOf(page, 3)).toContain('<span class="mv-loop">loop 1</span>');
+			expect(lineOf(page, 2)).not.toContain('mv-loop');
+		});
+
+		it('selects a jump’s Move, opening the fold that holds it', () => {
+			expect(MOVES_SCRIPT).toContain("e.target.closest('a[data-jump]')");
+			expect(MOVES_SCRIPT).toContain(
+				'select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true });'
+			);
 		});
 	});
 

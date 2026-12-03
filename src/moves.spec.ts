@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { foldText, moveField, moveText, sessionMoves, type Move } from './moves.js';
+import {
+	foldText,
+	loopText,
+	moveField,
+	moveText,
+	sessionMoves,
+	type Loop,
+	type Move
+} from './moves.js';
 
 const init = (cwd = '/work/app') => JSON.stringify({ type: 'system', subtype: 'init', cwd });
 const assistant = (content: object[], message: object = {}) =>
@@ -195,7 +203,13 @@ describe('sessionMoves', () => {
 		);
 		expect(resumes).toEqual([{ n: 1 }, { n: 2 }]);
 		expect(moves.map((m) => m.resume)).toEqual([1, 2]);
-		expect(sessionMoves([], options)).toEqual({ resumes: [], moves: [], folds: [] });
+		expect(sessionMoves([], options)).toEqual({
+			resumes: [],
+			moves: [],
+			folds: [],
+			loops: [],
+			jumps: { error: null, loop: null }
+		});
 	});
 
 	it("leaves a subagent's own lines to the subagent Move that started them", () => {
@@ -431,6 +445,147 @@ describe('sessionMoves folds', () => {
 
 	it('gives no fold for a Session with nothing to fold', () => {
 		expect(range([assistant([text('Hello.')]), ...read('a')])).toEqual([]);
+	});
+});
+
+describe('sessionMoves loops and jumps', () => {
+	const ran = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+		assistant([tool(id, name, input)]),
+		user([result(id, out, isError)])
+	];
+	const edit = (id: string, before: string, after: string, file = 'src/a.ts', out = 'edited') =>
+		ran(
+			id,
+			'Edit',
+			{ file_path: file, old_string: before, new_string: after },
+			out,
+			out !== 'edited'
+		);
+	const loopsOf = (lines: string[]) =>
+		sessionMoves(lines, options).loops.map((l) => [l.kind, ...l.moves]);
+	const jumpsOf = (lines: string[]) => sessionMoves(lines, options).jumps;
+
+	it('finds the same tool with the same input three times anywhere in the Session, not only back to back', () => {
+		const lines = [
+			...ran('a', 'Read', { file_path: 'src/a.ts' }),
+			assistant([text('Hmm.')]),
+			...ran('b', 'Grep', { pattern: 'x' }),
+			...ran('c', 'Read', { file_path: 'src/a.ts' }),
+			...ran('d', 'Read', { file_path: 'src/b.ts' }),
+			init(),
+			...ran('e', 'Read', { file_path: 'src/a.ts' }, 'other text')
+		];
+		expect(loopsOf(lines)).toEqual([['same-call', 1, 4, 6]]);
+		const { loops, moves } = sessionMoves(lines, options);
+		expect(loopText(loops[0] as Loop, moves[0] as Move)).toBe(
+			'Read src/a.ts · called 3 times with the same input'
+		);
+	});
+
+	it('takes two calls with the same input, or one error repeated once, as no loop of the same call', () => {
+		expect(
+			loopsOf([
+				...ran('a', 'Read', { file_path: 'src/a.ts' }),
+				...ran('b', 'Read', { file_path: 'src/a.ts' }),
+				...ran('c', 'Read', { file_path: 'src/a.ts', limit: 5 }),
+				...ran('d', 'Read', { file_path: 'src/x.ts' }, 'ENOENT', true),
+				...ran('e', 'Read', { file_path: 'src/x.ts' }, 'ENOENT', true),
+				assistant([text('Same words.')]),
+				assistant([text('Same words.')]),
+				assistant([text('Same words.')])
+			])
+		).toEqual([]);
+	});
+
+	it('finds an edit that puts a file back as an earlier edit found it, and no edit that does not', () => {
+		const lines = [
+			...edit('a', 'let x = 1;', 'let x = 2;'),
+			...edit('b', 'let y = 1;', 'let y = 2;'),
+			// the same texts on another file undo nothing here
+			...edit('c', 'let x = 2;', 'let x = 1;', 'src/other.ts'),
+			// one that errored changed nothing
+			...edit('d', 'let y = 2;', 'let y = 1;', 'src/a.ts', 'old_string not found'),
+			...edit('e', 'let x = 2;', 'let x = 1;')
+		];
+		expect(loopsOf(lines)).toEqual([['edit-back', 1, 5]]);
+		const { loops, moves } = sessionMoves(lines, options);
+		expect(loopText(loops[0] as Loop, moves[0] as Move)).toBe(
+			'src/a.ts · edited back to what it was, 2 edits'
+		);
+	});
+
+	it('finds an edit undone by one edit of a MultiEdit, back and forth', () => {
+		expect(
+			loopsOf([
+				...edit('a', 'A', 'B'),
+				...ran('b', 'MultiEdit', {
+					file_path: 'src/a.ts',
+					edits: [
+						{ old_string: 'p', new_string: 'q' },
+						{ old_string: 'B', new_string: 'A' }
+					]
+				}),
+				...edit('c', 'A', 'B')
+			])
+		).toEqual([['edit-back', 1, 2, 3]]);
+	});
+
+	it('finds one command erroring with the same output twice, and needs two of the same error', () => {
+		const lines = [
+			...ran('a', 'Bash', { command: 'npm run build', description: 'Build' }, 'tsc: 1 error', true),
+			...ran('b', 'Bash', { command: 'npm run build' }, 'tsc: 2 errors', true),
+			...ran('c', 'Bash', { command: 'make' }, 'tsc: 1 error', true),
+			...ran('d', 'Bash', { command: 'npm run build' }, 'tsc: 1 error', true),
+			...ran('e', 'Bash', { command: 'make' }, 'tsc: 1 error')
+		];
+		expect(loopsOf(lines)).toEqual([['same-error', 1, 4]]);
+		const { loops, moves } = sessionMoves(lines, options);
+		expect(loopText(loops[0] as Loop, moves[0] as Move)).toBe(
+			'npm run build · failed 2 times with the same output'
+		);
+		expect(loopsOf(lines.slice(0, 2))).toEqual([]);
+	});
+
+	it('puts a Move in each loop it is in, and lists the loops in the order they start', () => {
+		const check = (id: string) =>
+			ran(id, 'Bash', { command: 'npm run check' }, 'FAIL x.spec.ts', true);
+		expect(
+			loopsOf([
+				...edit('a', 'A', 'B'),
+				...check('b'),
+				...edit('c', 'B', 'A'),
+				...check('d'),
+				...check('e')
+			])
+		).toEqual([
+			['edit-back', 1, 3],
+			['same-call', 2, 4, 5],
+			['same-error', 2, 4, 5]
+		]);
+	});
+
+	it('jumps to the first Move that errored and to the first Move of the loop that starts earliest', () => {
+		expect(
+			jumpsOf([
+				assistant([text('Starting.')]),
+				...ran('a', 'Bash', { command: 'ls' }),
+				...ran('b', 'Bash', { command: 'make' }, 'Exit 2', true),
+				...ran('c', 'Bash', { command: 'ls' }),
+				...ran('d', 'Bash', { command: 'make' }, 'Exit 2', true),
+				...ran('e', 'Bash', { command: 'ls' })
+			])
+		).toEqual({ error: 3, loop: 2 });
+	});
+
+	it('gives no jump where the Session has no error, or no loop', () => {
+		expect(jumpsOf([...ran('a', 'Read', { file_path: 'a' }), ...edit('b', 'A', 'B')])).toEqual({
+			error: null,
+			loop: null
+		});
+		expect(jumpsOf([...ran('a', 'Bash', { command: 'make' }, 'Exit 2', true)])).toEqual({
+			error: 1,
+			loop: null
+		});
 	});
 });
 

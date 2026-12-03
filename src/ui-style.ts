@@ -385,6 +385,16 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .mv-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mv-fold summary .mv-target { color: var(--muted); }
 .mv-fold-list { margin: 0 0 0 12px; }
+.mv-bar { border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; margin: 0 0 8px; padding: 4px 10px; }
+.mv-jumps { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+.mv-jumps a, .mv-jumps .mv-none { align-items: center; display: inline-flex; gap: 6px; min-height: 24px; }
+.mv-jumps small, .mv-none, .mv-loop-moves { color: var(--muted); }
+.mv-loops { border-top: 1px solid var(--line); margin: 4px 0 0; padding-top: 4px; }
+.mv-loops li { padding: 2px 0; }
+.mv-loop-text { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.mv-loop { border: 1px dashed var(--muted); border-radius: 4px; color: var(--ink); flex: none; font-size: 11.5px; font-weight: 500; padding: 0 4px; white-space: nowrap; }
+.mv-in-loops { font-size: 12px; margin: 6px 0 0; }
+.mv-in-loops li { padding: 1px 0; }
 .mv-list a:hover, .mv-fold summary:hover { background: var(--surface-2); }
 .mv-list a[aria-current="true"] { background: var(--surface-3); }
 .mv-n, .mv-kind, .mv-came, .mv-spent { color: var(--muted); flex: none; font-size: 12px; }
@@ -647,7 +657,7 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.mv-pane { max-height: calc(100dvh - 72px); overflow: auto; position: sticky; top: 0; }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-fold summary, .mv-thinking summary { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-fold summary, .mv-thinking summary, .mv-jumps a { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }

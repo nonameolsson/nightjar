@@ -3131,6 +3131,54 @@ describe('nightjar ui Session page', () => {
 		expect(lineOf(page, 3)).toContain('<a href="#move-3" data-move="3"');
 	});
 
+	it('serves the bar of jumps and loops above the timeline, and marks the loops’ Moves and the fold that holds one', async () => {
+		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: {
+					content: [
+						{
+							type: 'tool_result',
+							tool_use_id: id,
+							content: out,
+							...(isError ? { is_error: true } : {})
+						}
+					]
+				}
+			}
+		];
+		transcript('sess-1', [
+			...call('a', 'Read', { file_path: 'src/a.ts' }),
+			...call('b', 'Read', { file_path: 'src/b.ts' }),
+			...call('c', 'Edit', { file_path: 'src/a.ts', old_string: 'x', new_string: 'y' }),
+			...call('d', 'Bash', { command: 'make' }, 'Exit 2', true),
+			...call('e', 'Edit', { file_path: 'src/a.ts', old_string: 'y', new_string: 'x' }),
+			...call('f', 'Bash', { command: 'make' }, 'Exit 2', true)
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		const timeline = timelineOf(page);
+		const bar = (timeline.split('<nav class="mv-bar"')[1] ?? '').split('</nav>')[0] ?? '';
+		expect(timeline.indexOf('<nav class="mv-bar"')).toBeLessThan(timeline.indexOf('fold-1'));
+		expect(bar).toContain(
+			'<a href="#move-4" data-jump="4">First error <small>Move 4</small></a> <a href="#move-3" data-jump="3">First loop <small>Move 3</small></a>'
+		);
+		expect(bar).toContain('src/a.ts · edited back to what it was, 2 edits');
+		expect(bar).toContain('make · failed 2 times with the same output');
+		expect(lineOf(page, 3)).toContain('<span class="mv-loop">loop 1</span>');
+		expect(lineOf(page, 6)).toContain('<span class="mv-loop">loop 2</span>');
+		expect(lineOf(page, 1)).not.toContain('mv-loop');
+		// the reads fold holds no loop, so it shows no mark
+		expect(timeline).toContain('<li class="mv-fold" data-fold="reads"><details data-key="fold-1">');
+
+		transcript('sess-2', [...call('a', 'Read', { file_path: 'src/a.ts' })]);
+		const calm = timelineOf((await get('/sessions/sess-2')).text);
+		expect(calm).toContain(
+			'<p class="mv-jumps"><span class="mv-none">No Move errored.</span> <span class="mv-none">No loop.</span></p>'
+		);
+	});
+
 	it('opens at the Move its address names, selected, and works the timeline and the pane from the keyboard', async () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		await open();

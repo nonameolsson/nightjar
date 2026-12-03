@@ -71,12 +71,31 @@ export interface RepeatFold extends FoldRange {
 
 export type Fold = ReadsFold | RepeatFold;
 
+// How the Coding agent went round in circles: `same-call`, one tool called with the same input three times or more anywhere in the Session; `edit-back`, an edit to a file whose old and new text reverse an earlier edit's on that file; `same-error`, one command erroring with the same output twice or more.
+export type LoopKind = 'same-call' | 'edit-back' | 'same-error';
+
+// A loop, worked out from the transcript alone. It is only ever shown: the build loop never reads one.
+export interface Loop {
+	readonly kind: LoopKind;
+	// the Move numbers in it, in order; a Move may be in more than one loop
+	readonly moves: readonly number[];
+}
+
+// Where the page can jump to: the first Move that errored, and the first Move of the loop that starts earliest; null where the Session has none.
+export interface Jumps {
+	readonly error: number | null;
+	readonly loop: number | null;
+}
+
 export interface SessionMoves {
 	// one per process start in the transcript, in order, including one that made no Move
 	readonly resumes: readonly Resume[];
 	readonly moves: readonly Move[];
 	// the runs of Moves that fold, in order, each Move in at most one
 	readonly folds: readonly Fold[];
+	// in the order they start
+	readonly loops: readonly Loop[];
+	readonly jumps: Jumps;
 }
 
 export interface MovesOptions {
@@ -412,6 +431,82 @@ export function foldText(fold: Fold, first: Move): string {
 		.join(', ');
 }
 
+const MultiEditParts = z.looseObject({ edits: z.array(z.unknown()) });
+
+// The old and new text of each change an Edit or a MultiEdit made; none for any other Move, or one that errored and so changed nothing.
+function editsOf(move: Move): { before: string; after: string }[] {
+	if (move.errored || (move.tool !== 'Edit' && move.tool !== 'MultiEdit')) return [];
+	let input: unknown;
+	try {
+		input = JSON.parse(move.input);
+	} catch {
+		return [];
+	}
+	const multi = MultiEditParts.safeParse(input);
+	const parts: unknown[] = move.tool === 'Edit' ? [input] : multi.success ? multi.data.edits : [];
+	return parts.flatMap((part) => {
+		const got = EditPart.safeParse(part);
+		return got.success && got.data.old_string !== got.data.new_string
+			? [{ before: got.data.old_string, after: got.data.new_string }]
+			: [];
+	});
+}
+
+// The loops of a Session, by the three rules of `LoopKind`, in the order they start (a tie in the order of the rules). Each rule groups Moves by a key; a group big enough is a loop of every Move in it.
+function findLoops(moves: readonly Move[]): Loop[] {
+	const loops: Loop[] = [];
+	const groups = (keys: (move: Move) => readonly string[]) => {
+		const found = new Map<string, number[]>();
+		for (const move of moves)
+			for (const key of keys(move)) {
+				const ns = found.get(key) ?? [];
+				if (ns.at(-1) !== move.n) ns.push(move.n);
+				found.set(key, ns);
+			}
+		return found;
+	};
+
+	for (const ns of groups((m) =>
+		m.tool === '' ? [] : [JSON.stringify([m.tool, m.input])]
+	).values())
+		if (ns.length >= 3) loops.push({ kind: 'same-call', moves: ns });
+
+	// an edit and one that undoes it share a key, the file and its two texts in either order; the direction tells them apart
+	const directions = new Map<string, Set<boolean>>();
+	const edits = groups((m) =>
+		editsOf(m).map(({ before, after }) => {
+			const key = JSON.stringify(
+				before < after ? [m.target, before, after] : [m.target, after, before]
+			);
+			const seen = directions.get(key) ?? new Set<boolean>();
+			seen.add(before < after);
+			directions.set(key, seen);
+			return key;
+		})
+	);
+	for (const [key, ns] of edits)
+		if (directions.get(key)?.size === 2) loops.push({ kind: 'edit-back', moves: ns });
+
+	for (const ns of groups((m) =>
+		m.tool === 'Bash' && m.errored
+			? [JSON.stringify([moveField(m, 'command') ?? m.input, m.result])]
+			: []
+	).values())
+		if (ns.length >= 2) loops.push({ kind: 'same-error', moves: ns });
+
+	return loops.sort((a, b) => (a.moves[0] ?? 0) - (b.moves[0] ?? 0));
+}
+
+// A loop in one line, from its first Move: what went round, and how often.
+export function loopText(loop: Loop, first: Move): string {
+	const times = `${String(loop.moves.length)} times`;
+	if (loop.kind === 'same-call')
+		return `${[first.tool, first.target].filter((p) => p !== '').join(' ')} · called ${times} with the same input`;
+	if (loop.kind === 'edit-back')
+		return `${first.target} · edited back to what it was, ${String(loop.moves.length)} edits`;
+	return `${first.target} · failed ${times} with the same output`;
+}
+
 // The Session as its Moves, in the order they happened. A line that does not parse, or a kind this does not know, is skipped; so is a subagent's own line, which belongs to the subagent Move that started it.
 export function sessionMoves(lines: readonly string[], options: MovesOptions): SessionMoves {
 	const moves: Draft[] = [];
@@ -525,10 +620,19 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 		}
 	});
 
+	const loops = findLoops(moves);
 	return {
 		resumes: Array.from({ length: resumes }, (_, i) => ({ n: i + 1 })),
 		moves,
-		folds: foldMoves(moves)
+		folds: foldMoves(moves),
+		loops,
+		jumps: {
+			error: moves.find((m) => m.errored)?.n ?? null,
+			loop: loops.reduce<number | null>((at, l) => {
+				const first = l.moves[0];
+				return first === undefined || (at !== null && at <= first) ? at : first;
+			}, null)
+		}
 	};
 }
 
