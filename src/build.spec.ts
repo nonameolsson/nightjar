@@ -6533,6 +6533,12 @@ describe('a Feedback round on the draft pull request', () => {
 				expect(left(world)).toEqual([]);
 				expect(world.trees.sides.has('factory/1-one-escape-attempt-feedback')).toBe(true);
 				expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+				// needs info comes as the run lets go, just before working comes off, so a run that dies mid-round still shows working
+				const signals = world.logbook
+					.all()
+					.flatMap((e) => (e.kind === 'signal' ? [`${e.on ? '+' : '-'}${e.signal}`] : []));
+				expect(signals.slice(-2)).toEqual(['+needsInfo', '-working']);
+				expect(signals.filter((s) => s === '+needsInfo')).toHaveLength(1);
 				const comment = world.tracker.said('1').at(-1) ?? '';
 				expect(comment).toMatch(/^\*\*Waiting on you\*\*: Nightjar could not answer the feedback/);
 				expect(comment).toContain(why);

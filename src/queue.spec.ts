@@ -3219,6 +3219,18 @@ describe('the Stranded Features', () => {
 		expect(w.stranded()).toHaveLength(1);
 	});
 
+	it('takes it in under nightjar <id>, before the named Feature is fixed or built', async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		expect(await fixNamed(w.deps, '2')).toBeNull();
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.stranded()).toHaveLength(1);
+		expect(w.tracker.said('10')[0]?.startsWith(HEADLINE)).toBe(true);
+
+		expect(await buildNamed(w.deps, '2')).not.toBeNull();
+		expect(w.atBuild).toEqual([['needsInfo']]);
+		expect(w.tracker.said('10')).toHaveLength(1);
+	});
+
 	it('is not Stranded again once taken in, though a person takes needs info off', async () => {
 		const w = await strandedWorld(['working'], { note: 'building' });
 		await takeInStranded(w.deps);

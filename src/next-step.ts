@@ -224,7 +224,10 @@ const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
 	[
 		STRANDED_WHY,
 		(details: boolean) =>
-			STRANDED_WHY.replace('recorded above', details ? 'recorded, under Details' : IN_COMMENT)
+			STRANDED_WHY.replace(
+				'recorded above',
+				details ? 'recorded, under Details' : `recorded, ${IN_COMMENT}`
+			)
 	]
 ]);
 

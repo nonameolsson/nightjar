@@ -1304,8 +1304,7 @@ class FeatureRun {
 					next
 				});
 				this.note({ kind: 'handed', to: 'needsInfo', why });
-				await this.signals.on('needsInfo');
-				// the comment notifies now; the Status note says it with the pull request's, once the run ends
+				// the comment notifies now; needs info and the Status note come as the run lets go (`pullEnd`), so a run that dies before then still shows working
 				this.feedbackAsk = { ...thrownAwayAsk(end), next };
 				await postAsk(deps.tracker, {
 					to: this.feature.id,
@@ -2068,7 +2067,7 @@ class FeatureRun {
 		return { kind: 'stopped' };
 	}
 
-	// What a run that opened or updated its draft ends on: what hands the Feature to a person, else a Feedback round thrown away earlier in the run, which already told the person and set needs info, its words staying in the note; else a pause, else the draft.
+	// What a run that opened or updated its draft ends on: what hands the Feature to a person, else a Feedback round thrown away earlier in the run, which already told the person and now gets needs info, its words staying in the note; else a pause, else the draft.
 	private pullEnd(
 		pull: Pull,
 		ask: { readonly signal: 'needsInfo' | 'human'; readonly ask: Ask } | null,

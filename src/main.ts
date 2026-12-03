@@ -46,7 +46,6 @@ import {
 	pullChecksPass,
 	revisitExit,
 	queue,
-	takeInStranded,
 	type PortEnv,
 	type QueueDeps,
 	type Say
@@ -427,13 +426,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				runSay(`ports ${lease.ports}`);
 			}
 			try {
-				// what an earlier run on this machine left Stranded is taken in before this one takes its Feature
-				try {
-					await takeInStranded(queueDeps);
-				} catch (fault) {
-					runSay(`could not take in the Stranded Features: ${why(fault)}`);
-				}
-				// a Feature with a red draft is fixed, not built: it holds no Go by now
+				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
 				if (fixed !== null) return ended(revisitExit(fixed));
 				let refusal: string | null;

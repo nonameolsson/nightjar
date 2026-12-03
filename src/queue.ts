@@ -722,12 +722,17 @@ export function featureExit(got: FeatureOutcome | null): number {
 	return got !== null && FEATURE_GOOD_ENDS.includes(got.kind) ? 0 : 1;
 }
 
-// `nightjar <id>`: the Feature's red draft fixed, or null when the pass is off or that Feature has none to fix, so the Feature is built as today. `portEnv` is the block of ports the caller claimed for it.
+// `nightjar <id>`, the first thing it does: the machine's Stranded Features taken in, as every run that takes work takes them in first (a fault in that is said, and the command goes on), then the Feature's red draft fixed, or null when the pass is off or that Feature has none to fix, so the Feature is built as today. `portEnv` is the block of ports the caller claimed for it.
 export async function fixNamed(
 	deps: QueueDeps,
 	id: ItemId,
 	portEnv?: PortEnv
 ): Promise<PullFixOutcome | null> {
+	try {
+		await takeInStranded(deps);
+	} catch (fault) {
+		deps.say(`could not take in the Stranded Features: ${why(fault)}`);
+	}
 	const pass = deps.pullChecks;
 	if (pass === undefined) return null;
 	const got = await revisit(deps, pass, new Set(), id, portEnv);
