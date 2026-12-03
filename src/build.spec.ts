@@ -20,9 +20,11 @@ import {
 	fixPullChecks,
 	conflictsHandedOver,
 	handedOver,
+	letGo,
 	LIMITS,
 	pullFixLimits,
 	type Deps,
+	type NoteWrite,
 	type Setup
 } from './build.js';
 import {
@@ -64,6 +66,7 @@ import { FOOTER } from './footer.js';
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
+import type { Tracker } from './tracker.js';
 import { memoryWorktrees, type MemoryWorktrees } from './fakes/worktree.js';
 import {
 	faultStep,
@@ -4709,7 +4712,8 @@ describe('the limits of the Pull-check pass', () => {
 			const from = world.logbook.all().length;
 			await watch(world, { setup: { limits } });
 			expect(loggedOf(world, 'pullFix')).toHaveLength(1);
-			expect(since(world, from)).toEqual(['handed', '+human']);
+			// the hand-over lets go of the Feature as any end of a run does, working last
+			expect(since(world, from)).toEqual(['handed', '+human', '-working']);
 			expect(loggedOf(world, 'handed').at(-1)).toMatchObject({
 				to: 'human',
 				why: 'it has had its 1 Pull-check fix round'
@@ -8237,11 +8241,12 @@ describe('the Logbook the build loop writes', () => {
 			'+working #3',
 			'ticketBuilt #3 session-2',
 			'-working #3',
-			'-working',
 			// Standards, skipped, ran no Session: no ledger line, so the Logbook says it was skipped
 			'reviewSkipped',
 			'review session-4',
-			'pullOpened'
+			'pullOpened',
+			// the run lets go of the Feature last
+			'-working'
 		]);
 		expect(entries(world, 'reviewSkipped')).toEqual([
 			{ at: at9, feature: '1', kind: 'reviewSkipped', axis: 'standards' }
@@ -8362,8 +8367,8 @@ describe('the Logbook the build loop writes', () => {
 			'-go',
 			'setup',
 			'handed',
-			'-working',
-			'+needsInfo'
+			'+needsInfo',
+			'-working'
 		]);
 		expect(entries(failed, 'handed')).toMatchObject([
 			{ to: 'needsInfo', why: 'the setup command `make deps` failed' }
@@ -8389,7 +8394,7 @@ describe('the Logbook the build loop writes', () => {
 		expect(entries(world, 'handed')).toMatchObject([
 			{ to: 'needsInfo', why: 'the check fails after #2' }
 		]);
-		expect(book(world).slice(-2)).toEqual(['handed', '+needsInfo']);
+		expect(book(world).slice(-3)).toEqual(['handed', '+needsInfo', '-working']);
 	});
 
 	it('writes a Ticket handed back, and the attempt branch its work was thrown away onto', async () => {
@@ -8434,9 +8439,9 @@ describe('the Logbook the build loop writes', () => {
 			'checkRed #2 session-1',
 			'thrownAway #2',
 			'-working #2',
-			'-working',
 			'paused',
-			'+go'
+			'+go',
+			'-working'
 		]);
 		expect(entries(world, 'thrownAway')).toMatchObject([
 			{ branch: attemptBranch(branch, '2'), why: `paused: ${why}` }
@@ -8447,7 +8452,7 @@ describe('the Logbook the build loop writes', () => {
 	it('writes the pause of a day already over before any Ticket', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world, { limits: { ...LIMITS, dailyUsd: 0 } }), '1');
-		expect(book(world)).toEqual(['buildStarted', '+working', '-go', '-working', 'paused', '+go']);
+		expect(book(world)).toEqual(['buildStarted', '+working', '-go', 'paused', '+go', '-working']);
 	});
 
 	it('writes the work thrown away when a person stops it', async () => {
@@ -8518,7 +8523,7 @@ describe('the Logbook the build loop writes', () => {
 		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** exploration' });
 		const note: WorkflowConfig = { prompt: 'Find out.', output: 'note', steps: [] };
 		await buildFeature(deps(world), setup(world, { workflows: { exploration: note } }), '1');
-		expect(book(world).slice(-3)).toEqual(['pullOpened', 'handed', '+human']);
+		expect(book(world).slice(-4)).toEqual(['pullOpened', 'handed', '+human', '-working']);
 		expect(entries(world, 'handed')).toMatchObject([
 			{ to: 'human', why: 'its note is for a person to read' }
 		]);
@@ -9325,6 +9330,208 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 				'Nightjar stopped on a fault while building Ticket #2: the disk is full.'
 			);
 			expect(comment).toContain('```\ndf: /work 100%\n```');
+		});
+	});
+});
+
+describe('a run lets go of a Feature, working last', () => {
+	// the Tracker's writes on the Feature as it sees them, in order: the Status note, each Signal as +name or -name, and each comment; `refuse` names a write it refuses
+	const watched = (world: World, refuse?: string) => {
+		const writes: string[] = [];
+		const { addSignal, removeSignal, comment, statusNote, ...rest } = world.tracker;
+		const seen = async (id: string, write: string, make: () => Promise<unknown>) => {
+			if (id !== '1') return make();
+			if (write === refuse) throw new Error(`the Tracker refused ${write}`);
+			const got = await make();
+			writes.push(write);
+			return got;
+		};
+		const tracker: Tracker = {
+			...rest,
+			addSignal: (id, s) => seen(id, `+${s}`, () => addSignal(id, s)).then(() => undefined),
+			removeSignal: (id, s) => seen(id, `-${s}`, () => removeSignal(id, s)).then(() => undefined),
+			comment: (id, body) => seen(id, 'comment', () => comment(id, body)).then(String),
+			statusNote: (id, body) => seen(id, 'note', () => statusNote(id, body)).then(() => undefined)
+		};
+		return { writes, tracker };
+	};
+
+	// the last `n` writes on the Feature, those letting go of it
+	const lastWrites = (writes: readonly string[], n: number) => writes.slice(-n);
+
+	it('ends a build with a draft pull request on its Status note, then takes working off', async () => {
+		const world = makeWorld();
+		const { writes, tracker } = watched(world);
+		await buildFeature({ ...deps(world), tracker }, setup(world), '1');
+		expect(lastWrites(writes, 2)).toEqual(['note', '-working']);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		expect(world.tracker.note('1')).toContain('into a draft pull request.');
+	});
+
+	it('says Stopped before it takes working off, and leaves no Signal', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build' ? { kind: 'aborted', sessionId: 'session-x', costUsd: 1 } : undefined;
+		const { writes, tracker } = watched(world);
+		await buildFeature({ ...deps(world), tracker }, setup(world), '1');
+		expect(lastWrites(writes, 2)).toEqual(['note', '-working']);
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		expect(world.tracker.note('1')?.split('\n')[1]).toBe('**Stopped**: by a person.');
+	});
+
+	it('puts the Go back after the Paused note and before it takes working off', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build'
+				? { kind: 'paused', why: 'the limit', sessionId: 'session-x', costUsd: 0 }
+				: undefined;
+		const { writes, tracker } = watched(world);
+		await buildFeature({ ...deps(world), tracker }, setup(world), '1');
+		expect(lastWrites(writes, 3)).toEqual(['note', '+go', '-working']);
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.note('1')?.split('\n')[1]).toMatch(/^\*\*Paused\*\*/);
+	});
+
+	it('hands a Feature back after a fault with its note, needs info and comment, then working off', async () => {
+		const world = makeWorld();
+		world.settle = (req) => {
+			if (req.kind === 'build') throw new Error('the disk is full');
+			return undefined;
+		};
+		const { writes, tracker } = watched(world);
+		const queueDeps: QueueDeps = {
+			tracker,
+			person: 'ann',
+			build: () => Promise.reject(new Error('no build in this spec')),
+			status: deps(world).status,
+			now: () => new Date(2026, 9, 30, 9),
+			say: () => undefined,
+			sleep: () => Promise.resolve(),
+			signals: DEFAULT_SIGNAL_NAMES
+		};
+		await buildOne(queueDeps, { id: '1', title: 'One escape' }, () =>
+			buildFeature({ ...deps(world), tracker }, setup(world), '1')
+		);
+		expect(lastWrites(writes, 5)).toEqual(['note', '+needsInfo', '-go', 'comment', '-working']);
+		expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+		expect(world.tracker.said('1')).toHaveLength(1);
+		expect(world.tracker.note('1')?.split('\n')[1]).toMatch(/^\*\*Waiting on you\*\*: .*fault/);
+	});
+
+	it('hands a red build to a person with its note, needs info and comment, then working off', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		const { writes, tracker } = watched(world);
+		await buildFeature({ ...deps(world), tracker }, setup(world), '1');
+		expect(lastWrites(writes, 5)).toEqual(['note', '+needsInfo', '-go', 'comment', '-working']);
+		expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+	});
+
+	it('leaves working on when the Tracker refuses the Signal, and still writes the note and the comment', async () => {
+		const world = makeWorld();
+		world.setupOk = false;
+		const said: string[] = [];
+		const { writes, tracker } = watched(world, '+needsInfo');
+		await buildFeature(
+			{ ...deps(world), tracker, say: (line) => said.push(line) },
+			setup(world, { setupCommand: 'make deps' }),
+			'1'
+		);
+		expect(world.tracker.signalsOf('1')).toEqual(['working']);
+		expect(writes).not.toContain('-working');
+		expect(world.tracker.note('1')?.split('\n')[1]).toMatch(/^\*\*Waiting on you\*\*/);
+		expect(world.tracker.said('1')).toHaveLength(1);
+		expect(said).toContain('#1: could not set its Signal: the Tracker refused +needsInfo');
+	});
+
+	describe('letGo', () => {
+		const NOTE: NoteWrite = {
+			state: 'waiting',
+			sentence: 'Nightjar needs you.',
+			tickets: [],
+			pull: null,
+			next: null,
+			session: null
+		};
+
+		const working = async (world: World) => {
+			await world.tracker.addSignal('1', 'working');
+			await world.tracker.removeSignal('1', 'go');
+		};
+
+		it('answers the Signal write the Tracker refused, and keeps working on', async () => {
+			const world = makeWorld();
+			await working(world);
+			const { tracker } = watched(world, '+human');
+			const failed = await letGo(
+				{ ...deps(world), tracker },
+				{ id: '1' },
+				{
+					signal: 'human',
+					note: NOTE,
+					comment: 'Look here.'
+				}
+			);
+			expect(failed).toEqual([{ what: 'signal', why: 'the Tracker refused +human' }]);
+			expect(world.tracker.signalsOf('1')).toEqual(['working']);
+			expect(world.tracker.said('1')).toEqual(['Look here.']);
+		});
+
+		it('answers a Status note the Tracker refused, and keeps working on', async () => {
+			const world = makeWorld();
+			await working(world);
+			const { tracker } = watched(world, 'note');
+			const failed = await letGo(
+				{ ...deps(world), tracker },
+				{ id: '1' },
+				{
+					signal: 'needsInfo',
+					note: NOTE
+				}
+			);
+			expect(failed).toEqual([{ what: 'note', why: 'the Tracker refused note' }]);
+			expect(world.tracker.signalsOf('1')).toEqual(['working', 'needsInfo']);
+		});
+
+		it('answers working that would not come off', async () => {
+			const world = makeWorld();
+			await working(world);
+			const { tracker } = watched(world, '-working');
+			const failed = await letGo(
+				{ ...deps(world), tracker },
+				{ id: '1' },
+				{
+					signal: null,
+					note: null
+				}
+			);
+			expect(failed).toEqual([{ what: 'working', why: 'the Tracker refused -working' }]);
+		});
+
+		it('leaves the Go and the Status note alone when the end has neither', async () => {
+			const world = makeWorld();
+			await working(world);
+			await world.tracker.addSignal('1', 'go');
+			const { writes, tracker } = watched(world);
+			expect(
+				await letGo({ ...deps(world), tracker }, { id: '1' }, { signal: null, note: null })
+			).toEqual([]);
+			expect(writes).toEqual(['-working']);
+			expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		});
+
+		it('throws a Rate limit, for the run to pause on, and keeps working on', async () => {
+			const world = makeWorld();
+			await working(world);
+			const { addSignal: _limited, ...rest } = world.tracker;
+			const tracker: Tracker = {
+				...rest,
+				addSignal: () => Promise.reject(new RateLimit('the API rate limit'))
+			};
+			await expect(
+				letGo({ ...deps(world), tracker }, { id: '1' }, { signal: 'go', note: null })
+			).rejects.toBeInstanceOf(RateLimit);
+			expect(world.tracker.signalsOf('1')).toEqual(['working']);
 		});
 	});
 });

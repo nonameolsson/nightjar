@@ -3,7 +3,9 @@ import {
 	askAPerson,
 	conflictsHandedOver,
 	featureOfBody,
+	handedEnd,
 	handedOver,
+	letGo,
 	noteTickets,
 	payRateLimit,
 	rateLimitPause,
@@ -217,15 +219,14 @@ async function publishNext(
 	}
 }
 
-// Hands a Feature back to a person after a fault: the claim and the Go off, needs info on, and a new comment and the Status note naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help. The stack trace is in the Logbook, never here.
-// A paused build puts the Go back before it pushes, so a fault after that would otherwise build it again on every pass.
+// Hands a Feature back to a person after a fault: the Status note and a new comment naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help, needs info on, and the Go and the claim off, working last. The stack trace is in the Logbook, never here.
+// The Go comes off, so a fault on a Feature that carries it is not built again on every pass.
 export async function handBack(
 	deps: QueueDeps,
 	feature: Named,
 	fault: unknown,
 	startedAt?: string
 ): Promise<void> {
-	const { tracker } = deps;
 	const { id, title } = feature;
 	const reason = why(fault);
 	const at = fault instanceof BuildFault ? fault : null;
@@ -246,13 +247,10 @@ export async function handBack(
 		...(next === undefined ? {} : { next })
 	});
 	try {
-		await tracker.removeSignal(id, 'working');
-		await tracker.removeSignal(id, 'go');
-		await tracker.addSignal(id, 'needsInfo');
-		await askAPerson(
+		await letGo(
 			deps,
 			{ id },
-			{
+			handedEnd(id, 'needsInfo', {
 				ask: faultAsk({
 					fault,
 					place: at?.place ?? null,
@@ -261,10 +259,10 @@ export async function handBack(
 				}),
 				tickets: at?.tickets ?? [],
 				session: at?.session ?? null
-			}
+			})
 		);
 	} catch {
-		// the Tracker itself may be the fault
+		// a Rate limit on the Tracker: working stays on
 	}
 }
 
@@ -407,7 +405,7 @@ interface Owing {
 
 const payOwing = (deps: QueueDeps, feature: ItemId, { pause, note }: Owing, until: string) =>
 	note === null
-		? deps.tracker.removeSignal(feature, 'working')
+		? letGo(deps, { id: feature }, { signal: null, note: null })
 		: payRateLimit(deps, feature, pause, note, until);
 
 // `nightjar <id>`: the Rate limit that stopped the build is waited out, then what its pause owes the Feature is written, so it is left with the Go and not with working, which only a person could clear. A Rate limit on those writes is waited out in turn. A person's stop ends the wait, and writes nothing.

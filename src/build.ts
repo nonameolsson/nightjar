@@ -501,27 +501,28 @@ export const rateLimitPause = (limit: RateLimit): Pause => ({
 	rateLimit: true
 });
 
-// What a Rate limit's pause owes a Feature once it ends: the Go back and working off, so the run builds it again, and the Status note saying Paused, why, and `until`, when the run picks it up again. No comment, on any Tracker: a pause that ended by itself notifies no one.
+// What a Rate limit's pause owes a Feature once it ends: the Status note saying Paused, why, and `until`, when the run picks it up again, the Go back so the run builds it again, and working off. No comment, on any Tracker: a pause that ended by itself notifies no one.
 export async function payRateLimit(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: ItemId,
 	pause: Pause,
 	owed: PausedNote,
 	until: string
-): Promise<void> {
-	await deps.tracker.removeSignal(feature, 'working');
-	await deps.tracker.addSignal(feature, 'go');
-	await writeStatusNote(
+): Promise<LetGoFailure[]> {
+	return letGo(
 		deps,
 		{ id: feature },
 		{
-			state: 'paused',
-			until,
-			sentence: pausedSentence(pause.why),
-			tickets: owed.tickets,
-			pull: owed.pull === null ? null : { url: owed.pull },
-			next: pausedStep(true),
-			session: owed.session
+			signal: 'go',
+			note: {
+				state: 'paused',
+				until,
+				sentence: pausedSentence(pause.why),
+				tickets: owed.tickets,
+				pull: owed.pull === null ? null : { url: owed.pull },
+				next: pausedStep(true),
+				session: owed.session
+			}
 		}
 	);
 }
@@ -573,7 +574,7 @@ async function startFeature(
 		const why = `its Workflow cannot be used: ${chosen.why}`;
 		return needsInfoStop(
 			deps,
-			{ feature, note, signals, tickets, built: new Set() },
+			{ feature, note, tickets, built: new Set() },
 			why,
 			{ text: 'No Ticket was started.' },
 			setup.signals
@@ -584,7 +585,7 @@ async function startFeature(
 	if (base !== null && 'fault' in base) {
 		return needsInfoStop(
 			deps,
-			{ feature, note, signals, tickets, built: new Set() },
+			{ feature, note, tickets, built: new Set() },
 			base.fault,
 			{ text: 'No Ticket was started.' },
 			setup.signals
@@ -623,7 +624,7 @@ async function startFeature(
 		const why = `the setup command \`${ran.command}\` ${ran.again === undefined ? 'failed' : 'could not run again'}`;
 		return needsInfoStop(
 			deps,
-			{ feature, note, signals, tickets, built },
+			{ feature, note, tickets, built },
 			why,
 			{
 				text: `Nightjar ran it ${ran.again ? `again in the Feature's worktree, since ${ran.again}` : 'in the new worktree for this Feature'}, and no Ticket was started. This is the end of what it printed:`,
@@ -694,7 +695,6 @@ async function needsInfoStop(
 	of: {
 		readonly feature: Feature;
 		readonly note: Note;
-		readonly signals: FeatureSignals;
 		readonly tickets: readonly Ticket[];
 		readonly built: ReadonlySet<ItemId>;
 	},
@@ -702,14 +702,12 @@ async function needsInfoStop(
 	cause: { readonly text: string; readonly output?: string },
 	names: SignalNames
 ): Promise<FeatureOutcome> {
-	const { feature, note, signals, tickets, built } = of;
+	const { feature, note, tickets, built } = of;
 	const id = feature.id;
 	const next = featureStopStep(names);
 	deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 	note({ kind: 'handed', to: 'needsInfo', why });
-	await signals.off('working');
-	await signals.on('needsInfo');
-	await askAPerson(deps, feature, {
+	const asking: Asking = {
 		ask: {
 			sentence: `Nightjar built nothing: ${why}.`,
 			cause: cause.text,
@@ -718,7 +716,8 @@ async function needsInfoStop(
 		},
 		tickets: noteTickets(feature, tickets, built),
 		session: null
-	});
+	};
+	await letGo(deps, feature, handedEnd(id, 'needsInfo', asking), note);
 	return { kind: 'nothing', waiting: waiting(tickets, built) };
 }
 
@@ -735,8 +734,12 @@ async function postComment(
 	return typeof link === 'string' ? link : undefined;
 }
 
-// The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is. `to` is the Feature or the Ticket it goes on; the Logbook is the Feature's.
-async function postAsk(
+// The new comment that tells a person they are needed. It is a comment, not an edit, so it notifies them, and it stands on its own: the headline, the cause, the Next step and where the Logbook is, the Feature's.
+const askText = (feature: ItemId, ask: Ask, session: string | null): string =>
+	waitingCommentText({ ...ask, logbook: { feature, session } });
+
+// The comment that asks, posted on `to`, the Feature or the Ticket it goes on.
+function postAsk(
 	tracker: Tracker,
 	o: {
 		readonly to: ItemId;
@@ -745,8 +748,7 @@ async function postAsk(
 		readonly session: string | null;
 	}
 ): Promise<string | undefined> {
-	const logbook = { feature: o.feature, session: o.session };
-	return postComment(tracker, o.to, waitingCommentText({ ...o.ask, logbook }));
+	return postComment(tracker, o.to, askText(o.feature, o.ask, o.session));
 }
 
 // What a Feature that needs a person is told, and the Tickets and Session its Status note shows.
@@ -757,23 +759,27 @@ interface Asking {
 }
 
 // The Status note of a Feature that needs a person: Waiting on you, with the same sentence and Next step as the comment that asked.
-function noteWaiting(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
-	feature: Pick<Feature, 'id'>,
-	o: Asking
-): Promise<void> {
-	const { ask } = o;
-	return writeStatusNote(deps, feature, {
-		state: 'waiting',
-		sentence: ask.sentence,
-		tickets: o.tickets,
-		pull: ask.pull === undefined ? null : { url: ask.pull.url },
-		next: ask.next.length > 0 ? ask.next : null,
-		session: o.session
-	});
-}
+const waitingNote = ({ ask, tickets, session }: Asking): NoteWrite => ({
+	state: 'waiting',
+	sentence: ask.sentence,
+	tickets,
+	pull: ask.pull === undefined ? null : { url: ask.pull.url },
+	next: ask.next.length > 0 ? ask.next : null,
+	session
+});
 
-// A Feature that needs a person: a new comment that notifies them, and its Status note saying Waiting on you.
+// A run handing a Feature to a person: the Status note saying Waiting on you, the Signal, and a new comment that notifies them, then working off.
+export const handedEnd = (
+	feature: ItemId,
+	signal: 'needsInfo' | 'human',
+	o: Asking
+): FeatureEnd => ({
+	signal,
+	note: waitingNote(o),
+	comment: askText(feature, o.ask, o.session)
+});
+
+// A Feature that needs a person, with no run on it: a new comment that notifies them, and its Status note saying Waiting on you.
 export async function askAPerson(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: Pick<Feature, 'id'>,
@@ -781,7 +787,70 @@ export async function askAPerson(
 ): Promise<void> {
 	const { ask, session } = o;
 	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, session });
-	await noteWaiting(deps, feature, o);
+	await writeStatusNote(deps, feature, waitingNote(o));
+}
+
+// The end a run leaves a Feature on: `signal` the Signal it carries then, null for none; `note` what its Status note says, null to leave the note as it is; `comment` a new comment, which notifies a person.
+export interface FeatureEnd {
+	readonly signal: 'go' | 'needsInfo' | 'human' | null;
+	readonly note: NoteWrite | null;
+	readonly comment?: string;
+}
+
+// A write letting go of a Feature could not make, and why.
+export interface LetGoFailure {
+	readonly what: 'note' | 'signal' | 'comment' | 'working';
+	readonly why: string;
+}
+
+const LET_GO_WRITES: Record<LetGoFailure['what'], string> = {
+	note: 'write its Status note',
+	signal: 'set its Signal',
+	comment: 'post its comment',
+	working: 'take the working Signal off'
+};
+
+// Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is said and answered, never thrown, and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go. `note`, when given, writes each Signal to the Feature's Logbook.
+export async function letGo(
+	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	feature: Pick<Feature, 'id'>,
+	end: FeatureEnd,
+	note?: Note
+): Promise<LetGoFailure[]> {
+	const { tracker } = deps;
+	const { id } = feature;
+	const failures: LetGoFailure[] = [];
+	const failed = (what: LetGoFailure['what'], reason: string) => {
+		failures.push({ what, why: reason });
+		deps.say(`${hash(id)}: could not ${LET_GO_WRITES[what]}: ${reason}`);
+	};
+	const made = async (what: LetGoFailure['what'], write: () => Promise<unknown>) => {
+		try {
+			await write();
+			return true;
+		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
+			failed(what, why(fault));
+			return false;
+		}
+	};
+	const set = async (what: 'signal' | 'working', signal: Signal, on: boolean) => {
+		const write = () => (on ? tracker.addSignal(id, signal) : tracker.removeSignal(id, signal));
+		if (await made(what, write)) note?.({ kind: 'signal', signal, on });
+	};
+	if (end.note !== null) {
+		const refused = await tryStatusNote(deps, feature, end.note);
+		if (refused !== null) failed('note', refused);
+	}
+	const { signal, comment } = end;
+	if (signal !== null) {
+		await set('signal', signal, true);
+		// a build took the Go off when it claimed the Feature, so this one is kept out of the Logbook
+		if (signal !== 'go') await made('signal', () => tracker.removeSignal(id, 'go'));
+	}
+	if (comment !== undefined) await made('comment', () => tracker.comment(id, comment));
+	if (failures.length === 0) await set('working', 'working', false);
+	return failures;
 }
 
 // The Features whose build has begun and whose Status note has not been written since, by Tracker: the next write moves the note's headline under Earlier runs, and the writes after it do not.
@@ -793,14 +862,30 @@ function beginRun(tracker: Tracker, feature: ItemId): void {
 	newRuns.set(tracker, begun);
 }
 
+// What a Status note is written with: the Logbook line names `session`, and the history and time are the write's own.
+export type NoteWrite = Omit<StatusNote, 'logbook' | 'earlier' | 'at'> & {
+	readonly session: string | null;
+};
+
 // The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it.
 export async function writeStatusNote(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: Pick<Feature, 'id'>,
-	note: Omit<StatusNote, 'logbook' | 'earlier' | 'at'> & { readonly session: string | null }
+	note: NoteWrite
 ): Promise<void> {
+	const refused = await tryStatusNote(deps, feature, note);
+	if (refused !== null)
+		deps.say(`${hash(feature.id)}: could not write its Status note: ${refused}`);
+}
+
+// The Status note written, or why the Tracker refused it; null too on a Tracker that keeps none. A Rate limit is thrown: the run pauses on it, and writes the note once the limit lifts.
+async function tryStatusNote(
+	deps: Pick<Deps, 'tracker' | 'now'>,
+	feature: Pick<Feature, 'id'>,
+	note: NoteWrite
+): Promise<string | null> {
 	const { tracker } = deps;
-	if (tracker.statusNote === undefined) return;
+	if (tracker.statusNote === undefined) return null;
 	const { session, ...rest } = note;
 	const at = deps.now().toISOString();
 	const beginning = newRuns.get(tracker)?.has(feature.id) === true;
@@ -816,10 +901,10 @@ export async function writeStatusNote(
 			statusNoteText({ ...rest, earlier, at, logbook: { feature: feature.id, session } })
 		);
 		if (beginning) newRuns.get(tracker)?.delete(feature.id);
+		return null;
 	} catch (fault) {
-		// the run pauses on it, and writes the note once the limit lifts
 		if (fault instanceof RateLimit) throw fault;
-		deps.say(`${hash(feature.id)}: could not write its Status note: ${why(fault)}`);
+		return why(fault);
 	}
 }
 
@@ -936,6 +1021,11 @@ class FeatureRun {
 		return this.setup.signal?.aborted === true;
 	}
 
+	// The run ends on its Feature: the end written, working off last, each Signal in the Logbook.
+	private letGo(end: FeatureEnd): Promise<LetGoFailure[]> {
+		return letGo(this.deps, this.feature, end, this.note);
+	}
+
 	// Where the run is and what its Status note lists, for a fault that escapes it.
 	whereabouts(): FaultRun {
 		return {
@@ -1049,13 +1139,13 @@ class FeatureRun {
 		const signal = asks ? 'needsInfo' : 'human';
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 		this.note({ kind: 'handed', to: signal, why });
-		await this.signals.off('working');
-		await this.signals.on(signal);
-		await askAPerson(this.deps, this.feature, {
-			ask: preflightAsk(answer, next),
-			tickets: this.listed(),
-			session: this.session
-		});
+		await this.letGo(
+			handedEnd(id, signal, {
+				ask: preflightAsk(answer, next),
+				tickets: this.listed(),
+				session: this.session
+			})
+		);
 		return { kind: 'nothing', waiting: waiting(this.tickets, this.built) };
 	}
 
@@ -1621,15 +1711,17 @@ class FeatureRun {
 		const left = waiting(this.tickets, this.built);
 		let paused: Pause | null = last.kind === 'paused' ? { why: last.why, ...resetOf(last) } : null;
 		this.place = { kind: 'pull' };
-		await this.signals.off('working');
 		if (this.aborted || last.kind === 'aborted') return this.stopped();
-		if (paused) await this.pause(paused);
+		if (paused) this.pause(paused);
 		const repeated =
 			last.kind === 'repeated'
 				? `${String(last.tickets.length)} Tickets in a row failed with the same reason, ${last.tickets.map(hash).join(', ')}: ${last.why}.\n\n`
 				: '';
 		if ((await this.tree.ahead()) === 0) {
-			if (paused) return { kind: 'paused', ...paused };
+			if (paused) {
+				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused.resetsAt)));
+				return { kind: 'paused', ...paused };
+			}
 			const next = featureAfterRunStep(this.setup.signals, {
 				waiting: left.length > 0,
 				red: false
@@ -1638,7 +1730,6 @@ class FeatureRun {
 				last.kind === 'repeated' ? `Tickets keep failing: ${last.why}` : 'it built nothing';
 			this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 			this.note({ kind: 'handed', to: 'needsInfo', why });
-			await this.signals.on('needsInfo');
 			const nothing: Ask = {
 				sentence:
 					last.kind === 'repeated'
@@ -1647,12 +1738,7 @@ class FeatureRun {
 				cause: `${repeated}${waitingList(left)}`,
 				next
 			};
-			await postAsk(tracker, { to: id, feature: id, ask: nothing, session: this.session });
-			await noteWaiting(this.deps, this.feature, {
-				ask: { ...nothing, sentence: this.said(nothing.sentence) },
-				tickets: this.listed(),
-				session: this.session
-			});
+			await this.letGo(this.askEnd('needsInfo', nothing));
 			return { kind: 'nothing', waiting: left };
 		}
 
@@ -1677,7 +1763,7 @@ class FeatureRun {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
 					paused = got.paused;
-					await this.pause(paused);
+					this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
 				const rounds = await this.reviewRounds(got, done);
@@ -1689,7 +1775,7 @@ class FeatureRun {
 				if (rounds.stopped) return this.stopped();
 				if (rounds.paused !== null) {
 					paused = rounds.paused;
-					await this.pause(paused);
+					this.pause(paused);
 				}
 			} else {
 				review = got;
@@ -1698,11 +1784,15 @@ class FeatureRun {
 		}
 		this.place = { kind: 'pull' };
 		const carries = this.answered === null ? 'build' : 'feedbackRound';
-		const of = { feature: id, note: this.note, signals: this.signals };
-		const pushed = await pushBranch(this.deps, this.setup, this.tree, of, carries);
+		const of = { feature: id, note: this.note };
+		const pushed = await pushBranch(this.deps, this.tree, of, carries);
 		if (pushed.kind === 'diverged') {
-			// a pause put the Go back, and the Feature is now with a person
-			await tracker.removeSignal(id, 'go');
+			// the Feature is now with a person, with no Go even when the run paused; the Status note stays as it was
+			await this.letGo({
+				signal: 'human',
+				note: null,
+				comment: branchMovedComment(this.setup.signals, this.tree.at.branch, pushed.side)
+			});
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
@@ -1790,7 +1880,7 @@ class FeatureRun {
 			}
 		});
 		// what hands the Feature to a person, with its own Next step: one new comment, and the Status note says it
-		let ask: Ask | null = null;
+		let ask: { readonly signal: 'needsInfo' | 'human'; readonly ask: Ask } | null = null;
 		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
 			const next = featureAfterRunStep(this.setup.signals, {
@@ -1805,53 +1895,32 @@ class FeatureRun {
 					: waits;
 			this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 			this.note({ kind: 'handed', to: 'needsInfo', why });
-			await this.signals.on('needsInfo');
 			const failing = red
 				? `The check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}.\n\n`
 				: '';
 			ask = {
-				sentence: stopped,
-				cause: `${repeated}${failing}${waitingList(left)}`,
-				// the pull request body holds the check's output, or the list of waiting Tickets
-				pull: {
-					url: pull.url,
-					section: red
-						? red.broken === true
-							? 'The check could not run'
-							: 'The check fails'
-						: 'Waiting'
-				},
-				next
+				signal: 'needsInfo',
+				ask: {
+					sentence: stopped,
+					cause: `${repeated}${failing}${waitingList(left)}`,
+					// the pull request body holds the check's output, or the list of waiting Tickets
+					pull: {
+						url: pull.url,
+						section: red
+							? red.broken === true
+								? 'The check could not run'
+								: 'The check fails'
+							: 'Waiting'
+					},
+					next
+				}
 			};
 		} else if (open !== null && review !== null && review !== 'off') {
-			ask = await this.handReview(pull, open, review);
+			ask = { signal: 'human', ask: this.handReview(pull, open, review) };
 		} else if (noteName !== null) {
-			ask = await this.handNote(pull, noteName);
+			ask = { signal: 'human', ask: this.handNote(pull, noteName) };
 		}
-		if (ask !== null) {
-			await postAsk(tracker, { to: id, feature: id, ask, session: this.session });
-		}
-		// a Feedback round thrown away earlier in the run already told the person; its words stay in the note unless something later asks for them
-		const waits = ask ?? this.feedbackAsk;
-		if (waits !== null) {
-			await noteWaiting(this.deps, this.feature, {
-				ask: { ...waits, sentence: this.said(waits.sentence) },
-				tickets: this.listed(),
-				session: this.session
-			});
-		} else if (paused !== null) {
-			// the Go is back on the Feature, so it reads Paused, now with its pull request
-			await this.notePaused(paused.why, pausedUntil);
-		} else {
-			await writeStatusNote(this.deps, this.feature, {
-				state: 'pull',
-				sentence: this.said(this.builtSentence()),
-				tickets: this.listed(),
-				pull: { url: pull.url },
-				next: draftStep(pull.url),
-				session: this.session
-			});
-		}
+		await this.letGo(this.pullEnd(pull, ask, paused, pausedUntil));
 		return {
 			kind: 'pull',
 			pull,
@@ -1863,24 +1932,70 @@ class FeatureRun {
 
 	// A stop notifies no one: the Status note says Stopped, with how to run the Feature again. A Tracker without a Status note hears it in a comment, as before it kept one.
 	private async stopped(): Promise<FeatureOutcome> {
-		const { tracker } = this.deps;
 		const next = stoppedStep(this.setup.signals);
-		if (tracker.statusNote === undefined) {
-			await tracker.comment(
-				this.feature.id,
-				withNext('The Nightjar run was stopped by a person.', next)
-			);
-		} else {
-			await writeStatusNote(this.deps, this.feature, {
+		await this.letGo({
+			signal: null,
+			note: {
 				state: 'stopped',
 				sentence: this.said('by a person.'),
 				tickets: this.listed(),
 				pull: this.pullUrl === null ? null : { url: this.pullUrl },
 				next,
 				session: this.session
-			});
-		}
+			},
+			...(this.deps.tracker.statusNote === undefined
+				? { comment: withNext('The Nightjar run was stopped by a person.', next) }
+				: {})
+		});
 		return { kind: 'stopped' };
+	}
+
+	// What a run that opened or updated its draft ends on: what hands the Feature to a person, else a Feedback round thrown away earlier in the run, which already told the person and set needs info, its words staying in the note; else a pause, else the draft.
+	private pullEnd(
+		pull: Pull,
+		ask: { readonly signal: 'needsInfo' | 'human'; readonly ask: Ask } | null,
+		paused: Pause | null,
+		pausedUntil: string | undefined
+	): FeatureEnd {
+		if (ask !== null) return this.askEnd(ask.signal, ask.ask);
+		// a pause still puts the Go back
+		if (this.feedbackAsk !== null) {
+			return {
+				signal: paused === null ? 'needsInfo' : 'go',
+				note: this.waitingNote(this.feedbackAsk)
+			};
+		}
+		// the note reads Paused, now with its pull request
+		if (paused !== null) return this.pausedEnd(paused.why, pausedUntil);
+		return {
+			signal: null,
+			note: {
+				state: 'pull',
+				sentence: this.said(this.builtSentence()),
+				tickets: this.listed(),
+				pull: { url: pull.url },
+				next: draftStep(pull.url),
+				session: this.session
+			}
+		};
+	}
+
+	// The Status note of a Feature this run hands to a person, its sentence with why the Preflight gave no answer.
+	private waitingNote(ask: Ask): NoteWrite {
+		return waitingNote({
+			ask: { ...ask, sentence: this.said(ask.sentence) },
+			tickets: this.listed(),
+			session: this.session
+		});
+	}
+
+	// The run hands its Feature to a person: the Status note, `signal`, and the comment that asks.
+	private askEnd(signal: 'needsInfo' | 'human', ask: Ask): FeatureEnd {
+		return {
+			signal,
+			note: this.waitingNote(ask),
+			comment: askText(this.feature.id, ask, this.session)
+		};
 	}
 
 	// Whether the limit gave a reset time still ahead (epoch seconds).
@@ -1919,17 +2034,20 @@ class FeatureRun {
 		return said('pull', this.builtSentence());
 	}
 
-	// The Status note of a paused run: Paused, until the run tries the Feature again when it does so on its own, and why. It notifies no one.
-	private notePaused(why: string, until: string | undefined = this.pausedUntil()): Promise<void> {
-		return writeStatusNote(this.deps, this.feature, {
-			state: 'paused',
-			...(until === undefined ? {} : { until }),
-			sentence: this.said(pausedSentence(why)),
-			tickets: this.listed(),
-			pull: this.pullUrl === null ? null : { url: this.pullUrl },
-			next: pausedStep(until !== undefined),
-			session: this.session
-		});
+	// A paused run ends on the Go back, so a later run goes on from the branch, and the Status note saying Paused, until the run tries the Feature again when it does so on its own, and why. It notifies no one.
+	private pausedEnd(why: string, until: string | undefined): FeatureEnd {
+		return {
+			signal: 'go',
+			note: {
+				state: 'paused',
+				...(until === undefined ? {} : { until }),
+				sentence: this.said(pausedSentence(why)),
+				tickets: this.listed(),
+				pull: this.pullUrl === null ? null : { url: this.pullUrl },
+				next: pausedStep(until !== undefined),
+				session: this.session
+			}
+		};
 	}
 
 	private review(done: readonly Ticket[], declined: readonly Declined[] = []) {
@@ -2065,8 +2183,8 @@ class FeatureRun {
 		return ended;
 	}
 
-	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them.
-	private async handReview(pull: Pull, open: ReviewLeftOpen, review: Review): Promise<Ask> {
+	// The Feature is a person's now: the Review still asks for changes, and Nightjar's Review rounds could not, or did not get to, answer them. The run's end gives it needs a person.
+	private handReview(pull: Pull, open: ReviewLeftOpen, review: Review): Ask {
 		const id = this.feature.id;
 		const next = reviewStep(this.setup.signals);
 		const why =
@@ -2077,7 +2195,6 @@ class FeatureRun {
 					: 'its Review still asks for changes';
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 		this.note({ kind: 'handed', to: 'human', why });
-		await this.signals.on('human');
 		return {
 			sentence: reviewSentence(open),
 			cause: reviewOpenCause(open, review),
@@ -2087,14 +2204,13 @@ class FeatureRun {
 		};
 	}
 
-	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it.
-	private async handNote(pull: Pull, workflow: string): Promise<Ask> {
+	// A note is findings for a person, never a change to merge unread: the Feature is handed to them to read it, with needs a person at the run's end.
+	private handNote(pull: Pull, workflow: string): Ask {
 		const id = this.feature.id;
 		const next = noteStep(pull.url);
 		const why = 'its note is for a person to read';
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 		this.note({ kind: 'handed', to: 'human', why });
-		await this.signals.on('human');
 		return {
 			sentence: noteSentence(workflow),
 			cause: `The note is under \`${NOTES_FOLDER}/\` in ${pull.url}. It holds findings, not code.`,
@@ -2103,10 +2219,9 @@ class FeatureRun {
 		};
 	}
 
-	// The Go back, so a later run goes on from the branch, and the Status note says Paused and why; a pause notifies no one.
-	private async pause({ why, resetsAt }: Pause): Promise<void> {
+	// The run pauses: the Logbook and the run's status say so now, and the run's end puts the Go back with the Paused note (`pausedEnd`).
+	private pause({ why, resetsAt }: Pause): void {
 		this.note({ kind: 'paused', why });
-		await this.signals.on('go');
 		this.deps.say(`paused: ${why}`);
 		const until = this.pausedUntil(resetsAt);
 		// the run's status carries only a reset time the limit gave; the queue's own pause says now + PAUSE_MS when there is none
@@ -2115,7 +2230,6 @@ class FeatureRun {
 			why,
 			until: until !== undefined && this.resetAhead(resetsAt) ? until : null
 		});
-		await this.notePaused(why, until);
 	}
 
 	// The branch's open pull request with a new body, else a new draft.
@@ -2666,7 +2780,7 @@ async function fixRedDraft(
 		await handOverPullChecks(
 			deps,
 			setup,
-			{ feature, note, signals, built: await tree.built(), session: headSession ?? null },
+			{ feature, note, built: await tree.built(), session: headSession ?? null },
 			draft,
 			why,
 			draft.body
@@ -2687,56 +2801,64 @@ async function fixRedDraft(
 		);
 	}
 	await signals.on('working');
-	let got: PullFixRound;
-	let limited = false;
-	try {
-		got = await pullFixRound(deps, setup, {
-			feature,
-			tree,
-			pull,
+	// a fault, thrown or of the push, leaves working on for the hand-back to let go, and a Rate limit for the end of the pause
+	const got = await pullFixRound(deps, setup, {
+		feature,
+		tree,
+		pull,
+		draft,
+		session,
+		round,
+		note
+	});
+	note({
+		kind: 'pullFix',
+		round,
+		rounds: setup.limits.pullFixRounds,
+		failing: draft.checks.failed.map((f) => ({ check: f.check, job: f.job, step: f.step })),
+		...revisitEnd(got),
+		session: session.id
+	});
+	// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
+	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
+	// every round that ran says so in the body, the one that gave up too
+	const ran = (r: Pick<PullRound, 'outcome' | 'summary' | 'usd'>) =>
+		withPullRound(draft.body, { round, failed: draft.checks.failed, ...r });
+	if (got.kind === 'gaveUp') {
+		const why = `Pull-check fix ${String(round)} gave up: ${got.why}`;
+		const body = ran({ outcome: 'gave up', summary: `It gave up: ${got.why}.`, usd: got.usd });
+		await handOverPullChecks(
+			deps,
+			setup,
+			{ feature, note, built: await tree.built(), session: session.id },
 			draft,
-			session,
-			round,
-			note,
-			signals
-		});
-		note({
-			kind: 'pullFix',
-			round,
-			rounds: setup.limits.pullFixRounds,
-			failing: draft.checks.failed.map((f) => ({ check: f.check, job: f.job, step: f.step })),
-			...revisitEnd(got),
-			session: session.id
-		});
-		// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
-		if (got.kind === 'faulted') got = { ...got, fault: faultAt(got.fault, where.run, note) };
-		// every round that ran says so in the body, the one that gave up too
-		const ran = (r: Pick<PullRound, 'outcome' | 'summary' | 'usd'>) =>
-			withPullRound(draft.body, { round, failed: draft.checks.failed, ...r });
-		if (got.kind === 'fixed') {
-			const body = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
-			await deps.codeHost.editBody(pull, body);
-			await noteConflicts(deps, setup, pull, body);
-		} else if (got.kind === 'gaveUp') {
-			const why = `Pull-check fix ${String(round)} gave up: ${got.why}`;
-			const body = ran({ outcome: 'gave up', summary: `It gave up: ${got.why}.`, usd: got.usd });
-			await handOverPullChecks(
-				deps,
-				setup,
-				{ feature, note, signals, built: await tree.built(), session: session.id },
-				draft,
-				why,
-				body
-			);
-		}
-	} catch (fault) {
-		limited = fault instanceof RateLimit;
-		throw fault;
-	} finally {
-		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
-		if (!limited) await signals.off('working');
+			why,
+			body
+		);
+		return got;
 	}
+	if (got.kind === 'fixed') {
+		const body = ran({ outcome: 'pushed', summary: got.summary, usd: got.usd });
+		await deps.codeHost.editBody(pull, body);
+		await noteConflicts(deps, setup, pull, body);
+	}
+	await letGo(deps, feature, revisitLetGo(setup, tree, got), note);
 	return got;
+}
+
+// What a revisit pass's fix ends its Feature on when no hand-back did: needs a person and the comment saying so when a person pushed to the branch first, else working off alone. The Status note stays as it was.
+function revisitLetGo(
+	setup: Pick<Setup, 'signals'>,
+	tree: Pick<Worktree, 'at'>,
+	got: RoundEnd<RevisitOutcome<object, object>>
+): FeatureEnd {
+	return got.kind === 'diverged'
+		? {
+				signal: 'human',
+				note: null,
+				comment: branchMovedComment(setup.signals, tree.at.branch, got.side)
+			}
+		: { signal: null, note: null };
 }
 
 // How a revisit pass's fix that ran ended, as its Logbook entry says, with why for one that stopped short of a push.
@@ -2809,7 +2931,6 @@ export function markConflictsHandedOver(body: string): string {
 interface HandingOver {
 	readonly feature: Feature;
 	readonly note: Note;
-	readonly signals: FeatureSignals;
 	// the Tickets the branch built
 	readonly built: ReadonlySet<ItemId>;
 	// the Session the round ran in, when one did
@@ -2825,7 +2946,7 @@ interface HandOverAsk {
 	readonly next: NextStep;
 }
 
-// The Feature is a person's now: needs a person on it, a comment saying why and naming the pull request, the Status note saying Waiting on you, and the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under the same headline.
+// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under the headline the Status note is to say; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment saying why and naming the pull request.
 async function handOver(
 	deps: Deps,
 	of: HandingOver,
@@ -2834,12 +2955,12 @@ async function handOver(
 	// the pull request body as it is to stay, its mark in it
 	body: string
 ): Promise<void> {
-	const { feature, note, signals } = of;
+	const { feature, note } = of;
 	const { why, sentence, cause, section, next } = ask;
 	note({ kind: 'handed', to: 'human', why });
-	await signals.on('human');
 	const tickets = await deps.tracker.tickets(feature.id);
-	await askAPerson(deps, feature, {
+	await deps.codeHost.editBody(pull, withHeadline(body, headline('waiting', sentence)));
+	const asking: Asking = {
 		ask: {
 			sentence,
 			cause,
@@ -2848,9 +2969,8 @@ async function handOver(
 		},
 		tickets: noteTickets(feature, tickets, of.built),
 		session: of.session
-	});
-	// the body says what the Status note now says
-	await deps.codeHost.editBody(pull, withHeadline(body, headline('waiting', sentence)));
+	};
+	await letGo(deps, feature, handedEnd(feature.id, 'human', asking), note);
 	deps.say(`${hash(feature.id)}: handed to a person, ${why}`);
 }
 
@@ -2992,7 +3112,6 @@ interface RevisitRun {
 	readonly session: string;
 	readonly round: number;
 	readonly note: Note;
-	readonly signals: FeatureSignals;
 }
 
 // What one pass's rounds are: the ledger step they are logged under and shown as, their limits, and the attempt branch a round that does not finish is kept on.
@@ -3105,10 +3224,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		},
 		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault.
 		push: async (summary: string, usd: number) => {
-			const of = { feature: feature.id, note, signals: o.signals };
+			const of = { feature: feature.id, note };
 			let pushed: PushEnd;
 			try {
-				pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+				pushed = await pushBranch(deps, tree, of, pass.carries);
 			} catch (fault) {
 				// the commit is dropped, with no attempt branch: a branch ahead of the Code host's would leave the draft alone, and its trailer would count as a round used. The fix runs again after the pause.
 				if (fault instanceof RateLimit) await tree.revert(before);
@@ -3248,7 +3367,7 @@ async function resolveConflicting(
 	if (!(await tree.behindBase())) return leftAlone(deps, pull, `its branch holds ${tree.at.base}`);
 	const base = tree.at.base;
 	const handing = (session: string | null) =>
-		tree.built().then((built) => ({ feature, note, signals, built, session, base }));
+		tree.built().then((built) => ({ feature, note, built, session, base }));
 	// counted from the branch, so neither a new run nor taking needs a person off resets it
 	const used = await tree.conflictFixes();
 	const rounds = setup.limits.conflictFixRounds;
@@ -3268,52 +3387,47 @@ async function resolveConflicting(
 		`${hash(feature.id)}: ${pull.url} conflicts with ${base}, Conflict fix ${String(round)}`
 	);
 	await signals.on('working');
-	let limited = false;
-	try {
-		const got = await conflictFixRound(deps, setup, {
-			feature,
-			tree,
-			pull,
-			session,
-			round,
-			note,
-			signals
-		});
-		// every Conflict fix that ran says so in the body, the one that gave up too
-		const ran = (
-			f: Pick<ConflictFix, 'outcome' | 'summary' | 'files' | 'usd'>,
-			conflicting: boolean
-		) => withConflictFix(draft.body, setup.baseBranch, { round, ...f }, conflicting);
-		if (got.kind === 'fixed') {
-			const body = ran(
-				{ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd },
-				false
-			);
-			await deps.codeHost.editBody(pull, body);
-			await noteConflicts(deps, setup, pull, body);
-		} else if (got.kind === 'gaveUp') {
-			const why = `Conflict fix ${String(round)} gave up: ${got.why}`;
-			const tried = { files: got.conflicting, side: got.side };
-			const body = ran(
-				{
-					outcome: 'gave up',
-					summary: `It gave up: ${got.why}${got.why.endsWith('.') ? '' : '.'}`,
-					files: got.conflicting,
-					usd: got.usd
-				},
-				true
-			);
-			await handOverConflicts(deps, setup, await handing(session), pull, why, tried, body);
-		}
-		// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
-		return got.kind === 'faulted' ? { ...got, fault: faultAt(got.fault, where.run, note) } : got;
-	} catch (fault) {
-		limited = fault instanceof RateLimit;
-		throw fault;
-	} finally {
-		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
-		if (!limited) await signals.off('working');
+	// a fault, thrown or of the push, leaves working on for the hand-back to let go, and a Rate limit for the end of the pause
+	const got = await conflictFixRound(deps, setup, {
+		feature,
+		tree,
+		pull,
+		session,
+		round,
+		note
+	});
+	// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
+	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
+	// every Conflict fix that ran says so in the body, the one that gave up too
+	const ran = (
+		f: Pick<ConflictFix, 'outcome' | 'summary' | 'files' | 'usd'>,
+		conflicting: boolean
+	) => withConflictFix(draft.body, setup.baseBranch, { round, ...f }, conflicting);
+	if (got.kind === 'gaveUp') {
+		const why = `Conflict fix ${String(round)} gave up: ${got.why}`;
+		const tried = { files: got.conflicting, side: got.side };
+		const body = ran(
+			{
+				outcome: 'gave up',
+				summary: `It gave up: ${got.why}${got.why.endsWith('.') ? '' : '.'}`,
+				files: got.conflicting,
+				usd: got.usd
+			},
+			true
+		);
+		await handOverConflicts(deps, setup, await handing(session), pull, why, tried, body);
+		return got;
 	}
+	if (got.kind === 'fixed') {
+		const body = ran(
+			{ outcome: 'fixed', summary: got.summary, files: got.files, usd: got.usd },
+			false
+		);
+		await deps.codeHost.editBody(pull, body);
+		await noteConflicts(deps, setup, pull, body);
+	}
+	await letGo(deps, feature, revisitLetGo(setup, tree, got), note);
+	return got;
 }
 
 // One Conflict fix from its start: the merge of the base, what came of it, and its Logbook entry.
@@ -3479,15 +3593,14 @@ export type PushEnd =
 // What a push carries: on a fault a Pull-check fix or a Conflict fix is set aside, and a Feedback round's commit too unless an unpushed Ticket's commit lies under it.
 type Carries = 'build' | 'feedbackRound' | 'pullFix' | 'conflictFix';
 
-// Every push of a Feature's branch; a failure is sorted by git, never by the message (ADR 0010).
+// Every push of a Feature's branch; a failure is sorted by git, never by the message (ADR 0010). A branch that moved on the Code host hands the Feature to a person: the caller lets go of it with needs a person and `branchMovedComment`.
 async function pushBranch(
 	deps: Deps,
-	setup: Setup,
 	tree: Worktree,
-	of: { readonly feature: ItemId; readonly note: Note; readonly signals: FeatureSignals },
+	of: { readonly feature: ItemId; readonly note: Note },
 	carries: Carries
 ): Promise<PushEnd> {
-	const { feature, note, signals } = of;
+	const { feature, note } = of;
 	const { branch } = tree.at;
 	try {
 		await deps.codeHost.push(tree.at.folder, branch);
@@ -3511,8 +3624,6 @@ async function pushBranch(
 		const moved = `${branch} moved on the Code host`;
 		note({ kind: 'thrownAway', branch: side, why: moved });
 		note({ kind: 'handed', to: 'human', why: moved });
-		await signals.on('human');
-		await deps.tracker.comment(feature, branchMovedComment(setup.signals, branch, side));
 		deps.say(
 			`${hash(feature)}: handed to a person, ${branch} moved on the Code host; the work is kept on ${side}`
 		);
