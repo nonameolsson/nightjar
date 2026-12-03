@@ -77,7 +77,7 @@ _Avoid_: tracking comment, sticky comment, progress comment
 ### Limits
 
 **Daily limit**:
-What a repo lets Nightjar spend in one day, in its own config. Nightjar sets and keeps it; no one else spends against it.
+What a person lets Nightjar spend in one day in one repo, in their own settings. Only Nightjar spends against it, and each repo counts its own.
 _Avoid_: budget, cap (a cap is one piece of work's), quota
 
 **Usage limit**:
