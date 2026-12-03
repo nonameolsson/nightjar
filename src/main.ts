@@ -146,8 +146,14 @@ export interface Host {
 	readonly prompter?: Prompter;
 	// ends `nightjar ui`, `nightjar intake` and init's wait for the Go; Ctrl-C or SIGTERM unless a spec passes its own
 	readonly stop?: AbortSignal;
+	// ends a run's builds (--once, --watch, `nightjar <id>`) as Ctrl-C does; only Ctrl-C and SIGTERM unless a spec passes its own
+	readonly stopRun?: AbortSignal;
+	// how a run waits, as it pauses or polls; a real timer unless a spec passes its own
+	readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 	// what init's tour waits between two reads of the first Feature; a few seconds unless a spec passes its own
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
+	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
+	readonly now?: () => Date;
 }
 
 export async function runNightjar(
@@ -238,6 +244,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
+	const clock = host.now ?? (() => new Date());
+	const wait = host.sleep ?? sleep;
 	// the HOME the command is given, as the Claude login and config.json are read under it
 	const homeDir = env.HOME ?? homedir();
 	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0018)
@@ -256,7 +264,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			new StatusFile({
 				path: statusPath(at),
 				spend: fileSpend(ledgerPath(at)),
-				now: () => new Date(),
+				now: clock,
 				pid: process.pid,
 				dailyUsd: ready.person.dailyUsd,
 				slots: slotsFor(args.parallel, ready.person),
@@ -286,9 +294,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		for (const lease of [...held]) lease.release();
 	});
 	const stop = new AbortController();
+	if (host.stopRun?.aborted === true) stop.abort();
+	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
 	const live = process.stdout.isTTY
-		? startLive({ root, repo: adapters.repo, out: process.stdout, now: () => new Date() })
+		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
 		: null;
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
@@ -296,7 +306,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const session: Session = heldSession(
 		(req) => runSession(req),
 		spend,
-		() => new Date(),
+		clock,
 		ready.person.dailyUsd
 	);
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
@@ -349,8 +359,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// written on a terminal or not, as the ledger is
 			logbook: fileLogbook(parts.root),
 			openWorktree,
-			now: () => new Date(),
-			sleep,
+			now: clock,
+			sleep: wait,
 			newId: () => randomUUID(),
 			sessionExists: (id) => sessionExists(id, ready.env),
 			say: runSay,
@@ -412,7 +422,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			slotStops.delete(feature)
 		);
 		if (!own.signal.aborted || stop.signal.aborted || got.kind !== 'stopped') return got;
-		const note = noteFor(work.deps.logbook, feature, () => new Date());
+		const note = noteFor(work.deps.logbook, feature, clock);
 		note({ kind: 'stopped' });
 		const tracker = adapters.tracker;
 		try {
@@ -458,7 +468,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
 	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
 		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
-		readyToPublish(draft, new Date(), { conflicts: pass.conflicts === true })
+		readyToPublish(draft, clock(), { conflicts: pass.conflicts === true })
 	);
 	const publish: PublishPass | null = spans
 		? {
@@ -515,9 +525,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(claimBlock === undefined ? {} : { claimPorts: claimBlock }),
 		...(feedback === null ? {} : { feedback }),
 		status,
-		now: () => new Date(),
+		now: clock,
 		say: runSay,
-		sleep,
+		sleep: wait,
 		signal: stop.signal,
 		signals: config.signals,
 		...(pullChecks === null ? {} : { pullChecks }),

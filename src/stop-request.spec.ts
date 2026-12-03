@@ -59,16 +59,21 @@ describe('a Stop between the page and the run', () => {
 	});
 
 	it('never acts on a request whose page gave up long ago: a run started later removes it unanswered', () => {
+		const now = new Date('2026-05-01T12:00:00Z');
 		mkdirSync(stopsFolder(root), { recursive: true });
 		writeFileSync(
 			join(stopsFolder(root), '1.json'),
-			JSON.stringify({ id: 'x', at: new Date(Date.now() - 60_000).toISOString() })
+			JSON.stringify({ id: 'x', at: new Date(now.getTime() - 60_000).toISOString() })
 		);
 		const asked: string[] = [];
-		answerStops([root], (feature) => {
-			asked.push(feature);
-			return true;
-		});
+		answerStops(
+			[root],
+			(feature) => {
+				asked.push(feature);
+				return true;
+			},
+			() => now
+		);
 		expect(asked).toEqual([]);
 		expect(requests()).toEqual([]);
 	});

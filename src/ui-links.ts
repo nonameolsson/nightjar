@@ -35,8 +35,11 @@ export const EXTERNAL = 'target="_blank" rel="noreferrer noopener"';
 // a javascript: link in a pull request url would run on click
 export const safeUrl = (url: string) => /^https?:\/\//.test(url);
 
-// A Feature's Logbook page, its id made safe as one part of the path
-export const featureHref = (id: string) => escapeHtml(`/features/${encodeURIComponent(id)}`);
+// A Feature's Logbook page, its id made safe as one part of the path; `repo` names another repo the person's run builds in, whose Logbook the page reads from that repo's recorded root
+export const featureHref = (id: string, repo?: string) =>
+	escapeHtml(
+		`/features/${encodeURIComponent(id)}${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
+	);
 
 // An id, as a link to its page on the Tracker when the page knows one
 export const idHtml = (id: string, links: Links = NO_LINKS) => {

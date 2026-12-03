@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
-import { runNightjar } from './main.js';
+import { runNightjar, type Host } from './main.js';
 import { readRepos, readRun } from './run.js';
 import { requestStop } from './stop-request.js';
 
@@ -115,13 +115,16 @@ function feature(title: string, body: string): number {
 	return id;
 }
 
-const run = (argv: string[]) =>
+const run = (argv: string[], more: Partial<Host> = {}) =>
 	runNightjar(argv, {
 		os: { platform: 'linux', kernel: '' },
 		cwd: m.root,
 		env,
-		request: ado.request
+		request: ado.request,
+		...more
 	});
+// a fixed moment for a spec that counts the day's spend, so no run crosses midnight
+const NOON = new Date('2026-05-01T12:00:00');
 
 const home = () => env.HOME ?? '';
 const clone = (name: string) => join(home(), '.nightjar', 'repos', ...name.split('/'));
@@ -267,7 +270,7 @@ describe('a run started in its Home repo', () => {
 		mkdirSync(join(ledger, '..'), { recursive: true });
 		writeFileSync(
 			ledger,
-			`${JSON.stringify({ at: new Date().toISOString(), repo: OTHER, feature: '9', ticket: '10', branch: 'factory/9-x', step: 'build', session: 's', costUsd: 5, outcome: 'built' })}\n`
+			`${JSON.stringify({ at: NOON.toISOString(), repo: OTHER, feature: '9', ticket: '10', branch: 'factory/9-x', step: 'build', session: 's', costUsd: 5, outcome: 'built' })}\n`
 		);
 		mkdirSync(join(home(), '.nightjar'), { recursive: true });
 		writeFileSync(
@@ -275,11 +278,73 @@ describe('a run started in its Home repo', () => {
 			json({ repos: [{ name: OTHER, root: clone(OTHER) }] })
 		);
 		const id = feature('One escape', `**Repo:** ${HOME_REPO}`);
-		expect(await run(['--once'])).toBe(1);
+		expect(await run(['--once'], { now: () => NOON })).toBe(1);
 		expect(out.join('\n')).toMatch(/reached the daily limit of \$5\.00/);
 		expect(sessions()).toEqual([]);
 		expect(ado.tagsOf(id)).toContain('factory-go');
 		expect(draftsOn('fabrikam-app')).toHaveLength(0);
+	});
+
+	it('holds one usage-limit pause across every repo: the limit met in another repo’s Session keeps every Slot from taking a Home repo Feature until it resets', async () => {
+		// the Home repo's check runs a while, so its Build is still in its Slot when the other repo's Session meets the limit
+		world(
+			undefined,
+			{ parallel: 2 },
+			{ check: 'echo fabrikam-app >> "$HOME/checks.txt"\nsleep 2' }
+		);
+		const resetsAt = NOON.getTime() / 1000 + 3600;
+		env = {
+			...env,
+			FAKE_CLAUDE_LIMITED_IN: '/other-app-',
+			FAKE_CLAUDE_RESETS_AT: String(resetsAt)
+		};
+		const limited = feature('One escape', '**Repo:** other-app');
+		const first = feature('Two escapes', `**Repo:** ${HOME_REPO}`);
+		const later = feature('Three escapes', `**Repo:** ${HOME_REPO}`);
+		// the run waits out the pause on this sleep, until the spec ends the run; any other wait is short
+		const PAUSE_MS = 3_600_000;
+		let pausing = false;
+		const sleep = (ms: number, signal?: AbortSignal) =>
+			new Promise<void>((done) => {
+				if (ms !== PAUSE_MS) {
+					setTimeout(done, Math.min(ms, 20));
+					return;
+				}
+				pausing = true;
+				if (signal?.aborted === true) done();
+				signal?.addEventListener('abort', () => done(), { once: true });
+			});
+		const stopRun = new AbortController();
+		const running = run(['--watch'], {
+			now: () => NOON,
+			sleep,
+			stopRun: stopRun.signal
+		});
+		await vi.waitFor(
+			() => {
+				expect(pausing).toBe(true);
+			},
+			{ timeout: 50_000, interval: 50 }
+		);
+		// the Home repo's Build already in its Slot ends, and its Slot, now free, takes nothing
+		await vi.waitFor(
+			() => {
+				expect(draftsOn('fabrikam-app')).toHaveLength(1);
+			},
+			{ timeout: 50_000, interval: 50 }
+		);
+		const before = sessions().length;
+		await new Promise((done) => setTimeout(done, 300));
+		expect(sessions()).toHaveLength(before);
+		expect(ado.tagsOf(later)).toEqual(['factory-go']);
+		expect(pushed('fabrikam-app', `factory/${String(later)}-three-escapes`)).toBe(false);
+		stopRun.abort();
+		await running;
+
+		expect(pushed('fabrikam-app', `factory/${String(first)}-two-escapes`)).toBe(true);
+		expect(draftsOn('other-app')).toHaveLength(0);
+		expect(ado.tagsOf(limited)).toContain('factory-go');
+		expect(out.join('\n')).toMatch(/usage limit was reached/);
 	});
 
 	it('builds a Feature of each repo in two Slots at once, each Feature once', async () => {

@@ -283,7 +283,7 @@ describe('the Fleet’s Sweep grid', () => {
 		).toEqual(['60']);
 	});
 
-	it('links the draft pull request of a row, and the Home repo’s Feature to its Logbook alone', async () => {
+	it('links the draft pull request of a row, and each Feature to its Logbook in its own repo', async () => {
 		await sweeping();
 		await open(tracker());
 		await vi.waitFor(async () => {
@@ -292,7 +292,7 @@ describe('the Fleet’s Sweep grid', () => {
 		const grid = gridOf(await get(), '40');
 		expect(cell(rowOf(grid, '51'), 'col-links')).toContain('href="https://code.example/pull/100"');
 		expect(rowOf(grid, '50')).toContain('href="/features/50"');
-		expect(rowOf(grid, '51')).not.toContain('href="/features/');
+		expect(rowOf(grid, '51')).toContain(`href="/features/51?repo=${encodeURIComponent(API)}"`);
 		expect(rowOf(grid, '53')).not.toContain('href="https://code.example');
 	});
 

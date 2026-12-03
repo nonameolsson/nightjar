@@ -64,6 +64,8 @@ export interface FleetRepo {
 	// the repo `nightjar ui` was started in, whose Logbook pages the page serves
 	readonly home: boolean;
 	readonly problem: RepoProblem | null;
+	// a branch's compare view on this repo's own Code host; null where the page has none
+	readonly compare: Links['compare'];
 	readonly builds: readonly Build[];
 	// what its Sessions cost on the local day of the Fleet's `now`
 	readonly spentTodayUsd: number;
@@ -155,6 +157,13 @@ function stateHtml(b: Build, troubles: readonly Trouble[], input: FleetInput): s
 	return `<span class="bmark" data-bstate="${b.state}" aria-hidden="true"></span>${BUILD_STATE_WORDS[b.state]}${trouble}`;
 }
 
+// A Feature's Logbook page in its own repo: the Home repo's at `/features/<id>`, another's with that repo named, which the page reads from its recorded root. None for a repo whose .factory/ the page cannot read.
+export function logbookHref(repo: FleetRepo | undefined, feature: string): string | null {
+	if (repo === undefined) return null;
+	if (repo.home) return featureHref(feature);
+	return repo.root === null || repo.problem !== null ? null : featureHref(feature, repo.name);
+}
+
 const outLink = (href: string, text: string, title: string) =>
 	`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 
@@ -186,12 +195,13 @@ function row(
 	const { links } = input;
 	const standing = repo.standingOf(b.feature);
 	const title = b.title ?? '';
-	const href = `${featureHref(b.feature)}#${buildAnchor(b.nth)}`;
+	const book = logbookHref(repo, b.feature);
 	const shown = title === '' ? 'Logbook' : title;
-	// the Logbook pages are the Home repo's: another repo's Build names its Feature without a link that would open an empty page
-	const name = repo.home
-		? `<a class="open" href="${href}" title="Open the Logbook of ${escape(title === '' ? b.feature : title)} at its ${ordinal(b.nth)} Build">${escape(shown)}</a>`
-		: escape(title === '' ? idText(b.feature) : title);
+	// each Build opens its Feature's Logbook in its own repo, at that Build; a repo the page cannot read names its Feature without a link that would open an empty page
+	const name =
+		book === null
+			? escape(title === '' ? idText(b.feature) : title)
+			: `<a class="open" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook of ${escape(title === '' ? b.feature : title)} at its ${ordinal(b.nth)} Build">${escape(shown)}</a>`;
 	// a running Build counts in the browser, as the Table's does, so the row stays the same between events
 	let time = '';
 	if (b.state === 'building' && b.startedAt !== null)
@@ -206,8 +216,9 @@ function row(
 	const out: string[] = [];
 	if (b.pullUrl !== null && safeUrl(b.pullUrl))
 		out.push(outLink(b.pullUrl, 'pull request', 'Open the draft pull request'));
+	// the branch is pushed to the Build's own repo, so its compare view is that repo's
 	const compare =
-		b.state === 'building' && b.branch !== null ? links.compare(b.branch, b.base) : null;
+		b.state === 'building' && b.branch !== null ? repo.compare(b.branch, b.base) : null;
 	if (compare !== null) out.push(outLink(compare, 'compare', "Compare the Feature's branch"));
 	return (
 		`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${troubles.length === 0 ? '' : ` data-trouble="${troubles.join(' ')}"`}${standing === null ? '' : ` data-standing="${standing}"`}${b.base === null ? '' : ` data-base="${escape(b.base)}"`}${b.startedAt === null ? '' : ` data-started="${escape(b.startedAt)}"`}${place.sweep === null ? '' : ` data-sweep="${escape(place.sweep)}"`} data-order="${String(place.order)}" data-group="${String(place.group)}">` +
@@ -385,10 +396,12 @@ function heading(group: number, { repo, build: b }: Line, input: FleetInput): st
 	const standing = repo.standingOf(b.feature);
 	const title = b.title ?? '';
 	const text = title === '' ? idText(b.feature) : title;
-	// as a row names its Feature: only the Home repo's links to its Logbook
-	const name = repo.home
-		? `<a class="open" href="${featureHref(b.feature)}" title="Open the Logbook of ${escape(text)}">${escape(title === '' ? 'Logbook' : title)}</a>`
-		: escape(text);
+	// as a row names its Feature, linked to its Logbook in its own repo
+	const book = logbookHref(repo, b.feature);
+	const name =
+		book === null
+			? escape(text)
+			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(title === '' ? 'Logbook' : title)}</a>`;
 	return (
 		`<tr class="ghead" data-ghead="${String(group)}" hidden${standing === null ? '' : ` data-standing="${standing}"`}>` +
 		`<th colspan="${String(columnsOf(input).length)}" scope="colgroup"><div class="cell">${idHtml(b.feature, input.links)}<span class="clip" title="${escape(text)}">${name}</span>${standing === null ? '' : `<span class="gstate">${input.standingWords[standing]}</span>`}<span class="clip grepo" title="${escape(repo.name)}">${escape(repo.name)}</span></div></th>` +
@@ -433,11 +446,12 @@ function gridRow(
 	const { links } = input;
 	const b = latest?.build;
 	const standing = (latest?.repo ?? repo)?.standingOf(row.feature) ?? null;
-	const home = (latest?.repo ?? repo)?.home === true;
+	const book = logbookHref(latest?.repo ?? repo, row.feature);
 	const text = row.title === '' ? idText(row.feature) : row.title;
-	const name = home
-		? `<a class="open" href="${featureHref(row.feature)}" title="Open the Logbook of ${escape(text)}">${escape(row.title === '' ? 'Logbook' : row.title)}</a>`
-		: escape(text);
+	const name =
+		book === null
+			? escape(text)
+			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(row.title === '' ? 'Logbook' : row.title)}</a>`;
 	const named = row.repo ?? 'no Repo line';
 	const out: string[] = [];
 	if (b?.pullUrl != null && safeUrl(b.pullUrl))

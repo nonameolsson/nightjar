@@ -175,6 +175,8 @@ interface FleetOptions {
 	readonly limits?: FleetLimits;
 	// whether the rows offer Retry and Hand back
 	readonly actions?: boolean;
+	// the links of another repo the run builds in, from its own factory.json; left out, read with no origin remote
+	readonly linksOf?: (root: string) => Links;
 }
 
 const clock = (iso: string) =>
@@ -2048,6 +2050,7 @@ function fleetRepos(
 		root: at,
 		home: false,
 		problem,
+		compare: () => null,
 		builds: queuedOnly(queue),
 		spentTodayUsd: 0,
 		standingOf
@@ -2060,6 +2063,7 @@ function fleetRepos(
 				root: k.root,
 				home: true,
 				problem: null,
+				compare: links.compare,
 				builds: readBuilds(k.root, view, {
 					signals: links.signals,
 					queue,
@@ -2085,6 +2089,8 @@ function fleetRepos(
 				root: k.root,
 				home: false,
 				problem: null,
+				// its branches are pushed to its own Code host, which its own factory.json names
+				compare: (fleet.linksOf ?? ((at) => linksFor(at, null)))(k.root).compare,
 				builds: readBuilds(k.root, own, {
 					signals: links.signals,
 					queue,
@@ -2921,14 +2927,19 @@ export function logbookPage(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
-	summaryOf?: (session: LoggedSession) => SessionView['lines']
+	summaryOf?: (session: LoggedSession) => SessionView['lines'],
+	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
+	repo?: string
 ): string {
+	const events = escape(
+		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
+	);
 	return shell(
 		`nightjar: ${titleOf(book.feature, view)}Logbook of ${idText(book.feature)}`,
 		'Logbook',
 		logbookMain(book, view, links, summaryOf),
 		links,
-		`${featureHref(book.feature)}/events`
+		events
 	);
 }
 
@@ -3009,6 +3020,20 @@ function featuresListed(last: Upcoming | null): Set<string> {
 
 export function startUi(o: UiOptions): Promise<Ui> {
 	const origin = originOf(o.root);
+	// each other repo's origin remote, read once, as the Home repo's is; its factory.json is read again on each drawing
+	const origins = new Map<string, string | null>();
+	const linksOf = (at: string): Links => {
+		if (!origins.has(at)) origins.set(at, originOf(at));
+		return linksFor(at, origins.get(at) ?? null);
+	};
+	// Another repo the person's runs build in, by the name the Fleet gives it: only a recorded repo's root is ever read, never a path from the request. Null for a name no record holds.
+	const otherRoot = (name: string): string | null =>
+		(o.repos?.() ?? []).find((r) => r.root !== o.root && r.name === name)?.root ?? null;
+	const factoryAt = (at: string) =>
+		readFactory(at, {
+			...(o.alive === undefined ? {} : { alive: o.alive }),
+			...(o.now === undefined ? {} : { now: o.now })
+		});
 	const factoryNow = () =>
 		readFactory(o.root, {
 			...(o.alive === undefined ? {} : { alive: o.alive }),
@@ -3076,12 +3101,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
 				now: clockNow(),
 				actions: o.signals !== undefined,
+				linksOf,
 				...(o.alive === undefined ? {} : { alive: o.alive }),
 				...(o.limits === undefined ? {} : { limits: o.limits })
 			}
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(readLogbook(o.root, feature), factoryNow(), linksFor(o.root, origin));
+	// a Feature's Logbook in another repo the run builds in, read from that repo's root
+	const otherLogbookNow = (feature: string, at: string) =>
+		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at));
 	const send = (res: ServerResponse, panels: string) =>
 		res.write(`data: ${JSON.stringify(panels)}\n\n`);
 
@@ -3233,11 +3262,31 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const path = req.url.slice('/features/'.length).split(/[?#]/)[0] ?? '';
 			const [raw = '', events, ...more] = path.split('/');
 			const id = featureId(raw);
+			// `?repo=<name>`: the Logbook of a Build in another repo the run builds in, read from that repo's recorded root
+			const repo = searchOf(req.url).get('repo');
+			const at = repo === null ? null : otherRoot(repo);
 			if (more.length > 0 || (events !== undefined && events !== 'events')) {
 				res.writeHead(404).end();
 			} else if (id === null) {
 				res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
 				res.end('Not a Feature id\n');
+			} else if (repo !== null && at === null) {
+				res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+				res.end('No such repo in this run\n');
+			} else if (repo !== null && at !== null) {
+				if (events !== undefined) {
+					listen(res, `/features/${id}?repo=${repo}`, () => otherLogbookNow(id, at));
+				} else {
+					html(res, 200, true);
+					const page = logbookPage(
+						readLogbook(at, id),
+						factoryAt(at),
+						linksOf(at),
+						undefined,
+						repo
+					);
+					res.end(req.method === 'HEAD' ? undefined : page);
+				}
 			} else if (events !== undefined) {
 				listen(res, `/features/${id}`, () => logbookNow(id));
 			} else {
@@ -3254,8 +3303,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end('Not a Session id\n');
 				return;
 			}
-			const session = readSession(o.root, id);
-			const links = linksFor(o.root, origin);
+			// a Session of the Home repo, else of another repo the run builds in, whose Logbook links to it; a Session id is the run's own and names one Session wherever it ran
+			let session = readSession(o.root, id);
+			let links = linksFor(o.root, origin);
+			for (const r of session === null ? (o.repos?.() ?? []) : []) {
+				if (r.root === o.root) continue;
+				session = readSession(r.root, id);
+				if (session === null) continue;
+				links = linksOf(r.root);
+				break;
+			}
 			html(res, session === null ? 404 : 200, false);
 			const page = session === null ? noSessionPage(id, links) : sessionPage(session, links);
 			res.end(req.method === 'HEAD' ? undefined : page);

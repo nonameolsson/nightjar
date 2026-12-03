@@ -241,9 +241,9 @@ describe('the Fleet’s filters and grouping, as served', () => {
 		expect(first).toContain(`data-standing="${standing?.[1] ?? ''}"`);
 		expect(first).toContain(`<span class="gstate">${standing?.[2] ?? ''}</span>`);
 		expect(first).toContain(HOME);
-		// only the Home repo's Feature links to its Logbook
+		// each Feature links to its Logbook in its own repo
 		expect(first).toContain('href="/features/11"');
-		expect(heads[1]?.[0]).not.toContain('href="/features/21"');
+		expect(heads[1]?.[0]).toContain('href="/features/21?repo=contoso%2FFabrikam%2Fapi"');
 	});
 });
 

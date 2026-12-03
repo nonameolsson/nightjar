@@ -32,15 +32,15 @@ afterEach(async () => {
 	for (const dir of made) rmSync(dir, { recursive: true, force: true });
 });
 
-// a repo's folder with its own factory.json
-function repo(): string {
+// a repo's folder with its own factory.json, on GitHub's o/app unless it names its own Code host
+function repo(codeHost: Record<string, unknown> = { type: 'github', repo: 'o/app' }): string {
 	const root = mkdtempSync(join(tmpdir(), 'nightjar-fleet-repos-'));
 	made.push(root);
 	writeFileSync(
 		join(root, 'factory.json'),
 		JSON.stringify({
 			tracker: { type: 'github', repo: 'o/app' },
-			codeHost: { type: 'github', repo: 'o/app' },
+			codeHost,
 			check: 'npm run check',
 			allowedCommands: ['npm run check']
 		})
@@ -186,7 +186,7 @@ describe('the Fleet over several repos', () => {
 		expect(rowOf(await get(), HOME, '1')).toContain('Failed');
 	});
 
-	it('links the Home repo’s Builds to its Logbook pages and no other repo’s, which this page cannot open', async () => {
+	it('opens each Build’s Logbook in its own repo, at that Build, and the Logbook page reads it from that repo', async () => {
 		const [app, api] = [repo(), repo()];
 		built(app, '1', 60, 5);
 		built(api, '2', 60, 5);
@@ -196,7 +196,47 @@ describe('the Fleet over several repos', () => {
 		]);
 		const page = await get();
 		expect(rowOf(page, HOME, '1')).toContain('href="/features/1#build-1"');
-		expect(rowOf(page, API, '2')).not.toContain('href="/features/');
+		const href = '/features/2?repo=contoso%2FFabrikam%2Fapi';
+		expect(rowOf(page, API, '2')).toContain(`href="${href}#build-1"`);
+
+		// the page reads the api repo's Logbook, which the Home repo does not hold, and follows it live there
+		const book = await get(href);
+		expect(book).toContain('out of budget');
+		expect(book).toContain(`data-events="/features/2/events?repo=contoso%2FFabrikam%2Fapi"`);
+		expect(await get('/features/2')).not.toContain('out of budget');
+		const events = await fetch(
+			`http://127.0.0.1:${String(ui?.port)}/features/2/events?repo=contoso%2FFabrikam%2Fapi`
+		);
+		expect(events.headers.get('content-type')).toBe('text/event-stream');
+		const first = await (events.body as ReadableStream<Uint8Array>).getReader().read();
+		expect(new TextDecoder().decode(first.value)).toContain('out of budget');
+		await events.body?.cancel().catch(() => undefined);
+
+		// only a repo the run records is read: a name it does not hold, or a path, is no page
+		const unknown = await fetch(
+			`http://127.0.0.1:${String(ui?.port)}/features/2?repo=${encodeURIComponent(api)}`
+		);
+		expect(unknown.status).toBe(404);
+		await unknown.body?.cancel();
+	});
+
+	it('links a Building Build in another repo to its branch’s compare view on that repo’s own Code host', async () => {
+		const [app, api] = [repo(), repo({ type: 'github', repo: 'o/api' })];
+		built(app, '1', 30, null);
+		inASlot(app, '1');
+		built(api, '3', 30, null);
+		inASlot(api, '3');
+		await open([
+			{ name: HOME, root: app },
+			{ name: API, root: api }
+		]);
+		const page = await get();
+		expect(rowOf(page, HOME, '1')).toContain(
+			'href="https://github.com/o/app/compare/main...factory/1"'
+		);
+		const other = rowOf(page, API, '3');
+		expect(other).toContain('href="https://github.com/o/api/compare/main...factory/3"');
+		expect(other).not.toContain('github.com/o/app/compare');
 	});
 
 	it('lists a repo whose run is off from its .factory/, and the Queue from the Tracker by each Feature’s Repo line', async () => {
