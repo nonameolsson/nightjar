@@ -22,6 +22,7 @@ import {
 	handedOver,
 	letGo,
 	LIMITS,
+	payOwedWrites,
 	pullFixLimits,
 	type Deps,
 	type NoteWrite,
@@ -92,7 +93,8 @@ import type { Served } from './serve.js';
 import type { Doing, Happened } from './status.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import { attemptBranch, branchFor, openWorktree, type OpenWorktree } from './worktree.js';
-import type { LogbookEntry } from './logbook.js';
+import { noteFor, type LogbookEntry } from './logbook.js';
+import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
 
 // What the pull request says of each axis when only Spec ran, as the base branch of these worlds has no rules file.
@@ -8895,11 +8897,15 @@ describe('the Status note', () => {
 		const got = await buildFeature({ ...deps(world), tracker, say }, setup(world), '1');
 		expect(got.kind).toBe('pull');
 		const failed = said.filter((l) => l.includes('could not write its Status note'));
-		// the start, each Ticket's start and end, and the pull request
-		expect(failed).toHaveLength(6);
+		// the start, and each Ticket's start and end
+		expect(failed).toHaveLength(5);
 		expect(new Set(failed)).toEqual(
 			new Set(['#1: could not write its Status note: the Tracker is down'])
 		);
+		// the end, written as the run lets go: owed
+		expect(said.filter((l) => l.includes('owes its Status note'))).toEqual([
+			'#1: owes its Status note: the Tracker is down'
+		]);
 		expect(world.tracker.note('1')).toBeUndefined();
 	});
 
@@ -9335,13 +9341,17 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 });
 
 describe('a run lets go of a Feature, working last', () => {
-	// the Tracker's writes on the Feature as it sees them, in order: the Status note, each Signal as +name or -name, and each comment; `refuse` names a write it refuses
-	const watched = (world: World, refuse?: string) => {
+	// the Tracker's writes on the Feature as it sees them, in order: the Status note, each Signal as +name or -name, and each comment; `refuse` names a write it refuses, the first `times` times it is made
+	const watched = (world: World, refuse?: string, times = Infinity) => {
 		const writes: string[] = [];
+		let refused = 0;
 		const { addSignal, removeSignal, comment, statusNote, ...rest } = world.tracker;
 		const seen = async (id: string, write: string, make: () => Promise<unknown>) => {
 			if (id !== '1') return make();
-			if (write === refuse) throw new Error(`the Tracker refused ${write}`);
+			if (write === refuse && refused < times) {
+				refused += 1;
+				throw new Error(`the Tracker refused ${write}`);
+			}
 			const got = await make();
 			writes.push(write);
 			return got;
@@ -9441,7 +9451,7 @@ describe('a run lets go of a Feature, working last', () => {
 		expect(writes).not.toContain('-working');
 		expect(world.tracker.note('1')?.split('\n')[1]).toMatch(/^\*\*Waiting on you\*\*/);
 		expect(world.tracker.said('1')).toHaveLength(1);
-		expect(said).toContain('#1: could not set its Signal: the Tracker refused +needsInfo');
+		expect(said).toContain('#1: owes its Signal: the Tracker refused +needsInfo');
 	});
 
 	describe('letGo', () => {
@@ -9532,6 +9542,168 @@ describe('a run lets go of a Feature, working last', () => {
 				letGo({ ...deps(world), tracker }, { id: '1' }, { signal: 'go', note: null })
 			).rejects.toBeInstanceOf(RateLimit);
 			expect(world.tracker.signalsOf('1')).toEqual(['working']);
+		});
+	});
+
+	describe('a write the Tracker refused is owed', () => {
+		const NOW = new Date(2026, 9, 30, 9);
+		const NOTE_WRITE: NoteWrite = {
+			state: 'waiting',
+			sentence: 'Nightjar needs you.',
+			tickets: [],
+			pull: null,
+			next: null,
+			session: null
+		};
+
+		// a run's seams, over `tracker`, that never builds and stops after one pass
+		const queueOf = (world: World, tracker: Tracker, said: string[] = []): QueueDeps => {
+			const stop = new AbortController();
+			return {
+				tracker,
+				logbook: world.logbook,
+				person: 'ann',
+				build: () => Promise.reject(new Error('no build in this spec')),
+				status: deps(world).status,
+				now: () => NOW,
+				say: (line) => said.push(line),
+				sleep: () => {
+					stop.abort();
+					return Promise.resolve();
+				},
+				signal: stop.signal,
+				signals: DEFAULT_SIGNAL_NAMES
+			};
+		};
+
+		const logged = (world: World, kind: 'owed' | 'paid') =>
+			world.logbook.all().filter((e) => e.kind === kind);
+
+		// a build that stops on its setup command, whose needs info the Tracker refuses `times` times
+		const refusedSignal = async (
+			world: World,
+			times: number,
+			tracker = watched(world, '+needsInfo', times)
+		) => {
+			world.setupOk = false;
+			await buildFeature(
+				{ ...deps(world), tracker: tracker.tracker },
+				setup(world, { setupCommand: 'make deps' }),
+				'1'
+			);
+			return tracker;
+		};
+
+		it('writes it to the Logbook as owed, with what it takes to make it again, and says so once', async () => {
+			const world = makeWorld();
+			const said: string[] = [];
+			const { tracker } = watched(world, '+needsInfo', 1);
+			world.setupOk = false;
+			await buildFeature(
+				{ ...deps(world), tracker, say: (line) => said.push(line) },
+				setup(world, { setupCommand: 'make deps' }),
+				'1'
+			);
+			expect(logged(world, 'owed')).toMatchObject([
+				{
+					feature: '1',
+					what: 'signal',
+					signal: 'needsInfo',
+					why: 'the Tracker refused +needsInfo'
+				}
+			]);
+			expect(said.filter((line) => line.includes('owes its'))).toEqual([
+				'#1: owes its Signal: the Tracker refused +needsInfo'
+			]);
+		});
+
+		it('makes it on the next tick, and writes paid', async () => {
+			const world = makeWorld();
+			await refusedSignal(world, 1);
+			expect(world.tracker.signalsOf('1')).toEqual(['working']);
+
+			const later = watched(world);
+			expect(await queue(queueOf(world, later.tracker), true)).toBe(0);
+
+			expect(later.writes).toEqual(['+needsInfo', '-go', '-working']);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			expect(logged(world, 'paid')).toMatchObject([{ feature: '1', what: 'signal' }]);
+			expect(owedOf(world.logbook.read('1') ?? [])).toBeNull();
+		});
+
+		it('keeps a write the Tracker refuses again owed, and tries it on the following tick', async () => {
+			const world = makeWorld();
+			// the build's own write is the first refusal, the first tick's the second
+			const tracker = await refusedSignal(world, 2);
+			const said: string[] = [];
+
+			await queue(queueOf(world, tracker.tracker, said), true);
+			expect(world.tracker.signalsOf('1')).toEqual(['working']);
+			expect(logged(world, 'paid')).toEqual([]);
+			expect(tracker.writes).not.toContain('-working');
+			expect(said).toContain('#1: owes its Signal: the Tracker refused +needsInfo');
+
+			await queue(queueOf(world, tracker.tracker), true);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			expect(logged(world, 'paid')).toMatchObject([{ what: 'signal' }]);
+		});
+
+		it('takes working off only once every write owed before it has landed', async () => {
+			const world = makeWorld();
+			await world.tracker.addSignal('1', 'working');
+			const note = noteFor(world.logbook, '1', () => NOW);
+			const first = watched(world, 'note');
+			await letGo(
+				{ ...deps(world), tracker: first.tracker },
+				{ id: '1' },
+				{ signal: 'needsInfo', note: NOTE_WRITE, comment: 'Look here.' },
+				note
+			);
+			expect(first.writes).toEqual(['+needsInfo', '-go', 'comment']);
+			const owed = owedOf(world.logbook.read('1') ?? []);
+			if (owed === null) throw new Error('the Status note should be owed');
+			expect(owed).toMatchObject({ whats: ['note'], note: { sentence: 'Nightjar needs you.' } });
+
+			const refused = watched(world, 'note');
+			expect(
+				await payOwedWrites({ ...deps(world), tracker: refused.tracker }, { id: '1' }, owed, note)
+			).toEqual([{ what: 'note', why: 'the Tracker refused note' }]);
+			expect(refused.writes).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toContain('working');
+			expect(logged(world, 'paid')).toEqual([]);
+
+			const lands = watched(world);
+			expect(
+				await payOwedWrites({ ...deps(world), tracker: lands.tracker }, { id: '1' }, owed, note)
+			).toEqual([]);
+			expect(lands.writes).toEqual(['note', '-working']);
+			expect(logged(world, 'paid')).toMatchObject([{ what: 'note' }]);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+		});
+
+		it('owes the comment of a hand-back after a fault when the Tracker refuses it, instead of saying nothing', async () => {
+			const world = makeWorld();
+			world.settle = (req) => {
+				if (req.kind === 'build') throw new Error('the disk is full');
+				return undefined;
+			};
+			const said: string[] = [];
+			const { tracker } = watched(world, 'comment', 1);
+			await buildOne(queueOf(world, tracker, said), { id: '1', title: 'One escape' }, () =>
+				buildFeature({ ...deps(world), tracker }, setup(world), '1')
+			);
+
+			expect(logged(world, 'owed')).toMatchObject([
+				{ what: 'comment', why: 'the Tracker refused comment' }
+			]);
+			expect(owedOf(world.logbook.read('1') ?? [])?.comment).toContain('the disk is full');
+			expect(said).toContain('#1: owes its comment: the Tracker refused comment');
+			expect(world.tracker.said('1')).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toEqual(['working', 'needsInfo']);
+
+			await queue(queueOf(world, tracker), true);
+			expect(world.tracker.said('1')).toHaveLength(1);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		});
 	});
 });

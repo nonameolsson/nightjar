@@ -45,7 +45,8 @@ import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import type { Env } from './git.js';
 import { stopClause, type FixStop } from './fix-stop.js';
-import { noteFor, type Logbook, type Note } from './logbook.js';
+import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
+import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
 import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
 import {
@@ -507,7 +508,8 @@ export async function payRateLimit(
 	feature: ItemId,
 	pause: Pause,
 	owed: PausedNote,
-	until: string
+	until: string,
+	note?: Note
 ): Promise<LetGoFailure[]> {
 	return letGo(
 		deps,
@@ -523,7 +525,8 @@ export async function payRateLimit(
 				next: pausedStep(true),
 				session: owed.session
 			}
-		}
+		},
+		note
 	);
 }
 
@@ -799,19 +802,81 @@ export interface FeatureEnd {
 
 // A write letting go of a Feature could not make, and why.
 export interface LetGoFailure {
-	readonly what: 'note' | 'signal' | 'comment' | 'working';
+	readonly what: OwedWrite;
 	readonly why: string;
 }
 
-const LET_GO_WRITES: Record<LetGoFailure['what'], string> = {
-	note: 'write its Status note',
-	signal: 'set its Signal',
-	comment: 'post its comment',
-	working: 'take the working Signal off'
+// What a write is called when the run owes it.
+const OWED_NAMES: Record<OwedWrite, string> = {
+	note: 'Status note',
+	signal: 'Signal',
+	comment: 'comment',
+	working: 'working Signal off'
 };
 
-// Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is said and answered, never thrown, and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go. `note`, when given, writes each Signal to the Feature's Logbook.
+// The terminal's word that a write is still owed.
+const saidOwed = (deps: Pick<Deps, 'say'>, feature: ItemId, { what, why: reason }: LetGoFailure) =>
+	deps.say(`${hash(feature)}: owes its ${OWED_NAMES[what]}: ${reason}`);
+
+// What it takes to make an owed write again, from the end that was being written.
+function owedPayload(what: OwedWrite, end: FeatureEnd) {
+	if (what === 'note' && end.note !== null) return { note: end.note };
+	if (what === 'signal' && end.signal !== null) return { signal: end.signal };
+	if (what === 'comment' && end.comment !== undefined) return { comment: end.comment };
+	return {};
+}
+
+// Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is never thrown and never silent: the terminal says the run owes it, `note` writes it to the Feature's Logbook as `owed` with what is needed to make it again (the run makes it on its next tick, `payOwedWrites`), and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go. `note`, when given, also writes each Signal to the Feature's Logbook.
 export async function letGo(
+	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	feature: Pick<Feature, 'id'>,
+	end: FeatureEnd,
+	note?: Note
+): Promise<LetGoFailure[]> {
+	const failures = await makeEnd(deps, feature, end, note);
+	for (const failure of failures) saidOwed(deps, feature.id, failure);
+	if (note === undefined) return failures;
+	for (const failure of failures) {
+		// a write that failed twice is owed once
+		if (failures.find((f) => f.what === failure.what) !== failure) continue;
+		try {
+			note({
+				kind: 'owed',
+				what: failure.what,
+				why: failure.why,
+				...owedPayload(failure.what, end)
+			});
+		} catch (fault) {
+			deps.say(
+				`${hash(feature.id)}: could not record that it owes its ${OWED_NAMES[failure.what]}: ${why(fault)}`
+			);
+		}
+	}
+	return failures;
+}
+
+// The writes a Feature is owed, made again in the order letting go makes them, working last and only once every one before it landed. A write that lands is written to the Logbook as `paid`; one the Tracker refuses again stays owed, and the terminal says so. A Rate limit is thrown, as `letGo` throws it.
+export async function payOwedWrites(
+	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	feature: Pick<Feature, 'id'>,
+	owed: Owed,
+	note?: Note
+): Promise<LetGoFailure[]> {
+	const end: FeatureEnd = {
+		signal: owed.signal ?? null,
+		note: owed.note ?? null,
+		...(owed.comment === undefined ? {} : { comment: owed.comment })
+	};
+	const failures = await makeEnd(deps, feature, end, note);
+	for (const failure of failures) saidOwed(deps, feature.id, failure);
+	for (const what of owed.whats) {
+		if (!failures.some((f) => f.what === what)) note?.({ kind: 'paid', what });
+	}
+	return failures;
+}
+
+// The writes of an end, in order, and the ones the Tracker refused.
+async function makeEnd(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
@@ -820,11 +885,10 @@ export async function letGo(
 	const { tracker } = deps;
 	const { id } = feature;
 	const failures: LetGoFailure[] = [];
-	const failed = (what: LetGoFailure['what'], reason: string) => {
+	const failed = (what: OwedWrite, reason: string) => {
 		failures.push({ what, why: reason });
-		deps.say(`${hash(id)}: could not ${LET_GO_WRITES[what]}: ${reason}`);
 	};
-	const made = async (what: LetGoFailure['what'], write: () => Promise<unknown>) => {
+	const made = async (what: OwedWrite, write: () => Promise<unknown>) => {
 		try {
 			await write();
 			return true;

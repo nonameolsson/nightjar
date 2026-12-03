@@ -68,6 +68,40 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([stopped]);
 	});
 
+	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'waiting',
+				sentence: 'Nightjar needs you.',
+				tickets: [{ id: '2', title: 'Share it', state: 'waiting', why: 'needs info' }],
+				pull: { url: 'https://example.test/pull/1' },
+				next: ['Answer here.'],
+				session: 'session-1'
+			}
+		});
+		note({ kind: 'paid', what: 'note' });
+		expect(logbook.read('1')).toMatchObject([
+			{
+				kind: 'owed',
+				what: 'note',
+				note: { tickets: [{ id: '2', state: 'waiting' }], next: ['Answer here.'] }
+			},
+			{ kind: 'paid', what: 'note' }
+		]);
+	});
+
+	it('lists the Features that have a Logbook', () => {
+		const logbook = make();
+		logbook.write(started);
+		logbook.write({ ...started, feature: 'PROJ-7' });
+		expect(logbook.features?.()).toEqual(['1', 'PROJ-7']);
+	});
+
 	it('keeps each Feature to its own Logbook', () => {
 		const logbook = make();
 		const other: LogbookEntry = { ...started, feature: 'PROJ-7', branch: 'factory/PROJ-7-other' };

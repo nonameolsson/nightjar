@@ -1,10 +1,11 @@
 // The Logbook (GLOSSARY.md): each decision Nightjar made on a Feature between its Sessions, one append-only file per Feature under .factory/logbook/. The Sessions themselves stay in the ledger; `logbook-reader.ts` joins the two.
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { STOP_CAUSES } from './fix-stop.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { SIGNALS } from './signals.js';
+import type { NoteState } from './status-note.js';
 import type { ItemId } from './tracker.js';
 
 // `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
@@ -14,6 +15,42 @@ const Issue = z.object({
 	problem: z.string(),
 	fix: z.enum(ISSUE_FIXERS).optional(),
 	axis: z.enum(REVIEW_AXES).optional()
+});
+
+// The writes a run owes a Feature when the Tracker refuses them while it lets the Feature go, in the order it makes them.
+export const OWED_WRITES = ['note', 'signal', 'comment', 'working'] as const;
+export type OwedWrite = (typeof OWED_WRITES)[number];
+
+const NOTE_STATES = [
+	'shelf',
+	'queue',
+	'building',
+	'waiting',
+	'paused',
+	'pull',
+	'merged',
+	'stopped'
+] as const satisfies readonly NoteState[];
+
+// A Status note as the run meant to write it (`NoteWrite`), kept so the note owed can be written again whole.
+const OwedNote = z.object({
+	state: z.enum(NOTE_STATES).optional(),
+	until: z.string().optional(),
+	sentence: z.string(),
+	tickets: z
+		.array(
+			z.object({
+				id: z.string(),
+				title: z.string(),
+				state: z.enum(['built', 'building', 'waiting']),
+				why: z.string().optional(),
+				handBack: z.string().optional()
+			})
+		)
+		.readonly(),
+	pull: z.object({ url: z.string() }).nullable(),
+	next: z.array(z.string()).readonly().nullable(),
+	session: z.string().nullable()
 });
 
 // What Nightjar decided, by kind; each kind's own fields beside it.
@@ -136,7 +173,18 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		why: z.string(),
 		passing: z.boolean(),
 		stack: z.string().optional()
-	})
+	}),
+	// the Tracker refused a write the run makes as it lets the Feature go, so the run owes it and makes it on its next tick: `what` is the write, `why` the Tracker's refusal, and the one of `note` (the Status note), `signal` (the Signal the Feature ends on) or `comment` (its text) that matches `what` is what to write again; `working` carries nothing
+	z.object({
+		kind: z.literal('owed'),
+		what: z.enum(OWED_WRITES),
+		why: z.string(),
+		note: OwedNote.optional(),
+		signal: z.enum(['go', 'needsInfo', 'human']).optional(),
+		comment: z.string().optional()
+	}),
+	// the run made a write the Logbook says it owed
+	z.object({ kind: z.literal('paid'), what: z.enum(OWED_WRITES) })
 ]);
 
 export type Decision = z.infer<typeof DecisionSchema>;
@@ -165,6 +213,8 @@ export interface Logbook {
 	write(entry: LogbookEntry): void;
 	// the Feature's entries, oldest first; null when the Feature has no Logbook at all
 	read(feature: ItemId): readonly LogbookEntry[] | null;
+	// the Features that have a Logbook; a run reads them at its start for the writes an earlier run owed
+	features?(): readonly ItemId[];
 }
 
 export const logbookFolder = (root: string) => join(root, '.factory', 'logbook');
@@ -206,6 +256,15 @@ export function fileLogbook(root: string): Logbook {
 				return null;
 			}
 			return parseLogbook(text);
+		},
+		features: () => {
+			try {
+				return readdirSync(logbookFolder(root))
+					.filter((name) => name.endsWith('.jsonl'))
+					.map((name) => decodeURIComponent(name.slice(0, -'.jsonl'.length)));
+			} catch {
+				return [];
+			}
 		}
 	};
 }

@@ -253,6 +253,18 @@ describe('decisionText', () => {
 	});
 });
 
+describe('decisionText of a write the run owes', () => {
+	it('says the Tracker refused it and the run owes it, then that the run made it', () => {
+		expect(said({ kind: 'owed', what: 'signal', why: 'the Tracker is down' }).line).toBe(
+			'The Tracker refused the Signal write, so the run owes it: the Tracker is down'
+		);
+		expect(said({ kind: 'owed', what: 'working', why: 'a 502' }).line).toBe(
+			'The Tracker refused the removal of the working Signal, so the run owes it: a 502'
+		);
+		expect(said({ kind: 'paid', what: 'comment' }).line).toBe('The run made the comment it owed');
+	});
+});
+
 describe('the outcome of a Review of axes', () => {
 	const logged = (axis: ReviewAxis, outcome: string) => ({
 		id: `${axis}-session`,

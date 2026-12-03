@@ -1,7 +1,7 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
 import { stopClause } from './fix-stop.js';
 import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
-import type { LogbookEntry } from './logbook.js';
+import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { untilText } from './status-note.js';
@@ -42,6 +42,14 @@ const CONFLICT_FIX_END = {
 	pushed: 'pushed its merge',
 	diverged: 'set its merge aside'
 } as const;
+
+// A write the run owes, as a line says it.
+const OWED_TEXT: Readonly<Record<OwedWrite, string>> = {
+	note: 'Status note write',
+	signal: 'Signal write',
+	comment: 'comment',
+	working: 'removal of the working Signal'
+};
 
 const why = (text: string | undefined) => (text === undefined || text === '' ? '' : `: ${text}`);
 
@@ -237,6 +245,12 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
 			};
+		case 'owed':
+			return {
+				line: `The Tracker refused the ${OWED_TEXT[entry.what]}, so the run owes it${why(entry.why)}`
+			};
+		case 'paid':
+			return { line: `The run made the ${OWED_TEXT[entry.what]} it owed` };
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;
 			return entry.stack === undefined
