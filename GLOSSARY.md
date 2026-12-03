@@ -170,6 +170,10 @@ _Avoid_: bot, AI, model, worker
 One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job, trace
 
+**Helper**:
+A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review and the Retro.
+_Avoid_: agent, subagent, worker, sub-session
+
 **Move**:
 One thing the Coding agent does in a Session: a stretch of its own words, or one call of a tool with what came back. A Session is its Moves, in order.
 _Avoid_: step, event, span, action, turn
