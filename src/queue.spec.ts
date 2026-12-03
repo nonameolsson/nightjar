@@ -26,6 +26,7 @@ import {
 	dryRun,
 	featureExit,
 	fixNamed,
+	BACKOFF_MS,
 	PAUSE_MS,
 	publishPass,
 	pullChecksPass,
@@ -1495,6 +1496,23 @@ describe('queue with several Slots', () => {
 					await settle();
 				}
 				expect(s.naps.map((n) => n.ms / 60_000)).toEqual([1, 2, 4, 8, 16, 30, 30]);
+				s.stop.abort();
+				await s.end('2');
+				await run;
+			});
+
+			it('backs off for a limit whose reset time is already behind the clock, doubling on a repeat', async () => {
+				const w = three();
+				const s = slotted(w, 1);
+				const run = queue(w.deps, false);
+				await settle();
+				await s.end('2', limited(0));
+				s.naps[0]?.wake();
+				await settle();
+				await s.end('2', limited(-5));
+				expect(s.naps.map((n) => n.ms)).toEqual([BACKOFF_MS, BACKOFF_MS * 2]);
+				s.naps[1]?.wake();
+				await settle();
 				s.stop.abort();
 				await s.end('2');
 				await run;

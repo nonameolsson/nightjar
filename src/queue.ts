@@ -378,7 +378,7 @@ interface Backoff {
 	ms: number;
 }
 
-// Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time at all backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
+// Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time, or one already past, backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
 async function waitOutPause(
 	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal'>,
 	{ why: reason, resetsAt, rateLimit }: Pause,
@@ -387,7 +387,8 @@ async function waitOutPause(
 	const now = deps.now().getTime();
 	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
 	let ms = reset > 0 ? reset : PAUSE_MS;
-	if (rateLimit === true && resetsAt === undefined) {
+	// a reset already behind the clock means the quota is likely back: back off, so a stale reset or a skewed clock cannot loop
+	if (rateLimit === true && (resetsAt === undefined || reset <= 0)) {
 		ms = Math.min(backoff.ms, PAUSE_MS);
 		backoff.ms = Math.min(backoff.ms * 2, PAUSE_MS);
 	}
