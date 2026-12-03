@@ -2,6 +2,7 @@
 import { join, relative } from 'node:path';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
+import { QUICK_ROUNDS } from './config.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
@@ -18,6 +19,7 @@ import {
 	freshPullChecksPrompt,
 	preflightPrompt,
 	pullChecksPrompt,
+	quickPrompt,
 	readBuildAnswer,
 	readConflictsAnswer,
 	readFeedbackAnswer,
@@ -67,6 +69,8 @@ export interface AgentSetup {
 	// the main checkout, which holds .factory/
 	readonly root: string;
 	readonly check: string;
+	// factory.json's quickCheck, which a fix round runs before it answers
+	readonly quickCheck?: string;
 	readonly allowedCommands: readonly string[];
 	readonly rules?: string;
 	readonly plugins?: readonly string[];
@@ -146,8 +150,12 @@ export interface FixRequest extends Work {
 	// the Session of the work it fixes, which the fix resumes; a Pull-check fix with `fresh` starts a new Session under this id
 	readonly resume: string;
 	readonly round: number;
-	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape
+	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
+	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of QUICK_ROUNDS
+	readonly quick?: string;
+	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
+	readonly outside?: readonly string[];
 	// the most minutes the Session may run, what is left of its work's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
 }
@@ -455,16 +463,27 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	const fix = (req: FixRequest) => {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
-			if (req.of.kind !== 'pullChecks') {
-				return fixPrompt(req.round, setup.limits.fixRounds, setup.check, req.tail);
+			if (req.quick !== undefined) {
+				return quickPrompt(req.round, QUICK_ROUNDS, req.quick, setup.check, req.tail);
 			}
-			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail);
+			if (req.of.kind !== 'pullChecks') {
+				return fixPrompt(
+					req.round,
+					setup.limits.fixRounds,
+					setup.check,
+					req.tail,
+					setup.quickCheck,
+					req.outside
+				);
+			}
+			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
 			return freshPullChecksPrompt({
 				feature: fresh.feature,
 				base: req.at.base,
 				diff: fresh.diff,
 				allowed: setup.allowedCommands,
 				check: setup.check,
+				...(setup.quickCheck === undefined ? {} : { quick: setup.quickCheck }),
 				...(setup.rules === undefined ? {} : { rules: setup.rules }),
 				report: req.tail
 			});

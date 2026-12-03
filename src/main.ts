@@ -18,7 +18,7 @@ import {
 	type FeatureOutcome,
 	type Setup
 } from './build.js';
-import { runCheck } from './check.js';
+import { CHECK_OUTPUT, QUICK_OUTPUT, runCheck } from './check.js';
 import { checkMachine, Refusal, type Ready } from './checks.js';
 import { codingAgent } from './coding-agent.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
@@ -57,6 +57,7 @@ import { slotsFor } from './person-config.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
 import { runRetroCommand } from './retro.js';
+import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
@@ -226,6 +227,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
 
 	const spend = fileSpend(ledgerPath(root));
@@ -276,6 +278,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		worktrees: worktreesFor(env.HOME ?? homedir(), root),
 		baseBranch: ready.baseBranch,
 		check: config.check,
+		...(config.quickCheck === undefined ? {} : { quickCheck: config.quickCheck }),
 		allowedCommands: config.allowedCommands,
 		signals: config.signals,
 		...(ready.rules === null ? {} : { rules: ready.rules }),
@@ -310,7 +313,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		tracker: adapters.tracker,
 		codeHost: adapters.codeHost,
 		codingAgent: codingAgent(setup, session),
-		runCheck: (command, cwd, env) => runCheck(command, cwd, env, config.gate ?? {}),
+		runCheck: (command, cwd, env) =>
+			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: CHECK_OUTPUT }),
+		// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
+		runQuick: (command, cwd, env) =>
+			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: QUICK_OUTPUT }),
 		runSetup: runCheck,
 		serve: startServe,
 		spend,

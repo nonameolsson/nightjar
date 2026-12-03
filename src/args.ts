@@ -20,6 +20,7 @@ export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEAT
        nightjar init [--yes] [--dry-run] [--no-tour] [--check CMD] ...   write factory.json, create the Signal labels, check the logins; asks for the Tracker and Code host, or on a terminal confirms what it guessed and then makes your first Feature and builds it once you give it the Go (--no-tour does not); --yes asks nothing; --dry-run only shows what it would do; --skills only copies the nightjar plugin's skills into .claude/skills
        nightjar create [--dry-run] FILE   make a Feature and its Tickets on the Tracker from a Feature file
        nightjar ui [--port PORT]  serve a read-only page about this repo's builds on http://127.0.0.1:4545 (127.0.0.1 only), read from .factory/
+       nightjar preflight FEATURE  run that Feature's Preflight now, before its Go: setup in the worktree a build would use, then one read-only Session (preflight.usd and preflight.minutes, $1 and 10 by default) that says buildable, questions or out of reach; it changes no Signal and posts no comment, and exits 1 unless buildable
        nightjar retro [--create]  read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/; --create makes it on the Tracker, with no Signal
        nightjar logbook FEATURE [--follow]  print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each transcript's path), read from .factory/; --follow then keeps printing each new decision and the running Session's lines until the build ends
        nightjar logbook --session ID [--full] [--follow]  print one Session: the Coding agent's text and a line per tool call; --full adds each tool result; --follow keeps printing a running Session's new lines until it ends
@@ -61,7 +62,7 @@ export function parseIntakeArgs(argv: readonly string[]): IntakeArgs | string {
 }
 
 export interface Args {
-	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro';
+	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'preflight';
 	readonly feature?: string;
 	// with retro only: make the Feature it proposes on the Tracker
 	readonly create?: boolean;
@@ -91,6 +92,9 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let retro = false;
 	let create = false;
 	let parallel: number | undefined;
+	// with preflight, the Features named are counted rather than picked, so a second one is refused as preflight's own fault
+	const preflight = argv.includes('preflight');
+	const named: string[] = [];
 	const pick = (m: 'watch' | 'once' | 'build' | 'doctor') => {
 		const clash = 'choose one of --watch, --once, a Feature and doctor';
 		if (m === 'doctor') {
@@ -110,6 +114,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === '--once') fault = pick('once');
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
+		else if (a === 'preflight') continue;
 		else if (a === '--create') create = true;
 		else if (a === '--use-api-key') useApiKey = true;
 		else if (a === '--model' || a === '--effort' || a === '--profile') {
@@ -134,12 +139,32 @@ export function parseArgs(argv: readonly string[]): Args | string {
 			parallel = Number(value);
 			i += 1;
 		} else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) {
+			if (preflight) {
+				named.push(a.replace(/^#/, ''));
+				continue;
+			}
 			fault = pick('build');
 			feature = a.replace(/^#/, '');
 		} else return `unknown argument ${a}`;
 		if (fault) return fault;
 	}
 	if (create && !retro) return '--create goes with retro only';
+	if (preflight) {
+		if (chosen.mode !== null || chosen.doctor || retro || named.length > 1)
+			return 'preflight goes with one Feature, and no --watch, --once, doctor or retro';
+		const [one] = named;
+		if (one === undefined) return 'preflight needs one Feature';
+		if (poll !== undefined) return '--poll goes with --watch only';
+		if (parallel !== undefined) return '--parallel goes with --watch and --once only';
+		return {
+			mode: 'preflight',
+			feature: one,
+			useApiKey,
+			...(profile === undefined ? {} : { profile }),
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		};
+	}
 	if (retro) {
 		if (chosen.mode !== null || chosen.doctor)
 			return 'retro goes alone, with no --watch, --once, Feature or doctor';

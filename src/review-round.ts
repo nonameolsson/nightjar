@@ -1,7 +1,5 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer.
-import type { RunCheck } from './check.js';
-import { envOf, type CodingAgent } from './coding-agent.js';
-import type { Env } from './git.js';
+import type { CodingAgent } from './coding-agent.js';
 import type { Declined, Review } from './prompt.js';
 import { modelsOf, type Allowance, type LogEntry } from './spend.js';
 import type { Feature } from './tracker.js';
@@ -18,13 +16,10 @@ export type ReviewRoundEnd =
 // What the round works with: the run's seams and worktree, and how the run shows, logs and fixes a round.
 export interface ReviewRoundContext {
 	readonly codingAgent: Pick<CodingAgent, 'reviewRound'>;
-	readonly runCheck: RunCheck;
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
 	readonly setup: {
 		readonly check: string;
-		readonly env: Env;
-		readonly portEnv?: Readonly<Record<string, string>>;
 		// a round runs on a Ticket's budget
 		readonly limits: { readonly ticketUsd: number };
 	};
@@ -106,14 +101,13 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			log('fixed');
 	}
 
-	const first = await ctx.runCheck(setup.check, tree.at.folder, envOf(setup));
+	// the quick command and then the check run first, in the fix's own hands
 	const fixed = await ctx.fix({
 		ticket: null,
 		name,
 		sessionId: got.sessionId,
 		cap,
 		spent: got.costUsd,
-		check: first,
 		of: { kind: 'reviewRound', ...(ctx.output === undefined ? {} : { output: ctx.output }) }
 	});
 	if (fixed.halt !== undefined) return halted(fixed.halt);

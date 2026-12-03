@@ -274,6 +274,15 @@ describe('loadConfig', () => {
 		expect(refusal()).toContain(`factory.json: ${field}`);
 	});
 
+	it('loads a quick check, sets none by itself, and refuses an empty one', () => {
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('quickCheck');
+		write({ ...VALID, quickCheck: 'npm run typecheck && npm run lint' });
+		expect(loadConfig(root).quickCheck).toBe('npm run typecheck && npm run lint');
+		write({ ...VALID, quickCheck: ' ' });
+		expect(refusal()).toMatch(/^factory\.json: quickCheck: /m);
+	});
+
 	it('refuses an empty setup command', () => {
 		write({ ...VALID, setup: ' ' });
 		expect(refusal()).toMatch(/^factory\.json: setup: /m);

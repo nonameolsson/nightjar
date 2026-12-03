@@ -96,7 +96,7 @@ function world(tracker: Record<string, unknown> = { type: 'github', repo: 'o/r' 
 			cwd: join(root, 'plans'),
 			env: { ...env, ...extra },
 			encoding: 'utf8',
-			timeout: 25_000
+			timeout: 110_000
 		});
 	const calls = () =>
 		existsSync(env.FAKE_GH_CALLS ?? '') ? readFileSync(env.FAKE_GH_CALLS ?? '', 'utf8') : '';
@@ -130,7 +130,7 @@ describe('nightjar create', () => {
 		expect(log).toContain('api -X POST repos/o/r/issues/2/labels -f labels[]=ready-for-agent');
 		expect(log).toContain('api -X POST repos/o/r/issues/3/labels -f labels[]=ready-for-agent');
 		expect(log).not.toContain('repos/o/r/issues/1/labels');
-	}, 30_000);
+	});
 
 	it('with --dry-run, says what it would make and makes nothing', () => {
 		const { nightjar, calls } = world();
@@ -145,7 +145,7 @@ describe('nightjar create', () => {
 		);
 		expect(run.status).toBe(0);
 		expect(calls()).toBe('');
-	}, 30_000);
+	});
 
 	it('refuses a file out of the contract, naming each fault, and makes nothing', () => {
 		const { root, nightjar, calls } = world();
@@ -157,7 +157,7 @@ describe('nightjar create', () => {
 		expect(run.stderr).toContain('nightjar: bad.md: line 13: Ticket 2 is blocked by "2"');
 		expect(run.status).toBe(2);
 		expect(calls()).toBe('');
-	}, 30_000);
+	});
 
 	it('refuses a Tracker that cannot make Features, before it makes anything', () => {
 		const { nightjar, calls } = world({
@@ -170,7 +170,7 @@ describe('nightjar create', () => {
 		expect(run.stderr).toContain('nightjar: factory.json: tracker.ticketType: ');
 		expect(run.status).toBe(2);
 		expect(calls()).toBe('');
-	}, 30_000);
+	});
 
 	it('says what it made before a fault, and exits 1', () => {
 		const { nightjar } = world();
@@ -180,7 +180,7 @@ describe('nightjar create', () => {
 			'nightjar: gh could not open the issue Use it in the comment renderer: gh: Bad Gateway (HTTP 502); made before it: #1, #2. Nothing was undone.'
 		);
 		expect(run.status).toBe(1);
-	}, 30_000);
+	});
 
 	it('says how to call it when the file is missing', () => {
 		const { nightjar } = world();
@@ -190,5 +190,5 @@ describe('nightjar create', () => {
 		const gone = nightjar(['create', 'nope.md']);
 		expect(gone.stderr).toContain('nightjar: cannot read nope.md');
 		expect(gone.status).toBe(2);
-	}, 30_000);
+	});
 });

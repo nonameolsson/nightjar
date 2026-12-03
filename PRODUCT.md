@@ -10,7 +10,7 @@ web
 A developer running Nightjar on their own machine who has queued Features and walked away. They open `nightjar ui` to check on their own runs: what is building, which Ticket is stuck, which draft pull requests are ready. Mostly glancing, sometimes debugging a failed or blocked build.
 
 ## Product Purpose
-Nightjar is a command-line tool that builds a repo's Features with nobody at the keyboard. It reads Tickets from a Tracker (GitHub Issues or Azure DevOps Boards), has a Coding agent (Claude Code) build each one, and opens one draft pull request per Feature on a Code host (GitHub or Azure Repos). The UI (Board, Table and Overview views, served by `nightjar ui`) lets the person see the state of that work without reading terminal logs. Success: the person understands the state of their Queue in seconds and knows what, if anything, needs them.
+Nightjar is a command-line tool that builds a repo's Features with nobody at the keyboard. It reads Tickets from a Tracker (GitHub Issues or Azure DevOps Boards), has a Coding agent (Claude Code) build each one, and opens one draft pull request per Feature on a Code host (GitHub or Azure Repos). The UI (Today, Board, Table and Overview views, served by `nightjar ui`) lets the person see the state of that work without reading terminal logs. Success: the person understands the state of their Queue in seconds and knows what, if anything, needs them.
 
 ## Positioning
 A software factory that runs unattended on the person's own machine and logins, one draft PR per Feature, driven by the Tracker's specs rather than a chat session.
@@ -20,7 +20,7 @@ Local, single-person tool: runs on macOS, Linux or WSL2 with the person's own `g
 
 ## Capabilities and Constraints
 - Domain vocabulary is fixed by `GLOSSARY.md` (Feature, Ticket, Signal, Go, Queue, Workflow, Step, ...); UI copy uses these terms exactly.
-- UI views today: Board, Table, Overview (`src/ui.ts`, `src/ui-command.ts`).
+- UI views today: Today (the landing), Board, Table, Overview (`src/ui.ts`, `src/ui-command.ts`).
 - Hosted/team-wide oversight of many people's Queues is not a goal confirmed here.
 
 ## Brand Commitments

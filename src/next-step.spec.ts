@@ -197,3 +197,61 @@ describe('next steps', () => {
 		expect(got).not.toContain('factory-go');
 	});
 });
+
+describe('a Next step as a page words it', () => {
+	// every line a comment points "above" or "here" with, from every step that has one
+	const pointing = [
+		next.ticketStep(names, 'answer')[0],
+		next.ticketStep(names, 'human')[0],
+		next.featureStopStep(names)[0],
+		next.preflightQuestionsStep(names)[0],
+		next.preflightOutOfReachStep(names)[0],
+		next.pullChecksStep(names)[0],
+		next.reviewStep(names)[0],
+		next.feedbackStep(names)[0],
+		next.faultStep(names, { passing: false })[0]
+	].map((l) => l ?? '');
+
+	it.each(pointing)('words "%s" for where it is shown, with no "above" or "here"', (line) => {
+		for (const details of [true, false]) {
+			const shown = next.pageStepLine(line, { details });
+			expect(shown).not.toBe(line);
+			expect(shown).not.toMatch(/\babove\b|\bhere\b/);
+		}
+	});
+
+	it('points at Details only where the page folds the reason there, else at the comment on the Tracker', () => {
+		const cause = next.featureStopStep(names)[0] ?? '';
+		expect(next.pageStepLine(cause, { details: true })).toBe('Fix the cause under Details.');
+		expect(next.pageStepLine(cause, { details: false })).toBe(
+			"Fix the cause named in Nightjar's comment on the Tracker."
+		);
+		const fault = next.faultStep(names, { passing: false })[0] ?? '';
+		expect(next.pageStepLine(fault, { details: true })).toMatch(
+			/^Fix what the fault under Details/
+		);
+		expect(next.pageStepLine(fault, { details: false })).toMatch(
+			/^Fix what the fault in Nightjar's comment on the Tracker/
+		);
+	});
+
+	it("points the Review's issues and the failing Pull checks at the pull request that holds them", () => {
+		expect(next.pageStepLine(next.reviewStep(names)[0] ?? '', { details: true })).toMatch(
+			/^Read the Review's issues in the pull request and fix/
+		);
+		expect(next.pageStepLine(next.pullChecksStep(names)[0] ?? '', { details: true })).toMatch(
+			/^Read the failing Pull checks on the pull request and fix/
+		);
+	});
+
+	it('keeps a line that is true on the page too, and any line it does not know, as it is', () => {
+		const kept = [
+			// the card lists a Ticket's reason and the waiting Tickets above the Next step
+			next.ticketStep(names, 'retry')[0] ?? '',
+			next.featureAfterRunStep(names, { waiting: true, red: false })[0] ?? '',
+			next.ticketStep(names, 'answer')[1] ?? '',
+			'A line an older Nightjar wrote.'
+		];
+		for (const line of kept) expect(next.pageStepLine(line, { details: true })).toBe(line);
+	});
+});

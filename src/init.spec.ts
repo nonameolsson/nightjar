@@ -451,6 +451,42 @@ describe('nightjar init asks, never guesses', () => {
 		expect(m.readConfig()).toMatchObject({ setup: 'pnpm install --frozen-lockfile' });
 	});
 
+	it('takes the typecheck and lint scripts as the quick check under --yes', async () => {
+		writeFileSync(
+			join(m.root, 'package.json'),
+			'{"scripts":{"typecheck":"tsc","lint":"eslint ."}}'
+		);
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).toMatchObject({
+			check: 'make check',
+			quickCheck: 'npm run typecheck && npm run lint'
+		});
+	});
+
+	it('asks for the quick check with the lint script as the default, and takes none', async () => {
+		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"lint":"eslint ."}}');
+		expect(await init(['github', '', 'github', '', 'make check', 'none', '', ''])).toBe(0);
+		expect(
+			asked.some(
+				(q) => q.includes('Fast command run before the check') && q.includes('[npm run lint]')
+			)
+		).toBe(true);
+		expect(m.readConfig()).not.toHaveProperty('quickCheck');
+	});
+
+	it('writes the quick check the --quick-check flag names', async () => {
+		expect(
+			await init([], {}, ['init', '--yes', '--check', 'make check', '--quick-check', 'make lint'])
+		).toBe(0);
+		expect(m.readConfig()).toMatchObject({ quickCheck: 'make lint' });
+	});
+
+	it('writes no quick check where the repo has no typecheck or lint and none is given', async () => {
+		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"test":"vitest run"}}');
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(m.readConfig()).not.toHaveProperty('quickCheck');
+	});
+
 	it('writes no setup when the repo names none and none is given', async () => {
 		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
 		expect(m.readConfig()).not.toHaveProperty('setup');
@@ -551,7 +587,7 @@ describe('nightjar init asks, never guesses', () => {
 
 	it('offers detected test and lint commands besides the check command, and says what stays denied', async () => {
 		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"check":"x","test":"x","lint":"x"}}');
-		await init(['github', '', 'github', '', '', '', '']);
+		await init(['github', '', 'github', '', '', '', '', '']);
 		expect(asked.find((q) => q.includes('Commands the Coding agent may run'))).toContain(
 			'[npm run check, npm test, npm run lint]'
 		);
@@ -1260,6 +1296,7 @@ describe('nightjar init on a terminal', () => {
 			'nightjar: this is what init will do:',
 			'  GitHub Issues + GitHub, repo o/r',
 			'  check: make check',
+			'  quick check: npm run lint',
 			'  commands the Coding agent may run: make check, npm run lint',
 			'  write:',
 			'    factory.json',
@@ -1882,7 +1919,7 @@ describe('nightjar init on a terminal', () => {
 			]);
 			// the checkout holds only what init wrote; the work is on the branch
 			expect(git(m.root, 'status', '--porcelain')).toBe('?? .gitignore\n?? factory.json');
-		}, 30_000);
+		});
 
 		it('never gives the Go or assigns the Feature itself', async () => {
 			expect(await tour(polls(assign, giveGo))).toBe(0);
@@ -1895,7 +1932,7 @@ describe('nightjar init on a terminal', () => {
 				(c) => c.path.endsWith('/assignees') || JSON.stringify(c.fields).includes('factory-go')
 			);
 			expect(given).toEqual([]);
-		}, 30_000);
+		});
 
 		it('says once each that the Go lacks the assignment and that it is on the Ticket, and waits on', async () => {
 			const wait = polls(() => giveGo('2'), null, giveGo, null, null);
@@ -1939,7 +1976,7 @@ describe('nightjar init on a terminal', () => {
 				'nightjar: to build it again, give the Go again: on #1, remove `needs-info` and add `factory-go` (keep it assigned to you), then run `nightjar --once`'
 			);
 			expect(out.join('\n')).not.toContain('Your draft pull request');
-		}, 30_000);
+		});
 	});
 });
 

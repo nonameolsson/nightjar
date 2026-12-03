@@ -1,4 +1,5 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
+import { stopClause } from './fix-stop.js';
 import type { LogbookEntry } from './logbook.js';
 import type { SignalNames } from './signals.js';
 
@@ -62,6 +63,20 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,
 				more: { label: 'Gate report', text: entry.report }
 			};
+		case 'quickRed':
+			return {
+				line: `Quick check \`${entry.command}\` red, so Quick round ${String(entry.round)} of ${String(entry.rounds)}`,
+				more: { label: 'Quick check output', text: entry.report }
+			};
+		case 'flaky':
+			return {
+				line: `Check red on ${count(entry.tests.length, 'test')} outside the Feature's change, green on its re-run: flaky, so no fix round`,
+				more: { label: 'Flaky tests', text: entry.tests.join('\n') }
+			};
+		case 'fixStopped': {
+			const clause = stopClause(entry);
+			return { line: `${clause.charAt(0).toUpperCase()}${clause.slice(1)}` };
+		}
 		case 'thrownAway':
 			return {
 				line: `${entry.branch === null ? 'Thrown away, leaving nothing' : `Thrown away onto ${entry.branch}`}${why(entry.why)}`

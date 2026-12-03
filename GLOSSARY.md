@@ -80,6 +80,10 @@ _Avoid_: status, stage, phase, column, state
 One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Building, Waiting on you, Pull request, Merged), under its name and a count.
 _Avoid_: column, swimlane
 
+**Today**:
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+_Avoid_: home, dashboard, morning, overview (the Overview is another view)
+
 **Egg**:
 One Ticket's status mark on the Board: built, building, needs a person, or waiting.
 _Avoid_: dot, pip, bar
@@ -102,6 +106,22 @@ _Avoid_: board, backlog, issue system
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
 
+**Check**:
+The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, and a Ticket whose check stays red stops the run.
+_Avoid_: CI, tests, gate (the gate is how its output is read)
+
+**Quick round**:
+A Session that resumes the Session of the work it mends when the repo's quick command (`quickCheck` in `factory.json`, a fast typecheck or lint) is red after it, run before the check, which does not run that time. It counts toward the work's money cap but not toward its fix rounds; the work gets at most 2, and after them the check runs anyway.
+_Avoid_: lint round, static fix, pre-check
+
+**Fix round**:
+A Session that resumes the Session of the work it mends while the check is red, given the check's report. The work gets a set number of them within its money cap, and they stop early when one leaves the same failure as the round before.
+_Avoid_: retry, repair, CI fix
+
+**Flake re-run**:
+The check run once more on the same commit, before the first fix round of a piece of work, when the check is red on failing tests and none is in a file the Feature's branch changed against its base. It is the whole check, never a single test and never on the base. A green re-run passes the check: the Logbook records the tests as flaky, the draft lists them, and no fix round is spent. A red one goes on to the fix rounds, whose prompt names those tests as outside the Feature's change.
+_Avoid_: retry, rerun of a test
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build
@@ -123,7 +143,7 @@ A Session that answers the unanswered trusted Feedback on a Feature's open draft
 _Avoid_: review round, PR fix, follow-up
 
 **Preflight**:
-The Session, before a Feature's first Ticket is built, that reads the Feature, its Tickets and the repo, changes no file, and says whether the Feature can be built in the sandbox: buildable, questions, or out of reach with a reason. Questions give the Feature needs info, and out of reach gives it needs a person. It is off unless the repo switches it on, runs again on each Go until it once says buildable, and when it gives no answer the build goes on.
+The Session, before a Feature's first Ticket is built, that reads the Feature, its Tickets and the repo, changes no file, and says whether the Feature can be built in the sandbox: buildable, questions, or out of reach with a reason. Questions give the Feature needs info, and out of reach gives it needs a person. It is off unless the repo switches it on, runs again on each Go until it once says buildable, and when it gives no answer the build goes on. `nightjar preflight` runs it on demand, before the Go, whether or not the repo switches it on: it changes no Signal and posts no comment, and a buildable it says counts for the next build on that machine.
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
@@ -147,8 +167,12 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a fix round resumes the Session of the work it fixes, where that Session still exists.
-_Avoid_: run, conversation, chat, job
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
+_Avoid_: run, conversation, chat, job, trace
+
+**Move**:
+One thing the Coding agent does in a Session: a stretch of its own words, or one call of a tool with what came back. A Session is its Moves, in order.
+_Avoid_: step, event, span, action, turn
 
 **Logbook**:
 Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
