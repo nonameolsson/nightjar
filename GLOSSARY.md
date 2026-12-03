@@ -74,6 +74,24 @@ _Avoid_: approved comment
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
+### Limits
+
+**Daily limit**:
+What a person lets Nightjar spend in one day in one repo, in their own settings. Only Nightjar spends against it, and each repo counts its own.
+_Avoid_: budget, cap (a cap is one piece of work's), quota
+
+**Usage limit**:
+What a Claude login may spend in a window, five hours or a week, set by its plan and not by Nightjar. Everything signed in with that login spends against it: Nightjar's Sessions, and the person's own use of Claude beside it.
+_Avoid_: rate limit, quota, tokens, 5-hour window, daily limit
+
+**Usage reserve**:
+The part of each Usage limit window a person keeps for their own use of Claude, which Nightjar pauses before it spends. None unless the person sets one.
+_Avoid_: headroom, buffer, margin, reserve (alone)
+
+**Pause**:
+The whole run waiting, taking no new work, until a limit it reached resets. Sessions already running finish, and a Feature keeps its Go. A Pause is neither a failure nor a hand-back to a person, and it always says which limit, whose, and when it goes on.
+_Avoid_: stop, stopped, blocked, waiting, throttled
+
 ### The page
 
 **Standing**:
