@@ -10,6 +10,9 @@ import { GitHubTracker } from './tracker.js';
 const LIMITED =
 	'gh: API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID ABCD. (HTTP 403)';
 
+const SECONDARY =
+	'gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. If you reach out to GitHub Support for help, please include the request ID ABCD. (HTTP 403)';
+
 // GitHub's reset for each resource, in epoch seconds
 const CORE_RESET = 1_793_000_000;
 const GRAPHQL_RESET = 1_793_000_900;
@@ -85,6 +88,22 @@ describe('a call GitHub refuses on the rate limit', () => {
 			expect(fault.why).toBe("GitHub's rate limit");
 			expect(fault.resetsAt).toBeUndefined();
 		}
+	});
+
+	it("throws a RateLimit named GitHub's secondary rate limit with no reset, and does not ask rate_limit", async () => {
+		const { tracker: t, calls } = tracker(rateLimit, refusing(SECONDARY));
+		const fault = await thrown(() => t.feature('7'));
+		if (!(fault instanceof RateLimit)) throw new Error('no RateLimit was thrown');
+		expect(fault.why).toBe("GitHub's secondary rate limit");
+		expect(fault.resetsAt).toBeUndefined();
+		expect(calls.filter((c) => c.path === 'rate_limit')).toEqual([]);
+	});
+
+	it("throws a secondary RateLimit from the Code host's calls too", async () => {
+		const { codeHost: host } = codeHost(rateLimit, refusing(SECONDARY));
+		const fault = await thrown(() => host.openPull('factory/7-a'));
+		expect(fault).toBeInstanceOf(RateLimit);
+		expect(fault).toMatchObject({ why: "GitHub's secondary rate limit" });
 	});
 
 	it('still throws the ordinary failure for any other refusal, and asks nothing of rate_limit', async () => {

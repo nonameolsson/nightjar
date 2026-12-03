@@ -6,9 +6,11 @@ import { RateLimit } from '../rate-limit.js';
 // A GitHub call Nightjar cannot do without; its message names the call and gh's reason.
 export class GitHubFailure extends Error {}
 
-// What gh says of a call refused on the person's primary rate limit, and how a Rate limit names it.
+// What gh says of a call refused on the person's primary or secondary rate limit, and how a Rate limit names each.
 const PRIMARY_LIMIT = /API rate limit exceeded/i;
+const SECONDARY_LIMIT = /secondary rate limit/i;
 const GITHUB_RATE_LIMIT = "GitHub's rate limit";
+const GITHUB_SECONDARY_RATE_LIMIT = "GitHub's secondary rate limit";
 
 // What `gh api rate_limit` answers that a Rate limit needs: each resource's reset, in epoch seconds.
 const RateLimitSchema = z.looseObject({
@@ -58,11 +60,15 @@ export class GitHubApi {
 		private readonly gh: GhRunner
 	) {}
 
-	// gh's own answer, for a caller that reads a refusal itself. A refusal on the person's rate limit is never the caller's to read: it is thrown as a RateLimit.
+	// gh's own answer, for a caller that reads a refusal itself. A refusal on a rate limit, primary or secondary, is never the caller's to read: it is thrown as a RateLimit.
 	async raw(args: readonly string[]): Promise<Run> {
 		const got = await this.gh(['api', ...args]);
 		if (got.missing) throw new GitHubFailure('gh is not on the PATH.');
-		if (!got.ok && PRIMARY_LIMIT.test(got.err)) throw await this.rateLimit(args);
+		if (!got.ok) {
+			// the secondary limit first: GitHub gives no reset for it, and `rate_limit` does not report it, so asking would only spend a call
+			if (SECONDARY_LIMIT.test(got.err)) throw new RateLimit(GITHUB_SECONDARY_RATE_LIMIT);
+			if (PRIMARY_LIMIT.test(got.err)) throw await this.rateLimit(args);
+		}
 		return got;
 	}
 

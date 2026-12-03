@@ -1443,6 +1443,107 @@ describe('queue with several Slots', () => {
 			expect(w.built).toEqual(['2', '4']);
 		});
 
+		describe('with no reset time', () => {
+			const SECONDARY = "GitHub's secondary rate limit";
+			// a build GitHub's secondary limit stopped: it gives no reset time
+			const secondary = (): FeatureOutcome => ({
+				kind: 'paused',
+				why: SECONDARY,
+				rateLimit: true,
+				owed: {
+					tickets: [{ id: '3', title: 'Ticket 3', state: 'built' }],
+					session: 'session-1',
+					pull
+				}
+			});
+
+			it('pauses for a minute, says until when, and writes nothing until it ends', async () => {
+				const w = three();
+				const s = slotted(w, 1);
+				const run = queue(w.deps, false);
+				await settle();
+				await claimed(w, '2');
+				await s.end('2', secondary());
+				expect(s.naps.map((n) => n.ms)).toEqual([60_000]);
+				expect(w.lines).toContain(`paused until 09:01: ${SECONDARY}`);
+				expect(w.doing.at(-1)).toEqual({
+					kind: 'paused',
+					why: SECONDARY,
+					until: at(1).toISOString()
+				});
+				expect(w.tracker.signalsOf('2')).toEqual(['working']);
+				expect(w.tracker.said('2')).toEqual([]);
+				s.naps[0]?.wake();
+				await settle();
+				expect(w.tracker.signalsOf('2')).not.toContain('working');
+				expect(w.built).toEqual(['2', '2']);
+				s.stop.abort();
+				await s.end('2');
+				await run;
+			});
+
+			it('doubles the pause on each such limit within the run, never past PAUSE_MS', async () => {
+				const w = three();
+				const s = slotted(w, 1);
+				const run = queue(w.deps, false);
+				await settle();
+				for (let n = 0; n < 7; n += 1) {
+					await s.end('2', secondary());
+					s.naps[n]?.wake();
+					await settle();
+				}
+				expect(s.naps.map((n) => n.ms / 60_000)).toEqual([1, 2, 4, 8, 16, 30, 30]);
+				s.stop.abort();
+				await s.end('2');
+				await run;
+			});
+
+			it('leaves the backoff alone for a limit that gave a reset time, which pauses until it', async () => {
+				const w = three();
+				const s = slotted(w, 1);
+				const run = queue(w.deps, false);
+				await settle();
+				await s.end('2', limited(45));
+				s.naps[0]?.wake();
+				await settle();
+				await s.end('2', secondary());
+				expect(s.naps.map((n) => n.ms)).toEqual([45 * 60_000, 60_000]);
+				s.naps[1]?.wake();
+				await settle();
+				s.stop.abort();
+				await s.end('2');
+				await run;
+			});
+
+			it('counts a second limit that joins the pause under way once, not twice', async () => {
+				const w = four();
+				const s = slotted(w, 2);
+				const run = queue(w.deps, false);
+				await settle();
+				await s.end('2', secondary());
+				await s.end('4', secondary());
+				expect(s.naps.map((n) => n.ms)).toEqual([60_000]);
+				s.naps[0]?.wake();
+				await settle();
+				for (const id of s.running()) await s.end(id, secondary());
+				expect(s.naps.map((n) => n.ms)).toEqual([60_000, 120_000]);
+				s.stop.abort();
+				for (const id of s.running()) await s.end(id);
+				await run;
+			});
+
+			it('does not back off a pause that is not a Rate limit', async () => {
+				const w = three();
+				const s = slotted(w, 1);
+				const run = queue(w.deps, false);
+				await settle();
+				await s.end('2', { kind: 'paused', why: 'the plan limit' });
+				expect(s.naps.map((n) => n.ms)).toEqual([PAUSE_MS]);
+				s.stop.abort();
+				await run;
+			});
+		});
+
 		it('ends a build that throws one as a pause, never a hand-back', async () => {
 			const w = three();
 			const s = slotted(w, 1);

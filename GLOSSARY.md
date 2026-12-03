@@ -89,7 +89,7 @@ The part of each Usage limit window a person keeps for their own use of Claude, 
 _Avoid_: headroom, buffer, margin, reserve (alone)
 
 **Rate limit**:
-How many requests the Tracker or the Code host takes from one person's login in a window, set by the host and not by Nightjar, such as GitHub's 5,000 an hour. Everything signed in as that person spends against it: the run, `nightjar ui`, `intake` and the person's own use of `gh`. Once it runs out the host refuses every request until a time it names, and the run Pauses until then.
+How many requests the Tracker or the Code host takes from one person's login in a window, set by the host and not by Nightjar, such as GitHub's 5,000 an hour. Everything signed in as that person spends against it: the run, `nightjar ui`, `intake` and the person's own use of `gh`. Once it runs out the host refuses every request until a time it names, and the run Pauses until then. GitHub's secondary rate limit (too many requests too fast) names no time, so the run Pauses for a minute, then two, doubling on each such limit up to the usual Pause length.
 _Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
 
 **Pause**:

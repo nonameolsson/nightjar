@@ -472,23 +472,18 @@ export async function buildFeature(
 	try {
 		return await startFeature(deps, setup, feature, note, where, started);
 	} catch (fault) {
-		if (fault instanceof RateLimit) return rateLimited(deps, fault, where.now(), note);
+		if (fault instanceof RateLimit) return rateLimited(fault, where.now(), note);
 		throw faultAt(fault, where.now(), note);
 	}
 }
 
 // A build a Rate limit stopped ends as a pause, not a fault: no Signal, comment or Status note, as none can be written while the limit holds, and no attempt branch, as the worktree keeps its commits. The Logbook says it paused, and until when.
-function rateLimited(
-	deps: Pick<Deps, 'now' | 'pauseMs'>,
-	limit: RateLimit,
-	run: FaultRun,
-	note: Note
-): FeatureOutcome {
-	const until = limit.resetsAt ?? pauseEnd(deps);
+function rateLimited(limit: RateLimit, run: FaultRun, note: Note): FeatureOutcome {
+	// a limit with no reset time of its own is waited out by the run's backoff, which the build cannot know, so the entry names no end time
 	note({
 		kind: 'paused',
 		why: limit.why,
-		...(until === undefined ? {} : { until: new Date(until).toISOString() })
+		...(limit.resetsAt === undefined ? {} : { until: new Date(limit.resetsAt).toISOString() })
 	});
 	return {
 		kind: 'paused',
@@ -503,10 +498,6 @@ export const rateLimitPause = (limit: RateLimit): Pause => ({
 	...(limit.resetsAt === undefined ? {} : { resetsAt: Math.ceil(limit.resetsAt / 1000) }),
 	rateLimit: true
 });
-
-// When a pause with no reset time of its own ends, in epoch milliseconds; nothing where no run waits it out.
-const pauseEnd = ({ now, pauseMs }: Pick<Deps, 'now' | 'pauseMs'>): number | undefined =>
-	pauseMs === undefined ? undefined : now().getTime() + pauseMs;
 
 // What a Rate limit's pause owes a Feature once it ends: the Go back and working off, so the run builds it again, and the Status note saying Paused, why, and `until`, when the run picks it up again. No comment, on any Tracker: a pause that ended by itself notifies no one.
 export async function payRateLimit(
