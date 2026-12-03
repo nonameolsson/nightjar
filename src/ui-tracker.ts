@@ -94,6 +94,8 @@ export interface PageTracker<T = ReadingTracker> {
 	readonly writer?: SignalWriter;
 	// what the Fleet's Sweep grids read; left out, the page has no grid
 	readonly sweeps?: SweepAccess;
+	// the Code host of another repo the person's run builds in, by its name, for its Features' Pull request and Merged Standings on the Fleet; left out, or undefined for a repo, the page knows those pull requests only from the repo's Logbook
+	readonly codeHostOf?: (repo: string) => PullReader | undefined;
 }
 
 // What one read of the Tracker gave.
@@ -331,26 +333,29 @@ export async function openPageTracker(
 			? {}
 			: { releaseState: codeHost.releaseState.bind(codeHost) })
 	};
+	// each repo's Code host, made once and shared by the Sweep grids and the Fleet's pull requests; none where the Code host names no Home repo to match a repo against
+	const codeHostOf = repoName === null ? undefined : sweepCodeHosts(repoName, own, sibling);
 	return {
 		tracker,
 		codeHost: shared,
 		writer: tracker,
 		person,
 		workflows: Object.keys(config.workflows ?? {}),
+		...(codeHostOf === undefined ? {} : { codeHostOf }),
 		// a Sweep is read only where the Tracker reads Sweeps and the Code host names the Home repo, so a repo can be matched against it
-		...(typeof sweeper === 'string' || repoName === null
+		...(typeof sweeper === 'string' || repoName === null || codeHostOf === undefined
 			? {}
 			: {
 					sweeps: {
 						tracker: sweeper,
 						home: repoName,
-						codeHostOf: sweepCodeHosts(repoName, own, sibling)
+						codeHostOf
 					}
 				})
 	};
 }
 
-// The Code host of each repo a Sweep's Features name: the Home repo's own, or another repo of its project through `sibling`; none for a repo outside the project or where the Code host reaches no other repo. Each is made once.
+// The Code host of each repo a Sweep's Features or the Fleet's rows name: the Home repo's own, or another repo of its project through `sibling`, its open list shared as the Home repo's is; none for a repo outside the project or where the Code host reaches no other repo. Each is made once.
 function sweepCodeHosts(
 	home: string,
 	own: SweepCodeHost,
@@ -362,7 +367,15 @@ function sweepCodeHosts(
 		const full = sibling === undefined ? null : inProject(repo, home);
 		if (full === null || sibling === undefined) return undefined;
 		const key = full.toLowerCase();
-		if (!made.has(key)) made.set(key, sibling(full.split('/').at(-1) ?? full).codeHost);
+		if (!made.has(key)) {
+			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost;
+			made.set(key, {
+				...shareOpenPulls(codeHost),
+				...(codeHost.releaseState === undefined
+					? {}
+					: { releaseState: codeHost.releaseState.bind(codeHost) })
+			});
+		}
 		return made.get(key);
 	};
 }

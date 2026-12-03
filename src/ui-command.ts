@@ -82,7 +82,9 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				repos: () => recordedRepos(host.env.HOME ?? homedir())
 			}),
 			// read-only (docs/adr/0014): the open pull requests every minute, and whether one that left them merged; the Measures ask for the rest an hour apart at the most
-			codeHost: async () => (await page()).codeHost
+			codeHost: async () => (await page()).codeHost,
+			// the same, for each other repo the person's runs build in, so its Features read Pull request and Merged on the Fleet
+			codeHostOf: async (repo) => (await page()).codeHostOf?.(repo)
 		});
 		say(`http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 		const stop = host.stop ?? onSignals();

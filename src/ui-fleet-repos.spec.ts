@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { featureMarker } from './build.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook } from './logbook.js';
@@ -237,6 +239,52 @@ describe('the Fleet over several repos', () => {
 		const other = rowOf(page, API, '3');
 		expect(other).toContain('href="https://github.com/o/api/compare/main...factory/3"');
 		expect(other).not.toContain('github.com/o/app/compare');
+	});
+
+	it('reads a merged draft in another repo as Merged, from that repo’s own Code host', async () => {
+		const [app, api] = [repo(), repo({ type: 'github', repo: 'o/api' })];
+		const apiHost = new FakeCodeHost();
+		const pull = await apiHost.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		built(api, '12', 120, null);
+		fileLogbook(api).write({
+			at: ago(100),
+			feature: '12',
+			kind: 'pullOpened',
+			url: pull.url,
+			created: true
+		});
+		apiHost.merge(pull, ago(60));
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
+		// the Home repo's Code host holds no pull request of the api repo
+		const asked: string[] = [];
+		await open(
+			[
+				{ name: HOME, root: app },
+				{ name: API, root: api }
+			],
+			{
+				tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+				codeHost: () => Promise.resolve(new FakeCodeHost()),
+				codeHostOf: (name) => {
+					asked.push(name);
+					return Promise.resolve(name === API ? apiHost : undefined);
+				}
+			}
+		);
+		await vi.waitFor(async () => {
+			expect(rowOf(await get(), API, '12')).toContain('data-standing="merged"');
+		});
+		const row = rowOf(await get(), API, '12');
+		expect(row).toContain('Draft opened');
+		expect(row).toContain('<td class="col-state">Merged</td>');
+		// the Home repo is read through `codeHost`, never by name
+		expect(asked).not.toContain(HOME);
 	});
 
 	it('lists a repo whose run is off from its .factory/, and the Queue from the Tracker by each Feature’s Repo line', async () => {

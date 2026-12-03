@@ -70,7 +70,8 @@ import {
 	type CodeHostReader,
 	type OpenFact,
 	type PullsKnown,
-	type PullsView
+	type PullsView,
+	type PullsWatch
 } from './ui-pulls.js';
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
@@ -151,6 +152,8 @@ export interface UiOptions {
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Code host, read-only (docs/adr/0014): its open pull requests once a minute with the Tracker, for Pull request, and whether one that left that list merged, for Merged; and the Measures' pull states, at most once an hour. Left out, or without `openPulls` or `pullState`, the page knows a pull request only from a Logbook, and the Measures show no Autonomy
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
+	// the Code host of another repo the person's runs build in, by its recorded name, read as `codeHost` is and kept in that repo's .factory/, so its Features on the Fleet read Pull request and Merged; left out, or undefined for a repo, the Fleet knows its pull requests only from its Logbook
+	readonly codeHostOf?: (repo: string) => Promise<CodeHostReader | undefined>;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
@@ -177,6 +180,8 @@ interface FleetOptions {
 	readonly actions?: boolean;
 	// the links of another repo the run builds in, from its own factory.json; left out, read with no origin remote
 	readonly linksOf?: (root: string) => Links;
+	// the pull requests of another repo the run builds in, as the last read of its Code host left them; left out, or undefined, its Features read Merged from nothing and stand by their Logbook alone
+	readonly pullsOf?: (root: string, name: string) => PullsView | undefined;
 }
 
 const clock = (iso: string) =>
@@ -2079,8 +2084,8 @@ function fleetRepos(
 				now: () => fleet.now,
 				...(fleet.alive === undefined ? {} : { alive: fleet.alive })
 			});
-			// its Features' Standing, read without the Code host: the page holds the Home repo's alone
-			const placed = features(own, listsOf(own, tracker, false), undefined, {
+			// its Features' Standing, with its own Code host's pull requests, so a merged draft reads Merged
+			const placed = features(own, listsOf(own, tracker, false), fleet.pullsOf?.(k.root, k.name), {
 				publishes: publishes(k.root),
 				totals: featureTotals(k.root)
 			});
@@ -3087,6 +3092,35 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const clockNow = () => (o.now ?? (() => new Date()))();
 	const measuresNow = () => measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow());
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
+	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time the Fleet draws that repo; each keeps its answers in that repo's .factory/pulls.json.
+	const otherWatches = new Map<string, PullsWatch>();
+	let othersStopped = false;
+	const codeHostOf = o.codeHostOf;
+	const otherPulls =
+		codeHostOf === undefined
+			? undefined
+			: (at: string, name: string): PullsView => {
+					let watch = otherWatches.get(at);
+					// a page that has closed begins no watch
+					if (watch === undefined && othersStopped) return pullsView(at, NO_PULLS_HOST, clockNow());
+					if (watch === undefined) {
+						watch = watchPulls({
+							root: at,
+							codeHost: () => codeHostOf(name),
+							onLists: () => featuresListed(tracker?.lists().last ?? null),
+							changed: () => refresh(),
+							...(o.every === undefined ? {} : { every: o.every }),
+							...(o.now === undefined ? {} : { now: o.now })
+						});
+						otherWatches.set(at, watch);
+					}
+					return pullsView(at, watch.known(), clockNow());
+				};
+	const stopOthers = () => {
+		othersStopped = true;
+		for (const watch of otherWatches.values()) watch.stop();
+		otherWatches.clear();
+	};
 	const panelsNow = () =>
 		renderPanels(
 			o.root,
@@ -3102,6 +3136,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				now: clockNow(),
 				actions: o.signals !== undefined,
 				linksOf,
+				...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
 				...(o.alive === undefined ? {} : { alive: o.alive }),
 				...(o.limits === undefined ? {} : { limits: o.limits })
 			}
@@ -3330,6 +3365,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.stop();
 			pulls?.stop();
 			onCodeHost?.stop();
+			stopOthers();
 			sweeps?.stop();
 			watcher.close();
 			fail(fault);
@@ -3344,6 +3380,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						tracker?.stop();
 						pulls?.stop();
 						onCodeHost?.stop();
+						stopOthers();
 						sweeps?.stop();
 						watcher.close();
 						server.closeAllConnections();
