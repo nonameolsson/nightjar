@@ -10,9 +10,11 @@ import {
 	listLogbooks,
 	readLogbook,
 	readSession,
+	sessionsOfItems,
 	sessionSummary,
 	type LogbookItem
 } from './logbook-reader.js';
+import type { ReviewAxis } from './prompt.js';
 import {
 	fileLogbook,
 	logbookPath,
@@ -50,11 +52,18 @@ const decision = (minute: number, entry: Decision & Place): LogbookEntry => ({
 	...entry
 });
 
-// each item in one line: a Session as `session <kind> <id>`, a decision by its kind
-const line = (item: LogbookItem) =>
-	item.kind === 'session'
-		? `session ${item.session.kind} ${item.session.id}`
-		: `${item.entry.kind}${item.entry.ticket ? ` #${item.entry.ticket}` : ''}`;
+// each item in one line: a Session as `session <kind> <id>`, a Review of axes as `review` and each axis with its Sessions, a decision by its kind
+const line = (item: LogbookItem) => {
+	if (item.kind === 'session') return `session ${item.session.kind} ${item.session.id}`;
+	if (item.kind === 'review') {
+		const axes = item.review.axes.map((a) => {
+			const done = a.skipped ? 'skipped' : (a.entry?.verdict ?? 'none');
+			return `${a.axis} ${done} [${a.sessions.map((s) => s.id).join(' ')}]`;
+		});
+		return `review ${axes.join(', ')}`;
+	}
+	return `${item.entry.kind}${item.entry.ticket ? ` #${item.entry.ticket}` : ''}`;
+};
 
 describe('readLogbook', () => {
 	it("joins the Feature's decisions with its Sessions, in the order they happened", () => {
@@ -169,6 +178,140 @@ describe('readLogbook', () => {
 		appendFileSync(logbookPath(root, '1'), 'not json\n');
 		book.write(decision(1, { kind: 'signal', signal: 'go', on: true }));
 		expect(readLogbook(root, '1').items.map(line)).toEqual(['paused', 'signal']);
+	});
+});
+
+describe('readLogbook, a Review of axes', () => {
+	const axisSession = (minute: number, axis: ReviewAxis, id: string, over: Partial<Entry> = {}) =>
+		record(
+			ledgerPath(root),
+			session(minute, {
+				ticket: null,
+				step: 'review',
+				session: id,
+				outcome: 'approve',
+				axis,
+				...over
+			})
+		);
+	const verdict = (
+		minute: number,
+		axis: ReviewAxis,
+		id: string,
+		over: Partial<Extract<Decision, { kind: 'review' }>> = {}
+	) =>
+		fileLogbook(root).write(
+			decision(minute, {
+				kind: 'review',
+				axis,
+				verdict: 'approve',
+				summary: 'Reads well.',
+				issues: [],
+				session: id,
+				...over
+			})
+		);
+
+	it('reads the Sessions and verdicts of two axes as one Review, in the order Standards, Spec', () => {
+		// the axes ran at the same time, so Spec's Session ended first
+		axisSession(3, 'spec', 'sp');
+		axisSession(4, 'standards', 'st', { outcome: 'changes' });
+		verdict(3, 'spec', 'sp');
+		verdict(4, 'standards', 'st', {
+			verdict: 'changes',
+			issues: [{ file: 'src/a.ts', problem: 'two jobs', fix: 'agent', axis: 'standards' }]
+		});
+		const view = readLogbook(root, '1');
+		expect(view.items.map(line)).toEqual(['review standards changes [st], spec approve [sp]']);
+		const [item] = view.items;
+		if (item?.kind !== 'review') throw new Error('no Review');
+		expect(item.review.at).toBe(at(4));
+		expect(item.review.axes.map((a) => a.sessions.map((s) => [s.id, s.axis]))).toEqual([
+			[['st', 'standards']],
+			[['sp', 'spec']]
+		]);
+	});
+
+	it('reads a Review that ran again after a Review round as a pass of its own', () => {
+		const pass = (minute: number, tag: string) => {
+			axisSession(minute, 'standards', `st-${tag}`);
+			axisSession(minute, 'spec', `sp-${tag}`);
+			verdict(minute, 'standards', `st-${tag}`);
+			verdict(minute, 'spec', `sp-${tag}`);
+		};
+		pass(1, 'a');
+		record(
+			ledgerPath(root),
+			session(4, { ticket: null, step: 'reviewRound', session: 'rr', outcome: 'fixed' })
+		);
+		pass(6, 'b');
+		expect(readLogbook(root, '1').items.map(line)).toEqual([
+			'review standards approve [st-a], spec approve [sp-a]',
+			'session reviewRound rr',
+			'review standards approve [st-b], spec approve [sp-b]'
+		]);
+	});
+
+	it('keeps an axis retried after a passing fault in its Review, the try that failed first', () => {
+		axisSession(1, 'standards', 'st-1', {
+			outcome: 'failed: overloaded',
+			failure: 'passing',
+			costUsd: 0.5
+		});
+		axisSession(2, 'standards', 'st-2');
+		axisSession(2, 'spec', 'sp');
+		verdict(2, 'standards', 'st-2');
+		verdict(2, 'spec', 'sp');
+		expect(readLogbook(root, '1').items.map(line)).toEqual([
+			'review standards approve [st-1 st-2], spec approve [sp]'
+		]);
+	});
+
+	it('shows an axis that ran no Session as skipped, in the Review its Spec Session is in', () => {
+		fileLogbook(root).write(decision(1, { kind: 'reviewSkipped', axis: 'standards' }));
+		axisSession(3, 'spec', 'sp');
+		verdict(3, 'spec', 'sp');
+		expect(readLogbook(root, '1').items.map(line)).toEqual([
+			'review standards skipped [], spec approve [sp]'
+		]);
+	});
+
+	it('starts a new Review after an axis that was paused, which logged no verdict', () => {
+		axisSession(1, 'standards', 'st-1', { outcome: 'paused: the day is over' });
+		axisSession(1, 'spec', 'sp-1', { outcome: 'paused: the day is over' });
+		axisSession(5, 'standards', 'st-2');
+		axisSession(5, 'spec', 'sp-2');
+		verdict(5, 'standards', 'st-2');
+		verdict(5, 'spec', 'sp-2');
+		expect(readLogbook(root, '1').items.map(line)).toEqual([
+			'review standards none [st-1], spec none [sp-1]',
+			'review standards approve [st-2], spec approve [sp-2]'
+		]);
+	});
+
+	it('leaves a Review from before the axes as the Session and the decision it was', () => {
+		record(
+			ledgerPath(root),
+			session(4, { ticket: null, step: 'review', session: 'old', outcome: 'approve' })
+		);
+		fileLogbook(root).write(
+			decision(4, {
+				kind: 'review',
+				verdict: 'approve',
+				summary: 'Reads well.',
+				issues: [],
+				session: 'old'
+			})
+		);
+		expect(readLogbook(root, '1').items.map(line)).toEqual(['session review old', 'review']);
+	});
+
+	it('counts every axis Session in sessionsOfItems', () => {
+		axisSession(3, 'standards', 'st');
+		axisSession(3, 'spec', 'sp');
+		verdict(3, 'standards', 'st');
+		verdict(3, 'spec', 'sp');
+		expect(sessionsOfItems(readLogbook(root, '1').items).map((s) => s.id)).toEqual(['st', 'sp']);
 	});
 });
 

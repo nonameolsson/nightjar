@@ -59,14 +59,22 @@ import {
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
+	agentIssues,
+	AXIS_NAMES,
+	joinAxes,
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
+	REVIEW_AXES,
+	SKIPPED_TEXT,
+	type AxisReview,
 	quickSection,
 	type Declined,
 	type PreflightAnswer,
 	type Question,
-	type Review
+	type Review,
+	type ReviewAxis,
+	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
 import type { Failure } from './session.js';
@@ -250,8 +258,10 @@ export interface Setup extends WorkflowSettings {
 	readonly allowedCommands: readonly string[];
 	// factory.json's quickCheck: run after a Ticket's build and before the check, a red one starting a Quick round; none leaves the check alone
 	readonly quickCheck?: string;
-	// the text of factory.json's rules file, added to the build and review prompts
+	// the text of factory.json's rules file, added to the prompts of every Session but the Review
 	readonly rules?: string;
+	// the files the Review reads from the base branch, besides CLAUDE.md and AGENTS.md: factory.json's review.standards and rules
+	readonly reviewFiles?: { readonly standards?: string; readonly rules?: string };
 	// factory.json's setup: run once in each new worktree, before the first session
 	readonly setupCommand?: string;
 	// the reserved ports as environment variables, held by the run for its whole life
@@ -1865,7 +1875,7 @@ class FeatureRun {
 		);
 	}
 
-	// On a complete Feature, while the Review says changes: a Review round, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, or rounds that ran out on changes.
+	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
 	private async reviewRounds(
 		first: Review | null,
 		done: readonly Ticket[]
@@ -1885,7 +1895,12 @@ class FeatureRun {
 		let review = first;
 		let ran = 0;
 		const sessions: ReviewSession[] = [{ kind: 'review', review }];
-		for (let round = 1; round <= rounds && review?.verdict === 'changes'; round += 1) {
+		// a round is given only the issues a Session should fix; a person's go to the pull request
+		for (
+			let round = 1;
+			round <= rounds && review !== null && agentIssues(review.issues).length > 0;
+			round += 1
+		) {
 			if (this.aborted)
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			this.place = { kind: 'reviewRound', round };
@@ -1898,7 +1913,7 @@ class FeatureRun {
 				feature: this.feature,
 				tree: this.tree,
 				round,
-				issues: review.issues,
+				issues: agentIssues(review.issues),
 				declined,
 				...this.output,
 				dailyPause: () => this.dailyPause(),
@@ -1949,8 +1964,7 @@ class FeatureRun {
 			review = again;
 			sessions.push({ kind: 'review', review });
 		}
-		const open: ReviewLeftOpen | null =
-			ran > 0 && review?.verdict === 'changes' ? { kind: 'exhausted', rounds: ran } : null;
+		const open = rounds === 0 ? null : leftOpen(review, ran);
 		return { review, sessions, paused: null, stopped: false, open, declined };
 	}
 
@@ -1985,7 +1999,9 @@ class FeatureRun {
 		const why =
 			open.kind === 'failed'
 				? `its Review round ${String(open.round)} was thrown away: ${open.why}`
-				: 'its Review still asks for changes';
+				: open.kind === 'person'
+					? 'its Review left issues for a person to settle'
+					: 'its Review still asks for changes';
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 		this.note({ kind: 'handed', to: 'human', why });
 		await this.signals.on('human');
@@ -3409,6 +3425,7 @@ async function setAsideOnFault(
 	return new Error(`${why(fault)}; the work is kept on ${side}`);
 }
 
+// The Review: its Standards and Spec axes, each a Session of its own on the Review's cap and with its own retry, run at the same time and joined by Nightjar (`joinAxes`). A pause of either pauses the run; null when neither axis finished.
 async function reviewFeature(
 	deps: Deps,
 	setup: Setup,
@@ -3422,6 +3439,50 @@ async function reviewFeature(
 	note: Note
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
+	const ended = await Promise.all(
+		REVIEW_AXES.map((axis) =>
+			reviewAxis({
+				deps,
+				setup,
+				tree,
+				before,
+				feature,
+				built,
+				// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
+				declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+				tickets,
+				show,
+				log,
+				note,
+				axis
+			})
+		)
+	);
+	const pause = ended.find((e) => e.kind === 'paused');
+	if (pause?.kind === 'paused') return { paused: pause.pause };
+	const [standards, spec] = ended as [AxisReview, AxisReview];
+	return joinAxes({ standards, spec });
+}
+
+// One axis of the Review: its Session, retried after a passing fault, logged with its axis.
+async function reviewAxis(o: {
+	readonly deps: Deps;
+	readonly setup: Setup;
+	readonly tree: Worktree;
+	readonly before: string;
+	readonly feature: Feature;
+	readonly built: readonly Ticket[];
+	readonly declined: readonly Declined[];
+	readonly tickets: TicketProgress[];
+	readonly show: ShowBuilding;
+	readonly log: (entry: LogEntry) => void;
+	readonly note: Note;
+	readonly axis: ReviewAxis;
+}): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
+	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
+	const name = AXIS_NAMES[axis];
+	// each axis's ledger line is its own, so its cost and Session read apart
+	const log = (entry: LogEntry) => o.log({ ...entry, axis });
 	const { outcome: got } = await retryPassing<ReviewOutcome>({
 		budgetUsd: setup.limits.reviewUsd,
 		enough: (usd) => allowanceOf(deps)(usd, 0).enough,
@@ -3430,7 +3491,7 @@ async function reviewFeature(
 		signal: setup.signal,
 		run: (budgetUsd, attempt) => {
 			const sessionId = deps.newId();
-			deps.say(`${hash(feature.id)}: review, session ${sessionId}`);
+			deps.say(`${hash(feature.id)}: review, ${name} axis, session ${sessionId}`);
 			deps.status.doing(
 				show({
 					ticket: null,
@@ -3444,6 +3505,7 @@ async function reviewFeature(
 			);
 			return deps.codingAgent.review({
 				kind: 'review',
+				axis,
 				at: tree.at,
 				sessionId,
 				feature,
@@ -3464,7 +3526,7 @@ async function reviewFeature(
 			}),
 		retrying: (attempt, why) =>
 			deps.say(
-				`${hash(feature.id)}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				`${hash(feature.id)}: ${name} axis: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
 			)
 	});
 	const entry = {
@@ -3474,39 +3536,42 @@ async function reviewFeature(
 		costUsd: got.costUsd,
 		...modelsOf(got)
 	};
-	const unfinished = () =>
+	const unfinished = (): AxisReview => {
 		note({
 			kind: 'review',
+			axis,
 			verdict: null,
 			summary: null,
 			issues: [],
 			session: got.sessionId
 		});
+		return { kind: 'unfinished' };
+	};
 	switch (got.kind) {
 		case 'paused':
 			log({ ...entry, outcome: `paused: ${got.why}` });
-			return { paused: { why: got.why, ...resetOf(got) } };
+			return { kind: 'paused', pause: { why: got.why, ...resetOf(got) } };
+		// no Session ran, so the ledger has no line; the Logbook says it was skipped
+		case 'skipped':
+			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
+			note({ kind: 'reviewSkipped', axis });
+			return { kind: 'skipped' };
 		case 'reviewed': {
-			log({ ...entry, outcome: got.review.verdict });
-			const { verdict, summary, issues } = got.review;
-			note({
-				kind: 'review',
-				verdict,
-				summary,
-				issues: issues.map((i) => ({ ...i })),
-				session: got.sessionId
-			});
-			return got.review;
+			// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+			const { summary } = got.review;
+			const issues = got.review.issues.map((i) => ({ ...i, axis }));
+			const verdict = verdictOf(issues);
+			log({ ...entry, outcome: verdict });
+			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
+			return { kind: 'reviewed', summary, issues };
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
 			log({ ...entry, outcome: 'failed: stopped by a person' });
-			unfinished();
-			return null;
+			return unfinished();
 		case 'failed':
 			log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
-			unfinished();
-			return null;
+			return unfinished();
 	}
 }
 
@@ -3550,11 +3615,17 @@ function stoppedSentence(o: {
 	return `Stopped with ${plural(o.left.length, 'Ticket')} waiting${which}.`;
 }
 
-// Why the Review needs a person: its rounds ran out, or one was thrown away.
-const reviewSentence = (open: ReviewLeftOpen): string =>
-	open.kind === 'failed'
-		? `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`
-		: `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+// Why the Review needs a person: its rounds ran out, one was thrown away, or it left issues only a person can settle.
+function reviewSentence(open: ReviewLeftOpen): string {
+	switch (open.kind) {
+		case 'failed':
+			return `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`;
+		case 'exhausted':
+			return `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+		case 'person':
+			return `Its Review left ${plural(open.issues, 'issue')} for a person to settle.`;
+	}
+}
 
 // Which Workflow wrote the note, and where it is.
 const noteSentence = (workflow: string): string =>
@@ -3747,15 +3818,31 @@ type ReviewLeftOpen =
 			// the branch the thrown-away attempt is kept on, when it left anything
 			readonly side: string | null;
 	  }
-	| { readonly kind: 'exhausted'; readonly rounds: number };
+	| { readonly kind: 'exhausted'; readonly rounds: number }
+	// every issue the last Review left is a person's, which no round is given; `rounds` ran before it
+	| { readonly kind: 'person'; readonly rounds: number; readonly issues: number };
+
+// What the build's last Review leaves a person, once no round is to run: its issues, unless it found none or did not finish. `ran` is how many rounds ran.
+function leftOpen(review: Review | null, ran: number): ReviewLeftOpen | null {
+	if (review === null || review.issues.length === 0) return null;
+	return agentIssues(review.issues).length > 0
+		? { kind: 'exhausted', rounds: ran }
+		: { kind: 'person', rounds: ran, issues: review.issues.length };
+}
 
 // What the last Review left open, in a line or two: the pull request's Review section holds the issues.
 function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
+	const ran = (rounds: number) => `Nightjar ran ${plural(rounds, 'Review round')}`;
 	const cause =
 		open.kind === 'failed'
 			? `Review round ${String(open.round)} was thrown away: ${open.why}.${open.side === null ? '' : ` Its work is kept on the branch \`${open.side}\`.`} No more Review rounds ran. The last Review said changes`
-			: `Nightjar ran ${String(open.rounds)} Review round${open.rounds === 1 ? '' : 's'}, and the last Review still says changes`;
-	return `${cause}: ${review.summary}`;
+			: open.kind === 'exhausted'
+				? `${ran(open.rounds)}, and the last Review still says changes`
+				: `${open.rounds === 0 ? 'The Review' : `${ran(open.rounds)}, and the last Review`} left ${plural(open.issues, 'issue')} for a person to settle, a decision or a trade-off no Review round is given`;
+	// a Review on its axes has a paragraph per axis
+	return review.axes === undefined
+		? `${cause}: ${review.summary}`
+		: `${cause}:\n\n${review.summary}`;
 }
 
 // What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.

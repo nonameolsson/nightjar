@@ -1,6 +1,13 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
 import { resumes } from './build-cost.js';
-import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
+import {
+	sessionsOfItems,
+	type LoggedSession,
+	type LogbookItem,
+	type LogbookView,
+	type ReviewPass
+} from './logbook-reader.js';
+import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escapeHtml as escape } from './markdown.js';
 import type { Building } from './status.js';
@@ -98,6 +105,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'stepVerdict':
 			return `step:${e.step}`;
 		case 'review':
+		case 'reviewSkipped':
 			return 'review';
 		case 'pullOpened':
 			return 'pull';
@@ -198,6 +206,20 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 	}
 }
 
+// How a Review of axes leaves the Review part: approved only when every axis that ran approved.
+function reviewStanding(pass: ReviewPass): { state: PartState; said: string } {
+	switch (reviewOutcome(pass)) {
+		case 'approved':
+			return { state: 'done', said: 'approved' };
+		case 'changes':
+			return { state: 'neutral', said: 'asked for changes' };
+		case 'paused':
+			return { state: 'neutral', said: 'paused' };
+		case 'unfinished':
+			return { state: 'failed', said: 'did not finish' };
+	}
+}
+
 // The parts of a build, in the order the build first reached each, with the live build's part last when the Logbook has none for it yet.
 export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	const parts = new Map<string, Part>();
@@ -229,6 +251,14 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		if (item.kind === 'session') {
 			into(sessionKey(item.session, current, reviewed), item, at);
 			if (item.session.kind === 'review') reviewed = true;
+			return;
+		}
+		// a Review of axes is one item of the Review part, whose standing it sets
+		if (item.kind === 'review') {
+			into('review', item, at);
+			reviewed = true;
+			const part = parts.get('review');
+			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
 			return;
 		}
 		const e = item.entry;
@@ -301,8 +331,11 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	return all;
 }
 
-const sessionsIn = (part: Part) =>
-	part.items.flatMap(({ item }) => (item.kind === 'session' ? [item.session] : []));
+// The Sessions of a part, a Review's axes' too.
+const sessionsIn = (part: Part) => sessionsOfItems(part.items.map(({ item }) => item));
+
+// What a part went through, a Review of axes counting as one: its Sessions and its Reviews, not its decisions.
+const roundsIn = (part: Part) => part.items.filter(({ item }) => item.kind !== 'decision').length;
 
 const costOf = (sessions: readonly LoggedSession[]) =>
 	sessions.reduce((sum, s) => sum + s.costUsd, 0);
@@ -364,8 +397,8 @@ function roundsText(part: Part): string | null {
 		};
 		const rounds = [...count('quick', 'Quick round'), ...count('fix', 'fix round')];
 		if (rounds.length > 0) return rounds.join(', ');
-	} else if (sessions.length > 1) {
-		return `${String(sessions.length)} rounds`;
+	} else if (roundsIn(part) > 1) {
+		return `${String(roundsIn(part))} rounds`;
 	}
 	return part.visits > 1 ? `×${String(part.visits)} visits` : null;
 }
@@ -607,7 +640,7 @@ export function aboutCard(
 	stamp: (at: string) => string,
 	building = false
 ): string {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
 	const started = decisions.find((e) => e.kind === 'buildStarted');
 	const pull = [...decisions].reverse().find((e) => e.kind === 'pullOpened');
@@ -633,10 +666,14 @@ export function aboutCard(
 			)
 		);
 	}
+	// a Review of axes is counted once, as one Review
 	const kinds = new Map<LoggedSession['kind'], { count: number; usd: number }>();
-	for (const s of sessions) {
-		const was = kinds.get(s.kind) ?? { count: 0, usd: 0 };
-		kinds.set(s.kind, { count: was.count + 1, usd: was.usd + s.costUsd });
+	for (const item of book.items) {
+		if (item.kind === 'decision') continue;
+		const kind = item.kind === 'session' ? item.session.kind : 'review';
+		const usd = sessionsOfItems([item]).reduce((sum, s) => sum + s.costUsd, 0);
+		const was = kinds.get(kind) ?? { count: 0, usd: 0 };
+		kinds.set(kind, { count: was.count + 1, usd: was.usd + usd });
 	}
 	const rows = [...kinds.entries()]
 		.map(

@@ -136,8 +136,8 @@ const TWO_BUGS: Review = {
 	verdict: 'changes',
 	summary: 'Two bugs, and `$(x)` & "y".',
 	issues: [
-		{ file: 'src/b.ts', line: 4, problem: 'Off by one in `$(i)` & "j".' },
-		{ file: 'src/a.ts', line: 3, problem: 'Escape the title.' }
+		{ file: 'src/b.ts', line: 4, problem: 'Off by one in `$(i)` & "j".', fix: 'agent' },
+		{ file: 'src/a.ts', line: 3, problem: 'Escape the title.', fix: 'agent' }
 	]
 };
 
@@ -145,7 +145,7 @@ const TWO_BUGS: Review = {
 const ONE_LEFT: Review = {
 	verdict: 'changes',
 	summary: 'One bug left.',
-	issues: [{ file: 'src/a.ts', line: 8, problem: 'Still slow.' }]
+	issues: [{ file: 'src/a.ts', line: 8, problem: 'Still slow.', fix: 'agent' }]
 };
 
 // the thread on `place`, as `file:line`
@@ -180,8 +180,8 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 			verdict: 'changes',
 			summary: 'Two things on one line.',
 			issues: [
-				{ file: 'src/a.ts', line: 7, problem: 'Name it better.' },
-				{ file: 'src/a.ts', line: 7, problem: 'And test it.' }
+				{ file: 'src/a.ts', line: 7, problem: 'Name it better.', fix: 'agent' },
+				{ file: 'src/a.ts', line: 7, problem: 'And test it.', fix: 'agent' }
 			]
 		});
 		const threads = started(await bench.threads(pull));
@@ -201,12 +201,12 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 				verdict: 'changes',
 				summary: 'Some issues are off the diff.',
 				issues: [
-					{ file: 'src/a.ts', problem: 'The whole file is slow.' },
-					{ file: 'src/a.ts', line: 11, problem: 'Just past the first hunk.' },
-					{ file: 'src/a.ts', line: 30, problem: 'Between the hunks.' },
-					{ file: 'src/c.ts', line: 2, problem: 'Not in the diff.' },
-					{ file: 'src/a.ts', line: 10, problem: 'Last line of a hunk.' },
-					{ file: 'src/a.ts', line: 40, problem: 'First line of a hunk.' }
+					{ file: 'src/a.ts', problem: 'The whole file is slow.', fix: 'agent' },
+					{ file: 'src/a.ts', line: 11, problem: 'Just past the first hunk.', fix: 'agent' },
+					{ file: 'src/a.ts', line: 30, problem: 'Between the hunks.', fix: 'agent' },
+					{ file: 'src/c.ts', line: 2, problem: 'Not in the diff.', fix: 'agent' },
+					{ file: 'src/a.ts', line: 10, problem: 'Last line of a hunk.', fix: 'agent' },
+					{ file: 'src/a.ts', line: 40, problem: 'First line of a hunk.', fix: 'agent' }
 				]
 			});
 			const review = await posted(bench, pull, got);
@@ -243,7 +243,7 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 				await host.postReview(other, {
 					verdict: 'changes',
 					summary: 'One issue, off the diff.',
-					issues: [{ file: 'src/c.ts', line: 1, problem: 'Not in the diff.' }]
+					issues: [{ file: 'src/c.ts', line: 1, problem: 'Not in the diff.', fix: 'agent' }]
 				})
 			);
 			holds(changes.body, '`src/c.ts:1`: Not in the diff.');
@@ -252,21 +252,24 @@ export const reviewThreadsContract: readonly ContractCase<CodeHostHarness>[] = [
 	),
 
 	reviewCase(
-		'starts a Review thread for the issue of an approving Review on a line',
+		"marks a person's issue as theirs to settle, in its Review thread and in the top text",
 		async ({ host, bench, pull }) => {
 			const review = await posted(
 				bench,
 				pull,
 				await host.postReview(pull, {
-					verdict: 'approve',
-					summary: 'Good, one nit.',
-					issues: [{ file: 'src/b.ts', line: 5, problem: 'A nit.' }]
+					verdict: 'changes',
+					summary: 'Two calls for a person.',
+					issues: [
+						{ file: 'src/b.ts', line: 5, problem: 'Pick a cache size.', fix: 'person' },
+						{ file: 'src/c.ts', problem: 'Keep the old flag?', fix: 'person' }
+					]
 				})
 			);
-			holds(review.body, '**Nightjar review: approve**');
+			holds(review.body, "`src/c.ts`: Keep the old flag? (a person's to settle)");
 			const thread = only(started(await bench.threads(pull)), 'Review thread');
 			assert.equal(thread.place, 'src/b.ts:5');
-			holds(thread.problem, 'A nit.');
+			holds(thread.problem, "Pick a cache size. (a person's to settle)");
 		}
 	),
 

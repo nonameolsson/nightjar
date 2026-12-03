@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
+import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
 import type { Decision, Place } from './logbook.js';
+import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
 import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
 
@@ -193,6 +194,102 @@ describe('the parts of a build on its Logbook page', () => {
 		const about = aboutCard(rounds, (at) => at.slice(11, 16));
 		expect(about).toContain('Review round <span>× 2</span>');
 		expect(about).not.toContain('reviewRound');
+	});
+
+	describe('a Review of two axes', () => {
+		const axisRun = (
+			axis: ReviewAxis,
+			how: 'approve' | 'changes' | 'unfinished' | 'skipped',
+			costUsd = 0.5
+		): ReviewAxisRun => {
+			const id = `${axis}-${String(minute)}`;
+			const logged: LoggedSession = {
+				id,
+				at: at(),
+				kind: 'review',
+				ticket: null,
+				outcome: how === 'unfinished' ? 'failed: it broke' : how,
+				costUsd,
+				durationMs: 60_000,
+				transcript: '/dev/null',
+				axis
+			};
+			if (how === 'skipped') return { axis, sessions: [], skipped: true };
+			return {
+				axis,
+				sessions: [logged],
+				skipped: false,
+				entry: {
+					at: at(),
+					feature: '9',
+					kind: 'review',
+					axis,
+					verdict: how === 'unfinished' ? null : how,
+					summary: null,
+					issues:
+						how === 'changes' ? [{ file: 'src/a.ts', problem: 'bad', fix: 'agent' as const }] : []
+				}
+			};
+		};
+		const review = (...axes: ReviewAxisRun[]): LogbookItem => ({
+			kind: 'review',
+			review: { at: at(), axes }
+		});
+
+		it('is one item of the Review part, standing as the Review as a whole does', () => {
+			const standing = (...axes: ReviewAxisRun[]) =>
+				shape(book(decision({ kind: 'ticketStarted', ticket: '1' }), review(...axes))).at(-1);
+			expect(standing(axisRun('standards', 'approve'), axisRun('spec', 'approve'))).toEqual({
+				name: 'Review',
+				state: 'done',
+				said: 'approved',
+				visits: 1,
+				items: 1
+			});
+			expect(standing(axisRun('standards', 'changes'), axisRun('spec', 'approve'))).toMatchObject({
+				state: 'neutral',
+				said: 'asked for changes'
+			});
+			// an axis that did not finish holds the Review back from approving, as Nightjar's verdict does
+			expect(
+				standing(axisRun('standards', 'unfinished'), axisRun('spec', 'approve'))
+			).toMatchObject({ state: 'neutral', said: 'asked for changes' });
+			expect(
+				standing(axisRun('standards', 'unfinished'), axisRun('spec', 'unfinished'))
+			).toMatchObject({ state: 'failed', said: 'did not finish' });
+			// a skipped axis holds nothing back
+			expect(standing(axisRun('standards', 'skipped'), axisRun('spec', 'approve'))).toMatchObject({
+				state: 'done',
+				said: 'approved'
+			});
+		});
+
+		it('puts a fix round after it with the Review rounds, and counts a Review that ran again as a round, not each axis', () => {
+			const rounds = book(
+				review(axisRun('standards', 'changes'), axisRun('spec', 'approve')),
+				session({ kind: 'fix', ticket: null, outcome: 'round 1' }),
+				review(axisRun('standards', 'approve'), axisRun('spec', 'approve'))
+			);
+			expect(shape(rounds).map((p) => [p.name, p.said])).toEqual([
+				['Review', 'approved'],
+				['Review rounds', 'round 1']
+			]);
+			const card = runCard(partsOf(rounds, null), () => '');
+			// two Reviews are two rounds, though four Sessions ran
+			expect(card).toContain('2 rounds');
+			expect(card).not.toContain('4 rounds');
+			expect(card).toContain('4 Sessions');
+		});
+
+		it('counts the cost card once for each Review, and every Session in its time and dollars', () => {
+			const about = aboutCard(
+				book(review(axisRun('standards', 'changes', 0.25), axisRun('spec', 'approve', 0.5))),
+				(at) => at
+			);
+			expect(about).toContain('Review <span>× 1</span>');
+			expect(about).toContain('$0.75');
+			expect(about).toContain('2m 00s in Sessions');
+		});
 	});
 
 	it('shows a build before the Logbook kept decisions by its Sessions, each part standing as its last Session ended', () => {

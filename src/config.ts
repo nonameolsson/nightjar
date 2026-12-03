@@ -508,6 +508,10 @@ export const ConfigSchema = z
 				effort: effortField.meta({
 					description: "The review session's own effort; else the default effort"
 				}),
+				standards: z.string().regex(/\S/, 'a standards file path is empty').optional().meta({
+					description:
+						'The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the checkout lacks stops Nightjar at start, and one the base branch lacks fails the Review.'
+				}),
 				fixRounds: z
 					.number()
 					.int()
@@ -704,6 +708,18 @@ export function configJsonSchema(): object {
 // schema/factory.schema.json as npm run schema writes it, compared as text so the committed file never drifts in key order.
 export function configJsonSchemaText(): string {
 	return `${JSON.stringify(configJsonSchema(), null, '\t')}\n`;
+}
+
+// Refuses a review.standards the checkout lacks, at start, as a rules file that cannot be read is: else every Review's Standards axis fails on it, and no build is approved.
+// The Review reads the file from the base branch; this reads the checkout, which a run keeps on the base branch.
+export function checkReviewStandards(root: string, config: Config): void {
+	const standards = config.review?.standards;
+	if (standards === undefined) return;
+	try {
+		readFileSync(join(root, standards), 'utf8');
+	} catch {
+		throw new ConfigError(`${CONFIG_FILE}: review.standards: cannot read ${standards} in ${root}`);
+	}
 }
 
 // The repo's CLAUDE.md and AGENTS.md, then the rules file factory.json names, each under its file name; null when there is none.

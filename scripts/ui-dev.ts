@@ -158,7 +158,8 @@ const ran = (
 	session: string,
 	costUsd: number,
 	outcome: string,
-	failure?: Entry['failure']
+	failure?: Entry['failure'],
+	axis?: Entry['axis']
 ) =>
 	record(ledger, {
 		models: models(costUsd),
@@ -172,7 +173,8 @@ const ran = (
 		costUsd,
 		outcome,
 		durationMs: 4 * 60_000,
-		...(failure === undefined ? {} : { failure })
+		...(failure === undefined ? {} : { failure }),
+		...(axis === undefined ? {} : { axis })
 	});
 
 // #268 was built before the Logbook and before the ledger named models: a clean build, its Sessions only, and the notes that say so
@@ -195,8 +197,9 @@ ran('271', 110, null, 'review', 's-271-r1', 0.8, 'changes');
 ran('271', 105, null, 'reviewRound', 's-271-rr', 1.1, 'fixed');
 ran('271', 100, null, 'review', 's-271-r2', 0.7, 'approve');
 if (scenario === 'review-round') {
-	// the Review that asked for changes, then the Review round that is running
-	session('272', null, 12, 0.7);
+	// the Review of two axes that asked for changes (Standards found two issues, Spec approved), then the Review round that is running
+	ran('272', 12, null, 'review', 's-272-standards', 0.4, 'changes', undefined, 'standards');
+	ran('272', 11, null, 'review', 's-272-spec', 0.3, 'approve', undefined, 'spec');
 	record(ledger, {
 		at: ago(3),
 		repo: 'o/app',
@@ -320,6 +323,27 @@ transcript('s-271-rr', [['Adding undo to the bulk edit.', 'npm test', ' Tests  6
 transcript('s-271-r2', [
 	['Undo is in and tested; approving.', 'npm test', ' Tests  60 passed (60)']
 ]);
+// #272's Review, one Session for each of its two axes
+transcript('s-272-standards', [
+	[
+		'Reading CODING_STANDARDS.md and the diff against the base branch.',
+		'git diff main...nightjar/272 --stat',
+		' 4 files changed, 96 insertions(+), 3 deletions(-)'
+	],
+	['Two files break the standards; asking for changes.', 'npm test', ' Tests  31 passed (31)']
+]);
+transcript('s-272-spec', [
+	[
+		'Reading the Feature and its Tickets, then the diff.',
+		'git diff main...nightjar/272 --stat',
+		' 4 files changed, 96 insertions(+), 3 deletions(-)'
+	],
+	[
+		'The code does what the Tickets ask, and it is tested; approving.',
+		'npm test',
+		' Tests  31 passed (31)'
+	]
+]);
 // #262's Session, whose commit failed on the signing agent
 transcript('s-262-1', [
 	['Adding the audit log table.', 'npm test', ' Tests  33 passed (33)'],
@@ -435,8 +459,12 @@ entry('271', 108, {
 	verdict: 'changes',
 	summary: 'Bulk edit works, but a person cannot undo it.',
 	issues: [
-		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit' },
-		{ file: 'src/bulk-bar.ts', problem: 'the bar does not say how many rows are picked' }
+		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit', fix: 'agent' },
+		{
+			file: 'src/bulk-bar.ts',
+			problem: 'the bar does not say how many rows are picked',
+			fix: 'agent'
+		}
 	],
 	session: 's-271-r1'
 });
@@ -513,13 +541,58 @@ entry('264', 45, {
 	verdict: 'changes',
 	summary: 'The state check is in, but the token is still logged.',
 	issues: [
-		{ file: 'src/sso/callback.ts', line: 41, problem: 'the access token is written to the log' }
+		{
+			file: 'src/sso/callback.ts',
+			line: 41,
+			problem: 'the access token is written to the log',
+			fix: 'agent'
+		},
+		{
+			file: 'src/sso/session.ts',
+			problem: 'a session lasts 30 days: keep that, or sign people out sooner?',
+			fix: 'person'
+		}
 	],
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
 entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
 
+// #272's Logbook, in `review-round`: a Review of two axes that asked for changes, so a Review round is running
+if (scenario === 'review-round') {
+	entry('272', 14, { kind: 'buildStarted', by: 'go', branch: 'nightjar/272', workflow: null });
+	entry('272', 13, { kind: 'ticketBuilt', commit: 'a41c0d2', ticket: '1' });
+	entry('272', 12, {
+		kind: 'review',
+		axis: 'standards',
+		verdict: 'changes',
+		summary: 'Two files break the coding standards.',
+		issues: [
+			{
+				file: 'src/export.ts',
+				line: 31,
+				problem: 'the function has two jobs; split it',
+				fix: 'agent',
+				axis: 'standards'
+			},
+			{
+				file: 'src/export.ts',
+				problem: 'a public name the glossary does not know: keep it, or rename it?',
+				fix: 'person',
+				axis: 'standards'
+			}
+		],
+		session: 's-272-standards'
+	});
+	entry('272', 11, {
+		kind: 'review',
+		axis: 'spec',
+		verdict: 'approve',
+		summary: 'The export does what the Tickets ask and is tested.',
+		issues: [],
+		session: 's-272-spec'
+	});
+}
 // The drafts the Code host stand-in holds below, as each Feature's Logbook shows it opened: #268 and #266 merged since this morning, #260 two days ago, and #269 is open with a conflict
 const DAY = 24 * 60;
 entry('268', 70, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/301', created: true });

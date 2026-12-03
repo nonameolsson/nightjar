@@ -12,15 +12,25 @@ import {
 	listLogbooks,
 	readLogbook,
 	readSession,
+	sessionsOfItems,
 	sessionSummary,
 	type FeatureTotal,
 	type LoggedSession,
 	type LogbookListing,
 	type LogbookView,
+	type ReviewPass,
 	type SessionView
 } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
-import { decisionText } from './logbook-text.js';
+import {
+	axisOutcome,
+	axisText,
+	decisionText,
+	issuesText,
+	REVIEW_TEXT,
+	reviewOutcome
+} from './logbook-text.js';
+import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
 import { copyCommandForSession } from './session-copy.js';
@@ -818,8 +828,14 @@ function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): 
 
 // What a Steps bar segment says, in its tooltip and to a screen reader: the stage, how it went, its Sessions and their cost
 // The Preflight also says what it answered, or that it gave none and the build went on without it.
+// The Review stage, when its Sessions are a Review's axes, also says how many Reviews they make: one Review of two axes is two Sessions.
 function segmentText(s: BuildStage): string {
-	const spent = s.sessions === 0 ? 'no Session' : `${sessionsText(s.sessions)}, ${dollars(s.usd)}`;
+	const reviews =
+		s.reviews === undefined
+			? ''
+			: `${String(s.reviews)} ${s.reviews === 1 ? 'Review' : 'Reviews'} in `;
+	const spent =
+		s.sessions === 0 ? 'no Session' : `${reviews}${sessionsText(s.sessions)}, ${dollars(s.usd)}`;
 	const answered =
 		s.stage !== 'preflight' || s.sessions === 0 || s.state === 'running'
 			? ''
@@ -2837,6 +2853,7 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 		'<section class="run"><dl>' +
 		about +
 		field('Kind', escape(KIND_TEXT[run.kind])) +
+		(run.axis === undefined ? '' : field('Axis', escape(AXIS_NAMES[run.axis]))) +
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
@@ -2980,7 +2997,13 @@ function logbookSession(
 ): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 	const kind = escape(KIND_TEXT[session.kind]);
-	const open = sessionLink(session.id, `Open the ${kind} Session`, summary === null);
+	// a Review's Session is named by its axis, as two Sessions of one Review are told apart by it
+	const axis = session.axis === undefined ? '' : escape(AXIS_NAMES[session.axis]);
+	const open = sessionLink(
+		session.id,
+		`Open the ${axis === '' ? kind : axis} Session`,
+		summary === null
+	);
 	let shown = '';
 	if (summary !== null) {
 		const label = `Summary <small>${linesText(summary.length)}</small>`;
@@ -2990,14 +3013,61 @@ function logbookSession(
 				: fold(key, label, transcriptHtml(summary));
 	}
 	return (
-		`<li class="session"><section class="run" aria-label="${kind} Session">` +
+		`<li class="session"><section class="run" aria-label="${axis === '' ? '' : `${axis} axis, `}${kind} Session">` +
 		`<p class="when">${stampHtml(session.at)} ${open}</p><dl>` +
 		field('Kind', kind) +
+		(axis === '' ? '' : field('Axis', axis)) +
 		field('Ticket', session.ticket === null ? 'the whole Feature' : idHtml(session.ticket, links)) +
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
 		`</dl>${shown}</section></li>`
+	);
+}
+
+// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
+function logbookReview(
+	pass: ReviewPass,
+	key: string,
+	links: Links,
+	summaryOf: ((session: LoggedSession) => SessionView['lines']) | null
+): string {
+	const outcome = reviewOutcome(pass);
+	const axes = pass.axes
+		.map((run) => {
+			const own = `${key}-${run.axis}`;
+			const cost = run.sessions.reduce((sum, s) => sum + s.costUsd, 0);
+			const spent = run.sessions.length === 0 ? '' : ` <small>${dollars(cost)}</small>`;
+			const said = run.entry?.summary;
+			const issues = run.entry?.issues ?? [];
+			const issueFold =
+				issues.length === 0
+					? ''
+					: fold(
+							`${own}-issues`,
+							`${issues.length === 1 ? '1 issue' : `${String(issues.length)} issues`} <small>${linesText(issues.length)}</small>`,
+							`<pre>${escape(issuesText(issues))}</pre>`
+						);
+			const sessions = run.sessions
+				.map((s, i) =>
+					logbookSession(s, `${own}-${String(i)}`, links, summaryOf === null ? null : summaryOf(s))
+				)
+				.join('');
+			return (
+				`<li class="axis ${axisOutcome(run)}">` +
+				`<p>${escape(axisText(run))}${spent}</p>` +
+				(said === undefined || said === null || said === ''
+					? ''
+					: `<p class="axis-summary">${escape(said)}</p>`) +
+				issueFold +
+				(sessions === '' ? '' : `<ol class="axis-sessions">${sessions}</ol>`) +
+				'</li>'
+			);
+		})
+		.join('');
+	return (
+		`<li class="review ${outcome}"><p>${stampHtml(pass.at)} <b>${REVIEW_TEXT[outcome]}</b></p>` +
+		`<ul class="axes" aria-label="The axes of the Review">${axes}</ul></li>`
 	);
 }
 
@@ -3053,7 +3123,7 @@ export function logbookMain(
 	tracker?: TrackerLists
 ): string {
 	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+	const sessions = sessionsOfItems(book.items);
 	// a Session's summary shows in its part under the map and in the whole list, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
 	const summary = (session: LoggedSession) => {
@@ -3061,10 +3131,12 @@ export function logbookMain(
 		summaries.set(session, had);
 		return had;
 	};
-	const itemHtml = (item: LogbookView['items'][number], key: string) =>
-		item.kind === 'session'
-			? logbookSession(item.session, key, links, summary(item.session))
-			: logbookDecision(item.entry, key, links);
+	const itemHtml = (item: LogbookView['items'][number], key: string) => {
+		if (item.kind === 'session')
+			return logbookSession(item.session, key, links, summary(item.session));
+		if (item.kind === 'review') return logbookReview(item.review, key, links, summary);
+		return logbookDecision(item.entry, key, links);
+	};
 	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`)).join('');
 	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature);
@@ -3127,7 +3199,7 @@ export function logbookSection(
 	links: Links = NO_LINKS,
 	building = false
 ): string {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+	const sessions = sessionsOfItems(book.items);
 	const head = '<h3>Logbook</h3>';
 	if (book.items.length === 0) {
 		return `<section class="logbook">${head}<p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>`;
@@ -3136,11 +3208,12 @@ export function logbookSection(
 		? ''
 		: `<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	const items = book.items
-		.map((item, i) =>
-			item.kind === 'session'
-				? logbookSession(item.session, `p${String(i)}`, links, null)
-				: logbookDecision(item.entry, `p${String(i)}`, links)
-		)
+		.map((item, i) => {
+			const key = `p${String(i)}`;
+			if (item.kind === 'session') return logbookSession(item.session, key, links, null);
+			if (item.kind === 'review') return logbookReview(item.review, key, links, null);
+			return logbookDecision(item.entry, key, links);
+		})
 		.join('');
 	return (
 		`<section class="logbook">${head}<p class="meta">${countText(sessions, building)}</p>${note}` +

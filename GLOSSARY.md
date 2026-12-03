@@ -111,7 +111,7 @@ One Ticket's status mark on the Board: built, building, needs a person, or waiti
 _Avoid_: dot, pip, bar
 
 **Steps bar**:
-A row of segments beside a Feature's Eggs, on its Board card and its Table row: one per stage of its latest build, in the loop's order (Preflight, Tickets, Steps, Review, Review rounds, Pull checks, Feedback), each marked passed, passed after a retry or a round, failed, running, stopped the build, not reached or not needed. The Preflight is its first stage, shown only on a build it ran in: its answer buildable is passed, questions and out of reach are stopped the build (a shape of its own, as it is no failure), and no answer is failed, though the build went on. It is read from the ledger lines of that build, so a hard build shows without opening it; a Feature the Preflight stopped has no pull request or failure to read, so its bar is read from its last Sessions.
+A row of segments beside a Feature's Eggs, on its Board card and its Table row: one per stage of its latest build, in the loop's order (Preflight, Tickets, Steps, Review, Review rounds, Pull checks, Feedback), each marked passed, passed after a retry or a round, failed, running, stopped the build, not reached or not needed. The Preflight is its first stage, shown only on a build it ran in: its answer buildable is passed, questions and out of reach are stopped the build (a shape of its own, as it is no failure), and no answer is failed, though the build went on. The Review stage reads a Review's two axes as one Review, so it is passed only when the last Review approved on every axis that ran; a Review that asked for changes leaves it failed, and one that approved after a Review round is passed after a round. It is read from the ledger lines of that build, so a hard build shows without opening it; a Feature the Preflight stopped has no pull request or failure to read, so its bar is read from its last Sessions.
 _Avoid_: pipeline, progress bar, timeline, stepper
 
 **Workflow map**:
@@ -169,15 +169,23 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules and says approve or changes, with the issues it found. It is on unless the repo switches it off. Its findings are never Feedback.
+What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not a Session, gives the verdict: approve exactly when both axes finished and found no issue, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
+
+**Standards**:
+The Review's axis that holds the diff to the repo's rules as the base branch has them: its standards file (`review.standards`, `CODING_STANDARDS.md` when there is one), `CLAUDE.md`, `AGENTS.md` and the `rules` file. It never sees the Feature or its Tickets, so it judges the code, not the intent. It is skipped, and starts no Session, when the base branch has none of those files.
+_Avoid_: lint review, style review, conventions check
+
+**Spec**:
+The Review's axis that holds the diff to the Feature and its Tickets: does the code do what they ask, correctly, with nothing they rule out, and is that behaviour tested? Bugs are its concern. It is given none of the rules, which are Standards'.
+_Avoid_: intent review, correctness review, acceptance check
 
 **Review thread**:
 A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
 
 **Review round**:
-A Session that answers the Review's issues on a complete Feature before the draft pull request opens, after which the Review runs again. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for is shown on the pull request, and the Feature gets needs a person.
+A Session that answers the Review's issues a Session should fix on a complete Feature before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and a Review with only those runs none. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for, a person's issues too, is shown on the pull request, and the Feature gets needs a person.
 _Avoid_: review fix, self-fix, second pass
 
 **Publish**:
@@ -189,7 +197,7 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job, trace
 
 **Helper**:
@@ -201,7 +209,7 @@ One thing the Coding agent does in a Session: a stretch of its own words, or one
 _Avoid_: step, event, span, action, turn
 
 **Logbook**:
-Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
+Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session. It stays on the person's machine.
 _Avoid_: log, run log, build log, history, timeline, attach, tail
 
 **Retro**:

@@ -16,7 +16,12 @@ import {
 	readBuildAnswer,
 	readConflictsAnswer,
 	readReview,
-	reviewPrompt
+	joinAxes,
+	SKIPPED_TEXT,
+	specPrompt,
+	standardsPrompt,
+	type AxisReview,
+	type ReviewIssue
 } from './prompt.js';
 import { waitingCommentText } from './status-note.js';
 import { PAYLOAD_HEADING } from './template.js';
@@ -65,14 +70,41 @@ describe('readBuildAnswer test', () => {
 });
 
 describe('readReview', () => {
-	it('keeps the issues that name a file and a problem', () => {
+	it('keeps the issues that name a file and a problem, each with who fixes it', () => {
 		const review = readReview({
-			verdict: 'changes',
 			summary: 's',
-			issues: [{ file: 'a.ts', line: 3, problem: 'p' }, { problem: 'no file' }]
+			issues: [
+				{ file: 'a.ts', line: 3, problem: 'p', fix: 'agent' },
+				{ file: 'b.ts', problem: 'q', fix: 'person' },
+				{ problem: 'no file', fix: 'agent' }
+			]
 		});
-		expect(review?.issues).toEqual([{ file: 'a.ts', line: 3, problem: 'p' }]);
-		expect(readReview({ verdict: 'lgtm', summary: '', issues: [] })).toBeNull();
+		expect(review?.issues).toEqual([
+			{ file: 'a.ts', line: 3, problem: 'p', fix: 'agent' },
+			{ file: 'b.ts', problem: 'q', fix: 'person' }
+		]);
+		expect(readReview({ summary: '', issues: 'none' })).toBeNull();
+		expect(readReview({ issues: [] })).toBeNull();
+	});
+
+	it("counts an issue with no fix a Session's, so it is never dropped", () => {
+		const review = readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p' }] });
+		expect(review?.issues).toEqual([{ file: 'a.ts', problem: 'p', fix: 'agent' }]);
+	});
+
+	it('decides the verdict itself: approve exactly when there is no issue, whatever the answer says', () => {
+		expect(readReview({ verdict: 'changes', summary: 's', issues: [] })?.verdict).toBe('approve');
+		const listed = [{ file: 'a.ts', problem: 'p', fix: 'person' }];
+		expect(readReview({ verdict: 'approve', summary: 's', issues: listed })?.verdict).toBe(
+			'changes'
+		);
+	});
+
+	it('asks for no verdict, and for who fixes each issue', () => {
+		expect(REVIEW_SCHEMA.properties).not.toHaveProperty('verdict');
+		expect(REVIEW_SCHEMA.required).toEqual(['summary', 'issues']);
+		expect(REVIEW_SCHEMA.properties.issues.items.required).toContain('fix');
+		expect(REVIEW_SCHEMA.properties.issues.items.properties.fix.enum).toEqual(['agent', 'person']);
 	});
 });
 
@@ -167,19 +199,107 @@ describe('buildPrompt', () => {
 	});
 });
 
-describe('reviewPrompt', () => {
-	it("judges the diff by the repo's rules file too, when it has one", () => {
-		const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
-		expect(reviewPrompt(feature, 'main', tickets, 'Name every variable after a bird.')).toContain(
-			'Name every variable after a bird.'
+describe('standardsPrompt', () => {
+	const rules = '## CLAUDE.md\n\nName every variable after a bird.';
+
+	it("judges the diff by the repo's rules, and says they are the base branch's, so a branch's own edit of them is not one", () => {
+		const prompt = standardsPrompt('main', rules);
+		expect(prompt).toContain(
+			'# Rules of this repo\n\n## CLAUDE.md\n\nName every variable after a bird.'
 		);
-		expect(reviewPrompt(feature, 'main', tickets)).not.toContain('bird');
+		expect(prompt).toContain("the repo's rules below, as the base branch has them");
+		expect(prompt).toContain('Review `git diff main...HEAD`');
+	});
+
+	it('judges the code, not the intent: it names no Feature', () => {
+		const prompt = standardsPrompt('main', rules);
+		expect(prompt).not.toContain('# The Feature');
+		expect(prompt).not.toContain(feature.title);
+		expect(prompt).toContain('judge the code, not what it was asked to do');
+	});
+
+	it('names the declined issues it is given, with their reasons', () => {
+		const declined = [
+			{ file: 'a.ts', problem: 'Tabs.', fix: 'agent' as const, reason: 'Spaces here.' }
+		];
+		expect(standardsPrompt('main', rules, declined)).toContain(
+			'# Issues declined earlier\n\nA Review round declined these issues of an earlier Review, each with its reason. Do not raise one again unless its reason is wrong, and then say why.\n\n- `a.ts`: Tabs.\n  Reason: Spaces here.'
+		);
+		expect(standardsPrompt('main', rules)).not.toContain('Issues declined earlier');
+	});
+});
+
+describe('specPrompt', () => {
+	const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
+
+	it('holds the diff to the Feature and its Tickets: what they ask, done correctly, nothing ruled out, and tested', () => {
+		const prompt = specPrompt(feature, 'main', tickets);
+		expect(prompt).toContain(`# The Feature: #${feature.id} ${feature.title}`);
+		expect(prompt).toContain('- #2 T\n\nb');
+		expect(prompt).toContain('does the code do what they ask, and do it correctly? Bugs are yours');
+		expect(prompt).toContain('does it do anything they rule out?');
+		expect(prompt).toContain('is the behaviour they ask for tested?');
+	});
+
+	it('carries no rules text', () => {
+		const prompt = specPrompt(feature, 'main', tickets);
+		expect(prompt).not.toContain('# Rules of this repo');
+		expect(prompt).not.toContain('CLAUDE.md');
 	});
 
 	it('names the event payload block of a Source as data too', () => {
-		const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
-		const review = reviewPrompt(feature, 'main', tickets);
-		expect(review).toContain(`"${PAYLOAD_HEADING}"`);
+		expect(specPrompt(feature, 'main', tickets)).toContain(`"${PAYLOAD_HEADING}"`);
+	});
+});
+
+describe.each([
+	['standardsPrompt', () => standardsPrompt('main', 'Tabs.')],
+	['specPrompt', () => specPrompt(feature, 'main', [])]
+])('%s', (_name, prompt) => {
+	it("asks for no verdict, says Nightjar approves only when neither axis lists an issue, and when an issue is a person's", () => {
+		const review = prompt();
+		expect(review).not.toContain('verdict');
+		expect(review).toContain('Nightjar approves the branch only when neither axis lists an issue');
+		expect(review).toContain('"agent" when a Session can fix it in the code');
+		expect(review).toContain(
+			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
+		);
+	});
+});
+
+describe('joinAxes', () => {
+	const issue = { file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' as const };
+	const reviewed = (issues: ReviewIssue[] = []): AxisReview => ({
+		kind: 'reviewed',
+		summary: issues.length === 0 ? 'Reads well.' : 'One bug.',
+		issues
+	});
+
+	it('approves only when both axes finished with no issue', () => {
+		expect(joinAxes({ standards: reviewed(), spec: reviewed() })?.verdict).toBe('approve');
+		expect(joinAxes({ standards: reviewed([issue]), spec: reviewed() })?.verdict).toBe('changes');
+		expect(joinAxes({ standards: reviewed(), spec: reviewed([issue]) })?.verdict).toBe('changes');
+	});
+
+	it('counts an axis that did not finish as not approving, and a skipped one as holding nothing back', () => {
+		expect(joinAxes({ standards: { kind: 'unfinished' }, spec: reviewed() })?.verdict).toBe(
+			'changes'
+		);
+		expect(joinAxes({ standards: { kind: 'skipped' }, spec: reviewed() })?.verdict).toBe('approve');
+	});
+
+	it('is no Review when no axis finished', () => {
+		expect(joinAxes({ standards: { kind: 'skipped' }, spec: { kind: 'unfinished' } })).toBeNull();
+		expect(
+			joinAxes({ standards: { kind: 'unfinished' }, spec: { kind: 'unfinished' } })
+		).toBeNull();
+	});
+
+	it('holds both axes, their issues each naming its axis, and a summary of each side by side', () => {
+		const got = joinAxes({ standards: { kind: 'skipped' }, spec: reviewed([issue]) });
+		expect(got?.issues).toEqual([{ ...issue, axis: 'spec' }]);
+		expect(got?.summary).toBe(`**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: One bug.`);
+		expect(got?.axes?.standards).toEqual({ kind: 'skipped' });
 	});
 });
 
@@ -444,7 +564,8 @@ describe('plain-language comments', () => {
 			check: 'c'
 		};
 		expect(buildPrompt(base)).toContain(marker);
-		expect(reviewPrompt(feature, 'main', [])).toContain(marker);
+		expect(specPrompt(feature, 'main', [])).toContain(marker);
+		expect(standardsPrompt('main', 'Tabs.')).toContain(marker);
 		expect(
 			conflictsPrompt({
 				feature,

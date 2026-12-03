@@ -17,13 +17,16 @@ import {
 import {
 	readLogbook,
 	readSession,
+	sessionsOfItems,
 	type LoggedSession,
 	type LogbookItem,
 	type LogbookView,
+	type ReviewPass,
 	type SessionView
 } from './logbook-reader.js';
-import { decisionText } from './logbook-text.js';
+import { axisText, decisionText, issuesText, REVIEW_TEXT, reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
+import { AXIS_NAMES } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { linksFor } from './ui-links.js';
 import { dollars, elapsed, idText, KIND_TEXT } from './view-text.js';
@@ -132,6 +135,30 @@ function sessionLines(s: LoggedSession, copy: string | null = null): string[] {
 	];
 }
 
+// A Review as lines: how it came out, then each axis on a line of its own (its outcome and cost), with its issues and its Sessions beneath.
+function reviewLines(pass: ReviewPass): string[] {
+	const lines = [`${stamp(pass.at)}  ${REVIEW_TEXT[reviewOutcome(pass)]}`];
+	for (const run of pass.axes) {
+		const cost = run.sessions.reduce((sum, s) => sum + s.costUsd, 0);
+		lines.push(
+			`    ${[axisText(run), ...(run.sessions.length === 0 ? [] : [dollars(cost)])].join(', ')}`
+		);
+		const issues = run.entry?.issues ?? [];
+		if (issues.length > 0) {
+			const label = `${String(issues.length)} issue${issues.length === 1 ? '' : 's'}`;
+			lines.push(`      ${label}:`, indent(issuesText(issues), '        '));
+		}
+		for (const s of run.sessions) {
+			const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
+			lines.push(
+				`      Session ${s.id}: ${[s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
+				`        transcript: ${s.transcript}`
+			);
+		}
+	}
+	return lines;
+}
+
 function decisionLines(entry: LogbookEntry, signals: SignalNames): string[] {
 	const said = decisionText(entry, signals);
 	const ticket = entry.ticket === undefined ? '' : `Ticket ${idText(entry.ticket)}: `;
@@ -148,7 +175,7 @@ export function logbookLines(
 	signals: SignalNames,
 	copyOf: CopyOf = () => null
 ): string[] {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+	const sessions = sessionsOfItems(book.items);
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
 	const lines = [
 		`Logbook of ${idText(book.feature)}: ${sessionsText(sessions.length)}, ${dollars(cost)}`
@@ -161,7 +188,8 @@ export function logbookLines(
 	for (const item of book.items) {
 		if (item.kind === 'session') {
 			lines.push(...sessionLines(item.session, copyOf(book.feature, item.session.id)));
-		} else lines.push(...decisionLines(item.entry, signals));
+		} else if (item.kind === 'review') lines.push(...reviewLines(item.review));
+		else lines.push(...decisionLines(item.entry, signals));
 	}
 	return lines;
 }
@@ -175,7 +203,11 @@ export function sessionPrint(
 	const lines = [`Session ${view.id}`];
 	if (view.runs.length === 0) lines.push('The ledger has no line for this Session.');
 	for (const ran of view.runs) {
-		const kind = KIND_TEXT[ran.kind];
+		// a Review's Session is one axis of it
+		const kind =
+			ran.axis === undefined
+				? KIND_TEXT[ran.kind]
+				: `${KIND_TEXT[ran.kind]}, ${AXIS_NAMES[ran.axis]} axis`;
 		const ticket = ran.ticket === null ? 'the whole Feature' : `Ticket ${idText(ran.ticket)}`;
 		const took = ran.durationMs === undefined ? [] : [elapsed(ran.durationMs)];
 		const end = [ran.outcome, dollars(ran.costUsd), ...took];
@@ -287,7 +319,10 @@ function itemKeys(items: readonly LogbookItem[]): string[] {
 		const base =
 			item.kind === 'session'
 				? `session:${item.session.id}:${item.session.at}:${item.session.kind}`
-				: `decision:${JSON.stringify(item.entry)}`;
+				: item.kind === 'review'
+					? // a pass that gains an axis's Session or verdict is new, and printed again whole
+						`review:${JSON.stringify(item.review.axes.map((a) => [a.axis, a.sessions.map((x) => x.id), a.entry, a.skipped]))}`
+					: `decision:${JSON.stringify(item.entry)}`;
 		const n = seen.get(base) ?? 0;
 		seen.set(base, n + 1);
 		return `${base}#${String(n)}`;
@@ -327,9 +362,9 @@ async function followFeature(
 	const printed = new Set(itemKeys(book.items));
 	// how many whole lines of each Session's transcript are printed or left behind: a Session the ledger has a line for starts after what it holds now, so a fix round that resumes it shows only its own lines
 	const offsets = new Map<string, number>();
-	for (const item of book.items) {
-		if (item.kind === 'session' && !offsets.has(item.session.id)) {
-			offsets.set(item.session.id, wholeLines(readText(logPath(item.session.id))).length);
+	for (const session of sessionsOfItems(book.items)) {
+		if (!offsets.has(session.id)) {
+			offsets.set(session.id, wholeLines(readText(logPath(session.id))).length);
 		}
 	}
 	// the Session the last read found running, and the one whose lines were printed last
@@ -348,7 +383,7 @@ async function followFeature(
 		const ids = new Set<string>();
 		if (running !== null) ids.add(running);
 		if (current !== null) ids.add(current);
-		for (const item of fresh) if (item.kind === 'session') ids.add(item.session.id);
+		for (const session of sessionsOfItems(fresh)) ids.add(session.id);
 		for (const id of ids) {
 			const all = wholeLines(readText(logPath(id)));
 			const lines = transcriptLines(renderSession(all.slice(offsets.get(id) ?? 0), 'full'), false);
@@ -363,7 +398,9 @@ async function followFeature(
 		const decided = fresh.flatMap((item) =>
 			item.kind === 'session'
 				? sessionLines(item.session, copyOf(feature, item.session.id))
-				: decisionLines(item.entry, signals)
+				: item.kind === 'review'
+					? reviewLines(item.review)
+					: decisionLines(item.entry, signals)
 		);
 		if (decided.length > 0) console.log(decided.join('\n'));
 		for (const key of keys) printed.add(key);
