@@ -26,7 +26,7 @@ const REPOS_LINE = /^(?:\*\*)?Repos:(?:\*\*)?[ \t]*(.*?)\s*$/im;
 
 export type Repos = { readonly repos: readonly string[] } | { readonly fault: string };
 
-// The repos a Sweep's `**Repos:**` line lists (docs/adr/0019), separated by commas or spaces and each named as `**Repo:**` names one, once whatever the case; a fault when the line lists none or a bad name, or null when the body has no such line.
+// The repos a Sweep's `**Repos:**` line lists (docs/adr/0023), separated by commas or spaces and each named as `**Repo:**` names one, once whatever the case; a fault when the line lists none or a bad name, or null when the body has no such line.
 export function reposOf(body: string): Repos | null {
 	const found = REPOS_LINE.exec(body);
 	if (found === null) return null;
@@ -74,7 +74,7 @@ export function inProject(named: string, own: string): string | null {
 	return [...parts.slice(0, -1), wanted.at(-1) ?? ''].join('/');
 }
 
-// Which repos a run builds in (docs/adr/0018): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project.
+// Which repos a run builds in (docs/adr/0022): its Home repo, and with an Azure Repos Code host every other repo of the Home repo's project.
 export interface RepoReach {
 	// the Home repo, as its Code host names it
 	readonly own: string;
@@ -84,7 +84,7 @@ export interface RepoReach {
 	readonly recorded: readonly string[];
 }
 
-// A run that builds in its one repo, as before ADR 0018: it skips a Feature that names another.
+// A run that builds in its one repo, as before ADR 0022: it skips a Feature that names another.
 export const oneRepo = (own: string): RepoReach => ({ own, others: false, recorded: [] });
 
 // The full name of the repo other than the Home repo that a Feature's body names and the run may build in, or null: the body names none, names the Home repo, or names one the run does not reach.

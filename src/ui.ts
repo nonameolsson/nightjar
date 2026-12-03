@@ -1,4 +1,4 @@
-// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0017).
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -160,11 +160,11 @@ export interface UiOptions {
 	readonly repos?: () => readonly RecordedRepo[];
 	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
 	readonly limits?: FleetLimits;
-	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0017), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
+	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
-	// the Sweeps and what their Features' pull requests stand at (docs/adr/0019), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
+	// the Sweeps and what their Features' pull requests stand at (docs/adr/0023), read with the Tracker every minute and shown as grids on the Fleet; left out, the Fleet has none
 	readonly sweeps?: () => Promise<readonly SweepRead[]>;
 }
 
@@ -2008,7 +2008,7 @@ function spentOn(root: string, now: Date): number {
 	return sum;
 }
 
-// The repos the Fleet lists (docs/adr/0018): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
+// The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
 	view: FactoryView,
@@ -3079,7 +3079,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
 				});
-	// The Sweeps are read with the Tracker, once a minute, read-only (docs/adr/0019).
+	// The Sweeps are read with the Tracker, once a minute, read-only (docs/adr/0023).
 	const sweeps =
 		o.sweeps === undefined
 			? null
@@ -3184,7 +3184,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
 		});
 
-	// The page's one write (docs/adr/0017): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,

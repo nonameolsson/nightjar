@@ -1,4 +1,4 @@
-// The Fleet's Sweep grids (docs/adr/0019), over temporary .factory/ folders, a fake Tracker holding the Sweeps and a fake Code host for each repo, as the page serves them over HTTP: a row per Feature under a Sweep with its latest Build, draft, Pull checks and release, the mark for a repo no longer on the Sweep, the problems-first order, and the Sweep filter.
+// The Fleet's Sweep grids (docs/adr/0023), over temporary .factory/ folders, a fake Tracker holding the Sweeps and a fake Code host for each repo, as the page serves them over HTTP: a row per Feature under a Sweep with its latest Build, draft, Pull checks and release, the mark for a repo no longer on the Sweep, the problems-first order, and the Sweep filter.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

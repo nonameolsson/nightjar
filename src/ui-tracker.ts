@@ -35,19 +35,19 @@ export type ReadingTracker = Lists & Partial<Pick<Tracker, 'comments' | 'me'>>;
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 
-// The one write the page makes of the Tracker (docs/adr/0017): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002).
+// The one write the page makes of the Tracker (docs/adr/0021): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002).
 export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
 
 // The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; and whether a pull request merged, for Merged and the Measures.
 export type PullReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
 
-// The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0019).
+// The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023).
 export type SweepCodeHost = Pick<
 	CodeHost,
 	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState'
 >;
 
-// What the Fleet's Sweep grids read, through the Tracker and a Code host for each repo (docs/adr/0019).
+// What the Fleet's Sweep grids read, through the Tracker and a Code host for each repo (docs/adr/0023).
 export interface SweepAccess {
 	// reads the Sweeps and the Features under them; it never makes one
 	readonly tracker: Pick<SweepMaker, 'sweeps' | 'sweep'>;

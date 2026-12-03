@@ -1,4 +1,4 @@
-// One run building in two repos (docs/adr/0018), through runNightjar over a fake Azure DevOps and the machine of stand-ins. Each repo is a bare git repo the machine's git reaches at its Azure Repos address.
+// One run building in two repos (docs/adr/0022), through runNightjar over a fake Azure DevOps and the machine of stand-ins. Each repo is a bare git repo the machine's git reaches at its Azure Repos address.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -370,7 +370,7 @@ describe('a run started in its Home repo', () => {
 	});
 });
 
-// The run's half of a Stop from the Fleet (docs/adr/0017): the page's request, as `requestStop` writes it, reaching the run while its Slot builds.
+// The run's half of a Stop from the Fleet (docs/adr/0021): the page's request, as `requestStop` writes it, reaching the run while its Slot builds.
 describe('a Stop from the Fleet', () => {
 	// The check of the second Ticket, the first one on a branch that holds the first Ticket's commit, leaves work in the worktree, says the Build is under way, and runs on for a while, so the Stop comes while its Slot holds the Feature.
 	const STOPPING_CHECK = [

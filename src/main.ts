@@ -248,7 +248,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const wait = host.sleep ?? sleep;
 	// the HOME the command is given, as the Claude login and config.json are read under it
 	const homeDir = env.HOME ?? homedir();
-	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0018)
+	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0022)
 	const homeName = adapters.repoName ?? adapters.repo;
 	recordRepo(homeDir, { name: homeName, root });
 
@@ -401,7 +401,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		const own: Setup = { ...work.setup, signal, ...(portEnv === undefined ? {} : { portEnv }) };
 		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
 	};
-	// A Stop from the Fleet (docs/adr/0017): each Slot's work has a stop of its own, by its Feature, which the page reaches through a request under the .factory/ of the repo the Build is in (src/stop-request.ts).
+	// A Stop from the Fleet (docs/adr/0021): each Slot's work has a stop of its own, by its Feature, which the page reaches through a request under the .factory/ of the repo the Build is in (src/stop-request.ts).
 	const slotStops = new Map<ItemId, AbortController>();
 	const stopSlot = (feature: ItemId): boolean => {
 		const own = slotStops.get(feature);

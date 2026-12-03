@@ -143,7 +143,7 @@ export interface PullState {
 	readonly commits: readonly PullCommit[];
 }
 
-// Where a merged pull request's change stands against the repo's release branches, as the Fleet's Sweep grid shows it (docs/adr/0019): its commits are on the repo's newest `release/` branch (`in release`), are not (`not yet`), or the repo has no `release/` branch at all. Nightjar never makes the cherry-pick that moves a change there.
+// Where a merged pull request's change stands against the repo's release branches, as the Fleet's Sweep grid shows it (docs/adr/0023): its commits are on the repo's newest `release/` branch (`in release`), are not (`not yet`), or the repo has no `release/` branch at all. Nightjar never makes the cherry-pick that moves a change there.
 export type ReleaseState = 'in release' | 'not yet' | 'no release branch';
 
 export interface CodeHost {

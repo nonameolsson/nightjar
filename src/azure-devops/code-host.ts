@@ -639,7 +639,7 @@ export class AzureReposCodeHost implements CodeHost {
 		return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1) ?? null;
 	}
 
-	// Whether the merged pull request's change is on the newest release branch (docs/adr/0019): its merge commit is reachable from the branch, or a commit on the branch's last page names it, as `git cherry-pick -x` does with `(cherry picked from commit <id>)`. A pull request with no merge commit is not yet. Read-only: the cherry-pick is the person's.
+	// Whether the merged pull request's change is on the newest release branch (docs/adr/0023): its merge commit is reachable from the branch, or a commit on the branch's last page names it, as `git cherry-pick -x` does with `(cherry picked from commit <id>)`. A pull request with no merge commit is not yet. Read-only: the cherry-pick is the person's.
 	async releaseState(pull: Pull): Promise<ReleaseState> {
 		const branch = await this.newestRelease();
 		if (branch === null) return 'no release branch';

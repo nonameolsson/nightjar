@@ -27,7 +27,7 @@ export async function dryRunReady(
 ) {
 	const { adapters, assignee, config } = ready;
 	const own = adapters.repoName;
-	// the repos the run would build in, read as the run reads them (docs/adr/0018)
+	// the repos the run would build in, read as the run reads them (docs/adr/0022)
 	const reach = (): RepoReach =>
 		own === null || adapters.sibling === undefined
 			? oneRepo(own ?? '')

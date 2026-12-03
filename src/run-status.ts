@@ -1,4 +1,4 @@
-// One run's status across the repos it builds in (docs/adr/0018): each repo's .factory/status.json shows the work in that repo, and each shows the run's own state, so the exported reader reads every repo by its root.
+// One run's status across the repos it builds in (docs/adr/0022): each repo's .factory/status.json shows the work in that repo, and each shows the run's own state, so the exported reader reads every repo by its root.
 import type { Doing, Happened, Queued, StatusReport, WaitingOnYou } from './status.js';
 import type { ItemId } from './tracker.js';
 

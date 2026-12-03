@@ -1,4 +1,4 @@
-// What `nightjar ui` reads of the Sweeps for the Fleet's grids (docs/adr/0019): each open Sweep from the Tracker, and for each Feature under it the draft, its Pull checks and whether its change is in release, from the Code host of the Feature's repo. Read-only: a Sweep's grid never makes a Feature, gives a Signal or makes the cherry-pick into a release branch.
+// What `nightjar ui` reads of the Sweeps for the Fleet's grids (docs/adr/0023): each open Sweep from the Tracker, and for each Feature under it the draft, its Pull checks and whether its change is in release, from the Code host of the Feature's repo. Read-only: a Sweep's grid never makes a Feature, gives a Signal or makes the cherry-pick into a release branch.
 import { featureOfBody } from './build.js';
 import type { NightjarDraft, OpenPull, ReleaseState } from './code-host.js';
 import { pullOfUrl } from './measures-cache.js';

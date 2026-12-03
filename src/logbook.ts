@@ -122,7 +122,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
 	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person
 	z.object({ kind: z.literal('handed'), to: z.enum(['needsInfo', 'human']), why: z.string() }),
-	// a person stopped the Build from the Fleet (docs/adr/0017): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
+	// a person stopped the Build from the Fleet (docs/adr/0021): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),
 	// a fault stopped the build: where, as the comment says it, its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
 	z.object({

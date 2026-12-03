@@ -214,7 +214,7 @@ export interface SweepFeature {
 	readonly body: string;
 }
 
-// A Sweep as `nightjar sweep` reads it (docs/adr/0019): the item one level above the Feature's type, with the Tickets every repo gets and the Features already made under it.
+// A Sweep as `nightjar sweep` reads it (docs/adr/0023): the item one level above the Feature's type, with the Tickets every repo gets and the Features already made under it.
 export interface Sweep {
 	readonly id: ItemId;
 	readonly title: string;

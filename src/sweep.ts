@@ -1,4 +1,4 @@
-// `nightjar sweep ID [--go]`: makes one Feature under a Sweep for each repo its `**Repos:**` line lists that has none (docs/adr/0019). It never edits a Feature that exists and never builds.
+// `nightjar sweep ID [--go]`: makes one Feature under a Sweep for each repo its `**Repos:**` line lists that has none (docs/adr/0023). It never edits a Feature that exists and never builds.
 import { makeAdapters, type Seams } from './adapters.js';
 import { ConfigError, loadConfig } from './config.js';
 import { run, type Env } from './git.js';

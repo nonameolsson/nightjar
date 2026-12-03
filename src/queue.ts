@@ -340,7 +340,7 @@ export async function cannotClaim(
 	if (parent !== undefined) {
 		return `#${id} is a Ticket of #${parent}, so that Feature owns it and Nightjar leaves it alone. Build #${parent} instead.`;
 	}
-	// a Sweep is never built (docs/adr/0019), whatever it carries
+	// a Sweep is never built (docs/adr/0023), whatever it carries
 	const { body } = await deps.tracker.feature(id);
 	if (reposOf(body) !== null) return sweepNeverBuilt(id);
 	if (signals.includes('working')) {

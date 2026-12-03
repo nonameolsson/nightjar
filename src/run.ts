@@ -206,7 +206,7 @@ export function readRun(root: string, options: RunReadOptions = {}): RunRead {
 	};
 }
 
-// The repos the person's runs build in (docs/adr/0018), as ~/.nightjar/repos.json records them under `home`, the person's home folder; pass each `root` to readRun or watchRun. None when nothing is recorded.
+// The repos the person's runs build in (docs/adr/0022), as ~/.nightjar/repos.json records them under `home`, the person's home folder; pass each `root` to readRun or watchRun. None when nothing is recorded.
 export function readRepos(home: string = homedir()): RecordedRepo[] {
 	return recordedRepos(home);
 }

@@ -1,4 +1,4 @@
-// What the page reads of the Sweeps (docs/adr/0019): each open Sweep from a fake Tracker, and for each Feature under it the draft, Pull checks and release state from a fake Code host per repo. The grid they feed is specced at the page, in ui-fleet-sweeps.spec.ts.
+// What the page reads of the Sweeps (docs/adr/0023): each open Sweep from a fake Tracker, and for each Feature under it the draft, Pull checks and release state from a fake Code host per repo. The grid they feed is specced at the page, in ui-fleet-sweeps.spec.ts.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

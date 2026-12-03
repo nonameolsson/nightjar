@@ -1,4 +1,4 @@
-// The repos one run builds in (docs/adr/0018): its Home repo, the checkout it was started in, and each other repo of the Home repo's project that a Feature's `**Repo:**` line names, fetched into ~/.nightjar/repos/ and built under that repo's own committed factory.json.
+// The repos one run builds in (docs/adr/0022): its Home repo, the checkout it was started in, and each other repo of the Home repo's project that a Feature's `**Repo:**` line names, fetched into ~/.nightjar/repos/ and built under that repo's own committed factory.json.
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { SiblingRepo } from './adapters.js';

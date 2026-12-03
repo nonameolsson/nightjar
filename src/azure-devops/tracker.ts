@@ -567,7 +567,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		return above.workItemTypes.map((t) => t.name);
 	}
 
-	// The open Sweeps (docs/adr/0019), oldest first: WIQL finds the open items of the type one level above `featureType` whose description holds `Repos`, and the `**Repos:**` line itself is read from each.
+	// The open Sweeps (docs/adr/0023), oldest first: WIQL finds the open items of the type one level above `featureType` whose description holds `Repos`, and the `**Repos:**` line itself is read from each.
 	async sweeps(): Promise<ItemId[]> {
 		const types = await this.sweepTypes();
 		if (typeof types === 'string') return [];
@@ -597,7 +597,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			.map((i) => String(i.id));
 	}
 
-	// A Sweep is an item of the type one level above `featureType` (docs/adr/0019); its children of `featureType` are its Features and the others its Tickets.
+	// A Sweep is an item of the type one level above `featureType` (docs/adr/0023); its children of `featureType` are its Features and the others its Tickets.
 	async sweep(id: ItemId): Promise<Sweep | string> {
 		const item = await this.item(workItem(id));
 		const type = text(item.fields['System.WorkItemType']);

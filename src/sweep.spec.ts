@@ -1,4 +1,4 @@
-// `nightjar sweep` (docs/adr/0019) through runNightjar over a fake Azure DevOps and the machine of stand-ins: the Features made under a Sweep, what they carry, and what the command leaves alone.
+// `nightjar sweep` (docs/adr/0023) through runNightjar over a fake Azure DevOps and the machine of stand-ins: the Features made under a Sweep, what they carry, and what the command leaves alone.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';

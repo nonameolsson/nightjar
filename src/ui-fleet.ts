@@ -482,7 +482,7 @@ function gridRow(
 	);
 }
 
-// A Sweep as a grid (docs/adr/0019): one row per Feature under it, so one per repo, problems first as the Fleet's rows are, a repo whose Build failed at the top and a repo with no Build yet at the bottom, and within them by repo.
+// A Sweep as a grid (docs/adr/0023): one row per Feature under it, so one per repo, problems first as the Fleet's rows are, a repo whose Build failed at the top and a repo with no Build yet at the bottom, and within them by repo.
 function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput): string {
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 	const entries = sweep.rows.map((row) => {

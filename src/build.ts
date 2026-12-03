@@ -284,7 +284,7 @@ export interface Setup extends WorkflowSettings {
 	readonly signals: SignalNames;
 	readonly limits: Limits;
 	readonly signal?: AbortSignal;
-	// why the repo the Feature names cannot be built in, such as a repo with no committed factory.json (docs/adr/0018): the Feature is handed back with it, with needs info, and no Ticket is started
+	// why the repo the Feature names cannot be built in, such as a repo with no committed factory.json (docs/adr/0022): the Feature is handed back with it, with needs info, and no Ticket is started
 	readonly refused?: string;
 }
 
@@ -542,7 +542,7 @@ async function startFeature(
 			setup.signals
 		);
 	}
-	// a Sweep holds the spec for many repos and is never built (docs/adr/0019); its Features are
+	// a Sweep holds the spec for many repos and is never built (docs/adr/0023); its Features are
 	if (reposOf(feature.body) !== null) {
 		return needsInfoStop(
 			deps,

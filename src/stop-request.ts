@@ -1,4 +1,4 @@
-// A Stop from the Fleet (docs/adr/0017), as the page and the run pass it to each other. They are two processes on the person's machine, and a run opens no port, so the channel is a file: the page writes a request for a Feature under the .factory/ of the repo whose run holds the Build's Slot, and the run, which looks there twice a second, answers in the same file whether it is stopping the Build or holds the Feature in none of its Slots. The page then removes the file.
+// A Stop from the Fleet (docs/adr/0021), as the page and the run pass it to each other. They are two processes on the person's machine, and a run opens no port, so the channel is a file: the page writes a request for a Feature under the .factory/ of the repo whose run holds the Build's Slot, and the run, which looks there twice a second, answers in the same file whether it is stopping the Build or holds the Feature in none of its Slots. The page then removes the file.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

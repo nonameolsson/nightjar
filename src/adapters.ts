@@ -49,9 +49,9 @@ export interface Adapters {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
-	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0019), or why it cannot
+	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0023), or why it cannot
 	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
-	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0018); left out where the Code host reaches no other repo: only Azure Repos does
+	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
 	readonly sibling?: (repo: string) => SiblingRepo;
 }
 

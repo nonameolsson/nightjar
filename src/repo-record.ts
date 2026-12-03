@@ -1,4 +1,4 @@
-// ~/.nightjar/repos.json: each repo the person's runs build in (docs/adr/0018), by its name and the root that holds its factory.json and .factory/, so a client such as the Fleet can read each one's run state through readRun. It loads no Adapter.
+// ~/.nightjar/repos.json: each repo the person's runs build in (docs/adr/0022), by its name and the root that holds its factory.json and .factory/, so a client such as the Fleet can read each one's run state through readRun. It loads no Adapter.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 

@@ -66,7 +66,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			root,
 			port,
 			limits: { stuckMs: person.stuckMinutes * 60_000, costlyShare: person.costlyShare },
-			// the lists are read only; the one write is a Signal the person presses on the Fleet (docs/adr/0017), which never assigns, comments or moves a Tracker state
+			// the lists are read only; the one write is a Signal the person presses on the Fleet (docs/adr/0021), which never assigns, comments or moves a Tracker state
 			tracker: listsFrom(page),
 			signals: async () => {
 				const { writer } = await page();
@@ -76,7 +76,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			feature: detailFrom(page),
 			// the repos the person's runs build in, read afresh for each drawing of the Fleet
 			repos: () => recordedRepos(host.env.HOME ?? homedir()),
-			// the Sweeps and their Features' pull requests, read with the Tracker and shown as grids on the Fleet (docs/adr/0019)
+			// the Sweeps and their Features' pull requests, read with the Tracker and shown as grids on the Fleet (docs/adr/0023)
 			sweeps: sweepsFrom(page, {
 				root,
 				repos: () => recordedRepos(host.env.HOME ?? homedir())
