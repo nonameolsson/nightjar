@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
-import { packageVersion } from './version.js';
+import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
 export class ConfigError extends Error {}
 
@@ -425,6 +425,14 @@ const Gate = z
 export const ConfigSchema = z
 	.strictObject({
 		$schema: z.string().optional(),
+		nightjar: z
+			.string()
+			.regex(RELEASE_VERSION, 'must be a plain version such as "0.9.3" (three numbers, no range)')
+			.optional()
+			.meta({
+				description:
+					'The lowest Nightjar version this file needs, as X.Y.Z. A Nightjar older than it stops at the config check and says so. `nightjar init` writes the version that wrote the file.'
+			}),
 		tracker: z
 			.discriminatedUnion('type', [GitHubTracker, AzureDevOpsTracker, adapterModule('Tracker')], {
 				error: missingOr('name the Tracker')
@@ -683,7 +691,7 @@ export const ConfigSchema = z
 	)
 	.meta({ title: 'Nightjar factory.json' });
 
-export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema'> & {
+export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema' | 'nightjar'> & {
 	readonly signals: SignalNames;
 };
 
@@ -740,6 +748,17 @@ function newerKeysLine(issues: readonly z.core.$ZodIssue[], version: string): st
 	return `${CONFIG_FILE}: ${named} may need a newer Nightjar than ${version}; upgrade it, or remove the ${keys.length === 1 ? 'key' : 'keys'}`;
 }
 
+// The one line that stops a Nightjar older than the version factory.json's `nightjar` key names, read before the strict parse so
+// that a file with keys this Nightjar does not know gets this line and not a list of them.
+// A `nightjar` that is no plain X.Y.Z is left to the schema, which names the key.
+function tooOldLine(value: unknown, version: string): string | null {
+	if (typeof value !== 'object' || value === null) return null;
+	const needed = (value as Record<string, unknown>).nightjar;
+	if (typeof needed !== 'string' || !RELEASE_VERSION.test(needed)) return null;
+	if (!isOlder(version, needed)) return null;
+	return `${CONFIG_FILE} needs Nightjar ${needed} or newer, and this is ${version}: upgrade it (npm i -g @nonameolsson/nightjar@latest, or npm ci where it is a dev dependency)`;
+}
+
 // The repo's factory.json, or a ConfigError naming each field that is wrong.
 // `version` is the running Nightjar's; the specs hand one in.
 export function loadConfig(root: string, version: string = packageVersion()): Config {
@@ -755,12 +774,14 @@ export function loadConfig(root: string, version: string = packageVersion()): Co
 	} catch (fault) {
 		throw new ConfigError(`${CONFIG_FILE} is not JSON: ${why(fault)}`);
 	}
+	const tooOld = tooOldLine(value, version);
+	if (tooOld !== null) throw new ConfigError(tooOld);
 	const parsed = ConfigSchema.safeParse(value);
 	if (!parsed.success) {
 		const lines = parsed.error.issues.map((i) => `${CONFIG_FILE}: ${where(i.path)}${i.message}`);
 		const newer = newerKeysLine(parsed.error.issues, version);
 		throw new ConfigError((newer === null ? lines : [...lines, newer]).join('\n'));
 	}
-	const { $schema: _schema, ...config } = parsed.data;
+	const { $schema: _schema, nightjar: _nightjar, ...config } = parsed.data;
 	return config;
 }

@@ -694,6 +694,82 @@ describe('a key this Nightjar does not know', () => {
 	});
 });
 
+describe('the nightjar key, the lowest version the file needs', () => {
+	const stops = (needed: unknown, running: string, more: object = {}): string => {
+		write({ ...VALID, nightjar: needed, ...more });
+		try {
+			loadConfig(root, running);
+		} catch (fault) {
+			if (fault instanceof ConfigError) return fault.message;
+			throw fault;
+		}
+		throw new Error('loadConfig did not throw');
+	};
+
+	it('stops a Nightjar older than it with one line naming both versions and the upgrade', () => {
+		expect(stops('0.9.3', '0.9.1')).toBe(
+			'factory.json needs Nightjar 0.9.3 or newer, and this is 0.9.1: upgrade it (npm i -g @nonameolsson/nightjar@latest, or npm ci where it is a dev dependency)'
+		);
+	});
+
+	it('gives that line alone, even when the file has keys this Nightjar does not know', () => {
+		const message = stops('0.9.3', '0.9.1', { later: 1, review: { deeper: 2 } });
+		expect(message.split('\n')).toHaveLength(1);
+		expect(message).not.toContain('Unrecognized');
+		expect(message).not.toContain('may need a newer');
+	});
+
+	it('takes a version equal to or older than the running one, and leaves the key out of the Config', () => {
+		const pairs: [needed: string, running: string][] = [
+			['0.9.3', '0.9.3'],
+			['0.9.2', '0.9.3'],
+			['0.9.9', '0.10.0'],
+			['1.0.0', '1.0.0']
+		];
+		for (const [needed, running] of pairs) {
+			write({ ...VALID, nightjar: needed });
+			const config = loadConfig(root, running);
+			expect(config).not.toHaveProperty('nightjar');
+			expect(config.check).toBe(VALID.check);
+		}
+	});
+
+	it('compares X.Y.Z as numbers: 0.10.0 is newer than 0.9.9', () => {
+		expect(stops('0.10.0', '0.9.9')).toContain('needs Nightjar 0.10.0 or newer, and this is 0.9.9');
+		expect(stops('1.0.0', '0.99.99')).toContain('needs Nightjar 1.0.0');
+		expect(stops('0.9.10', '0.9.9')).toContain('needs Nightjar 0.9.10');
+	});
+
+	it('holds a running version with a prerelease suffix to its X.Y.Z alone', () => {
+		write({ ...VALID, nightjar: '0.9.3' });
+		expect(() => loadConfig(root, '0.9.3-rc.1')).not.toThrow();
+		expect(stops('0.9.4', '0.9.3-rc.1')).toContain('this is 0.9.3-rc.1');
+	});
+
+	it('reads the running version from the package when none is handed in', () => {
+		write({ ...VALID, nightjar: packageVersion() });
+		expect(() => loadConfig(root)).not.toThrow();
+		write({ ...VALID, nightjar: '999.0.0' });
+		expect(() => loadConfig(root)).toThrow(/needs Nightjar 999\.0\.0 or newer/);
+	});
+
+	it('refuses a value that is no plain X.Y.Z, naming the key', () => {
+		for (const bad of [
+			'latest',
+			'0.9',
+			'>=0.9.1',
+			'0.9.1-rc.1',
+			'v0.9.1',
+			'',
+			9,
+			null,
+			['0.9.1']
+		]) {
+			expect(stops(bad, '0.9.1')).toMatch(/^factory\.json: nightjar: /m);
+		}
+	});
+});
+
 describe('the published JSON Schema', () => {
 	it('is the schema factory.json is validated with (run npm run schema when this fails)', () => {
 		const committed = readFileSync(

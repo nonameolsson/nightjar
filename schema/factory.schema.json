@@ -5,6 +5,11 @@
 		"$schema": {
 			"type": "string"
 		},
+		"nightjar": {
+			"description": "The lowest Nightjar version this file needs, as X.Y.Z. A Nightjar older than it stops at the config check and says so. `nightjar init` writes the version that wrote the file.",
+			"type": "string",
+			"pattern": "^\\d+\\.\\d+\\.\\d+$"
+		},
 		"tracker": {
 			"oneOf": [
 				{

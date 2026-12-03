@@ -58,6 +58,7 @@ import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import type { FeatureOutcome } from './build.js';
 import { endsWithFooter, FOOTER } from './footer.js';
 import { linksFor } from './ui-links.js';
+import { packageVersion, releaseOf } from './version.js';
 
 // How each question is answered: by its flag, else by its default under --yes, else by asking.
 interface Answering {
@@ -702,6 +703,7 @@ const factoryJson = (
 	extras: Extras = {}
 ) => ({
 	$schema: SCHEMA_URL,
+	nightjar: releaseOf(packageVersion()) ?? packageVersion(),
 	...pair,
 	check,
 	...extrasOf(extras),
