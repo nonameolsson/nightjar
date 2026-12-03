@@ -6622,6 +6622,110 @@ describe('a Feedback round on the draft pull request', () => {
 		expect(world.tracker.signalsOf('1')).toContain('go');
 	});
 
+	describe("the Feature's Status note", () => {
+		// the headline of each note the run writes from here on
+		const headlines = (world: World) => {
+			const seen: string[] = [];
+			const write = world.tracker.statusNote;
+			world.tracker.statusNote = (id, text) => {
+				seen.push(text.split('\n')[1] ?? '');
+				return write(id, text);
+			};
+			return seen;
+		};
+
+		it('says Building with the pull request and the replies when the round starts, and what it answered when it ends', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				trusted: true,
+				body: 'Please add a test.'
+			});
+			const seen = headlines(world);
+
+			await again();
+			expect(seen).toContain(
+				`**Building**: Feedback round on #${String(pull.id)}, answering 2 replies.`
+			);
+			expect(seen.at(-1)).toBe(
+				`**Pull request**: Feedback round on #${String(pull.id)} answered 2 replies.`
+			);
+			// the pull request's body opens with the same line
+			expect(body(world).split('\n')[0]).toBe(seen.at(-1));
+		});
+
+		it('says 1 reply in the singular', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			const seen = headlines(world);
+
+			await again();
+			expect(seen).toContain(
+				`**Building**: Feedback round on #${String(pull.id)}, answering 1 reply.`
+			);
+		});
+
+		it('writes no Feedback round note when no feedback is left to answer', async () => {
+			const world = makeWorld();
+			const { again } = await opened(world);
+			const seen = headlines(world);
+
+			await again();
+			expect(seen.filter((h) => h.includes('Feedback round'))).toEqual([]);
+		});
+
+		it('says how many replies the round left unanswered when it ends', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const line = lineComment(world, pull);
+			const talk = world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				trusted: true,
+				body: 'Use the other API.'
+			});
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: line, answered: true, note: 'Renamed it.' },
+					{ id: talk, answered: false, note: 'Which API is a decision for a person.' }
+				]
+			});
+			const seen = headlines(world);
+
+			await again();
+			expect(seen.at(-1)).toBe(
+				`**Pull request**: Feedback round on #${String(pull.id)} answered 1 of 2 replies; 1 left unanswered, listed in the pull request.`
+			);
+		});
+
+		it('says why a round that answered nothing was thrown away, as its comment does', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			world.feedbackAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'the reviewers disagree',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+			const seen = headlines(world);
+
+			await again();
+			expect(seen).toContain(
+				`**Building**: Feedback round on #${String(pull.id)}, answering 1 reply.`
+			);
+			expect(seen.at(-1)).toBe(
+				'**Waiting on you**: Nightjar could not answer the feedback on its pull request: it reports itself blocked: the reviewers disagree.'
+			);
+			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(seen.at(-1));
+		});
+	});
+
 	it('shows the round in the status file as a Feedback round', async () => {
 		const world = makeWorld();
 		const { pull, again } = await opened(world);

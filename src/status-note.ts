@@ -67,13 +67,18 @@ export const untilText = (at: string): string => `${at.slice(0, 10)} ${at.slice(
 export const headline = (state: NoteState, sentence: string, until?: string): string =>
 	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until)}`}: ${sentence}`;
 
-// The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the try when a passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list.
+// The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the try when a passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
 	readonly ticket: { readonly place: number; readonly of: number; readonly title: string } | null;
 	// the Ticket's build ended and its commit is on the branch
 	readonly built?: boolean;
 	readonly retry?: { readonly attempt: number; readonly of: number };
+	readonly feedbackRound?: { readonly pull: number; readonly replies: number };
 }): string {
+	if (at.feedbackRound !== undefined) {
+		const { pull, replies } = at.feedbackRound;
+		return `Feedback round on #${String(pull)}, answering ${String(replies)} ${replies === 1 ? 'reply' : 'replies'}.`;
+	}
 	const retry =
 		at.retry === undefined
 			? ''
@@ -82,6 +87,23 @@ export function buildingSentence(at: {
 	const { place, of, title } = at.ticket;
 	const which = `Ticket ${String(place)} of ${String(of)}`;
 	return at.built === true ? `${which} built: ${title}` : `${which}: ${title}${retry}`;
+}
+
+// The sentence of the note a Feedback round ends on when it landed: how many of the replies it answered, and how many it left, which the pull request lists.
+export function feedbackAnsweredSentence(o: {
+	readonly pull: number;
+	readonly answered: number;
+	readonly left: number;
+}): string {
+	const total = o.answered + o.left;
+	const replies = total === 1 ? 'reply' : 'replies';
+	const done =
+		o.left === 0
+			? `answered ${String(total)} ${replies}`
+			: `answered ${String(o.answered)} of ${String(total)} replies`;
+	const rest =
+		o.left === 0 ? '' : `; ${String(o.left)} left unanswered, listed in the pull request`;
+	return `Feedback round on #${String(o.pull)} ${done}${rest}.`;
 }
 
 // The Waiting on you sentence of a Stranded Feature (docs/adr/0021): the run that took it at `startedAt`, an ISO date, said nothing of how it ended. The hour and minute are UTC, as every time a note gives.

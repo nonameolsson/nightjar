@@ -6,6 +6,7 @@ import {
 	againSentence,
 	buildingSentence,
 	excerptOf,
+	feedbackAnsweredSentence,
 	headline,
 	logbookLine,
 	readAgain,
@@ -159,6 +160,35 @@ describe('buildingSentence', () => {
 		expect(buildingSentence({ ticket: null })).toBe('Nightjar is building this issue.');
 		expect(buildingSentence({ ticket: null, retry: { attempt: 3, of: 3 } })).toBe(
 			'Nightjar is building this issue, retrying after a fault (try 3 of 3).'
+		);
+	});
+
+	it('names the pull request and the replies of a Feedback round, in the plural', () => {
+		expect(buildingSentence({ ticket: null, feedbackRound: { pull: 12, replies: 3 } })).toBe(
+			'Feedback round on #12, answering 3 replies.'
+		);
+	});
+
+	it('says 1 reply of a Feedback round in the singular', () => {
+		expect(buildingSentence({ ticket: null, feedbackRound: { pull: 12, replies: 1 } })).toBe(
+			'Feedback round on #12, answering 1 reply.'
+		);
+	});
+});
+
+describe('feedbackAnsweredSentence', () => {
+	it('says what the round answered when it answered every reply', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 2, left: 0 })).toBe(
+			'Feedback round on #12 answered 2 replies.'
+		);
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, left: 0 })).toBe(
+			'Feedback round on #12 answered 1 reply.'
+		);
+	});
+
+	it('says how many it left unanswered, which the pull request lists', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, left: 2 })).toBe(
+			'Feedback round on #12 answered 1 of 3 replies; 2 left unanswered, listed in the pull request.'
 		);
 	});
 });

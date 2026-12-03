@@ -113,6 +113,7 @@ import type { Doing, StatusReport, TicketProgress } from './status.js';
 import { dollars, tokensText } from './view-text.js';
 import {
 	buildingSentence,
+	feedbackAnsweredSentence,
 	headline,
 	NOT_BUILT,
 	readStatusNote,
@@ -1245,6 +1246,7 @@ class FeatureRun {
 			log: (entry) => this.log(entry),
 			note: this.note,
 			building: (session) => this.building(null, 'feedback', session, NO_ROUND),
+			started: (round) => this.noteFeedbackRound(round),
 			...(this.started === undefined ? {} : { asked: this.started.asked })
 		});
 		switch (end.kind) {
@@ -1281,6 +1283,18 @@ class FeatureRun {
 				return NEXT;
 			}
 		}
+	}
+
+	// The Status note while a Feedback round runs: Building, which pull request it answers and how many replies. It rewrites the note and posts no comment.
+	private async noteFeedbackRound(round: { pull: number; replies: number }): Promise<void> {
+		await writeStatusNote(this.deps, this.feature, {
+			state: 'building',
+			sentence: this.said(buildingSentence({ ticket: null, feedbackRound: round })),
+			tickets: this.listed(),
+			pull: null,
+			next: null,
+			session: this.session
+		});
 	}
 
 	// A Feedback round's fix rounds show and are logged as the round they belong to.
@@ -2084,6 +2098,14 @@ class FeatureRun {
 
 	// What the Status note says of a Feature built into a draft pull request.
 	private builtSentence(): string {
+		// a run that answered feedback says what it answered, so the note never stays on the round's Building words
+		if (this.answered !== null) {
+			return feedbackAnsweredSentence({
+				pull: this.answered.pull.id,
+				answered: this.answered.answered.length,
+				left: this.answered.left.length
+			});
+		}
 		if (this.feature.lone === true) return 'Nightjar built this issue into a draft pull request.';
 		const total = this.tickets.length;
 		const builtHere = this.tickets.filter((t) => this.built.has(t.id)).length;
