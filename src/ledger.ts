@@ -16,6 +16,7 @@ const EntrySchema = z.looseObject({
 	branch: z.string(),
 	step: z.enum([
 		'build',
+		'quick',
 		'fix',
 		'review',
 		'step',

@@ -68,6 +68,31 @@ describe('parseArgs', () => {
 		expect(parseArgs(['--once', '--create'])).toBe('--create goes with retro only');
 	});
 
+	it('reads preflight with one Feature and the flags a Session takes, and nothing that builds', () => {
+		expect(parseArgs(['preflight', '#42'])).toEqual({
+			mode: 'preflight',
+			feature: '42',
+			useApiKey: false
+		});
+		expect(parseArgs(['preflight', 'PROJ-7', '--model', 'opus', '--effort', 'high'])).toEqual({
+			mode: 'preflight',
+			feature: 'PROJ-7',
+			useApiKey: false,
+			model: 'opus',
+			effort: 'high'
+		});
+		expect(parseArgs(['preflight'])).toBe('preflight needs one Feature');
+		const alone = 'preflight goes with one Feature, and no --watch, --once, doctor or retro';
+		expect(parseArgs(['preflight', '42', '--once'])).toBe(alone);
+		expect(parseArgs(['preflight', '42', '43'])).toBe(alone);
+		expect(parseArgs(['doctor', 'preflight', '42'])).toBe(alone);
+		expect(parseArgs(['retro', 'preflight', '42'])).toBe(alone);
+		expect(parseArgs(['preflight', '42', '--poll', '60'])).toBe('--poll goes with --watch only');
+		expect(parseArgs(['preflight', '42', '--parallel', '2'])).toBe(
+			'--parallel goes with --watch and --once only'
+		);
+	});
+
 	it('reads --parallel with --watch or --once, and refuses it elsewhere or out of range', () => {
 		expect(parseArgs(['--watch', '--parallel', '3'])).toMatchObject({ mode: 'watch', parallel: 3 });
 		expect(parseArgs(['--parallel', '8', '--once'])).toMatchObject({ mode: 'once', parallel: 8 });

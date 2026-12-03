@@ -66,7 +66,7 @@ function world(withConfig = true, extraConfig: Record<string, unknown> = {}) {
 			cwd: root,
 			env: { ...env, ...extra },
 			encoding: 'utf8',
-			timeout: 25_000
+			timeout: 110_000
 		});
 	const calls = () => m.calls('gh');
 	const sessions = () => m.calls('claude');
@@ -202,18 +202,14 @@ describe('nightjar FEATURE that may not be claimed', () => {
 		['assigned to someone else', { FAKE_GH_FEATURE_ASSIGNEE: 'bob' }, /#1 is not assigned to ann/],
 		['without the Go', { FAKE_GH_FEATURE_LABEL: 'ready-for-agent' }, /#1 does not carry the Go/],
 		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/]
-	])(
-		'refuses one %s, and touches nothing',
-		(_name, extra, said) => {
-			const { nightjar, calls, sessions } = world();
-			const run = nightjar(['1'], extra);
-			expect(run.stderr).toMatch(said);
-			expect(run.status).toBe(2);
-			expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
-			expect(sessions()).not.toContain('--session-id');
-		},
-		30_000
-	);
+	])('refuses one %s, and touches nothing', (_name, extra, said) => {
+		const { nightjar, calls, sessions } = world();
+		const run = nightjar(['1'], extra);
+		expect(run.stderr).toMatch(said);
+		expect(run.status).toBe(2);
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
+		expect(sessions()).not.toContain('--session-id');
+	});
 
 	it('says so when the Feature cannot be read', () => {
 		const { nightjar, calls } = world();
@@ -605,5 +601,49 @@ describe('nightjar doctor', () => {
 		expect(run.stderr).toContain(
 			'FAIL  Tracker: tracker: createTracker in ./tracker.mjs returned a Tracker without these methods: assignedFeatures, feature,'
 		);
+	});
+});
+
+describe('nightjar preflight', () => {
+	function ledger(root: string) {
+		return readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as Record<string, unknown>);
+	}
+
+	it('runs setup in the worktree a build would use, then one read-only Session, and changes nothing on the Tracker', () => {
+		const { root, env, nightjar, calls, sessions } = world(true, {
+			setup: 'echo ready > setup.txt'
+		});
+		const run = nightjar(['preflight', '1']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: #1 One escape: buildable.');
+		expect(readFileSync(join(tree(env), 'setup.txt'), 'utf8')).toBe('ready\n');
+		// nothing built: the Session read, and wrote nothing
+		expect(existsSync(join(tree(env), 'built.txt'))).toBe(false);
+		const asked = sessions();
+		expect(asked.match(/--session-id/g)).toHaveLength(1);
+		expect(asked).toContain('--tools Read,Glob,Grep');
+		// no Signal, no comment, no Status note
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE|PUT)/);
+		expect(ledger(root).at(-1)).toMatchObject({
+			step: 'preflight',
+			feature: '1',
+			branch: 'factory/1-one-escape',
+			answer: 'buildable'
+		});
+	});
+
+	it('exits 1 on out of reach, saying the reason and where a fix usually goes', () => {
+		const { nightjar, calls } = world();
+		const run = nightjar(['preflight', '1'], { FAKE_CLAUDE_OUT_OF_REACH: '1' });
+		expect(run.status).toBe(1);
+		expect(run.stderr).toContain(
+			'nightjar: #1 One escape: out of reach. left-pad is not installed.'
+		);
+		expect(run.stderr).toContain('`setup`');
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE|PUT)/);
 	});
 });

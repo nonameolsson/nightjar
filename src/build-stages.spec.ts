@@ -190,6 +190,24 @@ describe('buildStages', () => {
 		});
 	});
 
+	it('marks a Ticket that needed a Quick round as passed after a round, and a running Quick round as its stage', () => {
+		const built = line('build', 'built', { session: 'a' });
+		const quick = (outcome: string) => line('quick', outcome, { ticket: '2', session: 'a' });
+		expect(buildStages([built, quick('quick round 1')], { end: 'pull' })[0]).toMatchObject({
+			stage: 'tickets',
+			state: 'retried',
+			sessions: 2
+		});
+		expect(runningStage({ step: 'quick', ticket: '2' })).toBe('tickets');
+		const gaveUp = [built, quick('quick round 1 gave up')];
+		expect(buildStages(gaveUp, { end: 'failed' })[0]?.state).toBe('failed');
+	});
+
+	it("shows the check's re-run before a fix round as the stage of the work it checks", () => {
+		expect(runningStage({ step: 'rerun', ticket: '2' })).toBe('tickets');
+		expect(runningStage({ step: 'rerun', ticket: null })).toBe('steps');
+	});
+
 	it('marks a Session tried again after a passing failure as passed after a retry', () => {
 		const lines = [
 			line('build', 'failed: overloaded', { session: 'a', failure: 'passing' }),

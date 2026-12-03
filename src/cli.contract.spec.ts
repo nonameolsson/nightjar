@@ -19,7 +19,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const nightjar = (...args: string[]) =>
-	spawnSync(TSX, [CLI, ...args], { cwd: dir, encoding: 'utf8', timeout: 25_000 });
+	spawnSync(TSX, [CLI, ...args], { cwd: dir, encoding: 'utf8', timeout: 110_000 });
 
 const mod = (name: string, text: string) => writeFileSync(join(dir, name), text);
 

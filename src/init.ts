@@ -29,9 +29,22 @@ import {
 	type CheckOptions,
 	type Line
 } from './checks.js';
-import { CONFIG_FILE, ConfigError, ConfigSchema, loadConfig, type Config } from './config.js';
+import {
+	CONFIG_FILE,
+	ConfigError,
+	ConfigSchema,
+	loadConfig,
+	QUICK_ROUNDS,
+	type Config
+} from './config.js';
 import { makeFeature, type Made } from './create.js';
-import { detectChecks, detectSetup, detectTools, type Detected } from './detect-check.js';
+import {
+	detectChecks,
+	detectQuick,
+	detectSetup,
+	detectTools,
+	type Detected
+} from './detect-check.js';
 import { failures, printLines } from './doctor.js';
 import { firstFeature, sentenceProblem, shownFeature, suggestedSentence } from './first-feature.js';
 import { run, type Env } from './git.js';
@@ -45,6 +58,7 @@ import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import type { FeatureOutcome } from './build.js';
 import { endsWithFooter, FOOTER } from './footer.js';
 import { linksFor } from './ui-links.js';
+import { packageVersion, releaseOf } from './version.js';
 
 // How each question is answered: by its flag, else by its default under --yes, else by asking.
 interface Answering {
@@ -526,6 +540,44 @@ async function askSetup(o: InitOptions): Promise<string | undefined> {
 	return text === 'none' ? undefined : text;
 }
 
+const QUICK_HELP: Help = {
+	short:
+		'A fast, static command, such as a typecheck or lint, run before the check after each Session. When it fails, the Session fixes it before the slow check runs.',
+	long: [
+		'Runs outside the sandbox after each Session, before the check, the way the check runs.',
+		`When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after ${String(QUICK_ROUNDS)} Quick rounds the check runs anyway.`,
+		'Examples: `npm run typecheck && npm run lint`, `make lint`. Leave it empty for none.'
+	]
+};
+
+// The quick command: --quick-check, else the typecheck and lint the repo's files name, else none; asked only where the flag or those scripts give a reason to.
+async function askQuick(o: InitOptions): Promise<string | undefined> {
+	const found = detectQuick(o.root);
+	if (!o.flags.has('quick-check') && found === undefined) return undefined;
+	if (found !== undefined && !o.flags.has('quick-check'))
+		say(`detected \`${found.command}\` from ${found.source} for the quick check`);
+	const text = await answer(
+		o,
+		'quick-check',
+		'Fast command run before the check, such as a typecheck or lint, or none',
+		found?.command,
+		(t) => (/\S/.test(t) ? null : 'name the quick command, or type none'),
+		QUICK_HELP
+	);
+	return text === 'none' ? undefined : text;
+}
+
+// The commands factory.json may name besides the check, each left out when there is none.
+interface Extras {
+	readonly setup?: string | undefined;
+	readonly quickCheck?: string | undefined;
+}
+
+const extrasOf = ({ setup, quickCheck }: Extras) => ({
+	...(quickCheck === undefined ? {} : { quickCheck }),
+	...(setup === undefined ? {} : { setup })
+});
+
 // The answers as factory.json is written, and as the schema reads them.
 interface Answers {
 	readonly written: Record<string, unknown>;
@@ -648,12 +700,13 @@ const factoryJson = (
 	pair: Pair,
 	check: string,
 	allowedCommands: readonly string[],
-	setup?: string
+	extras: Extras = {}
 ) => ({
 	$schema: SCHEMA_URL,
+	nightjar: releaseOf(packageVersion()) ?? packageVersion(),
 	...pair,
 	check,
-	...(setup === undefined ? {} : { setup }),
+	...extrasOf(extras),
 	allowedCommands
 });
 
@@ -662,9 +715,9 @@ function answersFrom(
 	pair: Pair,
 	check: string,
 	allowedCommands: readonly string[],
-	setup?: string
+	extras: Extras = {}
 ): Answers {
-	const config = factoryJson(pair, check, allowedCommands, setup);
+	const config = factoryJson(pair, check, allowedCommands, extras);
 	const checked = ConfigSchema.safeParse(config);
 	if (!checked.success) {
 		throw new ConfigError(
@@ -676,14 +729,14 @@ function answersFrom(
 	return { written: config, parsed: checked.data };
 }
 
-// Every question in turn: the pair, the check, then the commands the Coding agent may run.
+// Every question in turn: the pair, the check, the setup, the quick command, then the commands the Coding agent may run.
 async function askAll(o: InitOptions, fromOrigin: string | null, guessedCheck?: string) {
 	const pair = await askPair(o, fromOrigin);
 	const check = await askCheck(o, guessedCheck);
 	warnIfNeverFails(check);
-	const setup = await askSetup(o);
+	const extras: Extras = { setup: await askSetup(o), quickCheck: await askQuick(o) };
 	const allowed = await askAllowed(o, suggestedCommands(o.root, check));
-	return { pair, check, setup, allowed };
+	return { pair, check, extras, allowed };
 }
 
 async function interview(
@@ -691,8 +744,8 @@ async function interview(
 	fromOrigin: string | null,
 	guessedCheck?: string
 ): Promise<Answers> {
-	const { pair, check, setup, allowed } = await askAll(o, fromOrigin, guessedCheck);
-	return answersFrom(pair, check, allowed, setup);
+	const { pair, check, extras, allowed } = await askAll(o, fromOrigin, guessedCheck);
+	return answersFrom(pair, check, allowed, extras);
 }
 
 // The setup taken from origin and the repo's files, asking for the check alone, and only when the repo names none or several.
@@ -703,9 +756,12 @@ async function guessAnswers(o: InitOptions, fromOrigin: string | null): Promise<
 	const check = only?.command ?? (await askCheck(o));
 	warnIfNeverFails(check);
 	const suggested = suggestedCommands(o.root, check);
-	const setup = await askSetup({ ...o, yes: true });
+	const extras: Extras = {
+		setup: await askSetup({ ...o, yes: true }),
+		quickCheck: await askQuick({ ...o, yes: true })
+	};
 	const allowed = o.flags.has('allowed-commands') ? await askAllowed(o, suggested) : suggested;
-	return answersFrom(pair, check, allowed, setup);
+	return answersFrom(pair, check, allowed, extras);
 }
 
 // Where a section of factory.json is: the repo on GitHub, the project on Azure DevOps, the path of a module.
@@ -727,7 +783,7 @@ type Chosen = Pick<Config, 'tracker' | 'codeHost'>;
 // What a summary shows of a setup; one that lacks a value has not been through the schema, so it names no Signals.
 type Shown = Chosen &
 	Pick<Config, 'check' | 'allowedCommands'> &
-	Partial<Pick<Config, 'signals' | 'setup'>>;
+	Partial<Pick<Config, 'signals' | 'setup' | 'quickCheck'>>;
 
 // What becomes of the Signal labels on the Tracker the answers chose.
 function labelsLine({ tracker, signals }: Shown, fromOrigin: string | null): string {
@@ -812,6 +868,7 @@ function printTerminalSummary(
 	console.log(`  ${pairLine(shown, fromOrigin)}`);
 	console.log(`  check: ${shown.check}`);
 	if (shown.setup !== undefined) console.log(`  setup: ${shown.setup}`);
+	if (shown.quickCheck !== undefined) console.log(`  quick check: ${shown.quickCheck}`);
 	console.log(`  commands the Coding agent may run: ${shown.allowedCommands.join(', ') || 'none'}`);
 	if (writes.length > 0) console.log('  write:');
 	for (const line of writes) console.log(`    ${line}`);
@@ -999,17 +1056,17 @@ async function showDryRun(
 	let writes: string[] = [];
 	if (wrote) {
 		const asking = { ...o, yes: true, missing: (line: string) => void missing.push(line) };
-		const { pair, check, setup, allowed } = await askAll(asking, fromOrigin);
-		const written = factoryJson(pair, check, allowed, setup);
+		const { pair, check, extras, allowed } = await askAll(asking, fromOrigin);
+		const written = factoryJson(pair, check, allowed, extras);
 		// the schema judges a setup only once it lacks nothing
 		shown =
 			missing.length === 0
-				? answersFrom(pair, check, allowed, setup).parsed
+				? answersFrom(pair, check, allowed, extras).parsed
 				: ({
 						...pair,
 						check,
 						allowedCommands: allowed,
-						...(setup === undefined ? {} : { setup })
+						...extrasOf(extras)
 					} as Shown);
 		writes = [
 			`${CONFIG_FILE}:`,
@@ -1340,7 +1397,7 @@ export interface InitHost {
 }
 
 const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skills] [--use-api-key] [--profile NAME]
-                     [--check CMD] [--setup CMD] [--allowed-commands LIST]
+                     [--check CMD] [--setup CMD] [--quick-check CMD] [--allowed-commands LIST]
                      [--tracker TYPE] [--tracker-repo R] [--tracker-organization O] [--tracker-project P]
                      [--tracker-feature-type T] [--tracker-ticket-type T] [--tracker-path PATH]
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
@@ -1353,13 +1410,15 @@ const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skil
   --no-tour  stop once factory.json and .gitignore are written, with the recap of how to go on,
              making no first Feature
   a flag sets its answer and skips its question; --allowed-commands is comma separated, or none;
-  --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names`;
+  --setup is the install a new worktree needs, such as npm ci; init offers the one the lockfile names;
+  --quick-check is a fast typecheck or lint run before the check; init offers the repo's typecheck and lint scripts`;
 
 // the flags that take a value, each named as Answering.flags names it
 const VALUE_FLAGS = new Set([
 	'profile',
 	'check',
 	'setup',
+	'quick-check',
 	'allowed-commands',
 	'tracker',
 	'tracker-repo',

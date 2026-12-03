@@ -347,7 +347,7 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 	it("names a failed build's check, job, step and log tail, and a status's check alone", async () => {
 		const { ado, open, one } = drafting();
 		const pull = await open('factory/1-a');
-		const log = Array.from({ length: 150 }, (_, i) => stamped(`line ${String(i + 1)}`)).join('\n');
+		const log = Array.from({ length: 2050 }, (_, i) => stamped(`line ${String(i + 1)}`)).join('\n');
 		const buildId = ado.build([
 			{ name: 'Lint', result: 'succeeded', steps: [{ name: 'Lint', result: 'succeeded' }] },
 			{
@@ -371,7 +371,7 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 		});
 		// a policy about reviewers is no Pull check
 		ado.policy(pull.id, { type: 'reviewers', status: 'rejected' });
-		const tail = Array.from({ length: 100 }, (_, i) => `line ${String(i + 51)}`).join('\n');
+		const tail = Array.from({ length: 2000 }, (_, i) => `line ${String(i + 51)}`).join('\n');
 		expect((await one(pull)).checks).toEqual({
 			pending: false,
 			failed: [

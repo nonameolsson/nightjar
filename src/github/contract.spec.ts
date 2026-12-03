@@ -305,35 +305,34 @@ describe('GitHubTracker meets the statusNote contract', () => {
 	}
 });
 
-// real git on a busy machine is slow
-describe('GitHubCodeHost meets the Code host contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the Code host contract', () => {
 	for (const c of codeHostContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the nightjarDrafts contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the nightjarDrafts contract', () => {
 	for (const c of nightjarDraftsContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the feedback contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the feedback contract', () => {
 	for (const c of feedbackContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the openPulls contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the openPulls contract', () => {
 	for (const c of openPullsContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the publish contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the publish contract', () => {
 	for (const c of publishContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the botPulls contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the botPulls contract', () => {
 	for (const c of botPullsContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the pullState contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the pullState contract', () => {
 	for (const c of pullStateContract) it(c.name, () => c.run(gitHubCodeHost));
 });
 
-describe('GitHubCodeHost meets the reviewThreads contract', { timeout: 30_000 }, () => {
+describe('GitHubCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(gitHubCodeHost));
 });

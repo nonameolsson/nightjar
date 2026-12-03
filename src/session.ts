@@ -218,7 +218,9 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 	return new Promise((done) => {
 		const child = spawn(command, sessionArgs(req), {
 			cwd: req.cwd,
-			env: req.env,
+			// a one-hour prompt cache: a round that resumes after a long check on an API key
+			// (five minutes by default) does not read the whole build uncached
+			env: { ...req.env, CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' },
 			stdio: ['ignore', 'pipe', 'pipe'],
 			// its own process group, so a stop also ends every command it started
 			detached: true

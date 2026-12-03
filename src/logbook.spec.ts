@@ -50,6 +50,24 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
 
+	it('gives back the cause that ended the fix rounds as written', () => {
+		const logbook = make();
+		const stopped: LogbookEntry = {
+			at: at(6),
+			feature: '1',
+			kind: 'fixStopped',
+			cause: 'money cap',
+			rounds: 1,
+			limit: 3,
+			spent: 14,
+			cap: 15,
+			ticket: '2',
+			session: 'session-1'
+		};
+		logbook.write(stopped);
+		expect(logbook.read('1')).toEqual([stopped]);
+	});
+
 	it('keeps each Feature to its own Logbook', () => {
 		const logbook = make();
 		const other: LogbookEntry = { ...started, feature: 'PROJ-7', branch: 'factory/PROJ-7-other' };

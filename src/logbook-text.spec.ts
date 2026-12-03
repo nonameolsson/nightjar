@@ -37,6 +37,34 @@ describe('decisionText', () => {
 				'Gate report: lint: 1 problem'
 			],
 			[
+				{
+					kind: 'quickRed',
+					command: 'npm run lint',
+					report: 'a.ts: 1 problem',
+					round: 1,
+					rounds: 2
+				},
+				'Quick check `npm run lint` red, so Quick round 1 of 2',
+				'Quick check output: a.ts: 1 problem'
+			],
+			[
+				{ kind: 'flaky', tests: ['src/a.spec.ts > one', 'src/b.spec.ts > two'] },
+				"Check red on 2 tests outside the Feature's change, green on its re-run: flaky, so no fix round",
+				'Flaky tests: src/a.spec.ts > one\nsrc/b.spec.ts > two'
+			],
+			[
+				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
+				'The money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3'
+			],
+			[
+				{ kind: 'fixStopped', cause: 'round count', rounds: 3, limit: 3, spent: 6, cap: 15 },
+				'The round count ended the fix rounds after 3 of 3'
+			],
+			[
+				{ kind: 'fixStopped', cause: 'same failure', rounds: 2, limit: 3, spent: 6, cap: 15 },
+				'The same failure twice in a row ended the fix rounds after 2 of 3'
+			],
+			[
 				{ kind: 'thrownAway', branch: 'factory/1-a-attempt-1', why: 'still red' },
 				'Thrown away onto factory/1-a-attempt-1: still red'
 			],

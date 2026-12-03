@@ -1,5 +1,5 @@
 // How each stage of a build went, from its ledger lines: what the Steps bar draws, and what the Logbook can read too.
-import { STAGES, stagesOf, type CostLine, type Stage } from './build-cost.js';
+import { resumes, STAGES, stagesOf, type CostLine, type Stage } from './build-cost.js';
 import { PREFLIGHT_ANSWERS } from './prompt.js';
 import type { Entry } from './spend.js';
 import type { Doing } from './status-shape.js';
@@ -53,12 +53,16 @@ export const STAGES_IN_TIME: readonly Stage[] = [
 	'pullChecks'
 ];
 
-// The stage of the work status.json says is running; null while the build sets up. A fix round with no Ticket is a Step's after all Tickets, as in the cost by stage.
+// The stage of the work status.json says is running; null while the build sets up. A Quick round or a fix round with no Ticket is a Step's after all Tickets, as in the cost by stage.
 export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, 'step' | 'ticket'>) {
+	const resumed = doing.ticket === null ? 'steps' : 'tickets';
 	const of: Readonly<Record<typeof doing.step, Stage | null>> = {
 		setup: null,
 		build: 'tickets',
-		fix: doing.ticket === null ? 'steps' : 'tickets',
+		quick: resumed,
+		// the check run again before a fix round belongs to the work it checks
+		rerun: resumed,
+		fix: resumed,
 		step: 'steps',
 		review: 'review',
 		reviewRound: 'reviewRounds',
@@ -92,7 +96,7 @@ function reviewsOf(lines: readonly StageLine[]): StageLine[][] {
 	const reviews: StageLine[][] = [];
 	let open: StageLine[] | null = null;
 	for (const line of lines) {
-		if (line.step === 'fix' || triedAgainLater(line)) continue;
+		if (resumes(line.step) || triedAgainLater(line)) continue;
 		if (line.axis === undefined) {
 			reviews.push([line]);
 			open = null;
@@ -121,14 +125,15 @@ function stateOf(stage: Stage, lines: readonly StageLine[]): 'passed' | 'retried
 			continue;
 		}
 		if (line.failure !== undefined || BAD.test(line.outcome)) return 'failed';
-		if (line.step === 'fix' || roundOf(line.outcome) > 1) retried = true;
+		// a Quick round or a fix round is a round the work needed
+		if (resumes(line.step) || roundOf(line.outcome) > 1) retried = true;
 	}
 	// a Review that ran again, or a second Review round, Feedback round or Pull-check fix, needed a round
 	const reviews = stage === 'review' ? reviewsOf(lines) : [];
 	const rounds =
 		stage === 'review'
 			? reviews.length
-			: new Set(lines.filter((l) => l.step !== 'fix' && !triedAgainLater(l)).map((l) => l.session))
+			: new Set(lines.filter((l) => !resumes(l.step) && !triedAgainLater(l)).map((l) => l.session))
 					.size;
 	if (stage !== 'tickets' && stage !== 'steps' && rounds > 1) retried = true;
 	// a Review of axes passes only when every axis approved: if its last asked for changes, no round fixed that

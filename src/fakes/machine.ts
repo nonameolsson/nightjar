@@ -57,7 +57,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, or with
-// FAKE_CLAUDE_RETRO_NOTHING proposes nothing.
+// FAKE_CLAUDE_RETRO_NOTHING proposes nothing. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
+// FAKE_CLAUDE_OUT_OF_REACH says out of reach.
 const CLAUDE = String.raw`#!/bin/bash
 echo "$* [dir=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN]" >> "$FAKE_CLAUDE_CALLS"
 case "$*" in
@@ -72,6 +73,12 @@ case "$*" in
     case "$*" in
       *--session-id*|*--resume*)
         case "$*" in
+          *'"buildable"'*)
+            if [ -n "$FAKE_CLAUDE_OUT_OF_REACH" ]; then
+              out='{"answer":"out of reach","questions":[],"reason":"left-pad is not installed."}'
+            else
+              out='{"answer":"buildable","questions":[],"reason":""}'
+            fi ;;
           *featureFile*)
             if [ -n "$FAKE_CLAUDE_RETRO_NOTHING" ]; then
               out='{"outcome":"nothing","summary":"Each failure was a network fault.","featureFile":""}'

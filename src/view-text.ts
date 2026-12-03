@@ -19,6 +19,8 @@ export const elapsed = (ms: number) => {
 };
 
 const STEP_TEXT: Readonly<Record<string, string>> = {
+	quick: 'Quick round',
+	rerun: 'Check re-run',
 	pullChecks: 'Pull-check fix',
 	conflicts: 'Conflict fix',
 	feedback: 'Feedback round',
@@ -26,13 +28,14 @@ const STEP_TEXT: Readonly<Record<string, string>> = {
 	preflight: 'Preflight'
 };
 
-// How a view names a build's step: the step as it is, but for a Pull-check fix round, a Conflict fix, a Feedback round and a Review round.
+// How a view names a build's step: the step as it is, but for a Quick round, a Pull-check fix round, a Conflict fix, a Feedback round and a Review round.
 export const stepText = (step: string) => STEP_TEXT[step] ?? step;
 
 // How a view names the kind of work a ledger line records.
 // Every kind of Session has words, so a new kind can never show its code name.
 export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	build: 'build',
+	quick: 'Quick round',
 	fix: 'fix round',
 	step: 'Step round',
 	review: 'Review',
