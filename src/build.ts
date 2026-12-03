@@ -1623,7 +1623,7 @@ class FeatureRun {
 		this.place = { kind: 'pull' };
 		await this.signals.off('working');
 		if (this.aborted || last.kind === 'aborted') return this.stopped();
-		if (paused) await this.pause(paused.why);
+		if (paused) await this.pause(paused);
 		const repeated =
 			last.kind === 'repeated'
 				? `${String(last.tickets.length)} Tickets in a row failed with the same reason, ${last.tickets.map(hash).join(', ')}: ${last.why}.\n\n`
@@ -1677,7 +1677,7 @@ class FeatureRun {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
 					paused = got.paused;
-					await this.pause(paused.why);
+					await this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
 				const rounds = await this.reviewRounds(got, done);
@@ -1689,7 +1689,7 @@ class FeatureRun {
 				if (rounds.stopped) return this.stopped();
 				if (rounds.paused !== null) {
 					paused = rounds.paused;
-					await this.pause(paused.why);
+					await this.pause(paused);
 				}
 			} else {
 				review = got;
@@ -1711,7 +1711,7 @@ class FeatureRun {
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
 		const rounds = feedbackRounds(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch);
-		const pausedUntil = paused === null ? undefined : this.pausedUntil();
+		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused.resetsAt);
 		// what hands the Feature to a person, if anything; its sentence is the one the comment, the Status note and the pull request body all open with
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
@@ -1883,10 +1883,17 @@ class FeatureRun {
 		return { kind: 'stopped' };
 	}
 
-	// When a paused run tries the Feature again, as an ISO date; nothing when nothing does so on its own.
-	private pausedUntil(): string | undefined {
+	// Whether the limit gave a reset time still ahead (epoch seconds).
+	private resetAhead(resetsAt: number | undefined): resetsAt is number {
+		return resetsAt !== undefined && resetsAt * 1000 > this.deps.now().getTime();
+	}
+
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs; nothing when nothing does so on its own.
+	private pausedUntil(resetsAt?: number): string | undefined {
 		const { pauseMs, now } = this.deps;
-		return pauseMs === undefined ? undefined : new Date(now().getTime() + pauseMs).toISOString();
+		if (pauseMs === undefined) return undefined;
+		if (this.resetAhead(resetsAt)) return new Date(resetsAt * 1000).toISOString();
+		return new Date(now().getTime() + pauseMs).toISOString();
 	}
 
 	// What the Status note says of a Feature built into a draft pull request.
@@ -2097,12 +2104,18 @@ class FeatureRun {
 	}
 
 	// The Go back, so a later run goes on from the branch, and the Status note says Paused and why; a pause notifies no one.
-	private async pause(why: string): Promise<void> {
+	private async pause({ why, resetsAt }: Pause): Promise<void> {
 		this.note({ kind: 'paused', why });
 		await this.signals.on('go');
 		this.deps.say(`paused: ${why}`);
-		this.deps.status.doing({ kind: 'paused', why, until: null });
-		await this.notePaused(why);
+		const until = this.pausedUntil(resetsAt);
+		// the run's status carries only a reset time the limit gave; the queue's own pause says now + PAUSE_MS when there is none
+		this.deps.status.doing({
+			kind: 'paused',
+			why,
+			until: until !== undefined && this.resetAhead(resetsAt) ? until : null
+		});
+		await this.notePaused(why, until);
 	}
 
 	// The branch's open pull request with a new body, else a new draft.
