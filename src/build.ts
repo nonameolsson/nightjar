@@ -1315,10 +1315,15 @@ class FeatureRun {
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
 		if (faults.length === 0) await this.signals.on('working', ticket.id);
+		let limited = false;
 		try {
 			return await this.buildWorking(ticket, before, faults);
+		} catch (fault) {
+			limited = fault instanceof RateLimit;
+			throw fault;
 		} finally {
-			if (faults.length === 0) await this.signals.off('working', ticket.id);
+			// nothing is written while a Rate limit holds: the next build's claim takes working off the Ticket
+			if (faults.length === 0 && !limited) await this.signals.off('working', ticket.id);
 		}
 	}
 
@@ -2670,6 +2675,7 @@ async function fixRedDraft(
 	}
 	await signals.on('working');
 	let got: PullFixRound;
+	let limited = false;
 	try {
 		got = await pullFixRound(deps, setup, {
 			feature,
@@ -2710,8 +2716,12 @@ async function fixRedDraft(
 				body
 			);
 		}
+	} catch (fault) {
+		limited = fault instanceof RateLimit;
+		throw fault;
 	} finally {
-		await signals.off('working');
+		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
+		if (!limited) await signals.off('working');
 	}
 	return got;
 }
@@ -3245,6 +3255,7 @@ async function resolveConflicting(
 		`${hash(feature.id)}: ${pull.url} conflicts with ${base}, Conflict fix ${String(round)}`
 	);
 	await signals.on('working');
+	let limited = false;
 	try {
 		const got = await conflictFixRound(deps, setup, {
 			feature,
@@ -3283,8 +3294,12 @@ async function resolveConflicting(
 		}
 		// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
 		return got.kind === 'faulted' ? { ...got, fault: faultAt(got.fault, where.run, note) } : got;
+	} catch (fault) {
+		limited = fault instanceof RateLimit;
+		throw fault;
 	} finally {
-		await signals.off('working');
+		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
+		if (!limited) await signals.off('working');
 	}
 }
 

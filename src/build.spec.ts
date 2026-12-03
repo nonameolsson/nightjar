@@ -4549,7 +4549,8 @@ describe('the limits of the Pull-check pass', () => {
 		expect(world.trees.sides.size).toBe(0);
 		expect(world.host.pulls[0]?.body).toBe(pull.body);
 		expect(handedOver(world.host.pulls[0]?.body ?? '')).toBe(false);
-		expect(world.tracker.signalsOf('1')).toEqual([]);
+		// nothing is written while the limit holds: working stays on, for the Queue to take off once the pause ends
+		expect(world.tracker.signalsOf('1')).toEqual(['working']);
 		expect(world.tracker.said('1')).toEqual([]);
 		expect(pushes(world)).toHaveLength(1);
 		expect(loggedOf(world, 'paused')).toMatchObject([{ why: LIMIT, until: RESET.toISOString() }]);
@@ -4557,6 +4558,7 @@ describe('the limits of the Pull-check pass', () => {
 		// the commit the refused push left is dropped: the branch is the Code host's again, so the draft is not left alone and the round does not count as used
 		const again = await fixPullChecks(deps(world), setup(world), red);
 		expect(again).toMatchObject({ kind: 'fixed', round: 1 });
+		expect(world.tracker.signalsOf('1')).toEqual([]);
 		expect(pushes(world)).toHaveLength(2);
 		expect(loggedOf(world, 'pullFix')).toMatchObject([{ round: 1, end: 'pushed' }]);
 	});
@@ -5256,20 +5258,48 @@ describe('the Conflict fix in --watch', () => {
 			return Promise.reject(new RateLimit(LIMIT, new Date(2026, 9, 30, 9, 45).getTime()));
 		};
 
-		// the run ends on the pause, as its sleep stops it
+		// the pause wakes, the run fixes the draft again, and its idle sleep stops it; the first sleep is the pause, and sees what the Tracker and the Code host held through it
 		const q = watch(world);
 		const lines: string[] = [];
-		expect(await queue({ ...q, say: (line) => lines.push(line) }, false)).toBe(130);
+		const stop = new AbortController();
+		const during: {
+			signals: readonly string[];
+			body: string;
+			pushes: number;
+			said: readonly unknown[];
+			builds: number;
+		}[] = [];
+		const code = await queue(
+			{
+				...q,
+				say: (line) => lines.push(line),
+				signal: stop.signal,
+				sleep: () => {
+					if (during.length === 0) {
+						during.push({
+							signals: [...world.tracker.signalsOf('1')],
+							body: body(world),
+							pushes: pushesOf(world),
+							said: world.tracker.said('1'),
+							builds: askedOf(world, 'build').length
+						});
+					} else stop.abort();
+					return Promise.resolve();
+				}
+			},
+			false
+		);
+		expect(code).toBe(130);
 		expect(lines).toContain(`paused until 09:45: ${LIMIT}`);
+		// nothing written while the limit holds: working stays on, the body is as it was, nothing was pushed, and no Slot took work
+		const [held] = during;
+		expect(held).toMatchObject({ signals: ['working'], pushes: 1, said: [], builds: 0 });
+		expect(conflictsHandedOver(held?.body ?? '')).toBe(false);
+		expect(held?.body).not.toContain('nightjar-conflicts-section');
 		expect(world.trees.sides.size).toBe(0);
-		expect(conflictsHandedOver(body(world))).toBe(false);
-		expect(body(world)).not.toContain('nightjar-conflicts-section');
+		// once the pause ends, the run takes working off and fixes the draft again, as the first fix
 		expect(world.tracker.signalsOf('1')).toEqual([]);
 		expect(world.tracker.said('1')).toEqual([]);
-		expect(pushesOf(world)).toBe(1);
-		expect(askedOf(world, 'build')).toEqual([]);
-
-		await queue(watch(world), false);
 		expect(askedOf(world, 'conflicts')).toHaveLength(2);
 		expect(pushesOf(world)).toBe(2);
 		expect(loggedOf(world, 'conflictFix')).toMatchObject([{ round: 1, end: 'pushed' }]);
@@ -9644,6 +9674,21 @@ describe('a Rate limit under --watch', () => {
 		expect(world.happened.filter((h) => h.kind === 'failed' || h.kind === 'needs-info')).toEqual(
 			[]
 		);
+	});
+
+	it("writes nothing when the limit refuses a call while a Ticket holds working, and the next claim takes the Ticket's working off", async () => {
+		const world = makeWorld();
+		// the read of the first Ticket's comments, after its working is on
+		const refused = refuseOnce(world, world.tracker.comments, (id) => id === '2');
+		world.tracker.comments = refused.fn;
+
+		const run = await watch(world);
+		expect(run.sleeps[0]?.held).toBe(refused.at());
+		expect(run.lines).toContain(`paused until 09:45: ${LIMIT}`);
+		expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3']);
+		expect(world.tracker.signalsOf('2')).not.toContain('working');
+		expect(world.tracker.signalsOf('1')).toEqual([]);
+		expect(world.tracker.said('1')).toEqual([]);
 	});
 
 	it('keeps the commits of a push refused on the limit, with no attempt branch, and pushes them after the pause', async () => {
