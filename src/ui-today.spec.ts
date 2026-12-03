@@ -9,7 +9,9 @@ import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
+import { escapeHtml } from './markdown.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
@@ -105,7 +107,16 @@ async function page(given?: CodeHostReader): Promise<string> {
 	const known = await look(given ?? (await host()));
 	const lists = await read(tracker());
 	const view = readFactory(root, { now: () => at, alive: () => true });
-	return renderPanels(root, view, NO_LINKS, lists, false, undefined, pullsView(root, known, at));
+	return renderPanels(
+		root,
+		view,
+		NO_LINKS,
+		lists,
+		false,
+		undefined,
+		pullsView(root, known, at),
+		() => at
+	);
 }
 
 const todayOf = (html: string) =>
@@ -181,11 +192,85 @@ describe('Today', () => {
 		const idle = bandOf(await page(), 'running');
 		expect(idle).toContain('Nothing is being built. The next poll is in <time data-until=');
 
+		// a Pause is the banner's to say, above Your move; Running does not repeat it
 		status().doing({ kind: 'paused', why: 'the day is over $8.00', until: hoursAgo(-3) });
 		const paused = bandOf(await page(), 'running');
-		expect(paused).toMatch(
-			/Paused until <time[^>]*>[^<]*<\/time>: the day is over \$8\.00\. No new build starts\./
-		);
+		expect(paused).not.toContain('Paused');
+		expect(paused).not.toContain('the day is over');
+		expect(paused).toContain('Nothing is being built.');
+	});
+
+	describe('the run’s banner, above Your move', () => {
+		const usage = {
+			limit: 'usage',
+			window: 'fiveHour',
+			fill: null,
+			reset: new Date(at.getTime() + 3 * 60 * 60_000).toISOString(),
+			work: { feature: '7', ticket: '9', kept: true }
+		} as const;
+		const pause = (file = status()) => {
+			file.doing({ kind: 'paused', why: pauseWords(usage, at), until: usage.reset, ...usage });
+			return file;
+		};
+		const notices = (html: string) =>
+			[...todayOf(html).matchAll(/<section class="notice" data-notice="(\w+)"/g)].map((m) => m[1]);
+
+		it('says a Pause first on Today: which limit, whose, when it goes on, and the work it kept, in the core’s words', async () => {
+			pause();
+			const html = await page();
+			const today = todayOf(html);
+			expect(notices(html)).toEqual(['pause']);
+			expect(today.indexOf('data-notice="pause"')).toBeLessThan(today.indexOf('data-band="yours"'));
+			// every fact in the core's one text of the Pause, not worked out by the page
+			const words = pauseWords(usage, at);
+			expect(words).toContain("Claude's five-hour usage limit");
+			expect(words).toContain('your own use of Claude spends against it too');
+			expect(words).toContain('(in 3 h)');
+			expect(words).toContain('its work is kept');
+			expect(today).toContain(escapeHtml(words));
+		});
+
+		it('says it once on Today: Running does not repeat the Pause line', async () => {
+			pause();
+			const html = await page();
+			expect(bandOf(html, 'running')).not.toContain("Claude's five-hour");
+			expect(todayOf(html).match(/five-hour usage limit/g)).toHaveLength(1);
+		});
+
+		it('says a quieter banner while a window’s latest reading is a warning: its fill, its reset and how old it is', async () => {
+			const resetsAt = Math.floor(at.getTime() / 1000) + 2 * 24 * 3600;
+			status().limitRead({ window: 'weekly', fill: 82, resetsAt });
+			const html = await page();
+			expect(notices(html)).toEqual(['warning']);
+			const warning = { window: 'weekly', fill: 82, resetsAt, readAt: at.toISOString() } as const;
+			expect(todayOf(html)).toContain(escapeHtml(warningWords(warning, at)));
+			expect(warningWords(warning, at)).toContain('82% used');
+			expect(warningWords(warning, at)).toContain('read just now');
+			// no Pause is said while only a warning stands
+			expect(todayOf(html)).not.toContain('data-notice="pause"');
+		});
+
+		it('puts the Pause before the warning when both stand', async () => {
+			const file = pause();
+			file.limitRead({
+				window: 'weekly',
+				fill: 82,
+				resetsAt: Math.floor(at.getTime() / 1000) + 2 * 24 * 3600
+			});
+			expect(notices(await page())).toEqual(['pause', 'warning']);
+		});
+
+		it('says nothing while nothing is paused and no warning stands', async () => {
+			expect(notices(await page())).toEqual([]);
+			status().doing({ kind: 'idle', nextPollAt: hoursAgo(-0.05) });
+			expect(todayOf(await page())).not.toContain('class="notice"');
+		});
+
+		it('keeps to the design: no hue, no amber, no banner image', () => {
+			const rules = STYLE.split('\n').filter((line) => line.startsWith('.notice'));
+			expect(rules.length).toBeGreaterThan(0);
+			expect(rules.join('\n')).not.toMatch(/var\(--(ask|fault|built|blue|accent|purple)\)/);
+		});
 	});
 
 	it('is the view a bare URL opens, with the Board one link away', async () => {

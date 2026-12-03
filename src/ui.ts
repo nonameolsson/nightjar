@@ -24,6 +24,7 @@ import { decisionText } from './logbook-text.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
 import { copyCommandForSession } from './session-copy.js';
+import { bannersOf, type RunBanner } from './run-banner.js';
 import { EXTERNAL, idHtml, linksFor, NO_LINKS, type Links } from './ui-links.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
@@ -1861,7 +1862,7 @@ function todayDone(all: Features, links: Links): string {
 	);
 }
 
-// What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
+// What the run is doing, in words, where Running has no card to say it: off, stopped, or waiting for its next poll. A Pause is said once, in the banner at the top of Today.
 function runSaid(view: FactoryView, builds: number): string {
 	const state = runState(view);
 	const start = hint(`Start it in this repo: ${copyable('nightjar --watch')}`);
@@ -1869,15 +1870,6 @@ function runSaid(view: FactoryView, builds: number): string {
 		return `<p class="said">Nightjar is off, so nothing is being built.${start}</p>`;
 	if (state === 'stopped')
 		return `<p class="said">Nightjar stopped, so nothing is being built.${start}</p>`;
-	const pause = pauseOf(view);
-	if (pause !== null) {
-		const until =
-			pause.until === null
-				? ''
-				: ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`;
-		const then = builds > 0 ? 'the builds in flight finish, and' : '';
-		return `<p class="said">Paused${until}: ${escape(pause.why)}. ${then === '' ? 'No' : `${then} no`} new build starts.</p>`;
-	}
 	if (builds > 0) return '';
 	const doing = view.status?.doing;
 	const poll =
@@ -1914,9 +1906,25 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	);
 }
 
-// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running).
-function today(view: FactoryView, all: Features, lists: Lists, links: Links): string {
-	return `<div class="today">${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
+// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of a window that is nearly full, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
+function todayBanners(banners: readonly RunBanner[]): string {
+	return banners
+		.map((b) => {
+			const name = b.kind === 'pause' ? 'Paused' : 'Nearly at a limit';
+			return `<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="mark"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
+		})
+		.join('');
+}
+
+// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running). The run's Pause and warnings come first, above Your move.
+function today(
+	view: FactoryView,
+	all: Features,
+	lists: Lists,
+	links: Links,
+	banners: readonly RunBanner[]
+): string {
+	return `<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
 }
 
 // Merged's count; none while the Code host cannot say which pull requests merged, or has not been read
@@ -2198,7 +2206,9 @@ export function renderPanels(
 	tracker?: TrackerLists,
 	opens = false,
 	measures?: MeasuresView,
-	code?: PullsView
+	code?: PullsView,
+	// the clock the banners count "from now" and "ago" by
+	now: () => Date = () => new Date()
 ): string {
 	const lists = listsOf(view, tracker, opens);
 	// one list of Features, each in its one Standing, which every view reads
@@ -2223,7 +2233,7 @@ export function renderPanels(
 		cards(view, all),
 		yourMove(all, links),
 		MAIN,
-		today(view, all, lists, links),
+		today(view, all, lists, links, bannersOf(view, now())),
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
@@ -3295,7 +3305,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			tracker?.lists(),
 			o.feature !== undefined,
 			measuresNow(),
-			pullsNow()
+			pullsNow(),
+			clockNow
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(

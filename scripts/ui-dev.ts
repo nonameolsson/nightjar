@@ -12,6 +12,7 @@ import { ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
+import { pauseWords } from '../src/limit.js';
 import { StatusFile } from '../src/status.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
@@ -843,7 +844,20 @@ if (
 } else if (scenario === 'idle' || scenario === 'preflight-stopped') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
-	file.doing({ kind: 'paused', why: 'the day is over $8.00', until: ago(-180) });
+	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
+	const pause = {
+		limit: 'usage',
+		window: 'fiveHour',
+		fill: null,
+		reset: ago(-180),
+		work: { feature: '275', ticket: '277', kept: true }
+	} as const;
+	file.doing({ kind: 'paused', why: pauseWords(pause, now), until: pause.reset, ...pause });
+	file.limitRead({
+		window: 'weekly',
+		fill: 82,
+		resetsAt: Math.floor(now.getTime() / 1000) + 2 * 86_400
+	});
 } else {
 	file.doing({ kind: 'off' });
 }

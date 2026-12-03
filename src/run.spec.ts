@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	readRun,
+	runBanners,
 	pauseWords,
 	warningWords,
 	watchRun,
@@ -287,6 +288,80 @@ describe('readRun', () => {
 			expect(supported(readRun(fixture('paused-usage'), { alive: live, now })).warnings).toEqual(
 				[]
 			);
+		});
+	});
+
+	describe('what a run says first, as banners', () => {
+		const at = new Date('2026-11-30T11:55:00.000Z');
+		const banners = (name: string, when = at) =>
+			runBanners(supported(readRun(fixture(name), { alive: live, now })), when, 'UTC');
+
+		it('says a Pause in its words, counted from the client’s clock, and no warning where none stands', () => {
+			const [pause, ...rest] = banners('paused-usage');
+			expect(pause?.kind).toBe('pause');
+			expect(pause?.text).toContain(
+				"Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then."
+			);
+			expect(pause?.text).toContain('Feature #7, Ticket #9 was in flight');
+			expect(rest).toEqual([]);
+		});
+
+		it('says each warning in its words, with its fill, its reset and how old the reading is', () => {
+			expect(banners('with-warnings')).toEqual([
+				{
+					kind: 'warning',
+					text: "Claude's five-hour usage limit is 87% used, resets at 15:00; read 10 min ago."
+				},
+				{
+					kind: 'warning',
+					text: "Claude's weekly usage limit is 91% used, resets at Fri 4 Dec 09:00; read 15 min ago."
+				}
+			]);
+		});
+
+		it('leaves out the warning of a window that has reset since it was read', () => {
+			const later = new Date('2026-11-30T15:30:00.000Z');
+			const [only, ...rest] = banners('with-warnings', later);
+			expect(only?.text).toContain("Claude's weekly usage limit is 91% used");
+			expect(rest).toEqual([]);
+		});
+
+		it('puts the Pause before the warnings', () => {
+			const paused = supported(readRun(fixture('paused-usage'), { alive: live, now }));
+			const warned = supported(readRun(fixture('with-warnings'), { alive: live, now }));
+			const kinds = runBanners({ run: paused.run, warnings: warned.warnings }, at, 'UTC').map(
+				(b) => b.kind
+			);
+			expect(kinds).toEqual(['pause', 'warning', 'warning']);
+		});
+
+		it('says nothing while nothing is paused and no warning stands, and nothing of a Pause once the run has stopped', () => {
+			expect(banners('never')).toEqual([]);
+			expect(banners('paused-usage')).not.toEqual([]);
+			const stopped = supported(readRun(fixture('paused-usage'), { alive: dead, now }));
+			expect(runBanners(stopped, at, 'UTC')).toEqual([]);
+		});
+
+		it('says a Pause that is no limit’s in the words the run gave, with when it goes on', () => {
+			const run = {
+				state: 'paused',
+				wroteAt: '2026-11-30T11:50:00.000Z',
+				pause: {
+					why: 'the session billed an API key',
+					until: '2026-11-30T14:50:00.000Z',
+					limit: null,
+					window: null,
+					fill: null,
+					reset: null,
+					work: null
+				}
+			} as const;
+			expect(runBanners({ run, warnings: [] }, at, 'UTC')).toEqual([
+				{
+					kind: 'pause',
+					text: 'the session billed an API key. The run goes on at 14:50 (in 2 h 55 min).'
+				}
+			]);
 		});
 	});
 

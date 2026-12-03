@@ -1,0 +1,138 @@
+// What a run says first: its Pause and the warning before a limit, as the page reads them from its own view of `.factory/`.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fileSpend, ledgerPath } from './ledger.js';
+import { pauseWords, warningWords } from './limit.js';
+import { bannersOf, runBanners, warningsOf } from './run-banner.js';
+import { readFactory } from './status-reader.js';
+import { StatusFile } from './status.js';
+
+let root: string;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-banner-'));
+});
+afterEach(() => {
+	rmSync(root, { recursive: true, force: true });
+});
+
+const at = new Date('2026-11-10T09:00:00.000Z');
+const status = () =>
+	new StatusFile({
+		path: join(root, '.factory', 'status.json'),
+		spend: fileSpend(ledgerPath(root)),
+		now: () => at,
+		pid: 42,
+		dailyUsd: 8
+	});
+const view = (alive = true) => readFactory(root, { now: () => at, alive: () => alive });
+
+const usage = {
+	limit: 'usage',
+	window: 'fiveHour',
+	fill: null,
+	reset: '2026-11-10T12:00:00.000Z',
+	work: { feature: '7', ticket: '9', kept: true }
+} as const;
+const resetsAt = Date.parse('2026-11-12T09:00:00.000Z') / 1000;
+
+describe('bannersOf, the page’s read of a run', () => {
+	it('says a Pause on a limit with the core’s words, and a warning with the core’s words', () => {
+		const file = status();
+		file.doing({ kind: 'paused', why: 'said when it paused', until: usage.reset, ...usage });
+		file.limitRead({ window: 'weekly', fill: 82, resetsAt });
+		expect(bannersOf(view(), at, 'UTC')).toEqual([
+			{ kind: 'pause', text: pauseWords(usage, at, 'UTC') },
+			{
+				kind: 'warning',
+				text: warningWords(
+					{ window: 'weekly', fill: 82, resetsAt, readAt: at.toISOString() },
+					at,
+					'UTC'
+				)
+			}
+		]);
+	});
+
+	it('counts "from now" from the clock it is given, not from when the run paused', () => {
+		status().doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage });
+		const [soon] = bannersOf(view(), new Date('2026-11-10T11:00:00.000Z'), 'UTC');
+		expect(soon?.text).toContain('It resets at 12:00 (in 1 h), and the run goes on then.');
+	});
+
+	it('says a Pause that is no limit’s in the run’s words, with when it goes on', () => {
+		status().doing({ kind: 'paused', why: 'the day is over $8.00', until: usage.reset });
+		expect(bannersOf(view(), at, 'UTC')).toEqual([
+			{ kind: 'pause', text: 'the day is over $8.00. The run goes on at 12:00 (in 3 h).' }
+		]);
+	});
+
+	it('says nothing of a Pause once the run’s process is gone, nor while nothing is paused', () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: usage.reset });
+		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
+		file.doing({ kind: 'paused', why: 'x', until: usage.reset, ...usage });
+		expect(bannersOf(view(false), at, 'UTC')).toEqual([]);
+	});
+
+	it('says nothing with no status.json at all', () => {
+		expect(bannersOf(view(), at, 'UTC')).toEqual([]);
+	});
+});
+
+describe('runBanners', () => {
+	it('drops a warning whose window has reset since it was read', () => {
+		const readAt = at.toISOString();
+		const reset = {
+			window: 'fiveHour',
+			fill: 90,
+			resetsAt: at.getTime() / 1000 - 3600,
+			readAt
+		} as const;
+		const weekly = { window: 'weekly', fill: 82, resetsAt, readAt } as const;
+		// a reading that names no window and no reset has none to run out: it stands
+		const unnamed = { window: null, fill: null, resetsAt: null, readAt } as const;
+		const run = { state: 'idle', wroteAt: readAt } as const;
+		expect(runBanners({ run, warnings: [reset, weekly, unnamed] }, at, 'UTC')).toEqual([
+			{ kind: 'warning', text: warningWords(weekly, at, 'UTC') },
+			{ kind: 'warning', text: warningWords(unnamed, at, 'UTC') }
+		]);
+	});
+
+	it('says a Pause with no words from the run as paused', () => {
+		const run = {
+			state: 'paused',
+			wroteAt: at.toISOString(),
+			pause: {
+				why: '',
+				until: null,
+				limit: null,
+				window: null,
+				fill: null,
+				reset: null,
+				work: null
+			}
+		} as const;
+		expect(runBanners({ run, warnings: [] }, at, 'UTC')).toEqual([
+			{ kind: 'pause', text: 'The run is paused.' }
+		]);
+	});
+});
+
+describe('warningsOf', () => {
+	it('keeps each reading with its time, and leaves out what is none', () => {
+		expect(
+			warningsOf([
+				{ window: 'weekly', fill: 91, resetsAt: 5, readAt: 'x' },
+				{ window: 'odd', readAt: 'y' },
+				{ window: 'weekly', readAt: 17 },
+				'no'
+			])
+		).toEqual([
+			{ window: 'weekly', fill: 91, resetsAt: 5, readAt: 'x' },
+			{ window: null, fill: null, resetsAt: null, readAt: 'y' }
+		]);
+		expect(warningsOf(undefined)).toEqual([]);
+	});
+});

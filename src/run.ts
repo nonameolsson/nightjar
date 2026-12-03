@@ -3,16 +3,20 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
-import type { LimitWarning, PauseLimit, PauseWindow, PauseWork } from './limit.js';
+import type { LimitWarning } from './limit.js';
+import { lifeOf, warningsOf, type RunLife } from './run-banner.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
 import { readStatus, statusPath, type Building } from './status.js';
-import { buildViews, pauseOf, running } from './view-text.js';
+import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
 // A Pause and a warning in Nightjar's words, from the data the view holds (docs/adr/0019): the terminal, the Status note, the Logbook and `nightjar ui` say them with these, so a client says them the same.
 export { pauseWords, warningWords } from './limit.js';
+// What a run says first, a Pause and the warnings before a limit, in those words: the banner `nightjar ui` shows at the top of Today, from the view's `run` and `warnings`.
+export { runBanners } from './run-banner.js';
+export type { RunBanner, RunLife, RunPause } from './run-banner.js';
 export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 
 // The one format of .factory/ this reader knows; a status.json that names none is in it.
@@ -23,30 +27,6 @@ export interface RunItem {
 	readonly id: string;
 	readonly title: string | null;
 }
-
-// Why the run is paused. `why` is the Pause in Nightjar's words as the run said them when it paused, and `until` is when the run tries again, null when that is not known. The rest is the Pause as data, null where the run did not say (a Pause that is no limit's, or a file from before Nightjar wrote it): which limit, its window and fill, the limit's own reset (an ISO time) and the work it cut off. With a `limit`, `pauseWords` says it again from this data, with "from now" counted from the client's own clock.
-export interface RunPause {
-	readonly why: string;
-	readonly until: string | null;
-	readonly limit: PauseLimit | null;
-	readonly window: PauseWindow | null;
-	// how full the window was, in percent
-	readonly fill: number | null;
-	readonly reset: string | null;
-	readonly work: PauseWork | null;
-	// the daily limit's amount in dollars, on a Pause on the daily limit; left out of a Pause that has none and of a file from before Nightjar wrote it
-	readonly usd?: number;
-}
-
-// Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
-export type RunLife =
-	| { readonly state: 'never' }
-	| { readonly state: 'stopped' | 'idle' | 'building' | 'off'; readonly wroteAt: string }
-	| {
-			readonly state: 'paused';
-			readonly wroteAt: string;
-			readonly pause: RunPause;
-	  };
 
 // The kind of work a busy Slot's Session does, in Nightjar's words, not the build loop's.
 export type SlotKind =
@@ -280,50 +260,6 @@ function factoryOf(root: string, options: RunReadOptions): FactoryView {
 		const stopped = status !== null && !(options.alive ?? pidAlive)(status.pid);
 		return { status, stopped, tail: [], completed: [], featureCostUsd: 0, builtToday: 0 };
 	}
-}
-
-function lifeOf(view: FactoryView): RunLife {
-	const { status } = view;
-	if (status === null) return { state: 'never' };
-	const wroteAt = status.at;
-	if (view.stopped) return { state: 'stopped', wroteAt };
-	const pause = pauseOf(view);
-	// an older file has no `run`: its `doing` says the run's state
-	const own = status.run ?? status.doing.kind;
-	if (pause !== null || own === 'paused')
-		return {
-			state: 'paused',
-			wroteAt,
-			pause: {
-				why: pause?.why ?? '',
-				until: pause?.until ?? null,
-				limit: pause?.limit ?? null,
-				window: pause?.window ?? null,
-				fill: pause?.fill ?? null,
-				reset: pause?.reset ?? null,
-				work: pause?.work ?? null,
-				...(typeof pause?.usd === 'number' ? { usd: pause.usd } : {})
-			}
-		};
-	return { state: own, wroteAt };
-}
-
-// The warnings a file holds, each as written; one that is not a reading with a time it was read is left out, never a fault.
-function warningsOf(value: unknown): readonly LimitWarning[] {
-	if (!Array.isArray(value)) return [];
-	return value.flatMap((w: unknown) => {
-		if (typeof w !== 'object' || w === null) return [];
-		const { window, fill, resetsAt, readAt } = w as Record<string, unknown>;
-		if (typeof readAt !== 'string') return [];
-		return [
-			{
-				window: window === 'fiveHour' || window === 'weekly' ? window : null,
-				fill: typeof fill === 'number' ? fill : null,
-				resetsAt: typeof resetsAt === 'number' ? resetsAt : null,
-				readAt
-			}
-		];
-	});
 }
 
 function slotOf({ build, tail, costUsd }: BuildView): BusySlot {

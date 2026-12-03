@@ -598,6 +598,15 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: 6px; width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .band .entry.merged .now .label::before { border-radius: 50%; }
+/* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
+.notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
+.notice[data-notice="pause"] { background: var(--surface-2); color: var(--ink); }
+.notice[data-notice="warning"] { color: var(--muted); font-size: 12.5px; }
+.notice p { margin: 0; text-wrap: pretty; }
+.notice b { font-weight: 600; }
+.notice .mark { flex: none; margin-top: 4px; }
+.notice[data-notice="pause"] .mark { border-inline: 2px solid var(--ink); height: 9px; margin-inline: 3px; width: 7px; }
+.notice[data-notice="warning"] .mark { background: var(--muted); border-radius: 1px; height: 3px; margin-top: 7px; width: 10px; }
 .band .said { color: var(--muted); font-size: 12.5px; margin: 0 2px 4px; text-wrap: pretty; }
 .band .said:empty { display: none; }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 4px 8px; margin: 10px 2px 0; }
