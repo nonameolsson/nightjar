@@ -1,5 +1,6 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer.
 import type { CodingAgent } from './coding-agent.js';
+import { DAILY_LIMIT } from './limit.js';
 import type { Declined, Review } from './prompt.js';
 import { modelsOf, type Allowance, type LogEntry } from './spend.js';
 import type { Feature } from './tracker.js';
@@ -45,7 +46,7 @@ export interface ReviewRoundContext {
 export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundEnd> {
 	const { tree, feature, setup } = ctx;
 	const day = ctx.dailyPause();
-	if (day !== null) return { kind: 'paused', why: day };
+	if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();

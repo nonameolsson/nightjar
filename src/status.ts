@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { needsAPerson } from './plan.js';
+import type { LimitReading, LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
 import type {
 	Building,
@@ -11,6 +12,7 @@ import type {
 	HandBack,
 	Happened,
 	Named,
+	PauseState,
 	Queued,
 	RunState,
 	Status,
@@ -27,6 +29,8 @@ export type {
 	HandBack,
 	Happened,
 	Named,
+	PauseDetail,
+	PauseState,
 	Queued,
 	Status,
 	TicketCounts,
@@ -99,6 +103,13 @@ const KEEP_HANDED_BACK = 50;
 type Item = Pick<HandBack, 'feature' | 'ticket'>;
 const sameItem = (a: Item, b: Item) => a.feature === b.feature && a.ticket === b.ticket;
 
+// A warning as the status file wrote it: its time read is a string and its reset a number or null.
+const isWarning = (value: unknown): value is LimitWarning => {
+	if (typeof value !== 'object' || value === null) return false;
+	const { readAt, resetsAt } = value as { readAt?: unknown; resetsAt?: unknown };
+	return typeof readAt === 'string' && (resetsAt === null || typeof resetsAt === 'number');
+};
+
 const StatusSchema = z.looseObject({
 	recent: z.array(z.looseObject({ seq: z.int() }))
 });
@@ -118,7 +129,9 @@ export class StatusFile implements StatusReport {
 	// what the run does with no build to show
 	private rest: Extract<Doing, { kind: 'idle' | 'off' }> = { kind: 'off' };
 	// the pause the run is under, which running builds do not end
-	private paused: { readonly why: string; readonly until: string | null } | null = null;
+	private paused: PauseState | null = null;
+	// the latest warning reading of each usage window, until that window resets
+	private warnings: LimitWarning[];
 	private moved: string | null = null;
 	private recent: Event[];
 	private handedBack: HandBack[];
@@ -143,7 +156,17 @@ export class StatusFile implements StatusReport {
 		// the events go on from the last run's, so a reader that saw them does not toast them again
 		this.recent = last?.recent ?? [];
 		this.handedBack = last?.handedBack ?? [];
+		// a file edited by hand may hold anything under `warnings`
+		const kept: unknown = last?.warnings;
+		this.warnings = Array.isArray(kept) ? kept.filter(isWarning) : [];
 	}
+
+	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
+	readonly limitRead = (reading: LimitReading) => {
+		const warning: LimitWarning = { ...reading, readAt: this.o.now().toISOString() };
+		this.warnings = [...this.warnings.filter((w) => w.window !== reading.window), warning];
+		this.write();
+	};
 
 	readonly doing = (doing: Doing) => {
 		switch (doing.kind) {
@@ -167,7 +190,10 @@ export class StatusFile implements StatusReport {
 				// A Feature's own pause names no time; the run's, which the queue sets, says when every Slot goes on. A Feature that pauses inside the run's pause keeps that time, so the pause still ends.
 				const until = this.paused?.until ?? null;
 				const held = until !== null && Date.parse(until) > this.o.now().getTime();
-				if (doing.until !== null || !held) this.paused = { why: doing.why, until: doing.until };
+				if (doing.until !== null || !held) {
+					const { kind: _kind, ...state } = doing;
+					this.paused = state;
+				}
 				break;
 			}
 			case 'idle':
@@ -234,6 +260,10 @@ export class StatusFile implements StatusReport {
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
 		if (until !== null && Date.parse(until) <= now.getTime()) this.paused = null;
+		// a window that has reset no longer has a reading to warn by
+		this.warnings = this.warnings.filter(
+			(w) => w.resetsAt === null || w.resetsAt * 1000 > now.getTime()
+		);
 		const builds = [...this.builds.values()];
 		const oldest = builds[0];
 		let run: RunState = this.rest.kind;
@@ -253,6 +283,7 @@ export class StatusFile implements StatusReport {
 			run,
 			builds,
 			...(this.paused === null ? {} : { pause: this.paused }),
+			...(this.warnings.length === 0 ? {} : { warnings: this.warnings }),
 			...(this.o.watching === true ? { watching: true } : {}),
 			recent: this.recent,
 			...(this.handedBack.length === 0 ? {} : { handedBack: this.handedBack }),

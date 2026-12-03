@@ -1,0 +1,31 @@
+{
+	"format": 1,
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 12.5,
+	"dailyUsd": 60,
+	"slots": 1,
+	"doing": {
+		"kind": "paused",
+		"why": "Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 3 h), and the run goes on then. Feature #7, Ticket #9 was in flight; its work was set aside and the Ticket is built again.",
+		"until": "2026-11-30T14:50:00.000Z",
+		"limit": "usage",
+		"window": "fiveHour",
+		"fill": 100,
+		"reset": "2026-11-30T14:50:00.000Z",
+		"work": { "feature": "7", "ticket": "9", "kept": false }
+	},
+	"run": "paused",
+	"builds": [],
+	"pause": {
+		"why": "Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 3 h), and the run goes on then. Feature #7, Ticket #9 was in flight; its work was set aside and the Ticket is built again.",
+		"until": "2026-11-30T14:50:00.000Z",
+		"limit": "usage",
+		"window": "fiveHour",
+		"fill": 100,
+		"reset": "2026-11-30T14:50:00.000Z",
+		"work": { "feature": "7", "ticket": "9", "kept": false }
+	},
+	"recent": [],
+	"codeMoved": null
+}

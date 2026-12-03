@@ -10,6 +10,7 @@ import {
 } from './coding-agent.js';
 import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
 import type { FixStop } from './fix-stop.js';
+import { DAILY_LIMIT } from './limit.js';
 import type { Env } from './git.js';
 import { retryPassing, TRIES } from './retry.js';
 import { modelsOf, type Allowance, type LogEntry } from './spend.js';
@@ -264,7 +265,7 @@ export class WorkflowRun {
 			for (const step of todo) {
 				if (run.aborted()) return { kind: 'aborted' };
 				const paused = run.dailyPause();
-				if (paused !== null) return { kind: 'paused', why: paused };
+				if (paused !== null) return { kind: 'paused', why: paused, limit: DAILY_LIMIT };
 				const end: StepEnd = served.ok
 					? await this.runStep(step, ticket)
 					: { kind: 'undone', why: `its serve command failed: ${served.tail}` };

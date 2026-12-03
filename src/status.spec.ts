@@ -415,6 +415,72 @@ describe('StatusFile', () => {
 			expect(readStatus(path)?.pause).toBeUndefined();
 		});
 
+		it('writes the Pause as data beside its words: the limit, its window and fill, its reset and the work it cut off', () => {
+			const path = join(dir, 'status.json');
+			const status = file(path);
+			const until = new Date(at.getTime() + 3 * 3_600_000).toISOString();
+			const detail = {
+				limit: 'usage',
+				window: 'weekly',
+				fill: 100,
+				reset: until,
+				work: { feature: '12', ticket: '13', kept: false }
+			} as const;
+			status.doing({ kind: 'paused', why: 'Claude’s weekly usage limit', until, ...detail });
+			expect(readStatus(path)?.pause).toEqual({
+				why: 'Claude’s weekly usage limit',
+				until,
+				...detail
+			});
+			// with no build left, doing is the same pause
+			expect(readStatus(path)?.doing).toEqual({
+				kind: 'paused',
+				why: 'Claude’s weekly usage limit',
+				until,
+				...detail
+			});
+		});
+
+		it('writes the warning reading of each usage window with the time it was read, and keeps the latest of each', () => {
+			const path = join(dir, 'status.json');
+			let now = at;
+			const status = file(path, () => now);
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			status.limitRead({ window: 'fiveHour', fill: 80, resetsAt });
+			now = new Date(at.getTime() + 60_000);
+			status.limitRead({ window: 'weekly', fill: 91, resetsAt: resetsAt + 86_400 });
+			now = new Date(at.getTime() + 120_000);
+			status.limitRead({ window: 'fiveHour', fill: 85, resetsAt });
+			expect(readStatus(path)?.warnings).toEqual([
+				{
+					window: 'weekly',
+					fill: 91,
+					resetsAt: resetsAt + 86_400,
+					readAt: new Date(at.getTime() + 60_000).toISOString()
+				},
+				{
+					window: 'fiveHour',
+					fill: 85,
+					resetsAt,
+					readAt: new Date(at.getTime() + 120_000).toISOString()
+				}
+			]);
+		});
+
+		it('carries a warning to the next run, and drops it once its window has reset', () => {
+			const path = join(dir, 'status.json');
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			file(path).limitRead({ window: 'fiveHour', fill: 80, resetsAt });
+			// another run's file starts from what the last one wrote
+			let now = new Date(at.getTime() + 3_600_000);
+			const next = file(path, () => now);
+			next.doing({ kind: 'off' });
+			expect(readStatus(path)?.warnings).toHaveLength(1);
+			now = new Date(at.getTime() + 3 * 3_600_000);
+			next.doing({ kind: 'idle', nextPollAt: now.toISOString() });
+			expect(readStatus(path)).not.toHaveProperty('warnings');
+		});
+
 		it("keeps the run's pause and its end when another Slot's Feature pauses inside it, so the pause still ends", () => {
 			const path = join(dir, 'status.json');
 			let now = at;

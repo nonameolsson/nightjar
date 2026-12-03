@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
+import type { LimitWarning, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
@@ -10,6 +11,9 @@ import { readStatus, statusPath, type Building } from './status.js';
 import { buildViews, pauseOf, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
+// A Pause and a warning in Nightjar's words, from the data the view holds (docs/adr/0019): the terminal, the Status note, the Logbook and `nightjar ui` say them with these, so a client says them the same.
+export { pauseWords, warningWords } from './limit.js';
+export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 
 // The one format of .factory/ this reader knows; a status.json that names none is in it.
 const FORMAT = 1;
@@ -20,6 +24,18 @@ export interface RunItem {
 	readonly title: string | null;
 }
 
+// Why the run is paused. `why` is the Pause in Nightjar's words as the run said them when it paused, and `until` is when the run tries again, null when that is not known. The rest is the Pause as data, null where the run did not say (a Pause that is no limit's, or a file from before Nightjar wrote it): which limit, its window and fill, the limit's own reset (an ISO time) and the work it cut off. With a `limit`, `pauseWords` says it again from this data, with "from now" counted from the client's own clock.
+export interface RunPause {
+	readonly why: string;
+	readonly until: string | null;
+	readonly limit: PauseLimit | null;
+	readonly window: PauseWindow | null;
+	// how full the window was, in percent
+	readonly fill: number | null;
+	readonly reset: string | null;
+	readonly work: PauseWork | null;
+}
+
 // Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
 export type RunLife =
 	| { readonly state: 'never' }
@@ -27,8 +43,7 @@ export type RunLife =
 	| {
 			readonly state: 'paused';
 			readonly wroteAt: string;
-			// why the run is paused, and when it goes on: null when that is not known
-			readonly pause: { readonly why: string; readonly until: string | null };
+			readonly pause: RunPause;
 	  };
 
 // The kind of work a busy Slot's Session does, in Nightjar's words, not the build loop's.
@@ -139,6 +154,8 @@ export interface RunView {
 	readonly configuration: RunConfiguration;
 	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
+	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
+	readonly warnings: readonly LimitWarning[];
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -275,9 +292,35 @@ function lifeOf(view: FactoryView): RunLife {
 		return {
 			state: 'paused',
 			wroteAt,
-			pause: { why: pause?.why ?? '', until: pause?.until ?? null }
+			pause: {
+				why: pause?.why ?? '',
+				until: pause?.until ?? null,
+				limit: pause?.limit ?? null,
+				window: pause?.window ?? null,
+				fill: pause?.fill ?? null,
+				reset: pause?.reset ?? null,
+				work: pause?.work ?? null
+			}
 		};
 	return { state: own, wroteAt };
+}
+
+// The warnings a file holds, each as written; one that is not a reading with a time it was read is left out, never a fault.
+function warningsOf(value: unknown): readonly LimitWarning[] {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap((w: unknown) => {
+		if (typeof w !== 'object' || w === null) return [];
+		const { window, fill, resetsAt, readAt } = w as Record<string, unknown>;
+		if (typeof readAt !== 'string') return [];
+		return [
+			{
+				window: window === 'fiveHour' || window === 'weekly' ? window : null,
+				fill: typeof fill === 'number' ? fill : null,
+				resetsAt: typeof resetsAt === 'number' ? resetsAt : null,
+				readAt
+			}
+		];
+	});
 }
 
 function slotOf({ build, tail, costUsd }: BuildView): BusySlot {
@@ -304,6 +347,7 @@ function project(
 	const { status } = view;
 	return {
 		run: lifeOf(view),
+		warnings: warningsOf(status?.warnings),
 		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {

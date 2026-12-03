@@ -1216,6 +1216,31 @@ describe('queue with several Slots', () => {
 			await run;
 		});
 
+		it("writes the limit's facts and the work in flight with the pause, and the reset as its until", async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			const limit = { limit: 'usage', window: 'weekly', fill: 100 } as const;
+			const work = { feature: '2', ticket: '3', kept: false };
+			await s.end('2', { kind: 'paused', why: LIMIT, resetsAt: epoch(45), limit, work });
+			expect(w.doing.at(-1)).toEqual({
+				kind: 'paused',
+				why: LIMIT,
+				until: at(45).toISOString(),
+				...limit,
+				reset: at(45).toISOString(),
+				work
+			});
+			await s.end('4');
+			s.naps[0]?.wake();
+			await settle();
+			s.stop.abort();
+			await s.end('10');
+			await s.end('12');
+			await run;
+		});
+
 		it('resumes after PAUSE_MS when the limit gave no reset time, or one already past', async () => {
 			for (const resetsAt of [undefined, epoch(-5)]) {
 				const w = four();

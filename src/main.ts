@@ -279,6 +279,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		brokenWorkflows: ready.workflowProblems,
 		allowApiKey: args.useApiKey,
 		env: ready.env,
+		now: () => new Date(),
+		onLimit: status.limitRead,
 		...(args.model === undefined ? {} : { model: args.model }),
 		...(args.effort === undefined ? {} : { effort: args.effort }),
 		limits: {

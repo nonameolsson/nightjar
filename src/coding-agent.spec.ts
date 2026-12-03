@@ -20,6 +20,7 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
+import { pauseWords } from './limit.js';
 import { RETRO_SCHEMA } from './prompt.js';
 import {
 	BUILD_TOOLS,
@@ -1383,33 +1384,54 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 	});
 
-	it('pauses on the usage limit, with when it resets', async () => {
-		expect(await ended({ kind: 'rate-limited', resetsAt: 1793390400 })).toEqual({
+	// three hours before the reset these specs give
+	const NOW = new Date('2026-10-30T17:00:00.000Z');
+	const clocked: AgentSetup = { ...SETUP, now: () => NOW };
+
+	it('pauses on the usage limit, with its limit, window, fill and when it resets, in the limit words', async () => {
+		const limit = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+		const settled: Settled = { kind: 'rate-limited', resetsAt: 1793390400, ...limit };
+		expect(await ended(settled, clocked)).toEqual({
 			kind: 'paused',
-			why: "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z",
+			why: pauseWords({ ...limit, reset: '2026-10-30T20:00:00.000Z', work: null }, NOW),
 			resetsAt: 1793390400,
+			limit,
 			sessionId,
 			costUsd: 0
 		});
 	});
 
-	it('pauses on a Session the day had no room for beside the other Slots', async () => {
+	it('pauses on a Session the day had no room for beside the other Slots, as the daily limit', async () => {
 		const why = 'the day is full';
 		expect(await ended({ kind: 'day-over', why })).toEqual({
 			kind: 'paused',
 			why,
+			limit: { limit: 'daily', window: null, fill: null },
 			sessionId,
 			costUsd: 0
 		});
 	});
 
-	it('pauses on the usage limit when no reset time is known', async () => {
-		expect(await ended({ kind: 'rate-limited', resetsAt: null })).toEqual({
+	it('pauses on the usage limit when no reset time or window is known, and says what it does not know', async () => {
+		const settled: Settled = {
+			kind: 'rate-limited',
+			resetsAt: null,
+			limit: 'usage',
+			window: null,
+			fill: null
+		};
+		const paused = await ended(settled, clocked);
+		expect(paused).toMatchObject({
 			kind: 'paused',
-			why: "the plan's usage limit was reached",
+			limit: { limit: 'usage', window: null, fill: null },
 			sessionId,
 			costUsd: 0
 		});
+		expect(paused).not.toHaveProperty('resetsAt');
+		expect(paused).toHaveProperty(
+			'why',
+			pauseWords({ limit: 'usage', window: null, fill: null, reset: null, work: null }, NOW)
+		);
 	});
 
 	it('pauses on a Session that would bill an API key', async () => {

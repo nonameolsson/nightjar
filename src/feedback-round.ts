@@ -1,6 +1,7 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered.
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
 import type { CodingAgent } from './coding-agent.js';
+import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
 import type { WaitingComment } from './status-note.js';
 import { modelsOf, type Allowance, type Entry, type LogEntry } from './spend.js';
@@ -87,7 +88,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const todo = await unanswered(codeHost, tree, pull);
 	if (todo.length === 0) return NONE;
 	const day = ctx.dailyPause();
-	if (day !== null) return { kind: 'paused', why: day };
+	if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();

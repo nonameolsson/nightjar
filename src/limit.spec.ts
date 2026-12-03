@@ -1,0 +1,174 @@
+import { describe, expect, it } from 'vitest';
+import {
+	fromNow,
+	limitEvent,
+	localTime,
+	pauseWords,
+	warningWords,
+	workWords,
+	type PauseData
+} from './limit.js';
+
+const NOW = new Date('2026-11-30T11:55:00.000Z');
+
+const pause = (over: Partial<PauseData> = {}): PauseData => ({
+	limit: 'usage',
+	window: 'fiveHour',
+	fill: 100,
+	reset: '2026-11-30T14:50:00.000Z',
+	work: null,
+	...over
+});
+
+describe('pauseWords', () => {
+	it("names Claude's five-hour usage limit, says it is the login's and that the person's own use spends against it, and when it resets", () => {
+		expect(pauseWords(pause(), NOW, 'UTC')).toBe(
+			"Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then."
+		);
+	});
+
+	it("names Claude's weekly usage limit, with the date and weekday of a reset that is not today", () => {
+		const words = pauseWords(
+			pause({ window: 'weekly', reset: '2026-12-03T09:00:00.000Z' }),
+			NOW,
+			'UTC'
+		);
+		expect(words).toContain("Claude's weekly usage limit was reached.");
+		expect(words).toContain('It resets at Thu 3 Dec 09:00 (in 2 days 21 h)');
+	});
+
+	it('gives the reset in the zone it is asked for, which is the machine local time unless a zone is named', () => {
+		const stockholm = pauseWords(pause(), NOW, 'Europe/Stockholm');
+		expect(stockholm).toContain('It resets at 15:50 (in 2 h 55 min)');
+		// across local midnight the date is said
+		const late = pause({ reset: '2026-11-30T23:30:00.000Z' });
+		expect(pauseWords(late, NOW, 'Europe/Stockholm')).toContain('It resets at Tue 1 Dec 00:30');
+	});
+
+	it('says what it does not know: the window, the reset', () => {
+		const words = pauseWords(pause({ window: null, fill: null, reset: null }), NOW);
+		expect(words).toContain(
+			"Claude's usage limit was reached, and Claude did not say whether it is the five-hour or the weekly window."
+		);
+		expect(words).toContain('The limit did not say when it resets, so Nightjar looks again later.');
+		expect(words).not.toContain('undefined');
+	});
+
+	it('says how full the window was when it was not full', () => {
+		expect(pauseWords(pause({ fill: 92 }), NOW, 'UTC')).toContain('The window was 92% used.');
+		expect(pauseWords(pause({ fill: 100 }), NOW, 'UTC')).not.toContain('% used');
+	});
+
+	it('says each limit in its own words', () => {
+		expect(pauseWords(pause({ limit: 'daily', window: null, fill: null }), NOW, 'UTC')).toContain(
+			'The daily limit for this repo was reached.'
+		);
+		expect(
+			pauseWords(pause({ limit: 'reserve', window: 'weekly', fill: 80 }), NOW, 'UTC')
+		).toContain("Your Usage reserve on Claude's weekly usage limit was reached.");
+		expect(pauseWords(pause({ limit: 'overage', window: null, fill: null }), NOW, 'UTC')).toContain(
+			"Claude's paid overage on your login was reached."
+		);
+	});
+
+	it('names the Feature and Ticket in flight and whether its work was kept or set aside', () => {
+		const set = pauseWords(
+			pause({ work: { feature: '12', ticket: '13', kept: false } }),
+			NOW,
+			'UTC'
+		);
+		expect(set).toContain(
+			'Feature #12, Ticket #13 was in flight; its work was set aside and the Ticket is built again.'
+		);
+		expect(workWords({ feature: '12', ticket: '13', kept: true })).toBe(
+			'Feature #12, Ticket #13 was in flight; its work is kept.'
+		);
+		expect(workWords({ feature: '12', ticket: null, kept: true })).toBe(
+			'Feature #12 was in flight; its work is kept.'
+		);
+	});
+
+	it('says a reset that has passed as passed, never as a time ahead', () => {
+		const words = pauseWords(pause({ reset: '2026-11-30T11:00:00.000Z' }), NOW, 'UTC');
+		expect(words).toContain('It reset at 11:00; the run goes on at its next look.');
+	});
+
+	it('ends with a full stop and never says a missing fact as undefined or null', () => {
+		const words = pauseWords(pause({ window: null, fill: null, reset: null }), NOW);
+		expect(words.endsWith('.')).toBe(true);
+		expect(words).not.toMatch(/null|undefined|NaN/);
+	});
+});
+
+describe('fromNow and localTime', () => {
+	it('says minutes under an hour, hours and minutes under two days, else days and hours', () => {
+		expect(fromNow(20_000)).toBe('now');
+		expect(fromNow(45 * 60_000)).toBe('in 45 min');
+		expect(fromNow(3 * 3_600_000)).toBe('in 3 h');
+		expect(fromNow(3 * 3_600_000 + 12 * 60_000)).toBe('in 3 h 12 min');
+		expect(fromNow(50 * 3_600_000)).toBe('in 2 days 2 h');
+		expect(fromNow(72 * 3_600_000)).toBe('in 3 days');
+	});
+
+	it('says only the clock for a time on the same local day', () => {
+		expect(localTime(new Date('2026-11-30T14:50:00.000Z'), NOW, 'UTC')).toBe('14:50');
+		expect(localTime(new Date('2026-12-01T00:05:00.000Z'), NOW, 'UTC')).toBe('Tue 1 Dec 00:05');
+	});
+});
+
+describe('limitEvent', () => {
+	it('reads the status, the window, the fill and the reset of an event', () => {
+		expect(
+			limitEvent({
+				status: 'allowed_warning',
+				rateLimitType: 'seven_day_sonnet',
+				utilization: 0.9,
+				resetsAt: 1796374800
+			})
+		).toEqual({
+			status: 'allowed_warning',
+			limit: 'usage',
+			reading: { window: 'weekly', fill: 90, resetsAt: 1796374800 }
+		});
+	});
+
+	it('reads an event with no known status as none, and one with nothing else as unknown facts', () => {
+		expect(limitEvent({ status: 'something' })).toBeNull();
+		expect(limitEvent('rejected')).toBeNull();
+		expect(limitEvent({ status: 'rejected' })).toEqual({
+			status: 'rejected',
+			limit: 'usage',
+			reading: { window: null, fill: null, resetsAt: null }
+		});
+	});
+
+	it('takes a fill given as a percent as it is, and caps one over 100', () => {
+		const fill = (utilization: number) =>
+			limitEvent({ status: 'allowed_warning', rateLimitType: 'five_hour', utilization })?.reading
+				.fill;
+		expect(fill(87)).toBe(87);
+		expect(fill(250)).toBe(100);
+		expect(fill(-1)).toBeNull();
+	});
+});
+
+describe('warningWords', () => {
+	it('says how full a window is, when it resets and how old the reading is', () => {
+		const words = warningWords(
+			{ window: 'weekly', fill: 91, resetsAt: 1796374800, readAt: '2026-11-30T11:40:00.000Z' },
+			NOW,
+			'UTC'
+		);
+		expect(words).toBe(
+			"Claude's weekly usage limit is 91% used, resets at Fri 4 Dec 09:00; read 15 min ago."
+		);
+	});
+
+	it('says what it does not know', () => {
+		const words = warningWords(
+			{ window: null, fill: null, resetsAt: null, readAt: NOW.toISOString() },
+			NOW
+		);
+		expect(words).toBe("Claude's usage limit is nearly full; read just now.");
+	});
+});

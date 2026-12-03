@@ -43,6 +43,14 @@ import {
 } from './feedback-round.js';
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
+import {
+	DAILY_LIMIT,
+	isoOf,
+	pauseWords,
+	type LimitFacts,
+	type LimitReading,
+	type PauseWork
+} from './limit.js';
 import type { Env } from './git.js';
 import { stopClause, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note } from './logbook.js';
@@ -99,7 +107,7 @@ import { reviewSection, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
 import { byModel } from './build-cost.js';
 import { modelsOf, type Allowance, type LogEntry, type ModelUsage, type Spend } from './spend.js';
-import type { Doing, StatusReport, TicketProgress } from './status.js';
+import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
 import { dollars, tokensText } from './view-text.js';
 import {
 	buildingSentence,
@@ -283,6 +291,9 @@ export interface Setup extends WorkflowSettings {
 	readonly signals: SignalNames;
 	readonly limits: Limits;
 	readonly signal?: AbortSignal;
+	// the clock a Pause's words count "from now" by, and where a Session's warning of a usage window is told; as `AgentSetup` has them
+	readonly now?: () => Date;
+	readonly onLimit?: (reading: LimitReading) => void;
 }
 
 export type FeatureOutcome =
@@ -301,11 +312,19 @@ export type FeatureOutcome =
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's reset time, when it gave one.
+// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's reset time, when it gave one. `limit` says which limit it was and `work` what was in flight and what became of it; a Pause that is no limit's has no `limit`. `why` is the words (limit.ts) every surface says.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
+	readonly limit?: LimitFacts;
+	readonly work?: PauseWork;
 }
+
+// What a Pause says as data in the status file, beside its words; none for a Pause that is no limit's.
+export const pauseDetail = (pause: Pause): PauseDetail =>
+	pause.limit === undefined
+		? {}
+		: { ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
 
 // A comment for a person: what happened, then what they do next.
 const withNext = (body: string, step: NextStep) => `${body}\n\n${nextStepText(step)}${FOOTER}`;
@@ -843,6 +862,8 @@ class FeatureRun {
 	// writes the Feature's Logbook, and its Signal calls with it
 	private readonly note: Note;
 	private readonly signals: FeatureSignals;
+	// the Ticket a pause cut off, whose work was set aside; none when the pause came between Tickets or in a round that is no Ticket's
+	private cutOff: ItemId | null = null;
 
 	constructor(
 		private readonly deps: Deps,
@@ -899,12 +920,14 @@ class FeatureRun {
 		while (last.kind === 'next' && !this.aborted) {
 			const paused = this.dailyPause();
 			if (paused !== null) {
-				last = { kind: 'paused', why: paused };
+				last = { kind: 'paused', why: paused, limit: DAILY_LIMIT };
 				break;
 			}
 			const ticket = nextTicket(this.tickets, this.built);
 			if (ticket === null) break;
 			last = await this.buildTicket(ticket);
+			// a Ticket the pause cut off has had its work set aside by now
+			if (last.kind === 'paused') this.cutOff = ticket.id;
 			if (last.kind === 'next') last = this.repeated(ticket, last);
 		}
 		// the Steps of "all Tickets" run on a Feature whose Tickets are all built
@@ -925,7 +948,7 @@ class FeatureRun {
 			return NEXT;
 		}
 		const day = this.dailyPause();
-		if (day !== null) return { kind: 'paused', why: day };
+		if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 		this.place = { kind: 'preflight' };
 		await writeStatusNote(this.deps, this.feature, {
 			state: 'building',
@@ -1543,11 +1566,12 @@ class FeatureRun {
 		const { tracker, codeHost } = this.deps;
 		const id = this.feature.id;
 		const left = waiting(this.tickets, this.built);
-		let paused: Pause | null = last.kind === 'paused' ? { why: last.why, ...resetOf(last) } : null;
+		let paused: Pause | null =
+			last.kind === 'paused' ? this.withWork({ why: last.why, ...resetOf(last) }) : null;
 		this.place = { kind: 'pull' };
 		await this.signals.off('working');
 		if (this.aborted || last.kind === 'aborted') return this.stopped();
-		if (paused) await this.pause(paused.why);
+		if (paused) await this.pause(paused);
 		const repeated =
 			last.kind === 'repeated'
 				? `${String(last.tickets.length)} Tickets in a row failed with the same reason, ${last.tickets.map(hash).join(', ')}: ${last.why}.\n\n`
@@ -1600,8 +1624,8 @@ class FeatureRun {
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
-					paused = got.paused;
-					await this.pause(paused.why);
+					paused = this.withWork(got.paused);
+					await this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
 				const rounds = await this.reviewRounds(got, done);
@@ -1612,8 +1636,8 @@ class FeatureRun {
 				// a round a person stopped ends the run as any Session they stop does
 				if (rounds.stopped) return this.stopped();
 				if (rounds.paused !== null) {
-					paused = rounds.paused;
-					await this.pause(paused.why);
+					paused = this.withWork(rounds.paused);
+					await this.pause(paused);
 				}
 			} else {
 				review = got;
@@ -1635,7 +1659,7 @@ class FeatureRun {
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
 		const rounds = feedbackRounds(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch);
-		const pausedUntil = paused === null ? undefined : this.pausedUntil();
+		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused);
 		// what hands the Feature to a person, if anything; its sentence is the one the comment, the Status note and the pull request body all open with
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
@@ -1807,10 +1831,13 @@ class FeatureRun {
 		return { kind: 'stopped' };
 	}
 
-	// When a paused run tries the Feature again, as an ISO date; nothing when nothing does so on its own.
-	private pausedUntil(): string | undefined {
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset when it gave one still ahead, else after `pauseMs`, as the queue waits it out; nothing when nothing does so on its own.
+	private pausedUntil(pause: Pause): string | undefined {
 		const { pauseMs, now } = this.deps;
-		return pauseMs === undefined ? undefined : new Date(now().getTime() + pauseMs).toISOString();
+		if (pauseMs === undefined) return undefined;
+		const at = now().getTime();
+		const reset = pause.resetsAt === undefined ? 0 : pause.resetsAt * 1000 - at;
+		return new Date(at + (reset > 0 ? reset : pauseMs)).toISOString();
 	}
 
 	// What the Status note says of a Feature built into a draft pull request.
@@ -1837,7 +1864,7 @@ class FeatureRun {
 	}
 
 	// The Status note of a paused run: Paused, until the run tries the Feature again when it does so on its own, and why. It notifies no one.
-	private notePaused(why: string, until: string | undefined = this.pausedUntil()): Promise<void> {
+	private notePaused(why: string, until: string | undefined): Promise<void> {
 		return writeStatusNote(this.deps, this.feature, {
 			state: 'paused',
 			...(until === undefined ? {} : { until }),
@@ -2015,12 +2042,27 @@ class FeatureRun {
 	}
 
 	// The Go back, so a later run goes on from the branch, and the Status note says Paused and why; a pause notifies no one.
-	private async pause(why: string): Promise<void> {
+	private async pause(pause: Pause): Promise<void> {
+		const { why } = pause;
 		this.note({ kind: 'paused', why });
 		await this.signals.on('go');
 		this.deps.say(`paused: ${why}`);
-		this.deps.status.doing({ kind: 'paused', why, until: null });
-		await this.notePaused(why);
+		this.deps.status.doing({ kind: 'paused', why, until: null, ...pauseDetail(pause) });
+		await this.notePaused(why, this.pausedUntil(pause));
+	}
+
+	// The Pause with the work it cut off: the Feature, the Ticket in flight and whether its work was kept. A limit with facts has its words made again with that work in them; the daily limit's sentence stays as the spend module wrote it.
+	private withWork(pause: Pause): Pause {
+		// a Pause that is no limit's (an API key in use) names no work
+		if (pause.limit === undefined) return pause;
+		const work: PauseWork = {
+			feature: this.feature.id,
+			ticket: this.cutOff,
+			kept: this.cutOff === null
+		};
+		if (pause.limit.limit === 'daily') return { ...pause, work };
+		const why = pauseWords({ ...pause.limit, reset: isoOf(pause.resetsAt), work }, this.deps.now());
+		return { ...pause, why, work };
 	}
 
 	// The branch's open pull request with a new body, else a new draft.
@@ -2845,7 +2887,7 @@ async function openRevisit(
 	  }
 > {
 	const day = deps.spend.dayOver(deps.now(), setup.limits.dailyUsd);
-	if (day !== null) return { kind: 'paused', why: day };
+	if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 	const feature = await deps.tracker.feature(id);
 	const note = noteFor(deps.logbook, feature.id, deps.now);
 	where.note = note;
@@ -3560,7 +3602,8 @@ const reviewSentence = (open: ReviewLeftOpen): string =>
 const noteSentence = (workflow: string): string =>
 	`The Workflow \`${workflow}\` wrote a note under \`${NOTES_FOLDER}/\` in this pull request, and it waits for a person to read it.`;
 
-const pausedSentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
+const pausedSentence = (why: string) =>
+	`${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
 
 const BLOCKED_FROM_OUTSIDE =
 	", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";

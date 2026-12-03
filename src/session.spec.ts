@@ -9,6 +9,7 @@ import {
 	sessionArgs,
 	sessionExists,
 	settle,
+	warningOf,
 	type SessionRequest,
 	type SessionResult
 } from './session.js';
@@ -115,15 +116,88 @@ describe('settle', () => {
 		});
 	});
 
-	it('stops on a rejected usage limit, with when it resets', () => {
-		const line = {
-			type: 'rate_limit_event',
-			rate_limit_info: { status: 'rejected', resetsAt: 1793390400 }
-		};
-		expect(settle(line, false)).toEqual({ kind: 'rate-limited', resetsAt: 1793390400 });
+	const limitLine = (info: Record<string, unknown>) => ({
+		type: 'rate_limit_event',
+		rate_limit_info: info
+	});
+
+	it('stops on a rejected usage limit, with its window, its fill and when it resets', () => {
+		const rejected = limitLine({
+			status: 'rejected',
+			resetsAt: 1793390400,
+			rateLimitType: 'five_hour',
+			utilization: 1
+		});
+		expect(settle(rejected, false)).toEqual({
+			kind: 'rate-limited',
+			resetsAt: 1793390400,
+			limit: 'usage',
+			window: 'fiveHour',
+			fill: 100
+		});
+		expect(settle(limitLine({ status: 'allowed' }), false)).toBeNull();
+	});
+
+	it('reads each window of a rejected limit: the five-hour one, the weekly ones, and overage', () => {
+		const windowOf = (rateLimitType: string) =>
+			settle(limitLine({ status: 'rejected', resetsAt: 1793390400, rateLimitType }), false);
+		expect(windowOf('five_hour')).toMatchObject({ limit: 'usage', window: 'fiveHour' });
+		for (const weekly of [
+			'seven_day',
+			'seven_day_opus',
+			'seven_day_sonnet',
+			'seven_day_overage_included'
+		]) {
+			expect(windowOf(weekly)).toMatchObject({ limit: 'usage', window: 'weekly' });
+		}
+		expect(windowOf('overage')).toMatchObject({ limit: 'overage', window: null });
+	});
+
+	it('takes the fill and the reset from the window in unifiedWindows when the event gives none of its own', () => {
+		const line = limitLine({
+			status: 'rejected',
+			rateLimitType: 'seven_day',
+			unifiedWindows: { seven_day: { utilization: 0.97, resetsAt: 1793390400, status: 'rejected' } }
+		});
+		expect(settle(line, false)).toMatchObject({ window: 'weekly', fill: 97, resetsAt: 1793390400 });
+		const listed = limitLine({
+			status: 'rejected',
+			rateLimitType: 'five_hour',
+			unifiedWindows: [{ rateLimitType: 'five_hour', utilization: 0.5, resetsAt: 1793390400 }]
+		});
+		expect(settle(listed, false)).toMatchObject({
+			window: 'fiveHour',
+			fill: 50,
+			resetsAt: 1793390400
+		});
+	});
+
+	it('still stops on a rejected limit that names no window and gives no reset, and says so', () => {
+		expect(settle(limitLine({ status: 'rejected' }), false)).toEqual({
+			kind: 'rate-limited',
+			resetsAt: null,
+			limit: 'usage',
+			window: null,
+			fill: null
+		});
+		// a window it does not know is no window
 		expect(
-			settle({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } }, false)
-		).toBeNull();
+			settle(limitLine({ status: 'rejected', rateLimitType: 'something_new' }), false)
+		).toMatchObject({ window: null });
+	});
+
+	it('does not stop on a warning, which warningOf reads as the latest reading of its window', () => {
+		const warning = limitLine({
+			status: 'allowed_warning',
+			resetsAt: 1793390400,
+			rateLimitType: 'seven_day',
+			utilization: 0.91
+		});
+		expect(settle(warning, false)).toBeNull();
+		expect(warningOf(warning)).toEqual({ window: 'weekly', fill: 91, resetsAt: 1793390400 });
+		expect(warningOf(limitLine({ status: 'allowed' }))).toBeNull();
+		expect(warningOf(limitLine({ status: 'rejected', rateLimitType: 'five_hour' }))).toBeNull();
+		expect(warningOf({ type: 'result' })).toBeNull();
 	});
 
 	it('names the stop of a result that is an error, or that has no structured output', () => {

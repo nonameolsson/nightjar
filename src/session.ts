@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Env } from './git.js';
+import { limitEvent, type LimitReading, type PauseWindow } from './limit.js';
 import type { Spend } from './spend.js';
 import type { ModelUsage } from './spend.js';
 
@@ -30,6 +31,8 @@ export interface SessionRequest {
 	readonly env: Env;
 	// a person's stop: the session and everything it started end at once
 	readonly signal?: AbortSignal;
+	// called with each `allowed_warning` limit event the Session reads, the latest reading of a window
+	readonly onLimit?: (reading: LimitReading) => void;
 }
 
 // Why a Session failed: `passing` may go away on its own, `budget` is its budget or time limit, `lasting` is anything else.
@@ -51,7 +54,14 @@ export type Settled =
 			readonly failure: Failure;
 	  }
 	| { readonly kind: 'api-key' }
-	| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
+	// the limit rejected it: which, the window and its fill where the event said, and when it resets (epoch seconds) where it said
+	| {
+			readonly kind: 'rate-limited';
+			readonly resetsAt: number | null;
+			readonly limit: 'usage' | 'overage';
+			readonly window: PauseWindow | null;
+			readonly fill: number | null;
+	  }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
 
@@ -171,12 +181,10 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		return !allowApiKey && line.apiKeySource !== 'none' ? { kind: 'api-key' } : null;
 	}
 	if (line.type === 'rate_limit_event') {
-		const info = line.rate_limit_info;
-		if (!isObject(info) || info.status !== 'rejected') return null;
-		return {
-			kind: 'rate-limited',
-			resetsAt: typeof info.resetsAt === 'number' ? info.resetsAt : null
-		};
+		const event = limitEvent(line.rate_limit_info);
+		if (event?.status !== 'rejected') return null;
+		const { resetsAt, window, fill } = event.reading;
+		return { kind: 'rate-limited', resetsAt, limit: event.limit, window, fill };
 	}
 	if (line.type !== 'result') return null;
 	const costUsd = typeof line.total_cost_usd === 'number' ? line.total_cost_usd : 0;
@@ -203,6 +211,13 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		};
 	}
 	return { kind: 'done', costUsd, ...models, output: line.structured_output };
+}
+
+// The reading of an `allowed_warning` limit event: how full a window is before it rejects; null for any other line.
+export function warningOf(line: unknown): LimitReading | null {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return null;
+	const event = limitEvent(line.rate_limit_info);
+	return event?.status === 'allowed_warning' && event.limit === 'usage' ? event.reading : null;
 }
 
 const TAIL = 2000;
@@ -271,6 +286,8 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			} catch {
 				return;
 			}
+			const warned = warningOf(line);
+			if (warned !== null) req.onLimit?.(warned);
 			const now = settle(line, req.allowApiKey);
 			if (now === null) return;
 			// the result is not always the last line, so a session that settled is let finish

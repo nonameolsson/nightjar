@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
 import { QUICK_ROUNDS } from './config.js';
+import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
@@ -89,6 +90,10 @@ export interface AgentSetup {
 		readonly fixRounds: number;
 	};
 	readonly signal?: AbortSignal;
+	// the clock a Pause's words count "from now" by; the machine's by default
+	readonly now?: () => Date;
+	// told each warning reading of a usage window a Session reads, for the status file
+	readonly onLimit?: (reading: LimitReading) => void;
 }
 
 // What every session and command of the run sees: the machine's environment and the reserved ports.
@@ -258,13 +263,23 @@ export interface RetroRequest {
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
-	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one
-	| { readonly kind: 'paused'; readonly why: string; readonly resetsAt?: number }
+	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `limit` says which limit it was, none for a pause that is no limit's (an API key in use)
+	| {
+			readonly kind: 'paused';
+			readonly why: string;
+			readonly resetsAt?: number;
+			readonly limit?: LimitFacts;
+	  }
 	| { readonly kind: 'aborted' };
 
-// The `resetsAt` of a pause, to carry it from one outcome to the next; nothing when the pause has none.
-export const resetOf = (pause: { readonly resetsAt?: number }): { readonly resetsAt?: number } =>
-	pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt };
+// What a pause carries from one outcome to the next besides its words: the reset (`resetsAt`) and the limit's facts; nothing it has none of.
+export const resetOf = (pause: {
+	readonly resetsAt?: number;
+	readonly limit?: LimitFacts;
+}): { readonly resetsAt?: number; readonly limit?: LimitFacts } => ({
+	...(pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt }),
+	...(pause.limit === undefined ? {} : { limit: pause.limit })
+});
 
 // `models`: what each model did in the Session, when it reported that
 type Outcome<T> = (T | Ended) & {
@@ -342,15 +357,24 @@ export interface CodingAgent {
 const API_KEY_PAUSE =
 	'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
 
-const limitPause = (resetsAt: number | null) =>
-	`the plan's usage limit was reached${resetsAt ? `; it resets at ${new Date(resetsAt * 1000).toISOString()}` : ''}`;
-
-// Why a session that could not go on pauses the run.
+// Why a session that could not go on pauses the run: the limit's words (limit.ts) with no work in them, as the build loop adds the work in flight.
 const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
-		| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
-) => (result.kind === 'api-key' ? API_KEY_PAUSE : limitPause(result.resetsAt));
+		| (Extract<SessionResult, { kind: 'rate-limited' }> & { readonly now: Date })
+) =>
+	result.kind === 'api-key'
+		? API_KEY_PAUSE
+		: pauseWords(
+				{
+					limit: result.limit,
+					window: result.window,
+					fill: result.fill,
+					reset: isoOf(result.resetsAt),
+					work: null
+				},
+				result.now
+			);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	// A CLI flag, then the work's own setting, then the repo's defaults.
@@ -374,6 +398,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		allowApiKey: setup.allowApiKey,
 		env: envOf(setup),
 		signal: setup.signal,
+		...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
 		...over
 	});
 
@@ -389,13 +414,19 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			...('models' in result ? modelsOf(result) : {})
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
-		if (result.kind === 'day-over') return { kind: 'paused', why: result.why, ...ended };
-		if (result.kind === 'api-key' || result.kind === 'rate-limited') {
-			const resets =
-				result.kind === 'rate-limited' && result.resetsAt !== null
-					? { resetsAt: result.resetsAt }
-					: {};
-			return { kind: 'paused', why: pauseWhy(result), ...resets, ...ended };
+		if (result.kind === 'day-over') {
+			return { kind: 'paused', why: result.why, limit: DAILY_LIMIT, ...ended };
+		}
+		if (result.kind === 'api-key') return { kind: 'paused', why: pauseWhy(result), ...ended };
+		if (result.kind === 'rate-limited') {
+			const { limit, window, fill, resetsAt } = result;
+			return {
+				kind: 'paused',
+				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }),
+				...(resetsAt === null ? {} : { resetsAt }),
+				limit: { limit, window, fill },
+				...ended
+			};
 		}
 		if (result.kind === 'stopped')
 			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };

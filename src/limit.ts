@@ -1,0 +1,229 @@
+// The limits a Pause names, what Nightjar reads of them from a Session's limit events, and the one function that says a Pause in words (docs/adr/0019). Pure and free of Adapters: `@nonameolsson/nightjar/run` exports it, so every client says a Pause as the terminal, the Status note and the Logbook do.
+
+// Which limit a Pause is on: the daily limit of this repo, Claude's usage limit, the Usage reserve a person keeps, or paid overage past the plan.
+export type PauseLimit = 'daily' | 'usage' | 'reserve' | 'overage';
+
+// The Usage limit window: five hours or a week.
+export type PauseWindow = 'fiveHour' | 'weekly';
+
+// The facts of a Pause's limit that travel with it from the Session that read them. The reset is not among them: `resetsAt` (epoch seconds) travels beside them.
+export interface LimitFacts {
+	readonly limit: PauseLimit;
+	// null for a limit that has no window, or an event that named none
+	readonly window: PauseWindow | null;
+	// how full the window was, in percent; null where the event gave none
+	readonly fill: number | null;
+}
+
+// The daily limit's Pause: no window, no fill.
+export const DAILY_LIMIT: LimitFacts = { limit: 'daily', window: null, fill: null };
+
+// The work in flight when a Pause came, and what became of it. `ticket` is null when no Ticket was being built (between Tickets, in the Review or a Step), and `kept` is false for work set aside on a side branch.
+export interface PauseWork {
+	readonly feature: string;
+	readonly ticket: string | null;
+	readonly kept: boolean;
+}
+
+// What one limit event said of a window.
+export interface LimitReading {
+	readonly window: PauseWindow | null;
+	readonly fill: number | null;
+	// when the window resets, in epoch seconds; null where the event gave none
+	readonly resetsAt: number | null;
+}
+
+export type LimitStatus = 'allowed' | 'allowed_warning' | 'rejected';
+
+// One `rate_limit_event` of a Session, read.
+export interface LimitEvent {
+	readonly status: LimitStatus;
+	// `overage` when the event is about paid overage, else `usage`
+	readonly limit: 'usage' | 'overage';
+	readonly reading: LimitReading;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const WINDOWS: Readonly<Record<string, PauseWindow>> = {
+	five_hour: 'fiveHour',
+	seven_day: 'weekly',
+	seven_day_opus: 'weekly',
+	seven_day_sonnet: 'weekly',
+	seven_day_overage_included: 'weekly'
+};
+
+// Claude gives a window's fill as a share of 1; a number above 1 is taken as a percent already.
+const percent = (value: unknown): number | null => {
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+	return Math.min(100, Math.round(value <= 1 ? value * 100 : value));
+};
+
+const epoch = (value: unknown): number | null =>
+	typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+
+// The entry of `unifiedWindows` for a window, which Claude Code gives as a record by window name or as a list of entries that each name theirs.
+function windowEntry(unified: unknown, type: string | null): Record<string, unknown> | null {
+	if (type === null) return null;
+	if (Array.isArray(unified)) {
+		const found: unknown = unified.find(
+			(e: unknown) =>
+				isObject(e) && (e.rateLimitType === type || e.type === type || e.window === type)
+		);
+		return isObject(found) ? found : null;
+	}
+	if (isObject(unified)) {
+		const found = unified[type];
+		return isObject(found) ? found : null;
+	}
+	return null;
+}
+
+// What a `rate_limit_info` says: its status, the window it is about, how full that window is and when it resets. The top level's own fill and reset win, the window's entry in `unifiedWindows` fills in what it leaves out. Null for anything with no known status.
+export function limitEvent(info: unknown): LimitEvent | null {
+	if (!isObject(info)) return null;
+	const { status } = info;
+	if (status !== 'allowed' && status !== 'allowed_warning' && status !== 'rejected') return null;
+	const type = typeof info.rateLimitType === 'string' ? info.rateLimitType : null;
+	const entry = windowEntry(info.unifiedWindows, type);
+	return {
+		status,
+		limit: type === 'overage' ? 'overage' : 'usage',
+		reading: {
+			window: type === null ? null : (WINDOWS[type] ?? null),
+			fill: percent(info.utilization) ?? percent(entry?.utilization),
+			resetsAt: epoch(info.resetsAt) ?? epoch(entry?.resetsAt)
+		}
+	};
+}
+
+// The latest `allowed_warning` reading of a window, and when Nightjar read it.
+export interface LimitWarning extends LimitReading {
+	// an ISO time
+	readonly readAt: string;
+}
+
+// The facts of a Pause as data: what `status.json` holds and `@nonameolsson/nightjar/run` gives. `reset` is an ISO time, null where the limit did not say.
+export interface PauseData {
+	readonly limit: PauseLimit;
+	readonly window: PauseWindow | null;
+	readonly fill: number | null;
+	readonly reset: string | null;
+	readonly work: PauseWork | null;
+}
+
+const NAMES: Readonly<Record<PauseWindow, string>> = {
+	fiveHour: "Claude's five-hour usage limit",
+	weekly: "Claude's weekly usage limit"
+};
+
+// A length of time in words: minutes under an hour, hours and minutes under two days, else days and hours. Null under a minute.
+function span(ms: number): string | null {
+	const minutes = Math.round(ms / 60_000);
+	if (minutes < 1) return null;
+	if (minutes < 60) return `${String(minutes)} min`;
+	const hours = Math.floor(minutes / 60);
+	if (hours < 48) {
+		const rest = minutes % 60;
+		return `${String(hours)} h${rest === 0 ? '' : ` ${String(rest)} min`}`;
+	}
+	const left = hours % 24;
+	return `${String(Math.floor(hours / 24))} days${left === 0 ? '' : ` ${String(left)} h`}`;
+}
+
+// How long from now, as "in 3 h 12 min".
+export function fromNow(ms: number): string {
+	const length = span(ms);
+	return length === null ? 'now' : `in ${length}`;
+}
+
+// A time in the person's local time: the clock alone when it falls on the same local day as `now`, else the weekday and date as well. `zone` is an IANA name, the machine's by default.
+export function localTime(at: Date, now: Date, zone?: string): string {
+	const zoned = (options: Intl.DateTimeFormatOptions) =>
+		new Intl.DateTimeFormat('en-GB', {
+			...options,
+			...(zone === undefined ? {} : { timeZone: zone })
+		});
+	const day = zoned({ year: 'numeric', month: 'numeric', day: 'numeric' });
+	const clock = zoned({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+	if (day.format(at) === day.format(now)) return clock;
+	// the date's parts put together here, so no locale's punctuation changes the words
+	const date = zoned({ weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(at);
+	const part = (type: Intl.DateTimeFormatPartTypes) =>
+		date.find((p) => p.type === type)?.value ?? '';
+	return `${part('weekday')} ${part('day')} ${part('month')} ${clock}`;
+}
+
+// What a Pause says of when the run goes on.
+function whenWords(reset: string | null, now: Date, zone?: string): string {
+	const at = reset === null ? null : new Date(reset);
+	if (at === null || Number.isNaN(at.getTime())) {
+		return 'The limit did not say when it resets, so Nightjar looks again later.';
+	}
+	const away = at.getTime() - now.getTime();
+	if (away <= 0)
+		return `It reset at ${localTime(at, now, zone)}; the run goes on at its next look.`;
+	return `It resets at ${localTime(at, now, zone)} (${fromNow(away)}), and the run goes on then.`;
+}
+
+// What became of the work in flight, in a sentence.
+export function workWords(work: PauseWork): string {
+	const what =
+		work.ticket === null
+			? `Feature #${work.feature}`
+			: `Feature #${work.feature}, Ticket #${work.ticket}`;
+	return work.kept
+		? `${what} was in flight; its work is kept.`
+		: `${what} was in flight; its work was set aside and the Ticket is built again.`;
+}
+
+const limitWords = ({
+	limit,
+	window,
+	fill
+}: Pick<PauseData, 'limit' | 'window' | 'fill'>): string => {
+	const used = fill !== null && fill < 100 ? ` The window was ${String(fill)}% used.` : '';
+	switch (limit) {
+		case 'daily':
+			return "The daily limit for this repo was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it.";
+		case 'overage': {
+			return "Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too.";
+		}
+		case 'reserve': {
+			const name = window === null ? "Claude's usage limit" : NAMES[window];
+			return `Your Usage reserve on ${name} was reached.${used} Nightjar starts no new work, so the rest of the window stays yours.`;
+		}
+		case 'usage': {
+			const name = window === null ? "Claude's usage limit" : NAMES[window];
+			const unknown =
+				window === null
+					? ', and Claude did not say whether it is the five-hour or the weekly window'
+					: '';
+			return `${name} was reached${unknown}. It is your Claude login's, so your own use of Claude spends against it too.${used}`;
+		}
+	}
+};
+
+// A Pause in words: which limit, whose, when the run goes on, and the work it kept. The terminal, the Status note, the Logbook and the page all say a Pause with this one function, from the same data, so they never differ. `now` dates "from now"; `zone` is an IANA time zone, the machine's by default. The text ends with a full stop.
+export function pauseWords(pause: PauseData, now: Date, zone?: string): string {
+	const parts = [limitWords(pause), whenWords(pause.reset, now, zone)];
+	if (pause.work !== null) parts.push(workWords(pause.work));
+	return parts.join(' ');
+}
+
+// A warning in words: how full the window is, when it resets, and how old the reading is.
+export function warningWords(warning: LimitWarning, now: Date, zone?: string): string {
+	const name = warning.window === null ? "Claude's usage limit" : NAMES[warning.window];
+	const fill = warning.fill === null ? 'nearly full' : `${String(warning.fill)}% used`;
+	const reset =
+		warning.resetsAt === null
+			? ''
+			: `, resets at ${localTime(new Date(warning.resetsAt * 1000), now, zone)}`;
+	const age = span(now.getTime() - Date.parse(warning.readAt));
+	return `${name} is ${fill}${reset}; read ${age === null ? 'just now' : `${age} ago`}.`;
+}
+
+// An epoch second as an ISO time; null where there is none.
+export const isoOf = (resetsAt: number | undefined | null): string | null =>
+	resetsAt === undefined || resetsAt === null ? null : new Date(resetsAt * 1000).toISOString();

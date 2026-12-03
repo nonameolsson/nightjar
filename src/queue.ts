@@ -5,6 +5,7 @@ import {
 	featureOfBody,
 	handedOver,
 	noteTickets,
+	pauseDetail,
 	type ConflictFixOutcome,
 	type FeatureOutcome,
 	type Pause,
@@ -625,9 +626,11 @@ interface Work {
 	readonly untake?: () => void;
 }
 
-const pauseOf = ({ why, resetsAt }: Pause): Pause => ({
+const pauseOf = ({ why, resetsAt, limit, work }: Pause): Pause => ({
 	why,
-	...(resetsAt === undefined ? {} : { resetsAt })
+	...(resetsAt === undefined ? {} : { resetsAt }),
+	...(limit === undefined ? {} : { limit }),
+	...(work === undefined ? {} : { work })
 });
 
 // A Feature that ended on a pause asks it of the run, even when its pull request was opened first.
@@ -677,11 +680,17 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		await deps.sleep(pollMs, stop);
 	};
 	// Every Slot waits out one pause together: until the plan's reset time when the limit gave one still ahead, else PAUSE_MS.
-	const pause = async ({ why: reason, resetsAt }: Pause) => {
+	const pause = async (paused: Pause) => {
+		const { why: reason, resetsAt } = paused;
 		const now = deps.now().getTime();
 		const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
 		const ms = reset > 0 ? reset : PAUSE_MS;
-		deps.status.doing({ kind: 'paused', why: reason, until: new Date(now + ms).toISOString() });
+		deps.status.doing({
+			kind: 'paused',
+			why: reason,
+			until: new Date(now + ms).toISOString(),
+			...pauseDetail(paused)
+		});
 		await deps.sleep(ms, stop);
 	};
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
@@ -785,7 +794,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		try {
 			await deps.tracker.comment(
 				feature,
-				`Nightjar paused: ${reason}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
+				`Nightjar paused: ${reason.replace(/\.$/, '')}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
 			);
 		} catch {
 			// the pause goes on without the comment

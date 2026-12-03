@@ -72,6 +72,7 @@ import {
 	stoppedStep,
 	ticketStep
 } from './next-step.js';
+import { pauseWords } from './limit.js';
 import { untilText } from './status-note.js';
 import { QUESTIONS_MARK, type PreflightAnswer, type Review } from './prompt.js';
 import { markPublished, publishMarkOf, publishedByNightjar } from './publish.js';
@@ -8649,6 +8650,109 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			expect(note).toContain(nextStepText(pausedStep(true)));
 			expect(world.tracker.said('1')).toEqual([]);
 			expect(world.tracker.said('2')).toEqual([]);
+		});
+
+		describe('on the usage limit, with its facts', () => {
+			const resetsAt = (NOW.getTime() + 3 * 3_600_000) / 1000;
+			const reset = new Date(resetsAt * 1000).toISOString();
+			const limit = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+			const cutOff = (): Ending => ({
+				kind: 'paused',
+				why: 'made by the Coding agent',
+				resetsAt,
+				limit,
+				sessionId: 'session-x',
+				costUsd: 0
+			});
+
+			it('says which limit, whose and when in the same words in the terminal, the note, the Logbook and the status, with the reset as its until', async () => {
+				const world = makeWorld();
+				world.settle = (req) => (req.kind === 'build' ? cutOff() : undefined);
+				const said: string[] = [];
+				const run = { ...deps(world), say: (l: string) => said.push(l), pauseMs: HALF_HOUR };
+				await buildFeature(run, setup(world), '1');
+
+				const work = { feature: '1', ticket: '2', kept: false };
+				const words = pauseWords({ ...limit, reset, work }, NOW);
+				expect(words).toContain("Claude's five-hour usage limit was reached");
+				expect(words).toContain("your Claude login's");
+				expect(words).toContain('your own use of Claude spends against it too');
+				expect(words).toContain('Feature #1, Ticket #2');
+				expect(words).toContain('set aside');
+				expect(said).toContain(`paused: ${words}`);
+				expect(headlineOf(world.tracker.note('1'))).toBe(
+					`**Paused** until ${untilText(reset)}: ${words}`
+				);
+				expect(world.logbook.read('1')).toContainEqual(
+					expect.objectContaining({ kind: 'paused', why: words })
+				);
+				expect(world.doing.at(-1)).toEqual({
+					kind: 'paused',
+					why: words,
+					until: null,
+					...limit,
+					reset,
+					work
+				});
+			});
+
+			it('hands the queue the same words and data, so its own status write keeps them', async () => {
+				const world = makeWorld();
+				world.settle = (req) => (req.kind === 'build' ? cutOff() : undefined);
+				const got = await buildFeature(deps(world), setup(world), '1');
+
+				const work = { feature: '1', ticket: '2', kept: false };
+				expect(got).toEqual({
+					kind: 'paused',
+					why: pauseWords({ ...limit, reset, work }, NOW),
+					resetsAt,
+					limit,
+					work
+				});
+			});
+
+			it('keeps the work of a pause that came in the review, naming the Feature alone', async () => {
+				const world = makeWorld();
+				world.settle = (req) => (req.kind === 'review' ? cutOff() : undefined);
+				const got = await buildFeature(deps(world), setup(world), '1');
+
+				const work = { feature: '1', ticket: null, kept: true };
+				expect(got).toMatchObject({
+					kind: 'pull',
+					pause: { limit, resetsAt, work, why: pauseWords({ ...limit, reset, work }, NOW) }
+				});
+				expect(pauseWords({ ...limit, reset, work }, NOW)).toContain(
+					'Feature #1 was in flight; its work is kept'
+				);
+			});
+
+			it('still pauses on an event with no window and no reset, and says what it does not know', async () => {
+				const world = makeWorld();
+				const unknown = { limit: 'usage', window: null, fill: null } as const;
+				world.settle = (req) =>
+					req.kind === 'build'
+						? {
+								kind: 'paused',
+								why: 'made by the Coding agent',
+								limit: unknown,
+								sessionId: 'session-x',
+								costUsd: 0
+							}
+						: undefined;
+				const run = { ...deps(world), pauseMs: HALF_HOUR };
+				const got = await buildFeature(run, setup(world), '1');
+
+				expect(got).toMatchObject({ kind: 'paused' });
+				expect(got).not.toHaveProperty('resetsAt');
+				const note = headlineOf(world.tracker.note('1'));
+				expect(note).toContain('did not say whether it is the five-hour or the weekly window');
+				expect(note).toContain('did not say when it resets');
+				// with no reset the run looks again after its usual wait
+				expect(note).toContain(
+					`until ${untilText(new Date(NOW.getTime() + HALF_HOUR).toISOString())}`
+				);
+				expect(world.doing.at(-1)).toMatchObject({ kind: 'paused', ...unknown, reset: null });
+			});
 		});
 
 		it("says the day's spend when the daily limit pauses the run before its first Ticket", async () => {
