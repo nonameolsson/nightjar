@@ -1,12 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext, Script } from 'node:vm';
+import { createContext, runInContext, runInNewContext, Script } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
+import { escapeHtml } from './markdown.js';
+import { copyCommand } from './session-copy.js';
+import { folderFor, worktreesFor } from './worktree.js';
 import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -3382,6 +3392,351 @@ describe('nightjar ui Session page', () => {
 		expect(rendered('sess-1')).toContain(
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
 		);
+	});
+
+	describe('a copy in Claude Code', () => {
+		let home: string;
+		beforeEach(() => {
+			home = mkdtempSync(join(tmpdir(), 'nightjar-ui-home-'));
+			// the route reads Claude Code's Sessions and the worktrees from the machine's home
+			vi.stubEnv('HOME', home);
+			vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, '.claude'));
+		});
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			rmSync(home, { recursive: true, force: true });
+		});
+		const worktree = () => folderFor(worktreesFor(home, root), 'factory/261-logbook');
+		const ready = () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '261',
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/261-logbook',
+				workflow: null
+			});
+			logged();
+			mkdirSync(join(home, '.claude', 'projects', 'p'), { recursive: true });
+			writeFileSync(join(home, '.claude', 'projects', 'p', 'sess-1.jsonl'), '');
+		};
+		const offered = (page: string) => {
+			const command = escapeHtml(copyCommand(worktree(), 'sess-1'));
+			return page.includes(
+				`<p class="more">Open a copy in Claude Code: <code>${command}</code> <button type="button" class="copy" data-copy="${command}">copy</button></p>`
+			);
+		};
+
+		it('shows the command with a copy button while Claude Code and the worktree have the Session', async () => {
+			ready();
+			mkdirSync(worktree(), { recursive: true });
+			await open();
+			expect(offered((await get('/sessions/sess-1')).text)).toBe(true);
+		});
+
+		it('shows no command when the worktree is gone, or Claude Code no longer has the Session', async () => {
+			ready();
+			await open();
+			expect((await get('/sessions/sess-1')).text).not.toContain('Open a copy in Claude Code');
+			mkdirSync(worktree(), { recursive: true });
+			rmSync(join(home, '.claude'), { recursive: true });
+			expect((await get('/sessions/sess-1')).text).not.toContain('Open a copy in Claude Code');
+		});
+
+		it('escapes the command it is given, on a page that has ended and on one that follows', () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			const found = readSession(root, 'sess-1');
+			if (found === null) throw new Error('no transcript for sess-1');
+			const command = "cd '/a <b>' && claude --resume sess-1";
+			const escaped = 'cd &#39;/a &#60;b&#62;&#39; &#38;&#38; claude --resume sess-1';
+			for (const live of [false, true]) {
+				const page = sessionPage(found, NO_LINKS, live, command);
+				expect(page).toContain(`<code>${escaped}</code>`);
+				expect(page).toContain(`data-copy="${escaped}"`);
+				expect(page).not.toContain('<b>');
+			}
+			expect(sessionPage(found)).not.toContain('Open a copy in Claude Code');
+		});
+	});
+
+	describe('following a running Session', () => {
+		// a build whose step, begun at `startedAt`, runs `session`
+		const building = (session = 'sess-1', startedAt = at, step: 'build' | 'fix' = 'build') =>
+			status().doing({
+				kind: 'building',
+				feature: '261',
+				title: 'Logbook',
+				ticket: '266',
+				step,
+				round: null,
+				rounds: null,
+				session,
+				startedAt: startedAt.toISOString(),
+				tickets: [{ id: '266', title: 'Session page', state: 'building' }]
+			});
+		const grow = (line: unknown) =>
+			appendFileSync(join(logs(), 'sess-1.jsonl'), `\n${JSON.stringify(line)}`);
+		const eventsUrl = (query = '') =>
+			`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1/events${query}`;
+		// the next event of a stream: what it brings, or null when the stream has ended
+		const next = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+			const { value, done } = await reader.read();
+			if (done) return null;
+			const text = new TextDecoder().decode(value);
+			expect(text).toMatch(/^data: /);
+			return JSON.parse(text.slice('data: '.length)) as {
+				head: string;
+				from: number;
+				items: string;
+				next: number;
+				done: boolean;
+			};
+		};
+
+		it('opens its own events while the ledger has no line for the Session and the run is going', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1`);
+			expect(got.headers.get('content-security-policy')).toContain("connect-src 'self'");
+			const page = await got.text();
+			expect(page).toContain(
+				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events" data-from="1">'
+			);
+			expect(page).toContain('<span class="state" role="status">running</span>');
+			expect(page).toContain('The ledger has no line for this Session yet.');
+			expect(page).toContain('<li class="text"><p>hello</p></li>');
+			expect(page).toContain('new EventSource(panels.dataset.events');
+		});
+
+		it('sends the lines written to its log, and ends when the ledger has its line', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl('?from=1'));
+			expect(events.headers.get('content-type')).toBe('text/event-stream');
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			// what the page already has is not sent again
+			const first = await next(reader);
+			expect(first?.items).toBe('');
+			expect(first?.from).toBe(1);
+			expect(first?.head).toContain('running');
+			expect(first?.done).toBe(false);
+
+			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }));
+			grow(result('3 passed\n1 failed'));
+			const more = await next(reader);
+			expect(more?.items).toContain('<li class="tool">Bash: npm test</li>');
+			expect(more?.items).toContain('<summary>Result <small>2 lines</small></summary>');
+			expect(more?.items).not.toContain('hello');
+			expect(more?.from).toBe(1);
+			expect(more?.next).toBe(3);
+			expect(more?.done).toBe(false);
+
+			// only what was added since the last send
+			grow(assistant({ type: 'text', text: 'all green' }));
+			const last = await next(reader);
+			expect(last?.items).toBe('<li class="text"><p>all green</p></li>');
+			expect(last?.from).toBe(3);
+
+			logged({ step: 'build', outcome: 'built' });
+			const ended = await next(reader);
+			expect(ended?.done).toBe(true);
+			expect(ended?.head).not.toContain('running');
+			expect(ended?.head).toContain('<dt>Outcome</dt><dd>built</dd>');
+			// the stream stops sending
+			expect(await next(reader)).toBeNull();
+		});
+
+		it('sends the whole transcript when the page says none of it is drawn', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'one' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl());
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.items).toContain('one');
+			await reader.cancel();
+		});
+
+		it('ends the stream of a Session that has ended, or whose run has stopped', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(false);
+			// the process is gone and the ledger has no line: the page is told it is over
+			alive = false;
+			const stopped = await next(reader);
+			expect(stopped?.done).toBe(true);
+			expect(stopped?.head).not.toContain('running');
+			expect(await next(reader)).toBeNull();
+			// a Session the ledger has a line for sends its update and ends at once
+			alive = true;
+			logged();
+			const again = await fetch(eventsUrl('?from=1'));
+			const second = (again.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(second))?.done).toBe(true);
+			expect(await next(second)).toBeNull();
+		});
+
+		it('renders a Session that has ended as before, with no stream', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			logged();
+			await open();
+			const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/sessions/sess-1`);
+			expect(got.headers.get('content-security-policy')).not.toContain('connect-src');
+			const page = await got.text();
+			expect(page).not.toContain('data-events');
+			expect(page).not.toContain('EventSource');
+			expect(page).not.toContain('<span class="state"');
+			expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			// nor does a Session of a run that is not going
+			rmSync(ledgerFile());
+			alive = false;
+			expect((await get('/sessions/sess-1')).text).not.toContain('data-events');
+		});
+
+		it('follows a fix round that resumes a Session the ledger already has a line for, until its own line', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			// the first run's line, then a fix round that began a minute later
+			logged({ step: 'build', outcome: 'built' });
+			building('sess-1', new Date(at.getTime() + 60_000), 'fix');
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			expect(page).toContain('data-events="/sessions/sess-1/events"');
+			expect(page).toContain('<span class="state" role="status">running</span>');
+			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(false);
+			// the fix round's own line ends it
+			logged({ at: new Date(at.getTime() + 120_000).toISOString() });
+			expect((await next(reader))?.done).toBe(true);
+			expect(await next(reader)).toBeNull();
+		});
+
+		it('does not follow a Session with no ledger line that the going run no longer names', async () => {
+			// a run killed mid-Session and started again: its new run builds with another Session
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building('sess-2');
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			expect(page).not.toContain('data-events');
+			expect(page).toContain('The ledger has no line for this Session.');
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(true);
+			expect(await next(reader)).toBeNull();
+		});
+
+		it('answers 404 for the events of a Session with no transcript, and for a path that is no events', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			expect((await get('/sessions/sess-2/events')).status).toBe(404);
+			expect((await get('/sessions/sess-1/other')).status).toBe(404);
+			expect((await get('/sessions/sess-1/events/x')).status).toBe(404);
+			expect((await get('/sessions/..%2Fruns/events')).status).toBe(400);
+			expect((await get('/sessions/sess-1/events', 'POST')).status).toBe(405);
+		});
+
+		it('appends the lines it is sent, keeps to the newest line unless the person scrolled up, and asks again from where it got to', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			// every script of the page, run in one context as a browser runs them, so a name two of them declare fails here as it would there
+			const scripts = page
+				.split('<script>')
+				.slice(1)
+				.map((s) => s.split('</script>')[0] ?? '');
+			expect(scripts).toHaveLength(3);
+			let message: ((e: { data: string }) => void) | undefined;
+			let failed: (() => void) | undefined;
+			const urls: string[] = [];
+			let closed = 0;
+			const appended: string[] = [];
+			const scroller = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+			const head = { innerHTML: 'old' };
+			const log = {
+				children: [] as unknown[],
+				insertAdjacentHTML: (_where: string, html: string) => {
+					appended.push(html);
+					log.children.push({});
+					scroller.scrollHeight += 100;
+				}
+			};
+			const none = { hidden: false };
+			const timers: (() => void)[] = [];
+			const elements: Record<string, unknown> = {
+				panels: { dataset: { events: '/sessions/sess-1/events', from: '1' } },
+				scroll: scroller,
+				'session-head': head,
+				log,
+				none
+			};
+			const browser = createContext({
+				document: {
+					getElementById: (id: string) => elements[id],
+					scrollingElement: scroller,
+					addEventListener: () => undefined,
+					querySelectorAll: () => []
+				},
+				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
+				setTimeout: (f: () => void) => timers.push(f),
+				EventSource: function EventSource(to: string) {
+					urls.push(to);
+					return {
+						set onmessage(f: (e: { data: string }) => void) {
+							message = f;
+						},
+						set onerror(f: () => void) {
+							failed = f;
+						},
+						close: () => {
+							closed += 1;
+						}
+					};
+				}
+			});
+			for (const script of scripts) runInContext(script, browser);
+			// the page was drawn with one line, and is at its end
+			expect(urls).toEqual(['/sessions/sess-1/events?from=1']);
+			const send = (over: object) =>
+				message?.({
+					data: JSON.stringify({
+						head: 'H',
+						from: 1,
+						items: '<li>x</li>',
+						next: 2,
+						done: false,
+						...over
+					})
+				});
+			send({});
+			expect(appended).toEqual(['<li>x</li>']);
+			expect(head.innerHTML).toBe('H');
+			expect(none.hidden).toBe(true);
+			// at the end before, so at the end after
+			expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+			// scrolled up: the place is left alone
+			scroller.scrollTop = 100;
+			send({ items: '<li>y</li>', next: 3 });
+			expect(appended).toEqual(['<li>x</li>', '<li>y</li>']);
+			expect(scroller.scrollTop).toBe(100);
+			// a dropped stream is asked for again from the lines the page has
+			failed?.();
+			timers[0]?.();
+			expect(urls[1]).toBe('/sessions/sess-1/events?from=3');
+			// the last event closes the stream, and a close after it is not asked for again
+			send({ items: '', next: 3, done: true });
+			expect(closed).toBe(2);
+			failed?.();
+			expect(timers).toHaveLength(1);
+		});
 	});
 });
 

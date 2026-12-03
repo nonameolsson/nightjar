@@ -136,6 +136,10 @@ export interface Host {
 	readonly stop?: AbortSignal;
 	// what init's tour waits between two reads of the first Feature; a few seconds unless a spec passes its own
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
+	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
+	readonly alive?: (pid: number) => boolean;
+	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
+	readonly followPoll?: () => Promise<void>;
 }
 
 export async function runNightjar(
