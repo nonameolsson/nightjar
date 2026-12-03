@@ -459,7 +459,7 @@ describe('AzureReposCodeHost.postReview', () => {
 		await host.postReview(pull, {
 			verdict: 'changes',
 			summary: 'One bug.',
-			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.' }]
+			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.', fix: 'agent' }]
 		});
 		const threads = ado.pullThreads(pull.id).filter((t) => t.on !== null);
 		expect(threads.map((t) => [t.on, t.status])).toEqual([
@@ -481,9 +481,9 @@ describe('AzureReposCodeHost.postReview', () => {
 		const pull = await open('factory/1-a');
 		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 5 }] }]);
 		await host.postReview(pull, {
-			verdict: 'approve',
+			verdict: 'changes',
 			summary: 'Reads well.',
-			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.' }]
+			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.', fix: 'agent' }]
 		});
 		expect(asked(ado, /\/(changes|FileDiffs)$/)).toEqual([]);
 		expect(ado.conversation(pull.id)).toEqual([
@@ -543,6 +543,16 @@ describe('AzureReposCodeHost.releaseState', () => {
 		const { ado, host, pull } = await merged();
 		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
 			{ sha: OTHER, message: `The change\n\n(cherry picked from commit ${MERGE})` }
+		]);
+		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	it('reads the whole message of a cherry-pick whose message Azure Repos cuts short', async () => {
+		const { ado, host, pull } = await merged();
+		// a long body puts the `-x` line, last in the message, past what the commits list keeps
+		const body = 'A line of the change.\n'.repeat(40);
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+			{ sha: OTHER, message: `The change\n\n${body}\n(cherry picked from commit ${MERGE})` }
 		]);
 		expect(await host.releaseState(pull)).toBe('in release');
 	});
