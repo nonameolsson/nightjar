@@ -386,6 +386,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
 		slots: slotsFor(args.parallel, ready.person),
 		alive: pidAlive,
+		pid: process.pid,
 		lastPid,
 		branchPushed: (branch) => branchPushed(root, branch, ready.env),
 		...(args.mode === 'watch' ? { newer: await startStale(realSeams(PACKAGE_DIR, ready.env)) } : {})

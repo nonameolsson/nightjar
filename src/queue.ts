@@ -94,6 +94,8 @@ export interface QueueDeps {
 	readonly publish?: PublishPass;
 	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
 	readonly alive?: (pid: number) => boolean;
+	// this run's own process id, which a Logbook start naming it cannot be a live run of: an earlier run's pid came round again; left out, no pid is taken for this run's
+	readonly pid?: number;
 	// the pid status.json named when this run began, the run's before it: it judges a run whose Logbook start names no process
 	readonly lastPid?: number | null;
 	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
@@ -264,26 +266,23 @@ export async function handBack(
 		...(startedAt === undefined ? {} : { startedAt }),
 		...(next === undefined ? {} : { next })
 	});
-	try {
-		await letGo(
-			deps,
-			{ id },
-			handedEnd(id, 'needsInfo', {
-				ask: faultAsk({
-					fault,
-					place: at?.place ?? null,
-					pull: at?.pull ?? null,
-					next: next ?? []
-				}),
-				tickets: at?.tickets ?? [],
-				session: at?.session ?? null
+	// a Rate limit on the Tracker is owed as a refusal is, with every write after it: the hand-back has no pause to leave them to, and the next tick makes them
+	await letGo(
+		deps,
+		{ id },
+		handedEnd(id, 'needsInfo', {
+			ask: faultAsk({
+				fault,
+				place: at?.place ?? null,
+				pull: at?.pull ?? null,
+				next: next ?? []
 			}),
-			noteOf(deps, id)
-		);
-	} catch (error) {
-		// a Rate limit on the Tracker: working stays on; any other fault is not for the hand-back to hide
-		if (!(error instanceof RateLimit)) throw error;
-	}
+			tickets: at?.tickets ?? [],
+			session: at?.session ?? null
+		}),
+		noteOf(deps, id),
+		{ owesRateLimit: true }
+	);
 }
 
 // What the Status note of a Feature lists when a Rate limit stopped its build before the build knew its Tickets.
@@ -337,7 +336,7 @@ export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	if (logbook?.features === undefined) return;
 	const live = deps.alive ?? pidAlive;
 	// this run has taken nothing yet, so a run whose start names this process is an earlier one whose pid came round again
-	const alive = (pid: number) => pid !== process.pid && live(pid);
+	const alive = (pid: number) => pid !== deps.pid && live(pid);
 	let me: string | null = null;
 	for (const id of logbook.features()) {
 		const entries = logbook.read(id) ?? [];

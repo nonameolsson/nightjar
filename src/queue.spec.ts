@@ -3141,6 +3141,8 @@ describe('the Stranded Features', () => {
 			logbook,
 			signals: DEFAULT_SIGNAL_NAMES,
 			alive: (pid) => live.has(pid),
+			// this run's own pid, fixed so no spec reads the host's
+			pid: 1,
 			branchPushed: () => Promise.resolve(pushed.branch),
 			build: (feature, say, portEnv) => {
 				atBuild.push(w.tracker.signalsOf('10'));
@@ -3248,6 +3250,14 @@ describe('the Stranded Features', () => {
 		const w = await strandedWorld(['working'], { note: 'building' });
 		w.live.add(4242);
 		await untouched(w, ['working']);
+	});
+
+	it("takes in a Feature whose run's pid came round again as this run's own", async () => {
+		const w = await strandedWorld(['working'], { note: 'building' });
+		w.live.add(4242);
+		await takeInStranded({ ...w.deps, pid: 4242 });
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.stranded()).toHaveLength(1);
 	});
 
 	it('judges a start that names no process by the pid status.json named', async () => {

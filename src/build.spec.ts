@@ -9785,6 +9785,68 @@ describe('a run lets go of a Feature, working last', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		});
 
+		it('owes working when the owed Signal lands and working will not come off, so it stays owed', async () => {
+			const world = makeWorld();
+			await refusedSignal(world, 1);
+			const owed = owedOf(world.logbook.read('1') ?? []);
+			if (owed === null) throw new Error('the Signal should be owed');
+
+			const note = noteFor(world.logbook, '1', () => NOW);
+			const refused = watched(world, '-working');
+			expect(
+				await payOwedWrites({ ...deps(world), tracker: refused.tracker }, { id: '1' }, owed, note)
+			).toEqual([{ what: 'working', why: 'the Tracker refused -working' }]);
+			expect(logged(world, 'paid')).toMatchObject([{ what: 'signal' }]);
+			expect(logged(world, 'owed').at(-1)).toMatchObject({
+				what: 'working',
+				why: 'the Tracker refused -working'
+			});
+			const still = owedOf(world.logbook.read('1') ?? []);
+			expect(still).toEqual({ whats: ['working'] });
+			if (still === null) throw new Error('working should be owed');
+
+			const lands = watched(world);
+			await payOwedWrites({ ...deps(world), tracker: lands.tracker }, { id: '1' }, still, note);
+			expect(lands.writes).toEqual(['-working']);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			expect(owedOf(world.logbook.read('1') ?? [])).toBeNull();
+		});
+
+		it('owes the writes of a hand-back after a fault that a Rate limit stops, and makes them on the next tick', async () => {
+			const world = makeWorld();
+			world.settle = (req) => {
+				if (req.kind === 'build') throw new Error('the disk is full');
+				return undefined;
+			};
+			let limit = true;
+			const { addSignal, ...rest } = world.tracker;
+			const limited: Tracker = {
+				...rest,
+				addSignal: (id, s) =>
+					limit && s === 'needsInfo'
+						? Promise.reject(new RateLimit('API rate limit exceeded'))
+						: addSignal(id, s)
+			};
+			const said: string[] = [];
+			await buildOne(queueOf(world, limited, said), { id: '1', title: 'One escape' }, () =>
+				buildFeature({ ...deps(world), tracker: limited }, setup(world), '1')
+			);
+
+			expect(world.tracker.signalsOf('1')).toEqual(['working']);
+			expect(world.tracker.said('1')).toEqual([]);
+			expect(said).toContain('#1: owes its Signal: API rate limit exceeded');
+			expect(said).toContain('#1: owes its comment: API rate limit exceeded');
+			const owed = owedOf(world.logbook.read('1') ?? []);
+			expect(owed?.whats).toEqual(['signal', 'comment']);
+			expect(owed?.comment).toContain('the disk is full');
+
+			limit = false;
+			await queue(queueOf(world, limited), true);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+			expect(world.tracker.said('1')).toHaveLength(1);
+			expect(owedOf(world.logbook.read('1') ?? [])).toBeNull();
+		});
+
 		it('owes the comment of a hand-back after a fault when the Tracker refuses it, instead of saying nothing', async () => {
 			const world = makeWorld();
 			world.settle = (req) => {

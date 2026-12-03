@@ -827,19 +827,34 @@ function owedPayload(what: OwedWrite, end: FeatureEnd) {
 	return {};
 }
 
-// Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is never thrown and never silent: the terminal says the run owes it, `note` writes it to the Feature's Logbook as `owed` with what is needed to make it again (the run makes it on its next tick, `payOwedWrites`), and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go. `note`, when given, also writes each Signal to the Feature's Logbook.
+// Every path that ends a run on a Feature lets go through here, and no other code takes the Feature's working Signal off. In this order: the Status note, the Signal it ends on (and the Go off when that Signal hands it to a person), the comment, and working last, so a run that dies partway leaves working on, which shows. A write the Tracker refuses is never thrown and never silent: the terminal says the run owes it, `note` writes it to the Feature's Logbook as `owed` with what is needed to make it again (the run makes it on its next tick, `payOwedWrites`), and the others are still made; working stays on after one. A Rate limit is thrown, for the run to pause on: working stays on until the end of the pause lets go; with `owesRateLimit`, it is owed as a refusal is, with every write after it. `note`, when given, also writes each Signal to the Feature's Logbook.
 export async function letGo(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
-	note?: Note
+	note?: Note,
+	o: LetGoOptions = {}
 ): Promise<LetGoFailure[]> {
-	const failures = await makeEnd(deps, feature, end, note);
+	const failures = await makeEnd(deps, feature, end, note, o);
 	for (const failure of failures) saidOwed(deps, feature.id, failure);
-	if (note === undefined) return failures;
+	recordOwed(deps, feature, failures, end, note);
+	return failures;
+}
+
+// Writes each refused write to the Feature's Logbook as `owed`, once, with what makes it again; `already` names the writes an earlier `owed` entry still holds, which stay as they are.
+function recordOwed(
+	deps: Pick<Deps, 'say'>,
+	feature: Pick<Feature, 'id'>,
+	failures: readonly LetGoFailure[],
+	end: FeatureEnd,
+	note: Note | undefined,
+	already: readonly OwedWrite[] = []
+): void {
+	if (note === undefined) return;
 	for (const failure of failures) {
 		// a write that failed twice is owed once
 		if (failures.find((f) => f.what === failure.what) !== failure) continue;
+		if (already.includes(failure.what)) continue;
 		try {
 			note({
 				kind: 'owed',
@@ -853,10 +868,9 @@ export async function letGo(
 			);
 		}
 	}
-	return failures;
 }
 
-// The writes a Feature is owed, made again in the order letting go makes them, working last and only once every one before it landed. A write that lands is written to the Logbook as `paid`; one the Tracker refuses again stays owed, and the terminal says so. A Rate limit is thrown, as `letGo` throws it.
+// The writes a Feature is owed, made again in the order letting go makes them, working last and only once every one before it landed. A write that lands is written to the Logbook as `paid`; one the Tracker refuses again stays owed, and one it refuses for the first time here is written as `owed`; the terminal says so of each. A Rate limit is thrown, as `letGo` throws it.
 export async function payOwedWrites(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: Pick<Feature, 'id'>,
@@ -870,31 +884,47 @@ export async function payOwedWrites(
 	};
 	const failures = await makeEnd(deps, feature, end, note);
 	for (const failure of failures) saidOwed(deps, feature.id, failure);
+	// a write refused for the first time here, working once the rest landed, is owed from now on
+	recordOwed(deps, feature, failures, end, note, owed.whats);
 	for (const what of owed.whats) {
 		if (!failures.some((f) => f.what === what)) note?.({ kind: 'paid', what });
 	}
 	return failures;
 }
 
-// The writes of an end, in order, and the ones the Tracker refused.
+// How letting go treats a Rate limit: `owesRateLimit` makes it, and every write after it, owed instead of thrown, for a path with no pause to hand the writes to.
+export interface LetGoOptions {
+	readonly owesRateLimit?: boolean;
+}
+
+// The writes of an end, in order, and the ones the Tracker refused. With `owesRateLimit`, a Rate limit refuses its write and every one after it, which are not tried while it holds.
 async function makeEnd(
 	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
 	feature: Pick<Feature, 'id'>,
 	end: FeatureEnd,
-	note?: Note
+	note?: Note,
+	o: LetGoOptions = {}
 ): Promise<LetGoFailure[]> {
 	const { tracker } = deps;
 	const { id } = feature;
 	const failures: LetGoFailure[] = [];
+	let limited: string | null = null;
 	const failed = (what: OwedWrite, reason: string) => {
 		failures.push({ what, why: reason });
 	};
 	const made = async (what: OwedWrite, write: () => Promise<unknown>) => {
+		if (limited !== null) {
+			failed(what, limited);
+			return false;
+		}
 		try {
 			await write();
 			return true;
 		} catch (fault) {
-			if (fault instanceof RateLimit) throw fault;
+			if (fault instanceof RateLimit) {
+				if (o.owesRateLimit !== true) throw fault;
+				limited = why(fault);
+			}
 			failed(what, why(fault));
 			return false;
 		}
@@ -904,8 +934,11 @@ async function makeEnd(
 		if (await made(what, write)) note?.({ kind: 'signal', signal, on });
 	};
 	if (end.note !== null) {
-		const refused = await tryStatusNote(deps, feature, end.note);
-		if (refused !== null) failed('note', refused);
+		const { note: text } = end;
+		await made('note', async () => {
+			const refused = await tryStatusNote(deps, feature, text);
+			if (refused !== null) throw new Error(refused);
+		});
 	}
 	const { signal, comment } = end;
 	if (signal !== null) {
