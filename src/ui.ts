@@ -93,6 +93,8 @@ import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './u
 import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
 import { keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
+import { sessionMoves, type MovesOptions } from './moves.js';
+import { MOVES_SCRIPT, movesHtml } from './ui-session.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -2499,7 +2501,8 @@ function shell(
 	main: string,
 	links: Links,
 	events: string | null = null,
-	pages = ''
+	pages = '',
+	script = ''
 ): string {
 	return `<!doctype html>
 <html lang="en">
@@ -2520,13 +2523,13 @@ const place = () => { scroller.tabIndex = flow.matches ? -1 : 0; };
 place();
 flow.addEventListener('change', place);
 </script>
-${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n<script>${MAP_SCRIPT}</script>\n`}</body>
+${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n<script>${MAP_SCRIPT}</script>\n`}${script === '' ? '' : `<script>${script}</script>\n`}</body>
 </html>
 `;
 }
 
-const sessionShell = (title: string, main: string, links: Links) =>
-	shell(title, 'Session', main, links);
+const sessionShell = (title: string, main: string, links: Links, script = '') =>
+	shell(title, 'Session', main, links, null, '', script);
 
 // One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
 function sessionRun(run: SessionView['runs'][number], links: Links): string {
@@ -2552,7 +2555,7 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// The transcript in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+// A transcript in the shared rendering, as a Logbook's summary shows it: the Coding agent's text, a line per tool call, and each tool result folded until opened.
 function transcriptHtml(lines: SessionView['lines']): string {
 	if (lines.length === 0) return '<p class="empty">The transcript has nothing to show yet.</p>';
 	const items = lines
@@ -2567,17 +2570,32 @@ function transcriptHtml(lines: SessionView['lines']): string {
 	return `<ol class="log" aria-label="Transcript">${items}</ol>`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session.
-export function sessionPage(session: SessionView, links: Links = NO_LINKS): string {
+// `/sessions/<id>`: what the ledger says of the Session, and the Session as its Moves.
+export function sessionPage(
+	session: SessionView,
+	links: Links = NO_LINKS,
+	moves: MovesOptions = { env: {}, check: [] }
+): string {
 	const runs =
 		session.runs.length === 0
 			? '<p class="empty">The ledger has no line for this Session.</p>'
 			: session.runs.map((r) => sessionRun(r, links)).join('');
 	return sessionShell(
 		`nightjar: Session ${session.id}`,
-		`<header><h1>Session</h1> <span>${escape(session.id)}</span></header>${runs}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
-		links
+		`<header><h1>Session</h1> <span>${escape(session.id)}</span></header>${runs}${movesHtml(sessionMoves(session.transcript, moves), session.runs)}`,
+		links,
+		MOVES_SCRIPT
 	);
+}
+
+// The repo's check and quick commands, which make a command a check; none when factory.json does not load.
+function checkCommands(root: string): string[] {
+	try {
+		const config = loadConfig(root);
+		return config.quickCheck === undefined ? [config.check] : [config.check, config.quickCheck];
+	} catch {
+		return [];
+	}
 }
 
 // A Session id with no transcript on this machine
@@ -3032,7 +3050,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const session = readSession(o.root, id);
 			const links = linksFor(o.root, origin);
 			html(res, session === null ? 404 : 200, false);
-			const page = session === null ? noSessionPage(id, links) : sessionPage(session, links);
+			const page =
+				session === null
+					? noSessionPage(id, links)
+					: sessionPage(session, links, { env: process.env, check: checkCommands(o.root) });
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

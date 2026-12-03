@@ -226,24 +226,44 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed
-function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
-	const lines = steps.flatMap(([text, command, output = 'ok']) => {
-		const call = { type: 'tool_use', name: 'Bash', input: { command } };
-		const result = { type: 'tool_result', tool_use_id: 't', content: `$ ${command}\n${output}` };
-		return [
-			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
-			{ type: 'assistant', message: { content: [call] } },
-			{ type: 'user', message: { content: [result] } }
-		];
-	});
+// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed, its fourth that the command failed. Each list of steps after the id is a process of its own, as a resumed Session's fix rounds are.
+type Step = readonly [string, string, string?, boolean?];
+function transcript(id: string, ...rounds: readonly (readonly Step[])[]) {
+	let call = 0;
+	const lines = rounds.flatMap((steps) => [
+		...(rounds.length > 1 ? [{ type: 'system', subtype: 'init', cwd: root }] : []),
+		...steps.flatMap(([text, command, output = 'ok', failed = false]) => {
+			call += 1;
+			const use = { type: 'tool_use', id: `t${String(call)}`, name: 'Bash', input: { command } };
+			const result = {
+				type: 'tool_result',
+				tool_use_id: `t${String(call)}`,
+				content: `$ ${command}\n${output}`,
+				...(failed ? { is_error: true } : {})
+			};
+			return [
+				{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
+				{ type: 'assistant', message: { content: [use] } },
+				{ type: 'user', message: { content: [result] } }
+			];
+		})
+	]);
 	const text = lines.map((l) => JSON.stringify(l)).join('\n');
 	writeFileSync(join(root, '.factory', 'logs', `${id}.jsonl`), text);
 }
-transcript('s-270-1', [
-	['Reading the filter store.', 'npm test'],
-	['The saved filter needs an owner; adding it.', 'npm run lint']
-]);
+// #270's build and its three fix rounds, each a resume of the one Session
+const red =
+	' FAIL  src/filters.spec.ts > keeps a saved filter\n  owner is undefined\n Tests  1 failed | 30 passed';
+transcript(
+	's-270-1',
+	[
+		['Reading the filter store.', 'npm test'],
+		['The saved filter needs an owner; adding it.', 'npm run lint']
+	],
+	[['The check is red: a saved filter has no owner.', 'npm test', red, true]],
+	[['Passing the owner through the store.', 'npm test', red, true]],
+	[['The owner comes from the session; it is not there in the spec.', 'npm test', red, true]]
+);
 transcript('s-268-1', [['Adding the retry queue.', 'npm test']]);
 // #271's Sessions, so each segment of its Steps bar opens a log with something in it
 transcript('s-271-1', [

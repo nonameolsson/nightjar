@@ -1,0 +1,231 @@
+// The Session page's Moves: a timeline of one line per Move, split at each resume, and the selected Move whole in a pane beside it (under it on a narrow page).
+import type { SessionView } from './logbook-reader.js';
+import { escapeHtml as escape } from './markdown.js';
+import type { Move, SessionMoves } from './moves.js';
+import { elapsed, KIND_TEXT, tokens } from './view-text.js';
+
+const KIND_WORD: Readonly<Record<Move['kind'], string>> = {
+	words: 'words',
+	read: 'read',
+	search: 'search',
+	edit: 'edit',
+	write: 'write',
+	command: 'command',
+	check: 'check',
+	subagent: 'subagent',
+	other: 'other'
+};
+
+// a Move of no kind of its own is named by its tool
+const kindWord = (move: Move) =>
+	move.kind === 'other' && move.tool !== '' ? move.tool : KIND_WORD[move.kind];
+
+const duration = (ms: number) =>
+	ms < 1000
+		? `${String(Math.round(ms))}ms`
+		: ms < 60_000
+			? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`
+			: elapsed(ms);
+
+// How a Move came out, and what it took where the transcript says; words come out as nothing but themselves.
+function cameOut(move: Move): string {
+	if (move.kind === 'words') return '';
+	if (move.errored) return '<span class="mv-came errored"><i class="mv-err"></i>errored</span>';
+	return '<span class="mv-came">done</span>';
+}
+
+function spent(move: Move): string {
+	const parts: string[] = [];
+	if (move.durationMs !== undefined) parts.push(duration(move.durationMs));
+	if (move.tokens !== undefined)
+		parts.push(`${tokens(move.tokens.input)} in, ${tokens(move.tokens.output)} out`);
+	return parts.join(' · ');
+}
+
+const movesText = (n: number) => (n === 1 ? '1 Move' : `${String(n)} Moves`);
+
+// One line of the timeline; the first Move is selected until the page's script reads the address.
+function moveLine(move: Move, selected: boolean): string {
+	const n = String(move.n);
+	const cost = spent(move);
+	const target = move.target === '' ? '' : escape(move.target);
+	return (
+		`<li id="move-${n}" class="mv" data-kind="${move.kind}"${move.errored ? ' data-errored="true"' : ''}>` +
+		`<a href="#move-${n}" data-move="${n}" aria-controls="move-pane"${selected ? ' aria-current="true"' : ''}>` +
+		`<span class="mv-n">${n}</span><span class="mv-kind">${escape(kindWord(move))}</span>` +
+		`<span class="mv-target"${target === '' ? '' : ` title="${target}"`}>${target}</span>` +
+		cameOut(move) +
+		(cost === '' ? '' : `<span class="mv-spent">${escape(cost)}</span>`) +
+		'</a></li>'
+	);
+}
+
+// A resume's heading: the ledger's line for it, in the order the resumes ran; a resume still running, or never recorded, has none and goes by its number.
+function resumeHeading(n: number, run: SessionView['runs'][number] | undefined, count: number) {
+	const kind = run === undefined ? null : KIND_TEXT[run.kind];
+	const name =
+		kind === null ? `Resume ${String(n)}` : `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
+	const about = run === undefined ? 'no ledger line' : run.outcome;
+	return `<h3 id="resume-${String(n)}">${escape(name)} <small>${escape(about)} · ${movesText(count)}</small></h3>`;
+}
+
+function timeline(found: SessionMoves, runs: SessionView['runs']): string {
+	const parts = found.resumes.map((resume) => {
+		const moves = found.moves.filter((m) => m.resume === resume.n);
+		const list =
+			moves.length === 0
+				? '<p class="empty">No Move in this resume.</p>'
+				: `<ol class="mv-list" aria-labelledby="resume-${String(resume.n)}">${moves.map((m) => moveLine(m, m.n === 1)).join('')}</ol>`;
+		return `<div class="mv-part">${resumeHeading(resume.n, runs[resume.n - 1], moves.length)}${list}</div>`;
+	});
+	return (
+		'<section class="mv-timeline" aria-labelledby="moves-h">' +
+		`<h2 class="part" id="moves-h">Moves <small>${movesText(found.moves.length)}</small></h2>` +
+		'<p class="mv-keys"><small>Up and Down move through the Moves, Enter opens one, Escape comes back from it.</small></p>' +
+		parts.join('') +
+		'</section>'
+	);
+}
+
+// A field of a call's input, where it is text.
+function field(move: Move, key: string): string | null {
+	try {
+		const input: unknown = JSON.parse(move.input);
+		if (typeof input !== 'object' || input === null) return null;
+		const value = (input as Record<string, unknown>)[key];
+		return typeof value === 'string' ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+const linesText = (text: string) => {
+	const n = text.split('\n').length;
+	return n === 1 ? '1 line' : `${String(n)} lines`;
+};
+
+const prose = (text: string) => `<div class="mv-prose">${escape(text)}</div>`;
+const nothing = '<p class="empty">Nothing came back.</p>';
+const section = (name: string, body: string) => `<h3>${name}</h3>${body}`;
+
+// What a Move holds, whole, as its kind reads best: words as prose, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
+function moveBody(move: Move): string {
+	if (move.kind === 'words') return prose(move.input);
+	const result = (log: boolean) =>
+		move.result === ''
+			? nothing
+			: `<pre${log ? ' class="mv-term"' : ''}>${escape(move.result)}</pre>`;
+	if (move.kind === 'command' || move.kind === 'check') {
+		const command = field(move, 'command') ?? '';
+		const description = field(move, 'description');
+		return (
+			(description === null ? '' : `<p class="meta">${escape(description)}</p>`) +
+			section('Command', `<pre class="mv-term">$ ${escape(command)}</pre>`) +
+			section('Output', result(true))
+		);
+	}
+	if (move.kind === 'subagent') {
+		const prompt = field(move, 'prompt');
+		return (
+			section('Prompt', prompt === null ? `<pre>${escape(move.input)}</pre>` : prose(prompt)) +
+			section('Answer', move.result === '' ? nothing : prose(move.result))
+		);
+	}
+	return section('Input', `<pre>${escape(move.input)}</pre>`) + section('Result', result(false));
+}
+
+function moveDetail(move: Move, selected: boolean): string {
+	const n = String(move.n);
+	const facts = [cameOut(move), spent(move) === '' ? '' : escape(spent(move))].filter(
+		(f) => f !== ''
+	);
+	const thinking =
+		move.thinking === ''
+			? ''
+			: `<details class="mv-thinking" data-key="thinking-${n}"><summary>Thinking <small>${linesText(move.thinking)}</small></summary>${prose(move.thinking)}</details>`;
+	const about =
+		move.tool === '' || move.kind === 'other'
+			? kindWord(move)
+			: `${KIND_WORD[move.kind]} · ${move.tool}`;
+	return (
+		`<article class="mv-detail" data-move="${n}" aria-labelledby="move-${n}-h"${selected ? '' : ' hidden'}>` +
+		`<h2 id="move-${n}-h">Move ${n} <small>${escape(about)}</small></h2>` +
+		(facts.length === 0 ? '' : `<p class="mv-facts">${facts.join(' · ')}</p>`) +
+		thinking +
+		moveBody(move) +
+		'</article>'
+	);
+}
+
+// The timeline and the pane, or a plain line when the transcript has no Move yet.
+export function movesHtml(found: SessionMoves, runs: SessionView['runs']): string {
+	if (found.moves.length === 0)
+		return '<h2 class="part">Moves</h2><p class="empty">The transcript has nothing to show yet.</p>';
+	return (
+		'<div class="mv-view">' +
+		timeline(found, runs) +
+		'<section id="move-pane" class="mv-pane" role="region" aria-label="The selected Move" tabindex="0">' +
+		found.moves.map((m) => moveDetail(m, m.n === 1)).join('') +
+		'</section></div>'
+	);
+}
+
+// The page's own script: `#move-<n>` selects that Move on load; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline.
+export const MOVES_SCRIPT = `
+const view = document.querySelector('.mv-view');
+if (view) {
+	const links = Array.from(view.querySelectorAll('.mv-list a[data-move]'));
+	const pane = document.getElementById('move-pane');
+	const stacked = matchMedia('(max-width: 899px)');
+	const select = (n, how) => {
+		const link = links.find((a) => a.dataset.move === String(n)) || links[0];
+		if (!link) return;
+		for (const a of links) {
+			const on = a === link;
+			a.tabIndex = on ? 0 : -1;
+			if (on) a.setAttribute('aria-current', 'true');
+			else a.removeAttribute('aria-current');
+		}
+		for (const d of pane.querySelectorAll('.mv-detail')) d.hidden = d.dataset.move !== link.dataset.move;
+		pane.scrollTop = 0;
+		if (how.address) history.replaceState(null, '', '#move-' + link.dataset.move);
+		if (how.scroll) link.scrollIntoView({ block: 'nearest' });
+		if (how.focus) link.focus({ preventScroll: !how.scroll });
+		if (how.pane) {
+			if (stacked.matches) pane.scrollIntoView({ block: 'start' });
+			pane.focus({ preventScroll: true });
+		}
+	};
+	const asked = () => {
+		const m = /^#move-(\\d+)$/.exec(location.hash);
+		return m ? m[1] : null;
+	};
+	const first = asked();
+	select(first || (links[0] && links[0].dataset.move), { scroll: first !== null });
+	view.addEventListener('click', (e) => {
+		const a = e.target.closest && e.target.closest('.mv-list a[data-move]');
+		if (!a) return;
+		e.preventDefault();
+		// Enter on a link is a click with no detail: it opens the Move in the pane
+		select(a.dataset.move, { address: true, pane: e.detail === 0 || stacked.matches });
+	});
+	view.addEventListener('keydown', (e) => {
+		const a = e.target.closest && e.target.closest('.mv-list a[data-move]');
+		if (a) {
+			const i = links.indexOf(a);
+			const to = e.key === 'ArrowDown' ? links[i + 1] : e.key === 'ArrowUp' ? links[i - 1]
+				: e.key === 'Home' ? links[0] : e.key === 'End' ? links[links.length - 1] : null;
+			if (!to) return;
+			e.preventDefault();
+			select(to.dataset.move, { address: true, focus: true, scroll: true });
+		} else if (e.key === 'Escape' && pane.contains(e.target)) {
+			const on = links.find((l) => l.tabIndex === 0);
+			if (on) on.focus();
+		}
+	});
+	addEventListener('hashchange', () => {
+		const n = asked();
+		if (n) select(n, { scroll: true });
+	});
+}
+`;
