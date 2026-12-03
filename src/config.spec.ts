@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigError, configJsonSchemaText, loadConfig, loadRules } from './config.js';
+import {
+	checkReviewStandards,
+	ConfigError,
+	configJsonSchemaText,
+	loadConfig,
+	loadRules
+} from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { packageVersion } from './version.js';
 
@@ -410,6 +416,22 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/no factory\.json/);
 		writeFileSync(join(root, 'factory.json'), '{"check":');
 		expect(refusal()).toMatch(/factory\.json is not JSON/);
+	});
+});
+
+describe('checkReviewStandards', () => {
+	it('passes when review.standards is left out or names a file the checkout has', () => {
+		expect(() => checkReviewStandards(root, loadValid())).not.toThrow();
+		writeFileSync(join(root, 'standards.md'), 'Small functions.\n');
+		const config = { ...loadValid(), review: { standards: 'standards.md' } };
+		expect(() => checkReviewStandards(root, config)).not.toThrow();
+	});
+
+	it('refuses a review.standards the checkout lacks, naming it, so no Review fails on it later', () => {
+		const config = { ...loadValid(), review: { standards: 'missing.md' } };
+		expect(() => checkReviewStandards(root, config)).toThrow(
+			/factory\.json: review\.standards: cannot read missing\.md/
+		);
 	});
 });
 

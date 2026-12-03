@@ -5,7 +5,7 @@ import { accountLine, parseAccount, profileEnv } from './account.js';
 import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
-import { loadConfig, loadRules, type Config } from './config.js';
+import { checkReviewStandards, loadConfig, loadRules, type Config } from './config.js';
 import { installs } from './install-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
@@ -206,6 +206,7 @@ const factoryCheck = check({
 	unmet: 'needs a git checkout',
 	run: ({ root }) => {
 		const config = loadConfig(root);
+		checkReviewStandards(root, config);
 		return {
 			found: { loaded: { config, rules: loadRules(root, config) } },
 			detail: 'read',

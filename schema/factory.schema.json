@@ -306,7 +306,7 @@
 					"pattern": "\\S"
 				},
 				"standards": {
-					"description": "The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the base branch lacks is an error.",
+					"description": "The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the checkout lacks stops Nightjar at start, and one the base branch lacks fails the Review.",
 					"type": "string",
 					"pattern": "\\S"
 				},
