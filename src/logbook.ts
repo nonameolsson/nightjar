@@ -3,11 +3,18 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { STOP_CAUSES } from './fix-stop.js';
-import { PREFLIGHT_ANSWERS } from './prompt.js';
+import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { SIGNALS } from './signals.js';
 import type { ItemId } from './tracker.js';
 
-const Issue = z.object({ file: z.string(), line: z.number().optional(), problem: z.string() });
+// `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
+const Issue = z.object({
+	file: z.string(),
+	line: z.number().optional(),
+	problem: z.string(),
+	fix: z.enum(ISSUE_FIXERS).optional(),
+	axis: z.enum(REVIEW_AXES).optional()
+});
 
 // What Nightjar decided, by kind; each kind's own fields beside it.
 const DecisionSchema = z.discriminatedUnion('kind', [
@@ -69,13 +76,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		answer: z.enum(PREFLIGHT_ANSWERS).nullable(),
 		why: z.string().optional()
 	}),
-	// the Review's verdict and issues; a null verdict is a Review that did not finish
+	// one axis of the Review: its verdict, which Nightjar decides from its issues, and the issues; a null verdict is an axis that did not finish. An entry logged before the Review had axes has no axis.
 	z.object({
 		kind: z.literal('review'),
+		axis: z.enum(REVIEW_AXES).optional(),
 		verdict: z.enum(['approve', 'changes']).nullable(),
 		summary: z.string().nullable(),
 		issues: z.array(Issue)
 	}),
+	// an axis of the Review that ran no Session: Standards, when the base branch has none of the files it reviews against. It has no ledger line, so this entry is all the views have of it.
+	z.object({ kind: z.literal('reviewSkipped'), axis: z.enum(REVIEW_AXES) }),
 	// a Signal put on (`on`) or taken off the Feature, or off the entry's Ticket
 	z.object({ kind: z.literal('signal'), signal: z.enum(SIGNALS), on: z.boolean() }),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body

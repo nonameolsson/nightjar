@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { fileLogbook, logbookFolder, type LogbookEntry } from './logbook.js';
+import { REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import { renderSession, type SessionLine } from './session-render.js';
 import type { Entry } from './spend.js';
 import type { ItemId } from './tracker.js';
@@ -22,11 +23,44 @@ export interface LoggedSession {
 	readonly durationMs?: number;
 	// .factory/logs/<session>.jsonl, which a resumed Session shares with the one it resumes
 	readonly transcript: string;
+	// the axis of a Review's Session; absent in a ledger line written before the Review had axes, and in every other kind
+	readonly axis?: ReviewAxis;
+	// how a Session that failed failed, as the ledger line says; absent for one that did not fail, and in an older line
+	readonly failure?: Entry['failure'];
 }
 
+// One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
+export interface ReviewAxisRun {
+	readonly axis: ReviewAxis;
+	readonly sessions: readonly LoggedSession[];
+	// the axis's verdict, its summary and its issues; absent for a skipped axis and for one that was paused
+	readonly entry?: Extract<LogbookEntry, { kind: 'review' }>;
+	// the base branch gave the axis nothing to review against, so no Session ran
+	readonly skipped: boolean;
+}
+
+// One pass of the Review: its axes read as one Review, in the order Standards, Spec. A Review that ran again after a Review round is a pass of its own.
+export interface ReviewPass {
+	// when its last Session or entry was written
+	readonly at: string;
+	readonly axes: readonly ReviewAxisRun[];
+}
+
+// A Review of axes is one item; a Review logged before the axes stays the Session and the decision it was.
 export type LogbookItem =
 	| { readonly kind: 'session'; readonly session: LoggedSession }
-	| { readonly kind: 'decision'; readonly entry: LogbookEntry };
+	| { readonly kind: 'decision'; readonly entry: LogbookEntry }
+	| { readonly kind: 'review'; readonly review: ReviewPass };
+
+// Every Session of the items, a Review's axes' too, in the order they ran.
+export const sessionsOfItems = (items: readonly LogbookItem[]): LoggedSession[] =>
+	items.flatMap((i) =>
+		i.kind === 'session'
+			? [i.session]
+			: i.kind === 'review'
+				? i.review.axes.flatMap((a) => a.sessions)
+				: []
+	);
 
 export interface LogbookView {
 	readonly feature: ItemId;
@@ -44,7 +78,9 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	outcome: e.outcome,
 	costUsd: e.costUsd,
 	...(e.durationMs === undefined ? {} : { durationMs: e.durationMs }),
-	transcript: join(logsPath(root), `${e.session}.jsonl`)
+	transcript: join(logsPath(root), `${e.session}.jsonl`),
+	...(e.axis === undefined ? {} : { axis: e.axis }),
+	...(e.failure === undefined ? {} : { failure: e.failure })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.
@@ -72,6 +108,82 @@ function merge(
 		}
 	}
 	return items;
+}
+
+// The axis an item is about, when it belongs to a Review of axes: a Review Session of an axis, or the Review's verdict or skip of one.
+function axisOf(item: LogbookItem): ReviewAxis | undefined {
+	if (item.kind === 'session')
+		return item.session.kind === 'review' ? item.session.axis : undefined;
+	if (item.kind === 'decision') {
+		const { entry } = item;
+		return entry.kind === 'review' || entry.kind === 'reviewSkipped' ? entry.axis : undefined;
+	}
+	return undefined;
+}
+
+// One axis of a pass being put together. `done`: a Session of it has ended its try, which every Session does but one retried after a passing fault.
+interface OpenAxis {
+	readonly sessions: LoggedSession[];
+	entry?: ReviewAxisRun['entry'];
+	skipped: boolean;
+	done: boolean;
+}
+
+interface OpenPass {
+	readonly axes: Map<ReviewAxis, OpenAxis>;
+	// when its latest Session or entry was written
+	last: string;
+}
+
+const sealed = (pass: OpenPass): LogbookItem => ({
+	kind: 'review',
+	review: {
+		at: pass.last,
+		axes: REVIEW_AXES.flatMap((axis): ReviewAxisRun[] => {
+			const got = pass.axes.get(axis);
+			if (got === undefined) return [];
+			const { sessions, entry, skipped } = got;
+			return [{ axis, sessions, ...(entry === undefined ? {} : { entry }), skipped }];
+		})
+	}
+});
+
+// Reads the axes' Sessions and entries as one Review per pass. A pass starts at the first Session or entry of an axis and takes those of the other. It ends when an axis comes again after its try ended or its verdict was logged, and when anything else is logged between: a Review round, a pause, a fault. The Review stands where its first item was. Items with no axis go through as they are.
+function groupReviews(items: readonly LogbookItem[]): LogbookItem[] {
+	const out: (LogbookItem | OpenPass)[] = [];
+	let open: OpenPass | null = null;
+	for (const item of items) {
+		const axis = axisOf(item);
+		if (axis === undefined) {
+			open = null;
+			out.push(item);
+			continue;
+		}
+		const had = open?.axes.get(axis);
+		const again =
+			had !== undefined &&
+			(item.kind === 'session' ? had.done : had.entry !== undefined || had.skipped);
+		if (open === null || again) {
+			open = { axes: new Map(), last: '' };
+			out.push(open);
+		}
+		let run = open.axes.get(axis);
+		if (run === undefined) {
+			run = { sessions: [], skipped: false, done: false };
+			open.axes.set(axis, run);
+		}
+		if (item.kind === 'session') {
+			run.sessions.push(item.session);
+			run.done = item.session.failure !== 'passing';
+			open.last = item.session.at;
+		} else if (item.kind === 'decision') {
+			if (item.entry.kind === 'review') run.entry = item.entry;
+			else run.skipped = true;
+			run.done = true;
+			open.last = item.entry.at;
+		}
+	}
+	return out.map((o) => ('axes' in o ? sealed(o) : o));
 }
 
 // What a Session id looks like: letters, digits, `-` and `_`, as Claude Code's UUIDs are. Anything else is never a file name to open.
@@ -123,7 +235,7 @@ export function readLogbook(root: string, feature: ItemId): LogbookView {
 	return {
 		feature,
 		recorded: decisions !== null,
-		items: merge(decisions ?? [], sessions)
+		items: groupReviews(merge(decisions ?? [], sessions))
 	};
 }
 

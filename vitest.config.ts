@@ -3,8 +3,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
 	test: {
 		globalSetup: ['scripts/require-node.ts'],
-		// raised from 5s: specs shell out to git and npm, which take seconds on a busy machine
-		testTimeout: 60_000,
+		// one limit for every spec: on a busy machine a run of git and tsx takes a minute; a spec spawning nightjar caps it at 110 s, under this
+		testTimeout: 120_000,
 		include: ['src/**/*.spec.ts', 'plugin/**/*.spec.ts', 'scripts/**/*.spec.ts']
 	}
 });

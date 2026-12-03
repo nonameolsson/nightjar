@@ -459,7 +459,7 @@ describe('AzureReposCodeHost.postReview', () => {
 		await host.postReview(pull, {
 			verdict: 'changes',
 			summary: 'One bug.',
-			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.' }]
+			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.', fix: 'agent' }]
 		});
 		const threads = ado.pullThreads(pull.id).filter((t) => t.on !== null);
 		expect(threads.map((t) => [t.on, t.status])).toEqual([
@@ -481,9 +481,9 @@ describe('AzureReposCodeHost.postReview', () => {
 		const pull = await open('factory/1-a');
 		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 5 }] }]);
 		await host.postReview(pull, {
-			verdict: 'approve',
+			verdict: 'changes',
 			summary: 'Reads well.',
-			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.' }]
+			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.', fix: 'agent' }]
 		});
 		expect(asked(ado, /\/(changes|FileDiffs)$/)).toEqual([]);
 		expect(ado.conversation(pull.id)).toEqual([

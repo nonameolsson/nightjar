@@ -1,6 +1,13 @@
 // `nightjar logbook` through runNightjar, over mock .factory/ files in a git checkout: no Tracker, no login.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +15,9 @@ import { USAGE } from './args.js';
 import { ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { runNightjar } from './main.js';
+import { copyCommand } from './session-copy.js';
 import type { Entry } from './spend.js';
+import { folderFor, worktreesFor } from './worktree.js';
 
 let dir: string;
 let out: string[];
@@ -70,7 +79,7 @@ const untimed = (text: string) => text.replace(STAMP, '<time>  ');
 describe('nightjar logbook FEATURE', () => {
 	it('is listed by nightjar --help', () => {
 		expect(USAGE).toMatch(/nightjar logbook FEATURE/);
-		expect(USAGE).toMatch(/nightjar logbook --session ID \[--full\]/);
+		expect(USAGE).toMatch(/nightjar logbook --session ID \[--full\] \[--follow\]/);
 	});
 
 	it("prints the Logbook in order, with each Session's transcript path", async () => {
@@ -116,6 +125,82 @@ describe('nightjar logbook FEATURE', () => {
 			'<time>  Session session-2: Review, the whole Feature, approve, $3.00, 1m 02s',
 			`    transcript: ${join(dir, '.factory', 'logs', 'session-2.jsonl')}`
 		]);
+	});
+
+	it("prints a Review of two axes as one Review with a line for each axis: its outcome and cost, its issues and its Sessions' transcripts", async () => {
+		const axis = (minute: number, which: 'standards' | 'spec', over: Partial<Entry>) =>
+			record(
+				ledgerPath(dir),
+				ran(minute, { ticket: null, step: 'review', session: which, axis: which, ...over })
+			);
+		axis(9, 'spec', { outcome: 'approve', costUsd: 2 });
+		axis(10, 'standards', { outcome: 'changes', costUsd: 1 });
+		decided(9, {
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'approve',
+			summary: 'Does what the Tickets ask.',
+			issues: [],
+			session: 'spec'
+		});
+		decided(10, {
+			kind: 'review',
+			axis: 'standards',
+			verdict: 'changes',
+			summary: 'Two jobs in one function.',
+			issues: [{ file: 'src/a.ts', line: 3, problem: 'two jobs', fix: 'agent', axis: 'standards' }],
+			session: 'standards'
+		});
+
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Logbook of #1: 2 Sessions, $3.00',
+			'<time>  Review asked for changes',
+			'    Standards: 1 issue, $1.00',
+			'      1 issue:',
+			'        src/a.ts:3 two jobs',
+			'      Session standards: changes, $1.00, 1m 02s',
+			`        transcript: ${join(dir, '.factory', 'logs', 'standards.jsonl')}`,
+			'    Spec: approved, $2.00',
+			'      Session spec: approve, $2.00, 1m 02s',
+			`        transcript: ${join(dir, '.factory', 'logs', 'spec.jsonl')}`
+		]);
+	});
+
+	it('prints a skipped axis as skipped, under a Review the other axis approved', async () => {
+		decided(8, { kind: 'reviewSkipped', axis: 'standards' });
+		record(
+			ledgerPath(dir),
+			ran(9, { ticket: null, step: 'review', session: 'spec', axis: 'spec', outcome: 'approve' })
+		);
+		decided(9, {
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'approve',
+			summary: 'Fine.',
+			issues: [],
+			session: 'spec'
+		});
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+		const lines = untimed(out.join('\n')).split('\n');
+		expect(lines.slice(1, 4)).toEqual([
+			'<time>  Review approved',
+			'    Standards: skipped',
+			'    Spec: approved, $3.00'
+		]);
+	});
+
+	it('names the axis when it prints one Session of a Review', async () => {
+		transcript('spec', [assistant({ type: 'text', text: 'Reading the Feature' })]);
+		record(
+			ledgerPath(dir),
+			ran(9, { ticket: null, step: 'review', session: 'spec', axis: 'spec', outcome: 'approve' })
+		);
+		expect(await runNightjar(['logbook', '--session', 'spec'], host(dir))).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')[1]).toBe(
+			'<time>  Feature #1: Review, Spec axis, the whole Feature, approve, $3.00, 1m 02s'
+		);
 	});
 
 	it('says a Feature built before the Logbook existed shows its Sessions only', async () => {
@@ -200,6 +285,483 @@ describe('nightjar logbook --session ID', () => {
 		expect(await runNightjar(['logbook', '--session', '../runs'], host(dir))).toBe(1);
 		expect(err.join('\n')).toContain('no transcript for Session ../runs');
 		expect(out).toEqual([]);
+	});
+});
+
+describe('nightjar logbook: a copy in Claude Code', () => {
+	let home: string;
+	beforeEach(() => {
+		home = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-logbook-home-')));
+	});
+	afterEach(() => {
+		rmSync(home, { recursive: true, force: true });
+	});
+	// a machine whose home is `home`, so Claude Code's Sessions and the worktrees are read from it
+	const atHome = () => ({ ...host(dir), env: { PATH: process.env.PATH, HOME: home } });
+	const worktree = () => folderFor(worktreesFor(home, dir), 'factory/1-one');
+	const kept = (id: string) => {
+		mkdirSync(join(home, '.claude', 'projects', 'p'), { recursive: true });
+		writeFileSync(join(home, '.claude', 'projects', 'p', `${id}.jsonl`), '');
+	};
+	const built = () => {
+		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		transcript('session-1', [assistant({ type: 'text', text: 'Reading the code' })]);
+		record(ledgerPath(dir), ran(4, {}));
+	};
+	const line = () => `    a copy in Claude Code: ${copyCommand(worktree(), 'session-1')}`;
+
+	it('prints the command under each Session of the Logbook while Claude Code and the worktree have it', async () => {
+		built();
+		kept('session-1');
+		mkdirSync(worktree(), { recursive: true });
+		expect(await runNightjar(['logbook', '1'], atHome())).toBe(0);
+		expect(out.join('\n').split('\n')).toEqual([
+			expect.stringMatching(/^Logbook of #1/),
+			expect.stringContaining('Build started'),
+			expect.stringContaining('Session session-1: build'),
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			line()
+		]);
+	});
+
+	it('prints the command under the ledger lines of one Session', async () => {
+		built();
+		kept('session-1');
+		mkdirSync(worktree(), { recursive: true });
+		expect(await runNightjar(['logbook', '--session', 'session-1'], atHome())).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'<time>  Feature #1: build, Ticket #2, built, $3.00, 1m 02s',
+			line(),
+			'',
+			'Reading the code'
+		]);
+	});
+
+	it('leaves the command out when the worktree is gone, or Claude Code no longer has the Session', async () => {
+		built();
+		kept('session-1');
+		expect(await runNightjar(['logbook', '1'], atHome())).toBe(0);
+		expect(await runNightjar(['logbook', '--session', 'session-1'], atHome())).toBe(0);
+		rmSync(join(home, '.claude'), { recursive: true });
+		mkdirSync(worktree(), { recursive: true });
+		expect(await runNightjar(['logbook', '1'], atHome())).toBe(0);
+		expect(await runNightjar(['logbook', '--session', 'session-1'], atHome())).toBe(0);
+		expect(out.join('\n')).not.toContain('a copy in Claude Code');
+	});
+});
+
+describe('nightjar logbook --session ID --follow', () => {
+	const PID = 4242;
+	// a run whose build's step, begun at `minute`, runs `session`; null for none
+	const status = (session: string | null = 'session-1', minute = 0, step = 'build') => {
+		mkdirSync(join(dir, '.factory'), { recursive: true });
+		const builds =
+			session === null
+				? []
+				: [
+						{
+							kind: 'building',
+							feature: '1',
+							ticket: '2',
+							step,
+							round: null,
+							rounds: null,
+							session,
+							startedAt: at(minute)
+						}
+					];
+		writeFileSync(
+			join(dir, '.factory', 'status.json'),
+			JSON.stringify({
+				pid: PID,
+				recent: [],
+				run: session === null ? 'idle' : 'building',
+				doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+				builds
+			})
+		);
+	};
+	const grow = (id: string, ...lines: unknown[]) =>
+		appendFileSync(
+			join(dir, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => `\n${JSON.stringify(l)}`).join('')
+		);
+	// each poll runs the next step, as the clock would let time pass
+	const follow = (
+		steps: (() => void)[],
+		argv: string[] = [],
+		alive: () => boolean = () => true
+	) => {
+		let polls = 0;
+		return runNightjar(['logbook', '--session', 'session-1', '--follow', ...argv], {
+			...host(dir),
+			alive,
+			followPoll: () => {
+				const step = steps[polls];
+				polls += 1;
+				if (step === undefined) throw new Error('followed past the last step');
+				step();
+				return Promise.resolve();
+			}
+		});
+	};
+	const first = () =>
+		transcript('session-1', [
+			assistant({ type: 'text', text: 'Reading the code' }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } })
+		]);
+
+	it('prints the Session so far, then each new line, and exits when the ledger has its line', async () => {
+		first();
+		status();
+		const code = await follow([
+			() => {
+				grow(
+					'session-1',
+					results({ type: 'tool_result', tool_use_id: 't', content: 'all green' }),
+					assistant({ type: 'text', text: 'Done' })
+				);
+			},
+			() => {
+				grow('session-1', assistant({ type: 'tool_use', name: 'Edit', input: { file_path: 'a' } }));
+				record(ledgerPath(dir), ran(4, {}));
+			}
+		]);
+		expect(code).toBe(0);
+		expect(err).toEqual([]);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'The ledger has no line for this Session.',
+			'',
+			'Reading the code',
+			'  Bash: npm test',
+			'Done',
+			'  Edit: a'
+		]);
+	});
+
+	it('adds each tool result with --full', async () => {
+		first();
+		status();
+		const code = await follow(
+			[
+				() => {
+					grow(
+						'session-1',
+						results({ type: 'tool_result', tool_use_id: 't', content: 'all green' })
+					);
+					record(ledgerPath(dir), ran(4, {}));
+				}
+			],
+			['--full']
+		);
+		expect(code).toBe(0);
+		expect(out.join('\n')).toContain('  Bash: npm test\n  Result:\n    all green');
+	});
+
+	it('leaves a line still being written for the next read', async () => {
+		first();
+		status();
+		const path = join(dir, '.factory', 'logs', 'session-1.jsonl');
+		const whole = JSON.stringify(assistant({ type: 'text', text: 'Half done' }));
+		const code = await follow([
+			() => appendFileSync(path, `\n${whole.slice(0, 20)}`),
+			() => {
+				appendFileSync(path, whole.slice(20));
+				record(ledgerPath(dir), ran(4, {}));
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.filter((l) => l.includes('Half done'))).toHaveLength(1);
+	});
+
+	it('follows a fix round that resumes a Session the ledger already has a line for, until its own line', async () => {
+		first();
+		record(ledgerPath(dir), ran(4, {}));
+		status('session-1', 6, 'fix');
+		const code = await follow([
+			() => {
+				grow('session-1', assistant({ type: 'text', text: 'Fixing' }));
+			},
+			() => {
+				record(ledgerPath(dir), ran(8, { step: 'fix', outcome: 'round 1' }));
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.filter((l) => l === 'Fixing')).toHaveLength(1);
+	});
+
+	it('ends when status.json names the Session no more, though the ledger has no line for it', async () => {
+		first();
+		status();
+		const code = await follow([
+			() => {
+				status('session-9');
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.join('\n')).not.toContain('The run stopped');
+	});
+
+	it('says the run stopped, without waiting, for a Session no build runs and the ledger has no line for', async () => {
+		first();
+		status('session-9');
+		expect(await follow([])).toBe(1);
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('exits with a line saying the run stopped when its process is gone', async () => {
+		first();
+		status();
+		let running = true;
+		const code = await follow(
+			[
+				() => {
+					grow('session-1', assistant({ type: 'text', text: 'Last words' }));
+				},
+				() => {
+					running = false;
+				}
+			],
+			[],
+			() => running
+		);
+		expect(code).toBe(1);
+		expect(out.join('\n')).toContain('Last words');
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('says the run stopped when there is no status file at all', async () => {
+		first();
+		expect(await follow([() => undefined])).toBe(1);
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('prints an ended Session once and exits without waiting', async () => {
+		first();
+		record(ledgerPath(dir), ran(4, {}));
+		expect(await follow([])).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'<time>  Feature #1: build, Ticket #2, built, $3.00, 1m 02s',
+			'',
+			'Reading the code',
+			'  Bash: npm test'
+		]);
+	});
+
+	it('names --follow in the usage', async () => {
+		expect(await runNightjar(['logbook'], host(dir))).toBe(2);
+		expect(err.join('\n')).toContain('nightjar logbook FEATURE [--follow]');
+		expect(err.join('\n')).toContain('nightjar logbook --session ID [--full] [--follow]');
+	});
+});
+
+describe('nightjar logbook FEATURE --follow', () => {
+	const PID = 4242;
+	const status = (feature: string | null, session: string | null) => {
+		mkdirSync(join(dir, '.factory'), { recursive: true });
+		const builds =
+			feature === null
+				? []
+				: [
+						{
+							kind: 'building',
+							feature,
+							ticket: '2',
+							step: 'build',
+							round: null,
+							rounds: null,
+							session,
+							startedAt: at(0)
+						}
+					];
+		writeFileSync(
+			join(dir, '.factory', 'status.json'),
+			JSON.stringify({
+				pid: PID,
+				recent: [],
+				run: feature === null ? 'idle' : 'building',
+				doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+				builds
+			})
+		);
+	};
+	const grow = (id: string, ...lines: unknown[]) =>
+		appendFileSync(
+			join(dir, '.factory', 'logs', `${id}.jsonl`),
+			lines.map((l) => `\n${JSON.stringify(l)}`).join('')
+		);
+	// each poll runs the next step, as the clock would let time pass
+	const follow = (steps: (() => void)[], alive: () => boolean = () => true) => {
+		let polls = 0;
+		return runNightjar(['logbook', '1', '--follow'], {
+			...host(dir),
+			alive,
+			followPoll: () => {
+				const step = steps[polls];
+				polls += 1;
+				if (step === undefined) throw new Error('followed past the last step');
+				step();
+				return Promise.resolve();
+			}
+		});
+	};
+	const started = () => {
+		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		decided(0, { kind: 'ticketStarted', ticket: '2' });
+	};
+	const reading = () =>
+		transcript('session-1', [
+			assistant({ type: 'text', text: 'Reading the code' }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } })
+		]);
+
+	it('prints the Logbook, then the new decisions and the Sessions of a build of two Sessions, and exits when it ends', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		const code = await follow([
+			() => {
+				// the first Session ends, a decision follows it, and the second begins
+				grow('session-1', assistant({ type: 'text', text: 'Done' }));
+				record(ledgerPath(dir), ran(4, {}));
+				decided(5, { kind: 'ticketBuilt', commit: 'abc1234', ticket: '2' });
+				transcript('session-2', [assistant({ type: 'text', text: 'Reviewing' })]);
+				status('1', 'session-2');
+			},
+			() => {
+				grow(
+					'session-2',
+					results({ type: 'tool_result', tool_use_id: 't', content: 'all green' }),
+					assistant({ type: 'text', text: 'Looks fine' })
+				);
+				record(
+					ledgerPath(dir),
+					ran(7, { ticket: null, step: 'review', session: 'session-2', outcome: 'approve' })
+				);
+				decided(8, { kind: 'ticketBuilt', commit: 'def5678', ticket: '3' });
+				status(null, null);
+			}
+		]);
+		expect(code).toBe(0);
+		expect(err).toEqual([]);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Logbook of #1: 0 Sessions, $0.00',
+			'<time>  Build started by the Go on factory/1-one',
+			'<time>  Ticket #2: Ticket started',
+			'Session session-1:',
+			'Reading the code',
+			'  Bash: npm test',
+			'Done',
+			'Session session-2:',
+			'Reviewing',
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			'<time>  Ticket #2: Ticket built in commit abc1234',
+			'Looks fine',
+			'<time>  Session session-2: Review, the whole Feature, approve, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-2.jsonl')}`,
+			'<time>  Ticket #3: Ticket built in commit def5678',
+			'The build of #1 ended.'
+		]);
+	});
+
+	it('prints the lines of a Session that began and ended between two reads', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		const code = await follow([
+			() => {
+				record(ledgerPath(dir), ran(4, {}));
+				transcript('session-2', [assistant({ type: 'text', text: 'In and out' })]);
+				record(ledgerPath(dir), ran(5, { session: 'session-2', step: 'fix', outcome: 'round 1' }));
+				status(null, null);
+			}
+		]);
+		expect(code).toBe(0);
+		const said = out.join('\n');
+		expect(said).toContain('Session session-2:\nIn and out');
+		expect(said).toContain('Session session-2: fix round');
+		expect(out.at(-1)).toBe('The build of #1 ended.');
+	});
+
+	it('prints only the lines a resumed Session gains, not the ones it had', async () => {
+		started();
+		reading();
+		record(ledgerPath(dir), ran(4, {}));
+		status('1', 'session-1');
+		const code = await follow([
+			() => {
+				grow('session-1', assistant({ type: 'text', text: 'Fixing' }));
+				record(ledgerPath(dir), ran(6, { step: 'fix', outcome: 'round 1' }));
+				status(null, null);
+			}
+		]);
+		expect(code).toBe(0);
+		expect(out.join('\n')).not.toContain('Reading the code');
+		expect(out.filter((l) => l === 'Fixing')).toHaveLength(1);
+		expect(out.join('\n')).toContain('Session session-1: fix round');
+	});
+
+	it("prints a line saying the Feature is not building now, and exits, when another Feature's build is the one going", async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		status('9', 'session-9');
+		expect(await follow([])).toBe(0);
+		expect(err).toEqual([]);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Logbook of #1: 1 Session, $3.00',
+			'<time>  Build started by the Go on factory/1-one',
+			'<time>  Ticket #2: Ticket started',
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			'#1 is not building now.'
+		]);
+	});
+
+	it('says the Feature is not building now when there is no status file', async () => {
+		started();
+		expect(await follow([])).toBe(0);
+		expect(out.at(-1)).toBe('#1 is not building now.');
+	});
+
+	it('prints the plain message and exits 1 for a Feature with nothing recorded that is not building', async () => {
+		status(null, null);
+		expect(await follow([])).toBe(1);
+		expect(out).toEqual([]);
+		expect(err.join('\n')).toContain('nothing recorded for Feature #1');
+	});
+
+	it('exits with a line saying the run stopped when its process is gone mid-build', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		let running = true;
+		const code = await follow(
+			[
+				() => {
+					grow('session-1', assistant({ type: 'text', text: 'Last words' }));
+				},
+				() => {
+					running = false;
+				}
+			],
+			() => running
+		);
+		expect(code).toBe(1);
+		expect(out.join('\n')).toContain('Last words');
+		expect(out.at(-1)).toContain('The run stopped');
+	});
+
+	it('exits at once with that line when the process was already gone at the start', async () => {
+		started();
+		reading();
+		status('1', 'session-1');
+		expect(await follow([], () => false)).toBe(1);
+		expect(out[0]).toMatch(/^Logbook of #1: 0 Sessions, \$0\.00\n/);
+		expect(out.at(-1)).toContain('The run stopped');
 	});
 });
 

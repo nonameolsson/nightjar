@@ -8,6 +8,7 @@ import type {
 	DraftRequest,
 	DraftsListing,
 	Feedback,
+	MergedPull,
 	NightjarDraft,
 	OpenPull,
 	PostedReview,
@@ -82,6 +83,8 @@ export interface FakePull extends Pull, DraftRequest {
 	readonly merged?: boolean;
 	// when it merged; a spec sets it through `merge`
 	readonly mergedAt?: string;
+	// once merged, the commit its branch was at and the commit the merge made on the base, as a squash merge makes it
+	readonly mergedAs?: MergedPull;
 }
 
 const NO_CHECKS: PullChecks = { pending: false, failed: [] };
@@ -325,12 +328,21 @@ export class FakeCodeHost implements CodeHost {
 
 	// a person merges it, which closes it, at `at` when a spec says when
 	merge(pull: Pull, at?: string): void {
-		this.change(pull.id, () => ({
+		this.change(pull.id, (p) => ({
 			open: false,
 			merged: true,
-			...(at === undefined ? {} : { mergedAt: at })
+			...(at === undefined ? {} : { mergedAt: at }),
+			mergedAs: { head: this.heads.get(p.head) ?? '', mergeCommit: `merge-of-${String(p.id)}` }
 		}));
 	}
+
+	mergedPulls = (branch: string): Promise<MergedPull[]> =>
+		Promise.resolve(
+			this.pulls
+				.filter((p) => p.head === branch && p.mergedAs !== undefined)
+				.reverse()
+				.flatMap((p) => (p.mergedAs === undefined ? [] : [p.mergedAs]))
+		);
 
 	// its head branch moves to a fork, as a pull request opened from a fork has it
 	fork(pull: Pull): void {

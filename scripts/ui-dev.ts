@@ -1,7 +1,10 @@
 // `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir and a fake Tracker, to work on the page without a run.
+// `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { FakeCodeHost } from '../src/fakes/code-host.js';
 import { featureMarker } from '../src/build.js';
@@ -11,6 +14,8 @@ import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
 import { SHELF_MAX } from '../src/tracker.js';
+import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
+import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { detailFrom, listsFrom } from '../src/ui-tracker.js';
@@ -29,12 +34,41 @@ const SCENARIOS = [
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
-const arg = process.argv[2] ?? 'building';
-if (!SCENARIOS.includes(arg as Scenario)) {
-	console.error(`usage: npm run ui:dev [${SCENARIOS.join('|')}]`);
+const usage = (): never => {
+	console.error(`usage: npm run ui:dev -- [${SCENARIOS.join('|')}] [--get PATH]`);
 	process.exit(2);
-}
+};
+const parsed = (() => {
+	try {
+		return parseArgs({ allowPositionals: true, options: { get: { type: 'string' } } });
+	} catch {
+		return usage();
+	}
+})();
+const [arg = 'building', ...extra] = parsed.positionals;
+const get = parsed.values.get;
+if (!SCENARIOS.includes(arg as Scenario) || extra.length > 0 || get?.startsWith('/') === false)
+	usage();
 const scenario = arg as Scenario;
+
+// Serving, the script runs again under `tsx watch`, which restarts it on each edit; `--get` runs once, as a watcher never exits.
+if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
+	const child = spawn('tsx', ['watch', process.argv[1] ?? '', ...process.argv.slice(2)], {
+		stdio: 'inherit',
+		env: { ...process.env, NIGHTJAR_UI_DEV_WATCHED: '1' }
+	});
+	// Ctrl-C reaches the watcher too; wait for it to stop the page
+	process.on('SIGINT', () => {});
+	process.on('SIGTERM', () => child.kill('SIGTERM'));
+	const code = await new Promise<number>((done) => {
+		child.once('exit', (exited) => done(exited ?? 1));
+		child.once('error', (fault) => {
+			console.error(`tsx watch: ${fault.message}`);
+			done(1);
+		});
+	});
+	process.exit(code);
+}
 
 const root = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
 mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
@@ -124,7 +158,8 @@ const ran = (
 	session: string,
 	costUsd: number,
 	outcome: string,
-	failure?: Entry['failure']
+	failure?: Entry['failure'],
+	axis?: Entry['axis']
 ) =>
 	record(ledger, {
 		models: models(costUsd),
@@ -138,7 +173,8 @@ const ran = (
 		costUsd,
 		outcome,
 		durationMs: 4 * 60_000,
-		...(failure === undefined ? {} : { failure })
+		...(failure === undefined ? {} : { failure }),
+		...(axis === undefined ? {} : { axis })
 	});
 
 // #268 was built before the Logbook and before the ledger named models: a clean build, its Sessions only, and the notes that say so
@@ -161,8 +197,9 @@ ran('271', 110, null, 'review', 's-271-r1', 0.8, 'changes');
 ran('271', 105, null, 'reviewRound', 's-271-rr', 1.1, 'fixed');
 ran('271', 100, null, 'review', 's-271-r2', 0.7, 'approve');
 if (scenario === 'review-round') {
-	// the Review that asked for changes, then the Review round that is running
-	session('272', null, 12, 0.7);
+	// the Review of two axes that asked for changes (Standards found two issues, Spec approved), then the Review round that is running
+	ran('272', 12, null, 'review', 's-272-standards', 0.4, 'changes', undefined, 'standards');
+	ran('272', 11, null, 'review', 's-272-spec', 0.3, 'approve', undefined, 'spec');
 	record(ledger, {
 		at: ago(3),
 		repo: 'o/app',
@@ -314,6 +351,27 @@ transcript('s-271-rr', [['Adding undo to the bulk edit.', 'npm test', ' Tests  6
 transcript('s-271-r2', [
 	['Undo is in and tested; approving.', 'npm test', ' Tests  60 passed (60)']
 ]);
+// #272's Review, one Session for each of its two axes
+transcript('s-272-standards', [
+	[
+		'Reading CODING_STANDARDS.md and the diff against the base branch.',
+		'git diff main...nightjar/272 --stat',
+		' 4 files changed, 96 insertions(+), 3 deletions(-)'
+	],
+	['Two files break the standards; asking for changes.', 'npm test', ' Tests  31 passed (31)']
+]);
+transcript('s-272-spec', [
+	[
+		'Reading the Feature and its Tickets, then the diff.',
+		'git diff main...nightjar/272 --stat',
+		' 4 files changed, 96 insertions(+), 3 deletions(-)'
+	],
+	[
+		'The code does what the Tickets ask, and it is tested; approving.',
+		'npm test',
+		' Tests  31 passed (31)'
+	]
+]);
 // #262's Session, whose commit failed on the signing agent
 transcript('s-262-1', [
 	['Adding the audit log table.', 'npm test', ' Tests  33 passed (33)'],
@@ -429,8 +487,12 @@ entry('271', 108, {
 	verdict: 'changes',
 	summary: 'Bulk edit works, but a person cannot undo it.',
 	issues: [
-		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit' },
-		{ file: 'src/bulk-bar.ts', problem: 'the bar does not say how many rows are picked' }
+		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit', fix: 'agent' },
+		{
+			file: 'src/bulk-bar.ts',
+			problem: 'the bar does not say how many rows are picked',
+			fix: 'agent'
+		}
 	],
 	session: 's-271-r1'
 });
@@ -507,12 +569,82 @@ entry('264', 45, {
 	verdict: 'changes',
 	summary: 'The state check is in, but the token is still logged.',
 	issues: [
-		{ file: 'src/sso/callback.ts', line: 41, problem: 'the access token is written to the log' }
+		{
+			file: 'src/sso/callback.ts',
+			line: 41,
+			problem: 'the access token is written to the log',
+			fix: 'agent'
+		},
+		{
+			file: 'src/sso/session.ts',
+			problem: 'a session lasts 30 days: keep that, or sign people out sooner?',
+			fix: 'person'
+		}
 	],
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
 entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
+
+// #272's Logbook, in `review-round`: a Review of two axes that asked for changes, so a Review round is running
+if (scenario === 'review-round') {
+	entry('272', 14, { kind: 'buildStarted', by: 'go', branch: 'nightjar/272', workflow: null });
+	entry('272', 13, { kind: 'ticketBuilt', commit: 'a41c0d2', ticket: '1' });
+	entry('272', 12, {
+		kind: 'review',
+		axis: 'standards',
+		verdict: 'changes',
+		summary: 'Two files break the coding standards.',
+		issues: [
+			{
+				file: 'src/export.ts',
+				line: 31,
+				problem: 'the function has two jobs; split it',
+				fix: 'agent',
+				axis: 'standards'
+			},
+			{
+				file: 'src/export.ts',
+				problem: 'a public name the glossary does not know: keep it, or rename it?',
+				fix: 'person',
+				axis: 'standards'
+			}
+		],
+		session: 's-272-standards'
+	});
+	entry('272', 11, {
+		kind: 'review',
+		axis: 'spec',
+		verdict: 'approve',
+		summary: 'The export does what the Tickets ask and is tested.',
+		issues: [],
+		session: 's-272-spec'
+	});
+}
+// The drafts the Code host stand-in holds below, as each Feature's Logbook shows it opened: #268 and #266 merged since this morning, #260 two days ago, and #269 is open with a conflict
+const DAY = 24 * 60;
+entry('268', 70, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/301', created: true });
+entry('266', 6 * 60, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/266',
+	workflow: null
+});
+entry('266', 5 * 60, {
+	kind: 'pullOpened',
+	url: 'https://github.com/o/app/pull/296',
+	created: true
+});
+entry('260', 3 * DAY, {
+	kind: 'pullOpened',
+	url: 'https://github.com/o/app/pull/290',
+	created: true
+});
+entry('269', 4 * 60, {
+	kind: 'pullOpened',
+	url: 'https://github.com/o/app/pull/303',
+	created: true
+});
 
 const file = new StatusFile({
 	path: join(root, '.factory', 'status.json'),
@@ -539,6 +671,31 @@ file.happened({
 	title: 'Webhook retries',
 	url: 'https://github.com/o/app/pull/301',
 	startedAt: ago(100),
+	tickets: { built: 2, total: 2 }
+});
+// the runs that opened the drafts the Code host stand-in holds, which give the page their titles
+file.happened({
+	kind: 'pull',
+	feature: '260',
+	title: 'Rate limits',
+	url: 'https://github.com/o/app/pull/290',
+	startedAt: ago(3 * 24 * 60 + 40),
+	tickets: { built: 3, total: 3 }
+});
+file.happened({
+	kind: 'pull',
+	feature: '266',
+	title: 'Bulk import',
+	url: 'https://github.com/o/app/pull/296',
+	startedAt: ago(6 * 60),
+	tickets: { built: 4, total: 4 }
+});
+file.happened({
+	kind: 'pull',
+	feature: '269',
+	title: 'Slack alerts',
+	url: 'https://github.com/o/app/pull/303',
+	startedAt: ago(5 * 60),
 	tickets: { built: 2, total: 2 }
 });
 file.happened({
@@ -627,18 +784,12 @@ if (scenario === 'preflight-stopped') {
 	tracker
 		.add({ id: '285', title: 'Sync with the CRM', assignees: ['ann'], signals: ['needsInfo'] })
 		.add({ id: '286', title: 'Live chat widget', assignees: ['ann'], signals: ['human'] });
-	const questions = [
-		'Answer in a comment each question the Preflight asked.',
-		'Remove `needs-info` and add `factory-go` (keep it assigned to you).',
-		'Nightjar runs the Preflight again.'
-	];
+	// the Next steps a run writes, whose "above" and "here" the card words for itself
+	const questions = [...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)];
 	const asks = 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
 	const reach =
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
-	const fixes = [
-		'Fix it (a missing tool goes in `setup`, a command in `allowedCommands`), or say in a comment why it is buildable.',
-		'Remove `ready-for-human` and add `factory-go` (keep it assigned to you).'
-	];
+	const fixes = [...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)];
 	await tracker.statusNote('285', waitingNote('285', asks, questions));
 	await tracker.statusNote('286', waitingNote('286', reach, fixes));
 	file.happened({
@@ -652,7 +803,8 @@ if (scenario === 'preflight-stopped') {
 		kind: 'needs-info',
 		feature: '286',
 		ticket: null,
-		why: 'the Preflight says it is out of reach'
+		why: 'the Preflight says it is out of reach',
+		next: fixes
 	});
 	file.happened({
 		kind: 'pull',
@@ -668,7 +820,12 @@ ticket('301');
 tracker
 	.add({ id: '300', title: 'Dark <mode>', assignees: ['ann'], children: ['301'] })
 	.add({ id: '302', title: 'Fix the typo on the pricing page', assignees: ['ann'] })
-	.add({ id: '303', title: 'Theirs', assignees: ['bob'] });
+	.add({ id: '303', title: 'Theirs', assignees: ['bob'] })
+	// open, with no Signal, while their drafts wait for review on the Code host stand-in: the page puts them in Pull request
+	.add({ id: '271', title: 'Bulk edit', assignees: ['ann'] })
+	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
+if (scenario === 'preflight-stopped')
+	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
 if (scenario === 'shelf') {
 	for (let i = 1; i <= SHELF_MAX + 7; i += 1) {
@@ -802,21 +959,72 @@ await codeHost.createDraft({
 	base: 'main',
 	body: `Nightjar built part of #275.\n\n${featureMarker('275')}`
 });
+// The Code host stand-in's other pull requests, at the addresses the Logbooks and status.json name, so Pull request and Merged show: open drafts, one with a conflict, and the ones a person merged, when
+const pull = async (
+	feature: string,
+	title: string,
+	id: number,
+	openedMinutes: number,
+	more: { readonly mergedMinutes?: number; readonly conflict?: true; readonly draft?: false } = {}
+) => {
+	const head = `factory/${feature}`;
+	await codeHost.push(`/dev/${feature}`, head);
+	const made = await codeHost.createDraft({
+		title,
+		head,
+		base: 'main',
+		body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+	});
+	const url = `https://github.com/o/app/pull/${String(id)}`;
+	codeHost.pulls = codeHost.pulls.map((p) =>
+		p.id === made.id
+			? {
+					...p,
+					id,
+					url,
+					openedAt: ago(openedMinutes),
+					...(more.conflict === true ? { conflict: 'yes' as const } : {}),
+					...(more.draft === false ? { draft: false } : {})
+				}
+			: p
+	);
+	if (more.mergedMinutes !== undefined) codeHost.merge({ id, url }, ago(more.mergedMinutes));
+};
+await pull('271', 'Bulk edit', 298, 100);
+await pull('264', 'SSO', 305, 44);
+await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
+await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
+await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
+await pull('260', 'Rate limits', 290, 3 * DAY, { mergedMinutes: 2 * DAY });
+if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
 
 const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
 const ui = await startUi({
 	root,
-	port: Number(process.env.PORT ?? UI_PORT),
+	// a one-shot read takes any free port, beside a dev server on its own
+	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
+	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
+	codeHost: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page)
 });
-console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
-console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
-
-const stop = async () => {
+const stop = async (code: number) => {
 	await ui.close();
 	rmSync(root, { recursive: true, force: true });
-	process.exit(0);
+	process.exit(code);
 };
-process.once('SIGINT', () => void stop());
-process.once('SIGTERM', () => void stop());
+
+if (get !== undefined) {
+	// before the first read ends, a Feature only the Tracker names shows by its id
+	await ui.trackerRead();
+	const res = await fetch(`http://127.0.0.1:${String(ui.port)}${get}`);
+	const body = await res.text();
+	if (res.status === 200) process.stdout.write(body);
+	else console.error(`GET ${get}: ${String(res.status)}${body === '' ? '' : ` ${body.trim()}`}`);
+	await stop(res.status === 200 ? 0 : 1);
+}
+
+console.log(`${scenario}: http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
+console.log(`mock .factory/ in ${root}; edit it by hand and the page follows`);
+process.once('SIGINT', () => void stop(0));
+process.once('SIGTERM', () => void stop(0));

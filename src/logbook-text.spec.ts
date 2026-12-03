@@ -1,7 +1,9 @@
 // What a view says of each kind of Logbook decision.
 import { describe, expect, it } from 'vitest';
+import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { Decision, LogbookEntry } from './logbook.js';
-import { decisionText } from './logbook-text.js';
+import { axisText, decisionText, reviewOutcome } from './logbook-text.js';
+import { SKIPPED_TEXT, type ReviewAxis } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 const said = (decision: Decision) => {
@@ -95,7 +97,37 @@ describe('decisionText', () => {
 				'Review asked for changes: Needs work.',
 				'2 issues: a.ts:1 p\nb.ts q'
 			],
+			[
+				{
+					kind: 'review',
+					verdict: 'changes',
+					summary: 'A call to make.',
+					issues: [
+						{ file: 'a.ts', line: 1, problem: 'p', fix: 'agent' },
+						{ file: 'b.ts', problem: 'q', fix: 'person' }
+					]
+				},
+				'Review asked for changes: A call to make.',
+				"2 issues: a.ts:1 p\nb.ts q (a person's to settle)"
+			],
 			[{ kind: 'review', verdict: null, summary: null, issues: [] }, 'Review did not finish'],
+			// an entry of one axis, which the views draw as part of one Review, says its axis on its own
+			[
+				{
+					kind: 'review',
+					axis: 'standards',
+					verdict: 'changes',
+					summary: 'Two jobs.',
+					issues: [{ file: 'a.ts', problem: 'p', fix: 'agent', axis: 'standards' }]
+				},
+				'Review Standards axis asked for changes: Two jobs.',
+				'1 issue: a.ts p'
+			],
+			[
+				{ kind: 'review', axis: 'spec', verdict: 'approve', summary: 'Fine.', issues: [] },
+				'Review Spec axis approved: Fine.'
+			],
+			[{ kind: 'reviewSkipped', axis: 'standards' }, `Review Standards axis ${SKIPPED_TEXT}`],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
@@ -214,5 +246,81 @@ describe('decisionText', () => {
 			const folded = text.more === undefined ? undefined : `${text.more.label}: ${text.more.text}`;
 			expect(folded).toBe(more);
 		}
+	});
+});
+
+describe('the outcome of a Review of axes', () => {
+	const logged = (axis: ReviewAxis, outcome: string) => ({
+		id: `${axis}-session`,
+		at: '2026-10-30T09:00:00.000Z',
+		kind: 'review' as const,
+		ticket: null,
+		outcome,
+		costUsd: 1,
+		transcript: '/dev/null',
+		axis
+	});
+	const entry = (
+		axis: ReviewAxis,
+		verdict: 'approve' | 'changes' | null,
+		problems = 0
+	): NonNullable<ReviewAxisRun['entry']> => ({
+		at: '2026-10-30T09:00:00.000Z',
+		feature: '1',
+		kind: 'review',
+		axis,
+		verdict,
+		summary: null,
+		issues: Array.from({ length: problems }, () => ({
+			file: 'a.ts',
+			problem: 'p',
+			fix: 'agent' as const
+		}))
+	});
+	const run = (axis: ReviewAxis, over: Partial<ReviewAxisRun> = {}): ReviewAxisRun => ({
+		axis,
+		sessions: [logged(axis, 'approve')],
+		skipped: false,
+		...over
+	});
+	const pass = (...axes: ReviewAxisRun[]): ReviewPass => ({ at: '', axes });
+
+	it('says each axis in a few words: its issues, approved, skipped, or did not finish', () => {
+		expect(axisText(run('standards', { entry: entry('standards', 'changes', 2) }))).toBe(
+			'Standards: 2 issues'
+		);
+		expect(axisText(run('standards', { entry: entry('standards', 'changes', 1) }))).toBe(
+			'Standards: 1 issue'
+		);
+		expect(axisText(run('spec', { entry: entry('spec', 'approve') }))).toBe('Spec: approved');
+		expect(axisText(run('standards', { sessions: [], skipped: true }))).toBe('Standards: skipped');
+		expect(axisText(run('spec', { entry: entry('spec', null) }))).toBe('Spec: did not finish');
+	});
+
+	it("reads an axis with no verdict logged from its last Session's line: a pause, or an outcome it knows", () => {
+		const outcome = (o: string) => axisText(run('spec', { sessions: [logged('spec', o)] }));
+		expect(outcome('paused: the day is over')).toBe('Spec: paused');
+		expect(outcome('approve')).toBe('Spec: approved');
+		expect(outcome('changes')).toBe('Spec: asked for changes');
+		expect(outcome('failed: it broke')).toBe('Spec: did not finish');
+	});
+
+	it('approves only when every axis that ran approved: a skipped axis holds nothing back, an unfinished one does', () => {
+		const approved = (axis: ReviewAxis) => run(axis, { entry: entry(axis, 'approve') });
+		const skipped = run('standards', { sessions: [], skipped: true });
+		const unfinished = run('standards', { entry: entry('standards', null) });
+		const found = run('standards', { entry: entry('standards', 'changes', 1) });
+		expect(reviewOutcome(pass(approved('standards'), approved('spec')))).toBe('approved');
+		expect(reviewOutcome(pass(skipped, approved('spec')))).toBe('approved');
+		expect(reviewOutcome(pass(found, approved('spec')))).toBe('changes');
+		expect(reviewOutcome(pass(unfinished, approved('spec')))).toBe('changes');
+		expect(reviewOutcome(pass(unfinished, run('spec', { entry: entry('spec', null) })))).toBe(
+			'unfinished'
+		);
+		expect(
+			reviewOutcome(
+				pass(approved('standards'), run('spec', { sessions: [logged('spec', 'paused: x')] }))
+			)
+		).toBe('paused');
 	});
 });

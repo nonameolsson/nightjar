@@ -13,6 +13,7 @@ import type {
 	DraftsListing,
 	FailedCheck,
 	Feedback,
+	MergedPull,
 	NightjarDraft,
 	OpenPull,
 	PostedReview,
@@ -59,6 +60,13 @@ const conflictOf = (mergeable: boolean | null | undefined): ConflictState => {
 const PublishedSchema = z.looseObject({ node_id: z.string(), draft: z.boolean().optional() });
 
 // a single pull request says whether it merged
+// a closed pull request as GitHub lists it: merged when it has a merge time
+const ClosedPullSchema = z.looseObject({
+	merged_at: z.string().nullish(),
+	merge_commit_sha: z.string().nullish(),
+	head: z.looseObject({ sha: z.string() })
+});
+
 const MergedSchema = z.looseObject({
 	merged: z.boolean().optional(),
 	merged_at: z.string().nullish()
@@ -347,6 +355,21 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		const first = raw[0];
 		return first ? toPull(first) : null;
+	}
+
+	async mergedPulls(branch: string): Promise<MergedPull[]> {
+		const owner = this.repo.split('/')[0] ?? '';
+		const query = new URLSearchParams({ head: `${owner}:${branch}`, state: 'closed' });
+		const raw = await this.api.parse(
+			`find the merged pull requests of ${branch}`,
+			[`repos/${this.repo}/pulls?${query.toString()}`],
+			z.array(ClosedPullSchema)
+		);
+		return raw.flatMap((p) =>
+			p.merged_at == null || p.merge_commit_sha == null
+				? []
+				: [{ head: p.head.sha, mergeCommit: p.merge_commit_sha }]
+		);
 	}
 
 	async createDraft(request: DraftRequest): Promise<Pull> {
