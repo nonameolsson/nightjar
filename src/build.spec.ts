@@ -4786,7 +4786,8 @@ describe('the limits of the Pull-check pass', () => {
 		expect(fixes(world)).toEqual([]);
 		expect(pushes(world)).toHaveLength(1);
 		expect(world.tracker.signalsOf('1')).toEqual([]);
-		expect(sleeps).toEqual([30 * 60_000]);
+		// the daily limit's Pause runs until the local midnight, 15 hours after the world's 09:00
+		expect(sleeps).toEqual([15 * 3_600_000]);
 	});
 });
 
@@ -5738,7 +5739,8 @@ describe('the Conflict fix in --watch', () => {
 		expect(pushesOf(world)).toBe(1);
 		expect(body(world)).toBe(was);
 		expect(world.tracker.signalsOf('1')).toEqual([]);
-		expect(sleeps).toEqual([30 * 60_000]);
+		// the daily limit's Pause runs until the local midnight, 15 hours after the world's 09:00
+		expect(sleeps).toEqual([15 * 3_600_000]);
 	});
 
 	describe('the limits of a pull request', () => {
@@ -8755,16 +8757,68 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			});
 		});
 
-		it("says the day's spend when the daily limit pauses the run before its first Ticket", async () => {
-			const world = makeWorld();
+		describe('on the daily limit', () => {
 			const limits = { ...LIMITS, dailyUsd: 0 };
-			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world, { limits }), '1');
+			// 22:00 local, two hours before the day ends
+			const LATE = new Date(2026, 9, 30, 22);
+			const midnight = new Date(2026, 9, 31);
 
-			const note = world.tracker.note('1');
-			expect(headlineOf(note)).toMatch(
-				/^\*\*Paused\*\* until \S+ \d\d:\d\d UTC: Today's estimated spend, \$0\.00, reached the daily limit of \$0\.00\.$/
-			);
-			expect(world.tracker.said('1')).toEqual([]);
+			it('names the limit and its amount, and runs until local midnight, as the Status note says', async () => {
+				const world = makeWorld();
+				const run = { ...deps(world), now: () => LATE, pauseMs: HALF_HOUR };
+				const got = await buildFeature(run, setup(world, { limits }), '1');
+
+				const limit = { limit: 'daily', window: null, fill: null, usd: 0 } as const;
+				const reset = midnight.toISOString();
+				const work = { feature: '1', ticket: null, kept: true };
+				const words = pauseWords({ ...limit, reset, work }, LATE);
+				expect(words).toContain('Your daily limit for this repo, $0.00, was reached.');
+				expect(words).toContain('(in 2 h), and the run goes on then.');
+				expect(got).toEqual({
+					kind: 'paused',
+					why: words,
+					resetsAt: midnight.getTime() / 1000,
+					limit,
+					work
+				});
+				// the note's until is the local midnight, not half an hour on; read in UTC like every until
+				expect(headlineOf(world.tracker.note('1'))).toBe(
+					`**Paused** until ${untilText(reset)}: ${words}`
+				);
+				expect(midnight.getHours()).toBe(0);
+				expect(world.doing.at(-1)).toEqual({
+					kind: 'paused',
+					why: words,
+					until: null,
+					...limit,
+					reset,
+					work
+				});
+				expect(world.tracker.said('1')).toEqual([]);
+			});
+
+			it('says the same words in the terminal and the Logbook', async () => {
+				const world = makeWorld();
+				const said: string[] = [];
+				const run = { ...deps(world), now: () => LATE, say: (l: string) => said.push(l) };
+				await buildFeature(run, setup(world, { limits }), '1');
+
+				const words = pauseWords(
+					{
+						limit: 'daily',
+						window: null,
+						fill: null,
+						usd: 0,
+						reset: midnight.toISOString(),
+						work: { feature: '1', ticket: null, kept: true }
+					},
+					LATE
+				);
+				expect(said).toContain(`paused: ${words}`);
+				expect(world.logbook.read('1')).toContainEqual(
+					expect.objectContaining({ kind: 'paused', why: words })
+				);
+			});
 		});
 
 		it('gives no time when nothing tries the Feature again on its own, as under --once', async () => {

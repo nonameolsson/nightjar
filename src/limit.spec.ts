@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	fromNow,
 	limitEvent,
+	localMidnightAfter,
 	localTime,
 	pauseWords,
 	warningWords,
@@ -61,13 +62,26 @@ describe('pauseWords', () => {
 
 	it('says each limit in its own words', () => {
 		expect(pauseWords(pause({ limit: 'daily', window: null, fill: null }), NOW, 'UTC')).toContain(
-			'The daily limit for this repo was reached.'
+			'Your daily limit for this repo was reached.'
 		);
 		expect(
 			pauseWords(pause({ limit: 'reserve', window: 'weekly', fill: 80 }), NOW, 'UTC')
 		).toContain("Your Usage reserve on Claude's weekly usage limit was reached.");
 		expect(pauseWords(pause({ limit: 'overage', window: null, fill: null }), NOW, 'UTC')).toContain(
 			"Claude's paid overage on your login was reached."
+		);
+	});
+
+	it("says the daily limit's amount and, like a usage limit, when it resets in local time and how long from now", () => {
+		const daily = pause({
+			limit: 'daily',
+			window: null,
+			fill: null,
+			usd: 60,
+			reset: '2026-11-30T23:00:00.000Z'
+		});
+		expect(pauseWords(daily, NOW, 'Europe/Stockholm')).toBe(
+			"Your daily limit for this repo, $60.00, was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it. It resets at Tue 1 Dec 00:00 (in 11 h 5 min), and the run goes on then."
 		);
 	});
 
@@ -113,6 +127,16 @@ describe('fromNow and localTime', () => {
 	it('says only the clock for a time on the same local day', () => {
 		expect(localTime(new Date('2026-11-30T14:50:00.000Z'), NOW, 'UTC')).toBe('14:50');
 		expect(localTime(new Date('2026-12-01T00:05:00.000Z'), NOW, 'UTC')).toBe('Tue 1 Dec 00:05');
+	});
+});
+
+describe('localMidnightAfter', () => {
+	it("is the start of the local day after the time's, in epoch seconds", () => {
+		const late = new Date(2026, 9, 30, 22, 0);
+		expect(localMidnightAfter(late)).toBe(new Date(2026, 9, 31, 0, 0).getTime() / 1000);
+		// a minute past midnight is a whole day from the next one
+		const early = new Date(2026, 9, 31, 0, 1);
+		expect(localMidnightAfter(early)).toBe(new Date(2026, 10, 1, 0, 0).getTime() / 1000);
 	});
 });
 

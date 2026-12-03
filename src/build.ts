@@ -46,6 +46,7 @@ import { baseOf, botPullOf } from './base-line.js';
 import {
 	DAILY_LIMIT,
 	isoOf,
+	localMidnightAfter,
 	pauseWords,
 	type LimitFacts,
 	type LimitReading,
@@ -312,13 +313,46 @@ export type FeatureOutcome =
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's reset time, when it gave one. `limit` says which limit it was and `work` what was in flight and what became of it; a Pause that is no limit's has no `limit`. `why` is the words (limit.ts) every surface says.
+// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the limit's reset time, when it gave one: the daily limit's is the next local midnight. `limit` says which limit it was and `work` what was in flight and what became of it; a Pause that is no limit's has no `limit`. `why` is the words (limit.ts) every surface says.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
 	readonly limit?: LimitFacts;
 	readonly work?: PauseWork;
 }
+
+// A Pause on the daily limit with what it carries: the amount of the limit and its reset, the next local midnight, where the Pause has none (one that has is left as it is). Any other Pause is returned as it is. Its words are not made here: `spoken` makes them.
+const dailySettled = (pause: Pause, now: Date, dailyUsd: number): Pause =>
+	pause.limit?.limit !== 'daily'
+		? pause
+		: {
+				...pause,
+				resetsAt: pause.resetsAt ?? localMidnightAfter(now),
+				limit: { ...pause.limit, usd: dailyUsd }
+			};
+
+// A Pause with a limit, its words made from its own data (limit.ts), so the terminal, the Status note, the Logbook and the status file all say it alike; the work it cut off is in them where it has any.
+const spoken = (pause: Pause, now: Date): Pause =>
+	pause.limit === undefined
+		? pause
+		: {
+				...pause,
+				why: pauseWords(
+					{ ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null },
+					now
+				)
+			};
+
+// A Pause of a revisit pass's fix (Pull checks, Conflicts): no Feature build finishes it, so a Pause on the daily limit is settled and put into words here, as `withWork` does for a build's. Any other Pause is as its Session said it.
+const dailyPaused = (
+	pause: Pause,
+	deps: Pick<Deps, 'now'>,
+	setup: Pick<Setup, 'limits'>
+): Pause => {
+	if (pause.limit?.limit !== 'daily') return pause;
+	const now = deps.now();
+	return spoken(dailySettled(pause, now, setup.limits.dailyUsd), now);
+};
 
 // What a Pause says as data in the status file, beside its words; none for a Pause that is no limit's.
 export const pauseDetail = (pause: Pause): PauseDetail =>
@@ -2051,7 +2085,7 @@ class FeatureRun {
 		await this.notePaused(why, this.pausedUntil(pause));
 	}
 
-	// The Pause with the work it cut off: the Feature, the Ticket in flight and whether its work was kept. A limit with facts has its words made again with that work in them; the daily limit's sentence stays as the spend module wrote it.
+	// The Pause with the work it cut off: the Feature, the Ticket in flight and whether its work was kept. A limit with facts has its words made again with that work in them; the daily limit's gets its amount and its reset, the next local midnight, first.
 	private withWork(pause: Pause): Pause {
 		// a Pause that is no limit's (an API key in use) names no work
 		if (pause.limit === undefined) return pause;
@@ -2060,9 +2094,8 @@ class FeatureRun {
 			ticket: this.cutOff,
 			kept: this.cutOff === null
 		};
-		if (pause.limit.limit === 'daily') return { ...pause, work };
-		const why = pauseWords({ ...pause.limit, reset: isoOf(pause.resetsAt), work }, this.deps.now());
-		return { ...pause, why, work };
+		const now = this.deps.now();
+		return spoken({ ...dailySettled(pause, now, this.setup.limits.dailyUsd), work }, now);
 	}
 
 	// The branch's open pull request with a new body, else a new draft.
@@ -2887,7 +2920,9 @@ async function openRevisit(
 	  }
 > {
 	const day = deps.spend.dayOver(deps.now(), setup.limits.dailyUsd);
-	if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
+	if (day !== null) {
+		return { kind: 'paused', ...dailyPaused({ why: day, limit: DAILY_LIMIT }, deps, setup) };
+	}
 	const feature = await deps.tracker.feature(id);
 	const note = noteFor(deps.logbook, feature.id, deps.now);
 	where.note = note;
@@ -2984,7 +3019,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		halted: async (halt: Halt) => {
 			await throwAway(haltWhy(halt));
 			return halt.kind === 'paused'
-				? { kind: 'paused' as const, why: halt.why, ...resetOf(halt) }
+				? {
+						kind: 'paused' as const,
+						...dailyPaused({ why: halt.why, ...resetOf(halt) }, deps, setup)
+					}
 				: { kind: 'stopped' as const };
 		},
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.

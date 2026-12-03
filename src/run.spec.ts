@@ -241,7 +241,26 @@ describe('readRun', () => {
 				"Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too. The limit did not say when it resets, so Nightjar looks again later. Feature #7, Ticket #9 was in flight; its work is kept."
 			);
 			expect(pauseWords(data('paused-daily'), at, 'UTC')).toContain(
-				'The daily limit for this repo was reached.'
+				'Your daily limit for this repo was reached.'
+			);
+		});
+
+		it("reads a Pause on the daily limit with its amount and its reset, the person's local midnight, and says it as a usage limit's", () => {
+			const pause = pauseOf('paused-daily-midnight');
+			expect(pause).toMatchObject({
+				until: '2026-12-01T00:00:00.000Z',
+				limit: 'daily',
+				window: null,
+				fill: null,
+				usd: 60,
+				reset: '2026-12-01T00:00:00.000Z'
+			});
+			const { why: _why, until: _until, limit, ...rest } = pause;
+			if (limit === null) throw new Error('names no limit');
+			const words = pauseWords({ limit, ...rest }, new Date('2026-11-30T11:50:00.000Z'), 'UTC');
+			expect(words).toContain('Your daily limit for this repo, $60.00, was reached.');
+			expect(words).toContain(
+				'It resets at Tue 1 Dec 00:00 (in 12 h 10 min), and the run goes on then.'
 			);
 		});
 	});

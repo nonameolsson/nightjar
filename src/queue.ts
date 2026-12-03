@@ -36,7 +36,7 @@ import type { PortLease } from './ports.js';
 import { DEFAULT_POLL_SECONDS } from './person-config.js';
 
 export const POLL_MS = DEFAULT_POLL_SECONDS * 1000;
-// how long --watch waits after a pause (the daily limit, the plan's usage limit) before it looks again
+// how long --watch waits after a pause that gave no reset time before it looks again; the daily limit's and a usage limit that said when it resets wait until then
 export const PAUSE_MS = 30 * 60_000;
 
 export type Say = (line: string) => void;
@@ -679,7 +679,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.doing({ kind: 'idle', nextPollAt });
 		await deps.sleep(pollMs, stop);
 	};
-	// Every Slot waits out one pause together: until the plan's reset time when the limit gave one still ahead, else PAUSE_MS.
+	// Every Slot waits out one pause together: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS.
 	const pause = async (paused: Pause) => {
 		const { why: reason, resetsAt } = paused;
 		const now = deps.now().getTime();

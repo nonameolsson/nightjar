@@ -263,7 +263,7 @@ What is yours rather than the repo's lives outside it, in `config.json` under `$
 
 | Key        | Default                | What it does                                                                                                                                                |
 | ---------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dailyUsd` | `60`                   | The estimated spend per local day in a repo, from its `.factory/runs.jsonl`, at which a run pauses. `--watch` looks again after 30 minutes.                                          |
+| `dailyUsd` | `60`                   | The estimated spend per local day in a repo, from its `.factory/runs.jsonl`, at which a run pauses. The Pause runs until the next local midnight, and `--watch` goes on then.                                          |
 | `pollSeconds` | `120`               | How often `--watch` looks again when idle, at least `30`. `--poll` beats it. |
 | `parallel` | `1`                    | How many Slots a run holds: how many Features `--watch` or `--once` builds at once, a whole number from `1` to `8`. `--parallel N` beats it. |
 | `assignee` | the signed-in person   | Whose Features to build: `--once`, `--watch` and `doctor` take the Features assigned to this login with the Go, and `nightjar <id>` refuses one assigned to anyone else. |

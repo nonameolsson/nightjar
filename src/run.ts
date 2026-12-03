@@ -34,6 +34,8 @@ export interface RunPause {
 	readonly fill: number | null;
 	readonly reset: string | null;
 	readonly work: PauseWork | null;
+	// the daily limit's amount in dollars, on a Pause on the daily limit; left out of a Pause that has none and of a file from before Nightjar wrote it
+	readonly usd?: number;
 }
 
 // Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
@@ -299,7 +301,8 @@ function lifeOf(view: FactoryView): RunLife {
 				window: pause?.window ?? null,
 				fill: pause?.fill ?? null,
 				reset: pause?.reset ?? null,
-				work: pause?.work ?? null
+				work: pause?.work ?? null,
+				...(typeof pause?.usd === 'number' ? { usd: pause.usd } : {})
 			}
 		};
 	return { state: own, wroteAt };

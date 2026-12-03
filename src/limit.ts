@@ -13,10 +13,16 @@ export interface LimitFacts {
 	readonly window: PauseWindow | null;
 	// how full the window was, in percent; null where the event gave none
 	readonly fill: number | null;
+	// the daily limit's amount in dollars; left out for a limit that is no dollar amount
+	readonly usd?: number;
 }
 
-// The daily limit's Pause: no window, no fill.
+// The daily limit's Pause: no window, no fill. Its amount and its reset (the next local midnight) are added where the Pause is settled.
 export const DAILY_LIMIT: LimitFacts = { limit: 'daily', window: null, fill: null };
+
+// When the person's local day after `now`'s begins, in epoch seconds: the day `localDay` (src/spend.ts) counts spend by ends there, so a Pause on the daily limit runs until then.
+export const localMidnightAfter = (now: Date): number =>
+	new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() / 1000;
 
 // The work in flight when a Pause came, and what became of it. `ticket` is null when no Ticket was being built (between Tickets, in the Review or a Step), and `kept` is false for work set aside on a side branch.
 export interface PauseWork {
@@ -111,6 +117,8 @@ export interface PauseData {
 	readonly fill: number | null;
 	readonly reset: string | null;
 	readonly work: PauseWork | null;
+	// the daily limit's amount in dollars, on a Pause on the daily limit; a file from before Nightjar wrote it has none
+	readonly usd?: number | null;
 }
 
 const NAMES: Readonly<Record<PauseWindow, string>> = {
@@ -181,12 +189,15 @@ export function workWords(work: PauseWork): string {
 const limitWords = ({
 	limit,
 	window,
-	fill
-}: Pick<PauseData, 'limit' | 'window' | 'fill'>): string => {
+	fill,
+	usd
+}: Pick<PauseData, 'limit' | 'window' | 'fill' | 'usd'>): string => {
 	const used = fill !== null && fill < 100 ? ` The window was ${String(fill)}% used.` : '';
 	switch (limit) {
-		case 'daily':
-			return "The daily limit for this repo was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it.";
+		case 'daily': {
+			const amount = usd === undefined || usd === null ? '' : `, $${usd.toFixed(2)},`;
+			return `Your daily limit for this repo${amount} was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it.`;
+		}
 		case 'overage': {
 			return "Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too.";
 		}
