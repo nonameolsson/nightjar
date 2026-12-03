@@ -21,4 +21,5 @@ A run that reached Claude's usage limit paused, but a person could not tell why 
 - The reserve and overage settings live only in the person's own config, never in `factory.json`.
 - A reserve on the weekly window can pause a run for days; the Today banner and the Status note give the day and time it goes on.
 - Nightjar reads a window's fill only from the limit events of a running Session, so the warning it shows is as old as the last Session.
+- A Pause and the warning before it are data the core writes and `@nonameolsson/nightjar/run` exports (ADR 0015), with one exported function for their words; `nightjar ui` draws them through that reader like any other client, so another UI shows the same.
 - GitHub's rate limit (#528) is a separate Pause reason, to follow the same rules.
