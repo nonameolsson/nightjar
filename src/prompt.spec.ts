@@ -8,6 +8,8 @@ import {
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
+	feedbackPrompt,
+	freshPullChecksPrompt,
 	fixPrompt,
 	questionList,
 	questionRounds,
@@ -18,8 +20,10 @@ import {
 	readReview,
 	joinAxes,
 	SKIPPED_TEXT,
+	reviewRoundPrompt,
 	specPrompt,
 	standardsPrompt,
+	stepPrompt,
 	type AxisReview,
 	type ReviewIssue
 } from './prompt.js';
@@ -120,6 +124,55 @@ describe('question rounds', () => {
 		const comments = [comment(asked), comment('my answer'), comment(`quoting: ${asked}`)];
 		expect(questionRounds(comments)).toBe(1);
 		expect(asked).toContain('1. Q\n   - Recommended: R');
+	});
+});
+
+describe('the Bash rules every Session prompt carries', () => {
+	const allowed = ['make test', 'make lint *'];
+	const diff = { text: '', truncated: false };
+	const shared = { feature, base: 'main', diff, allowed, check: 'make check' };
+	const prompts = {
+		build: buildPrompt({
+			...shared,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			featureComments: [],
+			ticketComments: [],
+			built: []
+		}),
+		feedback: feedbackPrompt({ ...shared, feedback: [] }),
+		conflicts: conflictsPrompt({ ...shared, files: ['a'], baseCommits: diff }),
+		'review round': reviewRoundPrompt({ ...shared, issues: [], declined: [] }),
+		step: stepPrompt({
+			...shared,
+			workflow: 'w',
+			step: { name: 's', prompt: 'p' },
+			rounds: 1,
+			notes: 'notes'
+		}),
+		'fresh pull checks': freshPullChecksPrompt({ ...shared, report: 'red' })
+	};
+
+	const bashBlock = (p: string) =>
+		p.slice(p.indexOf('- The commands you may'), p.indexOf('Bash is unavailable.'));
+
+	it.each(Object.entries(prompts))('the %s prompt says them once, the same way', (_, prompt) => {
+		const rules = prompt.slice(0, prompt.indexOf(feature.body));
+		expect(rules.split('The commands you may run in Bash:')).toHaveLength(2);
+		expect(rules).toContain(
+			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log and show.'
+		);
+		expect(rules).toContain('one command per Bash call');
+		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
+		expect(rules).toMatch(/Do not chain commands with `;` or `&&`, or pipe them/);
+		expect(rules).toMatch(/When a command is refused[^\n]*name the refused command/);
+		expect(rules).toContain('never say Bash is unavailable');
+		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
+	});
+
+	it('says none when no command is listed', () => {
+		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
+			'The commands you may run in Bash: none, and git status'
+		);
 	});
 });
 
