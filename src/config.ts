@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
+import { packageVersion } from './version.js';
 
 export class ConfigError extends Error {}
 
@@ -726,8 +727,22 @@ const readIfThere = (path: string): string | null => {
 export const where = (path: readonly PropertyKey[]) =>
 	path.length === 0 ? '' : `${path.map(String).join('.')}: `;
 
+// The line after the list when every fault is a key this Nightjar does not know: the key may only be newer than it.
+// With any other fault in the mix there is none, as a wrong value may be the real fault.
+function newerKeysLine(issues: readonly z.core.$ZodIssue[], version: string): string | null {
+	const keys: string[] = [];
+	for (const issue of issues) {
+		if (issue.code !== 'unrecognized_keys') return null;
+		for (const key of issue.keys) if (!keys.includes(key)) keys.push(key);
+	}
+	if (keys.length === 0) return null;
+	const named = keys.map((key) => `"${key}"`).join(', ');
+	return `${CONFIG_FILE}: ${named} may need a newer Nightjar than ${version}; upgrade it, or remove the ${keys.length === 1 ? 'key' : 'keys'}`;
+}
+
 // The repo's factory.json, or a ConfigError naming each field that is wrong.
-export function loadConfig(root: string): Config {
+// `version` is the running Nightjar's; the specs hand one in.
+export function loadConfig(root: string, version: string = packageVersion()): Config {
 	let text: string;
 	try {
 		text = readFileSync(join(root, CONFIG_FILE), 'utf8');
@@ -743,7 +758,8 @@ export function loadConfig(root: string): Config {
 	const parsed = ConfigSchema.safeParse(value);
 	if (!parsed.success) {
 		const lines = parsed.error.issues.map((i) => `${CONFIG_FILE}: ${where(i.path)}${i.message}`);
-		throw new ConfigError(lines.join('\n'));
+		const newer = newerKeysLine(parsed.error.issues, version);
+		throw new ConfigError((newer === null ? lines : [...lines, newer]).join('\n'));
 	}
 	const { $schema: _schema, ...config } = parsed.data;
 	return config;

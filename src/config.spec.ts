@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConfigError, configJsonSchemaText, loadConfig, loadRules } from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { packageVersion } from './version.js';
 
 let root: string;
 beforeEach(() => {
@@ -631,6 +632,65 @@ describe('sources', () => {
 	it('refuses a Source name with a space, which the marker could not carry', () => {
 		write({ ...VALID, sources: { 'a b': { type: 'webhook', template: 't' } } });
 		expect(refusal()).toMatch(/^factory\.json: sources\.a b: /m);
+	});
+});
+
+describe('a key this Nightjar does not know', () => {
+	const running = packageVersion();
+	const extra = (message: string): string[] =>
+		message.split('\n').filter((line) => line.includes('may need a newer Nightjar'));
+
+	it('says the key may need a newer Nightjar, naming it and the running version', () => {
+		write({ ...VALID, quickCheck2: 'npm run lint' });
+		const lines = refusal().split('\n');
+		expect(lines).toEqual([
+			'factory.json: Unrecognized key: "quickCheck2"',
+			`factory.json: "quickCheck2" may need a newer Nightjar than ${running}; upgrade it, or remove the key`
+		]);
+	});
+
+	it('names the version it is handed', () => {
+		write({ ...VALID, later: true });
+		expect(() => loadConfig(root, '1.2.3')).toThrow(/may need a newer Nightjar than 1\.2\.3;/);
+	});
+
+	it('names every unknown key in one line, nested ones too', () => {
+		write({
+			...VALID,
+			later: 1,
+			review: { enabled: true, deeper: 2 },
+			sources: { a: { type: 'webhook', template: 't', secret: 'x' } }
+		});
+		const message = refusal();
+		expect(message).toMatch(/^factory\.json: review: Unrecognized key: "deeper"$/m);
+		const lines = extra(message);
+		expect(lines).toHaveLength(1);
+		for (const key of ['later', 'deeper', 'secret']) expect(lines[0]).toContain(`"${key}"`);
+		expect(lines[0]).toContain(`may need a newer Nightjar than ${running};`);
+		expect(lines[0]).toMatch(/remove the keys$/);
+	});
+
+	it('says nothing more when another fault comes with it', () => {
+		for (const other of [{ check: 3 }, { allowedCommands: undefined }, { check: undefined }]) {
+			write({ ...VALID, ...other, later: 1 });
+			const message = refusal();
+			expect(message).toContain('Unrecognized key: "later"');
+			expect(extra(message)).toEqual([]);
+		}
+	});
+
+	it('says nothing more when the unknown key is nested and a fault is elsewhere', () => {
+		write({ ...VALID, check: 3, review: { deeper: 2 } });
+		expect(extra(refusal())).toEqual([]);
+	});
+
+	it('leaves a valid factory.json and one that is not JSON as they were', () => {
+		write(VALID);
+		expect(() => loadConfig(root, running)).not.toThrow();
+		writeFileSync(join(root, 'factory.json'), '{ nope');
+		const message = refusal();
+		expect(message).toMatch(/^factory\.json is not JSON: /);
+		expect(extra(message)).toEqual([]);
 	});
 });
 
