@@ -143,7 +143,7 @@ function ordered(lines: readonly Line[]): Line[] {
 function troubleTitle(t: Trouble, b: Build, input: FleetInput): string {
 	if (t === 'stuck')
 		return `No Logbook entry or log line for ${elapsed(input.limits.stuckMs)} or more`;
-	return `Sessions of the running work cost ${dollars(b.sessionUsd ?? 0)} of their ${dollars(b.capUsd ?? 0)} cap, more than ${String(Math.round(input.limits.costlyShare * 100))}%`;
+	return `The running work has cost about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap, the Session in flight estimated from its log: more than ${String(Math.round(input.limits.costlyShare * 100))}%`;
 }
 
 // A Build's state with its mark, and a trouble beside it with a mark of its own shape and its word, so no trouble is told by its hue alone

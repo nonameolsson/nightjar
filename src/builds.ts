@@ -2,6 +2,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
+import { liveUsd } from './live-cost.js';
 import { everyLogbook } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
@@ -46,9 +47,9 @@ export interface Build {
 	readonly pullUrl: string | null;
 	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's log file, and the start of the step the Slot is in; null otherwise, and where no file gives a time
 	readonly lastActivityAt: string | null;
-	// only while Building: what the Sessions of the running work have cost, as the ledger holds them (a Session's line is written when it ends, so the Session in flight is not in it yet); null otherwise
+	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its log's token usage (src/live-cost.ts); null otherwise
 	readonly sessionUsd: number | null;
-	// only while Building: the most that work's Sessions may cost, where `BuildsOptions.capOf` gives it; null otherwise
+	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
 }
 
@@ -223,12 +224,16 @@ function lastActivity(
 	return known.length === 0 ? null : new Date(Math.max(...known)).toISOString();
 }
 
-// What the running work's Sessions have cost: a Ticket's own Sessions since the Feature began (its cap holds across the Quick and fix rounds, each a step of its own), else the Sessions since the step began.
-function workUsd(slot: Building, own: readonly Spent[]): number {
+// What the running work has cost so far: a Ticket's own ended Sessions since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else the ended Sessions since the step began, and the running Session's spend as its log estimates it (src/live-cost.ts), which the ledger learns only when it ends. The running Session's own ledger line is left out, so a Session that just ended is not counted twice.
+function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const since = Date.parse(slot.ticket === null ? slot.startedAt : featureStart(slot));
-	return own
+	const ended = own
 		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
+		.filter((s) => s.session !== slot.session)
 		.reduce((sum, s) => sum + s.costUsd, 0);
+	const running =
+		slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
+	return ended + running;
 }
 
 const kindOfStep = (step: string): BuildKind => {
@@ -339,7 +344,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				reason,
 				pullUrl: piece.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
-				sessionUsd: live ? workUsd(slot.build, own) : null,
+				sessionUsd: live ? workUsd(root, slot.build, own) : null,
 				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null
 			});
 		});

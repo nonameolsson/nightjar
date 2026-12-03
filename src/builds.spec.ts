@@ -337,6 +337,50 @@ describe('the Builds of a repo', () => {
 		expect(caps).toEqual(['build']);
 	});
 
+	it('adds the running Session, estimated from its log, and counts its ledger line once when it ends', () => {
+		started('22', 0);
+		const own = { ...slot('22', 'build', 'live-22'), ticket: '9' };
+		record(ledgerPath(root), {
+			at: t(95),
+			repo: 'o/app',
+			feature: '22',
+			ticket: '9',
+			branch: 'factory/22',
+			step: 'build',
+			session: 'earlier',
+			costUsd: 3,
+			outcome: 'failed'
+		});
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		// a million output tokens on Claude Opus 5.5 is $20
+		writeFileSync(
+			join(root, '.factory', 'logs', 'live-22.jsonl'),
+			JSON.stringify({
+				type: 'assistant',
+				message: { id: 'm1', model: 'claude-opus-5-5', usage: { output_tokens: 1_000_000 } }
+			}) + '\n'
+		);
+		status().doing(own);
+		const read = () =>
+			readBuilds(root, readFactory(root, { now: () => now, alive: () => true }), {
+				capOf: () => 30
+			})[0];
+		expect(read()).toMatchObject({ state: 'building', sessionUsd: 23, capUsd: 30 });
+		// the Session ended and its line is in the ledger, while the Slot still names it
+		record(ledgerPath(root), {
+			at: t(99),
+			repo: 'o/app',
+			feature: '22',
+			ticket: '9',
+			branch: 'factory/22',
+			step: 'build',
+			session: 'live-22',
+			costUsd: 20,
+			outcome: 'ok'
+		});
+		expect(read()?.sessionUsd).toBe(23);
+	});
+
 	it("says the Feature's latest Logbook entry when the running Session has no line yet", () => {
 		started('8', 0);
 		log('8', 3, { kind: 'ticketStarted' }, { ticket: '81' });

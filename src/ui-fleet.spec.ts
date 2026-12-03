@@ -506,7 +506,7 @@ describe('the Fleet puts problems first', () => {
 				'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 			);
 			expect(rowOf(page, '61', 1)).toContain(
-				'title="Sessions of the running work cost $13.00 of their $15.00 cap, more than 80%"'
+				'title="The running work has cost about $13.00 of its $15.00 cap, the Session in flight estimated from its log: more than 80%"'
 			);
 		});
 
