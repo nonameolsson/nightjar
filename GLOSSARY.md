@@ -169,7 +169,7 @@ What a person or a check said on a Feature's draft pull request that Nightjar ma
 _Avoid_: review notes, PR comments, change requests
 
 **Feedback round**:
-A Session that answers the unanswered trusted Feedback on a Feature's open draft pull request, run before the review when the Feature gets the Go again, or under `--watch` and `--once` with no Go when a trusted reviewer requested changes since the branch's last `Factory-Feedback` commit. Such an automatic round's commit names the request in a `Factory-Feedback-Asked` trailer; a pull request gets 5 of them, and after that only a Go starts another round. It goes through the check and its fix rounds and lands as one commit whose `Factory-Feedback` trailer names the Feedback it answered, and Nightjar replies to each one with that commit. A round that fails is thrown away, and the Feature gets needs info.
+A Session that answers the unanswered trusted Feedback on a Feature's open draft pull request, run before the review when the Feature gets the Go again, or under `--watch` and `--once` with no Go when a trusted reviewer requested changes since the branch's last `Factory-Feedback` commit, or once a person picked a Choice on every person's issue of the last Review. Such an automatic round's commit names the request, or the last pick, in a `Factory-Feedback-Asked` trailer; a pull request gets 5 of them, and after that only a Go starts another round. It goes through the check and its fix rounds and lands as one commit whose `Factory-Feedback` trailer names the Feedback it answered, and Nightjar replies to each one with that commit. A round that fails is thrown away, and the Feature gets needs info; one that changes no file fails, unless every piece it answered is a pick of a Choice.
 _Avoid_: review round, PR fix, follow-up
 
 **Preflight**:
@@ -191,6 +191,10 @@ _Avoid_: intent review, correctness review, acceptance check
 **Review thread**:
 A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
+
+**Choice**:
+One of the 2 to 4 ways a Review offers to settle a person's issue, each a label and what follows from it, lettered **A** onward with the one the Review recommends always **A**. A person picks one by replying with its letter first (in the Review thread, or `N` and the letter for a `Decision N` comment on an issue with no line), the rest of the reply a note; a pick is Feedback, and the latest trusted pick on an issue wins until a Feedback round answers it. Once every person's issue of the last Review has a pick, a Feedback round starts with no Go; a round of picks alone may change no file. Every later Review is told each settled issue and its pick, and does not raise it again (ADR 0020).
+_Avoid_: option, answer, vote, pick (as a noun)
 
 **Review round**:
 A Session that answers the Review's issues a Session should fix on a complete Feature before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and a Review with only those runs none. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for, a person's issues too, is shown on the pull request, and the Feature gets needs a person.
