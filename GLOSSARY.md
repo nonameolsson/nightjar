@@ -128,6 +128,14 @@ _Avoid_: board, backlog, issue system
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
 
+**Rate limit**:
+A Tracker's or Code host's refusal to answer any more requests until a time it names. It pauses the run; it is never a fault in the Feature.
+_Avoid_: throttle, quota error, API limit
+
+**Pause**:
+The run taking no new work until a time, on the day's spend, the plan's usage limit or a Rate limit. The Features it was building keep the Go and their branches.
+_Avoid_: hold, suspend, wait, throttle
+
 **Check**:
 The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, and a Ticket whose check stays red stops the run.
 _Avoid_: CI, tests, gate (the gate is how its output is read)
