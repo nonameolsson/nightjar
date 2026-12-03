@@ -39,6 +39,10 @@ The module map is `docs/architecture.md`. The rules that are not visible from th
 
 Write the PR body with the `pr` skill.
 
+### Skill updates
+
+The skills in `.claude/skills/` change only through a reviewed pull request; Impeccable's update arrives weekly from `.github/workflows/update-impeccable.yml`. When a skill offers to update itself (Impeccable's `UPDATE_AVAILABLE`), tell the person the update comes as that pull request (or from running the workflow in the Actions tab), and go on with the task.
+
 ### Issue tracker
 
 GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person asks why a Feature's build went wrong, or asks you to rebase or fix a Feature's branch, see `docs/agents/diagnosing-a-build.md`.
