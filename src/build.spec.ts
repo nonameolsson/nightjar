@@ -7011,6 +7011,18 @@ describe('a Review round', () => {
 		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
 	});
 
+	it("with review.fixRounds 0 stays advisory on a person's issues too: they go on the pull request, but hand no one the Feature, and nothing is approved", async () => {
+		const world = makeWorld();
+		changesFor(world, 9, [CALL]);
+
+		await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 0 })), '1');
+		expect(kinds(world)).toEqual(['build', 'build', 'review']);
+		expect(world.tracker.signalsOf('1')).not.toContain('human');
+		expect(world.tracker.said('1').join('\n')).not.toContain('Waiting on you');
+		expect(world.host.reviews[0]?.body).toContain("Pick a cache size. (a person's to settle)");
+		expect(publishMarkOf(body(world))).toEqual({ complete: true, approved: false });
+	});
+
 	it('gives a round the issues a Session should fix of both axes, and runs both again after it', async () => {
 		const world = makeWorld();
 		const STYLE: ReviewIssue = { file: 'src/marks.ts', line: 1, problem: 'Tabs.', fix: 'agent' };
