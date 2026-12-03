@@ -1,10 +1,7 @@
 // The `nightjar` command.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs, platformProblem, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
@@ -79,17 +76,7 @@ import { openWorktree, worktreesFor } from './worktree.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
-
-// where this Nightjar is installed or checked out: src/ and dist/ both sit one level down
-const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
-
-// package.json sits at PACKAGE_DIR from both src/ and dist/
-function packageVersion(): string {
-	const pkg = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8')) as {
-		version: string;
-	};
-	return pkg.version;
-}
+import { PACKAGE_DIR, packageVersion } from './version.js';
 
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((done) => {
@@ -154,6 +141,10 @@ export interface Host {
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
 	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
 	readonly now?: () => Date;
+	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
+	readonly alive?: (pid: number) => boolean;
+	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
+	readonly followPoll?: () => Promise<void>;
 }
 
 export async function runNightjar(
@@ -324,6 +315,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// the Home repo's, which every repo the run builds in agrees with
 			signals: config.signals,
 			...(parts.rules === null ? {} : { rules: parts.rules }),
+			reviewFiles: {
+				...(own.review?.standards === undefined ? {} : { standards: own.review.standards }),
+				...(own.rules === undefined ? {} : { rules: own.rules })
+			},
 			...(own.plugins === undefined ? {} : { plugins: own.plugins }),
 			defaults: { model: own.model, effort: own.effort },
 			review: own.review,

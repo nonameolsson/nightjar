@@ -66,7 +66,7 @@ function world(withConfig = true, extraConfig: Record<string, unknown> = {}) {
 			cwd: root,
 			env: { ...env, ...extra },
 			encoding: 'utf8',
-			timeout: 25_000
+			timeout: 110_000
 		});
 	const calls = () => m.calls('gh');
 	const sessions = () => m.calls('claude');

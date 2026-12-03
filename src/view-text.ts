@@ -132,12 +132,32 @@ export function runState(view: FactoryView): RunState {
 	}
 }
 
-// The titles the view knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events.
-export function titlesOf(view: FactoryView): ReadonlyMap<string, string> {
+// What titlesOf reads of the Tracker's last read: the Features it listed, each by its id and title.
+interface Listed {
+	readonly shelf?: { readonly features: readonly Titled[] } | null;
+	readonly waiting?: readonly Titled[];
+	readonly queue?: readonly Titled[];
+}
+interface Titled {
+	readonly id: string;
+	readonly title?: string;
+}
+
+// The titles the view knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events; then, for a Feature none of them names, the Tracker's last read (`listed`), as the Board names it.
+export function titlesOf(
+	view: FactoryView,
+	listed: Listed | null = null
+): ReadonlyMap<string, string> {
 	const titles = new Map<string, string>();
 	const put = (id: string, title: string | undefined) => {
 		if (title !== undefined && title !== '') titles.set(id, title);
 	};
+	for (const f of [
+		...(listed?.shelf?.features ?? []),
+		...(listed?.waiting ?? []),
+		...(listed?.queue ?? [])
+	])
+		put(f.id, f.title);
 	for (const done of view.completed) put(done.event.feature, done.event.title);
 	for (const item of view.status?.waitingOnYou?.items ?? [])
 		if (item.kind === 'feature') put(item.id, item.title);

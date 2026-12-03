@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
+import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
 import type { Decision, Place } from './logbook.js';
+import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
 import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
 
@@ -195,6 +196,102 @@ describe('the parts of a build on its Logbook page', () => {
 		expect(about).not.toContain('reviewRound');
 	});
 
+	describe('a Review of two axes', () => {
+		const axisRun = (
+			axis: ReviewAxis,
+			how: 'approve' | 'changes' | 'unfinished' | 'skipped',
+			costUsd = 0.5
+		): ReviewAxisRun => {
+			const id = `${axis}-${String(minute)}`;
+			const logged: LoggedSession = {
+				id,
+				at: at(),
+				kind: 'review',
+				ticket: null,
+				outcome: how === 'unfinished' ? 'failed: it broke' : how,
+				costUsd,
+				durationMs: 60_000,
+				transcript: '/dev/null',
+				axis
+			};
+			if (how === 'skipped') return { axis, sessions: [], skipped: true };
+			return {
+				axis,
+				sessions: [logged],
+				skipped: false,
+				entry: {
+					at: at(),
+					feature: '9',
+					kind: 'review',
+					axis,
+					verdict: how === 'unfinished' ? null : how,
+					summary: null,
+					issues:
+						how === 'changes' ? [{ file: 'src/a.ts', problem: 'bad', fix: 'agent' as const }] : []
+				}
+			};
+		};
+		const review = (...axes: ReviewAxisRun[]): LogbookItem => ({
+			kind: 'review',
+			review: { at: at(), axes }
+		});
+
+		it('is one item of the Review part, standing as the Review as a whole does', () => {
+			const standing = (...axes: ReviewAxisRun[]) =>
+				shape(book(decision({ kind: 'ticketStarted', ticket: '1' }), review(...axes))).at(-1);
+			expect(standing(axisRun('standards', 'approve'), axisRun('spec', 'approve'))).toEqual({
+				name: 'Review',
+				state: 'done',
+				said: 'approved',
+				visits: 1,
+				items: 1
+			});
+			expect(standing(axisRun('standards', 'changes'), axisRun('spec', 'approve'))).toMatchObject({
+				state: 'neutral',
+				said: 'asked for changes'
+			});
+			// an axis that did not finish holds the Review back from approving, as Nightjar's verdict does
+			expect(
+				standing(axisRun('standards', 'unfinished'), axisRun('spec', 'approve'))
+			).toMatchObject({ state: 'neutral', said: 'asked for changes' });
+			expect(
+				standing(axisRun('standards', 'unfinished'), axisRun('spec', 'unfinished'))
+			).toMatchObject({ state: 'failed', said: 'did not finish' });
+			// a skipped axis holds nothing back
+			expect(standing(axisRun('standards', 'skipped'), axisRun('spec', 'approve'))).toMatchObject({
+				state: 'done',
+				said: 'approved'
+			});
+		});
+
+		it('puts a fix round after it with the Review rounds, and counts a Review that ran again as a round, not each axis', () => {
+			const rounds = book(
+				review(axisRun('standards', 'changes'), axisRun('spec', 'approve')),
+				session({ kind: 'fix', ticket: null, outcome: 'round 1' }),
+				review(axisRun('standards', 'approve'), axisRun('spec', 'approve'))
+			);
+			expect(shape(rounds).map((p) => [p.name, p.said])).toEqual([
+				['Review', 'approved'],
+				['Review rounds', 'round 1']
+			]);
+			const card = runCard(partsOf(rounds, null), () => '');
+			// two Reviews are two rounds, though four Sessions ran
+			expect(card).toContain('2 rounds');
+			expect(card).not.toContain('4 rounds');
+			expect(card).toContain('4 Sessions');
+		});
+
+		it('counts the cost card once for each Review, and every Session in its time and dollars', () => {
+			const about = aboutCard(
+				book(review(axisRun('standards', 'changes', 0.25), axisRun('spec', 'approve', 0.5))),
+				(at) => at
+			);
+			expect(about).toContain('Review <span>× 1</span>');
+			expect(about).toContain('$0.75');
+			expect(about).toContain('2m 00s in Sessions');
+		});
+	});
+
 	it('shows a build before the Logbook kept decisions by its Sessions, each part standing as its last Session ended', () => {
 		const old: LogbookView = {
 			...book(session(), session({ kind: 'fix', outcome: 'round 1 gave up' })),
@@ -233,6 +330,158 @@ describe('the run card', () => {
 		expect(runCard([], entries)).toBe('');
 	});
 
+	it('rings the part building now and no other, and tags each row with how its part stands', () => {
+		const live = { kind: 'building', ticket: '2', step: 'build' } as Building;
+		const failed = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'fault', ticket: '1', place: 'commit', why: 'boom', passing: false })
+		);
+		const card = runCard(partsOf(failed, live), entries);
+		expect(card.match(/<rect class="wm-run"/g)).toHaveLength(1);
+		expect(card).toMatch(
+			/<g class="lb-is-live lb-now"><a [^>]*><title>Ticket #2<\/title><rect class="wm-run"/
+		);
+		// the build went on to Ticket #2, so Ticket #1's failure is one it got past
+		expect(card).toContain('<tr class="lb-is-failed lb-past"><td><a href="#part-1"');
+		expect(card).toContain('<tr class="lb-is-live"><td><a href="#part-2"');
+		const stopped = runCard(partsOf(failed, null), entries);
+		expect(stopped).not.toContain('wm-run');
+		expect(stopped).toContain('<tr class="lb-is-failed"><td><a href="#part-1"');
+	});
+
+	it('quiets a failure the build got past, keeps a failure that ended it loud, and opens on the one that ended it', () => {
+		// Start's setup failed, then the Ticket was built and the pull request opened
+		const recovered = book(
+			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+			decision({ kind: 'setup', command: 'npm ci', ok: false }),
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({ kind: 'pullOpened', url: 'https://example.test/pull/9', created: true })
+		);
+		const parts = partsOf(recovered, null);
+		expect(parts.map((p) => [p.name, p.state, p.past])).toEqual([
+			['Start', 'failed', true],
+			['Ticket #1', 'done', false],
+			['Draft pull request', 'done', false]
+		]);
+		const card = runCard(parts, entries);
+		expect(card).toContain('<g class="lb-is-failed lb-past"><a href="#part-1"');
+		expect(card).toContain('<tr class="lb-is-failed lb-past"><td><a href="#part-1"');
+		expect(card).toContain('data-first="part-3"');
+		// a part done before the failure does not get the build past it: Ticket #1 was thrown away after Ticket #2 was built, and nothing moved on
+		const ended = book(
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '2' }),
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '3' })
+		);
+		const endedParts = partsOf(ended, null);
+		expect(endedParts.map((p) => [p.name, p.state, p.past])).toEqual([
+			['Ticket #2', 'done', false],
+			['Ticket #1', 'failed', false],
+			['Ticket #3', 'neutral', false]
+		]);
+		const endedCard = runCard(endedParts, entries);
+		expect(endedCard).toContain('<g class="lb-is-failed"><a href="#part-2"');
+		expect(endedCard).toContain('<tr class="lb-is-failed"><td><a href="#part-2"');
+		expect(endedCard).toContain('data-first="part-2"');
+	});
+
+	it('says in words what came of a failure the build got past: passed when the Logbook shows it ran again, else went on', () => {
+		// the Start's own setup ran again and passed
+		const rerun = book(
+			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow: null }),
+			decision({ kind: 'setup', command: 'npm ci', ok: false }),
+			decision({ kind: 'setup', command: 'npm ci', ok: true }),
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		const passed = partsOf(rerun, null);
+		expect(passed[0]?.then).toBe('then passed');
+		expect(passed[1]?.then).toBeNull();
+		const card = runCard(passed, entries);
+		// the box says it on a line of its own, the row and the panel in one
+		expect(card).toContain('>setup failed, </tspan><tspan class="wm-who wm-then" x="');
+		expect(card).toContain('>then passed </tspan>');
+		expect(card).toContain('</svg> setup failed, then passed</td>');
+		const opened = card.replace(
+			' id="part-1" aria-label="Start" hidden',
+			' id="part-1" aria-label="Start"'
+		);
+		expect(opened).toContain('<p class="wf-box-who">');
+		expect(opened).toMatch(/<p class="wf-box-who"><svg[^]*?<\/svg>setup failed, then passed<\/p>/);
+		// a Ticket thrown away which the build went on past, with no run of its own again
+		const onward = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '2' })
+		);
+		const went = partsOf(onward, null);
+		expect(went[0]?.then).toBe('then went on');
+		expect(runCard(went, entries)).toContain('</svg> thrown away, then went on</td>');
+		// a failure that ended the build says nothing more
+		const ended = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'thrownAway', branch: 'b', why: 'red', ticket: '1' })
+		);
+		expect(partsOf(ended, null)[0]?.then).toBeNull();
+		expect(runCard(partsOf(ended, null), entries)).not.toContain('then ');
+	});
+
+	it('shows the running Session of the part building now, never a zero: running, its ticking time, and its cost when it ends', () => {
+		const live = {
+			kind: 'building',
+			ticket: '2',
+			step: 'build',
+			startedAt: '2026-01-01T10:00:00.000Z'
+		} as Building;
+		const started = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '2' })
+		);
+		const card = runCard(partsOf(started, live), entries);
+		const panel = card.split('id="part-2"')[1] ?? '';
+		expect(panel).toContain('<dt>Sessions</dt><dd>1 running</dd>');
+		expect(panel).toContain('<dt>Cost</dt><dd>known when it ends</dd>');
+		expect(panel).toContain(
+			'<dt>Time in Sessions</dt><dd><time data-since="2026-01-01T10:00:00.000Z"></time> running</dd>'
+		);
+		expect(panel).toContain('<dt>Rounds</dt><dd>1</dd>');
+		expect(panel).not.toContain('$0.00');
+		expect(panel).not.toContain('<dd>0</dd>');
+		expect(panel).not.toContain('<dd>none</dd>');
+		expect(card).toContain('>Session running</tspan>');
+		const row = card.match(/<tr class="lb-is-live">.*?<\/tr>/)?.[0] ?? '';
+		expect(row).toContain('<td>1 running</td><td>known when it ends</td>');
+		expect(row).toContain('<time data-since="2026-01-01T10:00:00.000Z"></time> running');
+		// with Sessions done in it already, it counts them and their cost, and the running one beside them
+		const again = book(
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			session({ ticket: '2', costUsd: 1.2, durationMs: 360_000 }),
+			decision({ kind: 'checkRed', report: 'x', round: 1, rounds: 3, ticket: '2' })
+		);
+		const fixing = { ...live, step: 'fix' } as Building;
+		const more = runCard(partsOf(again, fixing), entries);
+		expect(more).toContain('<dt>Sessions</dt><dd>1 done, 1 running</dd>');
+		expect(more).toContain('<dt>Cost</dt><dd>$1.20, more when it ends</dd>');
+		expect(more).toContain(
+			'<dt>Time in Sessions</dt><dd>6m 00s done, <time data-since="2026-01-01T10:00:00.000Z"></time> running</dd>'
+		);
+		expect(more).toContain('>1 done, 1 running</tspan>');
+	});
+
+	it('writes every figure in a part as a digit', () => {
+		const card = runCard(partsOf(whole(), null), entries);
+		expect(card).toContain('<dt>Rounds</dt><dd>1</dd>');
+		expect(card).not.toContain('<dd>one</dd>');
+	});
+
 	it('draws each state with a mark of its own shape, and says it in words', () => {
 		const card = runCard(partsOf(whole(), null), entries);
 		expect(card).toMatch(/<circle class="lb-done"/);
@@ -246,12 +495,40 @@ describe('the run card', () => {
 		const parts = partsOf(whole(), null);
 		const said = () => 'Draft pull request opened';
 		expect(standingLine(parts, whole(), null, said)).toContain(
-			'<strong>Pull request open</strong> Draft pull request opened'
+			'<strong>Pull request open</strong> <span>Draft pull request opened'
 		);
 		expect(standingLine(parts, whole(), 'Ticket 2 of 3', said)).toContain(
-			'<strong>Building now</strong> Ticket 2 of 3'
+			'<strong>Building now</strong> <span>Ticket 2 of 3'
 		);
 		expect(standingLine([], book(), null, said)).toBe('');
+	});
+
+	it('names a build handed to a person by its Standing, Waiting on you', () => {
+		const handed = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' })
+		);
+		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed to a person');
+		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed to a person');
+		expect(line).not.toContain('Waiting on a person');
+	});
+
+	it('ends Waiting on you with the Answer its Board card gives, and no other line with it', () => {
+		const answer = '<a class="act ext" href="https://example.test/issues/1">Answer</a>';
+		const handed = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			decision({ kind: 'handed', to: 'needsInfo', why: 'asked', ticket: '1' })
+		);
+		const said = () => 'Handed to a person';
+		const line = standingLine(partsOf(handed, null), handed, null, said, '', answer);
+		expect(line).toMatch(/Handed to a person<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
+		// a build still going, or one whose pull request opened, has no Answer to give
+		expect(standingLine(partsOf(whole(), null), whole(), null, said, '', answer)).not.toContain(
+			'Answer'
+		);
+		expect(standingLine(partsOf(handed, null), handed, 'Ticket 1', said, '', answer)).not.toContain(
+			'Answer'
+		);
 	});
 
 	it('says what the build is and what its Sessions cost, by kind', () => {
@@ -262,5 +539,44 @@ describe('the run card', () => {
 		expect(about).toContain('<td>build <span>× 2</span></td><td>$2.00</td>');
 		expect(about).toContain('<td>fix round <span>× 2</span></td><td>$1.50</td>');
 		expect(about).toMatch(/Total, 7m 00s in Sessions<\/th><td>\$6\.50<\/td>/);
+		expect(about).not.toContain('running');
+	});
+
+	it('totals only the Sessions done while the Feature builds, and says the running one costs what it costs when it ends', () => {
+		const about = aboutCard(whole(), (at) => at.slice(11, 16), true);
+		expect(about).toMatch(/Total so far, 7m 00s in Sessions done<\/th><td>\$6\.50<\/td>/);
+		expect(about).toContain(
+			'<p class="wm-line">1 Session running: its cost is known when it ends.</p>'
+		);
+		// before any Session has ended, the running one is all there is
+		const started = book(decision({ kind: 'ticketStarted', ticket: '1' }));
+		expect(aboutCard(started, (at) => at, true)).toContain(
+			'<p class="wm-line">No Session has ended yet: 1 is running, and its cost is known when it ends.</p>'
+		);
+		expect(aboutCard(started, (at) => at)).toContain(
+			'<p class="wm-line">No Session has ended yet.</p>'
+		);
+	});
+
+	it('gives a part that ran no Session no empty Session figures', () => {
+		const card = runCard(partsOf(whole(), null), entries);
+		// a part's id counts from 1
+		const pull = partsOf(whole(), null).findIndex((p) => p.name === 'Draft pull request') + 1;
+		expect(pull).toBeGreaterThan(0);
+		const panel =
+			card.split(`<section class="wf-box" id="part-${String(pull)}"`)[1]?.split('</section>')[0] ??
+			'';
+		expect(panel).toContain('<dt>Sessions</dt><dd>none, so no cost</dd>');
+		expect(panel).not.toContain('<dt>Cost</dt>');
+		expect(panel).not.toContain('<dt>Time in Sessions</dt>');
+		expect(panel).not.toContain('<dd>0</dd>');
+		expect(panel).not.toContain('$0.00');
+		const row =
+			card.match(
+				new RegExp(`<tr class="[^"]*"><td><a href="#part-${String(pull)}".*?</tr>`)
+			)?.[0] ?? '';
+		expect(row).toContain('<td>none</td><td></td><td></td>');
+		// a part with Sessions keeps every figure
+		expect(card).toContain('<dt>Cost</dt>');
 	});
 });

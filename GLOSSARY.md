@@ -30,6 +30,10 @@ _Avoid_: ticket format, template
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.
 _Avoid_: dependency graph, queue
 
+**Blocking Feature**:
+Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature that blocks it directly. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges.
+_Avoid_: dependency, upstream Feature, parent Feature, prerequisite
+
 **Queue**:
 The Features assigned to a person with the Go, oldest first, that Nightjar builds as many at once as the run has Slots.
 _Avoid_: backlog, next up
@@ -78,6 +82,28 @@ _Avoid_: approved comment
 The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
+### Limits
+
+**Daily limit**:
+What a person lets Nightjar spend in one day in one repo, in their own settings. Only Nightjar spends against it, and each repo counts its own.
+_Avoid_: budget, cap (a cap is one piece of work's), quota
+
+**Usage limit**:
+What a Claude login may spend in a window, five hours or a week, set by its plan and not by Nightjar. Everything signed in with that login spends against it: Nightjar's Sessions, and the person's own use of Claude beside it.
+_Avoid_: rate limit, quota, tokens, 5-hour window, daily limit
+
+**Usage reserve**:
+The part of each Usage limit window a person keeps for their own use of Claude, which Nightjar pauses before it spends. None unless the person sets one.
+_Avoid_: headroom, buffer, margin, reserve (alone)
+
+**Rate limit**:
+How many requests the Tracker or the Code host takes from one person's login in a window, set by the host and not by Nightjar, such as GitHub's 5,000 an hour. Everything signed in as that person spends against it: the run, `nightjar ui`, `intake` and the person's own use of `gh`. Once it runs out the host refuses every request until a time it names, and the run Pauses until then. GitHub's secondary rate limit (too many requests too fast) names no time, so the run Pauses for a minute, then two, doubling on each such limit up to the usual Pause length.
+_Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
+
+**Pause**:
+The whole run waiting, taking no new work, until a limit it reached resets. Sessions already running finish, and a Feature keeps its Go. A Pause is neither a failure nor a hand-back to a person, and it always says which limit, whose, and when it goes on.
+_Avoid_: stop, stopped, blocked, waiting, throttled
+
 ### The page
 
 **Fleet**:
@@ -92,12 +118,16 @@ _Avoid_: status, stage, phase, column, state
 One Standing's group of Features on the `nightjar ui` Board (Shelf, Queue, Building, Waiting on you, Pull request, Merged), under its name and a count.
 _Avoid_: column, swimlane
 
+**Today**:
+The view `nightjar ui` lands on: three bands in order, Your move (what waits on the person), Done since you left (each Feature whose pull request opened or merged since the person last had the page in view, a window that moves on by itself), and Running (the builds in flight and the Queue).
+_Avoid_: home, dashboard, morning, overview (the Overview is another view)
+
 **Egg**:
 One Ticket's status mark on the Board: built, building, needs a person, or waiting.
 _Avoid_: dot, pip, bar
 
 **Steps bar**:
-A row of segments beside a Feature's Eggs, on its Board card and its Table row: one per stage of its latest build, in the loop's order (Preflight, Tickets, Steps, Review, Review rounds, Pull checks, Feedback), each marked passed, passed after a retry or a round, failed, running, stopped the build, not reached or not needed. The Preflight is its first stage, shown only on a build it ran in: its answer buildable is passed, questions and out of reach are stopped the build (a shape of its own, as it is no failure), and no answer is failed, though the build went on. It is read from the ledger lines of that build, so a hard build shows without opening it; a Feature the Preflight stopped has no pull request or failure to read, so its bar is read from its last Sessions.
+A row of segments beside a Feature's Eggs, on its Board card and its Table row: one per stage of its latest build, in the loop's order (Preflight, Tickets, Steps, Review, Review rounds, Pull checks, Feedback), each marked passed, passed after a retry or a round, failed, running, stopped the build, not reached or not needed. The Preflight is its first stage, shown only on a build it ran in: its answer buildable is passed, questions and out of reach are stopped the build (a shape of its own, as it is no failure), and no answer is failed, though the build went on. The Review stage reads a Review's two axes as one Review, so it is passed only when the last Review approved on every axis that ran; a Review that asked for changes leaves it failed, and one that approved after a Review round is passed after a round. It is read from the ledger lines of that build, so a hard build shows without opening it; a Feature the Preflight stopped has no pull request or failure to read, so its bar is read from its last Sessions.
 _Avoid_: pipeline, progress bar, timeline, stepper
 
 **Workflow map**:
@@ -113,6 +143,14 @@ _Avoid_: board, backlog, issue system
 **Code host**:
 The system the Feature's branch is pushed to and its draft pull request opened on, such as GitHub or Azure Repos. Set independently of the Tracker.
 _Avoid_: repo host, forge, remote
+
+**Rate limit**:
+A Tracker's or Code host's refusal to answer any more requests until a time it names. It pauses the run; it is never a fault in the Feature.
+_Avoid_: throttle, quota error, API limit
+
+**Pause**:
+The run taking no new work until a time, on the day's spend, the plan's usage limit or a Rate limit. The Features it was building keep the Go and their branches.
+_Avoid_: hold, suspend, wait, throttle
 
 **Check**:
 The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, and a Ticket whose check stays red stops the run.
@@ -147,7 +185,7 @@ What a person or a check said on a Feature's draft pull request that Nightjar ma
 _Avoid_: review notes, PR comments, change requests
 
 **Feedback round**:
-A Session that answers the unanswered trusted Feedback on a Feature's open draft pull request, run before the review when the Feature gets the Go again, or under `--watch` and `--once` with no Go when a trusted reviewer requested changes since the branch's last `Factory-Feedback` commit. Such an automatic round's commit names the request in a `Factory-Feedback-Asked` trailer; a pull request gets 5 of them, and after that only a Go starts another round. It goes through the check and its fix rounds and lands as one commit whose `Factory-Feedback` trailer names the Feedback it answered, and Nightjar replies to each one with that commit. A round that fails is thrown away, and the Feature gets needs info.
+A Session that answers the unanswered trusted Feedback on a Feature's open draft pull request, run before the review when the Feature gets the Go again, or under `--watch` and `--once` with no Go when a trusted reviewer requested changes since the branch's last `Factory-Feedback` commit, or once a person picked a Choice on every person's issue of the last Review. Such an automatic round's commit names the request, or the last pick, in a `Factory-Feedback-Asked` trailer; a pull request gets 5 of them, and after that only a Go starts another round. It goes through the check and its fix rounds and lands as one commit whose `Factory-Feedback` trailer names the Feedback it answered, and Nightjar replies to each one with that commit. A round that fails is thrown away, and the Feature gets needs info; one that changes no file fails, unless every piece it answered is a pick of a Choice.
 _Avoid_: review round, PR fix, follow-up
 
 **Preflight**:
@@ -155,15 +193,27 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-The Session, after the last Ticket and the Steps, that reads the Feature's whole diff against its spec and the repo's rules and says approve or changes, with the issues it found. It is on unless the repo switches it off. Its findings are never Feedback.
+What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not a Session, gives the verdict: approve exactly when both axes finished and found no issue, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
+
+**Standards**:
+The Review's axis that holds the diff to the repo's rules as the base branch has them: its standards file (`review.standards`, `CODING_STANDARDS.md` when there is one), `CLAUDE.md`, `AGENTS.md` and the `rules` file. It never sees the Feature or its Tickets, so it judges the code, not the intent. It is skipped, and starts no Session, when the base branch has none of those files.
+_Avoid_: lint review, style review, conventions check
+
+**Spec**:
+The Review's axis that holds the diff to the Feature and its Tickets: does the code do what they ask, correctly, with nothing they rule out, and is that behaviour tested? Bugs are its concern. It is given none of the rules, which are Standards'.
+_Avoid_: intent review, correctness review, acceptance check
 
 **Review thread**:
 A thread on a line of the draft pull request that Nightjar starts for one issue of a Review. A person's reply in it is Feedback. A later build's Review resolves the earlier Review's threads, except one a person has replied in, which stays open until a person resolves it.
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation
 
+**Choice**:
+One of the 2 to 4 ways a Review offers to settle a person's issue, each a label and what follows from it, lettered **A** onward with the one the Review recommends always **A**. A person picks one by replying with its letter first (in the Review thread, or `N` and the letter for a `Decision N` comment on an issue with no line), the rest of the reply a note; a pick is Feedback, and the latest trusted pick on an issue wins until a Feedback round answers it. Once every person's issue of the last Review has a pick, a Feedback round starts with no Go; a round of picks alone may change no file. Every later Review is told each settled issue and its pick, and does not raise it again (ADR 0020).
+_Avoid_: option, answer, vote, pick (as a noun)
+
 **Review round**:
-A Session that answers the Review's issues on a complete Feature before the draft pull request opens, after which the Review runs again. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for is shown on the pull request, and the Feature gets needs a person.
+A Session that answers the Review's issues a Session should fix on a complete Feature before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and a Review with only those runs none. It may decline an issue with a reason, which the next Review sees. A build gets a set number of them; what the last Review still asks for, a person's issues too, is shown on the pull request, and the Feature gets needs a person.
 _Avoid_: review fix, self-fix, second pass
 
 **Publish**:
@@ -175,8 +225,12 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job, trace
+
+**Helper**:
+A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review and the Retro.
+_Avoid_: agent, subagent, worker, sub-session
 
 **Move**:
 One thing the Coding agent does in a Session: a stretch of its own words, or one call of a tool with what came back. A Session is its Moves, in order.
@@ -199,7 +253,7 @@ A Build that is Building and whose running work has spent more than a set share 
 _Avoid_: expensive, over budget
 
 **Logbook**:
-Every Session Nightjar spent on a Feature, and each decision it made between them, in order. It stays on the person's machine.
+Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session. It stays on the person's machine.
 _Avoid_: log, run log, build log, history, timeline, attach, tail
 
 **Retro**:

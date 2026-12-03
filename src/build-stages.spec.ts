@@ -12,6 +12,7 @@ const line = (
 		readonly costUsd?: number;
 		readonly failure?: Entry['failure'];
 		readonly answer?: Entry['answer'];
+		readonly axis?: Entry['axis'];
 	} = {}
 ): StageLine => ({
 	step,
@@ -20,7 +21,8 @@ const line = (
 	session: o.session ?? `s-${step}`,
 	costUsd: o.costUsd ?? 1,
 	...(o.failure === undefined ? {} : { failure: o.failure }),
-	...(o.answer === undefined ? {} : { answer: o.answer })
+	...(o.answer === undefined ? {} : { answer: o.answer }),
+	...(o.axis === undefined ? {} : { axis: o.axis })
 });
 
 // each stage's state, by name, in the bar's order
@@ -313,6 +315,86 @@ describe('buildStages', () => {
 		]);
 		const twice = [...lines, line('reviewRound', 'fixed', { session: 'rr2' })];
 		expect(buildStages(twice, { end: 'pull' })[3]?.state).toBe('retried');
+	});
+
+	describe('a Review of two axes', () => {
+		const built = line('build', 'built');
+		const axis = (
+			which: 'standards' | 'spec',
+			outcome: string,
+			o: Parameters<typeof line>[2] = {}
+		) => line('review', outcome, { session: `${which}-${outcome}`, axis: which, ...o });
+		const review = (lines: StageLine[], how: Parameters<typeof buildStages>[1] = { end: 'pull' }) =>
+			buildStages([built, ...lines], how)[2];
+
+		it('counts as one Review, and as passed when both axes approved', () => {
+			const got = review([axis('standards', 'approve', { costUsd: 2 }), axis('spec', 'approve')]);
+			// two Sessions and their cost, as one Review, which did not need a round
+			expect(got).toEqual({
+				stage: 'review',
+				state: 'passed',
+				sessions: 2,
+				usd: 3,
+				reviews: 1
+			});
+		});
+
+		it('is not passed when an axis asked for changes, and none of the rounds fixed it', () => {
+			expect(review([axis('standards', 'changes'), axis('spec', 'approve')])?.state).toBe('failed');
+			expect(review([axis('standards', 'approve'), axis('spec', 'changes')])?.state).toBe('failed');
+		});
+
+		it('is passed after a round when the next Review approved on both axes, and counts two Reviews', () => {
+			const got = review([
+				axis('standards', 'changes', { session: 's1' }),
+				axis('spec', 'approve', { session: 'p1' }),
+				line('reviewRound', 'fixed', { session: 'rr' }),
+				axis('spec', 'approve', { session: 'p2' }),
+				axis('standards', 'approve', { session: 's2' })
+			]);
+			// the round's own Session is in the Review rounds stage, so the Review's four Sessions make two Reviews
+			expect(got).toMatchObject({ state: 'retried', sessions: 4, reviews: 2 });
+		});
+
+		it('is not passed when the Review after the last round still asked for changes', () => {
+			const got = review([
+				axis('standards', 'changes', { session: 's1' }),
+				axis('spec', 'approve', { session: 'p1' }),
+				line('reviewRound', 'fixed', { session: 'rr' }),
+				axis('standards', 'approve', { session: 's2' }),
+				axis('spec', 'changes', { session: 'p2' })
+			]);
+			expect(got).toMatchObject({ state: 'failed', reviews: 2 });
+		});
+
+		it('passes a Review that has Spec only, as Standards was skipped and ran no Session', () => {
+			expect(review([axis('spec', 'approve')])).toMatchObject({
+				state: 'passed',
+				sessions: 1,
+				reviews: 1
+			});
+		});
+
+		it('counts an axis retried after a passing fault as the same Review, passed after a retry', () => {
+			const got = review([
+				axis('standards', 'failed: overloaded', { session: 's1', failure: 'passing' }),
+				axis('spec', 'approve'),
+				axis('standards', 'approve', { session: 's2' })
+			]);
+			expect(got).toMatchObject({ state: 'retried', sessions: 3, reviews: 1 });
+		});
+
+		it('fails when an axis did not finish, and when its last try was a passing fault with no retry', () => {
+			const lost = axis('standards', 'failed: it broke', { failure: 'lasting' });
+			expect(review([lost, axis('spec', 'approve')])?.state).toBe('failed');
+			const gone = axis('standards', 'failed: overloaded', { session: 's1', failure: 'passing' });
+			expect(review([gone, axis('spec', 'approve')])?.state).toBe('failed');
+		});
+
+		it('leaves a Review before the axes as it was: a line that asked for changes passed, and says no Reviews', () => {
+			const got = review([line('review', 'changes', { session: 'old' })]);
+			expect(got).toEqual({ stage: 'review', state: 'passed', sessions: 1, usd: 1 });
+		});
 	});
 
 	it('marks a Step that took a second round, and a second Pull-check fix, as passed after a round', () => {

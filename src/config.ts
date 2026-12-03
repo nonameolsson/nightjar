@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
+import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
 export class ConfigError extends Error {}
 
@@ -424,6 +425,14 @@ const Gate = z
 export const ConfigSchema = z
 	.strictObject({
 		$schema: z.string().optional(),
+		nightjar: z
+			.string()
+			.regex(RELEASE_VERSION, 'must be a plain version such as "0.9.3" (three numbers, no range)')
+			.optional()
+			.meta({
+				description:
+					'The lowest Nightjar version this file needs, as X.Y.Z. A Nightjar older than it stops at the config check and says so. `nightjar init` writes the version that wrote the file.'
+			}),
 		tracker: z
 			.discriminatedUnion('type', [GitHubTracker, AzureDevOpsTracker, adapterModule('Tracker')], {
 				error: missingOr('name the Tracker')
@@ -498,6 +507,10 @@ export const ConfigSchema = z
 				}),
 				effort: effortField.meta({
 					description: "The review session's own effort; else the default effort"
+				}),
+				standards: z.string().regex(/\S/, 'a standards file path is empty').optional().meta({
+					description:
+						'The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the checkout lacks stops Nightjar at start, and one the base branch lacks fails the Review.'
 				}),
 				fixRounds: z
 					.number()
@@ -682,7 +695,7 @@ export const ConfigSchema = z
 	)
 	.meta({ title: 'Nightjar factory.json' });
 
-export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema'> & {
+export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema' | 'nightjar'> & {
 	readonly signals: SignalNames;
 };
 
@@ -695,6 +708,18 @@ export function configJsonSchema(): object {
 // schema/factory.schema.json as npm run schema writes it, compared as text so the committed file never drifts in key order.
 export function configJsonSchemaText(): string {
 	return `${JSON.stringify(configJsonSchema(), null, '\t')}\n`;
+}
+
+// Refuses a review.standards the checkout lacks, at start, as a rules file that cannot be read is: else every Review's Standards axis fails on it, and no build is approved.
+// The Review reads the file from the base branch; this reads the checkout, which a run keeps on the base branch.
+export function checkReviewStandards(root: string, config: Config): void {
+	const standards = config.review?.standards;
+	if (standards === undefined) return;
+	try {
+		readFileSync(join(root, standards), 'utf8');
+	} catch {
+		throw new ConfigError(`${CONFIG_FILE}: review.standards: cannot read ${standards} in ${root}`);
+	}
 }
 
 // The repo's CLAUDE.md and AGENTS.md, then the rules file factory.json names, each under its file name; null when there is none.
@@ -726,8 +751,33 @@ const readIfThere = (path: string): string | null => {
 export const where = (path: readonly PropertyKey[]) =>
 	path.length === 0 ? '' : `${path.map(String).join('.')}: `;
 
+// The line after the list when every fault is a key this Nightjar does not know: the key may only be newer than it.
+// With any other fault in the mix there is none, as a wrong value may be the real fault.
+function newerKeysLine(issues: readonly z.core.$ZodIssue[], version: string): string | null {
+	const keys: string[] = [];
+	for (const issue of issues) {
+		if (issue.code !== 'unrecognized_keys') return null;
+		for (const key of issue.keys) if (!keys.includes(key)) keys.push(key);
+	}
+	if (keys.length === 0) return null;
+	const named = keys.map((key) => `"${key}"`).join(', ');
+	return `${CONFIG_FILE}: ${named} may need a newer Nightjar than ${version}; upgrade it, or remove the ${keys.length === 1 ? 'key' : 'keys'}`;
+}
+
+// The one line that stops a Nightjar older than the version factory.json's `nightjar` key names, read before the strict parse so
+// that a file with keys this Nightjar does not know gets this line and not a list of them.
+// A `nightjar` that is no plain X.Y.Z is left to the schema, which names the key.
+function tooOldLine(value: unknown, version: string): string | null {
+	if (typeof value !== 'object' || value === null) return null;
+	const needed = (value as Record<string, unknown>).nightjar;
+	if (typeof needed !== 'string' || !RELEASE_VERSION.test(needed)) return null;
+	if (!isOlder(version, needed)) return null;
+	return `${CONFIG_FILE} needs Nightjar ${needed} or newer, and this is ${version}: upgrade it (npm i -g @nonameolsson/nightjar@latest, or npm ci where it is a dev dependency)`;
+}
+
 // The repo's factory.json, or a ConfigError naming each field that is wrong.
-export function loadConfig(root: string): Config {
+// `version` is the running Nightjar's; the specs hand one in.
+export function loadConfig(root: string, version: string = packageVersion()): Config {
 	let text: string;
 	try {
 		text = readFileSync(join(root, CONFIG_FILE), 'utf8');
@@ -740,11 +790,14 @@ export function loadConfig(root: string): Config {
 	} catch (fault) {
 		throw new ConfigError(`${CONFIG_FILE} is not JSON: ${why(fault)}`);
 	}
+	const tooOld = tooOldLine(value, version);
+	if (tooOld !== null) throw new ConfigError(tooOld);
 	const parsed = ConfigSchema.safeParse(value);
 	if (!parsed.success) {
 		const lines = parsed.error.issues.map((i) => `${CONFIG_FILE}: ${where(i.path)}${i.message}`);
-		throw new ConfigError(lines.join('\n'));
+		const newer = newerKeysLine(parsed.error.issues, version);
+		throw new ConfigError((newer === null ? lines : [...lines, newer]).join('\n'));
 	}
-	const { $schema: _schema, ...config } = parsed.data;
+	const { $schema: _schema, nightjar: _nightjar, ...config } = parsed.data;
 	return config;
 }

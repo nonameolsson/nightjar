@@ -269,6 +269,21 @@
 				"name": "blip",
 				"value": "2s ease-out infinite",
 				"purpose": "The live dot's expanding ring; off under prefers-reduced-motion."
+			},
+			{
+				"name": "turn",
+				"value": "1.6s linear infinite",
+				"purpose": "The progress ring's running arc on a building card: the one loop per building Feature; the Logbook's Building now line hides it; off (and hidden) under prefers-reduced-motion."
+			},
+			{
+				"name": "march",
+				"value": "1.2s linear infinite",
+				"purpose": "The dashed ring round a Logbook map's part in flight, running round its box: the Logbook page's one loop; off under prefers-reduced-motion."
+			},
+			{
+				"name": "shuttle",
+				"value": "1.1s ease-in-out infinite alternate",
+				"purpose": "The running Steps bar segment sliding its half-fill side to side, only where a building Feature has no ring: a building card with no Tickets counted, and a building Table row; off under prefers-reduced-motion."
 			}
 		],
 		"breakpoints": [
@@ -444,7 +459,7 @@
 			"Don't use uppercase or tracked labels.",
 			"Don't shadow a card, a Mat or a box; only the modal drawer is lifted.",
 			"Don't rely on colour alone for state.",
-			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold: the page follows the machine's scheme and nothing else.",
+			"Don't add a theme, a toggle or a stored preference beyond a Mat's fold and the Key's: the page follows the machine's scheme and nothing else.",
 			"Don't add a hue outside the set of the five states plus Focus Blue."
 		]
 	}

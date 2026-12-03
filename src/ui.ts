@@ -16,15 +16,25 @@ import {
 	listLogbooks,
 	readLogbook,
 	readSession,
+	sessionsOfItems,
 	sessionSummary,
 	type FeatureTotal,
 	type LoggedSession,
 	type LogbookListing,
 	type LogbookView,
+	type ReviewPass,
 	type SessionView
 } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
-import { decisionText } from './logbook-text.js';
+import {
+	axisOutcome,
+	axisText,
+	decisionText,
+	issuesText,
+	REVIEW_TEXT,
+	reviewOutcome
+} from './logbook-text.js';
+import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
 import {
@@ -47,6 +57,7 @@ import {
 	type FleetLimits,
 	type FleetRepo
 } from './ui-fleet.js';
+import { copyCommandForSession } from './session-copy.js';
 import { NO_WEEK } from './last-week.js';
 import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
 import type {
@@ -59,7 +70,7 @@ import type {
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
-import { featureStart } from './status.js';
+import { featureStart, sessionGoing } from './status.js';
 import type { Measures } from './measures.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import {
@@ -76,6 +87,7 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
+import { pageStepLine } from './next-step.js';
 import {
 	actionOf,
 	fromAnotherSite,
@@ -125,9 +137,16 @@ import {
 	type StandingAnswer
 } from './standing.js';
 import { STATE_WORDS, untilText } from './status-note.js';
-import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './ui-logbook-map.js';
-import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
-import { keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
+import {
+	aboutCard,
+	partsOf,
+	runCard,
+	standingLine,
+	standingOf as partStandingOf,
+	type EntriesHtml
+} from './ui-logbook-map.js';
+import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
+import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
@@ -136,6 +155,8 @@ const HOST = '127.0.0.1';
 export interface Ui {
 	readonly address: string;
 	readonly port: number;
+	// the Tracker read in flight, done at once when there is none or no Tracker
+	readonly trackerRead: () => Promise<void>;
 	readonly close: () => Promise<void>;
 }
 
@@ -318,12 +339,26 @@ function waitingCount(all: Features): number | undefined {
 
 function cards(view: FactoryView, all: Features): string {
 	const status = view.status;
+	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at"; the pause itself is the header's to say
+	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
 	const spent =
 		status === null
 			? 'no spend recorded'
-			: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
+			: limit
+				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} ${dollars(status.dailyUsd)}`
+				: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
 	const waiting = waitingCount(all);
-	return `<section id="cards"><div class="stat"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
+	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
+}
+
+// The run header's last line: each Feature in Waiting on you, its title opening the drawer as on its card, with its Answer; nothing while none waits
+function yourMove(all: Features, links: Links): string {
+	if (all.waiting.length === 0) return '';
+	const item = (c: WaitingCard) => {
+		const answer = actionLink(unblock(c, links), links);
+		return `<li>${c.id === '' ? '' : idHtml(c.id, links)} ${titleHtml(c)}${answer === '' ? '' : ` ${answer}`}</li>`;
+	};
+	return `<section id="yours" aria-labelledby="yours-head"><h2 id="yours-head">Your move</h2><ul>${all.waiting.map(item).join('')}</ul></section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
@@ -367,12 +402,15 @@ function overviewQueue(all: Features, lists: Lists, links: Links): string {
 	return overviewSection('queue', all.queue?.length ?? null, body, refreshed);
 }
 
-// Where a build stands, in words: `Ticket 2 of 3, step, round 1 of 2`.
+// Where a build stands, in words: `Ticket #3 (2 of 3), build, round 1 of 2`. The Ticket leads by its id, as every list names it, and its place among the Feature's Tickets follows in brackets, so the place never reads as an id.
 // `brief`, for a card: a build's question round only once it has asked, as its first says nothing; any other step's round still shows.
 function stepLine(doing: Building, brief = false): string {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
-	const where = at < 0 ? '' : `Ticket ${String(at + 1)} of ${String(tickets.length)}, `;
+	const where =
+		at < 0
+			? ''
+			: `Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${String(at + 1)} of ${String(tickets.length)}), `;
 	const first = brief && doing.step === 'build' && doing.round === 1;
 	const round =
 		doing.round === null || doing.rounds === null || first
@@ -392,13 +430,13 @@ function ticketState(t: TicketProgress): string {
 	return escape(t.why ?? 'not reached');
 }
 
-// One `<li>` per Ticket, in order, with its state and why.
+// One `<li>` per Ticket, in order, led by the egg the card draws for it, with its state and why.
 function ticketItems(tickets: readonly TicketProgress[], links: Links): string {
 	return tickets
-		.map(
-			(t) =>
-				`<li class="${t.state}">${idHtml(t.id, links)} ${escape(t.title)} <small>${ticketState(t)}</small></li>`
-		)
+		.map((t) => {
+			const egg = eggOf(t);
+			return `<li class="${egg}"><i class="egg ${egg}"></i>${idHtml(t.id, links)} ${escape(t.title)} <small>${ticketState(t)}</small></li>`;
+		})
 		.join('');
 }
 
@@ -734,6 +772,16 @@ const STANDING_WORDS: Readonly<Record<Standing, string>> = {
 // The Mats in the page's source, so Tab and a screen reader meet them in the columns' order, left to right. Stacked they are moved by CSS, what needs the person first (src/ui-style.ts).
 const BOARD_ORDER: Standing[] = ['shelf', 'queue', 'building', 'waiting', 'pull', 'merged'];
 
+// What needs the person first, as the stacked Board orders its Mats: the Overview's sections and the Table's rows go in this order
+const PERSON_FIRST: readonly Standing[] = [
+	'waiting',
+	'building',
+	'pull',
+	'queue',
+	'shelf',
+	'merged'
+];
+
 // What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it. As text unless `html`, which marks a time up for the browser.
 function notesOf(card: FeatureCard, html = false): string[] {
 	const a = card.answer;
@@ -765,12 +813,16 @@ const notesText = (card: FeatureCard) => {
 };
 
 const MOVER_WORD: Readonly<Record<Mover, string>> = { you: 'You', nightjar: 'Nightjar' };
+// the short word a card shows beside the mark, so the mark needs no Key
+const MOVER_SHOWN: Readonly<Record<Mover, string>> = { you: 'you', nightjar: 'Nightjar' };
 
-// Who moves next on a card, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. Nothing for a card with no next move (Merged).
+// Who moves next, as a mark and a word. The mark differs in shape, not only in hue: a disc for the person, a hexagon for Nightjar. A card (`p`) shows its word beside the mark; the Table's cell (`span`) keeps the mark alone, after the Standing's word on its one line. Nothing for a card with no next move (Merged).
 function moverHtml(card: FeatureCard, tag: 'p' | 'span' = 'p'): string {
 	const next = card.answer?.next;
 	if (next === undefined) return '';
-	return `<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i><span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
+	const shown =
+		tag === 'p' ? `<span class="mw" aria-hidden="true">${MOVER_SHOWN[next]}</span>` : '';
+	return `<${tag} class="mover ${next}" title="Moves next: ${MOVER_WORD[next]}"><i class="mv"></i>${shown}<span class="sr">Moves next: ${MOVER_WORD[next]}</span></${tag}>`;
 }
 
 // How long a card has stood where it is, counted by the browser from `iso`; nothing where the page does not know when it began
@@ -821,8 +873,14 @@ function progressHtml(p: Progress | null, tickets?: readonly TicketProgress[]): 
 
 // What a Steps bar segment says, in its tooltip and to a screen reader: the stage, how it went, its Sessions and their cost
 // The Preflight also says what it answered, or that it gave none and the build went on without it.
+// The Review stage, when its Sessions are a Review's axes, also says how many Reviews they make: one Review of two axes is two Sessions.
 function segmentText(s: BuildStage): string {
-	const spent = s.sessions === 0 ? 'no Session' : `${sessionsText(s.sessions)}, ${dollars(s.usd)}`;
+	const reviews =
+		s.reviews === undefined
+			? ''
+			: `${String(s.reviews)} ${s.reviews === 1 ? 'Review' : 'Reviews'} in `;
+	const spent =
+		s.sessions === 0 ? 'no Session' : `${reviews}${sessionsText(s.sessions)}, ${dollars(s.usd)}`;
 	const answered =
 		s.stage !== 'preflight' || s.sessions === 0 || s.state === 'running'
 			? ''
@@ -837,8 +895,8 @@ const stagesOfCard = (card: FeatureCard) =>
 	card.stages ?? card.stoppedStages ?? card.earlier?.done.stages;
 
 // The Steps bar: one segment per stage of the Feature's latest build, its own or, on a card that is active again, its last run's.
-// Nothing for a Feature with no build to show, or one whose build has no Session yet and nothing running.
-function stepsBar(card: FeatureCard): string {
+// Nothing for a Feature with no build to show, or one whose build has no Session yet and nothing running. On a card (`caption`), the running segment is named in words beside the bar, so the stage in flight needs no Key.
+function stepsBar(card: FeatureCard, caption = false): string {
 	const stages = stagesOfCard(card);
 	if (stages?.some((s) => s.sessions > 0 || s.state === 'running') !== true) return '';
 	const of = card.stages === undefined ? 'its last run' : 'this build';
@@ -848,7 +906,11 @@ function stepsBar(card: FeatureCard): string {
 			return `<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 		.join('');
-	return `<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
+	const bar = `<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
+	const running = caption ? stages.find((s) => s.state === 'running') : undefined;
+	if (running === undefined) return bar;
+	// a screen reader has the segment's own words already
+	return `<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${STAGE_TEXT[running.stage]}, ${STATE_TEXT.running}</span></div>`;
 }
 
 const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>${(
@@ -1269,13 +1331,17 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code, folded shut under its heading and kept open across a live swap by `key`
-function nextStepHtml(back: HandBack | undefined, key: string): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. A line that points at the comment's own layout ("above", "here") is worded for the card, which folds the reason under Details when `details`.
+function nextStepHtml(back: HandBack | undefined, key: string, details = false): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
-	const lines = back.next
-		.map((l) => `<li>${escape(l).replace(/`([^`]*)`/g, '<code>$1</code>')}</li>`)
-		.join('');
-	return `<details class="next" data-key="next-${escape(key)}"><summary>Next step</summary><ol>${lines}</ol></details>`;
+	const line = (l: string) =>
+		escape(pageStepLine(l, { details })).replace(/`([^`]*)`/g, '<code>$1</code>');
+	const [first = '', ...rest] = back.next;
+	const more =
+		rest.length === 0
+			? ''
+			: `<details class="next" data-key="next-${escape(key)}"><summary>${rest.length === 1 ? '1 more step' : `${String(rest.length)} more steps`}</summary><ol start="2">${rest.map((l) => `<li>${line(l)}</li>`).join('')}</ol></details>`;
+	return `<div class="nexts"><p class="first"><span>Next step</span> ${line(first)}</p>${more}</div>`;
 }
 
 const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
@@ -1283,27 +1349,35 @@ const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 		? ''
 		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
-// A Feature that waits on a person. Its reason sits beneath the row, under the title, where a long one has the room
-// to read on a line or two; its own Next step comes last, as it speaks of the Tickets above
-function waitingCard(card: WaitingCard, links: Links): string {
+// A Feature that waits on a person. It leads, under its title, with one plain sentence of what happened and the person's move; the recorded reason, often a raw error, folds under Details beneath it, kept open across a live swap. Its own Next step comes last, as it speaks of the Tickets above
+// `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
+function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
+	const u = unblock(card, links);
+	const raw = back?.why ?? '';
 	const why =
-		back !== undefined
-			? `<p>${escape(back.why)}</p>`
+		raw !== ''
+			? `<details class="raw" data-key="why-${escape(card.id)}"><summary>Details</summary><p>${escape(raw)}</p></details>`
 			: known
 				? ''
 				: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
-	const u = unblock(card, links);
 	return nest(
 		card.why === LAST_FAILED ? 'waiting failed' : 'waiting',
 		card,
 		links,
 		progressHtml(card.progress),
-		whyHtml(card, u) + stoppedHtml(card) + notesHtml(card) + pullHtml(card) + earlierHtml(card),
+		whyHtml(card, u, place) +
+			stoppedHtml(card) +
+			notesHtml(card) +
+			pullHtml(card) +
+			earlierHtml(card),
 		actionLink(u, links) + runClock(card.done),
-		helpHtml(card, u, links) + runFold(card.id, card.done),
-		why + waitingTicketsHtml(card, links) + nextStepHtml(back, card.id)
+		helpHtml(card, u, links, place) + runFold(card.id, card.done),
+		`<p class="plain">${remedyText(u)}</p>` +
+			why +
+			waitingTicketsHtml(card, links) +
+			nextStepHtml(back, card.id, raw !== '')
 	);
 }
 
@@ -1338,7 +1412,7 @@ function nest(
 	under = ''
 ): string {
 	const below = under === '' ? '' : `<div class="under">${under}</div>`;
-	return `<article class="entry ${cls}"${card.id === '' ? '' : ` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return `<article class="entry ${cls}"${card.id === '' ? '' : ` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): string {
@@ -1391,13 +1465,7 @@ function moveAction(card: FeatureCard, links: Links): string {
 			return '<p>Nightjar is building it now.</p>';
 		case 'waiting': {
 			const u = unblock(card as WaitingCard, links);
-			const said =
-				u === null
-					? 'Look into why the last build failed, then give the Go again.'
-					: u.kind === 'info'
-						? 'Answer what Nightjar asked, then give the Go again.'
-						: 'Do what Nightjar asked of a person, then give the Go again.';
-			return `<p>${said}</p>${actionLink(u, links)}`;
+			return `<p>${remedyText(u)}</p>${actionLink(u, links)}`;
 		}
 		case 'pull': {
 			const p = card as PullCard;
@@ -1550,13 +1618,15 @@ function pullRequestCard(card: PullCard, links: Links): string {
 				? ''
 				: `<p class="meta facts">${bits.map((b) => b.html).join(' · ')}</p>`;
 	const now = `<p class="label">${STANDING_WORDS.pull}</p>${opened}${said}`;
+	// the link and the run's time and cost each a flex item, so they sit apart and the time wraps under the link where the card is narrow
+	const took = runClock(run);
 	return nest(
 		'pull',
 		card,
 		links,
 		run === undefined ? '' : progressHtml(card.progress),
 		now + notesHtml(card) + runs,
-		pullLinkHtml(card.url, 'Open pull request') + runClock(run),
+		pullLinkHtml(card.url, 'Open pull request') + (took === '' ? '' : `<span>${took}</span>`),
 		runFold(card.id, run)
 	);
 }
@@ -1565,7 +1635,7 @@ function pullRequestCard(card: PullCard, links: Links): string {
 function mergedCard(card: MergedCard, links: Links): string {
 	const age = inStanding(card.at);
 	const when = `merged ${stampHtml(card.at)}${age === '' ? '' : `, ${age} ago`}`;
-	const now = `<p class="label">${STANDING_WORDS.merged}</p><p>${pullLinkHtml(card.url, 'pull request')} <small>${when}</small></p>`;
+	const now = `<p class="label">${STANDING_WORDS.merged}</p><p class="merged-pr">${pullLinkHtml(card.url, 'pull request')} <small>${when}</small></p>`;
 	const { total } = card;
 	const took = total?.ms == null ? '' : `<time class="took">${elapsed(total.ms)}</time> `;
 	const clock = total === undefined ? '' : `${took}${dollars(total.costUsd)}`;
@@ -1598,13 +1668,15 @@ const shelfLine = (card: ShelfCard) => {
 };
 
 function shelfCard(card: ShelfCard, links: Links): string {
+	const updated = updatedHtml(card.updated);
 	return nest(
 		'shelf',
 		card,
 		links,
 		`<p class="meta count">${shelfLine(card)}</p>`,
 		`${notesHtml(card)}${earlierHtml(card)}`,
-		updatedHtml(card.updated) + giveTheGo(card, links)
+		// the date and Give the Go each a flex item, so they sit apart and the button wraps under the date where the card is narrow
+		(updated === '' ? '' : `<span>${updated}</span>`) + giveTheGo(card, links)
 	);
 }
 
@@ -1685,21 +1757,41 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
+// What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
+function remedyText(u: Unblock | null): string {
+	if (u === null) return 'Look into why the last build failed, then give the Go again.';
+	return u.kind === 'info'
+		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
+		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
+}
+
+// The Answer the Board's Waiting card gives a Feature, for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+export function answerOf(
+	feature: string,
+	view: FactoryView,
+	links: Links,
+	tracker?: TrackerLists
+): string {
+	const card = features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
+	return card === undefined ? '' : actionLink(unblock(card, links), links);
+}
+
 function actionLink(u: Unblock | null, links: Links): string {
 	if (u?.href == null) return '';
 	return `<a class="act ext" href="${escape(u.href)}" ${EXTERNAL} aria-label="Answer ${escape(idText(u.target))} on ${onTracker(links)}">Answer</a>`;
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
-function whyHtml(card: WaitingCard, u: Unblock | null): string {
+function whyHtml(card: WaitingCard, u: Unblock | null, place = ''): string {
 	const egg = '<i class="egg need"></i>';
 	if (u === null) return `<p class="label">${egg}${escape(card.why)}</p>`;
 	const id = escape(card.id);
-	return `<p class="label"><button type="button" class="why" data-help="${id}" aria-expanded="false" aria-controls="help-${id}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
+	const panel = `help-${escape(place)}${id}`;
+	return `<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
 }
 
 // The steps that put a stopped Feature back in the Queue, in the repo's own Signal names
-function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): string {
+function helpHtml(card: WaitingCard, u: Unblock | null, links: Links, place = ''): string {
 	if (u === null) return '';
 	const s = links.signals;
 	const id = escape(idText(u.target));
@@ -1715,11 +1807,8 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): string {
 			: 'Do what the comment asks, then say so in a comment.',
 		`Take ${code(u.kind === 'info' ? s.needsInfo : s.human)} off, put ${code(s.ready)} back on, and give the Go (${code(s.go)}) again.`
 	];
-	const lead =
-		u.kind === 'info'
-			? 'Nightjar could not go on without an answer, so it stopped and asked.'
-			: 'Nightjar reached something only a person can do, so it stopped.';
-	return `<div class="help" id="help-${escape(card.id)}" hidden><p>${lead}</p><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
+	// what happened is the card's plain sentence already; the box holds the how
+	return `<div class="help" id="help-${escape(place)}${escape(card.id)}" hidden><ol>${steps.map((x) => `<li>${x}</li>`).join('')}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
 const LEGEND =
@@ -1765,6 +1854,132 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): st
 	);
 }
 
+// What Today's Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict, red Pull checks)
+const asksOfYou = (c: PullCard) =>
+	c.answer?.next === 'you' &&
+	(c.open?.changes === true || c.open?.conflict === true || c.open?.checks === 'red');
+
+// The most Today's Done shows at once; the page script hides the rest and links the Table
+const DONE_SHOWN = 8;
+
+// A Today band's head: its mark (by `data-band`), its name, and a count pill where it has one
+const bandHead = (band: string, name: string, count: number | null, attrs = '') =>
+	`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? '' : `<i class="tally"${attrs}>${String(count)}</i>`}</div>`;
+
+// Today's first band: each Feature in Waiting on you, as its Board card, then each pull request that asks the person for more than a review. Only this band carries Waiting on you's amber.
+function todayYours(all: Features, lists: Lists, links: Links): string {
+	const asks = all.pull.filter(asksOfYou);
+	const cards =
+		all.waiting.map((c) => waitingCard(c, links, 'today-')).join('') +
+		asks.map((c) => pullRequestCard(c, links)).join('');
+	let note = '';
+	if (!lists.known) note = lists.empty;
+	else if (!all.waitingRead) note = '<p class="empty">not read yet</p>';
+	else if (cards === '') note = '<p class="empty">Nothing needs you.</p>';
+	const count = lists.known && all.waitingRead ? all.waiting.length + asks.length : null;
+	return `<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${note}${cards}</div></section>`;
+}
+
+// One Feature in Done, with when it finished, which the page script holds against the window
+const doneCard = (html: string, at: string, done: 'opened' | 'merged') =>
+	html.replace(
+		'<article class="entry ',
+		`<article data-at="${escape(at)}" data-done="${done}" class="entry `
+	);
+
+// A pull request in Your move that opened, by when: no card in Done, as a Feature shows in one band only, but Done still counts it and says where it sits
+const doneInYours = (at: string) =>
+	`<i data-at="${escape(at)}" data-done="opened" data-yours hidden></i>`;
+
+// Today's second band: every Feature whose pull request opened or merged, newest first; the page script shows those inside the window since the person left, counts them and says the window. A pull request whose opening the page cannot date is left out, as it cannot be placed in a window.
+function todayDone(all: Features, links: Links): string {
+	const merged = typeof all.merged === 'string' ? [] : all.merged;
+	const items = [
+		...all.pull
+			.filter((c) => c.since !== '')
+			.map((c) => ({
+				at: c.since,
+				html: asksOfYou(c)
+					? doneInYours(c.since)
+					: doneCard(pullRequestCard(c, links), c.since, 'opened')
+			})),
+		...merged.map((c) => ({ at: c.at, html: doneCard(mergedCard(c, links), c.at, 'merged') }))
+	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+	// Merged is known only from a Code host that says which pull requests merged
+	const unknown =
+		all.merged === 'unavailable'
+			? `<p class="meta">Merged is not known: ${MERGED_UNKNOWN}.</p>`
+			: all.merged === 'unread'
+				? '<p class="meta">Merged is not known yet: the Code host has not been read.</p>'
+				: '';
+	return (
+		`<section class="band" data-band="done" aria-labelledby="band-done">` +
+		bandHead('done', 'Done <span data-since>today</span>', items.length, ' data-done-count') +
+		`<p class="meta said" data-done-said></p>${unknown}` +
+		`<div class="lines">${items.map((i) => i.html).join('')}<p class="empty" data-done-none hidden>Nothing finished <span data-since>today</span>.</p></div>` +
+		`<p class="more" data-done-more hidden><a class="count" href="#table" data-goto="completed"></a></p>` +
+		'</section>'
+	);
+}
+
+// What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
+function runSaid(view: FactoryView, builds: number): string {
+	const state = runState(view);
+	const start = hint(`Start it in this repo: ${copyable('nightjar --watch')}`);
+	if (state === 'off')
+		return `<p class="said">Nightjar is off, so nothing is being built.${start}</p>`;
+	if (state === 'stopped')
+		return `<p class="said">Nightjar stopped, so nothing is being built.${start}</p>`;
+	const pause = pauseOf(view);
+	if (pause !== null) {
+		const until =
+			pause.until === null
+				? ''
+				: ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`;
+		const then = builds > 0 ? 'the builds in flight finish, and' : '';
+		return `<p class="said">Paused${until}: ${escape(pause.why)}. ${then === '' ? 'No' : `${then} no`} new build starts.</p>`;
+	}
+	if (builds > 0) return '';
+	const doing = view.status?.doing;
+	const poll =
+		doing?.kind === 'idle'
+			? ` The next poll is in <time data-until="${escape(doing.nextPollAt)}"></time>.`
+			: '';
+	return `<p class="said">Nothing is being built.${poll}</p>`;
+}
+
+// The Queue in one line: how many, and the next Feature to build, with a link to the Board's Queue
+function queueLine(all: Features, lists: Lists, links: Links): string {
+	const mark = '<i class="sm" data-state="queue"></i>';
+	if (!lists.known || all.queue === undefined) return '';
+	const [next] = all.queue;
+	const n = all.queue.length;
+	const said =
+		next === undefined
+			? 'The Queue is empty.'
+			: `${String(n)} ${n === 1 ? 'Feature' : 'Features'} in the Queue; next ${next.id === '' ? '' : `${idHtml(next.id, links)} `}${titleHtml(next)}`;
+	return `<p class="queue">${mark}<span>${said}</span> <a class="open" href="#board">Board</a></p>`;
+}
+
+// Today's third band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
+function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Links): string {
+	const on = running(view);
+	const cards = all.building.map((b) => buildingCard(b, links)).join('');
+	return (
+		`<section class="band" data-band="running" aria-labelledby="band-running">` +
+		bandHead('running', 'Running', on ? all.building.length : null) +
+		runSaid(view, all.building.length) +
+		(cards === '' ? '' : `<div class="lines">${cards}</div>`) +
+		queueLine(all, lists, links) +
+		'</section>'
+	);
+}
+
+// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running).
+function today(view: FactoryView, all: Features, lists: Lists, links: Links): string {
+	return `<div class="today">${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
+}
+
 // Merged's count; none while the Code host cannot say which pull requests merged, or has not been read
 const mergedTally = (all: Features) => (typeof all.merged === 'string' ? null : all.merged.length);
 
@@ -1798,7 +2013,7 @@ const COLUMNS = [
 	['progress', 'Progress']
 ] as const;
 
-// One row per Feature, in Standing then Queue order; the page script sorts and filters them in the browser.
+// One row per Feature, what needs the person first (PERSON_FIRST), then in Queue order; the page script sorts and filters them in the browser.
 function table(all: Features, lists: Lists, links: Links): string {
 	interface Row {
 		readonly card: FeatureCard;
@@ -1827,7 +2042,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 					);
 		return fold === '' ? dollars(r.cost) : fold;
 	};
-	// in the order a Feature moves, as the state filter runs
+	// gathered in the order a Feature moves, then sorted below
 	const rows: Row[] = [];
 	for (const card of all.shelf ?? []) {
 		const said = [shelfNote(card), ...notesOf(card)].filter((n) => n !== '').join(', ');
@@ -1931,10 +2146,12 @@ function table(all: Features, lists: Lists, links: Links): string {
 		([k, name]) =>
 			`<th class="col-${k}"><button type="button" data-sort="${k}">${name}</button></th>`
 	).join('');
+	// what needs the person first, as the stacked Board; the sort is stable, so each Standing keeps its own order
+	rows.sort((a, b) => PERSON_FIRST.indexOf(a.state) - PERSON_FIRST.indexOf(b.state));
 	const body = rows
 		.map(
 			(r, i) =>
-				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(STANDINGS.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}" data-built="${r.progress === null ? '' : String(r.progress.built)}">` +
+				`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${String(i)}" data-rank="${String(PERSON_FIRST.indexOf(r.state))}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time === null ? '' : String(r.time)}"${r.state === 'building' ? ` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : ''} data-cost="${r.cost === null ? '' : String(r.cost)}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : String(r.progress.total === 0 ? 0 : r.progress.built / r.progress.total)}" data-built="${r.progress === null ? '' : String(r.progress.built)}">` +
 				`<td>${r.card.id === '' ? '' : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${label(r.state)}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : ` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? '' : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 		)
 		.join('');
@@ -2133,11 +2350,12 @@ export function renderPanels(
 	});
 	const overview = [
 		week(view),
-		current(view, links),
-		overviewShelf(all, lists, links),
-		overviewQueue(all, lists, links),
+		// what needs the person first, as the stacked Board (PERSON_FIRST)
 		overviewWaiting(all, lists, links),
+		current(view, links),
 		overviewPull(all, links),
+		overviewQueue(all, lists, links),
+		overviewShelf(all, lists, links),
 		overviewMerged(all, links),
 		...(measures === undefined ? [] : [measuresPanel(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
@@ -2147,7 +2365,9 @@ export function renderPanels(
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 		cards(view, all),
+		yourMove(all, links),
 		MAIN,
+		today(view, all, lists, links),
 		board(view, all, lists, links),
 		table(all, lists, links),
 		`<div class="overview">${overview}</div>`,
@@ -2181,6 +2401,23 @@ function elsewhere(links: Links, board = false): string {
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
 }
 
+// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
+const VIEWS = [
+	['today', 'Today'],
+	['board', 'Board'],
+	['table', 'Table'],
+	['overview', 'Overview'],
+	['fleet', 'Fleet']
+] as const;
+type View = (typeof VIEWS)[number][0];
+const FIRST_VIEW: View = 'today';
+
+// The bar's view switch: a link per view, the one in view marked by the page script
+const VIEW_LINKS = VIEWS.map(
+	([view, word]) =>
+		`<a href="#${view}" data-view="${view}"${view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}</a>`
+).join('');
+
 const PAGE = (panels: string, links: Links) => {
 	const [top = '', main = ''] = panels.split(MAIN);
 	return `<!doctype html>
@@ -2194,14 +2431,14 @@ const PAGE = (panels: string, links: Links) => {
 <body>
 <a class="skip" href="#panels">Skip to Features</a>
 <p id="live" class="sr" role="status"></p>
-<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View"><button type="button" data-view="board">Board</button><button type="button" data-view="table">Table</button><button type="button" data-view="overview">Overview</button><button type="button" data-view="fleet">Fleet</button></nav>${elsewhere(links, true)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View">${VIEW_LINKS}</nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
-<section id="away" aria-label="While you were away" hidden></section>
-<div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="board" tabindex="-1">${main}</main></div>
+<div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
 <script>${FEATURE_SCRIPT}</script>
 <script>${GLANCE_SCRIPT}</script>
+<script>${KEY_SCRIPT}</script>
 </body>
 </html>
 `;
@@ -2221,7 +2458,8 @@ const MAIN = '<!' + '--main-->';
 const two = ${String(two)};
 const elapsed = ${String(elapsed)};
 const countdown = ${String(countdown)};
-const VIEWS = ['board', 'table', 'overview', 'fleet'];
+const VIEWS = ${JSON.stringify(VIEWS.map(([v]) => v))};
+const FIRST_VIEW = ${JSON.stringify(FIRST_VIEW)};
 const OUTCOMES = ${JSON.stringify(OUTCOMES.map(([k]) => k))};
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState = { sort: null, dir: 1, states: [], outcome: 'any' };
@@ -2242,7 +2480,7 @@ function rowKey(row, key, now) {
 	if (key === 'progress') return d.progress === '' || d.progress === undefined ? null : Number(d.progress);
 	return d[key] ?? '';
 }
-// default: state, then Queue order; a header sorts by its column, rows without a value last
+// default: what needs the person first, then Queue order; a header sorts by its column, rows without a value last
 function compareRows(a, b, sort, dir, now) {
 	const by = (x, y) => {
 		if (x === y) return 0;
@@ -2301,7 +2539,7 @@ function applyHelp() {
 		if (!b.dataset || !b.dataset.help) continue;
 		const open = helpOpen.has(b.dataset.help);
 		attr(b, 'aria-expanded', String(open));
-		const panel = document.getElementById('help-' + b.dataset.help);
+		const panel = document.getElementById(b.dataset.panel || 'help-' + b.dataset.help);
 		if (panel) panel.hidden = !open;
 	}
 }
@@ -2381,24 +2619,37 @@ panels.onclick = (e) => {
 	applyTable();
 };
 panels.onchange = fleetChange;
-// the choice lives on the panels element and in local storage, so a refresh of its content keeps it
-function show(view) {
-	panels.dataset.view = view;
-	for (const b of document.querySelectorAll('button[data-view]')) {
-		b.dataset.on = String(b.dataset.view === view);
-		attr(b, 'aria-pressed', b.dataset.on);
+// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The choice lives on the panels element, so a refresh of its content keeps it.
+function viewOfUrl() {
+	try {
+		const view = decodeURIComponent(location.hash.slice(1));
+		return VIEWS.includes(view) ? view : null;
+	} catch {
+		return null;
 	}
 }
+function show(view) {
+	panels.dataset.view = view;
+	for (const b of document.querySelectorAll('#views [data-view]')) {
+		if (!b.dataset) continue;
+		b.dataset.on = String(b.dataset.view === view);
+		if (b.dataset.on === 'true') attr(b, 'aria-current', 'page');
+		else if (b.removeAttribute) b.removeAttribute('aria-current');
+	}
+}
+// a view the page itself moves to, as a count on the Overview moves to the Table: its URL too, so Back returns
 function showView(view) {
 	show(view);
-	try { localStorage.setItem('nightjar-view', view); } catch {}
+	try {
+		if (location.hash !== '#' + view) location.hash = view;
+	} catch {}
 }
-let saved = null;
-try { saved = localStorage.getItem('nightjar-view'); } catch {}
-show(VIEWS.includes(saved) ? saved : 'board');
-for (const b of document.querySelectorAll('button[data-view]')) {
-	b.onclick = () => showView(b.dataset.view);
-}
+show(viewOfUrl() ?? FIRST_VIEW);
+// a link to another part of the page (the skip link) leaves the view as it is
+if (typeof addEventListener === 'function') addEventListener('hashchange', () => {
+	const view = viewOfUrl();
+	if (view !== null) show(view);
+});
 // inner scrollers a swap would reset, matched by position
 const SCROLLERS = ['.detail', '.scroll', 'pre'];
 const idText = ${String(idText)};
@@ -2471,16 +2722,19 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Board's glance: the tab's title and icon, the cards that land on a live event, and what changed while the person was away. The panels script calls glanceBefore and glanceAfter around each swap.
+// The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
 const GLANCE_SCRIPT = `
 // The tab says how many Features wait on the person, in its title and as an amber dot on its icon, drawn in the page's own tokens.
-const glanceOf = ${String(glanceOf)};
-const changesSince = ${String(changesSince)};
-const changesText = ${String(changesText)};
+const windowStart = ${String(windowStart)};
+const sinceText = ${String(sinceText)};
+const doneText = ${String(doneText)};
 const tabTitle = ${String(tabTitle)};
 const tabIcon = ${String(tabIcon)};
+const DONE_SHOWN = ${String(DONE_SHOWN)};
 const repoName = () => { const h = document.querySelector('#top h1'); return h ? h.textContent.trim() : ''; };
-const rowsNow = () => Array.from(document.querySelectorAll('tr[data-id]')).filter((r) => r.dataset.id).map((r) => ({ id: r.dataset.id, state: r.dataset.state, built: r.dataset.built ? Number(r.dataset.built) : null }));
+const statesNow = () => new Map(Array.from(document.querySelectorAll('tr[data-id]')).filter((r) => r.dataset.id).map((r) => [r.dataset.id, r.dataset.state]));
+// the cards a live event can move: the Board's, and Today's, which show the same Features
+const CARDS = ':is(.mat, .band) article.entry[data-id]';
 let iconWas = '';
 function applyTab() {
 	const waiting = document.querySelectorAll('tr[data-state="waiting"]').length;
@@ -2502,18 +2756,18 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTab);
 // A card that moved into Pull request or Waiting on you on this event lands there once, and its Mat's count pulses once; the style stills both under reduced motion.
 function glanceBefore() {
 	const rings = new Map();
-	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+	for (const card of document.querySelectorAll(CARDS)) {
 		const ring = card.querySelector('svg.ring');
 		if (!ring) continue;
 		const done = ring.querySelector('.ring-done');
 		rings.set(card.dataset.id, done ? done.getAttribute('stroke-dasharray') : '0 100');
 	}
-	return { states: new Map(rowsNow().map((r) => [r.id, r.state])), rings };
+	return { states: statesNow(), rings };
 }
 // A Ticket built on this event: its card's ring sweeps from the share it had to the share it has, the one moment the page marks work landing.
 function fillRings(rings) {
 	if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
+	for (const card of document.querySelectorAll(CARDS)) {
 		const done = card.querySelector('svg.ring .ring-done');
 		const was = rings.get(card.dataset.id);
 		const now = done && done.getAttribute('stroke-dasharray');
@@ -2522,14 +2776,15 @@ function fillRings(rings) {
 	}
 }
 function arrive(before) {
+	const now = statesNow();
 	const landed = new Set();
-	for (const card of document.querySelectorAll('.mat article.entry[data-id]')) {
-		const mat = card.closest('.mat');
-		const now = mat ? mat.dataset.state : '';
-		const was = before.get(card.dataset.id);
-		if (was && was !== now && (now === 'pull' || now === 'waiting')) {
+	for (const card of document.querySelectorAll(CARDS)) {
+		const id = card.dataset.id;
+		const was = before.get(id);
+		const is = now.get(id);
+		if (was && was !== is && (is === 'pull' || is === 'waiting')) {
 			card.classList.add('arrived');
-			landed.add(now);
+			landed.add(is);
 		}
 	}
 	for (const s of landed) {
@@ -2537,96 +2792,84 @@ function arrive(before) {
 		if (tally) tally.classList.add('pulse');
 	}
 }
-// While you were away: what the person last saw is kept in local storage while the page is in view; on coming back, a line says what changed since, each part a button to its first card, and those cards are ringed until the person says they have seen them.
-const away = document.getElementById('away');
-const seenKey = () => 'nightjar-seen:' + repoName();
-let fresh = new Map();
-function remember(always) {
-	if (!always && document.visibilityState !== 'visible') return;
-	try { localStorage.setItem(seenKey(), JSON.stringify({ at: Date.now(), f: glanceOf(rowsNow()) })); } catch {}
+// Today's window, "since you left": the browser keeps, by repo and nowhere else, where the window starts and when the person last had the page in view. It moves on by itself (windowStart): back after half an hour or more, Done starts when they left; nothing to press clears it.
+const leftKey = () => 'nightjar-left:' + repoName();
+let since = Date.now();
+function keepWindow() {
+	try { localStorage.setItem(leftKey(), JSON.stringify({ since, seen: Date.now() })); } catch {}
 }
-function sinceText(at) {
-	const then = new Date(at);
-	const now = new Date();
-	const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-	if (then.toDateString() === now.toDateString()) return time;
-	if (now - then < 6 * 86400000) return then.toLocaleDateString([], { weekday: 'short' }) + ' ' + time;
-	return then.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
-}
-function applyFresh() {
-	for (const card of document.querySelectorAll('article.entry[data-id]')) card.classList.toggle('fresh', fresh.has(card.dataset.id));
-}
-function welcome() {
+function openWindow() {
 	let kept = null;
-	try { kept = JSON.parse(localStorage.getItem(seenKey())); } catch {}
-	if (!kept || !kept.f) return;
-	const c = changesSince(kept.f, rowsNow());
-	const parts = changesText(c);
-	if (!parts.length) return;
-	fresh = new Map();
-	for (const id of c.builtIn) fresh.set(id, 'built');
-	for (const k of ['pull', 'merged', 'waiting']) for (const id of c[k]) fresh.set(id, k);
-	const line = document.createElement('p');
-	line.append('Since ' + sinceText(kept.at) + ': ');
-	parts.forEach(([k, words], i) => {
-		if (i) line.append(i === parts.length - 1 ? ' and ' : ', ');
-		const b = document.createElement('button');
-		b.type = 'button';
-		b.dataset.away = k;
-		b.textContent = words;
-		line.append(b);
-	});
-	const seen = document.createElement('button');
-	seen.type = 'button';
-	seen.className = 'seen';
-	seen.dataset.seen = 'away';
-	seen.textContent = 'Seen';
-	away.replaceChildren(line, seen);
-	away.hidden = false;
-	applyFresh();
+	try { kept = JSON.parse(localStorage.getItem(leftKey())); } catch {}
+	since = windowStart(kept, Date.now());
+	keepWindow();
 }
-away.addEventListener('click', (e) => {
-	const b = e.target.closest('button');
-	if (!b) return;
-	if (b.dataset.seen) {
-		fresh = new Map();
-		away.hidden = true;
-		away.replaceChildren();
-		applyFresh();
-		remember(true);
-		panels.focus();
-		return;
+// Done shows the Features that finished inside the window, newest first and at most DONE_SHOWN, says how many and which, and says so when none did
+function applyToday() {
+	const band = document.querySelector('[data-band="done"]');
+	if (!band) return;
+	const words = sinceText(since, Date.now());
+	let opened = 0;
+	let merged = 0;
+	// the opened pull requests that sit in Your move: counted, with no card here
+	let yours = 0;
+	let cards = 0;
+	for (const card of band.querySelectorAll('[data-at]')) {
+		const inside = !(Date.parse(card.dataset.at) < since);
+		if (card.dataset.yours === undefined) card.hidden = !inside || cards >= DONE_SHOWN;
+		if (!inside) continue;
+		if (card.dataset.done === 'merged') merged += 1;
+		else opened += 1;
+		if (card.dataset.yours === undefined) cards += 1;
+		else yours += 1;
 	}
-	showView('board');
-	const id = Array.from(fresh).find(([, k]) => k === b.dataset.away);
-	const card = id && document.querySelector('article.entry[data-id="' + CSS.escape(id[0]) + '"]');
-	if (!card) return;
-	card.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-	const first = card.querySelector('button, a[href]');
-	if (first) first.focus({ preventScroll: true });
-});
+	const count = opened + merged;
+	for (const n of band.querySelectorAll('[data-since]')) n.textContent = words;
+	const tally = band.querySelector('[data-done-count]');
+	if (tally) tally.textContent = String(count);
+	const said = band.querySelector('[data-done-said]');
+	if (said) said.textContent = doneText(opened, merged, yours);
+	const none = band.querySelector('[data-done-none]');
+	if (none) none.hidden = count > 0;
+	const more = band.querySelector('[data-done-more]');
+	if (more) {
+		more.hidden = cards <= DONE_SHOWN;
+		const link = more.querySelector('a');
+		if (link) link.textContent = 'and ' + (cards - DONE_SHOWN) + ' more: every completed Feature in the Table';
+	}
+}
 document.addEventListener('visibilitychange', () => {
-	if (document.visibilityState === 'hidden') remember(true);
-	else welcome();
+	if (document.visibilityState === 'hidden') keepWindow();
+	else {
+		openWindow();
+		applyToday();
+	}
 });
-addEventListener('pagehide', () => remember(true));
+addEventListener('pagehide', keepWindow);
+// a page left open in view still marks the person as here, so a closed laptop counts as leaving
+setInterval(() => { if (document.visibilityState === 'visible') keepWindow(); }, 60000);
 function glanceAfter(before) {
 	applyTab();
 	if (before) {
 		arrive(before.states);
 		fillRings(before.rings);
 	}
-	applyFresh();
-	remember();
+	applyToday();
 }
 applyTab();
-welcome();
-remember();
+openWindow();
+applyToday();
 `;
-
 // The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
 const LOGBOOK_SCRIPT = `
 const panels = document.getElementById('panels');
+const two = ${String(two)};
+const elapsed = ${String(elapsed)};
+// the running Session's time, from when its step began
+function tick() {
+	const now = Date.now();
+	for (const t of panels.querySelectorAll('time[data-since]')) t.textContent = elapsed(now - Date.parse(t.dataset.since));
+}
 new EventSource(panels.dataset.events).onmessage = (e) => {
 	const opened = Array.from(panels.querySelectorAll('details[open]')).map((d) => d.dataset.key);
 	const was = document.activeElement;
@@ -2640,17 +2883,66 @@ new EventSource(panels.dataset.events).onmessage = (e) => {
 		: fold ? Array.from(panels.querySelectorAll('details[data-key]')).find((d) => d.dataset.key === fold)?.querySelector('summary')
 		: null;
 	if (back) back.focus();
+	tick();
 };
+tick();
+setInterval(tick, 1000);
 `;
 
-// A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again.
+// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+const SESSION_SCRIPT = `{
+const panels = document.getElementById('panels');
+const scroller = document.getElementById('scroll');
+const head = document.getElementById('session-head');
+const log = document.getElementById('log');
+const none = document.getElementById('none');
+let shown = head.innerHTML;
+let next = Number(panels.dataset.from);
+let ended = false;
+// the box that scrolls: the region, or the page itself where the region does not (a short or narrow window)
+const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : document.scrollingElement);
+const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
+const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
+if (next > 0) toEnd();
+const follow = () => {
+	const source = new EventSource(panels.dataset.events + '?from=' + next);
+	source.onmessage = (e) => {
+		const got = JSON.parse(e.data);
+		const stay = atEnd();
+		if (got.head !== shown) { head.innerHTML = got.head; shown = got.head; }
+		if (got.items !== '') log.insertAdjacentHTML('beforeend', got.items);
+		next = got.next;
+		none.hidden = log.children.length > 0;
+		if (stay) toEnd();
+		if (got.done) { ended = true; source.close(); }
+	};
+	// a dropped stream is asked for again from the line the page has reached, never from the one it was drawn with
+	source.onerror = () => {
+		source.close();
+		if (!ended) setTimeout(follow, 1000);
+	};
+};
+follow();
+}
+`;
+
+// A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), `from` where a followed page stands in what it follows, and `pages` more links for the bar.
 function shell(
 	title: string,
 	region: string,
 	main: string,
 	links: Links,
-	events: string | null = null,
-	pages = ''
+	{
+		events = null,
+		scripts = [LOGBOOK_SCRIPT, MAP_SCRIPT],
+		from = null,
+		pages = ''
+	}: {
+		events?: string | null;
+		scripts?: readonly string[];
+		from?: string | null;
+		pages?: string;
+	} = {}
 ): string {
 	return `<!doctype html>
 <html lang="en">
@@ -2662,16 +2954,29 @@ function shell(
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
-<div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}>${main}</main></div>
+<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
+<div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : ` data-events="${events}"`}${from === null ? '' : ` data-from="${from}"`}>${main}</main></div>
 <script>
 const scroller = document.getElementById('scroll');
 const flow = matchMedia('(max-height: 480px), (max-width: 400px)');
 const place = () => { scroller.tabIndex = flow.matches ? -1 : 0; };
 place();
 flow.addEventListener('change', place);
+// a copy button puts its command on the clipboard
+document.addEventListener('click', (e) => {
+	const button = e.target && e.target.closest ? e.target.closest('button[data-copy]') : null;
+	if (!button) return;
+	try {
+		navigator.clipboard.writeText(button.dataset.copy).then(() => {
+			const was = button.textContent;
+			button.textContent = 'copied';
+			setTimeout(() => { button.textContent = was; }, 1500);
+		});
+	} catch {}
+});
 </script>
-${events === null ? '' : `<script>${LOGBOOK_SCRIPT}</script>\n<script>${MAP_SCRIPT}</script>\n`}</body>
+${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}<script>${KEY_SCRIPT}</script>
+</body>
 </html>
 `;
 }
@@ -2694,6 +2999,7 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 		'<section class="run"><dl>' +
 		about +
 		field('Kind', escape(KIND_TEXT[run.kind])) +
+		(run.axis === undefined ? '' : field('Axis', escape(AXIS_NAMES[run.axis]))) +
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
@@ -2703,10 +3009,9 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// The transcript in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
-function transcriptHtml(lines: SessionView['lines']): string {
-	if (lines.length === 0) return '<p class="empty">The transcript has nothing to show yet.</p>';
-	const items = lines
+// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+function transcriptItems(lines: SessionView['lines']): string {
+	return lines
 		.map((line) => {
 			const text = escape(line.text);
 			if (line.kind === 'text') return `<li class="text"><p>${text}</p></li>`;
@@ -2715,20 +3020,103 @@ function transcriptHtml(lines: SessionView['lines']): string {
 			return `<li class="result"><details><summary>Result <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${text}</pre></details></li>`;
 		})
 		.join('');
-	return `<ol class="log" aria-label="Transcript">${items}</ol>`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session.
-export function sessionPage(session: SessionView, links: Links = NO_LINKS): string {
-	const runs =
-		session.runs.length === 0
-			? '<p class="empty">The ledger has no line for this Session.</p>'
-			: session.runs.map((r) => sessionRun(r, links)).join('');
-	return sessionShell(
-		`nightjar: Session ${session.id}`,
-		`<header><h1>Session</h1> <span>${escape(session.id)}</span></header>${runs}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
-		links
+function transcriptHtml(lines: SessionView['lines']): string {
+	if (lines.length === 0) return `<p class="empty">${NO_TRANSCRIPT_TEXT}</p>`;
+	return `<ol class="log" aria-label="Transcript">${transcriptItems(lines)}</ol>`;
+}
+
+const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
+
+// A Session is followed while the run is going, a build's step in status.json names it, and the ledger has no line for it from that step's start on: a fix round resumes a Session the ledger already has a line for, and a Session no build names (a run killed mid-Session and started again) has ended.
+export function sessionFollowing(session: SessionView | null, view: FactoryView): boolean {
+	return (
+		session !== null &&
+		running(view) &&
+		sessionGoing(
+			view.status,
+			session.id,
+			session.runs.map((r) => Date.parse(r.at))
+		)
 	);
+}
+
+// What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
+function sessionHead(session: SessionView, links: Links, live: boolean): string {
+	let runs: string;
+	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
+	else if (live) runs = '<p class="empty">The ledger has no line for this Session yet.</p>';
+	else runs = '<p class="empty">The ledger has no line for this Session.</p>';
+	const state = live ? ' <span class="state" role="status">running</span>' : '';
+	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
+}
+
+// `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
+export function sessionPage(
+	session: SessionView,
+	links: Links = NO_LINKS,
+	live = false,
+	copy: string | null = null
+): string {
+	// the command that opens a copy in Claude Code; nothing where Claude Code or the worktree no longer has the Session
+	const open =
+		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
+	const head = sessionHead(session, links, live);
+	if (!live) {
+		return sessionShell(
+			`nightjar: Session ${session.id}`,
+			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
+			links
+		);
+	}
+	const log = `<ol class="log" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
+	return shell(
+		`nightjar: Session ${session.id}`,
+		'Session',
+		`<div id="session-head">${head}</div>${open}<h2 class="part">Transcript</h2>${log}`,
+		links,
+		{
+			events: `/sessions/${session.id}/events`,
+			scripts: [SESSION_SCRIPT],
+			from: String(session.lines.length)
+		}
+	);
+}
+
+// What one event of a followed Session brings: its head again when it changed, the transcript lines from `from` on (`next` is how many the transcript has now), and whether the Session has ended, after which nothing more is sent.
+export interface SessionUpdate {
+	readonly head: string;
+	readonly from: number;
+	readonly items: string;
+	readonly next: number;
+	readonly done: boolean;
+}
+
+// The update for a followed Session from line `from`; `session` null is a transcript that is no longer on this machine.
+export function sessionUpdate(
+	session: SessionView | null,
+	view: FactoryView,
+	from: number,
+	links: Links = NO_LINKS
+): SessionUpdate {
+	if (session === null) {
+		return {
+			head: '<header><h1>Session not found</h1></header><p class="empty">There is no transcript for this Session on this machine.</p>',
+			from,
+			items: '',
+			next: from,
+			done: true
+		};
+	}
+	const live = sessionFollowing(session, view);
+	return {
+		head: sessionHead(session, links, live),
+		from,
+		items: transcriptItems(session.lines.slice(from)),
+		next: session.lines.length,
+		done: !live
+	};
 }
 
 // A Session id with no transcript on this machine
@@ -2755,7 +3143,13 @@ function logbookSession(
 ): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 	const kind = escape(KIND_TEXT[session.kind]);
-	const open = sessionLink(session.id, `Open the ${kind} Session`, summary === null);
+	// a Review's Session is named by its axis, as two Sessions of one Review are told apart by it
+	const axis = session.axis === undefined ? '' : escape(AXIS_NAMES[session.axis]);
+	const open = sessionLink(
+		session.id,
+		`Open the ${axis === '' ? kind : axis} Session`,
+		summary === null
+	);
 	let shown = '';
 	if (summary !== null) {
 		const label = `Summary <small>${linesText(summary.length)}</small>`;
@@ -2765,14 +3159,61 @@ function logbookSession(
 				: fold(key, label, transcriptHtml(summary));
 	}
 	return (
-		`<li class="session"><section class="run" aria-label="${kind} Session">` +
+		`<li class="session"><section class="run" aria-label="${axis === '' ? '' : `${axis} axis, `}${kind} Session">` +
 		`<p class="when">${stampHtml(session.at)} ${open}</p><dl>` +
 		field('Kind', kind) +
+		(axis === '' ? '' : field('Axis', axis)) +
 		field('Ticket', session.ticket === null ? 'the whole Feature' : idHtml(session.ticket, links)) +
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
 		`</dl>${shown}</section></li>`
+	);
+}
+
+// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
+function logbookReview(
+	pass: ReviewPass,
+	key: string,
+	links: Links,
+	summaryOf: ((session: LoggedSession) => SessionView['lines']) | null
+): string {
+	const outcome = reviewOutcome(pass);
+	const axes = pass.axes
+		.map((run) => {
+			const own = `${key}-${run.axis}`;
+			const cost = run.sessions.reduce((sum, s) => sum + s.costUsd, 0);
+			const spent = run.sessions.length === 0 ? '' : ` <small>${dollars(cost)}</small>`;
+			const said = run.entry?.summary;
+			const issues = run.entry?.issues ?? [];
+			const issueFold =
+				issues.length === 0
+					? ''
+					: fold(
+							`${own}-issues`,
+							`${issues.length === 1 ? '1 issue' : `${String(issues.length)} issues`} <small>${linesText(issues.length)}</small>`,
+							`<pre>${escape(issuesText(issues))}</pre>`
+						);
+			const sessions = run.sessions
+				.map((s, i) =>
+					logbookSession(s, `${own}-${String(i)}`, links, summaryOf === null ? null : summaryOf(s))
+				)
+				.join('');
+			return (
+				`<li class="axis ${axisOutcome(run)}">` +
+				`<p>${escape(axisText(run))}${spent}</p>` +
+				(said === undefined || said === null || said === ''
+					? ''
+					: `<p class="axis-summary">${escape(said)}</p>`) +
+				issueFold +
+				(sessions === '' ? '' : `<ol class="axis-sessions">${sessions}</ol>`) +
+				'</li>'
+			);
+		})
+		.join('');
+	return (
+		`<li class="review ${outcome}"><p>${stampHtml(pass.at)} <b>${REVIEW_TEXT[outcome]}</b></p>` +
+		`<ul class="axes" aria-label="The axes of the Review">${axes}</ul></li>`
 	);
 }
 
@@ -2801,7 +3242,8 @@ function logbookDecision(
 		);
 	}
 	const anchor = build === undefined ? '' : ` id="${buildAnchor(build)}"`;
-	return `<li class="decision ${entry.kind}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
+	const failed = partStandingOf(entry)?.state === 'failed' ? ' failed' : '';
+	return `<li class="decision ${entry.kind}${failed}"${anchor}><p>${stampHtml(entry.at)} ${ticket}${line}</p>${more}</li>`;
 }
 
 // The Feature's build in flight, if it is building now.
@@ -2829,11 +3271,12 @@ export function logbookMain(
 	book: LogbookView,
 	view: FactoryView,
 	links: Links = NO_LINKS,
-	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary
+	summaryOf: (session: LoggedSession) => SessionView['lines'] = sessionSummary,
+	// the Tracker's lists: its last read names a Feature .factory/ has no title for
+	tracker?: TrackerLists
 ): string {
-	const title = titlesOf(view).get(book.feature);
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
-	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
+	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
+	const sessions = sessionsOfItems(book.items);
 	// a Session's summary shows in its part under the map and in the whole list, read once
 	const summaries = new Map<LoggedSession, SessionView['lines']>();
 	const summary = (session: LoggedSession) => {
@@ -2846,10 +3289,12 @@ export function logbookMain(
 	for (const item of book.items)
 		if (item.kind === 'decision' && opensBuild(item.entry)) opens.set(item.entry, opens.size + 1);
 	// only the whole list holds the anchors, as a part's entries show the same decisions again
-	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) =>
-		item.kind === 'session'
-			? logbookSession(item.session, key, links, summary(item.session))
-			: logbookDecision(item.entry, key, links, anchored ? opens.get(item.entry) : undefined);
+	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
+		if (item.kind === 'session')
+			return logbookSession(item.session, key, links, summary(item.session));
+		if (item.kind === 'review') return logbookReview(item.review, key, links, summary);
+		return logbookDecision(item.entry, key, links, anchored ? opens.get(item.entry) : undefined);
+	};
 	const items = book.items.map((item, i) => itemHtml(item, `i${String(i)}`, true)).join('');
 	const doing = liveBuild(view, book.feature);
 	const live = buildingNow(view, book.feature);
@@ -2862,11 +3307,11 @@ export function logbookMain(
 	const list = items + live;
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
-		// the Feature leads by its title, and the page says what it is beside it
-		`<header><h1>${title === undefined ? `Feature ${escape(idText(book.feature))}` : escape(title)}</h1> <span>Logbook of ${idHtml(book.feature, links)}</span></header>` +
+		// the Feature leads by its id and title, as the Board names it, and the page says what it is beside it
+		`<header><h1>${title === undefined ? escape(idText(book.feature)) : `<b>${escape(idText(book.feature))}</b> ${escape(title)}`}</h1> <span>Logbook of ${idHtml(book.feature, links)}</span></header>` +
 		(book.items.length === 0 && live === ''
 			? ''
-			: `<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>`);
+			: `<p class="meta">${countText(sessions, doing !== null)}</p>`);
 	const parts = partsOf(book, doing);
 	if (parts.length === 0) {
 		return head + note + (list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`);
@@ -2878,7 +3323,8 @@ export function logbookMain(
 		book,
 		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
 		(entry) => decisionLine(entry, links),
-		doing === null ? '' : ticketsRing(doing.tickets ?? [])
+		doing === null ? '' : ticketsRing(doing.tickets ?? []),
+		answerOf(book.feature, view, links, tracker)
 	);
 	return (
 		head +
@@ -2891,15 +3337,27 @@ export function logbookMain(
 		note +
 		(list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`) +
 		'</details></section></div>' +
-		`<div class="wf-side">${aboutCard(book, stampHtml)}</div>` +
+		`<div class="wf-side">${aboutCard(book, stampHtml, doing !== null)}</div>` +
 		'</div>'
 	);
 }
 
-// The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
-export function logbookSection(book: LogbookView, links: Links = NO_LINKS): string {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+// A Logbook's Sessions and their cost. While the Feature builds, its running Session has no ledger line yet: it counts as running, and its cost waits for its end, as the live part says.
+function countText(sessions: readonly LoggedSession[], building: boolean): string {
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
+	if (!building) return `${sessionsText(sessions.length)}, ${dollars(cost)}`;
+	return sessions.length === 0
+		? '1 Session running'
+		: `${sessionsText(sessions.length)} done, 1 running, ${dollars(cost)} so far`;
+}
+
+// The Logbook section of the Feature detail panel, read when the panel opens: each Session and each decision of Nightjar's, in order, and a link to the Logbook's own page. It is built from .factory/ alone, so it shows for a Feature whose build has ended, and never goes to the Tracker.
+export function logbookSection(
+	book: LogbookView,
+	links: Links = NO_LINKS,
+	building = false
+): string {
+	const sessions = sessionsOfItems(book.items);
 	const head = '<h3>Logbook</h3>';
 	if (book.items.length === 0) {
 		return `<section class="logbook">${head}<p class="empty">Nightjar has recorded nothing for this Feature on this machine.</p></section>`;
@@ -2908,22 +3366,23 @@ export function logbookSection(book: LogbookView, links: Links = NO_LINKS): stri
 		? ''
 		: `<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	const items = book.items
-		.map((item, i) =>
-			item.kind === 'session'
-				? logbookSession(item.session, `p${String(i)}`, links, null)
-				: logbookDecision(item.entry, `p${String(i)}`, links)
-		)
+		.map((item, i) => {
+			const key = `p${String(i)}`;
+			if (item.kind === 'session') return logbookSession(item.session, key, links, null);
+			if (item.kind === 'review') return logbookReview(item.review, key, links, null);
+			return logbookDecision(item.entry, key, links);
+		})
 		.join('');
 	return (
-		`<section class="logbook">${head}<p class="meta">${sessionsText(sessions.length)}, ${dollars(cost)}</p>${note}` +
+		`<section class="logbook">${head}<p class="meta">${countText(sessions, building)}</p>${note}` +
 		`<ol class="book" aria-label="Logbook">${items}</ol>` +
 		`<p class="more"><a class="open" href="${featureHref(book.feature)}" target="_blank" rel="noopener">Open the Logbook page</a></p></section>`
 	);
 }
 
 // The Feature's title for a page's <title>, ahead of what the page is, when the page knows it.
-const titleOf = (feature: string, view: FactoryView) => {
-	const title = titlesOf(view).get(feature);
+const titleOf = (feature: string, view: FactoryView, listed: Upcoming | null) => {
+	const title = titlesOf(view, listed).get(feature);
 	return title === undefined ? '' : `${title}, `;
 };
 
@@ -2933,6 +3392,7 @@ export function logbookPage(
 	view: FactoryView,
 	links: Links = NO_LINKS,
 	summaryOf?: (session: LoggedSession) => SessionView['lines'],
+	tracker?: TrackerLists,
 	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
 	repo?: string
 ): string {
@@ -2940,11 +3400,11 @@ export function logbookPage(
 		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
 	);
 	return shell(
-		`nightjar: ${titleOf(book.feature, view)}Logbook of ${idText(book.feature)}`,
+		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
 		'Logbook',
-		logbookMain(book, view, links, summaryOf),
+		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		events
+		{ events }
 	);
 }
 
@@ -2962,17 +3422,12 @@ export async function workflowPage(
 	const back = `<a class="open" href="${WORKFLOWS_PATH}">All Workflows</a>`;
 	const got = await workflowMain(root, anchor);
 	if (got === null) {
-		const page = shell(
-			'nightjar: No such Workflow',
-			'Workflow',
-			NO_WORKFLOW_MAIN,
-			links,
-			null,
-			back
-		);
+		const page = shell('nightjar: No such Workflow', 'Workflow', NO_WORKFLOW_MAIN, links, {
+			pages: back
+		});
 		return { status: 404, page };
 	}
-	const page = shell(`nightjar: ${got.title}`, 'Workflow', got.main, links, null, back);
+	const page = shell(`nightjar: ${got.title}`, 'Workflow', got.main, links, { pages: back });
 	return { status: 200, page };
 }
 
@@ -3142,28 +3597,48 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 		);
 	const logbookNow = (feature: string) =>
-		logbookMain(readLogbook(o.root, feature), factoryNow(), linksFor(o.root, origin));
+		logbookMain(
+			readLogbook(o.root, feature),
+			factoryNow(),
+			linksFor(o.root, origin),
+			undefined,
+			tracker?.lists()
+		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string) =>
-		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at));
-	const send = (res: ServerResponse, panels: string) =>
-		res.write(`data: ${JSON.stringify(panels)}\n\n`);
+		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at), undefined, tracker?.lists());
+	const send = (res: ServerResponse, panels: string, json = false) =>
+		res.write(`data: ${json ? panels : JSON.stringify(panels)}\n\n`);
 
 	// each page that listens: what it shows (`key`, drawn once per refresh for all its listeners) and what it was sent last
 	interface Client {
 		readonly key: string;
 		readonly render: () => string;
+		// a stream that has said its last ends after it
+		readonly over: (() => boolean) | undefined;
+		// `render` gives JSON already, not text to encode
+		readonly json: boolean;
 		last: string;
 	}
 	const clients = new Map<ServerResponse, Client>();
-	const listen = (res: ServerResponse, key: string, render: () => string) => {
+	const listen = (
+		res: ServerResponse,
+		key: string,
+		render: () => string,
+		how: { over?: () => boolean; json?: boolean } = {}
+	) => {
 		res.writeHead(200, {
 			'content-type': 'text/event-stream',
 			'cache-control': 'no-store'
 		});
 		const first = render();
-		send(res, first);
-		clients.set(res, { key, render, last: first });
+		const json = how.json === true;
+		send(res, first, json);
+		if (how.over?.() === true) {
+			res.end();
+			return;
+		}
+		clients.set(res, { key, render, over: how.over, json, last: first });
 		res.on('close', () => clients.delete(res));
 	};
 	// pushes to a page only when what it shows has changed
@@ -3174,8 +3649,35 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			drawn.set(client.key, now);
 			if (now === client.last) continue;
 			client.last = now;
-			send(res, now);
+			send(res, now, client.json);
+			if (client.over?.() === true) {
+				clients.delete(res);
+				res.end();
+			}
 		}
+	};
+	// A followed Session's stream: the lines added since it last sent, from line `from` on, and then nothing once the ledger has its line or the run has stopped. Each stream keeps its own place, so its key is its own.
+	let followers = 0;
+	// the links and run state of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
+	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
+	const viewAt = (at: string) => (at === o.root ? factoryNow() : factoryAt(at));
+	const followSession = (res: ServerResponse, id: string, from: number, at = o.root) => {
+		let sent = from;
+		let previous = '';
+		let shown: string | null = null;
+		let done = false;
+		const render = () => {
+			if (done) return previous;
+			const update = sessionUpdate(readSession(at, id), viewAt(at), sent, linksAt(at));
+			// nothing new: the line sent last again, which is not sent twice
+			if (!update.done && update.items === '' && update.head === shown) return previous;
+			sent = update.next;
+			shown = update.head;
+			done = update.done;
+			previous = JSON.stringify(update);
+			return previous;
+		};
+		listen(res, `/sessions/${id}#${String(followers++)}`, render, { over: () => done, json: true });
 	};
 	const html = (res: ServerResponse, status: number, live: boolean) =>
 		res.writeHead(status, {
@@ -3251,7 +3753,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// read from the Tracker as the panel opens; the read gives no Signal and writes nothing
 			const links = linksFor(o.root, origin);
 			const answered = featureAnswer(searchOf(req.url), o.feature, links, (id) =>
-				logbookSection(readLogbook(o.root, id), links)
+				logbookSection(readLogbook(o.root, id), links, liveBuild(factoryNow(), id) !== null)
 			);
 			void answered.then(({ status, body }) => {
 				res.writeHead(status, {
@@ -3318,6 +3820,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						factoryAt(at),
 						linksOf(at),
 						undefined,
+						tracker?.lists(),
 						repo
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
@@ -3327,29 +3830,54 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			} else {
 				html(res, 200, true);
 				const links = linksFor(o.root, origin);
-				const page = logbookPage(readLogbook(o.root, id), factoryNow(), links);
+				const page = logbookPage(
+					readLogbook(o.root, id),
+					factoryNow(),
+					links,
+					undefined,
+					tracker?.lists()
+				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
-			const id = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
+			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
+			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
+			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {
 				res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
 				res.end('Not a Session id\n');
 				return;
 			}
+			if (more.length > 0 || (events !== undefined && events !== 'events')) {
+				res.writeHead(404).end();
+				return;
+			}
 			// a Session of the Home repo, else of another repo the run builds in, whose Logbook links to it; a Session id is the run's own and names one Session wherever it ran
+			let at = o.root;
 			let session = readSession(o.root, id);
-			let links = linksFor(o.root, origin);
 			for (const r of session === null ? (o.repos?.() ?? []) : []) {
 				if (r.root === o.root) continue;
 				session = readSession(r.root, id);
 				if (session === null) continue;
-				links = linksOf(r.root);
+				at = r.root;
 				break;
 			}
-			html(res, session === null ? 404 : 200, false);
-			const page = session === null ? noSessionPage(id, links) : sessionPage(session, links);
+			if (events !== undefined) {
+				if (session === null) {
+					res.writeHead(404).end();
+				} else {
+					// the line the page was drawn up to, from which the stream goes on
+					const from = Number(searchOf(req.url).get('from'));
+					followSession(res, id, Number.isInteger(from) && from > 0 ? from : 0, at);
+				}
+				return;
+			}
+			const links = linksAt(at);
+			const live = sessionFollowing(session, viewAt(at));
+			html(res, session === null ? 404 : 200, live);
+			let page: string;
+			if (session === null) page = noSessionPage(id, links);
+			else page = sessionPage(session, links, live, copyCommandForSession(at, session));
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();
@@ -3375,6 +3903,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			done({
 				address,
 				port,
+				trackerRead: () => tracker?.reading() ?? Promise.resolve(),
 				close: () =>
 					new Promise<void>((ended) => {
 						tracker?.stop();

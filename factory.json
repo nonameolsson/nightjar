@@ -7,7 +7,8 @@
 		"type": "github"
 	},
 	"check": "npm run check",
-	"allowedCommands": ["npm run check", "npm test", "npm run format"],
+	"quickCheck": "npm run typecheck && npm run lint",
+	"allowedCommands": ["npm run check", "npm test", "npm test -- *", "npm run format"],
 	"setup": "npm install",
 	"plugins": [".claude"],
 	"conflicts": { "enabled": true },

@@ -159,9 +159,9 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(page).toMatch(
-			/data-view="board">Board<\/button><button type="button" data-view="table">Table<\/button><button type="button" data-view="overview">Overview<\/button><button type="button" data-view="fleet">Fleet<\/button>/
+			/data-view="board">Board<\/a><a href="#table" data-view="table">Table<\/a><a href="#overview" data-view="overview">Overview<\/a><a href="#fleet" data-view="fleet">Fleet<\/a>/
 		);
-		expect(page).toContain("const VIEWS = ['board', 'table', 'overview', 'fleet'];");
+		expect(page).toContain('const VIEWS = ["today","board","table","overview","fleet"];');
 		expect(page).toContain('<div class="fleet">');
 		expect(page).toContain('#panels[data-view="fleet"]');
 	});

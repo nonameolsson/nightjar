@@ -17,6 +17,10 @@ import { runNightjar, type Host } from './main.js';
 import type { Prompter } from './prompter.js';
 import { recap } from './recap.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { packageVersion, releaseOf } from './version.js';
+
+// what init writes as the lowest Nightjar the file needs: the running version, never a literal
+const RUNNING = releaseOf(packageVersion());
 
 let out: string[];
 let err: string[];
@@ -248,6 +252,7 @@ describe('nightjar init on GitHub', () => {
 		).toBe(0);
 		expect(m.readConfig()).toEqual({
 			$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
+			nightjar: RUNNING,
 			tracker: { type: 'github' },
 			codeHost: { type: 'github' },
 			check: 'make check',
@@ -914,6 +919,7 @@ describe('nightjar init with --yes and flags', () => {
 		expect(asked).toEqual([]);
 		expect(m.readConfig()).toEqual({
 			$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
+			nightjar: RUNNING,
 			tracker: { type: 'github' },
 			codeHost: { type: 'github' },
 			check: 'make check',
@@ -1042,6 +1048,7 @@ describe('nightjar init --dry-run', () => {
 			'    factory.json:',
 			'      {',
 			'      \t"$schema": "https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json",',
+			`      \t"nightjar": "${RUNNING}",`,
 			'      \t"tracker": {',
 			'      \t\t"type": "github"',
 			'      \t},',
@@ -1272,6 +1279,7 @@ describe('nightjar init on a terminal', () => {
 		expect(offered).toEqual([[SUMMARY_QUESTION, true]]);
 		expect(m.readConfig()).toEqual({
 			$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
+			nightjar: RUNNING,
 			tracker: { type: 'github' },
 			codeHost: { type: 'github' },
 			check: 'make check',
@@ -1566,6 +1574,7 @@ describe('nightjar init on a terminal', () => {
 			]);
 			expect(m.readConfig()).toEqual({
 				$schema: 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.schema.json',
+				nightjar: RUNNING,
 				...azurePair('Feature', 'User Story'),
 				check: 'make check',
 				allowedCommands: ['make check']
@@ -1923,7 +1932,7 @@ describe('nightjar init on a terminal', () => {
 			]);
 			// the checkout holds only what init wrote; the work is on the branch
 			expect(git(m.root, 'status', '--porcelain')).toBe('?? .gitignore\n?? factory.json');
-		}, 30_000);
+		});
 
 		it('never gives the Go or assigns the Feature itself', async () => {
 			expect(await tour(polls(assign, giveGo))).toBe(0);
@@ -1936,7 +1945,7 @@ describe('nightjar init on a terminal', () => {
 				(c) => c.path.endsWith('/assignees') || JSON.stringify(c.fields).includes('factory-go')
 			);
 			expect(given).toEqual([]);
-		}, 30_000);
+		});
 
 		it('says once each that the Go lacks the assignment and that it is on the Ticket, and waits on', async () => {
 			const wait = polls(() => giveGo('2'), null, giveGo, null, null);
@@ -1980,7 +1989,7 @@ describe('nightjar init on a terminal', () => {
 				'nightjar: to build it again, give the Go again: on #1, remove `needs-info` and add `factory-go` (keep it assigned to you), then run `nightjar --once`'
 			);
 			expect(out.join('\n')).not.toContain('Your draft pull request');
-		}, 30_000);
+		});
 	});
 });
 

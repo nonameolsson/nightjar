@@ -65,6 +65,7 @@ const CODE_HOST_METHODS: Record<
 		| 'pullState'
 		| 'releaseState'
 		| 'postReview'
+		| 'mergedPulls'
 	>,
 	true
 > = {

@@ -5,6 +5,11 @@
 		"$schema": {
 			"type": "string"
 		},
+		"nightjar": {
+			"description": "The lowest Nightjar version this file needs, as X.Y.Z. A Nightjar older than it stops at the config check and says so. `nightjar init` writes the version that wrote the file.",
+			"type": "string",
+			"pattern": "^\\d+\\.\\d+\\.\\d+$"
+		},
 		"tracker": {
 			"oneOf": [
 				{
@@ -297,6 +302,11 @@
 				},
 				"effort": {
 					"description": "The review session's own effort; else the default effort",
+					"type": "string",
+					"pattern": "\\S"
+				},
+				"standards": {
+					"description": "The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the checkout lacks stops Nightjar at start, and one the base branch lacks fails the Review.",
 					"type": "string",
 					"pattern": "\\S"
 				},

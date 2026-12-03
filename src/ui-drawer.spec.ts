@@ -146,7 +146,12 @@ describe('the drawer of each Feature', () => {
 			['1', 'Shelf', you, 'Nothing builds until the Go is given on the Tracker.'],
 			['3', 'Queue', nightjar, 'Nightjar builds it when a Slot is free: 1st in the Queue.'],
 			['4', 'Building', nightjar, 'Nightjar is building it now.'],
-			['2', 'Waiting on you', you, 'Answer what Nightjar asked, then give the Go again.'],
+			[
+				'2',
+				'Waiting on you',
+				you,
+				'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
+			],
 			['5', 'Pull request', you, 'Review the pull request, then merge it.']
 		] as const;
 		for (const [id, standing, who, action] of cases) {

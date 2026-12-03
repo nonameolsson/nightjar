@@ -57,17 +57,26 @@ import {
 	withConflicts,
 	withoutConflicts
 } from './conflicts-section.js';
+import { RateLimit } from './rate-limit.js';
 import { why } from './say.js';
 import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
 import {
+	agentIssues,
+	AXIS_NAMES,
+	joinAxes,
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
+	REVIEW_AXES,
+	SKIPPED_TEXT,
+	type AxisReview,
 	quickSection,
 	type Declined,
 	type PreflightAnswer,
 	type Question,
-	type Review
+	type Review,
+	type ReviewAxis,
+	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
 import type { Failure } from './session.js';
@@ -251,8 +260,10 @@ export interface Setup extends WorkflowSettings {
 	readonly allowedCommands: readonly string[];
 	// factory.json's quickCheck: run after a Ticket's build and before the check, a red one starting a Quick round; none leaves the check alone
 	readonly quickCheck?: string;
-	// the text of factory.json's rules file, added to the build and review prompts
+	// the text of factory.json's rules file, added to the prompts of every Session but the Review
 	readonly rules?: string;
+	// the files the Review reads from the base branch, besides CLAUDE.md and AGENTS.md: factory.json's review.standards and rules
+	readonly reviewFiles?: { readonly standards?: string; readonly rules?: string };
 	// factory.json's setup: run once in each new worktree, before the first session
 	readonly setupCommand?: string;
 	// the reserved ports as environment variables, held by the run for its whole life
@@ -298,17 +309,25 @@ export type FeatureOutcome =
 			readonly pause?: Pause;
 	  }
 	| { readonly kind: 'nothing'; readonly waiting: Waiting[] }
-	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later
-	| ({ readonly kind: 'paused' } & Pause)
+	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later. A Rate limit's pause wrote nothing, and `owed` is what its Status note lists once the run writes it.
+	| ({ readonly kind: 'paused'; readonly owed?: PausedNote } & Pause)
 	// `freed`: a person stopped this one Build from the Fleet, not the whole run, so its Slot takes the next Feature
 	| { readonly kind: 'stopped'; readonly freed?: true }
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's reset time, when it gave one.
+// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's or the Rate limit's reset time, when it gave one. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
+	readonly rateLimit?: true;
+}
+
+// What the Status note of a Feature a Rate limit stopped lists, as the run had it then.
+export interface PausedNote {
+	readonly tickets: readonly NoteTicket[];
+	readonly session: string | null;
+	readonly pull: string | null;
 }
 
 // A comment for a person: what happened, then what they do next.
@@ -457,8 +476,58 @@ export async function buildFeature(
 	try {
 		return await startFeature(deps, setup, feature, note, where, started);
 	} catch (fault) {
+		if (fault instanceof RateLimit) return rateLimited(fault, where.now(), note);
 		throw faultAt(fault, where.now(), note);
 	}
+}
+
+// A build a Rate limit stopped ends as a pause, not a fault: no Signal, comment or Status note, as none can be written while the limit holds, and no attempt branch, as the worktree keeps its commits. The Logbook says it paused, and until when.
+function rateLimited(limit: RateLimit, run: FaultRun, note: Note): FeatureOutcome {
+	note(rateLimitEntry(limit));
+	return {
+		kind: 'paused',
+		...rateLimitPause(limit),
+		owed: { tickets: run.tickets, session: run.session, pull: run.pull }
+	};
+}
+
+// What the Logbook says of a Rate limit: it paused, and until when. A limit with no reset time of its own is waited out by the run's backoff, which the build cannot know, so the entry names no end time.
+const rateLimitEntry = (limit: RateLimit) => ({
+	kind: 'paused' as const,
+	why: limit.why,
+	...(limit.resetsAt === undefined ? {} : { until: new Date(limit.resetsAt).toISOString() })
+});
+
+// The pause a Rate limit asks of the run, its reset time in epoch seconds as a Pause keeps it.
+export const rateLimitPause = (limit: RateLimit): Pause => ({
+	why: limit.why,
+	...(limit.resetsAt === undefined ? {} : { resetsAt: Math.ceil(limit.resetsAt / 1000) }),
+	rateLimit: true
+});
+
+// What a Rate limit's pause owes a Feature once it ends: the Go back and working off, so the run builds it again, and the Status note saying Paused, why, and `until`, when the run picks it up again. No comment, on any Tracker: a pause that ended by itself notifies no one.
+export async function payRateLimit(
+	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	feature: ItemId,
+	pause: Pause,
+	owed: PausedNote,
+	until: string
+): Promise<void> {
+	await deps.tracker.removeSignal(feature, 'working');
+	await deps.tracker.addSignal(feature, 'go');
+	await writeStatusNote(
+		deps,
+		{ id: feature },
+		{
+			state: 'paused',
+			until,
+			sentence: pausedSentence(pause.why),
+			tickets: owed.tickets,
+			pull: owed.pull === null ? null : { url: owed.pull },
+			next: pausedStep(true),
+			session: owed.session
+		}
+	);
 }
 
 async function startFeature(
@@ -559,6 +628,7 @@ async function startFeature(
 		base?.branch ?? setup.baseBranch,
 		setup.env
 	);
+	await catchUpMerged(deps, tree, id);
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -597,6 +667,24 @@ async function startFeature(
 	const run = new FeatureRun(deps, setup, feature, tree, tickets, built, workflow, show, started);
 	where.now = () => run.whereabouts();
 	return run.build();
+}
+
+// A person merged the branch's pull request, and the Feature still has Tickets to build: the base that holds the merge is taken in first, so the next draft holds only the new work and merging the base later clashes with nothing the branch already holds.
+async function catchUpMerged(
+	deps: Pick<Deps, 'codeHost' | 'say'>,
+	tree: Pick<Worktree, 'at' | 'catchUpMerged'>,
+	id: ItemId
+): Promise<void> {
+	const [merged] = (await deps.codeHost.mergedPulls?.(tree.at.branch)) ?? [];
+	if (merged === undefined) return;
+	const got = await tree.catchUpMerged(merged);
+	if (got === 'merged') {
+		deps.say(`${hash(id)}: took in ${tree.at.base}, which holds the branch's merged pull request`);
+	} else if (got === 'conflicts') {
+		deps.say(
+			`${hash(id)}: the branch's merged pull request is in ${tree.at.base}, and what the branch did since clashes with it; it goes on as it was`
+		);
+	}
 }
 
 // Why setup runs again in a worktree it ran in before: the whole reason, which the comment on a failure gives, and the short one the line said gives.
@@ -760,6 +848,8 @@ export async function writeStatusNote(
 		);
 		if (beginning) newRuns.get(tracker)?.delete(feature.id);
 	} catch (fault) {
+		// the run pauses on it, and writes the note once the limit lifts
+		if (fault instanceof RateLimit) throw fault;
 		deps.say(`${hash(feature.id)}: could not write its Status note: ${why(fault)}`);
 	}
 }
@@ -1256,10 +1346,15 @@ class FeatureRun {
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
 		if (faults.length === 0) await this.signals.on('working', ticket.id);
+		let limited = false;
 		try {
 			return await this.buildWorking(ticket, before, faults);
+		} catch (fault) {
+			limited = fault instanceof RateLimit;
+			throw fault;
 		} finally {
-			if (faults.length === 0) await this.signals.off('working', ticket.id);
+			// nothing is written while a Rate limit holds: the next build's claim takes working off the Ticket
+			if (faults.length === 0 && !limited) await this.signals.off('working', ticket.id);
 		}
 	}
 
@@ -1559,7 +1654,7 @@ class FeatureRun {
 		this.place = { kind: 'pull' };
 		await this.signals.off('working');
 		if (this.aborted || last.kind === 'aborted') return this.stopped();
-		if (paused) await this.pause(paused.why);
+		if (paused) await this.pause(paused);
 		const repeated =
 			last.kind === 'repeated'
 				? `${String(last.tickets.length)} Tickets in a row failed with the same reason, ${last.tickets.map(hash).join(', ')}: ${last.why}.\n\n`
@@ -1613,7 +1708,7 @@ class FeatureRun {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
 					paused = got.paused;
-					await this.pause(paused.why);
+					await this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
 				const rounds = await this.reviewRounds(got, done);
@@ -1625,7 +1720,7 @@ class FeatureRun {
 				if (rounds.stopped) return this.stopped();
 				if (rounds.paused !== null) {
 					paused = rounds.paused;
-					await this.pause(paused.why);
+					await this.pause(paused);
 				}
 			} else {
 				review = got;
@@ -1647,7 +1742,7 @@ class FeatureRun {
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
 		const rounds = feedbackRounds(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch);
-		const pausedUntil = paused === null ? undefined : this.pausedUntil();
+		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused.resetsAt);
 		// what hands the Feature to a person, if anything; its sentence is the one the comment, the Status note and the pull request body all open with
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
@@ -1819,10 +1914,17 @@ class FeatureRun {
 		return { kind: 'stopped' };
 	}
 
-	// When a paused run tries the Feature again, as an ISO date; nothing when nothing does so on its own.
-	private pausedUntil(): string | undefined {
+	// Whether the limit gave a reset time still ahead (epoch seconds).
+	private resetAhead(resetsAt: number | undefined): resetsAt is number {
+		return resetsAt !== undefined && resetsAt * 1000 > this.deps.now().getTime();
+	}
+
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs; nothing when nothing does so on its own.
+	private pausedUntil(resetsAt?: number): string | undefined {
 		const { pauseMs, now } = this.deps;
-		return pauseMs === undefined ? undefined : new Date(now().getTime() + pauseMs).toISOString();
+		if (pauseMs === undefined) return undefined;
+		if (this.resetAhead(resetsAt)) return new Date(resetsAt * 1000).toISOString();
+		return new Date(now().getTime() + pauseMs).toISOString();
 	}
 
 	// What the Status note says of a Feature built into a draft pull request.
@@ -1877,7 +1979,7 @@ class FeatureRun {
 		);
 	}
 
-	// On a complete Feature, while the Review says changes: a Review round, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, or rounds that ran out on changes.
+	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
 	private async reviewRounds(
 		first: Review | null,
 		done: readonly Ticket[]
@@ -1897,7 +1999,12 @@ class FeatureRun {
 		let review = first;
 		let ran = 0;
 		const sessions: ReviewSession[] = [{ kind: 'review', review }];
-		for (let round = 1; round <= rounds && review?.verdict === 'changes'; round += 1) {
+		// a round is given only the issues a Session should fix; a person's go to the pull request
+		for (
+			let round = 1;
+			round <= rounds && review !== null && agentIssues(review.issues).length > 0;
+			round += 1
+		) {
 			if (this.aborted)
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			this.place = { kind: 'reviewRound', round };
@@ -1910,7 +2017,7 @@ class FeatureRun {
 				feature: this.feature,
 				tree: this.tree,
 				round,
-				issues: review.issues,
+				issues: agentIssues(review.issues),
 				declined,
 				...this.output,
 				dailyPause: () => this.dailyPause(),
@@ -1961,8 +2068,7 @@ class FeatureRun {
 			review = again;
 			sessions.push({ kind: 'review', review });
 		}
-		const open: ReviewLeftOpen | null =
-			ran > 0 && review?.verdict === 'changes' ? { kind: 'exhausted', rounds: ran } : null;
+		const open = rounds === 0 ? null : leftOpen(review, ran);
 		return { review, sessions, paused: null, stopped: false, open, declined };
 	}
 
@@ -1997,7 +2103,9 @@ class FeatureRun {
 		const why =
 			open.kind === 'failed'
 				? `its Review round ${String(open.round)} was thrown away: ${open.why}`
-				: 'its Review still asks for changes';
+				: open.kind === 'person'
+					? 'its Review left issues for a person to settle'
+					: 'its Review still asks for changes';
 		this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 		this.note({ kind: 'handed', to: 'human', why });
 		await this.signals.on('human');
@@ -2027,12 +2135,18 @@ class FeatureRun {
 	}
 
 	// The Go back, so a later run goes on from the branch, and the Status note says Paused and why; a pause notifies no one.
-	private async pause(why: string): Promise<void> {
+	private async pause({ why, resetsAt }: Pause): Promise<void> {
 		this.note({ kind: 'paused', why });
 		await this.signals.on('go');
 		this.deps.say(`paused: ${why}`);
-		this.deps.status.doing({ kind: 'paused', why, until: null });
-		await this.notePaused(why);
+		const until = this.pausedUntil(resetsAt);
+		// the run's status carries only a reset time the limit gave; the queue's own pause says now + PAUSE_MS when there is none
+		this.deps.status.doing({
+			kind: 'paused',
+			why,
+			until: until !== undefined && this.resetAhead(resetsAt) ? until : null
+		});
+		await this.notePaused(why, until);
 	}
 
 	// The branch's open pull request with a new body, else a new draft.
@@ -2076,6 +2190,8 @@ class FeatureRun {
 		try {
 			await this.deps.codeHost.comment(bot, text);
 		} catch (fault) {
+			// the comment is written once, so the build pauses and redoes this step
+			if (fault instanceof RateLimit) throw fault;
 			this.deps.say(`could not comment on ${bot.url}: ${why(fault)}`);
 		}
 	}
@@ -2528,12 +2644,12 @@ interface Where {
 	note: Note | null;
 }
 
-// One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted.
+// One fix of a revisit pass; a fault that escapes it is thrown as a BuildFault that names the fix, and its round once counted. A Rate limit is no fault: the fix ends as a pause, with no give-up mark, no Signal and no attempt branch, so the draft is taken again once the limit lifts and the round does not count against the pass's rounds.
 async function revisiting<O>(
 	kind: 'pullFix' | 'conflictFix',
 	{ draft }: RevisitedDraft,
 	fix: (where: Where) => Promise<O>
-): Promise<O> {
+): Promise<O | ({ readonly kind: 'paused' } & Pause)> {
 	const where: Where = {
 		run: { place: { kind, round: null }, tickets: [], session: null, pull: draft.pull.url },
 		note: null
@@ -2541,6 +2657,14 @@ async function revisiting<O>(
 	try {
 		return await fix(where);
 	} catch (fault) {
+		if (fault instanceof RateLimit) {
+			try {
+				where.note?.(rateLimitEntry(fault));
+			} catch {
+				// the Logbook itself may be the fault
+			}
+			return { kind: 'paused', ...rateLimitPause(fault) };
+		}
 		throw faultAt(fault, where.run, where.note);
 	}
 }
@@ -2595,6 +2719,7 @@ async function fixRedDraft(
 	}
 	await signals.on('working');
 	let got: PullFixRound;
+	let limited = false;
 	try {
 		got = await pullFixRound(deps, setup, {
 			feature,
@@ -2635,8 +2760,12 @@ async function fixRedDraft(
 				body
 			);
 		}
+	} catch (fault) {
+		limited = fault instanceof RateLimit;
+		throw fault;
 	} finally {
-		await signals.off('working');
+		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
+		if (!limited) await signals.off('working');
 	}
 	return got;
 }
@@ -2672,6 +2801,8 @@ async function noteConflicts(deps: Deps, setup: Setup, pull: Pull, body: string)
 	try {
 		conflicting = await conflicts(codeHost, pull, deps.sleep, setup.signal);
 	} catch (fault) {
+		// a Rate limit pauses the build, which reads it again after
+		if (fault instanceof RateLimit) throw fault;
 		// the note is advice for a reviewer, so a read that fails leaves the body as it is and never stops the build
 		deps.say(`could not read whether ${pull.url} conflicts with ${base}: ${why(fault)}`);
 		return body;
@@ -3006,7 +3137,14 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault.
 		push: async (summary: string, usd: number) => {
 			const of = { feature: feature.id, note, signals: o.signals };
-			const pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+			let pushed: PushEnd;
+			try {
+				pushed = await pushBranch(deps, setup, tree, of, pass.carries);
+			} catch (fault) {
+				// the commit is dropped, with no attempt branch: a branch ahead of the Code host's would leave the draft alone, and its trailer would count as a round used. The fix runs again after the pause.
+				if (fault instanceof RateLimit) await tree.revert(before);
+				throw fault;
+			}
 			if (pushed.kind === 'diverged') {
 				return { kind: 'diverged' as const, pull, round, side: pushed.side, usd };
 			}
@@ -3161,6 +3299,7 @@ async function resolveConflicting(
 		`${hash(feature.id)}: ${pull.url} conflicts with ${base}, Conflict fix ${String(round)}`
 	);
 	await signals.on('working');
+	let limited = false;
 	try {
 		const got = await conflictFixRound(deps, setup, {
 			feature,
@@ -3199,8 +3338,12 @@ async function resolveConflicting(
 		}
 		// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
 		return got.kind === 'faulted' ? { ...got, fault: faultAt(got.fault, where.run, note) } : got;
+	} catch (fault) {
+		limited = fault instanceof RateLimit;
+		throw fault;
 	} finally {
-		await signals.off('working');
+		// nothing is written while a Rate limit holds: the Queue takes working off once the pause ends
+		if (!limited) await signals.off('working');
 	}
 }
 
@@ -3256,7 +3399,20 @@ async function resolveMerge(
 			? null
 			: `it left conflict markers in ${marked.map((f) => `\`${f}\``).join(', ')}`;
 	};
+	// a merge that took in a changed lock file, `.nvmrc` or `mise.toml` leaves the install behind it, and the check would run over the old one, which no fix round in the sandbox can mend: setup runs again first
+	const setUp = async (usd: number): Promise<ConflictFixRound | null> => {
+		const ran = await ensureSetUp(deps, setup, tree, feature.id, o.note);
+		if (ran === null || ran.ok) return null;
+		return gaveUp(
+			`the setup command \`${ran.command}\` could not run again after the merge, since ${ran.again ?? 'the worktree was never set up'}`,
+			usd
+		);
+	};
 	const stopped = conflicting.length > 0;
+	if (!stopped) {
+		const failed = await setUp(0);
+		if (failed !== null) return failed;
+	}
 	// a merge with no conflict to resolve goes straight to the check, which no Session has changed the work for
 	let first: CheckResult | undefined = stopped
 		? undefined
@@ -3312,6 +3468,8 @@ async function resolveMerge(
 			if (files.length === 0) return gaveUp('the Session resolved no file', spent);
 			const marked = await markers();
 			if (marked !== null) return gaveUp(marked, spent);
+			const failed = await setUp(spent);
+			if (failed !== null) return failed;
 		}
 		// the Session changed the work: the quick command and then the check run on it first, in the fix rounds' own hands
 		first = undefined;
@@ -3366,6 +3524,8 @@ async function pushBranch(
 		await deps.codeHost.push(tree.at.folder, branch);
 		return { kind: 'pushed' };
 	} catch (fault) {
+		// the commits stay on the branch, unpushed, and go out when the build runs again after the pause
+		if (fault instanceof RateLimit) throw fault;
 		const outcome = await tree.pushOutcome();
 		if (outcome === 'pushed') {
 			deps.say(
@@ -3406,6 +3566,7 @@ async function setAsideOnFault(
 	return new Error(`${why(fault)}; the work is kept on ${side}`);
 }
 
+// The Review: its Standards and Spec axes, each a Session of its own on the Review's cap and with its own retry, run at the same time and joined by Nightjar (`joinAxes`). A pause of either pauses the run; null when neither axis finished.
 async function reviewFeature(
 	deps: Deps,
 	setup: Setup,
@@ -3419,6 +3580,50 @@ async function reviewFeature(
 	note: Note
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
+	const ended = await Promise.all(
+		REVIEW_AXES.map((axis) =>
+			reviewAxis({
+				deps,
+				setup,
+				tree,
+				before,
+				feature,
+				built,
+				// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
+				declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+				tickets,
+				show,
+				log,
+				note,
+				axis
+			})
+		)
+	);
+	const pause = ended.find((e) => e.kind === 'paused');
+	if (pause?.kind === 'paused') return { paused: pause.pause };
+	const [standards, spec] = ended as [AxisReview, AxisReview];
+	return joinAxes({ standards, spec });
+}
+
+// One axis of the Review: its Session, retried after a passing fault, logged with its axis.
+async function reviewAxis(o: {
+	readonly deps: Deps;
+	readonly setup: Setup;
+	readonly tree: Worktree;
+	readonly before: string;
+	readonly feature: Feature;
+	readonly built: readonly Ticket[];
+	readonly declined: readonly Declined[];
+	readonly tickets: TicketProgress[];
+	readonly show: ShowBuilding;
+	readonly log: (entry: LogEntry) => void;
+	readonly note: Note;
+	readonly axis: ReviewAxis;
+}): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
+	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
+	const name = AXIS_NAMES[axis];
+	// each axis's ledger line is its own, so its cost and Session read apart
+	const log = (entry: LogEntry) => o.log({ ...entry, axis });
 	const { outcome: got } = await retryPassing<ReviewOutcome>({
 		budgetUsd: setup.limits.reviewUsd,
 		enough: (usd) => allowanceOf(deps)(usd, 0).enough,
@@ -3427,7 +3632,7 @@ async function reviewFeature(
 		signal: setup.signal,
 		run: (budgetUsd, attempt) => {
 			const sessionId = deps.newId();
-			deps.say(`${hash(feature.id)}: review, session ${sessionId}`);
+			deps.say(`${hash(feature.id)}: review, ${name} axis, session ${sessionId}`);
 			deps.status.doing(
 				show({
 					ticket: null,
@@ -3441,6 +3646,7 @@ async function reviewFeature(
 			);
 			return deps.codingAgent.review({
 				kind: 'review',
+				axis,
 				at: tree.at,
 				sessionId,
 				feature,
@@ -3461,7 +3667,7 @@ async function reviewFeature(
 			}),
 		retrying: (attempt, why) =>
 			deps.say(
-				`${hash(feature.id)}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				`${hash(feature.id)}: ${name} axis: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
 			)
 	});
 	const entry = {
@@ -3471,39 +3677,42 @@ async function reviewFeature(
 		costUsd: got.costUsd,
 		...modelsOf(got)
 	};
-	const unfinished = () =>
+	const unfinished = (): AxisReview => {
 		note({
 			kind: 'review',
+			axis,
 			verdict: null,
 			summary: null,
 			issues: [],
 			session: got.sessionId
 		});
+		return { kind: 'unfinished' };
+	};
 	switch (got.kind) {
 		case 'paused':
 			log({ ...entry, outcome: `paused: ${got.why}` });
-			return { paused: { why: got.why, ...resetOf(got) } };
+			return { kind: 'paused', pause: { why: got.why, ...resetOf(got) } };
+		// no Session ran, so the ledger has no line; the Logbook says it was skipped
+		case 'skipped':
+			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
+			note({ kind: 'reviewSkipped', axis });
+			return { kind: 'skipped' };
 		case 'reviewed': {
-			log({ ...entry, outcome: got.review.verdict });
-			const { verdict, summary, issues } = got.review;
-			note({
-				kind: 'review',
-				verdict,
-				summary,
-				issues: issues.map((i) => ({ ...i })),
-				session: got.sessionId
-			});
-			return got.review;
+			// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+			const { summary } = got.review;
+			const issues = got.review.issues.map((i) => ({ ...i, axis }));
+			const verdict = verdictOf(issues);
+			log({ ...entry, outcome: verdict });
+			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
+			return { kind: 'reviewed', summary, issues };
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
 			log({ ...entry, outcome: 'failed: stopped by a person' });
-			unfinished();
-			return null;
+			return unfinished();
 		case 'failed':
 			log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
-			unfinished();
-			return null;
+			return unfinished();
 	}
 }
 
@@ -3547,11 +3756,17 @@ function stoppedSentence(o: {
 	return `Stopped with ${plural(o.left.length, 'Ticket')} waiting${which}.`;
 }
 
-// Why the Review needs a person: its rounds ran out, or one was thrown away.
-const reviewSentence = (open: ReviewLeftOpen): string =>
-	open.kind === 'failed'
-		? `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`
-		: `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+// Why the Review needs a person: its rounds ran out, one was thrown away, or it left issues only a person can settle.
+function reviewSentence(open: ReviewLeftOpen): string {
+	switch (open.kind) {
+		case 'failed':
+			return `Review round ${String(open.round)} was thrown away: ${clause(open.why)}.`;
+		case 'exhausted':
+			return `Its Review still asks for changes after ${plural(open.rounds, 'Review round')}.`;
+		case 'person':
+			return `Its Review left ${plural(open.issues, 'issue')} for a person to settle.`;
+	}
+}
 
 // Which Workflow wrote the note, and where it is.
 const noteSentence = (workflow: string): string =>
@@ -3744,15 +3959,31 @@ type ReviewLeftOpen =
 			// the branch the thrown-away attempt is kept on, when it left anything
 			readonly side: string | null;
 	  }
-	| { readonly kind: 'exhausted'; readonly rounds: number };
+	| { readonly kind: 'exhausted'; readonly rounds: number }
+	// every issue the last Review left is a person's, which no round is given; `rounds` ran before it
+	| { readonly kind: 'person'; readonly rounds: number; readonly issues: number };
+
+// What the build's last Review leaves a person, once no round is to run: its issues, unless it found none or did not finish. `ran` is how many rounds ran.
+function leftOpen(review: Review | null, ran: number): ReviewLeftOpen | null {
+	if (review === null || review.issues.length === 0) return null;
+	return agentIssues(review.issues).length > 0
+		? { kind: 'exhausted', rounds: ran }
+		: { kind: 'person', rounds: ran, issues: review.issues.length };
+}
 
 // What the last Review left open, in a line or two: the pull request's Review section holds the issues.
 function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
+	const ran = (rounds: number) => `Nightjar ran ${plural(rounds, 'Review round')}`;
 	const cause =
 		open.kind === 'failed'
 			? `Review round ${String(open.round)} was thrown away: ${open.why}.${open.side === null ? '' : ` Its work is kept on the branch \`${open.side}\`.`} No more Review rounds ran. The last Review said changes`
-			: `Nightjar ran ${String(open.rounds)} Review round${open.rounds === 1 ? '' : 's'}, and the last Review still says changes`;
-	return `${cause}: ${review.summary}`;
+			: open.kind === 'exhausted'
+				? `${ran(open.rounds)}, and the last Review still says changes`
+				: `${open.rounds === 0 ? 'The Review' : `${ran(open.rounds)}, and the last Review`} left ${plural(open.issues, 'issue')} for a person to settle, a decision or a trade-off no Review round is given`;
+	// a Review on its axes has a paragraph per axis
+	return review.axes === undefined
+		? `${cause}: ${review.summary}`
+		: `${cause}:\n\n${review.summary}`;
 }
 
 // What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.

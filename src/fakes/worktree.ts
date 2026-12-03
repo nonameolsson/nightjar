@@ -3,7 +3,9 @@ import {
 	CONFLICTS_TRAILER,
 	FEEDBACK_TRAILER,
 	PULL_FIX_TRAILER,
+	SETUP_INPUTS,
 	attemptBranch,
+	catchUpCommitMessage,
 	conflictFixCommitMessage,
 	feedbackCommitMessage,
 	feedbackIds,
@@ -14,6 +16,7 @@ import {
 	stepCommitMessage,
 	ticketCommitMessage,
 	trailersOf,
+	type CatchUp,
 	type FeatureBranch,
 	type MergeOutcome,
 	type OpenWorktree,
@@ -22,6 +25,7 @@ import {
 	type StepCommit,
 	type Worktree
 } from '../worktree.js';
+import type { MergedPull } from '../code-host.js';
 
 interface Commit {
 	readonly message: string;
@@ -47,6 +51,8 @@ interface Folder {
 	// the base's commits when the branch was made, which the branch holds from the start
 	forkedAt: number | null;
 	merge: PendingMerge | null;
+	// the merge commits on the base of the merged pull requests the branch took in
+	caughtUp: Set<string>;
 }
 
 // One commit of a base branch: the files it writes.
@@ -94,7 +100,14 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 	const state = (folder: string): Folder => {
 		let got = folders.get(folder);
 		if (got === undefined) {
-			got = { commits: [], dirty: new Map(), setUp: 'none', forkedAt: null, merge: null };
+			got = {
+				commits: [],
+				dirty: new Map(),
+				setUp: 'none',
+				forkedAt: null,
+				merge: null,
+				caughtUp: new Set()
+			};
 			folders.set(folder, got);
 		}
 		return got;
@@ -358,9 +371,24 @@ class MemoryWorktree implements Worktree {
 				}
 			}
 		}
+		// a lock file, .nvmrc or mise.toml the merge took in leaves the install behind it, as git's worktree finds by the file
+		const inputs: readonly string[] = SETUP_INPUTS;
+		const tookIn = this.base
+			.slice(held, this.seen)
+			.some((c) => [...c.keys()].some((f) => inputs.includes(f)));
+		if (tookIn && this.folder.setUp === 'done') this.folder.setUp = 'stale';
 		return Promise.resolve(
 			conflicts.length === 0 ? { kind: 'clean' } : { kind: 'conflicts', files: conflicts.sort() }
 		);
+	}
+
+	// The model has no hashes: a merged pull request is taken in once, as one merge commit that holds the base.
+	catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+		if (this.folder.caughtUp.has(merged.mergeCommit)) return Promise.resolve('none');
+		this.folder.caughtUp.add(merged.mergeCommit);
+		const message = catchUpCommitMessage(this.at.base, merged);
+		this.folder.commits.push({ message, files: new Map(), mergedBase: this.seen });
+		return Promise.resolve('merged');
 	}
 
 	commitConflictFix(round: number, summary: string, session: string) {

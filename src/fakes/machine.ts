@@ -95,7 +95,7 @@ case "$*" in
             id=""
             if [[ "$*" =~ (comment|review|check):[0-9]+ ]]; then id="@{BASH_REMATCH[0]}"; fi
             out="{\"outcome\":\"answered\",\"summary\":\"Answered it.\",\"items\":[{\"feedbackId\":\"$id\",\"answered\":true,\"note\":\"Changed it.\"}],\"blocker\":\"\"}" ;;
-          *verdict*) out='{"verdict":"approve","summary":"Reads well.","issues":[]}' ;;
+          *'"agent","person"'*) out='{"summary":"Reads well.","issues":[]}' ;;
           *)
             if [ -n "$FAKE_CLAUDE_QUESTIONS" ]; then
               echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":{\"outcome\":\"questions\",\"summary\":\"\",\"questions\":[{\"question\":\"Which README?\",\"recommendation\":\"README.md\"}]}}"

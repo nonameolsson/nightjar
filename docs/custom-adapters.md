@@ -277,6 +277,15 @@ Nightjar commits under the person's own git identity, so an author's name cannot
 
 `pullState` also feeds the Board: with `openPulls`, it is how `nightjar ui` knows a pull request merged, so its Feature stands in Merged for 7 days. Add `mergedAt`, an ISO time, to the answer of a merged pull request to date the merge; without it the page dates a merge by the read that found it. Without `openPulls` or `pullState` the Board knows a pull request only from a Logbook, shows it in Pull request with its state unknown, and says Merged is not available from this Code host.
 
+When a person squash-merges a draft and gives the Feature the Go again, the next build goes on from the same branch. Give the Code host one more optional method, and the build first takes in the base that holds the merged pull request, so the new draft holds only the new work (ADR 0017). Without it the build goes on from the old commits.
+
+```js
+		// The merged pull requests whose head is `branch`, newest first:
+		// [{ head, mergeCommit }], the commit the branch was at when it merged and the commit
+		// the merge made on the base. A pull request closed without merging is left out.
+		mergedPulls: todo('mergedPulls'),
+```
+
 To fill the release cell of the Fleet's Sweep grid, give the Code host one more optional method. Without it the cell stays blank.
 
 ```js
@@ -289,12 +298,15 @@ To fill the release cell of the Fleet's Sweep grid, give the Code host one more 
 To post the build's last Review as a code review, with a Review thread on the line of each issue, give the Code host one more optional method. Without it, Nightjar posts the Review as one plain comment, as it always has.
 
 ```js
-		// Posts `review` ({ verdict, summary, issues: [{ file, line?, problem }] }) on the head commit
-		// as one code review, and resolves to { url }, the posted review's link. Read the pull request's
-		// diff first: each issue whose file and line are on the new side of the diff starts a thread
-		// of its own on that line, two issues on one line two threads, whose first comment is
-		// threadText(issue). Every other issue (no line, a line or a file the diff lacks) goes in the
-		// top text, which is reviewText(review, thoseIssues, earlier). The verdict changes none of this:
+		// Posts `review` ({ verdict, summary, issues: [{ file, line?, problem, fix, axis }], axes }) on
+		// the head commit as one code review, and resolves to { url }, the posted review's link. Read
+		// the pull request's diff first: each issue whose file and line are on the new side of the diff
+		// starts a thread of its own on that line, two issues on one line two threads, whose first
+		// comment is threadText(issue), naming the issue's axis. Every other issue (no line, a line or
+		// a file the diff lacks) goes in the top text, which is reviewText(review, thoseIssues,
+		// earlier): the Standards and Spec axes side by side, each with its summary and its issues.
+		// Both mark an issue whose `fix` is "person" as a person's to settle. The verdict, which
+		// Nightjar sets to "approve" exactly when both axes finished with no issue, changes none of this:
 		// never approve or request changes. Before posting, resolve each unresolved thread for which
 		// resolvedByLaterReview(comments, signedInLogin) holds, without a reply in it, and pass the
 		// link of the last review postReview posted on this pull request as `earlier` (none for the
