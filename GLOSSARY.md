@@ -26,6 +26,10 @@ _Avoid_: ticket format, template
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.
 _Avoid_: dependency graph, queue
 
+**Blocking Feature**:
+Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature that blocks it directly. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges.
+_Avoid_: dependency, upstream Feature, parent Feature, prerequisite
+
 **Queue**:
 The Features assigned to a person with the Go, oldest first, that Nightjar builds as many at once as the run has Slots.
 _Avoid_: backlog, next up
