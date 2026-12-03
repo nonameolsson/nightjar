@@ -1,6 +1,7 @@
 // The one signed-in way to Azure DevOps; the request seam lets a spec answer from a fake Azure DevOps.
 import type { z } from 'zod';
 import type { AzureDevOpsSignIn } from './sign-in.js';
+import { RateLimit } from '../rate-limit.js';
 import { why } from '../say.js';
 
 // An Azure DevOps call Nightjar cannot do without; its message names the call and the reason.
@@ -23,6 +24,8 @@ export interface AzureDevOpsCall {
 export interface AzureDevOpsReply {
 	readonly status: number;
 	readonly text: string;
+	// the Retry-After header, as Azure DevOps sent it, when it sent one
+	readonly retryAfter?: string;
 }
 
 // One HTTP exchange; throws only when no answer came.
@@ -32,7 +35,20 @@ const WAIT_MS = 60_000;
 
 export const fetchRequest: AzureDevOpsRequest = async (url, call) => {
 	const reply = await fetch(url, { ...call, signal: AbortSignal.timeout(WAIT_MS) });
-	return { status: reply.status, text: await reply.text() };
+	const retryAfter = reply.headers.get('Retry-After');
+	return {
+		status: reply.status,
+		text: await reply.text(),
+		...(retryAfter === null ? {} : { retryAfter })
+	};
+};
+
+const AZURE_DEVOPS_RATE_LIMIT = "Azure DevOps's rate limit";
+
+// When a 429 lifts, from its Retry-After in seconds; undefined when it gave none we can read.
+const resetOf = (retryAfter: string | undefined): number | undefined => {
+	if (retryAfter === undefined || !/^\s*\d+\s*$/.test(retryAfter)) return undefined;
+	return Date.now() + Number(retryAfter) * 1000;
 };
 
 export interface Sending {
@@ -90,6 +106,9 @@ export class AzureDevOpsApi {
 		if (reply.status === 401) {
 			await this.signIn.refresh();
 			reply = await this.send(what, sending);
+		}
+		if (reply.status === 429) {
+			throw new RateLimit(AZURE_DEVOPS_RATE_LIMIT, resetOf(reply.retryAfter));
 		}
 		// 203 is the sign-in page Azure DevOps answers a token it does not take with
 		if (reply.status === 401 || reply.status === 403 || reply.status === 203) {

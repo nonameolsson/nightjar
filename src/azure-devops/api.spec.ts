@@ -6,6 +6,7 @@ import {
 	type AzureDevOpsCall,
 	type AzureDevOpsReply
 } from './api.js';
+import { RateLimit } from '../rate-limit.js';
 import type { AzureDevOpsSignIn } from './sign-in.js';
 
 // A sign-in whose token changes each time it is refreshed.
@@ -130,6 +131,32 @@ describe('the Azure DevOps API', () => {
 		expect(fault.message).toBe(
 			'Azure DevOps could not read work item 9: HTTP 404: TF401232: Work item 9 does not exist.'
 		);
+	});
+
+	it('throws a Rate limit on a 429, resetting when its Retry-After says', async () => {
+		const { request } = scripted({ status: 429, text: '', retryAfter: '30' });
+		const api = new AzureDevOpsApi('contoso', fakeSignIn().signIn, request);
+		const before = Date.now();
+		const fault = await api
+			.call('read', { method: 'GET', url: api.at('_apis/x') })
+			.catch((e: unknown) => e);
+		const after = Date.now();
+		expect(fault).toBeInstanceOf(RateLimit);
+		const limit = fault as RateLimit;
+		expect(limit.why).toBe("Azure DevOps's rate limit");
+		expect(limit.resetsAt).toBeGreaterThanOrEqual(before + 30_000);
+		expect(limit.resetsAt).toBeLessThanOrEqual(after + 30_000);
+	});
+
+	it('throws a Rate limit with no reset time on a 429 without Retry-After', async () => {
+		const { request } = scripted({ status: 429, text: 'Too many requests' });
+		const api = new AzureDevOpsApi('contoso', fakeSignIn().signIn, request);
+		const fault = await api
+			.call('read', { method: 'GET', url: api.at('_apis/x') })
+			.catch((e: unknown) => e);
+		expect(fault).toBeInstanceOf(RateLimit);
+		expect((fault as RateLimit).why).toBe("Azure DevOps's rate limit");
+		expect((fault as RateLimit).resetsAt).toBeUndefined();
 	});
 
 	it('is a failure when Azure DevOps cannot be reached or answers no JSON', async () => {
