@@ -202,6 +202,8 @@ export interface SessionView {
 	readonly runs: readonly SessionRun[];
 	// the Coding agent's text, each tool call, and each tool result
 	readonly lines: readonly SessionLine[];
+	// the transcript's lines as written, which the page reads as Moves
+	readonly transcript: readonly string[];
 }
 
 // A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no transcript.
@@ -213,12 +215,14 @@ export function readSession(root: string, id: string): SessionView | null {
 	} catch {
 		return null;
 	}
+	const transcript = text.split('\n');
 	return {
 		id,
 		runs: readEntries(ledgerPath(root))
 			.filter((e) => e.session === id)
 			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
-		lines: renderSession(text.split('\n'), 'full')
+		lines: renderSession(transcript, 'full'),
+		transcript
 	};
 }
 

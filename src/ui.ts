@@ -112,6 +112,9 @@ import {
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
+import type { Env } from './git.js';
+import { sessionMoves, type MovesOptions } from './moves.js';
+import { MOVES_SCRIPT, movesHtml } from './ui-session.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -139,6 +142,8 @@ export interface UiOptions {
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
+	// the environment whose secret-named values the Session page hides; the machine's own unless a spec passes one
+	readonly env?: Env;
 }
 
 const clock = (iso: string) =>
@@ -2788,7 +2793,8 @@ function shell(
 	links: Links,
 	{
 		events = null,
-		scripts = [LOGBOOK_SCRIPT, MAP_SCRIPT],
+		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
+		scripts = events === null ? [] : [LOGBOOK_SCRIPT, MAP_SCRIPT],
 		from = null,
 		pages = ''
 	}: {
@@ -2829,14 +2835,14 @@ document.addEventListener('click', (e) => {
 	} catch {}
 });
 </script>
-${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}<script>${KEY_SCRIPT}</script>
+${scripts.map((s) => `<script>${s}</script>\n`).join('')}<script>${KEY_SCRIPT}</script>
 </body>
 </html>
 `;
 }
 
-const sessionShell = (title: string, main: string, links: Links) =>
-	shell(title, 'Session', main, links);
+const sessionShell = (title: string, main: string, links: Links, script?: string) =>
+	shell(title, 'Session', main, links, { scripts: script === undefined ? [] : [script] });
 
 // One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
 function sessionRun(run: SessionView['runs'][number], links: Links): string {
@@ -2896,7 +2902,7 @@ export function sessionFollowing(session: SessionView | null, view: FactoryView)
 	);
 }
 
-// What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
+// What `/sessions/<id>` shows above the Session: the header, which says running while the Session is followed, and the ledger's lines for it.
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
 	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
@@ -2906,22 +2912,28 @@ function sessionHead(session: SessionView, links: Links, live: boolean): string 
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
+// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), and `moves` what its Moves are read with.
+export interface SessionPageOptions {
+	readonly live?: boolean;
+	readonly copy?: string | null;
+	readonly moves?: MovesOptions;
+}
+
+// `/sessions/<id>`: what the ledger says of the Session, and the Session as its Moves. A live Session is drawn as its transcript, and the page opens its own events, which bring the lines added since the page was drawn.
 export function sessionPage(
 	session: SessionView,
 	links: Links = NO_LINKS,
-	live = false,
-	copy: string | null = null
+	{ live = false, copy = null, moves = { env: {}, check: [] } }: SessionPageOptions = {}
 ): string {
-	// the command that opens a copy in Claude Code; nothing where Claude Code or the worktree no longer has the Session
 	const open =
 		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
 	const head = sessionHead(session, links, live);
 	if (!live) {
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
-			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
-			links
+			`${head}${open}${movesHtml(sessionMoves(session.transcript, moves), session.runs, session.id)}`,
+			links,
+			MOVES_SCRIPT
 		);
 	}
 	const log = `<ol class="log" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
@@ -2936,6 +2948,16 @@ export function sessionPage(
 			from: String(session.lines.length)
 		}
 	);
+}
+
+// The repo's check and quick commands, which make a command a check; none when factory.json does not load.
+function checkCommands(root: string): string[] {
+	try {
+		const config = loadConfig(root);
+		return config.quickCheck === undefined ? [config.check] : [config.check, config.quickCheck];
+	} catch {
+		return [];
+	}
 }
 
 // What one event of a followed Session brings: its head again when it changed, the transcript lines from `from` on (`next` is how many the transcript has now), and whether the Session has ended, after which nothing more is sent.
@@ -3565,7 +3587,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			html(res, session === null ? 404 : 200, live);
 			let page: string;
 			if (session === null) page = noSessionPage(id, links);
-			else page = sessionPage(session, links, live, copyCommandForSession(o.root, session));
+			else
+				page = sessionPage(session, links, {
+					live,
+					copy: copyCommandForSession(o.root, session),
+					moves: { env: o.env ?? process.env, check: checkCommands(o.root) }
+				});
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

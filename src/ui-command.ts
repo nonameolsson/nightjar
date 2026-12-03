@@ -63,7 +63,9 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			tracker: listsFrom(page),
 			feature: detailFrom(page),
 			// read-only (docs/adr/0014): the open pull requests every minute, and whether one that left them merged; the Measures ask for the rest an hour apart at the most
-			codeHost: async () => (await page()).codeHost
+			codeHost: async () => (await page()).codeHost,
+			// the Session page hides the values of its secret-named variables
+			env: host.env
 		});
 		say(`http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 		const stop = host.stop ?? onSignals();

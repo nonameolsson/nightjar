@@ -25,6 +25,7 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
+import { MOVES_SCRIPT } from './ui-session.js';
 import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
 import {
@@ -3237,25 +3238,302 @@ describe('nightjar ui Session page', () => {
 		return sessionPage(found);
 	};
 
-	it('shows the whole transcript: the text, a line per tool call and each result folded', () => {
+	// the timeline, the pane, and one Move's line and detail
+	const timelineOf = (page: string) =>
+		(page.split('<section class="mv-timeline"')[1] ?? '').split('</section>')[0] ?? '';
+	const paneOf = (page: string) =>
+		(page.split('<section id="move-pane"')[1] ?? '').split('</section>')[0] ?? '';
+	const lineOf = (page: string, n: number) =>
+		(page.split(`<li id="move-${String(n)}"`)[1] ?? '').split('</li>')[0] ?? '';
+	const detailOf = (page: string, n: number) =>
+		(page.split(`<article class="mv-detail" data-move="${String(n)}"`)[1] ?? '').split(
+			'</article>'
+		)[0] ?? '';
+
+	it('shows the Session as its Moves: a numbered line each in the timeline, and each whole in the pane', () => {
+		const long = `${'y'.repeat(3000)}\nthe end`;
 		transcript('sess-1', [
-			assistant({ type: 'text', text: 'Reading <the> spec' }),
-			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
-			result('3 passed\n1 failed'),
-			assistant({ type: 'tool_use', name: 'Edit', input: { file_path: 'src/x.ts' } })
+			assistant(
+				{ type: 'thinking', thinking: 'Which spec?' },
+				{ type: 'text', text: 'Reading <the> spec\nand the module.' }
+			),
+			assistant({
+				type: 'tool_use',
+				id: 'a',
+				name: 'Read',
+				input: { file_path: 'src/x.ts' }
+			}),
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: long }] }
+			},
+			assistant({ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'npm run build' } }),
+			{
+				type: 'user',
+				message: {
+					content: [
+						{ type: 'tool_result', tool_use_id: 'b', content: 'tsc: 1 error', is_error: true }
+					]
+				},
+				tool_use_result: { durationMs: 2400 }
+			},
+			assistant({
+				type: 'tool_use',
+				id: 'c',
+				name: 'Task',
+				input: { description: 'Find the ledger', prompt: 'Where is <the> ledger?' }
+			}),
+			{
+				type: 'user',
+				message: {
+					content: [{ type: 'tool_result', tool_use_id: 'c', content: 'In src/ledger.ts' }]
+				}
+			}
 		]);
 		const page = rendered('sess-1');
-		expect(page).toContain('<li class="text"><p>Reading &#60;the&#62; spec</p></li>');
-		expect(page).toContain('<li class="tool">Bash: npm test</li>');
-		expect(page).toContain('<li class="tool">Edit: src/x.ts</li>');
-		// the result is a closed <details> the keyboard opens: nothing says `open`
-		expect(page).toContain(
-			'<details><summary>Result <small>2 lines</small></summary><pre>3 passed\n1 failed</pre></details>'
+		const timeline = timelineOf(page);
+		// one line per Move, in order, with its number, kind, target and how it came out
+		expect(timeline.match(/<li id="move-\d+"/g)).toEqual([
+			'<li id="move-1"',
+			'<li id="move-2"',
+			'<li id="move-3"',
+			'<li id="move-4"'
+		]);
+		expect(lineOf(page, 1)).toContain(
+			'<span class="mv-n">1</span><span class="mv-kind">words</span><span class="mv-target" title="Reading &#60;the&#62; spec">Reading &#60;the&#62; spec</span></a>'
 		);
-		const where = (s: string) => page.indexOf(s);
-		expect(where('Reading')).toBeLessThan(where('Bash: npm test'));
-		expect(where('Bash: npm test')).toBeLessThan(where('3 passed'));
-		expect(where('3 passed')).toBeLessThan(where('Edit: src/x.ts'));
+		expect(lineOf(page, 2)).toContain(
+			'<span class="mv-kind">read</span><span class="mv-target" title="src/x.ts">src/x.ts</span><span class="mv-came">done</span>'
+		);
+		expect(lineOf(page, 3)).toContain('data-errored="true"');
+		expect(lineOf(page, 3)).toContain(
+			'<span class="mv-came errored"><i class="mv-err"></i>errored</span><span class="mv-spent">2.4s</span>'
+		);
+		expect(lineOf(page, 4)).toContain('<span class="mv-kind">subagent</span>');
+		// each line is a link to its own Move, which the pane shows
+		expect(lineOf(page, 2)).toContain('<a href="#move-2" data-move="2" aria-controls="move-pane">');
+		// the pane holds every Move whole, the first shown and the rest hidden until chosen
+		const pane = paneOf(page);
+		expect(pane.match(/<article class="mv-detail"/g)).toHaveLength(4);
+		expect(detailOf(page, 1)).not.toContain(' hidden');
+		expect(detailOf(page, 2).startsWith(' aria-labelledby="move-2-h" hidden>')).toBe(true);
+		// the words in full, with their thinking folded under them
+		expect(detailOf(page, 1)).toContain(
+			'<details class="mv-thinking" data-key="thinking-1"><summary>Thinking <small>1 line</small></summary><div class="mv-prose">Which spec?</div></details>'
+		);
+		expect(detailOf(page, 1)).toContain(
+			'<div class="mv-prose">Reading &#60;the&#62; spec\nand the module.</div>'
+		);
+		// a result whole, not cut to 2,000 characters
+		expect(detailOf(page, 2)).toContain(`<pre>${long}</pre>`);
+		// a command as a terminal log, and that it errored
+		expect(detailOf(page, 3)).toContain('<pre class="mv-term">$ npm run build</pre>');
+		expect(detailOf(page, 3)).toContain('<pre class="mv-term">tsc: 1 error</pre>');
+		expect(detailOf(page, 3)).toContain('errored</span> · 2.4s</p>');
+		// a subagent's prompt and its answer
+		expect(detailOf(page, 4)).toContain(
+			'<h3>Prompt</h3><div class="mv-prose">Where is &#60;the&#62; ledger?</div><h3>Answer</h3><div class="mv-prose">In src/ledger.ts</div>'
+		);
+	});
+
+	it('puts the timeline first in the source and the pane after it, which a narrow page stacks under it', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		const page = rendered('sess-1');
+		expect(page.indexOf('<section class="mv-timeline"')).toBeLessThan(
+			page.indexOf('<section id="move-pane"')
+		);
+		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		const wide = style.split('@media (min-width: 900px) {')[1]?.split('\n}')[0] ?? '';
+		expect(wide).toContain('.mv-view { align-items: start; grid-template-columns:');
+		expect(style).toContain('.mv-view { display: grid; gap: 16px; }');
+	});
+
+	it('splits the timeline at each resume, under the name the ledger gives it', () => {
+		const init = { type: 'system', subtype: 'init' };
+		transcript('sess-1', [
+			init,
+			assistant({ type: 'text', text: 'Building' }),
+			init,
+			assistant({ type: 'text', text: 'Fixing the check' }),
+			assistant({ type: 'text', text: 'Fixed' }),
+			init,
+			assistant({ type: 'text', text: 'Still going' })
+		]);
+		logged({ step: 'build', outcome: 'built' });
+		logged({ step: 'fix', outcome: 'round 1' });
+		const timeline = timelineOf(rendered('sess-1'));
+		const heads = [
+			...timeline.matchAll(/<h3 id="resume-(\d)">([^<]*) <small>([^<]*)<\/small><\/h3>/g)
+		];
+		expect(heads.map((h) => [h[1], h[2], h[3]])).toEqual([
+			['1', 'Build', 'built · 1 Move'],
+			['2', 'Fix round', 'round 1 · 2 Moves'],
+			// a resume the ledger has no line for yet
+			['3', 'Resume 3', 'no ledger line · 1 Move']
+		]);
+		const where = (s: string) => timeline.indexOf(s);
+		expect(where('id="resume-2"')).toBeLessThan(where('id="move-2"'));
+		expect(where('id="move-3"')).toBeLessThan(where('id="resume-3"'));
+		expect(timeline).toContain('<ol class="mv-list" aria-labelledby="resume-2">');
+	});
+
+	it("calls a command running the repo's check a check, from factory.json", async () => {
+		transcript('sess-1', [
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'make verify' } }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'make lint' } }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'git status' } })
+		]);
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'make verify',
+				quickCheck: 'make lint',
+				allowedCommands: ['make verify', 'make lint']
+			})
+		);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		expect(lineOf(page, 1)).toContain('<span class="mv-kind">check</span>');
+		expect(lineOf(page, 2)).toContain('<span class="mv-kind">check</span>');
+		expect(lineOf(page, 3)).toContain('<span class="mv-kind">command</span>');
+	});
+
+	it('folds runs of reads and a repeated command into closed lines that open to their Moves, and leaves the rest', () => {
+		const call = (id: string, name: string, input: object, out = 'ok') => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: id, content: out }] }
+			}
+		];
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'Looking around' }),
+			...call('a', 'Read', { file_path: 'src/a.ts' }),
+			...call('b', 'Grep', { pattern: 'x' }),
+			...call('c', 'Bash', { command: 'ls src' }),
+			...call('d', 'Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }),
+			...call('e', 'Bash', { command: 'npm install' }, 'up to date'),
+			...call('f', 'Bash', { command: 'npm install' }, 'up to date')
+		]);
+		const page = rendered('sess-1');
+		const timeline = timelineOf(page);
+		expect(timeline).toContain(
+			'<details data-key="fold-2"><summary><span class="mv-n">2–4</span><span class="mv-kind">reads</span><span class="mv-target">read 1 file, 1 search, 1 command</span></summary>'
+		);
+		expect(timeline).toContain(
+			'<details data-key="fold-6"><summary><span class="mv-n">6–7</span><span class="mv-kind">repeat</span>'
+		);
+		// every Move keeps its own line and link, whether in a fold or out of one
+		expect(timeline.match(/<li id="move-\d+"/g)).toHaveLength(7);
+		// each fold is closed, and holds only the Moves it counts; the words and the edit stand outside
+		const fold = (first: number) =>
+			(timeline.split(`<details data-key="fold-${String(first)}">`)[1] ?? '').split(
+				'</details>'
+			)[0] ?? '';
+		expect(fold(2).match(/<li id="move-(\d+)"/g)).toEqual([
+			'<li id="move-2"',
+			'<li id="move-3"',
+			'<li id="move-4"'
+		]);
+		expect(fold(6).match(/<li id="move-(\d+)"/g)).toEqual(['<li id="move-6"', '<li id="move-7"']);
+		expect(timeline).not.toMatch(/<details[^>]* open/);
+		expect(timeline.indexOf('id="move-1"')).toBeLessThan(timeline.indexOf('fold-2'));
+		expect(timeline.indexOf('id="move-5"')).toBeGreaterThan(timeline.indexOf('</details>'));
+		// the pane still holds every Move whole
+		expect(paneOf(page).match(/<article class="mv-detail"/g)).toHaveLength(7);
+		expect(detailOf(page, 3)).toContain(
+			'<h2 id="move-3-h">Move 3 <small>search · Grep</small></h2>'
+		);
+	});
+
+	it('serves the folds on the Session page, over the same transcript', async () => {
+		const read = (id: string) => [
+			assistant({ type: 'tool_use', id, name: 'Read', input: { file_path: `src/${id}.ts` } }),
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'text' }] }
+			}
+		];
+		transcript('sess-1', [...read('a'), ...read('b'), ...read('c')]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		expect(timelineOf(page)).toContain(
+			'<details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">reads</span><span class="mv-target">read 3 files</span></summary>'
+		);
+		expect(lineOf(page, 3)).toContain('<a href="#move-3" data-move="3"');
+	});
+
+	it('serves the bar of jumps and loops above the timeline, and marks the loops’ Moves and the fold that holds one', async () => {
+		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: {
+					content: [
+						{
+							type: 'tool_result',
+							tool_use_id: id,
+							content: out,
+							...(isError ? { is_error: true } : {})
+						}
+					]
+				}
+			}
+		];
+		transcript('sess-1', [
+			...call('a', 'Read', { file_path: 'src/a.ts' }),
+			...call('b', 'Read', { file_path: 'src/b.ts' }),
+			...call('c', 'Edit', { file_path: 'src/a.ts', old_string: 'x', new_string: 'y' }),
+			...call('d', 'Bash', { command: 'make' }, 'Exit 2', true),
+			...call('e', 'Edit', { file_path: 'src/a.ts', old_string: 'y', new_string: 'x' }),
+			...call('f', 'Bash', { command: 'make' }, 'Exit 2', true)
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		const timeline = timelineOf(page);
+		const bar = (timeline.split('<nav class="mv-bar"')[1] ?? '').split('</nav>')[0] ?? '';
+		expect(timeline.indexOf('<nav class="mv-bar"')).toBeLessThan(timeline.indexOf('fold-1'));
+		expect(bar).toContain(
+			'<a href="#move-4" data-jump="4">First error <small>Move 4</small></a> <a href="#move-3" data-jump="3">First loop <small>Move 3</small></a>'
+		);
+		expect(bar).toContain('src/a.ts · edited back to what it was, 2 edits');
+		expect(bar).toContain('make · failed 2 times with the same output');
+		expect(lineOf(page, 3)).toContain('<span class="mv-loop">loop 1</span>');
+		expect(lineOf(page, 6)).toContain('<span class="mv-loop">loop 2</span>');
+		expect(lineOf(page, 1)).not.toContain('mv-loop');
+		// the reads fold holds no loop, so it shows no mark
+		expect(timeline).toContain('<li class="mv-fold" data-fold="reads"><details data-key="fold-1">');
+
+		transcript('sess-2', [...call('a', 'Read', { file_path: 'src/a.ts' })]);
+		const calm = timelineOf((await get('/sessions/sess-2')).text);
+		expect(calm).toContain(
+			'<p class="mv-jumps"><span class="mv-none">No Move errored.</span> <span class="mv-none">No loop.</span></p>'
+		);
+	});
+
+	it('opens at the Move its address names, selected, and works the timeline and the pane from the keyboard', async () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		// the first Move is selected until the script reads the address
+		expect(lineOf(page, 1)).toContain('aria-current="true"');
+		expect(page).toContain(
+			'<section id="move-pane" class="mv-pane" role="region" aria-label="The selected Move" tabindex="0">'
+		);
+		// the page's own script, before the Key's, which every page runs last
+		const script = page.split('<script>').at(-2)?.split('</script>')[0] ?? '';
+		expect(script).toBe(MOVES_SCRIPT);
+		expect(() => new Script(script)).not.toThrow();
+		// `#move-<n>` selects and scrolls to its Move; a click or Enter selects one, the arrows, Home and End move through them, Escape comes back
+		expect(script).toContain('/^#move-(\\d+)$/.exec(location.hash)');
+		for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'])
+			expect(script).toContain(`'${key}'`);
+		expect(script).toContain("a.setAttribute('aria-current', 'true')");
+		expect(script).toContain('a.tabIndex = on ? 0 : -1');
+		expect(script).toContain("addEventListener('hashchange'");
+		expect(page).toContain('Up and Down move through the Moves, Enter opens one');
 	});
 
 	it('says what the ledger has of the Session: Feature, Ticket, kind, outcome, cost and duration', () => {
@@ -3406,6 +3684,123 @@ describe('nightjar ui Session page', () => {
 		);
 	});
 
+	it('hides every secret it knows, on the page and in the text a Move copies, and leaves the transcript as it was', async () => {
+		// made up, and put together here so no scanner takes it for a real one
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		const own = 'my-own-deploy-secret';
+		transcript('sess-1', [
+			assistant(
+				{ type: 'thinking', thinking: `The token is ${token}.` },
+				{
+					type: 'tool_use',
+					id: 'a',
+					name: 'Bash',
+					input: { command: `curl -H "Authorization: ${own}" https://example.test` }
+				}
+			),
+			{
+				type: 'user',
+				message: {
+					content: [{ type: 'tool_result', tool_use_id: 'a', content: `${token}\n${own}` }]
+				}
+			},
+			assistant({ type: 'text', text: `Done with ${token}` })
+		]);
+		logged({ step: 'build', outcome: 'built' });
+		const file = join(logs(), 'sess-1.jsonl');
+		const before = readFileSync(file, 'utf8');
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: { DEPLOY_TOKEN: own, HOME: '/home/someone' }
+		});
+		const page = (await get('/sessions/sess-1')).text;
+		expect(page).not.toContain(token);
+		expect(page).not.toContain('ghp_');
+		expect(page).not.toContain(own);
+		// a marker says what was hidden, naming the variable where it knows it
+		expect(detailOf(page, 1)).toContain('The token is [secret hidden: a GitHub token].');
+		expect(detailOf(page, 1)).toContain(
+			'<pre class="mv-term">[secret hidden: a GitHub token]\n[secret hidden: $DEPLOY_TOKEN]</pre>'
+		);
+		expect(lineOf(page, 1)).toContain(
+			'curl -H &#34;Authorization: [secret hidden: $DEPLOY_TOKEN]&#34; https://example.test'
+		);
+		// the copied text names the Move, its Session, Ticket and Feature, hidden as the page is
+		const copied = (page.split('<template data-copy-text>')[1] ?? '').split('</template>')[0];
+		expect(copied).toContain('Move 1 of Session sess-1, Ticket #266 of Feature #261\n');
+		expect(copied).toContain('Thinking:\nThe token is [secret hidden: a GitHub token].');
+		expect(copied).toContain('[secret hidden: $DEPLOY_TOKEN]');
+		expect(detailOf(page, 2)).toContain(
+			'<template data-copy-text>Move 2 of Session sess-1, Ticket #266 of Feature #261\nwords: Done with [secret hidden: a GitHub token]'
+		);
+		// the transcript on disk is as the Coding agent wrote it
+		expect(readFileSync(file, 'utf8')).toBe(before);
+		expect(before).toContain(token);
+	});
+
+	it('shows an edit as its diff in the pane, one for each edit of a MultiEdit, and a write as added lines', async () => {
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		const call = (id: string, name: string, input: object) =>
+			assistant({ type: 'tool_use', id, name, input });
+		const answer = (id: string) => ({
+			type: 'user',
+			message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }
+		});
+		transcript('sess-1', [
+			call('a', 'Edit', {
+				file_path: 'src/x.ts',
+				old_string: 'const a = <1>;\nconst t = "old";',
+				new_string: `const a = <2>;\nconst t = "${token}";`
+			}),
+			answer('a'),
+			call('b', 'MultiEdit', {
+				file_path: 'src/y.ts',
+				edits: [
+					{ old_string: 'one', new_string: 'uno' },
+					{ old_string: 'two', new_string: 'dos' }
+				]
+			}),
+			answer('b'),
+			call('c', 'Write', { file_path: 'src/z.ts', content: 'first\nsecond\n' }),
+			answer('c')
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		expect(page).not.toContain(token);
+		// an edit: the lines it lost and gained, each marked by a sign, its file named
+		const edit = detailOf(page, 1);
+		expect(edit).toContain('<p class="meta">src/x.ts</p><h3>Change</h3>');
+		expect(edit).toContain(
+			'<pre class="mv-diff">' +
+				'<span class="mv-remove">- const a = &#60;1&#62;;</span>' +
+				'<span class="mv-remove">- const t = &#34;old&#34;;</span>' +
+				'<span class="mv-add">+ const a = &#60;2&#62;;</span>' +
+				'<span class="mv-add">+ const t = &#34;[secret hidden: a GitHub token]&#34;;</span></pre>'
+		);
+		expect(edit).toContain('<h3>Result</h3><pre>ok</pre>');
+		// the diff stands for the input, which the pane no longer prints
+		expect(edit).not.toContain('<h3>Input</h3>');
+		// a MultiEdit: one diff each, in order
+		const multi = detailOf(page, 2);
+		expect(multi).toContain(
+			'<h3>Edit 1 of 2</h3><pre class="mv-diff"><span class="mv-remove">- one</span><span class="mv-add">+ uno</span></pre>' +
+				'<h3>Edit 2 of 2</h3><pre class="mv-diff"><span class="mv-remove">- two</span><span class="mv-add">+ dos</span></pre>'
+		);
+		// a write: its content as added lines, and that the old content is unknown
+		const written = detailOf(page, 3);
+		expect(written).toContain(
+			'<h3>Written</h3><p class="meta">What the file held before is not recorded.</p>' +
+				'<pre class="mv-diff"><span class="mv-add">+ first</span><span class="mv-add">+ second</span></pre>'
+		);
+		// the lines tell removed from added by their sign, not by colour alone
+		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		expect(style).toContain('.mv-diff .mv-add {');
+		expect(style).toContain('.mv-diff .mv-remove {');
+	});
+
 	describe('a copy in Claude Code', () => {
 		let home: string;
 		beforeEach(() => {
@@ -3463,7 +3858,7 @@ describe('nightjar ui Session page', () => {
 			const command = "cd '/a <b>' && claude --resume sess-1";
 			const escaped = 'cd &#39;/a &#60;b&#62;&#39; &#38;&#38; claude --resume sess-1';
 			for (const live of [false, true]) {
-				const page = sessionPage(found, NO_LINKS, live, command);
+				const page = sessionPage(found, NO_LINKS, { live, copy: command });
 				expect(page).toContain(`<code>${escaped}</code>`);
 				expect(page).toContain(`data-copy="${escaped}"`);
 				expect(page).not.toContain('<b>');
@@ -4450,7 +4845,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			session: (await get('/sessions/sess-1')).text,
 			logbook: (await get('/features/261')).text
 		};
-		expect(found.session).toContain('<li class="result"><details>');
+		expect(found.session).toContain('<li id="move-1" class="mv" data-kind="words">');
 		expect(found.logbook).toContain('<li class="decision handed">');
 		expect(found.logbook).toContain('<li class="live">');
 		for (const page of Object.values(found)) {
@@ -4475,7 +4870,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 					return names[0] === 'decision' ? names.filter((n) => n === 'handed') : names;
 				})
 			);
-			expect(classes).toContain(page === found.logbook ? 'handed' : 'result');
+			expect(classes).toContain(page === found.logbook ? 'handed' : 'mv-detail');
 			for (const c of classes) {
 				if (byParent.includes(c)) continue;
 				expect(styleOf(page), c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));
@@ -5015,7 +5410,7 @@ describe('nightjar ui Steps bar', () => {
 				const view = readFactory(root, { alive: () => true });
 				style = styleOf(logbookPage(readLogbook(root, '7'), view));
 			} else if (on === 'Session page') {
-				style = styleOf(sessionPage({ id: 's', runs: [], lines: [] }));
+				style = styleOf(sessionPage({ id: 's', runs: [], lines: [], transcript: [] }));
 			} else {
 				await open();
 				style = styleOf((await get('/')).text);

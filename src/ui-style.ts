@@ -125,7 +125,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
 .mover { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 500; gap: 6px; }
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
-.mv { display: inline-block; flex: none; height: 10px; width: 10px; }
+.mover .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--blue); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
 .mover .mw { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1; }
@@ -379,6 +379,61 @@ header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; 
 .log summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .log pre { max-height: 24rem; }
+.mv-view { display: grid; gap: 16px; }
+.mv-timeline { min-width: 0; }
+.mv-keys { margin: 0 0 4px; }
+.mv-part h3 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+.mv-part h3 small { font-weight: 400; }
+.mv-list { margin: 0; }
+.mv-list a { align-items: baseline; border-radius: 6px; display: flex; gap: 8px; min-height: 24px; padding: 2px 8px; text-decoration: none; }
+.mv-fold summary { align-items: baseline; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; list-style: none; min-height: 24px; padding: 2px 8px; }
+.mv-fold summary::-webkit-details-marker { display: none; }
+.mv-fold summary::after { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: translateY(-2px) rotate(-45deg); width: 5px; }
+.mv-fold details[open] > summary::after { transform: translateY(-3px) rotate(45deg); }
+.mv-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv-fold summary .mv-target { color: var(--muted); }
+.mv-fold-list { margin: 0 0 0 12px; }
+.mv-bar { border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; margin: 0 0 8px; padding: 4px 10px; }
+.mv-jumps { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+.mv-jumps a, .mv-jumps .mv-none { align-items: center; display: inline-flex; gap: 6px; min-height: 24px; }
+.mv-jumps small, .mv-none, .mv-loop-moves { color: var(--muted); }
+.mv-loops { border-top: 1px solid var(--line); margin: 4px 0 0; padding-top: 4px; }
+.mv-loops li { padding: 2px 0; }
+.mv-loop-text { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.mv-loop { border: 1px dashed var(--muted); border-radius: 4px; color: var(--ink); flex: none; font-size: 11.5px; font-weight: 500; padding: 0 4px; white-space: nowrap; }
+.mv-in-loops { font-size: 12px; margin: 6px 0 0; }
+.mv-in-loops li { padding: 1px 0; }
+.mv-list a:hover, .mv-fold summary:hover { background: var(--surface-2); }
+.mv-list a[aria-current="true"] { background: var(--surface-3); }
+.mv-n, .mv-kind, .mv-came, .mv-spent { color: var(--muted); flex: none; font-size: 12px; }
+.mv-n { min-width: 3ch; text-align: right; }
+.mv-kind { min-width: 4.5rem; }
+.mv-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv:not([data-kind="words"]) .mv-target { font: 12px/1.5 var(--mono); }
+.mv-came.errored { color: var(--ink); font-weight: 500; }
+.mv-err { border: 1.5px solid var(--fault); border-radius: 50%; display: inline-block; height: 10px; margin-right: 4px; position: relative; vertical-align: -1px; width: 10px; }
+.mv-err::before, .mv-err::after { background: var(--fault); content: ""; height: 1.5px; left: 1px; position: absolute; top: 2.75px; width: 5px; }
+.mv-err::before { transform: rotate(45deg); }
+.mv-err::after { transform: rotate(-45deg); }
+.mv-pane { border: 1px solid var(--line); border-radius: 8px; min-width: 0; padding: 12px 14px; }
+.mv-pane:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv-detail h2 { font-size: 14px; font-weight: 600; }
+.mv-detail h2 small { font-weight: 400; }
+.mv-detail h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
+.mv-facts { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
+.mv-copy { margin: 6px 0 0; }
+.mv-copy button.copy { margin-left: 0; }
+.mv-copied { color: var(--muted); font-size: 12px; }
+.mv-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mv-detail pre { max-height: none; }
+.mv-detail pre.mv-term { color: var(--ink); }
+.mv-detail pre.mv-diff { color: var(--ink); padding: 8px 0; }
+.mv-diff span { display: block; padding: 0 10px; white-space: pre-wrap; }
+.mv-diff .mv-add { background: var(--accent-bg); }
+.mv-diff .mv-remove { background: color-mix(in oklab, var(--fault) 16%, transparent); }
+.mv-thinking summary { color: var(--muted); cursor: pointer; font-size: 12px; margin-top: 8px; min-height: 24px; padding: 2px 0; }
+.mv-thinking summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv-thinking .mv-prose { color: var(--muted); }
 .book { margin: 12px 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }
@@ -694,9 +749,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 }
 @media (min-width: 900px) {
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
+	.mv-view { align-items: start; grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr); }
+	.mv-pane { max-height: calc(100dvh - 72px); overflow: auto; position: sticky; top: 0; }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views a, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-fold summary, .mv-thinking summary, .mv-jumps a { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
