@@ -1,0 +1,76 @@
+# Troubleshooting
+
+Something stopped, or nothing started. Start here.
+
+## First: run `doctor`
+
+```bash
+nightjar doctor
+```
+
+It checks your machine, your sign-ins and `factory.json`, and lists the Features it would build, without building anything. Every line is `ok`, `FAIL` (with how to fix it) or `skip`. Fix the `FAIL` lines from the top.
+
+To check one Feature's Tickets:
+
+```bash
+nightjar doctor 42
+```
+
+## Nightjar won't start
+
+| You see                                     | Do this                                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| It refuses because `ANTHROPIC_API_KEY` is set | Unset it, or pass `--use-api-key` to pay through the API on purpose. |
+| `sandbox` fails (Linux, WSL2)               | Install `bubblewrap` and `socat`.                                       |
+| It says Windows is not supported            | Use WSL2. Native Windows and WSL1 can't run Claude Code's sandbox.      |
+| It stops because git can't sign             | Unlock your signing key (for example, start your GPG or SSH agent).     |
+| A field in `factory.json` is wrong          | The message names it. Fix it and run `doctor` again.                    |
+
+## A Feature isn't being built
+
+Check, on the Tracker:
+
+- Is the Feature **assigned to you**?
+- Does the **Feature** (not a Ticket) carry the Go, `factory-go`?
+- Does each Ticket carry `ready-for-agent`?
+- Is a Ticket blocked by something outside the Feature that is still open? It waits until that is closed.
+- Did you stop a run earlier? Nightjar takes the Go off when it starts a Feature: put it back.
+
+`nightjar doctor` lists what it would build, and `nightjar doctor 42` says what a Feature's Tickets lack.
+
+## A Ticket came back with `needs-info`
+
+Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
+
+- **No acceptance criteria.** Add an `Acceptance criteria` checklist to the Ticket.
+- **The agent had a question.** Answer it in a comment.
+- **The check stayed red.** Read the pull request: it shows the failing tests.
+
+Then take `needs-info` off, put `ready-for-agent` back on the Ticket, and give the Feature the Go again.
+
+## The check fails on every Ticket
+
+Run your check yourself on a clean checkout. If it fails there, Nightjar can't make it pass either. Fix it first, then give the Go again.
+
+## The agent couldn't run a command
+
+- **An install, such as `npm install`.** The agent has no network. Put installs in `setup` ([Configure](configure.md#setup-install-what-the-build-needs)).
+- **A test command with a file name.** `npm test` allows only exactly `npm test`. Add `npm test *` to `allowedCommands`.
+
+## My comments are ignored
+
+Only comments from people with write access (or on the `trusted` list in `factory.json`) reach the agent. On Azure DevOps, that means the project's Contributors.
+
+## Nothing is happening, and the terminal says it paused
+
+The daily limit (or your Claude plan's limit) was reached. Nightjar waits and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Configure](configure.md#your-own-settings)).
+
+## Still stuck?
+
+Read what happened, step by step:
+
+```bash
+nightjar logbook 42
+```
+
+Or open `nightjar ui` and click the Feature. The [README](../../README.md) has the full detail of every command.

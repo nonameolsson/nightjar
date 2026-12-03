@@ -6,6 +6,8 @@ Nightjar builds a repo's Features with nobody at the keyboard. It reads a Featur
 
 Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
+**New here?** Start with [the guide](docs/guide/README.md): short pages from install to your first draft pull request, writing Features, configuring and Workflows. This README is the full reference.
+
 ## Get started
 
 You need Node 24, git, `gh` or `az` signed in, and `claude` signed in; `init` checks the rest. In the repo you want built:
