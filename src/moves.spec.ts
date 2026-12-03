@@ -226,6 +226,128 @@ describe('sessionMoves', () => {
 	});
 });
 
+describe('sessionMoves gives an edit its diff', () => {
+	const shown = (diff: Move['diff']) =>
+		diff?.map((d) => d.lines.map((l) => `${{ add: '+', remove: '-', same: ' ' }[l.op]}${l.text}`));
+
+	it('gives an Edit the lines its old text lost and its new text gained, with the lines between kept as they stood', () => {
+		const [move] = movesOf([
+			assistant([
+				tool('a', 'Edit', {
+					file_path: '/work/app/src/x.ts',
+					old_string: 'const a = 1;\nconst b = 2;\nconst c = 3;\n',
+					new_string: 'const a = 1;\nconst b = 20;\nconst b2 = 21;\nconst c = 3;\n'
+				})
+			]),
+			user([result('a', 'updated')])
+		]);
+		expect(shown(move?.diff)).toEqual([
+			[' const a = 1;', '-const b = 2;', '+const b = 20;', '+const b2 = 21;', ' const c = 3;']
+		]);
+		expect(move?.diff?.[0]?.replaceAll).toBe(false);
+	});
+
+	it('shows an Edit that only adds, or only removes, and says when it changed every match', () => {
+		const [added, removed] = movesOf([
+			assistant([tool('a', 'Edit', { file_path: 'x', old_string: '', new_string: 'new\nlines' })]),
+			assistant([
+				tool('b', 'Edit', { file_path: 'x', old_string: 'gone', new_string: '', replace_all: true })
+			])
+		]);
+		expect(shown(added?.diff)).toEqual([['+new', '+lines']]);
+		expect(shown(removed?.diff)).toEqual([['-gone']]);
+		expect(removed?.diff?.[0]?.replaceAll).toBe(true);
+	});
+
+	it('gives a MultiEdit one diff for each of its edits, in order', () => {
+		const [move] = movesOf([
+			assistant([
+				tool('a', 'MultiEdit', {
+					file_path: 'x',
+					edits: [
+						{ old_string: 'one', new_string: 'uno' },
+						{ old_string: 'two', new_string: 'dos', replace_all: true },
+						{ old_string: 'three', new_string: 'tres' }
+					]
+				})
+			])
+		]);
+		expect(shown(move?.diff)).toEqual([
+			['-one', '+uno'],
+			['-two', '+dos'],
+			['-three', '+tres']
+		]);
+		expect(move?.diff?.map((d) => d.replaceAll)).toEqual([false, true, false]);
+	});
+
+	it('leaves out an edit of a MultiEdit that has no text to compare, and the diff of one that has none', () => {
+		const moves = movesOf([
+			assistant([
+				tool('a', 'MultiEdit', {
+					file_path: 'x',
+					edits: [{ old_string: 'one', new_string: 'uno' }, { old_string: 'two' }, 'three']
+				})
+			]),
+			assistant([tool('b', 'MultiEdit', { file_path: 'x', edits: [] })]),
+			assistant([tool('c', 'Edit', { file_path: 'x' })]),
+			assistant([tool('d', 'NotebookEdit', { notebook_path: 'n.ipynb', new_source: 'x' })])
+		]);
+		expect(shown(moves[0]?.diff)).toEqual([['-one', '+uno']]);
+		expect(moves[1]?.diff).toBeUndefined();
+		expect(moves[2]?.diff).toBeUndefined();
+		expect(moves[3]?.diff).toBeUndefined();
+	});
+
+	it('gives a Write its content as added lines, and no removed ones, as what was there is not recorded', () => {
+		const [move, empty] = movesOf([
+			assistant([tool('a', 'Write', { file_path: 'x.ts', content: 'line 1\n\nline 3\n' })]),
+			assistant([tool('b', 'Write', { file_path: 'empty.ts', content: '' })])
+		]);
+		expect(shown(move?.diff)).toEqual([['+line 1', '+', '+line 3']]);
+		expect(empty?.diff).toEqual([{ lines: [], replaceAll: false }]);
+	});
+
+	it('gives no diff to a Move that is not an edit or a write', () => {
+		const moves = movesOf([
+			assistant([text('Editing.')]),
+			assistant([tool('a', 'Read', { file_path: 'x', old_string: 'a', new_string: 'b' })]),
+			assistant([tool('b', 'Bash', { command: 'sed -i s/a/b/ x' })])
+		]);
+		expect(moves.map((m) => m.diff)).toEqual([undefined, undefined, undefined]);
+	});
+
+	it('hides a secret in an edit in its diff, as in its input', () => {
+		const sessionKey = 'my-own-deploy-secret';
+		const { moves } = sessionMoves(
+			[
+				assistant([
+					tool('a', 'Edit', {
+						file_path: 'x',
+						old_string: `token = "${fake.github}"`,
+						new_string: `token = "${sessionKey}"`
+					}),
+					tool('b', 'MultiEdit', {
+						file_path: 'x',
+						edits: [{ old_string: 'a', new_string: fake.aws }]
+					}),
+					tool('c', 'Write', { file_path: '.env', content: `KEY=${sessionKey}\n${fake.key}\n` })
+				])
+			],
+			{ env: { DEPLOY_SECRET: sessionKey }, check: [] }
+		);
+		expect(shown(moves[0]?.diff)).toEqual([
+			['-token = "[secret hidden: a GitHub token]"', '+token = "[secret hidden: $DEPLOY_SECRET]"']
+		]);
+		expect(shown(moves[1]?.diff)).toEqual([['-a', '+[secret hidden: an AWS access key id]']]);
+		expect(shown(moves[2]?.diff)).toEqual([
+			['+KEY=[secret hidden: $DEPLOY_SECRET]', '+[secret hidden: a private key]']
+		]);
+		const everything = JSON.stringify(moves);
+		for (const secret of [fake.github, fake.aws, sessionKey, 'BEGIN OPENSSH'])
+			expect(everything).not.toContain(secret);
+	});
+});
+
 // made up, and put together here so no scanner takes them for real ones
 const fake = {
 	github: `ghp_${'a1B2'.repeat(9)}`,

@@ -3280,6 +3280,66 @@ describe('nightjar ui Session page', () => {
 		expect(readFileSync(file, 'utf8')).toBe(before);
 		expect(before).toContain(token);
 	});
+
+	it('shows an edit as its diff in the pane, one for each edit of a MultiEdit, and a write as added lines', async () => {
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		const call = (id: string, name: string, input: object) =>
+			assistant({ type: 'tool_use', id, name, input });
+		const answer = (id: string) => ({
+			type: 'user',
+			message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }
+		});
+		transcript('sess-1', [
+			call('a', 'Edit', {
+				file_path: 'src/x.ts',
+				old_string: 'const a = <1>;\nconst t = "old";',
+				new_string: `const a = <2>;\nconst t = "${token}";`
+			}),
+			answer('a'),
+			call('b', 'MultiEdit', {
+				file_path: 'src/y.ts',
+				edits: [
+					{ old_string: 'one', new_string: 'uno' },
+					{ old_string: 'two', new_string: 'dos' }
+				]
+			}),
+			answer('b'),
+			call('c', 'Write', { file_path: 'src/z.ts', content: 'first\nsecond\n' }),
+			answer('c')
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		expect(page).not.toContain(token);
+		// an edit: the lines it lost and gained, each marked by a sign, its file named
+		const edit = detailOf(page, 1);
+		expect(edit).toContain('<p class="meta">src/x.ts</p><h3>Change</h3>');
+		expect(edit).toContain(
+			'<pre class="mv-diff">' +
+				'<span class="mv-remove">- const a = &#60;1&#62;;</span>' +
+				'<span class="mv-remove">- const t = &#34;old&#34;;</span>' +
+				'<span class="mv-add">+ const a = &#60;2&#62;;</span>' +
+				'<span class="mv-add">+ const t = &#34;[secret hidden: a GitHub token]&#34;;</span></pre>'
+		);
+		expect(edit).toContain('<h3>Result</h3><pre>ok</pre>');
+		// the diff stands for the input, which the pane no longer prints
+		expect(edit).not.toContain('<h3>Input</h3>');
+		// a MultiEdit: one diff each, in order
+		const multi = detailOf(page, 2);
+		expect(multi).toContain(
+			'<h3>Edit 1 of 2</h3><pre class="mv-diff"><span class="mv-remove">- one</span><span class="mv-add">+ uno</span></pre>' +
+				'<h3>Edit 2 of 2</h3><pre class="mv-diff"><span class="mv-remove">- two</span><span class="mv-add">+ dos</span></pre>'
+		);
+		// a write: its content as added lines, and that the old content is unknown
+		const written = detailOf(page, 3);
+		expect(written).toContain(
+			'<h3>Written</h3><p class="meta">What the file held before is not recorded.</p>' +
+				'<pre class="mv-diff"><span class="mv-add">+ first</span><span class="mv-add">+ second</span></pre>'
+		);
+		// the lines tell removed from added by their sign, not by colour alone
+		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		expect(style).toContain('.mv-diff .mv-add {');
+		expect(style).toContain('.mv-diff .mv-remove {');
+	});
 });
 
 describe('nightjar ui Logbook page', () => {

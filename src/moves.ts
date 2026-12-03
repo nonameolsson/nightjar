@@ -2,6 +2,7 @@
 import { relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Env } from './git.js';
+import { lineDiff, type DiffLine } from './line-diff.js';
 import { elapsed, idText, tokens as tokenCount } from './view-text.js';
 
 export type MoveKind =
@@ -11,6 +12,12 @@ export type MoveKind =
 export interface MoveTokens {
 	readonly input: number;
 	readonly output: number;
+}
+
+// One change an edit made: its lines, and whether it changed every match of its old text.
+export interface MoveDiff {
+	readonly lines: readonly DiffLine[];
+	readonly replaceAll: boolean;
 }
 
 export interface Move {
@@ -33,6 +40,8 @@ export interface Move {
 	readonly errored: boolean;
 	readonly durationMs?: number;
 	readonly tokens?: MoveTokens;
+	// what an Edit, a MultiEdit (one change per edit, in order) or a Write changed, from the call's own text; a Write has only added lines, as what the file held before is not recorded. Absent for any other Move, and for an edit whose input has no text to compare.
+	readonly diff?: readonly MoveDiff[];
 }
 
 export interface Resume {
@@ -216,6 +225,35 @@ function kindOf(tool: string, input: Record<string, unknown>, check: readonly st
 	return runsCheck || TEST_RUN.test(command) ? 'check' : 'command';
 }
 
+const EditPart = z.looseObject({
+	old_string: z.string(),
+	new_string: z.string(),
+	replace_all: z.boolean().optional()
+});
+
+// What a call changed, from its input, which is hidden already: an Edit's old and new text, each edit of a MultiEdit, a Write's content as added lines. An edit with no text to compare is left out of a MultiEdit's diff.
+function diffOf(tool: string, input: Record<string, unknown>): readonly MoveDiff[] | undefined {
+	const change = (before: string, after: string, replaceAll: boolean): MoveDiff => ({
+		lines: lineDiff(before, after),
+		replaceAll
+	});
+	let diff: MoveDiff[] = [];
+	if (tool === 'Edit') {
+		const got = EditPart.safeParse(input);
+		if (got.success)
+			diff = [change(got.data.old_string, got.data.new_string, got.data.replace_all === true)];
+	} else if (tool === 'MultiEdit' && Array.isArray(input.edits)) {
+		for (const part of input.edits as unknown[]) {
+			const got = EditPart.safeParse(part);
+			if (got.success)
+				diff.push(change(got.data.old_string, got.data.new_string, got.data.replace_all === true));
+		}
+	} else if (tool === 'Write' && typeof input.content === 'string') {
+		diff = [change('', input.content, false)];
+	}
+	return diff.length === 0 ? undefined : diff;
+}
+
 interface Draft {
 	n: number;
 	resume: number;
@@ -228,6 +266,7 @@ interface Draft {
 	errored: boolean;
 	durationMs?: number;
 	tokens?: MoveTokens;
+	diff?: readonly MoveDiff[];
 }
 
 // The Session as its Moves, in the order they happened. A line that does not parse, or a kind this does not know, is skipped; so is a subagent's own line, which belongs to the subagent Move that started it.
@@ -310,6 +349,7 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 					const got = ToolUse.safeParse(block);
 					if (!got.success) continue;
 					const input = got.data.input ?? {};
+					const diff = diffOf(got.data.name, input);
 					const move = add({
 						kind: kindOf(got.data.name, input, options.check),
 						tool: got.data.name,
@@ -317,6 +357,7 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 						input: JSON.stringify(input, null, 2),
 						result: '',
 						errored: false,
+						...(diff === undefined ? {} : { diff }),
 						...tokens()
 					});
 					if (got.data.id !== undefined) byCall.set(got.data.id, move);

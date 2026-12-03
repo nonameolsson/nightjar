@@ -402,6 +402,10 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .mv-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .mv-detail pre { max-height: none; }
 .mv-detail pre.mv-term { color: var(--ink); }
+.mv-detail pre.mv-diff { color: var(--ink); padding: 8px 0; }
+.mv-diff span { display: block; padding: 0 10px; white-space: pre-wrap; }
+.mv-diff .mv-add { background: var(--accent-bg); }
+.mv-diff .mv-remove { background: color-mix(in oklab, var(--fault) 16%, transparent); }
 .mv-thinking summary { color: var(--muted); cursor: pointer; font-size: 12px; margin-top: 8px; min-height: 24px; padding: 2px 0; }
 .mv-thinking summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mv-thinking .mv-prose { color: var(--muted); }

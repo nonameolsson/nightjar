@@ -8,6 +8,7 @@ import {
 	moveText,
 	type Move,
 	type MoveAbout,
+	type MoveDiff,
 	type SessionMoves
 } from './moves.js';
 import { KIND_TEXT } from './view-text.js';
@@ -73,13 +74,47 @@ const prose = (text: string) => `<div class="mv-prose">${escape(text)}</div>`;
 const nothing = '<p class="empty">Nothing came back.</p>';
 const section = (name: string, body: string) => `<h3>${name}</h3>${body}`;
 
-// What a Move holds, whole, as its kind reads best: words as prose, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
+const DIFF_SIGN = { add: '+ ', remove: '- ', same: '  ' } as const;
+
+// A change as lines, each marked by a sign as well as by its colour; a line is a block of its own, so no line break stands between them.
+function diffPre(diff: MoveDiff): string {
+	if (diff.lines.length === 0) return '<p class="empty">An empty file.</p>';
+	return `<pre class="mv-diff">${diff.lines
+		.map((l) => `<span class="mv-${l.op}">${DIFF_SIGN[l.op]}${escape(l.text)}</span>`)
+		.join('')}</pre>`;
+}
+
+// An edit as the change it made, one for each edit of a MultiEdit, in order; a Write as the lines it wrote, with a note that what the file held before is not recorded.
+function diffBody(move: Move, diff: readonly MoveDiff[]): string {
+	const written = move.kind === 'write';
+	return (
+		(move.target === '' ? '' : `<p class="meta">${escape(move.target)}</p>`) +
+		diff
+			.map((d, i) => {
+				const name = written
+					? 'Written'
+					: diff.length === 1
+						? 'Change'
+						: `Edit ${String(i + 1)} of ${String(diff.length)}`;
+				const note = written
+					? '<p class="meta">What the file held before is not recorded.</p>'
+					: d.replaceAll
+						? '<p class="meta">Every match of the old text.</p>'
+						: '';
+				return section(name, note + diffPre(d));
+			})
+			.join('')
+	);
+}
+
+// What a Move holds, whole, as its kind reads best: words as prose, an edit or a write as its change, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
 function moveBody(move: Move): string {
 	if (move.kind === 'words') return prose(move.input);
 	const result = (log: boolean) =>
 		move.result === ''
 			? nothing
 			: `<pre${log ? ' class="mv-term"' : ''}>${escape(move.result)}</pre>`;
+	if (move.diff !== undefined) return diffBody(move, move.diff) + section('Result', result(false));
 	if (move.kind === 'command' || move.kind === 'check') {
 		const command = field(move, 'command') ?? '';
 		const description = field(move, 'description');
