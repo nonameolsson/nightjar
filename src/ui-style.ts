@@ -124,7 +124,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
 .mover { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 500; gap: 6px; }
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
-.mv { display: inline-block; flex: none; height: 10px; width: 10px; }
+.mover .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--blue); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
 td.col-state .mover { margin-left: 10px; }
@@ -378,7 +378,14 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .mv-part h3 small { font-weight: 400; }
 .mv-list { margin: 0; }
 .mv-list a { align-items: baseline; border-radius: 6px; display: flex; gap: 8px; min-height: 24px; padding: 2px 8px; text-decoration: none; }
-.mv-list a:hover { background: var(--surface-2); }
+.mv-fold summary { align-items: baseline; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; list-style: none; min-height: 24px; padding: 2px 8px; }
+.mv-fold summary::-webkit-details-marker { display: none; }
+.mv-fold summary::after { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: translateY(-2px) rotate(-45deg); width: 5px; }
+.mv-fold details[open] > summary::after { transform: translateY(-3px) rotate(45deg); }
+.mv-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv-fold summary .mv-target { color: var(--muted); }
+.mv-fold-list { margin: 0 0 0 12px; }
+.mv-list a:hover, .mv-fold summary:hover { background: var(--surface-2); }
 .mv-list a[aria-current="true"] { background: var(--surface-3); }
 .mv-n, .mv-kind, .mv-came, .mv-spent { color: var(--muted); flex: none; font-size: 12px; }
 .mv-n { min-width: 3ch; text-align: right; }
@@ -640,7 +647,7 @@ button.fold::before, .next summary::before, .key > summary::before, .lb-all summ
 	.mv-pane { max-height: calc(100dvh - 72px); overflow: auto; position: sticky; top: 0; }
 }
 @media (pointer: coarse) {
-	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-thinking summary { min-height: 44px; }
+	th button, #views button, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-fold summary, .mv-thinking summary { min-height: 44px; }
 	#views button, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }

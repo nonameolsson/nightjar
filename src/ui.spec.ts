@@ -3066,6 +3066,71 @@ describe('nightjar ui Session page', () => {
 		expect(lineOf(page, 3)).toContain('<span class="mv-kind">command</span>');
 	});
 
+	it('folds runs of reads and a repeated command into closed lines that open to their Moves, and leaves the rest', () => {
+		const call = (id: string, name: string, input: object, out = 'ok') => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: id, content: out }] }
+			}
+		];
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'Looking around' }),
+			...call('a', 'Read', { file_path: 'src/a.ts' }),
+			...call('b', 'Grep', { pattern: 'x' }),
+			...call('c', 'Bash', { command: 'ls src' }),
+			...call('d', 'Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }),
+			...call('e', 'Bash', { command: 'npm install' }, 'up to date'),
+			...call('f', 'Bash', { command: 'npm install' }, 'up to date')
+		]);
+		const page = rendered('sess-1');
+		const timeline = timelineOf(page);
+		expect(timeline).toContain(
+			'<details data-key="fold-2"><summary><span class="mv-n">2–4</span><span class="mv-kind">reads</span><span class="mv-target">read 1 file, 1 search, 1 command</span></summary>'
+		);
+		expect(timeline).toContain(
+			'<details data-key="fold-6"><summary><span class="mv-n">6–7</span><span class="mv-kind">repeat</span>'
+		);
+		// every Move keeps its own line and link, whether in a fold or out of one
+		expect(timeline.match(/<li id="move-\d+"/g)).toHaveLength(7);
+		// each fold is closed, and holds only the Moves it counts; the words and the edit stand outside
+		const fold = (first: number) =>
+			(timeline.split(`<details data-key="fold-${String(first)}">`)[1] ?? '').split(
+				'</details>'
+			)[0] ?? '';
+		expect(fold(2).match(/<li id="move-(\d+)"/g)).toEqual([
+			'<li id="move-2"',
+			'<li id="move-3"',
+			'<li id="move-4"'
+		]);
+		expect(fold(6).match(/<li id="move-(\d+)"/g)).toEqual(['<li id="move-6"', '<li id="move-7"']);
+		expect(timeline).not.toMatch(/<details[^>]* open/);
+		expect(timeline.indexOf('id="move-1"')).toBeLessThan(timeline.indexOf('fold-2'));
+		expect(timeline.indexOf('id="move-5"')).toBeGreaterThan(timeline.indexOf('</details>'));
+		// the pane still holds every Move whole
+		expect(paneOf(page).match(/<article class="mv-detail"/g)).toHaveLength(7);
+		expect(detailOf(page, 3)).toContain(
+			'<h2 id="move-3-h">Move 3 <small>search · Grep</small></h2>'
+		);
+	});
+
+	it('serves the folds on the Session page, over the same transcript', async () => {
+		const read = (id: string) => [
+			assistant({ type: 'tool_use', id, name: 'Read', input: { file_path: `src/${id}.ts` } }),
+			{
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'text' }] }
+			}
+		];
+		transcript('sess-1', [...read('a'), ...read('b'), ...read('c')]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		expect(timelineOf(page)).toContain(
+			'<details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">reads</span><span class="mv-target">read 3 files</span></summary>'
+		);
+		expect(lineOf(page, 3)).toContain('<a href="#move-3" data-move="3"');
+	});
+
 	it('opens at the Move its address names, selected, and works the timeline and the pane from the keyboard', async () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		await open();

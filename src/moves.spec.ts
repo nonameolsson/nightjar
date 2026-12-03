@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveField, moveText, sessionMoves, type Move } from './moves.js';
+import { foldText, moveField, moveText, sessionMoves, type Move } from './moves.js';
 
 const init = (cwd = '/work/app') => JSON.stringify({ type: 'system', subtype: 'init', cwd });
 const assistant = (content: object[], message: object = {}) =>
@@ -195,7 +195,7 @@ describe('sessionMoves', () => {
 		);
 		expect(resumes).toEqual([{ n: 1 }, { n: 2 }]);
 		expect(moves.map((m) => m.resume)).toEqual([1, 2]);
-		expect(sessionMoves([], options)).toEqual({ resumes: [], moves: [] });
+		expect(sessionMoves([], options)).toEqual({ resumes: [], moves: [], folds: [] });
 	});
 
 	it("leaves a subagent's own lines to the subagent Move that started them", () => {
@@ -223,6 +223,214 @@ describe('sessionMoves', () => {
 			JSON.stringify({ type: 'result', result: 'done' })
 		]);
 		expect(moves.map((m) => [m.n, m.kind, m.input])).toEqual([[1, 'words', 'kept']]);
+	});
+});
+
+describe('sessionMoves folds', () => {
+	// a call and its answer, as two transcript lines
+	const ran = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+		assistant([tool(id, name, input)]),
+		user([result(id, out, isError)])
+	];
+	const read = (id: string) => ran(id, 'Read', { file_path: `src/${id}.ts` }, 'text');
+	const foldsOf = (lines: string[]) => sessionMoves(lines, options).folds;
+	const range = (lines: string[]) => foldsOf(lines).map((f) => [f.kind, f.first, f.last, f.count]);
+
+	it('folds back-to-back Moves that only read into one run that counts its reads, searches and commands', () => {
+		const lines = [
+			assistant([text('Looking.')]),
+			...ran('a', 'Read', { file_path: 'src/a.ts' }),
+			...ran('b', 'Read', { file_path: 'src/b.ts' }),
+			...ran('c', 'Grep', { pattern: 'marks' }),
+			...ran('d', 'Glob', { pattern: '**/*.ts' }),
+			...ran('e', 'Bash', { command: 'cat a.ts | head -5' }),
+			...ran('f', 'Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }),
+			...ran('g', 'Read', { file_path: 'src/g.ts' })
+		];
+		const folds = foldsOf(lines);
+		expect(folds).toEqual([
+			{ kind: 'reads', first: 2, last: 6, count: 5, files: 2, searches: 2, commands: 1 }
+		]);
+		expect(foldText(folds[0] as (typeof folds)[number], movesOf(lines)[1] as Move)).toBe(
+			'read 2 files, 2 searches, 1 command'
+		);
+	});
+
+	it('counts the files and searches of a longer run, and names only what it holds', () => {
+		const files = Array.from({ length: 14 }, (_, i) => read(`f${String(i)}`)).flat();
+		const searches = ['x', 'y', 'z'].flatMap((p) => ran(p, 'Grep', { pattern: p }));
+		const both = sessionMoves([...files, ...searches], options);
+		expect(both.folds).toEqual([
+			{ kind: 'reads', first: 1, last: 17, count: 17, files: 14, searches: 3, commands: 0 }
+		]);
+		const [fold] = both.folds;
+		expect(foldText(fold as NonNullable<typeof fold>, both.moves[0] as Move)).toBe(
+			'read 14 files, 3 searches'
+		);
+		const only = sessionMoves(searches, options);
+		expect(
+			foldText(only.folds[0] as NonNullable<(typeof only.folds)[0]>, only.moves[0] as Move)
+		).toBe('3 searches');
+	});
+
+	it('folds only a run of two or more, so a lone read keeps its line', () => {
+		expect(
+			range([
+				assistant([text('a')]),
+				...read('a'),
+				assistant([text('b')]),
+				...read('b'),
+				...ran('c', 'Edit', { file_path: 'x', old_string: 'a', new_string: 'b' })
+			])
+		).toEqual([]);
+	});
+
+	it('never folds an edit, a write, a check, the agent’s words or a Move that errored, and each ends a run', () => {
+		expect(
+			range([
+				...read('a'),
+				...read('b'),
+				...ran('edit', 'Edit', { file_path: 'x', old_string: 'a', new_string: 'b' }),
+				...read('c'),
+				...read('d'),
+				...ran('w', 'Write', { file_path: 'y', content: 'z' }),
+				...read('e'),
+				...read('f'),
+				...ran('check', 'Bash', { command: 'npm run check' }),
+				...read('g'),
+				...read('h'),
+				...ran('x', 'Read', { file_path: 'src/x.ts' }, 'ENOENT', true),
+				...read('i'),
+				...read('j'),
+				...ran('missing', 'Bash', { command: 'ls missing' }, 'No such file', true),
+				...read('k'),
+				...read('l'),
+				assistant([text('Now I know.')]),
+				...read('m'),
+				...read('n')
+			])
+		).toEqual([
+			['reads', 1, 2, 2],
+			['reads', 4, 5, 2],
+			['reads', 7, 8, 2],
+			['reads', 10, 11, 2],
+			['reads', 13, 14, 2],
+			['reads', 16, 17, 2],
+			['reads', 19, 20, 2]
+		]);
+	});
+
+	it('folds a command that only prints, and no other', () => {
+		const folds = (command: string) =>
+			range([...read('a'), ...ran('b', 'Bash', { command })]).length === 1;
+		for (const command of [
+			'cat a.ts',
+			'ls -la src',
+			'grep -rn x src | head -20',
+			"find . -name '*.ts'",
+			'head -5 f && tail f',
+			'wc -l f',
+			'cd app && ls',
+			'ls 2>&1',
+			'ls missing 2>/dev/null',
+			'LC_ALL=C /usr/bin/cat f',
+			'git status',
+			'git log --oneline -5'
+		])
+			expect(folds(command), command).toBe(true);
+		for (const command of [
+			'echo hi > out.txt',
+			'ls > files.txt',
+			'cat a >> b',
+			'find . -name x -delete',
+			'find . -exec rm {} ;',
+			'sed -i s/a/b/ f',
+			'npm install',
+			'rm x',
+			'ls && rm x',
+			'cat $(whoami)',
+			'git commit -m x',
+			'cd app',
+			''
+		])
+			expect(folds(command), command).toBe(false);
+	});
+
+	it('folds the same command back to back with the same input and result, with a count', () => {
+		const lines = [
+			...ran('a', 'Bash', { command: 'npm install' }, 'up to date'),
+			...ran('b', 'Bash', { command: 'npm install' }, 'up to date'),
+			...ran('c', 'Bash', { command: 'npm install' }, 'up to date'),
+			...ran('d', 'Bash', { command: 'make build' }, 'built'),
+			...ran('e', 'Bash', { command: 'make build' }, 'built differently'),
+			...ran('f', 'Bash', { command: 'make build' }, 'built differently')
+		];
+		const { folds, moves } = sessionMoves(lines, options);
+		expect(folds).toEqual([
+			{ kind: 'repeat', first: 1, last: 3, count: 3 },
+			{ kind: 'repeat', first: 5, last: 6, count: 2 }
+		]);
+		expect(foldText(folds[0] as NonNullable<(typeof folds)[0]>, moves[0] as Move)).toBe(
+			'npm install · ran 3 times, same result'
+		);
+	});
+
+	it('does not fold a command that came back with another result, another input, or after another Move', () => {
+		expect(
+			range([
+				...ran('a', 'Bash', { command: 'make build' }, 'one'),
+				...ran('b', 'Bash', { command: 'make build' }, 'two'),
+				...ran('c', 'Bash', { command: 'make build', description: 'again' }, 'two'),
+				...ran('d', 'Bash', { command: 'make test-data' }, 'two'),
+				...ran('e', 'TodoWrite', { todos: [] }, 'two'),
+				...ran('f', 'TodoWrite', { todos: [] }, 'two'),
+				...ran('g', 'Bash', { command: 'make build' }, 'two'),
+				...ran('h', 'Edit', { file_path: 'x', old_string: 'a', new_string: 'b' }, 'two'),
+				...ran('i', 'Bash', { command: 'make build' }, 'two')
+			])
+		).toEqual([]);
+	});
+
+	it('never folds a repeated check, or a repeated command that errored', () => {
+		expect(
+			range([
+				...ran('a', 'Bash', { command: 'npm run check' }, 'ok'),
+				...ran('b', 'Bash', { command: 'npm run check' }, 'ok'),
+				...ran('c', 'Bash', { command: 'make build' }, 'Exit 1', true),
+				...ran('d', 'Bash', { command: 'make build' }, 'Exit 1', true)
+			])
+		).toEqual([]);
+	});
+
+	it('keeps a print command that repeats inside the run of reads it is in', () => {
+		expect(
+			range([
+				...read('a'),
+				...ran('b', 'Bash', { command: 'ls' }),
+				...ran('c', 'Bash', { command: 'ls' })
+			])
+		).toEqual([['reads', 1, 3, 3]]);
+	});
+
+	it('ends a fold at a resume, so no fold holds Moves of two resumes', () => {
+		expect(range([init(), ...read('a'), ...read('b'), init(), ...read('c'), ...read('d')])).toEqual(
+			[
+				['reads', 1, 2, 2],
+				['reads', 3, 4, 2]
+			]
+		);
+		expect(
+			range([
+				init(),
+				...ran('a', 'Bash', { command: 'make' }),
+				init(),
+				...ran('b', 'Bash', { command: 'make' })
+			])
+		).toEqual([]);
+	});
+
+	it('gives no fold for a Session with nothing to fold', () => {
+		expect(range([assistant([text('Hello.')]), ...read('a')])).toEqual([]);
 	});
 });
 

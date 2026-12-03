@@ -2,10 +2,12 @@
 import type { SessionView } from './logbook-reader.js';
 import { escapeHtml as escape } from './markdown.js';
 import {
+	foldText,
 	moveField as field,
 	moveKindText as kindWord,
 	moveSpent as spent,
 	moveText,
+	type Fold,
 	type Move,
 	type MoveAbout,
 	type MoveDiff,
@@ -47,13 +49,48 @@ function resumeHeading(n: number, run: SessionView['runs'][number] | undefined, 
 	return `<h3 id="resume-${String(n)}">${escape(name)} <small>${escape(about)} · ${movesText(count)}</small></h3>`;
 }
 
+// A run of Moves as one closed line that opens in place to the Moves in it, which keep their own lines and links; `data-key` names the fold by its first Move, so a push of the page can keep it open.
+function foldLine(fold: Fold, inside: readonly Move[]): string {
+	const first = inside[0];
+	if (first === undefined) return '';
+	const text = escape(foldText(fold, first));
+	const title = fold.kind === 'repeat' ? ` title="${escape(first.target)}"` : '';
+	return (
+		`<li class="mv-fold" data-fold="${fold.kind}"><details data-key="fold-${String(fold.first)}">` +
+		`<summary><span class="mv-n">${String(fold.first)}–${String(fold.last)}</span>` +
+		`<span class="mv-kind">${fold.kind}</span>` +
+		`<span class="mv-target"${title}>${text}</span></summary>` +
+		`<ol class="mv-fold-list" aria-label="Moves ${String(fold.first)} to ${String(fold.last)}">${inside.map((m) => moveLine(m, m.n === 1)).join('')}</ol>` +
+		'</details></li>'
+	);
+}
+
+// The lines of one resume: each Move on a line of its own, and each fold in the place of the Moves it holds.
+function moveLines(moves: readonly Move[], folds: readonly Fold[]): string {
+	const foldAt = new Map(folds.map((f) => [f.first, f]));
+	let html = '';
+	for (let at = 0; at < moves.length;) {
+		const move = moves[at];
+		if (move === undefined) break;
+		const fold = foldAt.get(move.n);
+		if (fold === undefined) {
+			html += moveLine(move, move.n === 1);
+			at += 1;
+		} else {
+			html += foldLine(fold, moves.slice(at, at + fold.count));
+			at += fold.count;
+		}
+	}
+	return html;
+}
+
 function timeline(found: SessionMoves, runs: SessionView['runs']): string {
 	const parts = found.resumes.map((resume) => {
 		const moves = found.moves.filter((m) => m.resume === resume.n);
 		const list =
 			moves.length === 0
 				? '<p class="empty">No Move in this resume.</p>'
-				: `<ol class="mv-list" aria-labelledby="resume-${String(resume.n)}">${moves.map((m) => moveLine(m, m.n === 1)).join('')}</ol>`;
+				: `<ol class="mv-list" aria-labelledby="resume-${String(resume.n)}">${moveLines(moves, found.folds)}</ol>`;
 		return `<div class="mv-part">${resumeHeading(resume.n, runs[resume.n - 1], moves.length)}${list}</div>`;
 	});
 	return (
@@ -180,7 +217,7 @@ export function movesHtml(found: SessionMoves, runs: SessionView['runs'], sessio
 	);
 }
 
-// The page's own script: `#move-<n>` selects that Move on load; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a Move's text and says so.
+// The page's own script: `#move-<n>` selects that Move on load, opening the fold it is in; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a Move's text and says so.
 export const MOVES_SCRIPT = `
 const view = document.querySelector('.mv-view');
 if (view) {
@@ -190,6 +227,9 @@ if (view) {
 	const select = (n, how) => {
 		const link = links.find((a) => a.dataset.move === String(n)) || links[0];
 		if (!link) return;
+		// a Move inside a fold the person did not open: the address that names it opens its fold
+		const fold = link.closest('.mv-fold > details');
+		if (how.open && fold) fold.open = true;
 		for (const a of links) {
 			const on = a === link;
 			a.tabIndex = on ? 0 : -1;
@@ -211,7 +251,7 @@ if (view) {
 		return m ? m[1] : null;
 	};
 	const first = asked();
-	select(first || (links[0] && links[0].dataset.move), { scroll: first !== null });
+	select(first || (links[0] && links[0].dataset.move), { scroll: first !== null, open: first !== null });
 	view.addEventListener('click', (e) => {
 		const copy = e.target.closest && e.target.closest('[data-copy-move]');
 		if (copy) {
@@ -237,14 +277,18 @@ if (view) {
 		select(a.dataset.move, { address: true, pane: e.detail === 0 || stacked.matches });
 	});
 	view.addEventListener('keydown', (e) => {
-		const a = e.target.closest && e.target.closest('.mv-list a[data-move]');
+		const a = e.target.closest && e.target.closest('.mv-list a[data-move], .mv-fold summary');
 		if (a) {
-			const i = links.indexOf(a);
-			const to = e.key === 'ArrowDown' ? links[i + 1] : e.key === 'ArrowUp' ? links[i - 1]
-				: e.key === 'Home' ? links[0] : e.key === 'End' ? links[links.length - 1] : null;
+			// the lines on show: a Move in a closed fold is not one, its fold's own line is
+			const shown = Array.from(view.querySelectorAll('.mv-list a[data-move], .mv-fold summary'))
+				.filter((s) => !s.closest('details:not([open]) > ol'));
+			const i = shown.indexOf(a);
+			const to = e.key === 'ArrowDown' ? shown[i + 1] : e.key === 'ArrowUp' ? shown[i - 1]
+				: e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : null;
 			if (!to) return;
 			e.preventDefault();
-			select(to.dataset.move, { address: true, focus: true, scroll: true });
+			if (to.dataset.move) select(to.dataset.move, { address: true, focus: true, scroll: true });
+			else to.focus();
 		} else if (e.key === 'Escape' && pane.contains(e.target)) {
 			const on = links.find((l) => l.tabIndex === 0);
 			if (on) on.focus();
@@ -252,7 +296,7 @@ if (view) {
 	});
 	addEventListener('hashchange', () => {
 		const n = asked();
-		if (n) select(n, { scroll: true });
+		if (n) select(n, { scroll: true, open: true });
 	});
 }
 `;

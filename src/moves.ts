@@ -48,10 +48,35 @@ export interface Resume {
 	readonly n: number;
 }
 
+// A run of back-to-back Moves the timeline folds into one line. `first` to `last` are Move numbers, and a fold never crosses a resume. An edit, a write, a check, the agent's words and any Move that errored are in no fold, and end the run.
+interface FoldRange {
+	readonly first: number;
+	readonly last: number;
+	// how many Moves it holds
+	readonly count: number;
+}
+
+// Moves that only read, two or more in a row: how many of each kind of read they hold.
+export interface ReadsFold extends FoldRange {
+	readonly kind: 'reads';
+	readonly files: number;
+	readonly searches: number;
+	readonly commands: number;
+}
+
+// The same command with the same input and the same result, two or more in a row.
+export interface RepeatFold extends FoldRange {
+	readonly kind: 'repeat';
+}
+
+export type Fold = ReadsFold | RepeatFold;
+
 export interface SessionMoves {
 	// one per process start in the transcript, in order, including one that made no Move
 	readonly resumes: readonly Resume[];
 	readonly moves: readonly Move[];
+	// the runs of Moves that fold, in order, each Move in at most one
+	readonly folds: readonly Fold[];
 }
 
 export interface MovesOptions {
@@ -269,6 +294,124 @@ interface Draft {
 	diff?: readonly MoveDiff[];
 }
 
+// Programs that only print what they are asked about.
+const PRINTERS = new Set([
+	'cat',
+	'ls',
+	'grep',
+	'egrep',
+	'fgrep',
+	'rg',
+	'find',
+	'head',
+	'tail',
+	'wc',
+	'pwd',
+	'tree',
+	'stat',
+	'file',
+	'du',
+	'which'
+]);
+const GIT_PRINTS = new Set(['status', 'diff', 'log', 'show', 'ls-files', 'rev-parse']);
+// `find` can delete, run or write
+const FIND_ACTS = /(^|\s)-(delete|exec|execdir|ok|okdir|fprint|fprintf|fls)(\s|$)/;
+
+// Whether a command only prints: every program in it (on either side of a pipe, `&&`, `||` or `;`) prints, and it has no redirection to a file nor command substitution. `cd` changes no file, so it may lead one. `2>&1` and a discard to /dev/null write nothing.
+function printsOnly(command: string): boolean {
+	const bare = command.replace(/\d*>&\d+|\d*>>?\s*\/dev\/null/g, '');
+	if (/>|`|\$\(/.test(bare)) return false;
+	let prints = false;
+	for (const part of bare.split(/&&|\|\||[|;\n]/)) {
+		const words = part
+			.trim()
+			.replace(/^(\w+=\S*\s+)+/, '')
+			.split(/\s+/);
+		const program = (words[0] ?? '').split('/').pop() ?? '';
+		if (program === 'cd') continue;
+		const printer =
+			program === 'git'
+				? GIT_PRINTS.has(words[1] ?? '')
+				: PRINTERS.has(program) && !(program === 'find' && FIND_ACTS.test(part));
+		if (!printer) return false;
+		prints = true;
+	}
+	return prints;
+}
+
+// A Move that only reads, so a run of them folds: a Read, a search, or a command that only prints. One that errored never does.
+const readsOnly = (move: Move): boolean =>
+	!move.errored &&
+	(move.kind === 'read' ||
+		move.kind === 'search' ||
+		(move.kind === 'command' && printsOnly(moveField(move, 'command') ?? '')));
+
+// The runs of Moves that fold. A run of Moves that only read folds first, so a print command repeated inside one stays in it; the commands left over fold when the same one comes back to back with the same input and the same result. A run is two Moves or more, and ends at a resume.
+function foldMoves(moves: readonly Move[]): Fold[] {
+	const folds: Fold[] = [];
+	const runFrom = (at: number, joins: (next: Move) => boolean): number => {
+		let end = at;
+		for (;;) {
+			const next = moves[end + 1];
+			if (next === undefined || next.resume !== moves[at]?.resume || !joins(next)) return end;
+			end += 1;
+		}
+	};
+	for (let at = 0; at < moves.length;) {
+		const move = moves[at];
+		if (move === undefined) break;
+		let end = at;
+		if (readsOnly(move)) {
+			end = runFrom(at, readsOnly);
+			if (end > at) {
+				const run = moves.slice(at, end + 1);
+				const countOf = (kind: MoveKind) => run.filter((m) => m.kind === kind).length;
+				folds.push({
+					kind: 'reads',
+					first: move.n,
+					last: run.at(-1)?.n ?? move.n,
+					count: run.length,
+					files: countOf('read'),
+					searches: countOf('search'),
+					commands: countOf('command')
+				});
+			}
+		} else if (move.kind === 'command' && !move.errored) {
+			end = runFrom(
+				at,
+				(next) =>
+					next.kind === 'command' &&
+					!next.errored &&
+					next.input === move.input &&
+					next.result === move.result
+			);
+			if (end > at)
+				folds.push({
+					kind: 'repeat',
+					first: move.n,
+					last: moves[end]?.n ?? move.n,
+					count: end - at + 1
+				});
+		}
+		at = end + 1;
+	}
+	return folds;
+}
+
+// A fold in one line, from its first Move: "read 14 files, 3 searches", or the command and how often it ran.
+export function foldText(fold: Fold, first: Move): string {
+	const times = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+	if (fold.kind === 'repeat')
+		return `${first.target} · ran ${String(fold.count)} times, same result`;
+	return [
+		fold.files > 0 ? `read ${times(fold.files, 'file', 'files')}` : '',
+		fold.searches > 0 ? times(fold.searches, 'search', 'searches') : '',
+		fold.commands > 0 ? times(fold.commands, 'command', 'commands') : ''
+	]
+		.filter((part) => part !== '')
+		.join(', ');
+}
+
 // The Session as its Moves, in the order they happened. A line that does not parse, or a kind this does not know, is skipped; so is a subagent's own line, which belongs to the subagent Move that started it.
 export function sessionMoves(lines: readonly string[], options: MovesOptions): SessionMoves {
 	const moves: Draft[] = [];
@@ -384,7 +527,8 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 
 	return {
 		resumes: Array.from({ length: resumes }, (_, i) => ({ n: i + 1 })),
-		moves
+		moves,
+		folds: foldMoves(moves)
 	};
 }
 

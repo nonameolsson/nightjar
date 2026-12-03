@@ -101,6 +101,101 @@ describe('movesHtml', () => {
 		expect(MOVES_SCRIPT).toContain("tell('Copied.')");
 	});
 
+	describe('folds', () => {
+		const call = (id: string, name: string, input: object, out = 'ok') => [
+			assistant([tool(id, name, input)]),
+			user([result(id, out)])
+		];
+		const edit = (id: string) =>
+			call(id, 'Edit', { file_path: 'x.ts', old_string: 'a', new_string: 'b' });
+		const foldOf = (page: string, first: number) =>
+			(page.split(`<details data-key="fold-${String(first)}">`)[1] ?? '').split('</details>')[0] ??
+			'';
+
+		it('draws a run of reads as one closed line that opens in place to the Moves in it', () => {
+			const page = drawn([
+				...call('a', 'Read', { file_path: 'src/a.ts' }),
+				...call('b', 'Read', { file_path: 'src/b.ts' }),
+				...call('c', 'Grep', { pattern: 'x' }),
+				...edit('d'),
+				...call('e', 'Read', { file_path: 'src/e.ts' })
+			]);
+			expect(page).toContain(
+				'<li class="mv-fold" data-fold="reads"><details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">reads</span><span class="mv-target">read 2 files, 1 search</span></summary>'
+			);
+			const fold = foldOf(page, 1);
+			// closed, with its three Moves inside, each on its own line with its own link
+			expect(page).not.toContain('<details data-key="fold-1" open');
+			expect(fold.match(/<li id="move-\d+"/g)).toEqual([
+				'<li id="move-1"',
+				'<li id="move-2"',
+				'<li id="move-3"'
+			]);
+			expect(fold).toContain('<ol class="mv-fold-list" aria-label="Moves 1 to 3">');
+			expect(lineOf(page, 2)).toContain(
+				'<a href="#move-2" data-move="2" aria-controls="move-pane">'
+			);
+			// the edit and the read after it stay on lines of their own, outside any fold
+			expect(fold).not.toContain('move-4');
+			expect(page.match(/<details data-key="fold-/g)).toHaveLength(1);
+			expect(page).toContain('<li id="move-4" class="mv" data-kind="edit">');
+			expect(page).toContain('<li id="move-5" class="mv" data-kind="read">');
+			// every Move in a fold has its detail in the pane
+			for (let n = 1; n <= 5; n += 1) expect(detailOf(page, n), String(n)).not.toBe('');
+		});
+
+		it('draws the same command repeated as one line with the count and the command', () => {
+			const page = drawn([
+				...call('a', 'Bash', { command: 'npm install <x>' }, 'up to date'),
+				...call('b', 'Bash', { command: 'npm install <x>' }, 'up to date'),
+				...call('c', 'Bash', { command: 'npm install <x>' }, 'up to date')
+			]);
+			expect(page).toContain(
+				'<li class="mv-fold" data-fold="repeat"><details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">repeat</span><span class="mv-target" title="npm install &#60;x&#62;">npm install &#60;x&#62; · ran 3 times, same result</span></summary>'
+			);
+			expect(foldOf(page, 1).match(/<li id="move-\d+"/g)).toHaveLength(3);
+		});
+
+		it('keeps one fold in each resume, and its Moves in that resume’s list', () => {
+			const init = JSON.stringify({ type: 'system', subtype: 'init' });
+			const page = drawn([
+				init,
+				...call('a', 'Read', { file_path: 'a' }),
+				...call('b', 'Read', { file_path: 'b' }),
+				init,
+				...call('c', 'Read', { file_path: 'c' }),
+				...call('d', 'Read', { file_path: 'd' })
+			]);
+			expect(page.match(/<ol class="mv-list" /g)).toHaveLength(2);
+			expect(page).toContain('<details data-key="fold-1">');
+			expect(page).toContain('<details data-key="fold-3">');
+			expect(page.split('<ol class="mv-list" aria-labelledby="resume-2">')[0]).not.toContain(
+				'move-3'
+			);
+		});
+
+		it('draws no fold where nothing folds', () => {
+			const page = drawn([
+				...call('a', 'Read', { file_path: 'a' }),
+				...edit('b'),
+				...call('c', 'Read', { file_path: 'c' })
+			]);
+			expect(page).not.toContain('mv-fold');
+			expect(page).not.toContain('<details data-key="fold-');
+		});
+
+		it('opens the fold a Move is in when its address or the arrows select it, and walks the folds as lines', () => {
+			expect(MOVES_SCRIPT).toContain("link.closest('.mv-fold > details')");
+			expect(MOVES_SCRIPT).toContain('if (how.open && fold) fold.open = true;');
+			// the address on load and a change of it open the fold; a click and the default selection do not
+			expect(MOVES_SCRIPT).toContain('{ scroll: first !== null, open: first !== null }');
+			expect(MOVES_SCRIPT).toContain('{ scroll: true, open: true }');
+			// the arrows pass over a Move in a closed fold, and stop at the fold's own line
+			expect(MOVES_SCRIPT).toContain('.mv-list a[data-move], .mv-fold summary');
+			expect(MOVES_SCRIPT).toContain("closest('details:not([open]) > ol')");
+		});
+	});
+
 	it('runs as a script of its own in the browser', () => {
 		expect(() => new Script(MOVES_SCRIPT)).not.toThrow();
 		// it does nothing on a page with no Moves
