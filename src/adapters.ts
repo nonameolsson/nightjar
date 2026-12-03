@@ -16,6 +16,7 @@ import type { CodeHost } from './code-host.js';
 import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
+import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
 import { GitHubTracker } from './github/tracker.js';
@@ -274,7 +275,7 @@ export async function makeAdapters(
 	const machine: Machine = {
 		config,
 		env,
-		gh: seams.gh ?? ghRunner(root, env),
+		gh: seams.gh ?? conditionalGh(ghRunner(root, env)),
 		context: {
 			root,
 			signals: config.signals,
