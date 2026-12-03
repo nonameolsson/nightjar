@@ -2218,6 +2218,153 @@ describe('nightjar <id>', () => {
 			startedAt: new Date(2026, 9, 30, 9).toISOString()
 		});
 	});
+
+	describe('on a Rate limit', () => {
+		const LIMIT = "GitHub's rate limit";
+		const at = (minutes: number) => new Date(2026, 9, 30, 9, minutes);
+		const epoch = (minutes: number) => Math.floor(at(minutes).getTime() / 1000);
+		const pull = 'https://example.test/o/app/pull/7';
+		// a build the limit stopped: it claimed the Feature, wrote nothing more, and owes the pause's writes
+		const limitedBuild = (w: ReturnType<typeof world>, minutes = 45) => {
+			const outcome: FeatureOutcome = {
+				kind: 'paused',
+				why: LIMIT,
+				resetsAt: epoch(minutes),
+				rateLimit: true,
+				owed: {
+					tickets: [{ id: '5', title: 'Ticket 5', state: 'built' }],
+					session: 'session-1',
+					pull
+				}
+			};
+			w.deps = {
+				...w.deps,
+				build: async ({ id }) => {
+					w.built.push(id);
+					await w.tracker.addSignal(id, 'working');
+					await w.tracker.removeSignal(id, 'go');
+					return outcome;
+				}
+			};
+		};
+		// every sleep held until the spec wakes it, or the run stops
+		const napping = (w: ReturnType<typeof world>) => {
+			const naps: { ms: number; wake: () => void }[] = [];
+			w.deps = {
+				...w.deps,
+				sleep: (ms, signal) =>
+					new Promise<void>((wake) => {
+						naps.push({ ms, wake });
+						signal?.addEventListener('abort', () => wake(), { once: true });
+					})
+			};
+			return naps;
+		};
+
+		it('waits until the reset, puts the Go back and sets the Status note to Paused, then ends on the pause', async () => {
+			const w = world();
+			limitedBuild(w);
+			const naps = napping(w);
+			let ended = false;
+			const run = buildNamed(w.deps, '4').then((got) => {
+				ended = true;
+				return got;
+			});
+			await settle();
+			expect(ended).toBe(false);
+			expect(naps.map((n) => n.ms)).toEqual([45 * 60_000]);
+			expect(w.lines).toContain(`paused until 09:45: ${LIMIT}`);
+			// nothing written while the limit holds
+			expect(w.tracker.signalsOf('4')).toEqual(['working']);
+			expect(w.tracker.note('4')).toBeUndefined();
+			naps[0]?.wake();
+			const got = await run;
+			expect(got).toMatchObject({ kind: 'paused', why: LIMIT, rateLimit: true });
+			expect(featureExit(got)).toBe(1);
+			expect(w.tracker.signalsOf('4')).toEqual(['go']);
+			const note = w.tracker.note('4') ?? '';
+			expect(note).toContain(`**Paused** until ${untilText(at(45).toISOString())}: ${LIMIT}.`);
+			expect(note).toContain('- #5 Ticket 5: built');
+			expect(w.tracker.said('4')).toEqual([]);
+		});
+
+		it('backs off for a minute when the limit gave no reset time', async () => {
+			const w = world();
+			const naps = napping(w);
+			const secondary: FeatureOutcome = {
+				kind: 'paused',
+				why: "GitHub's secondary rate limit",
+				rateLimit: true
+			};
+			w.deps = { ...w.deps, build: () => Promise.resolve(secondary) };
+			const run = buildNamed(w.deps, '4');
+			await settle();
+			expect(naps.map((n) => n.ms)).toEqual([60_000]);
+			naps[0]?.wake();
+			await run;
+		});
+
+		it('waits again when the Tracker refuses the writes the pause owes, and keeps them owed', async () => {
+			const w = world();
+			limitedBuild(w);
+			const naps = napping(w);
+			const add = w.tracker.addSignal;
+			w.tracker.addSignal = (id, signal) =>
+				signal === 'go' && naps.length === 1
+					? Promise.reject(new RateLimit(LIMIT, at(50).getTime()))
+					: add(id, signal);
+			const run = buildNamed(w.deps, '4');
+			await settle();
+			naps[0]?.wake();
+			await settle();
+			expect(naps.map((n) => n.ms)).toEqual([45 * 60_000, 50 * 60_000]);
+			naps[1]?.wake();
+			await run;
+			expect(w.tracker.signalsOf('4')).toEqual(['go']);
+			expect(w.tracker.note('4')).toContain('**Paused**');
+		});
+
+		it('ends the wait on a stop, and writes nothing', async () => {
+			const w = world();
+			limitedBuild(w);
+			const naps = napping(w);
+			const run = buildNamed(w.deps, '4');
+			await settle();
+			expect(naps).toHaveLength(1);
+			w.stop.abort();
+			const got = await run;
+			expect(got).toMatchObject({ kind: 'paused', rateLimit: true });
+			expect(w.tracker.signalsOf('4')).toEqual(['working']);
+			expect(w.tracker.note('4')).toBeUndefined();
+		});
+
+		it('still ends at once on the daily limit, with no wait and no writes', async () => {
+			const w = world();
+			const naps = napping(w);
+			const daily: FeatureOutcome = { kind: 'paused', why: 'the daily limit was reached' };
+			w.deps = { ...w.deps, build: () => Promise.resolve(daily) };
+			const got = await buildNamed(w.deps, '4');
+			expect(got).toEqual(daily);
+			expect(naps).toEqual([]);
+			expect(w.tracker.note('4')).toBeUndefined();
+		});
+
+		it('ends a build that throws a Rate limit as a pause too, once the wait is over', async () => {
+			const w = world();
+			const naps = napping(w);
+			w.deps = {
+				...w.deps,
+				build: () => Promise.reject(new RateLimit(LIMIT, at(45).getTime()))
+			};
+			const run = buildNamed(w.deps, '4');
+			await settle();
+			expect(naps.map((n) => n.ms)).toEqual([45 * 60_000]);
+			naps[0]?.wake();
+			expect(await run).toMatchObject({ kind: 'paused', rateLimit: true });
+			expect(w.happened.filter((h) => h.kind === 'failed')).toEqual([]);
+			expect(w.tracker.signalsOf('4')).toEqual(['go']);
+		});
+	});
 });
 
 describe('the exit code of nightjar <id>', () => {

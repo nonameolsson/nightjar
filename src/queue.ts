@@ -367,6 +367,57 @@ function waitingOnYou(deps: QueueDeps) {
 	};
 }
 
+// How long the next Rate limit with no reset time of its own pauses for: `ms` starts at BACKOFF_MS and doubles on each such pause, up to PAUSE_MS.
+interface Backoff {
+	ms: number;
+}
+
+// Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time at all backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
+async function waitOutPause(
+	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal'>,
+	{ why: reason, resetsAt, rateLimit }: Pause,
+	backoff: Backoff
+): Promise<string> {
+	const now = deps.now().getTime();
+	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
+	let ms = reset > 0 ? reset : PAUSE_MS;
+	if (rateLimit === true && resetsAt === undefined) {
+		ms = Math.min(backoff.ms, PAUSE_MS);
+		backoff.ms = Math.min(backoff.ms * 2, PAUSE_MS);
+	}
+	const until = new Date(now + ms);
+	deps.status.doing({ kind: 'paused', why: reason, until: until.toISOString() });
+	if (rateLimit === true) deps.say(`paused until ${clock(until)}: ${reason}`);
+	await deps.sleep(ms, deps.signal);
+	return until.toISOString();
+}
+
+// `nightjar <id>`: the Rate limit that stopped the build is waited out, then what its pause owes the Feature is written, so it is left with the Go and not with working, which only a person could clear. A Rate limit on those writes is waited out in turn. A person's stop ends the wait, and writes nothing.
+async function waitOutRateLimit(
+	deps: QueueDeps,
+	feature: ItemId,
+	outcome: Extract<FeatureOutcome, { kind: 'paused' }>
+): Promise<void> {
+	const backoff = { ms: BACKOFF_MS };
+	const note = outcome.owed ?? NOTHING_LISTED;
+	let paused: Pause = outcome;
+	for (;;) {
+		const until = await waitOutPause(deps, paused, backoff);
+		if (deps.signal?.aborted === true) return;
+		try {
+			await payRateLimit(deps, feature, paused, note, until);
+			return;
+		} catch (fault) {
+			if (fault instanceof RateLimit) {
+				paused = rateLimitPause(fault);
+				continue;
+			}
+			deps.say(`#${feature}: could not put the Go back after the pause: ${why(fault)}`);
+			return;
+		}
+	}
+}
+
 const named = ({ id, title }: Named): Named => ({ id, title });
 
 // A draft is taken once per head commit in a run: a new commit, such as a pushed fix, makes it new again.
@@ -702,23 +753,10 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.doing({ kind: 'idle', nextPollAt });
 		await deps.sleep(pollMs, stop);
 	};
-	// how long the next Rate limit with no reset time pauses for: BACKOFF_MS at first, doubling on each such pause this run
-	let backoff = BACKOFF_MS;
-	// Every Slot waits out one pause together: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time at all backs off instead, for `backoff`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
-	const pause = async ({ why: reason, resetsAt, rateLimit }: Pause): Promise<string> => {
-		const now = deps.now().getTime();
-		const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
-		let ms = reset > 0 ? reset : PAUSE_MS;
-		if (rateLimit === true && resetsAt === undefined) {
-			ms = Math.min(backoff, PAUSE_MS);
-			backoff = Math.min(backoff * 2, PAUSE_MS);
-		}
-		const until = new Date(now + ms);
-		deps.status.doing({ kind: 'paused', why: reason, until: until.toISOString() });
-		if (rateLimit === true) deps.say(`paused until ${clock(until)}: ${reason}`);
-		await deps.sleep(ms, stop);
-		return until.toISOString();
-	};
+	// how long the next Rate limit with no reset time pauses for, doubling on each such pause this run
+	const backoff = { ms: BACKOFF_MS };
+	// Every Slot waits out one pause together, as `waitOutPause` has it.
+	const pause = (paused: Pause) => waitOutPause(deps, paused, backoff);
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
 	const tried = new Set<string>();
 	// the pull requests a request for changes started a round on this run, by that request
@@ -1005,6 +1043,10 @@ export async function buildNamed(
 	waiting.tell(rest);
 	const outcome = await buildOne(deps, { id, title }, (f) => deps.build(f, deps.say, portEnv));
 	deps.status.finished(id);
+	// the daily limit and the plan's usage limit end the command at once; a Rate limit ends within the hour
+	if (outcome?.kind === 'paused' && outcome.rateLimit === true) {
+		await waitOutRateLimit(deps, id, outcome);
+	}
 	waiting.tell(rest, outcome, { id, title });
 	return outcome;
 }
