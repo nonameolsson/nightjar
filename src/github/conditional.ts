@@ -2,7 +2,7 @@
 import type { Run } from '../git.js';
 import type { GhRunner } from './api.js';
 
-// enough for every list and pull request a page polls; the oldest read is forgotten first
+// enough for every list and pull request a page polls; the read used longest ago is forgotten first
 const MAX_KEPT = 1000;
 
 interface Kept {
@@ -27,15 +27,15 @@ function split(out: string): Answer | null {
 	return { status: Number(status), etag, body: out.slice(end.index + end[0].length) };
 }
 
-// a GET of one path, with no method, field or header of its own
+// a GET of one path, with no method, field or header of its own; a job log is read once, so keeping it only costs memory
 const plainRead = (args: readonly string[]): string | null => {
 	const [command, path, ...rest] = args;
 	if (command !== 'api' || path === undefined || rest.length > 0) return null;
-	if (path.startsWith('-') || path === 'graphql') return null;
+	if (path.startsWith('-') || path === 'graphql' || path.endsWith('/logs')) return null;
 	return path;
 };
 
-export function conditionalGh(gh: GhRunner): GhRunner {
+export function conditionalGh(gh: GhRunner, maxKept = MAX_KEPT): GhRunner {
 	const kept = new Map<string, Kept>();
 	return async (args) => {
 		const path = plainRead(args);
@@ -45,13 +45,15 @@ export function conditionalGh(gh: GhRunner): GhRunner {
 		const got = await gh(['api', '-i', ...asked, path]);
 		const answer = split(got.out);
 		if (answer === null) return got;
+		kept.delete(path);
 		if (answer.status === 304 && before !== undefined) {
+			// set again, so the Map's order puts the read used longest ago first
+			kept.set(path, before);
 			return { ok: true, out: before.body, err: '', missing: false } satisfies Run;
 		}
-		kept.delete(path);
 		if (got.ok && answer.etag !== undefined) {
 			kept.set(path, { etag: answer.etag, body: answer.body });
-			if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value ?? path);
+			if (kept.size > maxKept) kept.delete(kept.keys().next().value ?? path);
 		}
 		return { ...got, out: answer.body };
 	};

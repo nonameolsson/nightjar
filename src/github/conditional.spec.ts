@@ -65,6 +65,42 @@ describe('conditionalGh', () => {
 		});
 	});
 
+	it('leaves a job log read as it is, since a log is read once and kept nowhere', async () => {
+		const plain: Run = { ok: true, out: 'line 1\n\nline 2', err: '', missing: false };
+		const { gh, calls } = scripted(plain);
+		const logs = ['api', 'repos/o/r/actions/jobs/7/logs'];
+
+		expect(await conditionalGh(gh)(logs)).toEqual(plain);
+		expect(calls).toEqual([logs]);
+	});
+
+	it('forgets the read used longest ago, not the one kept first', async () => {
+		const { gh, calls } = scripted(
+			answered('200 OK', ['ETag: "a"'], 'A'),
+			answered('200 OK', ['ETag: "b"'], 'B'),
+			answered('304 Not Modified', [], '', false),
+			answered('200 OK', ['ETag: "c"'], 'C'),
+			answered('304 Not Modified', [], '', false),
+			answered('200 OK', ['ETag: "b"'], 'B')
+		);
+		const cheap = conditionalGh(gh, 2);
+
+		await cheap(['api', 'a']);
+		await cheap(['api', 'b']);
+		await cheap(['api', 'a']);
+		await cheap(['api', 'c']);
+		expect((await cheap(['api', 'a'])).out).toBe('A');
+		expect(calls[4]).toContain('If-None-Match: "a"');
+		await cheap(['api', 'b']);
+		expect(calls[5]).toEqual(['api', '-i', 'b']);
+	});
+
+	it('gives the answer as it is when it has no status line', async () => {
+		const bare: Run = { ok: true, out: '{"login":"ann"}', err: '', missing: false };
+		const { gh } = scripted(bare);
+		expect(await conditionalGh(gh)(['api', 'user'])).toEqual(bare);
+	});
+
 	it('leaves writes, GraphQL and calls with flags as they are', async () => {
 		const plain: Run = { ok: true, out: '{}', err: '', missing: false };
 		const { gh, calls } = scripted(plain, plain, plain);
