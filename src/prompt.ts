@@ -192,19 +192,27 @@ export function readReview(output: unknown): Review | null {
 
 const code = (text: string) => `\`${text}\``;
 
+const codes = (items: readonly string[]) =>
+	items.length === 0 ? 'none' : items.map(code).join(', ');
+
+// Claude Code allows a Bash call only when every command in it matches a pattern, and a pattern without `*` matches that exact command; a Session that does not know it reads one refusal as Bash being off.
+const bashRules = (allowed: readonly string[]) =>
+	`- The commands you may run in Bash: ${codes(allowed)}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
+- Run each command as written, one command per Bash call. Add arguments only where its pattern ends in \`*\`: a pattern without \`*\` allows that exact command and nothing more. Do not chain commands with \`;\` or \`&&\`, or pipe them into another tool: such a call is refused unless every command in it is listed. Redirecting output is fine.
+- When a command is refused, the others still run: name the refused command in your answer, and never say Bash is unavailable.`;
+
 // The check passes for Nightjar, outside the sandbox; inside it a network call or an open port fails, so the Session runs only the part that covers its change.
 const afterYou = (check: string, keeps: string) =>
 	`- After you, Nightjar runs the repo's check, ${code(check)}, and ${keeps} only once it passes.
 - Your commands run in a sandbox with no network, where opening a port can fail too, so ${code(check)} may fail here where it passes for Nightjar. Do not chase those failures: run only the parts of the check that cover your change, and leave the whole check to Nightjar.`;
 
 function rules(allowed: readonly string[], check: string): string {
-	const commands = allowed.length === 0 ? 'none' : allowed.map(code).join(', ');
 	return `Nobody is at the keyboard. This session runs headless under Nightjar, and no one can answer a question while it runs.
 
 - Build only your Ticket, in the current folder: the Feature's own worktree and branch. Earlier Tickets of the Feature may already be built on it.
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Ticket and its Feature are below; do not try to fetch them, as you have no network.
-- The commands you may run in Bash: ${commands}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
+${bashRules(allowed)}
 ${afterYou(check, 'commits your work')}
 - Follow the repo's own conventions, in its CLAUDE.md or AGENTS.md where it has one.
 - Ask rather than guess: if the Ticket is unclear, or needs a decision a person must make, change no file and answer with outcome "questions", each question with the answer you recommend.
@@ -369,14 +377,13 @@ export interface FreshPullChecksContext {
 
 // A new Session, started when the head commit's is gone: it has only the Feature, the branch's diff and the failures to go on.
 export function freshPullChecksPrompt(c: FreshPullChecksContext): string {
-	const commands = c.allowed.length === 0 ? 'none' : c.allowed.map(code).join(', ');
 	const cut = c.diff.truncated ? ' It is cut here; the rest is in git.' : '';
 	return `Nobody is at the keyboard. This session runs headless under Nightjar, and no one can answer a question while it runs.
 
 - You fix the Pull checks of the Feature's draft pull request, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. The Session that built them is not here, so the Feature, the branch's diff and the failures are below.
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Feature is below; do not try to fetch it, as you have no network.
-- The commands you may run in Bash: ${commands}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
+${bashRules(c.allowed)}
 ${afterYou(c.check, 'commits your work')}
 - Follow the repo's own conventions, in its CLAUDE.md or AGENTS.md where it has one.
 - Never end your turn to wait for something: a headless session that ends its turn is over.
@@ -487,7 +494,6 @@ function feedbackPlace(f: Feedback): string {
 
 // A Feedback round's Session: the trusted feedback on the Feature's draft pull request, and the branch's diff it was given on.
 export function feedbackPrompt(c: FeedbackContext): string {
-	const commands = c.allowed.length === 0 ? 'none' : c.allowed.map(code).join(', ');
 	const cut = c.diff.truncated ? ' It is cut here; the rest is in git.' : '';
 	const items = c.feedback
 		.map((f) => `## ${code(f.id)}: ${f.kind} by ${f.author}, on ${feedbackPlace(f)}\n\n${f.body}`)
@@ -498,7 +504,7 @@ export function feedbackPrompt(c: FeedbackContext): string {
 - A line comment "on an earlier version" was left on code that has changed since; check whether it still applies.
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Feature and the feedback are below; do not try to fetch them, as you have no network.
-- The commands you may run in Bash: ${commands}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
+${bashRules(c.allowed)}
 ${afterYou(c.check, 'commits your work')}
 - Follow the repo's own conventions, in its CLAUDE.md or AGENTS.md where it has one.
 - Never end your turn to wait for something: a headless session that ends its turn is over.
@@ -578,7 +584,6 @@ export interface ConflictsContext {
 
 // A Conflict fix's Session: Nightjar's merge of the base into the Feature's branch stopped on conflicts, which it resolves keeping what both sides meant; or the merge stopped on none and the repo's check fails on it, which it fixes the same way.
 export function conflictsPrompt(c: ConflictsContext): string {
-	const commands = c.allowed.length === 0 ? 'none' : c.allowed.map(code).join(', ');
 	const cut = c.baseCommits.truncated ? ' It is cut here; the rest is in git.' : '';
 	const log = c.baseCommits.text.trim() === '' ? '(none listed)' : c.baseCommits.text.trimEnd();
 	const stopped =
@@ -600,7 +605,7 @@ ${c.report}`;
 - The Feature's draft pull request conflicts with its base, ${code(c.base)}. Nightjar has begun merging ${code(c.base)} into the Feature's branch, in the current folder: the Feature's own worktree, with its Tickets built and committed. ${stopped} Leave no conflict marker in any file. Nightjar commits the merge after you, as one merge commit; the branch's commits stay as they are.
 - Do not commit, push, merge, rebase, reset, abort the merge or switch branches. Nightjar does the git work.
 - The Feature and the base's commits are below; do not try to fetch anything, as you have no network.
-- The commands you may run in Bash: ${commands}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
+${bashRules(c.allowed)}
 - After you, Nightjar runs the repo's check, ${code(c.check)}, and pushes the merge only once it passes.
 - Follow the repo's own conventions, in its CLAUDE.md or AGENTS.md where it has one.
 - Never end your turn to wait for something: a headless session that ends its turn is over.
@@ -723,7 +728,6 @@ export const declinedLine = (d: Declined) => `${issueLine(d)}\n  Reason: ${d.rea
 
 // A Review round's Session: the issues the last Review found on the Feature's whole diff, fixed before the draft pull request opens.
 export function reviewRoundPrompt(c: ReviewRoundPromptContext): string {
-	const commands = c.allowed.length === 0 ? 'none' : c.allowed.map(code).join(', ');
 	const cut = c.diff.truncated ? ' It is cut here; the rest is in git.' : '';
 	const note =
 		c.output === 'note'
@@ -734,7 +738,7 @@ export function reviewRoundPrompt(c: ReviewRoundPromptContext): string {
 - Nightjar's own Review read the Feature's whole diff and asked for changes. You fix the issues it found, below, in the current folder: the Feature's own worktree and branch, with its Tickets built and committed. Nightjar reviews the branch again after you.
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your work.
 - The Feature and the issues are below; do not try to fetch them, as you have no network.
-- The commands you may run in Bash: ${commands}, and git status, diff, log and show. Read files with Read, Grep and Glob. Anything else is refused.
+${bashRules(c.allowed)}
 ${afterYou(c.check, 'commits your work')}
 - Follow the repo's own conventions, in its CLAUDE.md or AGENTS.md where it has one.
 - Never end your turn to wait for something: a headless session that ends its turn is over.
@@ -892,7 +896,6 @@ export interface StepContext {
 }
 
 export function stepPrompt(c: StepContext): string {
-	const commands = c.allowed.length === 0 ? 'none' : c.allowed.map(code).join(', ');
 	const until =
 		c.step.until === undefined
 			? ''
@@ -909,7 +912,8 @@ export function stepPrompt(c: StepContext): string {
 
 - You run Step ${code(c.step.name)} of Workflow ${code(c.workflow)} in the current folder: the Feature's own worktree and branch, with its Tickets built on it.
 - Do not commit, push, merge, rebase, reset or switch branches. Nightjar commits your changes.
-- You have no network beyond what the Workflow allows. The commands you may run in Bash: ${commands}, and git status, diff, log and show. Anything else is refused.
+- You have no network beyond what the Workflow allows.
+${bashRules(c.allowed)}
 - Notes folder: ${code(c.notes)}. Every Step of this run shares it. Read what earlier Steps left there; leave there what later Steps need. It is never committed, and Nightjar passes nothing else between Steps.
 ${afterYou(c.check, 'keeps your changes')}
 - Follow the repo's own conventions, in its CLAUDE.md or AGENTS.md where it has one.
@@ -1108,9 +1112,6 @@ export interface PreflightContext {
 		readonly serve?: string;
 	};
 }
-
-const codes = (items: readonly string[]) =>
-	items.length === 0 ? 'none' : items.map(code).join(', ');
 
 // What a Session's sandbox lets it do, line by line.
 function sandboxLines(s: SandboxFacts): string {
