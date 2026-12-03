@@ -15,7 +15,9 @@ import { USAGE } from './args.js';
 import { ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { runNightjar } from './main.js';
+import { copyCommand } from './session-copy.js';
 import type { Entry } from './spend.js';
+import { folderFor, worktreesFor } from './worktree.js';
 
 let dir: string;
 let out: string[];
@@ -207,6 +209,69 @@ describe('nightjar logbook --session ID', () => {
 		expect(await runNightjar(['logbook', '--session', '../runs'], host(dir))).toBe(1);
 		expect(err.join('\n')).toContain('no transcript for Session ../runs');
 		expect(out).toEqual([]);
+	});
+});
+
+describe('nightjar logbook: a copy in Claude Code', () => {
+	let home: string;
+	beforeEach(() => {
+		home = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-logbook-home-')));
+	});
+	afterEach(() => {
+		rmSync(home, { recursive: true, force: true });
+	});
+	// a machine whose home is `home`, so Claude Code's Sessions and the worktrees are read from it
+	const atHome = () => ({ ...host(dir), env: { PATH: process.env.PATH, HOME: home } });
+	const worktree = () => folderFor(worktreesFor(home, dir), 'factory/1-one');
+	const kept = (id: string) => {
+		mkdirSync(join(home, '.claude', 'projects', 'p'), { recursive: true });
+		writeFileSync(join(home, '.claude', 'projects', 'p', `${id}.jsonl`), '');
+	};
+	const built = () => {
+		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
+		transcript('session-1', [assistant({ type: 'text', text: 'Reading the code' })]);
+		record(ledgerPath(dir), ran(4, {}));
+	};
+	const line = () => `    a copy in Claude Code: ${copyCommand(worktree(), 'session-1')}`;
+
+	it('prints the command under each Session of the Logbook while Claude Code and the worktree have it', async () => {
+		built();
+		kept('session-1');
+		mkdirSync(worktree(), { recursive: true });
+		expect(await runNightjar(['logbook', '1'], atHome())).toBe(0);
+		expect(out.join('\n').split('\n')).toEqual([
+			expect.stringMatching(/^Logbook of #1/),
+			expect.stringContaining('Build started'),
+			expect.stringContaining('Session session-1: build'),
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			line()
+		]);
+	});
+
+	it('prints the command under the ledger lines of one Session', async () => {
+		built();
+		kept('session-1');
+		mkdirSync(worktree(), { recursive: true });
+		expect(await runNightjar(['logbook', '--session', 'session-1'], atHome())).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'<time>  Feature #1: build, Ticket #2, built, $3.00, 1m 02s',
+			line(),
+			'',
+			'Reading the code'
+		]);
+	});
+
+	it('leaves the command out when the worktree is gone, or Claude Code no longer has the Session', async () => {
+		built();
+		kept('session-1');
+		expect(await runNightjar(['logbook', '1'], atHome())).toBe(0);
+		expect(await runNightjar(['logbook', '--session', 'session-1'], atHome())).toBe(0);
+		rmSync(join(home, '.claude'), { recursive: true });
+		mkdirSync(worktree(), { recursive: true });
+		expect(await runNightjar(['logbook', '1'], atHome())).toBe(0);
+		expect(await runNightjar(['logbook', '--session', 'session-1'], atHome())).toBe(0);
+		expect(out.join('\n')).not.toContain('a copy in Claude Code');
 	});
 });
 

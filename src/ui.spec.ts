@@ -14,6 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
+import { escapeHtml } from './markdown.js';
+import { copyCommand } from './session-copy.js';
+import { folderFor, worktreesFor } from './worktree.js';
 import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -3069,6 +3072,72 @@ describe('nightjar ui Session page', () => {
 		expect(rendered('sess-1')).toContain(
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
 		);
+	});
+
+	describe('a copy in Claude Code', () => {
+		let home: string;
+		beforeEach(() => {
+			home = mkdtempSync(join(tmpdir(), 'nightjar-ui-home-'));
+			// the route reads Claude Code's Sessions and the worktrees from the machine's home
+			vi.stubEnv('HOME', home);
+			vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, '.claude'));
+		});
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			rmSync(home, { recursive: true, force: true });
+		});
+		const worktree = () => folderFor(worktreesFor(home, root), 'factory/261-logbook');
+		const ready = () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '261',
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/261-logbook',
+				workflow: null
+			});
+			logged();
+			mkdirSync(join(home, '.claude', 'projects', 'p'), { recursive: true });
+			writeFileSync(join(home, '.claude', 'projects', 'p', 'sess-1.jsonl'), '');
+		};
+		const offered = (page: string) => {
+			const command = escapeHtml(copyCommand(worktree(), 'sess-1'));
+			return page.includes(
+				`<p class="more">Open a copy in Claude Code: <code>${command}</code> <button type="button" class="copy" data-copy="${command}">copy</button></p>`
+			);
+		};
+
+		it('shows the command with a copy button while Claude Code and the worktree have the Session', async () => {
+			ready();
+			mkdirSync(worktree(), { recursive: true });
+			await open();
+			expect(offered((await get('/sessions/sess-1')).text)).toBe(true);
+		});
+
+		it('shows no command when the worktree is gone, or Claude Code no longer has the Session', async () => {
+			ready();
+			await open();
+			expect((await get('/sessions/sess-1')).text).not.toContain('Open a copy in Claude Code');
+			mkdirSync(worktree(), { recursive: true });
+			rmSync(join(home, '.claude'), { recursive: true });
+			expect((await get('/sessions/sess-1')).text).not.toContain('Open a copy in Claude Code');
+		});
+
+		it('escapes the command it is given, on a page that has ended and on one that follows', () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			const found = readSession(root, 'sess-1');
+			if (found === null) throw new Error('no transcript for sess-1');
+			const command = "cd '/a <b>' && claude --resume sess-1";
+			const escaped = 'cd &#39;/a &#60;b&#62;&#39; &#38;&#38; claude --resume sess-1';
+			for (const live of [false, true]) {
+				const page = sessionPage(found, NO_LINKS, live, command);
+				expect(page).toContain(`<code>${escaped}</code>`);
+				expect(page).toContain(`data-copy="${escaped}"`);
+				expect(page).not.toContain('<b>');
+			}
+			expect(sessionPage(found)).not.toContain('Open a copy in Claude Code');
+		});
 	});
 
 	describe('following a running Session', () => {
