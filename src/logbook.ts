@@ -64,6 +64,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		summary: z.string().nullable(),
 		issues: z.array(Issue)
 	}),
+	// an axis of the Review that ran no Session: Standards, when the base branch has none of the files it reviews against. It has no ledger line, so this entry is all the views have of it.
+	z.object({ kind: z.literal('reviewSkipped'), axis: z.enum(REVIEW_AXES) }),
 	// a Signal put on (`on`) or taken off the Feature, or off the entry's Ticket
 	z.object({ kind: z.literal('signal'), signal: z.enum(SIGNALS), on: z.boolean() }),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body

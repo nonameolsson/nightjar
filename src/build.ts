@@ -3177,9 +3177,10 @@ async function reviewAxis(o: {
 		case 'paused':
 			log({ ...entry, outcome: `paused: ${got.why}` });
 			return { kind: 'paused', pause: { why: got.why, ...resetOf(got) } };
-		// no Session ran, so nothing is logged
+		// no Session ran, so the ledger has no line; the Logbook says it was skipped
 		case 'skipped':
 			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
+			note({ kind: 'reviewSkipped', axis });
 			return { kind: 'skipped' };
 		case 'reviewed': {
 			// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue

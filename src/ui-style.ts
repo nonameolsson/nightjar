@@ -375,6 +375,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }
 .book > li::before { background: var(--gray); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; left: 4px; position: absolute; top: 14px; width: 6px; }
+.book > li.review::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
 .book > li.session::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
 .book > li.handed::before { background: linear-gradient(var(--on-fill), var(--on-fill)) 6px 3px / 2px 5px no-repeat, linear-gradient(var(--on-fill), var(--on-fill)) 6px 9px / 2px 2px no-repeat, var(--ask); height: 14px; left: 0; top: 10px; width: 14px; }
 .book > li.live::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); height: 14px; left: 0; top: 13px; width: 14px; }
@@ -383,6 +384,12 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .book .when { margin: 0 0 6px; }
 .book .run { border: 0; border-radius: 0; margin: 0; padding: 0; }
 #feature .book .run { border-top: 0; margin-top: 0; padding-top: 0; }
+.book .axes, .book .axis-sessions { list-style: none; margin: 4px 0 0; padding: 0; }
+.book .axes > li { border-top: 1px solid var(--line); margin: 8px 0 0; padding: 8px 0 0 12px; }
+.book .axes > li > p { font-size: 12.5px; margin: 0; }
+.book .axes small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.book .axis-summary { color: var(--muted); margin-top: 2px; }
+.book .axis-sessions > li { padding: 6px 0 0; }
 .book .label { color: var(--blue-ink); font-weight: 600; margin-right: 6px; }
 .book summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 4px 0 2px; }
 .book summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

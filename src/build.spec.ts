@@ -7477,9 +7477,13 @@ describe('the Logbook the build loop writes', () => {
 			'ticketBuilt #3 session-2',
 			'-working #3',
 			'-working',
-			// Standards, skipped, ran no Session and logs nothing
+			// Standards, skipped, ran no Session: no ledger line, so the Logbook says it was skipped
+			'reviewSkipped',
 			'review session-4',
 			'pullOpened'
+		]);
+		expect(entries(world, 'reviewSkipped')).toEqual([
+			{ at: at9, feature: '1', kind: 'reviewSkipped', axis: 'standards' }
 		]);
 		const all = world.logbook.all();
 		expect(new Set(all.map((e) => e.feature))).toEqual(new Set(['1']));

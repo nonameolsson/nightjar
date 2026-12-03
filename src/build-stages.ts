@@ -18,8 +18,8 @@ export const STATE_TEXT: Readonly<Record<StageState, string>> = {
 	notNeeded: 'not needed'
 };
 
-// What of a ledger line the stages read. `answer` is a Preflight's, and absent in an older line.
-export type StageLine = CostLine & Pick<Entry, 'outcome' | 'failure' | 'answer'>;
+// What of a ledger line the stages read. `answer` is a Preflight's, and absent in an older line; `axis` is a Review's, and absent in a line from before the axes.
+export type StageLine = CostLine & Pick<Entry, 'outcome' | 'failure' | 'answer' | 'axis'>;
 
 export interface BuildStage {
 	readonly stage: Stage;
@@ -27,6 +27,8 @@ export interface BuildStage {
 	// the stage's ledger lines, one per Session or fix round, as the cost by stage counts them
 	readonly sessions: number;
 	readonly usd: number;
+	// how many Reviews the stage's lines make, a Review's axes counting as one; only on the Review stage, and only when a line has an axis
+	readonly reviews?: number;
 	// what the Preflight last answered; only on the Preflight stage, and absent while it runs and when it gave no answer
 	readonly answer?: NonNullable<Entry['answer']>;
 }
@@ -85,13 +87,35 @@ function roundOf(outcome: string): number {
 	return found === null ? 1 : Number(found[1]);
 }
 
+// The Reviews a stage's lines make, a line each in the order they were written, except that a Review's axes are one: its lines go in the same Review until an axis comes a second time. A line of an axis retried after a passing fault, or one that was paused, is one of the tries of its Review, so it is left out; a line with no axis, from before the axes, is a Review of its own.
+function reviewsOf(lines: readonly StageLine[]): StageLine[][] {
+	const reviews: StageLine[][] = [];
+	let open: StageLine[] | null = null;
+	for (const line of lines) {
+		if (line.step === 'fix' || triedAgainLater(line)) continue;
+		if (line.axis === undefined) {
+			reviews.push([line]);
+			open = null;
+			continue;
+		}
+		if (open === null || open.some((l) => l.axis === line.axis)) {
+			open = [];
+			reviews.push(open);
+		}
+		open.push(line);
+	}
+	return reviews;
+}
+
 // How a stage that has lines went, read from them in order.
 function stateOf(stage: Stage, lines: readonly StageLine[]): 'passed' | 'retried' | 'failed' {
 	let retried = false;
 	for (const [i, line] of lines.entries()) {
 		if (triedAgainLater(line)) {
-			// tried again when a later line of the stage is the same Ticket's work; when it is the last try of all, the stage failed
-			const again = lines.slice(i + 1).some((l) => l.ticket === line.ticket);
+			// tried again when a later line of the stage is the same Ticket's work, and for a Review's axis the same axis; when it is the last try of all, the stage failed
+			const again = lines
+				.slice(i + 1)
+				.some((l) => l.ticket === line.ticket && l.axis === line.axis);
 			if (!again) return 'failed';
 			retried = true;
 			continue;
@@ -100,10 +124,17 @@ function stateOf(stage: Stage, lines: readonly StageLine[]): 'passed' | 'retried
 		if (line.step === 'fix' || roundOf(line.outcome) > 1) retried = true;
 	}
 	// a Review that ran again, or a second Review round, Feedback round or Pull-check fix, needed a round
-	const sessions = new Set(
-		lines.filter((l) => l.step !== 'fix' && !triedAgainLater(l)).map((l) => l.session)
-	);
-	if (stage !== 'tickets' && stage !== 'steps' && sessions.size > 1) retried = true;
+	const reviews = stage === 'review' ? reviewsOf(lines) : [];
+	const rounds =
+		stage === 'review'
+			? reviews.length
+			: new Set(lines.filter((l) => l.step !== 'fix' && !triedAgainLater(l)).map((l) => l.session))
+					.size;
+	if (stage !== 'tickets' && stage !== 'steps' && rounds > 1) retried = true;
+	// a Review of axes passes only when every axis approved: if its last asked for changes, no round fixed that
+	if (reviews.at(-1)?.some((l) => l.axis !== undefined && l.outcome !== 'approve') === true) {
+		return 'failed';
+	}
 	return retried ? 'retried' : 'passed';
 }
 
@@ -138,7 +169,12 @@ export function buildStages(lines: readonly StageLine[], how: BuildEnd): BuildSt
 	return shown.map((stage): BuildStage => {
 		const mine = own(stage);
 		const usd = mine.reduce((n, l) => n + l.costUsd, 0);
-		const at = (state: StageState) => ({ stage, state, sessions: mine.length, usd });
+		// a Review's axes make one Review, which the bar says beside its Sessions
+		const reviews =
+			stage === 'review' && mine.some((l) => l.axis !== undefined)
+				? { reviews: reviewsOf(mine).length }
+				: {};
+		const at = (state: StageState) => ({ stage, state, sessions: mine.length, usd, ...reviews });
 		if (stage === running) return at('running');
 		if (stage === 'preflight' && mine.length > 0) {
 			return { stage, sessions: mine.length, usd, ...preflightStage(mine) };

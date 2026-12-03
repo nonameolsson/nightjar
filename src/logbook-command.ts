@@ -3,12 +3,15 @@ import { run, type Env } from './git.js';
 import {
 	readLogbook,
 	readSession,
+	sessionsOfItems,
 	type LoggedSession,
 	type LogbookView,
+	type ReviewPass,
 	type SessionView
 } from './logbook-reader.js';
-import { decisionText } from './logbook-text.js';
+import { axisText, decisionText, issuesText, REVIEW_TEXT, reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
+import { AXIS_NAMES } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { linksFor } from './ui-links.js';
 import { dollars, elapsed, idText, KIND_TEXT } from './view-text.js';
@@ -86,6 +89,30 @@ function sessionLines(s: LoggedSession): string[] {
 	];
 }
 
+// A Review as lines: how it came out, then each axis on a line of its own (its outcome and cost), with its issues and its Sessions beneath.
+function reviewLines(pass: ReviewPass): string[] {
+	const lines = [`${stamp(pass.at)}  ${REVIEW_TEXT[reviewOutcome(pass)]}`];
+	for (const run of pass.axes) {
+		const cost = run.sessions.reduce((sum, s) => sum + s.costUsd, 0);
+		lines.push(
+			`    ${[axisText(run), ...(run.sessions.length === 0 ? [] : [dollars(cost)])].join(', ')}`
+		);
+		const issues = run.entry?.issues ?? [];
+		if (issues.length > 0) {
+			const label = `${String(issues.length)} issue${issues.length === 1 ? '' : 's'}`;
+			lines.push(`      ${label}:`, indent(issuesText(issues), '        '));
+		}
+		for (const s of run.sessions) {
+			const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
+			lines.push(
+				`      Session ${s.id}: ${[s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
+				`        transcript: ${s.transcript}`
+			);
+		}
+	}
+	return lines;
+}
+
 function decisionLines(entry: LogbookEntry, signals: SignalNames): string[] {
 	const said = decisionText(entry, signals);
 	const ticket = entry.ticket === undefined ? '' : `Ticket ${idText(entry.ticket)}: `;
@@ -98,7 +125,7 @@ function decisionLines(entry: LogbookEntry, signals: SignalNames): string[] {
 
 // The Logbook as lines, oldest first.
 export function logbookLines(book: LogbookView, signals: SignalNames): string[] {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+	const sessions = sessionsOfItems(book.items);
 	const cost = sessions.reduce((sum, s) => sum + s.costUsd, 0);
 	const lines = [
 		`Logbook of ${idText(book.feature)}: ${sessionsText(sessions.length)}, ${dollars(cost)}`
@@ -110,6 +137,7 @@ export function logbookLines(book: LogbookView, signals: SignalNames): string[] 
 	}
 	for (const item of book.items) {
 		if (item.kind === 'session') lines.push(...sessionLines(item.session));
+		else if (item.kind === 'review') lines.push(...reviewLines(item.review));
 		else lines.push(...decisionLines(item.entry, signals));
 	}
 	return lines;
@@ -120,7 +148,11 @@ export function sessionPrint(view: SessionView, full: boolean): string[] {
 	const lines = [`Session ${view.id}`];
 	if (view.runs.length === 0) lines.push('The ledger has no line for this Session.');
 	for (const ran of view.runs) {
-		const kind = KIND_TEXT[ran.kind];
+		// a Review's Session is one axis of it
+		const kind =
+			ran.axis === undefined
+				? KIND_TEXT[ran.kind]
+				: `${KIND_TEXT[ran.kind]}, ${AXIS_NAMES[ran.axis]} axis`;
 		const ticket = ran.ticket === null ? 'the whole Feature' : `Ticket ${idText(ran.ticket)}`;
 		const took = ran.durationMs === undefined ? [] : [elapsed(ran.durationMs)];
 		const end = [ran.outcome, dollars(ran.costUsd), ...took];

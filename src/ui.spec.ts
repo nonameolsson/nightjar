@@ -2947,6 +2947,18 @@ describe('nightjar ui Session page', () => {
 		expect(page).not.toContain('outcome of another Session');
 	});
 
+	it("names the axis of a Review's Session, and none for a Review from before the axes", () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ ticket: null, step: 'review', outcome: 'changes', axis: 'standards' });
+		const page = rendered('sess-1');
+		expect(page).toContain('<dt>Kind</dt><dd>Review</dd>');
+		expect(page).toContain('<dt>Axis</dt><dd>Standards</dd>');
+		expect(page).toContain('<dt>Outcome</dt><dd>changes</dd>');
+		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ session: 'sess-2', ticket: null, step: 'review', outcome: 'approve' });
+		expect(rendered('sess-2')).not.toContain('<dt>Axis</dt>');
+	});
+
 	it('leaves out the Duration of a ledger line written before durations were', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		record(ledgerFile(), {
@@ -3266,6 +3278,126 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(
 			'<a class="ext" href="https://example.test/pull/9" target="_blank" rel="noreferrer noopener">https://example.test/pull/9</a>'
 		);
+	});
+
+	describe('a Review of two axes', () => {
+		const axisRan = (m: number, axis: 'standards' | 'spec', outcome: string, cost: number) =>
+			ran(m, {
+				ticket: null,
+				step: 'review',
+				session: `sess-${axis}`,
+				outcome,
+				costUsd: cost,
+				axis
+			});
+		const changes = () => {
+			axisRan(9, 'standards', 'changes', 0.4);
+			axisRan(9, 'spec', 'approve', 0.3);
+			note(9, {
+				kind: 'review',
+				axis: 'standards',
+				verdict: 'changes',
+				summary: 'Two files break the standards.',
+				issues: [
+					{ file: 'src/x.ts', line: 3, problem: 'two jobs', fix: 'agent', axis: 'standards' },
+					{ file: 'src/y.ts', problem: 'keep the name?', fix: 'person', axis: 'standards' }
+				],
+				session: 'sess-standards'
+			});
+			note(9, {
+				kind: 'review',
+				axis: 'spec',
+				verdict: 'approve',
+				summary: 'Does what the Tickets ask.',
+				issues: [],
+				session: 'sess-spec'
+			});
+		};
+
+		it("shows one Review with a line for each axis' outcome, cost and Session, and counts both Sessions", () => {
+			changes();
+			const page = drawn();
+			expect(page).toContain('<p class="meta">2 Sessions, $0.70</p>');
+			const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+			// one Review in the list, not one decision for each axis
+			expect(list.match(/<li class="review /g)).toHaveLength(1);
+			expect(list).toContain('<b>Review asked for changes</b>');
+			expect(list).not.toContain('Review Standards axis');
+			const review = list.slice(list.indexOf('<li class="review '));
+			expect(review).toContain('<p>Standards: 2 issues <small>$0.40</small></p>');
+			expect(review).toContain('<p>Spec: approved <small>$0.30</small></p>');
+			expect(review.indexOf('Standards: 2 issues')).toBeLessThan(review.indexOf('Spec: approved'));
+			expect(review).toContain('<p class="axis-summary">Two files break the standards.</p>');
+			expect(review).toContain(
+				'<a class="open" href="/sessions/sess-standards">Open the Standards Session</a>'
+			);
+			expect(review).toContain(
+				'<a class="open" href="/sessions/sess-spec">Open the Spec Session</a>'
+			);
+			expect(review).toContain('<dt>Axis</dt><dd>Standards</dd>');
+			expect(review).toContain('<summary>2 issues <small>2 lines</small></summary>');
+			expect(review).toContain('src/x.ts:3 two jobs');
+		});
+
+		it('shows a skipped axis as skipped, and the Review approved when the other approved', () => {
+			note(8, { kind: 'reviewSkipped', axis: 'standards' });
+			axisRan(9, 'spec', 'approve', 0.3);
+			note(9, {
+				kind: 'review',
+				axis: 'spec',
+				verdict: 'approve',
+				summary: 'Does what the Tickets ask.',
+				issues: [],
+				session: 'sess-spec'
+			});
+			const review = drawn().split('<li class="review ')[1] ?? '';
+			expect(review).toContain('<b>Review approved</b>');
+			expect(review).toContain('<p>Standards: skipped</p>');
+			expect(review).toContain('<p>Spec: approved <small>$0.30</small></p>');
+		});
+
+		it('says an axis that did not finish did not, and the Review asked for changes', () => {
+			axisRan(9, 'standards', 'failed: it broke', 0.2);
+			axisRan(9, 'spec', 'approve', 0.3);
+			note(9, {
+				kind: 'review',
+				axis: 'standards',
+				verdict: null,
+				summary: null,
+				issues: [],
+				session: 'sess-standards'
+			});
+			note(9, {
+				kind: 'review',
+				axis: 'spec',
+				verdict: 'approve',
+				summary: 'Fine.',
+				issues: [],
+				session: 'sess-spec'
+			});
+			const review = drawn().split('<li class="review ')[1] ?? '';
+			expect(review).toContain('<b>Review asked for changes</b>');
+			expect(review).toContain('<p>Standards: did not finish <small>$0.20</small></p>');
+			expect(review).toContain('<p>Spec: approved <small>$0.30</small></p>');
+		});
+
+		it("draws in the Feature detail panel's section as one Review too, its transcripts in a tab of their own", () => {
+			changes();
+			const section = logbookSection(readLogbook(root, '261'));
+			expect(section.match(/<li class="review /g)).toHaveLength(1);
+			expect(section).toContain('Standards: 2 issues');
+			expect(section).toContain(
+				'<a class="open" href="/sessions/sess-spec" target="_blank" rel="noopener">Open the Spec Session</a>'
+			);
+		});
+
+		it("sets the Review part's standing from the Review as a whole", () => {
+			changes();
+			const page = drawn();
+			expect(page).toContain('<p class="wf-box-who">');
+			const who = page.split('<p class="wf-box-who">').map((p) => p.split('</p>')[0] ?? '');
+			expect(who.some((w) => w.endsWith('asked for changes'))).toBe(true);
+		});
 	});
 
 	it("names a Signal and a hand-over by the repo's own Signal names", () => {
@@ -3883,7 +4015,8 @@ describe('nightjar ui Steps bar', () => {
 		step: 'build' | 'fix' | 'review' | 'reviewRound',
 		session: string,
 		outcome: string,
-		failure?: 'passing' | 'lasting'
+		failure?: 'passing' | 'lasting',
+		axis?: 'standards' | 'spec'
 	) =>
 		record(ledgerFile(), {
 			at: at.toISOString(),
@@ -3895,7 +4028,8 @@ describe('nightjar ui Steps bar', () => {
 			session,
 			costUsd: 1,
 			outcome,
-			...(failure === undefined ? {} : { failure })
+			...(failure === undefined ? {} : { failure }),
+			...(axis === undefined ? {} : { axis })
 		});
 	const panels = () => renderPanels(root, readFactory(root, { alive: () => true, now: () => at }));
 	const boardOf = (page: string) => page.split('<div class="table">')[0] ?? '';
@@ -3936,6 +4070,32 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '7')).toContain(bar);
 		expect(rowOf(page, '7')).toMatch(/<td class="progress">.*<ol class="stepsbar"/);
 		expect(rowOf(page, '7')).toContain(bar);
+	});
+
+	it('draws a Review of two axes as one Review: passed first time when both approved, with its Sessions and cost', () => {
+		line('7', 'build', 'a', 'built');
+		line('7', 'review', 'st', 'approve', undefined, 'standards');
+		line('7', 'review', 'sp', 'approve', undefined, 'spec');
+		pulled('7');
+		expect(cardOf(panels(), '7')).toContain(
+			segment('passed', 'Review: passed, 1 Review in 2 Sessions, $2.00')
+		);
+	});
+
+	it('draws a Review of two axes as not passed while an axis asks for changes, and as passed after a round once both approve', () => {
+		line('7', 'build', 'a', 'built');
+		line('7', 'review', 'st1', 'changes', undefined, 'standards');
+		line('7', 'review', 'sp1', 'approve', undefined, 'spec');
+		line('7', 'reviewRound', 'rr', 'fixed');
+		pulled('7');
+		expect(cardOf(panels(), '7')).toContain(
+			segment('failed', 'Review: failed, 1 Review in 2 Sessions, $2.00')
+		);
+		line('7', 'review', 'st2', 'approve', undefined, 'standards');
+		line('7', 'review', 'sp2', 'approve', undefined, 'spec');
+		expect(cardOf(panels(), '7')).toContain(
+			segment('retried', 'Review: passed after a retry or a round, 2 Reviews in 4 Sessions, $4.00')
+		);
 	});
 
 	it('shows a clean build passed first time, and a failed one failed where it failed and not reached after', () => {
