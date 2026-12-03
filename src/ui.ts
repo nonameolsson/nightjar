@@ -93,6 +93,7 @@ import { aboutCard, partsOf, runCard, standingLine, type EntriesHtml } from './u
 import { changesSince, changesText, glanceOf, tabIcon, tabTitle } from './ui-glance.js';
 import { keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
+import type { Env } from './git.js';
 import { sessionMoves, type MovesOptions } from './moves.js';
 import { MOVES_SCRIPT, movesHtml } from './ui-session.js';
 
@@ -120,6 +121,8 @@ export interface UiOptions {
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
+	// the environment whose secret-named values the Session page hides; the machine's own unless a spec passes one
+	readonly env?: Env;
 }
 
 const clock = (iso: string) =>
@@ -2582,7 +2585,7 @@ export function sessionPage(
 			: session.runs.map((r) => sessionRun(r, links)).join('');
 	return sessionShell(
 		`nightjar: Session ${session.id}`,
-		`<header><h1>Session</h1> <span>${escape(session.id)}</span></header>${runs}${movesHtml(sessionMoves(session.transcript, moves), session.runs)}`,
+		`<header><h1>Session</h1> <span>${escape(session.id)}</span></header>${runs}${movesHtml(sessionMoves(session.transcript, moves), session.runs, session.id)}`,
 		links,
 		MOVES_SCRIPT
 	);
@@ -3053,7 +3056,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			const page =
 				session === null
 					? noSessionPage(id, links)
-					: sessionPage(session, links, { env: process.env, check: checkCommands(o.root) });
+					: sessionPage(session, links, {
+							env: o.env ?? process.env,
+							check: checkCommands(o.root)
+						});
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

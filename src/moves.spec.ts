@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionMoves } from './moves.js';
+import { moveField, moveText, sessionMoves, type Move } from './moves.js';
 
 const init = (cwd = '/work/app') => JSON.stringify({ type: 'system', subtype: 'init', cwd });
 const assistant = (content: object[], message: object = {}) =>
@@ -223,5 +223,169 @@ describe('sessionMoves', () => {
 			JSON.stringify({ type: 'result', result: 'done' })
 		]);
 		expect(moves.map((m) => [m.n, m.kind, m.input])).toEqual([[1, 'words', 'kept']]);
+	});
+});
+
+// made up, and put together here so no scanner takes them for real ones
+const fake = {
+	github: `ghp_${'a1B2'.repeat(9)}`,
+	githubPat: `github_pat_${'11ABC_'.repeat(8)}`,
+	server: `ghs_${'Zz09'.repeat(9)}`,
+	anthropic: `sk-ant-api03-${'Q-w_'.repeat(10)}`,
+	aws: `AKIA${'Q7'.repeat(8)}`,
+	key: [
+		'-----BEGIN OPENSSH PRIVATE KEY-----',
+		'b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=',
+		'-----END OPENSSH PRIVATE KEY-----'
+	].join('\n')
+};
+
+describe('sessionMoves hides secrets', () => {
+	const hidden = (what: string) => `[secret hidden: ${what}]`;
+
+	it('hides each known shape in a Move’s input, its result and its thinking, with a marker', () => {
+		const shapes: [string, string][] = [
+			[fake.github, 'a GitHub token'],
+			[fake.githubPat, 'a GitHub token'],
+			[fake.server, 'a GitHub token'],
+			[fake.anthropic, 'an Anthropic key'],
+			[fake.aws, 'an AWS access key id'],
+			[fake.key, 'a private key']
+		];
+		for (const [secret, what] of shapes) {
+			const moves = movesOf([
+				assistant([
+					thinking(`It printed ${secret} there.`),
+					tool('a', 'Bash', { command: `echo ${secret}` })
+				]),
+				user([result('a', `token=${secret}\nok`)]),
+				assistant([text(`Found ${secret}.`)])
+			]);
+			const [call, words] = moves;
+			expect(call?.thinking, what).toBe(`It printed ${hidden(what)} there.`);
+			expect(moveField(call as Move, 'command'), what).toBe(`echo ${hidden(what)}`);
+			expect(call?.target, what).toBe(`echo ${hidden(what)}`);
+			expect(call?.result, what).toBe(`token=${hidden(what)}\nok`);
+			expect(words?.input, what).toBe(`Found ${hidden(what)}.`);
+			expect(JSON.stringify(moves), what).not.toContain(secret);
+		}
+	});
+
+	it('hides a private key block that has no end line to the end of its text', () => {
+		const [move] = movesOf([
+			assistant([tool('a', 'Read', { file_path: 'id_rsa' })]),
+			user([result('a', 'before\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA')])
+		]);
+		expect(move?.result).toBe(`before\n${hidden('a private key')}`);
+	});
+
+	it('hides the value of a secret-named variable wherever it appears, naming the variable', () => {
+		const env = {
+			MY_SERVICE_TOKEN: 'plain-value-1234',
+			DB_PASSWORD: 'hunter22hunter',
+			AZURE_DEVOPS_EXT_PAT: 'azdopat0987654321',
+			api_key: 'lower-case-name',
+			CLIENT_SECRET: 'cl"ient\\secret',
+			// a known shape under a secret name is named by the variable
+			GH_TOKEN: fake.github
+		};
+		const { moves } = sessionMoves(
+			[
+				assistant([
+					thinking('The token is plain-value-1234.'),
+					tool('a', 'Bash', {
+						command: 'curl -u me:hunter22hunter -H "x: azdopat0987654321" lower-case-name'
+					})
+				]),
+				user([result('a', `cl"ient\\secret ${fake.github} plain-value-1234`)])
+			],
+			{ env, check: [] }
+		);
+		const [move] = moves;
+		expect(move?.thinking).toBe(`The token is ${hidden('$MY_SERVICE_TOKEN')}.`);
+		expect(moveField(move as Move, 'command')).toBe(
+			`curl -u me:${hidden('$DB_PASSWORD')} -H "x: ${hidden('$AZURE_DEVOPS_EXT_PAT')}" ${hidden('$api_key')}`
+		);
+		expect(move?.result).toBe(
+			`${hidden('$CLIENT_SECRET')} ${hidden('$GH_TOKEN')} ${hidden('$MY_SERVICE_TOKEN')}`
+		);
+	});
+
+	it('leaves a short value, and a variable of another name, as they are', () => {
+		const env = {
+			TOKEN: 'short12',
+			PATH: '/usr/local/bin:/usr/bin',
+			CDPATH: '/work/app/src',
+			HOME: '/home/someone',
+			EMPTY_SECRET: '',
+			UNSET_KEY: undefined
+		};
+		const said = 'short12 /usr/local/bin:/usr/bin /work/app/src/x.ts /home/someone';
+		const { moves } = sessionMoves([assistant([text(said)])], { env, check: [] });
+		expect(moves[0]?.input).toBe(said);
+	});
+
+	it('leaves the transcript lines it was given as they were', () => {
+		const lines = [assistant([text(`A ${fake.github}`)])];
+		const before = [...lines];
+		expect(movesOf(lines)[0]?.input).toBe(`A ${hidden('a GitHub token')}`);
+		expect(lines).toEqual(before);
+	});
+});
+
+describe('moveText', () => {
+	const about = { session: 'sess-1', feature: '261', ticket: '266' };
+
+	it('gives a Move as text with its Session, Ticket, Feature and number, its secrets hidden as the page hides them', () => {
+		const { moves } = sessionMoves(
+			[
+				assistant([text('Building.')]),
+				assistant(
+					[
+						thinking(`Run it with ${fake.anthropic}.`),
+						tool('b', 'Bash', { command: 'npm run build', description: 'Build' })
+					],
+					{ id: 'm2', usage: { input_tokens: 1200, output_tokens: 34 } }
+				),
+				user([result('b', `tsc: 1 error\nKEY=plain-value-1234`, true)], {
+					tool_use_result: { durationMs: 2400 }
+				})
+			],
+			{ env: { SOME_KEY: 'plain-value-1234' }, check: [] }
+		);
+		const [words, command] = moves;
+		expect(moveText(command as Move, about)).toBe(
+			[
+				'Move 2 of Session sess-1, Ticket #266 of Feature #261',
+				'command (Bash): npm run build',
+				'errored · 2.4s · 1.2k in, 34 out',
+				'',
+				'Thinking:',
+				'Run it with [secret hidden: an Anthropic key].',
+				'',
+				'Command:',
+				'$ npm run build',
+				'',
+				'Output:',
+				'tsc: 1 error',
+				'KEY=[secret hidden: $SOME_KEY]'
+			].join('\n')
+		);
+		expect(moveText(words as Move, about)).toBe(
+			'Move 1 of Session sess-1, Ticket #266 of Feature #261\nwords: Building.\n\nBuilding.'
+		);
+	});
+
+	it('names the Feature alone for a Session over the whole Feature, and neither where the ledger has no line', () => {
+		const [move] = movesOf([
+			assistant([tool('a', 'Task', { description: 'Look', prompt: 'Where?' })])
+		]);
+		expect(moveText(move as Move, { ...about, ticket: null })).toBe(
+			'Move 1 of Session sess-1, Feature #261\nsubagent (Task): Look\ndone\n\nPrompt:\nWhere?\n\nAnswer:\nNothing came back.'
+		);
+		const other = movesOf([assistant([tool('b', 'TodoWrite', { todos: [] })])])[0] as Move;
+		expect(moveText(other, { session: 'sess-1', feature: null, ticket: null })).toBe(
+			'Move 1 of Session sess-1\nTodoWrite\ndone\n\nInput:\n{\n  "todos": []\n}\n\nResult:\nNothing came back.'
+		);
 	});
 });

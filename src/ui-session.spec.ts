@@ -14,7 +14,8 @@ const result = (id: string, content: string) => ({
 	content
 });
 
-const drawn = (lines: string[]) => movesHtml(sessionMoves(lines, { env: {}, check: [] }), []);
+const drawn = (lines: string[]) =>
+	movesHtml(sessionMoves(lines, { env: {}, check: [] }), [], 'sess-1');
 const lineOf = (page: string, n: number) =>
 	(page.split(`<li id="move-${String(n)}"`)[1] ?? '').split('</li>')[0] ?? '';
 const detailOf = (page: string, n: number) =>
@@ -65,6 +66,39 @@ describe('movesHtml', () => {
 		expect(lineOf(page, 1)).toContain('<span class="mv-spent">310ms · 1.2k in, 34 out</span>');
 		expect(lineOf(page, 2)).toContain('<span class="mv-spent">1m 35s</span>');
 		expect(lineOf(page, 3)).not.toContain('mv-spent');
+	});
+
+	it('gives each Move "Copy as text", with its text as the server wrote it, escaped', () => {
+		const page = movesHtml(
+			sessionMoves(
+				[assistant([tool('a', 'Bash', { command: 'echo "<b>"' })]), user([result('a', '<b>')])],
+				{ env: {}, check: [] }
+			),
+			[
+				{
+					at: '2026-10-30T09:00:00.000Z',
+					id: 'sess-1',
+					kind: 'build',
+					ticket: '266',
+					feature: '261',
+					outcome: 'built',
+					costUsd: 1,
+					transcript: '.factory/logs/sess-1.jsonl'
+				}
+			],
+			'sess-1'
+		);
+		expect(detailOf(page, 1)).toContain(
+			'<p class="mv-copy"><button type="button" class="copy" data-copy-move>Copy as text</button> <span class="mv-copied" role="status"></span></p>' +
+				'<template data-copy-text>Move 1 of Session sess-1, Ticket #266 of Feature #261\ncommand (Bash): echo &#34;&#60;b&#62;&#34;\ndone\n\nCommand:\n$ echo &#34;&#60;b&#62;&#34;\n\nOutput:\n&#60;b&#62;</template>'
+		);
+		// the script copies the template's text and says it did
+		expect(MOVES_SCRIPT).toContain("closest('[data-copy-move]')");
+		expect(MOVES_SCRIPT).toContain(
+			"detail.querySelector('template[data-copy-text]').content.textContent"
+		);
+		expect(MOVES_SCRIPT).toContain('navigator.clipboard.writeText(text)');
+		expect(MOVES_SCRIPT).toContain("tell('Copied.')");
 	});
 
 	it('runs as a script of its own in the browser', () => {

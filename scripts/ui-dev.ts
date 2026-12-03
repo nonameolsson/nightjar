@@ -264,7 +264,15 @@ transcript(
 	[['Passing the owner through the store.', 'npm test', red, true]],
 	[['The owner comes from the session; it is not there in the spec.', 'npm test', red, true]]
 );
-transcript('s-268-1', [['Adding the retry queue.', 'npm test']]);
+// a made-up token in a command's output, which the Session page hides
+transcript('s-268-1', [
+	[
+		'Checking where the branch pushes.',
+		'git remote -v',
+		`origin  https://x-access-token:ghs_${'Zz09'.repeat(9)}@github.com/o/app.git (fetch)`
+	],
+	['Adding the retry queue.', 'npm test']
+]);
 // #271's Sessions, so each segment of its Steps bar opens a log with something in it
 transcript('s-271-1', [
 	['Reading the bulk edit spec and the table component.', 'cat src/table.ts'],

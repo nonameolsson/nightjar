@@ -3223,6 +3223,63 @@ describe('nightjar ui Session page', () => {
 			'<a class="open" href="/features/261">Open the Logbook of #261</a>'
 		);
 	});
+
+	it('hides every secret it knows, on the page and in the text a Move copies, and leaves the transcript as it was', async () => {
+		// made up, and put together here so no scanner takes it for a real one
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		const own = 'my-own-deploy-secret';
+		transcript('sess-1', [
+			assistant(
+				{ type: 'thinking', thinking: `The token is ${token}.` },
+				{
+					type: 'tool_use',
+					id: 'a',
+					name: 'Bash',
+					input: { command: `curl -H "Authorization: ${own}" https://example.test` }
+				}
+			),
+			{
+				type: 'user',
+				message: {
+					content: [{ type: 'tool_result', tool_use_id: 'a', content: `${token}\n${own}` }]
+				}
+			},
+			assistant({ type: 'text', text: `Done with ${token}` })
+		]);
+		logged({ step: 'build', outcome: 'built' });
+		const file = join(logs(), 'sess-1.jsonl');
+		const before = readFileSync(file, 'utf8');
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: { DEPLOY_TOKEN: own, HOME: '/home/someone' }
+		});
+		const page = (await get('/sessions/sess-1')).text;
+		expect(page).not.toContain(token);
+		expect(page).not.toContain('ghp_');
+		expect(page).not.toContain(own);
+		// a marker says what was hidden, naming the variable where it knows it
+		expect(detailOf(page, 1)).toContain('The token is [secret hidden: a GitHub token].');
+		expect(detailOf(page, 1)).toContain(
+			'<pre class="mv-term">[secret hidden: a GitHub token]\n[secret hidden: $DEPLOY_TOKEN]</pre>'
+		);
+		expect(lineOf(page, 1)).toContain(
+			'curl -H &#34;Authorization: [secret hidden: $DEPLOY_TOKEN]&#34; https://example.test'
+		);
+		// the copied text names the Move, its Session, Ticket and Feature, hidden as the page is
+		const copied = (page.split('<template data-copy-text>')[1] ?? '').split('</template>')[0];
+		expect(copied).toContain('Move 1 of Session sess-1, Ticket #266 of Feature #261\n');
+		expect(copied).toContain('Thinking:\nThe token is [secret hidden: a GitHub token].');
+		expect(copied).toContain('[secret hidden: $DEPLOY_TOKEN]');
+		expect(detailOf(page, 2)).toContain(
+			'<template data-copy-text>Move 2 of Session sess-1, Ticket #266 of Feature #261\nwords: Done with [secret hidden: a GitHub token]'
+		);
+		// the transcript on disk is as the Coding agent wrote it
+		expect(readFileSync(file, 'utf8')).toBe(before);
+		expect(before).toContain(token);
+	});
 });
 
 describe('nightjar ui Logbook page', () => {

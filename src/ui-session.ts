@@ -1,45 +1,22 @@
 // The Session page's Moves: a timeline of one line per Move, split at each resume, and the selected Move whole in a pane beside it (under it on a narrow page).
 import type { SessionView } from './logbook-reader.js';
 import { escapeHtml as escape } from './markdown.js';
-import type { Move, SessionMoves } from './moves.js';
-import { elapsed, KIND_TEXT, tokens } from './view-text.js';
-
-const KIND_WORD: Readonly<Record<Move['kind'], string>> = {
-	words: 'words',
-	read: 'read',
-	search: 'search',
-	edit: 'edit',
-	write: 'write',
-	command: 'command',
-	check: 'check',
-	subagent: 'subagent',
-	other: 'other'
-};
-
-// a Move of no kind of its own is named by its tool
-const kindWord = (move: Move) =>
-	move.kind === 'other' && move.tool !== '' ? move.tool : KIND_WORD[move.kind];
-
-const duration = (ms: number) =>
-	ms < 1000
-		? `${String(Math.round(ms))}ms`
-		: ms < 60_000
-			? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`
-			: elapsed(ms);
+import {
+	moveField as field,
+	moveKindText as kindWord,
+	moveSpent as spent,
+	moveText,
+	type Move,
+	type MoveAbout,
+	type SessionMoves
+} from './moves.js';
+import { KIND_TEXT } from './view-text.js';
 
 // How a Move came out, and what it took where the transcript says; words come out as nothing but themselves.
 function cameOut(move: Move): string {
 	if (move.kind === 'words') return '';
 	if (move.errored) return '<span class="mv-came errored"><i class="mv-err"></i>errored</span>';
 	return '<span class="mv-came">done</span>';
-}
-
-function spent(move: Move): string {
-	const parts: string[] = [];
-	if (move.durationMs !== undefined) parts.push(duration(move.durationMs));
-	if (move.tokens !== undefined)
-		parts.push(`${tokens(move.tokens.input)} in, ${tokens(move.tokens.output)} out`);
-	return parts.join(' · ');
 }
 
 const movesText = (n: number) => (n === 1 ? '1 Move' : `${String(n)} Moves`);
@@ -87,18 +64,6 @@ function timeline(found: SessionMoves, runs: SessionView['runs']): string {
 	);
 }
 
-// A field of a call's input, where it is text.
-function field(move: Move, key: string): string | null {
-	try {
-		const input: unknown = JSON.parse(move.input);
-		if (typeof input !== 'object' || input === null) return null;
-		const value = (input as Record<string, unknown>)[key];
-		return typeof value === 'string' ? value : null;
-	} catch {
-		return null;
-	}
-}
-
 const linesText = (text: string) => {
 	const n = text.split('\n').length;
 	return n === 1 ? '1 line' : `${String(n)} lines`;
@@ -134,7 +99,12 @@ function moveBody(move: Move): string {
 	return section('Input', `<pre>${escape(move.input)}</pre>`) + section('Result', result(false));
 }
 
-function moveDetail(move: Move, selected: boolean): string {
+// "Copy as text", with the Move's text in a template the page's script copies from and a status line that says it did.
+const copyHtml = (move: Move, about: MoveAbout) =>
+	'<p class="mv-copy"><button type="button" class="copy" data-copy-move>Copy as text</button> <span class="mv-copied" role="status"></span></p>' +
+	`<template data-copy-text>${escape(moveText(move, about))}</template>`;
+
+function moveDetail(move: Move, selected: boolean, about: MoveAbout): string {
 	const n = String(move.n);
 	const facts = [cameOut(move), spent(move) === '' ? '' : escape(spent(move))].filter(
 		(f) => f !== ''
@@ -143,34 +113,39 @@ function moveDetail(move: Move, selected: boolean): string {
 		move.thinking === ''
 			? ''
 			: `<details class="mv-thinking" data-key="thinking-${n}"><summary>Thinking <small>${linesText(move.thinking)}</small></summary>${prose(move.thinking)}</details>`;
-	const about =
-		move.tool === '' || move.kind === 'other'
-			? kindWord(move)
-			: `${KIND_WORD[move.kind]} · ${move.tool}`;
+	const kind =
+		move.tool === '' || move.kind === 'other' ? kindWord(move) : `${move.kind} · ${move.tool}`;
 	return (
 		`<article class="mv-detail" data-move="${n}" aria-labelledby="move-${n}-h"${selected ? '' : ' hidden'}>` +
-		`<h2 id="move-${n}-h">Move ${n} <small>${escape(about)}</small></h2>` +
+		`<h2 id="move-${n}-h">Move ${n} <small>${escape(kind)}</small></h2>` +
 		(facts.length === 0 ? '' : `<p class="mv-facts">${facts.join(' · ')}</p>`) +
+		copyHtml(move, about) +
 		thinking +
 		moveBody(move) +
 		'</article>'
 	);
 }
 
+// The Session, Feature and Ticket a Move's copied text names: from the ledger's line for its resume, or its first line where the resume has none yet.
+function aboutOf(move: Move, session: string, runs: SessionView['runs']): MoveAbout {
+	const run = runs[move.resume - 1] ?? runs[0];
+	return { session, feature: run?.feature ?? null, ticket: run?.ticket ?? null };
+}
+
 // The timeline and the pane, or a plain line when the transcript has no Move yet.
-export function movesHtml(found: SessionMoves, runs: SessionView['runs']): string {
+export function movesHtml(found: SessionMoves, runs: SessionView['runs'], session: string): string {
 	if (found.moves.length === 0)
 		return '<h2 class="part">Moves</h2><p class="empty">The transcript has nothing to show yet.</p>';
 	return (
 		'<div class="mv-view">' +
 		timeline(found, runs) +
 		'<section id="move-pane" class="mv-pane" role="region" aria-label="The selected Move" tabindex="0">' +
-		found.moves.map((m) => moveDetail(m, m.n === 1)).join('') +
+		found.moves.map((m) => moveDetail(m, m.n === 1, aboutOf(m, session, runs))).join('') +
 		'</section></div>'
 	);
 }
 
-// The page's own script: `#move-<n>` selects that Move on load; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline.
+// The page's own script: `#move-<n>` selects that Move on load; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a Move's text and says so.
 export const MOVES_SCRIPT = `
 const view = document.querySelector('.mv-view');
 if (view) {
@@ -203,6 +178,23 @@ if (view) {
 	const first = asked();
 	select(first || (links[0] && links[0].dataset.move), { scroll: first !== null });
 	view.addEventListener('click', (e) => {
+		const copy = e.target.closest && e.target.closest('[data-copy-move]');
+		if (copy) {
+			// the Move's text as the server wrote it, secrets already hidden
+			const detail = copy.closest('.mv-detail');
+			const said = detail.querySelector('.mv-copied');
+			const tell = (text) => {
+				said.textContent = text;
+				setTimeout(() => { if (said.textContent === text) said.textContent = ''; }, 3000);
+			};
+			const text = detail.querySelector('template[data-copy-text]').content.textContent;
+			try {
+				navigator.clipboard.writeText(text).then(() => tell('Copied.'), () => tell('The browser would not copy it.'));
+			} catch {
+				tell('The browser would not copy it.');
+			}
+			return;
+		}
 		const a = e.target.closest && e.target.closest('.mv-list a[data-move]');
 		if (!a) return;
 		e.preventDefault();

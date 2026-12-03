@@ -1,7 +1,8 @@
-// A Session's transcript (the Coding agent's stream-json) as its Moves (GLOSSARY.md): each stretch of the agent's own words, and each call of a tool with what came back.
+// A Session's transcript (the Coding agent's stream-json) as its Moves (GLOSSARY.md): each stretch of the agent's own words, and each call of a tool with what came back. Known secrets are hidden in each line before any Move is made, so no Move holds one; the transcript itself is never changed.
 import { relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Env } from './git.js';
+import { elapsed, idText, tokens as tokenCount } from './view-text.js';
 
 export type MoveKind =
 	'words' | 'read' | 'search' | 'edit' | 'write' | 'command' | 'check' | 'subagent' | 'other';
@@ -45,7 +46,7 @@ export interface SessionMoves {
 }
 
 export interface MovesOptions {
-	// the machine's environment
+	// the machine's environment, whose secret-named values are hidden wherever they appear
 	readonly env: Env;
 	// the repo's check and quick commands: a command that runs either is a check
 	readonly check: readonly string[];
@@ -111,6 +112,51 @@ const ToolResult = z.looseObject({
 	content: z.unknown().optional(),
 	is_error: z.boolean().optional()
 });
+
+// What stands where a secret was: the variable it came from where that is known, else the shape it had.
+const hiddenMarker = (what: string) => `[secret hidden: ${what}]`;
+
+// The shapes of secret the page knows, whatever variable they came from. A private key block with no end line is hidden to the end of its text.
+const SECRET_SHAPES: readonly (readonly [RegExp, string])[] = [
+	[
+		/-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----[\s\S]*?(-----END ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|$)/g,
+		'a private key'
+	],
+	[/(?<![A-Za-z0-9])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, 'a GitHub token'],
+	[/(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{8,}/g, 'an Anthropic key'],
+	[/(?<![A-Za-z0-9])(AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])/g, 'an AWS access key id']
+];
+
+// A variable whose value is a secret by its name: TOKEN, SECRET, KEY or PASSWORD anywhere in it, PAT only as a word of its own (GH_PAT, not PATH).
+const SECRET_NAME = /TOKEN|SECRET|KEY|PASSWORD|(^|[^A-Z0-9])PAT([^A-Z0-9]|$)/i;
+// a shorter value would hide ordinary words
+const SECRET_LENGTH = 8;
+
+// Hides every known secret in a text: the value of each secret-named variable in `env`, named by the variable, then each known shape. The longest value goes first, so one value inside another is hidden whole.
+export function secretHider(env: Env): (text: string) => string {
+	const values = Object.entries(env)
+		.filter(
+			(e): e is [string, string] =>
+				typeof e[1] === 'string' && e[1].length >= SECRET_LENGTH && SECRET_NAME.test(e[0])
+		)
+		.sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b));
+	return (text) => {
+		let out = text;
+		for (const [name, value] of values)
+			if (out.includes(value)) out = out.split(value).join(hiddenMarker(`$${name}`));
+		for (const [shape, what] of SECRET_SHAPES) out = out.replace(shape, hiddenMarker(what));
+		return out;
+	};
+}
+
+// A parsed line with every text in it hidden, keys and values alike.
+function hiddenIn(value: unknown, hide: (text: string) => string): unknown {
+	if (typeof value === 'string') return hide(value);
+	if (Array.isArray(value)) return value.map((v) => hiddenIn(v, hide));
+	if (typeof value === 'object' && value !== null)
+		return Object.fromEntries(Object.entries(value).map(([k, v]) => [hide(k), hiddenIn(v, hide)]));
+	return value;
+}
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -195,6 +241,7 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 	let resumes = 0;
 	let cwd: string | null = null;
 	let thinking: string[] = [];
+	const hide = secretHider(options.env);
 
 	const add = (move: Omit<Draft, 'n' | 'resume' | 'thinking'>) => {
 		if (resumes === 0) resumes = 1;
@@ -212,7 +259,7 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 	lines.forEach((raw, index) => {
 		let value: unknown;
 		try {
-			value = JSON.parse(raw);
+			value = hiddenIn(JSON.parse(raw), hide);
 		} catch {
 			return;
 		}
@@ -298,4 +345,78 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 		resumes: Array.from({ length: resumes }, (_, i) => ({ n: i + 1 })),
 		moves
 	};
+}
+
+// A Move's kind in a word; a Move of no kind of its own is named by its tool.
+export const moveKindText = (move: Move): string =>
+	move.kind === 'other' && move.tool !== '' ? move.tool : move.kind;
+
+export const moveDuration = (ms: number): string =>
+	ms < 1000
+		? `${String(Math.round(ms))}ms`
+		: ms < 60_000
+			? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`
+			: elapsed(ms);
+
+// What a Move took, where the transcript says: its duration and its message's tokens.
+export function moveSpent(move: Move): string {
+	const parts: string[] = [];
+	if (move.durationMs !== undefined) parts.push(moveDuration(move.durationMs));
+	if (move.tokens !== undefined)
+		parts.push(`${tokenCount(move.tokens.input)} in, ${tokenCount(move.tokens.output)} out`);
+	return parts.join(' · ');
+}
+
+// A field of a call's input, where it is text.
+export function moveField(move: Move, key: string): string | null {
+	try {
+		const input: unknown = JSON.parse(move.input);
+		if (typeof input !== 'object' || input === null) return null;
+		const value = (input as Record<string, unknown>)[key];
+		return typeof value === 'string' ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+// Where a Move was made, for its copied text: the Session, and the Feature and Ticket the ledger gives it.
+export interface MoveAbout {
+	readonly session: string;
+	// null when the ledger has no line for the Session yet
+	readonly feature: string | null;
+	// null for a Session over the whole Feature, and when the ledger has no line
+	readonly ticket: string | null;
+}
+
+// A Move as plain text, to paste into an issue or a review where a link to this machine would not open. Its fields are hidden already, so the text holds no secret the page would not show.
+export function moveText(move: Move, about: MoveAbout): string {
+	const n = String(move.n);
+	const where =
+		about.feature === null
+			? ''
+			: about.ticket === null
+				? `, Feature ${idText(about.feature)}`
+				: `, Ticket ${idText(about.ticket)} of Feature ${idText(about.feature)}`;
+	const what =
+		move.tool === '' || move.kind === 'other' ? moveKindText(move) : `${move.kind} (${move.tool})`;
+	const came = move.kind === 'words' ? '' : move.errored ? 'errored' : 'done';
+	const facts = [came, moveSpent(move)].filter((f) => f !== '').join(' · ');
+	const part = (name: string, body: string) => `${name}:\n${body === '' ? '(nothing)' : body}`;
+	const result = move.result === '' ? 'Nothing came back.' : move.result;
+	let body: string[];
+	if (move.kind === 'words') body = [move.input];
+	else if (move.kind === 'command' || move.kind === 'check')
+		body = [part('Command', `$ ${moveField(move, 'command') ?? ''}`), part('Output', result)];
+	else if (move.kind === 'subagent')
+		body = [part('Prompt', moveField(move, 'prompt') ?? move.input), part('Answer', result)];
+	else body = [part('Input', move.input), part('Result', result)];
+	return [
+		[
+			`Move ${n} of Session ${about.session}${where}`,
+			`${what}${move.target === '' ? '' : `: ${move.target}`}`,
+			...(facts === '' ? [] : [facts])
+		].join('\n'),
+		...(move.thinking === '' ? [] : [part('Thinking', move.thinking)]),
+		...body
+	].join('\n\n');
 }

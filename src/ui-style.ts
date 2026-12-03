@@ -396,6 +396,9 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .mv-detail h2 small { font-weight: 400; }
 .mv-detail h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
 .mv-facts { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
+.mv-copy { margin: 6px 0 0; }
+.mv-copy button.copy { margin-left: 0; }
+.mv-copied { color: var(--muted); font-size: 12px; }
 .mv-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .mv-detail pre { max-height: none; }
 .mv-detail pre.mv-term { color: var(--ink); }
