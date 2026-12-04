@@ -3332,14 +3332,14 @@ describe('nightjar ui Session page', () => {
 		]);
 		const page = rendered('sess-1');
 		expect(page).toContain(
-			'<li class="say changed"><p>Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
+			'<li class="say changed"><p dir="auto">Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
 		);
 		expect(page).toContain('<li class="call" data-tool="Bash"><b>Bash</b> npm test</li>');
 		// a call that changes a file is marked so: its move gets Done's green disc
 		expect(page).toContain('<li class="call change" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
 		// the folds are closed <details> the keyboard opens: nothing says `open`
 		expect(page).toContain(
-			'<li class="out"><details><summary>Output <small>2 lines</small></summary><pre>3 passed\n1 failed</pre></details></li>'
+			'<li class="out"><details><summary>Output <small>2 lines</small></summary><pre dir="auto">3 passed\n1 failed</pre></details></li>'
 		);
 		expect(page).toContain('<h2 class="part">What the Coding agent did</h2>');
 		const where = (s: string) => page.indexOf(s);
@@ -3365,15 +3365,44 @@ describe('nightjar ui Session page', () => {
 		const page = rendered('sess-1');
 		// a failure outweighs a change: the move is marked failed, not changed
 		expect(page).toContain(
-			'<li class="say failed"><p>Running the specs</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small> <em>1 failed</em></summary>'
+			'<li class="say failed"><p dir="auto">Running the specs</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small> <em>1 failed</em></summary>'
 		);
 		expect(page).toContain(
-			'<li class="out failed"><details><summary>Failed <small>1 line</small></summary><pre>1 failed</pre></details></li>'
+			'<li class="out failed"><details><summary>Failed <small>1 line</small></summary><pre dir="auto">1 failed</pre></details></li>'
 		);
 		// a move that only read is left unmarked: the grey dot
-		expect(page).toContain('<li class="say"><p>Reading</p>');
+		expect(page).toContain('<li class="say"><p dir="auto">Reading</p>');
 		// a page that is not followed marks no move as the one being worked on
 		expect(page).not.toContain('class="log live"');
+	});
+
+	it('marks a move failed when its failed call printed nothing, with nothing to unfold', () => {
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'Running the specs' }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
+			{
+				type: 'user',
+				message: {
+					content: [{ type: 'tool_result', tool_use_id: 't', content: '', is_error: true }]
+				}
+			}
+		]);
+		const page = rendered('sess-1');
+		expect(page).toContain('<li class="say failed"><p dir="auto">Running the specs</p>');
+		expect(page).toContain(
+			'<li class="out failed"><span>Failed <small>no output</small></span></li>'
+		);
+	});
+
+	it("lets the Coding agent's words and a tool's output take their own direction", () => {
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'يقرأ الملف' }),
+			assistant({ type: 'tool_use', name: 'Read', input: { file_path: 'a.ts' } }),
+			result('// مرحبا')
+		]);
+		const page = rendered('sess-1');
+		expect(page).toContain('<p dir="auto">يقرأ الملف</p>');
+		expect(page).toContain('<pre dir="auto">// مرحبا</pre>');
 	});
 
 	it('says what the ledger has of the Session: Feature, Ticket, kind, outcome, cost and duration', () => {
@@ -3636,7 +3665,7 @@ describe('nightjar ui Session page', () => {
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
-			expect(page).toContain('<li class="say"><p>hello</p></li>');
+			expect(page).toContain('<li class="say"><p dir="auto">hello</p></li>');
 			expect(page).toContain('new EventSource(panels.dataset.events');
 		});
 
@@ -3669,7 +3698,7 @@ describe('nightjar ui Session page', () => {
 			// only what was added since the last send
 			grow(assistant({ type: 'text', text: 'all green' }));
 			const last = await next(reader);
-			expect(last?.items).toBe('<li class="say"><p>all green</p></li>');
+			expect(last?.items).toBe('<li class="say"><p dir="auto">all green</p></li>');
 			expect(last?.from).toBe(3);
 
 			logged({ step: 'build', outcome: 'built' });
@@ -3702,7 +3731,9 @@ describe('nightjar ui Session page', () => {
 			const all = items + (ended?.items ?? '');
 			expect(all.split('last words')).toHaveLength(2);
 			expect(all.split('<b>Bash</b> git status</li>')).toHaveLength(2);
-			expect(all.indexOf('<p>last words</p>')).toBeLessThan(all.indexOf('<b>Bash</b> git status'));
+			expect(all.indexOf('<p dir="auto">last words</p>')).toBeLessThan(
+				all.indexOf('<b>Bash</b> git status')
+			);
 			expect(ended?.done).toBe(true);
 			expect(ended?.next).toBe(3);
 			expect(await next(reader)).toBeNull();
@@ -4012,7 +4043,7 @@ describe('nightjar ui Logbook page', () => {
 		for (const field of fields) expect(build).toContain(field);
 		// the summary rendering: the text and a line per tool call, no result, and closed until opened
 		expect(build).toContain(
-			'<details data-key="i2"><summary>Summary <small>2 lines</small></summary><ol class="log" aria-label="Transcript"><li class="say"><p>Reading the spec</p><details class="calls"><summary>1 tool call <small>Bash</small></summary><ol><li class="call" data-tool="Bash"><b>Bash</b> npm test</li></ol></details></li></ol></details>'
+			'<details data-key="i2"><summary>Summary <small>2 lines</small></summary><ol class="log" aria-label="Transcript"><li class="say"><p dir="auto">Reading the spec</p><details class="calls"><summary>1 tool call <small>Bash</small></summary><ol><li class="call" data-tool="Bash"><b>Bash</b> npm test</li></ol></details></li></ol></details>'
 		);
 		expect(build).not.toContain('3 passed');
 		expect(page).not.toMatch(/<details[^>]*\sopen/);

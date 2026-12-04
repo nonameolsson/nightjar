@@ -93,8 +93,9 @@ function shown(raw: string, mode: SessionMode): SessionLine[] {
 		} else if (type === 'user' && block.type === 'tool_result') {
 			const got = ToolResult.safeParse(block);
 			const text = got.success ? resultText(got.data.content).trim() : '';
-			if (text === '') continue;
 			const failed = got.success && got.data.is_error === true;
+			// an empty result says nothing, but an empty failure still says the call failed
+			if (text === '' && !failed) continue;
 			out.push({ kind: 'result', text: cut(text, RESULT_MAX), ...(failed ? { failed } : {}) });
 		}
 	}

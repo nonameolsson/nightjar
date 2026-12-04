@@ -702,7 +702,7 @@ On a terminal, from anywhere inside the repo, with no login (it reads `.factory/
 ```bash
 nightjar logbook 42                         # the Logbook of Feature 42, with each session's transcript path
 nightjar logbook --session SESSION_ID       # one session: the agent's text and a line per tool call
-nightjar logbook --session SESSION_ID --full  # the same, with each tool call's result
+nightjar logbook --session SESSION_ID --full  # the same, with each tool call's result (Failed: where the call failed)
 nightjar logbook 42 --follow                # the Logbook, then each new decision and the running session's lines, until the build ends
 nightjar logbook --session SESSION_ID --follow  # one running session's lines, until it ends
 ```

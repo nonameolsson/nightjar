@@ -3243,12 +3243,15 @@ function callItem(line: SessionView['lines'][number]): string {
 		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
 		return `<li class="call${change}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
 	}
+	// a failure that printed nothing has nothing to unfold
+	if (line.text === '')
+		return '<li class="out failed"><span>Failed <small>no output</small></span></li>';
 	const count = line.text.split('\n').length;
 	const lines = `<small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small>`;
 	if (line.failed === true) {
-		return `<li class="out failed"><details><summary>Failed ${lines}</summary><pre>${escape(line.text)}</pre></details></li>`;
+		return `<li class="out failed"><details><summary>Failed ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
 	}
-	return `<li class="out"><details><summary>Output ${lines}</summary><pre>${escape(line.text)}</pre></details></li>`;
+	return `<li class="out"><details><summary>Output ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
 }
 
 // The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
@@ -3262,7 +3265,8 @@ function transcriptItems(lines: SessionView['lines']): string {
 	}
 	return moves
 		.map(({ text, calls }) => {
-			const said = text === null ? '' : `<p>${escape(text)}</p>`;
+			// the Coding agent may answer in a right-to-left language: its words take their own direction
+			const said = text === null ? '' : `<p dir="auto">${escape(text)}</p>`;
 			const work =
 				calls.length === 0
 					? ''

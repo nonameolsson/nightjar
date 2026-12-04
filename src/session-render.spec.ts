@@ -74,14 +74,18 @@ describe('renderSession', () => {
 			[
 				user({ ...result('exit code 1\n1 failed'), is_error: true }),
 				user({ ...result('3 passed'), is_error: false }),
-				user(result('ok'))
+				user(result('ok')),
+				// an empty result is skipped, but an empty failure still says the call failed
+				user({ ...result(''), is_error: false }),
+				user({ ...result(''), is_error: true })
 			],
 			'full'
 		);
 		expect(lines).toEqual([
 			{ kind: 'result', text: 'exit code 1\n1 failed', failed: true },
 			{ kind: 'result', text: '3 passed' },
-			{ kind: 'result', text: 'ok' }
+			{ kind: 'result', text: 'ok' },
+			{ kind: 'result', text: '', failed: true }
 		]);
 	});
 
