@@ -13,7 +13,7 @@ import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
-import { STOP_ENDED } from './ui-fleet-actions.js';
+import { NOT_OFFERED, STOP_ENDED } from './ui-fleet-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -353,6 +353,101 @@ describe('the Fleet’s Retry and Hand back', () => {
 		expect((await post('/')).status).toBe(405);
 		expect((await fetch(`${origin()}/fleet/retry?feature=3`)).status).toBe(404);
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
+	});
+
+	// a writer that records each Signal call it is asked, over the person's Tracker
+	const recording = (mine: FakeTracker) => {
+		const calls: string[] = [];
+		const writer: SignalWriter = {
+			addSignal: (id, signal) => {
+				calls.push(`add ${signal} ${id}`);
+				return mine.addSignal(id, signal);
+			},
+			removeSignal: (id, signal) => {
+				calls.push(`remove ${signal} ${id}`);
+				return mine.removeSignal(id, signal);
+			}
+		};
+		return { calls, writer };
+	};
+
+	it('refuses a Retry posted for a Feature that is building, and writes no Signal', async () => {
+		started('5', 0);
+		log('5', 3, {
+			kind: 'fault',
+			place: 'while building Ticket #1',
+			why: 'no luck',
+			passing: false
+		});
+		world();
+		const mine = tracker();
+		const { calls, writer } = recording(mine);
+		await open(mine, writer);
+		const answer = await post('/fleet/retry?feature=5');
+		expect(answer.status).toBe(409);
+		expect(JSON.parse(answer.body)).toEqual({ ok: false, why: NOT_OFFERED });
+		expect(calls).toEqual([]);
+		expect(mine.signalsOf('5')).toEqual(['working']);
+	});
+
+	it('refuses a Retry posted for a Feature that carries the Go, and writes no Signal', async () => {
+		world();
+		const mine = tracker();
+		await mine.removeSignal('2', 'needsInfo');
+		await mine.addSignal('2', 'go');
+		const { calls, writer } = recording(mine);
+		await open(mine, writer);
+		await vi.waitFor(async () => {
+			expect(rowOf(await get(), '2', 2)).toContain('data-bstate="queued"');
+		});
+		const answer = await post('/fleet/retry?feature=2');
+		expect(answer.status).toBe(409);
+		expect(JSON.parse(answer.body)).toEqual({ ok: false, why: NOT_OFFERED });
+		expect(calls).toEqual([]);
+		expect(mine.signalsOf('2')).toEqual(['go']);
+	});
+
+	it('refuses a Retry once the Go it gave stands in the Queue, as a second press of a stale row would send', async () => {
+		world();
+		const mine = tracker();
+		const { calls, writer } = recording(mine);
+		await open(mine, writer);
+		expect((await post('/fleet/retry?feature=3')).status).toBe(200);
+		// the Tracker is read again, and the Queue holds it
+		await vi.waitFor(async () => {
+			expect(offered(rowOf(await get(), '3', 1))).toEqual([]);
+		});
+		const before = calls.length;
+		expect((await post('/fleet/retry?feature=3')).status).toBe(409);
+		expect(calls).toHaveLength(before);
+	});
+
+	it('refuses a Hand back on a Build the Fleet does not offer it on, and writes no Signal', async () => {
+		world();
+		const mine = tracker();
+		const { calls, writer } = recording(mine);
+		await open(mine, writer);
+		// 3 was handed back and 4 stopped: both wait on the person already
+		for (const feature of ['3', '4']) {
+			const answer = await post(`/fleet/handBack?feature=${feature}`);
+			expect(answer.status).toBe(409);
+			expect(JSON.parse(answer.body)).toEqual({ ok: false, why: NOT_OFFERED });
+		}
+		expect(calls).toEqual([]);
+		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
+		expect(mine.signalsOf('4')).toEqual(['human']);
+	});
+
+	it('refuses a Retry on a Build that is not Failed, Handed back or Stopped, and an action on a Feature with no Build', async () => {
+		world();
+		const mine = tracker();
+		const { calls, writer } = recording(mine);
+		await open(mine, writer);
+		// 1 opened a draft: Hand back is offered on it, Retry is not
+		expect((await post('/fleet/retry?feature=1')).status).toBe(409);
+		expect((await post('/fleet/retry?feature=99')).status).toBe(409);
+		expect((await post('/fleet/handBack?feature=99')).status).toBe(409);
+		expect(calls).toEqual([]);
 	});
 
 	it('still takes no request for a Host other than this machine', async () => {

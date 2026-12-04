@@ -54,6 +54,24 @@ export function offeredActions(build: Build, context: ActionContext): FleetActio
 	return actions;
 }
 
+// What the page says of a Signal action its Feature's rows do not offer now
+export const NOT_OFFERED =
+	'the Feature is not in a state this is offered on now, so nothing changed; the page may be out of date';
+
+// Whether a row of the Feature offers the action now, as the Fleet draws its rows: `builds` are the Builds of every repo the Fleet lists, `goes` the Features that carry the Go. The press names only a Feature, so any of its rows offering the action allows it; a Feature with no Build offers none.
+export function stillOffered(
+	action: SignalAction,
+	feature: ItemId,
+	builds: readonly Build[],
+	goes: ReadonlySet<ItemId>
+): boolean {
+	const context: ActionContext = {
+		goes,
+		building: new Set(builds.filter((b) => b.state === 'building').map((b) => b.feature))
+	};
+	return builds.some((b) => b.feature === feature && offeredActions(b, context).includes(action));
+}
+
 // Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Retry takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Hand back takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.
 export async function performAction(
 	writer: SignalWriter,
