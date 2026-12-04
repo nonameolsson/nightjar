@@ -278,8 +278,11 @@ button.copy { background: none; border: 1px solid var(--line); border-radius: 6p
 button.copy:hover { background: var(--surface-2); }
 button.open { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; min-height: 24px; padding: 0; text-align: left; }
 button.open:hover { text-decoration: underline; text-underline-offset: 2px; }
+:is(.who, .col-title) button.open { text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+:is(.who, .col-title) button.open:hover { text-decoration-color: currentColor; }
 a.open { align-items: center; display: inline-flex; min-height: 24px; }
-a.book-link { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; }
+a.book-link { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; text-decoration-color: color-mix(in oklab, var(--muted) 30%, var(--bg)); }
+a.book-link:hover { color: var(--ink); text-decoration-color: currentColor; }
 #feature { background: var(--bg); border: 0; border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); color: var(--ink); height: 100%; inset: 0 0 0 auto; margin: 0; max-height: none; max-width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0; width: 640px; }
 #feature::backdrop { background: var(--scrim); }
 .fp { min-height: 100%; padding: 14px 24px 32px; }
@@ -730,7 +733,7 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes land { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
-button, a.act, .wf-nav a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
+button, a.act, a.book-link, .wf-nav a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, text-decoration-color 120ms ease-out; }
 .wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
 button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
 #feature[open] { animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }

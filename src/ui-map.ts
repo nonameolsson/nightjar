@@ -4,17 +4,18 @@ import { escapeHtml as escape } from './markdown.js';
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number) => String(Math.round(value * 10) / 10);
 
-// What a page's marks mean, under Key: open on a person's first visit, then as they last left it (KEY_SCRIPT), and kept across a live swap.
+// What a page's marks mean, under Key: open on a person's first visit, then folded unless they opened it last (KEY_SCRIPT), and kept across a live swap.
 export const keyOf = (legend: string) =>
 	`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
 
-// Every page's Key opens on a person's first visit and after that keeps the fold they last chose, one choice for every page, in local storage; each read and write is wrapped, so the page works without it. The Keys on a page fold together.
+// Every page's Key opens on a person's first visit, which notes it as seen and shut, so it no longer pushes the cards down on the next one; after that it keeps the fold they last chose, one choice for every page, in local storage. Each read and write is wrapped, so the page works without it. The Keys on a page fold together.
 export const KEY_SCRIPT = `
 (() => {
 	let keyOpen = true;
 	try {
 		const kept = localStorage.getItem('nightjar-key');
 		if (kept === 'open' || kept === 'shut') keyOpen = kept === 'open';
+		else localStorage.setItem('nightjar-key', 'shut');
 	} catch {}
 	const keys = () => Array.from(document.querySelectorAll('details.key'));
 	const applyKey = () => { for (const d of keys()) if (d.open !== keyOpen) d.open = keyOpen; };
