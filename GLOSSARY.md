@@ -86,6 +86,10 @@ _Avoid_: tracking comment, sticky comment, progress comment
 A Feature whose last run on this machine started and never ended, that no live process holds, while the Tracker still shows it working, a Building or Paused Status note, or no Signal. A run takes in its machine's Stranded Features before it takes any work: each gets needs info, a Status note headline saying the run that took it ended without an outcome, and a comment naming the last reason the Logbook recorded and that nothing was pushed. A Feature another machine took is never Stranded here. `nightjar ui` shows one in Waiting on you and writes nothing (ADR 0024).
 _Avoid_: orphaned, lost, zombie, stale
 
+**Cause**:
+Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service), Stranded, and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
+_Avoid_: reason (the recorded text), category, kind
+
 ### Limits
 
 **Daily limit**:

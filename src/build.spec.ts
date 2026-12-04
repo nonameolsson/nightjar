@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Cause } from './cause.js';
 import {
 	buildFeature,
 	conflictFixLimits,
@@ -623,6 +624,10 @@ const refs = (world: World) => world.host.pulls[0]?.references.map((r) => r.text
 
 const ledger = (world: World) => world.spend.entries();
 
+// The Cause of each hand-back the Feature's Logbook holds, oldest first
+const handedCauses = (world: World, feature = '1') =>
+	(world.logbook.read(feature) ?? []).flatMap((e) => (e.kind === 'handed' ? [e.cause] : []));
+
 const QUICK = 'npm run typecheck';
 const quickSetup = (world: World, over: Partial<Setup> = {}) =>
 	setup(world, { quickCheck: QUICK, ...over });
@@ -802,7 +807,15 @@ describe('worktree setup', () => {
 		expect(world.tracker.said('1')[0]).toContain('`make deps`');
 		expect(world.tracker.said('1')[0]).toContain('deps: registry unreachable');
 		expect(world.tracker.said('1')[0]).toMatch(/Built by Nightjar\._$/);
-		expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', feature: '1', ticket: null });
+		// setup is the machine's, whatever it printed: the event, the Logbook and the Status note say so
+		expect(world.happened.at(-1)).toMatchObject({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			cause: 'machine'
+		});
+		expect(handedCauses(world)).toEqual(['machine']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Machine problem');
 		expect(world.host.pulls).toEqual([]);
 
 		world.setupOk = true;
@@ -1180,6 +1193,8 @@ describe('the Preflight', () => {
 			name: string;
 			answer: PreflightAnswer;
 			signal: 'needsInfo' | 'human';
+			cause: Cause;
+			label: string;
 			headline: string;
 			said: readonly string[];
 		}[] = [
@@ -1190,6 +1205,8 @@ describe('the Preflight', () => {
 					questions: ['Which of the two formats is meant?', 'Does it touch the old API?']
 				},
 				signal: 'needsInfo',
+				cause: 'question',
+				label: 'Question to answer',
 				headline: '**Waiting on you**: Preflight: questions.',
 				said: [
 					'1. Which of the two formats is meant?',
@@ -1202,6 +1219,8 @@ describe('the Preflight', () => {
 				name: 'out of reach',
 				answer: { answer: 'out of reach', reason: 'It needs a browser to check the page.' },
 				signal: 'human',
+				cause: 'outOfReach',
+				label: 'Out of reach',
 				headline: '**Waiting on you**: Preflight: out of reach.',
 				said: [
 					'It needs a browser to check the page.',
@@ -1213,7 +1232,7 @@ describe('the Preflight', () => {
 			}
 		];
 
-		it.each(cases)('$name', async ({ answer, signal, headline, said }) => {
+		it.each(cases)('$name', async ({ answer, signal, cause, label, headline, said }) => {
 			const world = makeGitWorld();
 			world.preflightAgent = answering(answer);
 			const before = world.tracker.signalsOf('2');
@@ -1244,8 +1263,11 @@ describe('the Preflight', () => {
 				expect.objectContaining({ answer: answer.answer, outcome: answer.answer })
 			]);
 			expect(world.logbook.read('1')).toContainEqual(
-				expect.objectContaining({ kind: 'handed', to: signal })
+				expect.objectContaining({ kind: 'handed', to: signal, cause })
 			);
+			// the answer's Cause, on the event and in the Status note
+			expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause });
+			expect(world.tracker.note('1')).toContain(`**Cause**: ${label}`);
 		});
 
 		it('names the Signals factory.json sets in the Next step', async () => {
@@ -1721,16 +1743,22 @@ describe('buildFeature', () => {
 				feature: '1',
 				ticket: '2',
 				why: 'it asked 1 question, round 1',
-				next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer')
+				next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer'),
+				cause: 'question'
 			},
 			{
 				kind: 'needs-info',
 				feature: '1',
 				ticket: null,
 				why: 'it built nothing',
-				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false })
+				next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: false }),
+				// the Feature waits on its Ticket's questions, so its Cause is theirs
+				cause: 'question'
 			}
 		]);
+		// the Logbook and the Status note name the same Cause
+		expect(handedCauses(world)).toEqual(['question', 'question']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Question to answer');
 		expect(ledger(world).map((e) => e.outcome)).toEqual(['questions, round 1']);
 		// the file the session wrote is gone from the branch
 		expect(left(world)).toEqual([]);
@@ -1911,8 +1939,12 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check fails after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true })
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true }),
+			// the red check leads over the waiting Ticket, so it is the Cause
+			cause: 'check'
 		});
+		expect(handedCauses(world).at(-1)).toBe('check');
+		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
 	});
 
 	// the Logbook's entries of the limit that ended the fix rounds
@@ -2278,8 +2310,12 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check could not run after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true })
+			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, { waiting: true, red: true, broken: true }),
+			// a check that could not start is the machine's, not the code's
+			cause: 'machine'
 		});
+		expect(handedCauses(world).at(-1)).toBe('machine');
+		expect(world.tracker.note('1')).toContain('**Cause**: Machine problem');
 	});
 
 	it('ends the fix rounds on one that gave up, and keeps the summaries of the rounds that fixed', async () => {
@@ -2587,7 +2623,9 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: '2',
 			why: 'it reached its budget',
-			next: ticketStep(DEFAULT_SIGNAL_NAMES, 'retry')
+			next: ticketStep(DEFAULT_SIGNAL_NAMES, 'retry'),
+			// a Ticket too big for its budget is out of reach as it stands
+			cause: 'outOfReach'
 		});
 		expect(ledger(world)[0]).toMatchObject({
 			outcome: 'failed: it reached its budget',
@@ -2750,8 +2788,11 @@ describe('a Workflow whose output is a note', () => {
 			feature: '9',
 			ticket: null,
 			why: 'its note is for a person to read',
-			next
+			next,
+			cause: 'note'
 		});
+		expect(handedCauses(world, '9')).toEqual(['note']);
+		expect(world.tracker.note('9')).toContain('**Cause**: Note to read');
 	});
 
 	it("keeps a note's fix rounds to the note as well", async () => {
@@ -4351,8 +4392,11 @@ describe('the Pull-check pass in --watch', () => {
 			);
 			expect(world.logbook.read('1')?.find((e) => e.kind === 'fault')).toMatchObject({
 				place: 'in Pull-check fix 1',
-				why: `the connection was reset; the work is kept on ${SIDE}`
+				why: `the connection was reset; the work is kept on ${SIDE}`,
+				// in words no passing fault is known by, from no git command Nightjar ran: Nightjar cannot tell whose it is
+				cause: 'unknown'
 			});
+			expect(world.tracker.note('1')).toContain('**Cause**: Cause unknown');
 			expect(comments[0]).toContain(`the work is kept on ${SIDE}`);
 			expect(comments[0]?.endsWith(FOOTER)).toBe(true);
 			// the fix is kept aside, and the branch here is the Code host's again
@@ -4766,6 +4810,8 @@ describe('the limits of the Pull-check pass', () => {
 		expect(comment).toContain('remove `ready-for-human` and add `factory-go`');
 		expect(comment).toContain('Logbook: nightjar ui → #1 · session ');
 		expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
+		expect(world.tracker.note('1')).toContain('**Cause**: Pull checks red');
+		expect(handedCauses(world).at(-1)).toBe('pullChecks');
 		// the body keeps what Nightjar wrote and tells the round, with the hidden mark at its end
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('Nightjar built all of #1 One escape.');
@@ -5770,6 +5816,8 @@ describe('the Conflict fix in --watch', () => {
 			expect(comment).toContain('**Next step**');
 			expect(comment).toContain('remove `ready-for-human` and add `factory-go`');
 			expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
+			expect(world.tracker.note('1')).toContain('**Cause**: Merge conflict');
+			expect(handedCauses(world).at(-1)).toBe('conflict');
 			expect(body(world)).toContain('Nightjar built all of #1 One escape.');
 			expect(conflictsHandedOver(body(world))).toBe(true);
 			// the mark is the Conflict fix's own: the Pull-check pass still takes the draft
@@ -6729,6 +6777,12 @@ describe('a Feedback round on the draft pull request', () => {
 				'**Waiting on you**: Nightjar could not answer the feedback on its pull request: it reports itself blocked: the reviewers disagree.'
 			);
 			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(seen.at(-1));
+			// the request for changes still stands, so that is the Cause
+			expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+				cause: 'changes'
+			});
+			expect(handedCauses(world).at(-1)).toBe('changes');
+			expect(world.tracker.note('1')).toContain('**Cause**: Changes requested');
 		});
 	});
 
@@ -7964,6 +8018,9 @@ describe('a Review round', () => {
 			expect(comment).toContain('in its “Review” section');
 			expect(comment).toContain('**Next step**');
 			expect(world.host.pulls).toHaveLength(1);
+			expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'review' });
+			expect(handedCauses(world)).toEqual(['review']);
+			expect(world.tracker.note('1')).toContain('**Cause**: Review not satisfied');
 		});
 
 		it('not when the last Review approves after a round', async () => {
@@ -8760,6 +8817,10 @@ describe('a Feature with a **Base:** line, as a botPulls Source makes one', () =
 		expect(world.host.pushes).toEqual([]);
 		expect(world.tracker.items.get('1')?.signals).toContain('needsInfo');
 		expect(world.tracker.said('1').join('\n')).toContain('a..b');
+		// Nightjar cannot build the Feature as it stands
+		expect(world.happened.at(-1)).toMatchObject({ kind: 'needs-info', cause: 'outOfReach' });
+		expect(handedCauses(world)).toEqual(['outOfReach']);
+		expect(world.tracker.note('1')).toContain('**Cause**: Out of reach');
 	});
 });
 

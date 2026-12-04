@@ -44,7 +44,7 @@ import { RateLimit } from './rate-limit.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
 import { statusNoteText, untilText } from './status-note.js';
-import { branchFor } from './worktree.js';
+import { branchFor, GitFailure } from './worktree.js';
 
 function world() {
 	const tracker = new FakeTracker('ann');
@@ -170,9 +170,33 @@ describe('queue --once', () => {
 				feature: '2',
 				title: 'Older',
 				why: 'the network went away',
-				startedAt: new Date(2026, 9, 30, 9).toISOString()
+				startedAt: new Date(2026, 9, 30, 9).toISOString(),
+				cause: 'passing'
 			}
 		]);
+		// the Status note names the same Cause as the event
+		expect(w.tracker.note('2')).toContain('**Cause**: Passing fault');
+	});
+
+	it('records a machine problem for a git command that failed, such as a commit a signing agent refused', async () => {
+		const w = world();
+		w.failWith(new GitFailure('git commit failed: error: 1Password: agent returned an error'));
+		expect(await queue(w.deps, true)).toBe(1);
+		expect(w.happened).toMatchObject([{ kind: 'failed', feature: '2', cause: 'machine' }]);
+		expect(w.tracker.note('2')).toContain('**Cause**: Machine problem');
+	});
+
+	it('records a machine problem for a fault while the Feature was set up, and unknown for one it cannot place', async () => {
+		const run = { tickets: [], session: null, pull: null };
+		const setUp = world();
+		setUp.failWith(new BuildFault(new Error('EACCES'), { ...run, place: { kind: 'setup' } }));
+		await queue(setUp.deps, true);
+		expect(setUp.happened).toMatchObject([{ cause: 'machine' }]);
+		const elsewhere = world();
+		elsewhere.failWith(new BuildFault(new Error('boom'), { ...run, place: { kind: 'review' } }));
+		await queue(elsewhere.deps, true);
+		expect(elsewhere.happened).toMatchObject([{ cause: 'unknown' }]);
+		expect(elsewhere.tracker.note('2')).toContain('**Cause**: Cause unknown');
 	});
 
 	it('gives a Feature handed back on a fault its Next step, in the comment and the event', async () => {
@@ -2238,7 +2262,9 @@ describe('nightjar <id>', () => {
 			feature: '4',
 			title: 'Later',
 			why: 'boom',
-			startedAt: new Date(2026, 9, 30, 9).toISOString()
+			startedAt: new Date(2026, 9, 30, 9).toISOString(),
+			// a fault from nowhere Nightjar can place, and no git command's
+			cause: 'unknown'
 		});
 	});
 
@@ -3172,8 +3198,14 @@ describe('the Stranded Features', () => {
 		expect(comment).toContain(nextStepText(strandedStep(DEFAULT_SIGNAL_NAMES)));
 		expect(comment).toContain('Logbook: nightjar ui → #10 · session s-1');
 		expect(w.tracker.note('10')).toContain(HEADLINE);
+		expect(w.tracker.note('10')).toContain('**Cause**: Stranded');
 		expect(w.happened).toContainEqual(
-			expect.objectContaining({ kind: 'needs-info', feature: '10', ticket: null })
+			expect.objectContaining({
+				kind: 'needs-info',
+				feature: '10',
+				ticket: null,
+				cause: 'stranded'
+			})
 		);
 		expect(w.lines.some((l) => l.startsWith('#10: the run that took it at'))).toBe(true);
 	});

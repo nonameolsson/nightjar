@@ -20,7 +20,7 @@ import {
 import { RateLimit } from './rate-limit.js';
 import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-host.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
-import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
+import { BuildFault, faultAsk, faultCause, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
 import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
@@ -261,6 +261,7 @@ export async function handBack(
 	const { id, title } = feature;
 	const reason = why(fault);
 	const at = fault instanceof BuildFault ? fault : null;
+	const cause = faultCause(fault, at?.place ?? null);
 	const next =
 		deps.signals === undefined
 			? undefined
@@ -275,7 +276,8 @@ export async function handBack(
 		title,
 		why: reason,
 		...(startedAt === undefined ? {} : { startedAt }),
-		...(next === undefined ? {} : { next })
+		...(next === undefined ? {} : { next }),
+		cause
 	});
 	// a Rate limit on the Tracker is owed as a refusal is, with every write after it: the hand-back has no pause to leave them to, and the next tick makes them
 	await letGo(
@@ -288,6 +290,7 @@ export async function handBack(
 				pull: at?.pull ?? null,
 				next: next ?? []
 			}),
+			cause,
 			tickets: at?.tickets ?? [],
 			session: at?.session ?? null
 		}),
@@ -478,6 +481,7 @@ async function takeIn(
 				...(pull?.kind === 'pullOpened' ? { pull: { url: pull.url } } : {}),
 				next
 			},
+			cause: 'stranded',
 			tickets,
 			session
 		}),
@@ -488,7 +492,8 @@ async function takeIn(
 		feature: id,
 		ticket: null,
 		why: `the run that took it ended without an outcome: ${stranded.reason}`,
-		next
+		next,
+		cause: 'stranded'
 	});
 	log({
 		kind: 'stranded',
@@ -876,6 +881,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 				pull: { url },
 				next
 			},
+			cause: 'changes',
 			tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
 			session: null
 		});
