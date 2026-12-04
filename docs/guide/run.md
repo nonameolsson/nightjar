@@ -1,0 +1,85 @@
+# Run it
+
+Give a Feature the Go, have Nightjar build it, and follow along.
+
+## Steps
+
+1. **Give the Go.** On the Feature (say `#42`, "Add a dark mode toggle"):
+   - assign it to yourself;
+   - add the label `factory-go`.
+
+2. **Start Nightjar** from anywhere inside the repo. Pick one:
+
+   | Command           | What it does                                                     |
+   | ----------------- | ---------------------------------------------------------------- |
+   | `nightjar build 42` | Builds Feature 42 now.                                           |
+   | `nightjar --once` | Builds the oldest Feature in your Queue, then stops.             |
+   | `nightjar --watch`| Builds your Queue, oldest first, and keeps looking every 2 minutes. Leave it running overnight. |
+
+3. **Follow along**, if you like:
+
+   ```bash
+   nightjar ui
+   ```
+
+   This opens a page at <http://127.0.0.1:4545>. It shows what is building, your Queue, what is **waiting on you**, and your Shelf. It reads your Tracker itself, so it works even when Nightjar is not running.
+
+4. **Review the draft pull request** when it opens.
+
+## What Nightjar does
+
+For each Ticket, in Build order:
+
+1. Starts a Session of Claude Code in a sandbox with no network.
+2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it.
+3. Commits the Ticket.
+
+Then it runs a review of the whole change, fixes what the review found, pushes the branch and opens a **draft** pull request. It keeps a **Status note** comment on the Feature up to date throughout.
+
+## What you get
+
+- One branch per Feature, `factory/42-add-a-dark-mode-toggle`, with one commit per Ticket.
+- One **draft** pull request. It closes the Feature and its Tickets when you merge it.
+- The review's summary as the pull request's first comment.
+
+Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).
+
+## When Nightjar needs you
+
+If Nightjar can't finish a Ticket, it says so on the Tracker with a comment that ends in a **Next step**, and puts on one of two Signals:
+
+- **`needs-info`**: it has a question, or the check stayed red.
+- **`ready-for-human`**: a person must decide or finish this.
+
+To hand it back:
+
+1. Answer in a comment on the Ticket.
+2. Take `needs-info` (or `ready-for-human`) off.
+3. Put `ready-for-agent` back on the Ticket.
+4. Give the Feature the Go again.
+
+The next run picks up on the same branch and pull request. Only comments from people with write access reach the agent.
+
+## Asking for changes on the pull request
+
+Comment on the draft pull request as you would for a colleague, then give the Feature the Go again. Nightjar answers your comments in one **Feedback round**: a new commit, and a reply to each comment. Under `--watch`, a "Request changes" review starts a round on its own.
+
+## Stopping
+
+Press Ctrl-C once to stop. Tickets already built stay on the branch. Nightjar takes the Go off a Feature when it starts on it, so put the Go back before you start again. The next run builds only the Tickets left.
+
+## What things cost
+
+Each Ticket may spend up to $15 and 60 minutes. A whole day in one repo is capped at $60 (the **daily limit**). When it is reached, Nightjar pauses and carries on when there is room again. To change the daily limit, see [Configure](configure.md#your-own-settings).
+
+## See what happened
+
+```bash
+nightjar logbook 42
+```
+
+prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
+
+More detail: [README: Run](../../README.md#run), [README: What you get](../../README.md#what-you-get) and [README: Limits](../../README.md#limits).
+
+Next: [Configure](configure.md)

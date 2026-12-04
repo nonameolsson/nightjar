@@ -82,7 +82,7 @@ describe('nightjar logbook FEATURE', () => {
 		expect(USAGE).toMatch(/nightjar logbook --session ID \[--full\] \[--follow\]/);
 	});
 
-	it("prints the Logbook in order, with each Session's transcript path", async () => {
+	it("prints the Logbook in order, with each Session's Transcript path", async () => {
 		decided(0, { kind: 'buildStarted', by: 'go', branch: 'factory/1-one', workflow: null });
 		decided(0, { kind: 'ticketStarted', ticket: '2' });
 		record(ledgerPath(dir), ran(4, {}));
@@ -127,6 +127,82 @@ describe('nightjar logbook FEATURE', () => {
 		]);
 	});
 
+	it("prints a Review of two axes as one Review with a line for each axis: its outcome and cost, its issues and its Sessions' Transcripts", async () => {
+		const axis = (minute: number, which: 'standards' | 'spec', over: Partial<Entry>) =>
+			record(
+				ledgerPath(dir),
+				ran(minute, { ticket: null, step: 'review', session: which, axis: which, ...over })
+			);
+		axis(9, 'spec', { outcome: 'approve', costUsd: 2 });
+		axis(10, 'standards', { outcome: 'changes', costUsd: 1 });
+		decided(9, {
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'approve',
+			summary: 'Does what the Tickets ask.',
+			issues: [],
+			session: 'spec'
+		});
+		decided(10, {
+			kind: 'review',
+			axis: 'standards',
+			verdict: 'changes',
+			summary: 'Two jobs in one function.',
+			issues: [{ file: 'src/a.ts', line: 3, problem: 'two jobs', fix: 'agent', axis: 'standards' }],
+			session: 'standards'
+		});
+
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Logbook of #1: 2 Sessions, $3.00',
+			'<time>  Review asked for changes',
+			'    Standards: 1 issue, $1.00',
+			'      1 issue:',
+			'        src/a.ts:3 two jobs',
+			'      Session standards: changes, $1.00, 1m 02s',
+			`        transcript: ${join(dir, '.factory', 'logs', 'standards.jsonl')}`,
+			'    Spec: approved, $2.00',
+			'      Session spec: approve, $2.00, 1m 02s',
+			`        transcript: ${join(dir, '.factory', 'logs', 'spec.jsonl')}`
+		]);
+	});
+
+	it('prints a skipped axis as skipped, under a Review the other axis approved', async () => {
+		decided(8, { kind: 'reviewSkipped', axis: 'standards' });
+		record(
+			ledgerPath(dir),
+			ran(9, { ticket: null, step: 'review', session: 'spec', axis: 'spec', outcome: 'approve' })
+		);
+		decided(9, {
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'approve',
+			summary: 'Fine.',
+			issues: [],
+			session: 'spec'
+		});
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+		const lines = untimed(out.join('\n')).split('\n');
+		expect(lines.slice(1, 4)).toEqual([
+			'<time>  Review approved',
+			'    Standards: skipped',
+			'    Spec: approved, $3.00'
+		]);
+	});
+
+	it('names the axis when it prints one Session of a Review', async () => {
+		transcript('spec', [assistant({ type: 'text', text: 'Reading the Feature' })]);
+		record(
+			ledgerPath(dir),
+			ran(9, { ticket: null, step: 'review', session: 'spec', axis: 'spec', outcome: 'approve' })
+		);
+		expect(await runNightjar(['logbook', '--session', 'spec'], host(dir))).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')[1]).toBe(
+			'<time>  Feature #1: Review, Spec axis, the whole Feature, approve, $3.00, 1m 02s'
+		);
+	});
+
 	it('says a Feature built before the Logbook existed shows its Sessions only', async () => {
 		record(ledgerPath(dir), ran(4, {}));
 		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
@@ -169,7 +245,7 @@ describe('nightjar logbook --session ID', () => {
 		record(ledgerPath(dir), ran(4, {}));
 	};
 
-	it("prints the Session's summary: its text and a line per tool call, with no tool result", async () => {
+	it("prints the Session's summary: its text and a line per Tool call, with no tool result", async () => {
 		build();
 		expect(await runNightjar(['logbook', '--session', 'session-1'], host(dir))).toBe(0);
 		expect(untimed(out.join('\n')).split('\n')).toEqual([
@@ -202,12 +278,26 @@ describe('nightjar logbook --session ID', () => {
 		expect(said).toContain('  Bash: npm test\n  Result:\n    all green\n  Edit: src/x.ts');
 	});
 
-	it('prints a plain message and exits 1 for a Session with no transcript, or no Session id', async () => {
+	it('says Failed for a tool result the tool reported as an error, even an empty one', async () => {
+		transcript('session-1', [
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
+			results({ type: 'tool_result', tool_use_id: 't', content: '1 failed', is_error: true }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm run lint' } }),
+			results({ type: 'tool_result', tool_use_id: 't', content: '', is_error: true })
+		]);
+		record(ledgerPath(dir), ran(4, {}));
+		expect(await runNightjar(['logbook', '--session', 'session-1', '--full'], host(dir))).toBe(0);
+		expect(out.join('\n')).toContain(
+			'  Bash: npm test\n  Failed:\n    1 failed\n  Bash: npm run lint\n  Failed:'
+		);
+	});
+
+	it('prints a plain message and exits 1 for a Session with no Transcript, or no Session id', async () => {
 		expect(await runNightjar(['logbook', '--session', 'nope'], host(dir))).toBe(1);
-		expect(err.join('\n')).toContain('no transcript for Session nope');
+		expect(err.join('\n')).toContain('no Transcript for Session nope');
 		err = [];
 		expect(await runNightjar(['logbook', '--session', '../runs'], host(dir))).toBe(1);
-		expect(err.join('\n')).toContain('no transcript for Session ../runs');
+		expect(err.join('\n')).toContain('no Transcript for Session ../runs');
 		expect(out).toEqual([]);
 	});
 });
@@ -356,7 +446,7 @@ describe('nightjar logbook --session ID --follow', () => {
 		expect(err).toEqual([]);
 		expect(untimed(out.join('\n')).split('\n')).toEqual([
 			'Session session-1',
-			'The ledger has no line for this Session.',
+			'No outcome or cost was recorded for this Session.',
 			'',
 			'Reading the code',
 			'  Bash: npm test',

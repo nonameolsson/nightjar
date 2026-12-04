@@ -140,16 +140,22 @@ describe("every page's Key", () => {
 		expect(run('throws').keys.map((k) => k.open)).toEqual([true, true]);
 	});
 
+	it('starts folded on every visit after the first, so the cards come first', () => {
+		expect(run(null).saved).toEqual(['shut']);
+		expect(run('shut').saved).toEqual([]);
+		expect(run('open').keys.map((k) => k.open)).toEqual([true, true]);
+	});
+
 	it('keeps the fold the person chose last, for every Key on the page', () => {
 		expect(run('shut').keys.map((k) => k.open)).toEqual([false, false]);
 		const page = run(null);
 		const [first] = page.keys;
 		if (first !== undefined) first.open = false;
 		page.toggle(0);
-		expect(page.saved).toEqual(['shut']);
+		expect(page.saved).toEqual(['shut', 'shut']);
 		expect(page.keys.map((k) => k.open)).toEqual([false, false]);
 		// a swap that sets a Key to the kept fold saves nothing again
 		page.toggle(1);
-		expect(page.saved).toEqual(['shut']);
+		expect(page.saved).toEqual(['shut', 'shut']);
 	});
 });

@@ -209,37 +209,46 @@ describe('a Next step as a page words it', () => {
 		next.pullChecksStep(names)[0],
 		next.reviewStep(names)[0],
 		next.feedbackStep(names)[0],
-		next.faultStep(names, { passing: false })[0]
+		next.faultStep(names, { passing: false })[0],
+		next.strandedStep(names)[0]
 	].map((l) => l ?? '');
 
 	it.each(pointing)('words "%s" for where it is shown, with no "above" or "here"', (line) => {
-		for (const details of [true, false]) {
-			const shown = next.pageStepLine(line, { details });
-			expect(shown).not.toBe(line);
-			expect(shown).not.toMatch(/\babove\b|\bhere\b/);
+		for (const shown of [true, false]) {
+			const said = next.pageStepLine(line, { shown });
+			expect(said).not.toBe(line);
+			expect(said).not.toMatch(/\babove\b|\bhere\b/);
 		}
 	});
 
-	it('points at Details only where the page folds the reason there, else at the comment on the Tracker', () => {
+	it('points at the reason where the page shows it over the step, else at the comment on the Tracker, and never into a fold', () => {
 		const cause = next.featureStopStep(names)[0] ?? '';
-		expect(next.pageStepLine(cause, { details: true })).toBe('Fix the cause under Details.');
-		expect(next.pageStepLine(cause, { details: false })).toBe(
+		expect(next.pageStepLine(cause, { shown: true })).toBe('Fix the cause it stopped on.');
+		expect(next.pageStepLine(cause, { shown: false })).toBe(
 			"Fix the cause named in Nightjar's comment on the Tracker."
 		);
 		const fault = next.faultStep(names, { passing: false })[0] ?? '';
-		expect(next.pageStepLine(fault, { details: true })).toMatch(
-			/^Fix what the fault under Details/
-		);
-		expect(next.pageStepLine(fault, { details: false })).toMatch(
+		expect(next.pageStepLine(fault, { shown: true })).toMatch(/^Fix what the fault names first/);
+		expect(next.pageStepLine(fault, { shown: false })).toMatch(
 			/^Fix what the fault in Nightjar's comment on the Tracker/
 		);
 	});
 
+	it('points the reason a Stranded run last recorded at the page that shows it, else at the comment on the Tracker', () => {
+		const stranded = next.strandedStep(names)[0] ?? '';
+		expect(next.pageStepLine(stranded, { shown: true })).toBe(
+			'Read what the run last recorded, and settle it first if it names something to fix.'
+		);
+		expect(next.pageStepLine(stranded, { shown: false })).toBe(
+			"Read what the run last recorded, in Nightjar's comment on the Tracker, and settle it first if it names something to fix."
+		);
+	});
+
 	it("points the Review's issues and the failing Pull checks at the pull request that holds them", () => {
-		expect(next.pageStepLine(next.reviewStep(names)[0] ?? '', { details: true })).toMatch(
+		expect(next.pageStepLine(next.reviewStep(names)[0] ?? '', { shown: true })).toMatch(
 			/^Read the Review's issues in the pull request and fix/
 		);
-		expect(next.pageStepLine(next.pullChecksStep(names)[0] ?? '', { details: true })).toMatch(
+		expect(next.pageStepLine(next.pullChecksStep(names)[0] ?? '', { shown: true })).toMatch(
 			/^Read the failing Pull checks on the pull request and fix/
 		);
 	});
@@ -252,6 +261,6 @@ describe('a Next step as a page words it', () => {
 			next.ticketStep(names, 'answer')[1] ?? '',
 			'A line an older Nightjar wrote.'
 		];
-		for (const line of kept) expect(next.pageStepLine(line, { details: true })).toBe(line);
+		for (const line of kept) expect(next.pageStepLine(line, { shown: true })).toBe(line);
 	});
 });

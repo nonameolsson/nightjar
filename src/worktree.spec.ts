@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
+import { OUTPUT_LIMIT } from './git.js';
 import {
 	branchFor,
+	branchPushed,
 	openWorktree,
 	worktreesFor,
 	type OpenWorktree,
@@ -695,6 +697,37 @@ describe('the git worktree setup', () => {
 	});
 });
 
+// macOS refuses a path past 1024 bytes (ENAMETOOLONG); its temp folder takes up to about 120 of them
+const WITHIN_PATH_MAX = 1024 - 200;
+
+describe('the git worktree after a setup that left many files', () => {
+	it('lists more changed files than 16 MB of names', async () => {
+		const world = gitHarness();
+		world.moveBase('many-files', 'README.md', 'many\n');
+		const tree = await world.open(
+			'/unused',
+			world.worktrees,
+			'factory/many-files',
+			'many-files',
+			{}
+		);
+		// long names a few folders down, so twenty thousand files make more than 16 MB of paths and none passes PATH_MAX
+		const folders = Array.from({ length: 3 }, (_, i) => `${String(i)}${'d'.repeat(200)}`);
+		const deep = join(tree.at.folder, ...folders);
+		mkdirSync(deep, { recursive: true });
+		const names = Array.from({ length: 22_000 }, (_, i) => `${String(i)}${'f'.repeat(195)}`);
+		for (const name of names) writeFileSync(join(deep, name), '');
+		const paths = names.map((name) => join(...folders, name));
+		expect(Math.max(...paths.map((p) => Buffer.byteLength(p)))).toBeLessThanOrEqual(
+			WITHIN_PATH_MAX
+		);
+		expect(paths.reduce((sum, p) => sum + Buffer.byteLength(p) + 1, 0)).toBeGreaterThan(
+			OUTPUT_LIMIT
+		);
+		expect(await tree.changed()).toHaveLength(names.length);
+	});
+});
+
 describe('the git worktree under the repo’s own commit hook', () => {
 	it('commits what a Session left though a pre-commit hook would refuse it', async () => {
 		const world = gitHarness();
@@ -764,6 +797,20 @@ describe('the git worktree against its remote', () => {
 
 	it('says so when the remote has no such branch', async () => {
 		expect(await (await open('factory/nowhere')).toRemote()).toBe(false);
+	});
+
+	// what the comment on a Stranded Feature says of its branch
+	it("says whether the branch's head is on the remote", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchPushed(app, branch, env)).toBe(true);
+		writeFileSync(join(tree.at.folder, 'b.txt'), 'work\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		expect(await branchPushed(app, branch, env)).toBe(false);
+		const local = await open(`factory/r${String((n += 1))}-local`);
+		writeFileSync(join(local.at.folder, 'a.txt'), 'work\n');
+		await local.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
 	});
 
 	it('stays where it is when it is at the remote', async () => {

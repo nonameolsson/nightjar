@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { MergedPull } from './code-host.js';
-import { firstLine, run, type Env } from './git.js';
+import { firstLine, run, type Env, type RunOptions } from './git.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
@@ -291,14 +291,17 @@ export type OpenWorktree = (
 	env: Env
 ) => Promise<Worktree>;
 
+// A list of the worktree's files grows with the repo: a setup that rewrote a tracked node_modules can change hundreds of thousands, past `OUTPUT_LIMIT`.
+const FILE_LIST: RunOptions = { maxBuffer: 1024 * 1024 * 1024 };
+
 export class GitWorktree implements Worktree {
 	constructor(
 		readonly at: FeatureBranch,
 		private readonly env: Env
 	) {}
 
-	async git(args: readonly string[]): Promise<string> {
-		const got = await run('git', args, this.at.folder, this.env);
+	async git(args: readonly string[], options: RunOptions = {}): Promise<string> {
+		const got = await run('git', args, this.at.folder, this.env, options);
 		if (got.missing) throw new GitFailure('git is not on the PATH.');
 		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
 		return got.out;
@@ -704,14 +707,14 @@ export class GitWorktree implements Worktree {
 
 	// The files the branch changed against its base, committed or not, which the flake re-run reads.
 	async branchFiles(): Promise<string[]> {
-		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`]);
+		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
 		const files = [...committed.split('\n').filter((l) => l !== ''), ...(await this.changed())];
 		return [...new Set(files)].sort();
 	}
 
 	async changed(): Promise<string[]> {
-		const tracked = await this.git(['diff', '--name-only', 'HEAD']);
-		const untracked = await this.git(['ls-files', '--others', '--exclude-standard']);
+		const tracked = await this.git(['diff', '--name-only', 'HEAD'], FILE_LIST);
+		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
 		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
 		return [...new Set(files)].sort();
 	}
@@ -734,6 +737,15 @@ function inRoot(root: string, args: readonly string[], env: Env) {
 
 const hasRef = async (root: string, ref: string, env: Env) =>
 	(await inRoot(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env)).ok;
+
+// Whether the head of the local branch `branch` is on the remote, as git last fetched or pushed it: the remote branch holds it. A branch with no local head has nothing unpushed, so it is pushed when the remote has the branch at all. Nothing is fetched.
+export async function branchPushed(root: string, branch: string, env: Env): Promise<boolean> {
+	const remote = `refs/remotes/origin/${branch}`;
+	if (!(await hasRef(root, remote, env))) return false;
+	const local = `refs/heads/${branch}`;
+	if (!(await hasRef(root, local, env))) return true;
+	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
+}
 
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {

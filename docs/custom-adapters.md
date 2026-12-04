@@ -79,6 +79,18 @@ To let `nightjar create` make Features on your Tracker ([ticket-contract.md](tic
 		block: todo('block'),
 ```
 
+To let `nightjar sweep` make a Sweep's Features on your Tracker (README, "One change for many repos"), give it the three methods of the optional `SweepMaker` interface as well, on top of `FeatureWriter`. A Tracker without them builds as before, and `nightjar sweep` refuses with the reason; the Fleet in `nightjar ui` draws no Sweep grid.
+
+```js
+		// the item `id` as a Sweep: its title and body, its Tickets in Build order (each as tickets() gives it, with its blockers) and the Features already under it
+		// ({ id, title, body, tickets, features: [{ id, title, body }] }); or a string saying why it is no Sweep, such as that it is not one level above the Feature's type
+		sweep: todo('sweep'),
+		// a Feature made a child of the Sweep, carrying no Signal and assigned to no one, as createFeature makes one; resolves to its id
+		createFeatureUnder: todo('createFeatureUnder'),
+		// the open Sweeps, oldest first: the open items one level above the Feature's type that carry a **Repos:** line; resolves to their ids
+		sweeps: todo('sweeps'),
+```
+
 To let Waiting on you in the live views list Features, give the Tracker one more optional method. A Tracker without it builds as before, and Waiting on you says the Tracker cannot list Features.
 
 ```js
@@ -110,10 +122,10 @@ To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-
 		trusts: todo('trusts'),
 ```
 
-To let `nightjar ui` show a person's Shelf, the open Features assigned to them that carry no Signal ([ADR 0009](adr/0009-the-page-reads-the-tracker.md)), give the Tracker one more optional method. A Tracker without it builds as before, and the page says the Tracker cannot list the Shelf.
+To let `nightjar ui` show a person's Shelf, the open Features assigned to them that carry no Signal, a stray ready counting as none (`featureSignals` in `src/signals.ts`) ([ADR 0009](adr/0009-the-page-reads-the-tracker.md)), give the Tracker one more optional method. A Tracker without it builds as before, and the page says the Tracker cannot list the Shelf.
 
 ```js
-		// the open Features assigned to `person` that carry no Signal at all (read the names from
+		// the open Features assigned to `person` that carry no Signal, a stray ready counting as none (read the names from
 		// `signals`), most recently updated first, at most `max` of them (the page asks for 50), as
 		// { features: [{ id, title, body, hasTickets, updated }], total }: `hasTickets` says whether
 		// the Feature has Tickets, open or closed; `updated` is when it last changed, as an ISO time;
@@ -274,15 +286,27 @@ When a person squash-merges a draft and gives the Feature the Go again, the next
 		mergedPulls: todo('mergedPulls'),
 ```
 
+To fill the release cell of the Fleet's Sweep grid, give the Code host one more optional method. Without it the cell stays blank.
+
+```js
+		// Whether the merged pull request's commits are on the repo's newest release/ branch, read now:
+		// 'in release', 'not yet', or 'no release branch' when the repo has none. Read-only: it never
+		// cherry-picks a change into a release branch.
+		releaseState: todo('releaseState'),
+```
+
 To post the build's last Review as a code review, with a Review thread on the line of each issue, give the Code host one more optional method. Without it, Nightjar posts the Review as one plain comment, as it always has.
 
 ```js
-		// Posts `review` ({ verdict, summary, issues: [{ file, line?, problem }] }) on the head commit
-		// as one code review, and resolves to { url }, the posted review's link. Read the pull request's
-		// diff first: each issue whose file and line are on the new side of the diff starts a thread
-		// of its own on that line, two issues on one line two threads, whose first comment is
-		// threadText(issue). Every other issue (no line, a line or a file the diff lacks) goes in the
-		// top text, which is reviewText(review, thoseIssues, earlier). The verdict changes none of this:
+		// Posts `review` ({ verdict, summary, issues: [{ file, line?, problem, fix, axis }], axes }) on
+		// the head commit as one code review, and resolves to { url }, the posted review's link. Read
+		// the pull request's diff first: each issue whose file and line are on the new side of the diff
+		// starts a thread of its own on that line, two issues on one line two threads, whose first
+		// comment is threadText(issue), naming the issue's axis. Every other issue (no line, a line or
+		// a file the diff lacks) goes in the top text, which is reviewText(review, thoseIssues,
+		// earlier): the Standards and Spec axes side by side, each with its summary and its issues.
+		// Both mark an issue whose `fix` is "person" as a person's to settle. The verdict, which
+		// Nightjar sets to "approve" exactly when both axes finished with no issue, changes none of this:
 		// never approve or request changes. Before posting, resolve each unresolved thread for which
 		// resolvedByLaterReview(comments, signedInLogin) holds, without a reply in it, and pass the
 		// link of the last review postReview posted on this pull request as `earlier` (none for the

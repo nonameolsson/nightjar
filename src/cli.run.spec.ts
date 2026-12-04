@@ -201,15 +201,24 @@ describe('nightjar FEATURE that may not be claimed', () => {
 	it.each([
 		['assigned to someone else', { FAKE_GH_FEATURE_ASSIGNEE: 'bob' }, /#1 is not assigned to ann/],
 		['without the Go', { FAKE_GH_FEATURE_LABEL: 'ready-for-agent' }, /#1 does not carry the Go/],
-		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/]
-	])('refuses one %s, and touches nothing', (_name, extra, said) => {
-		const { nightjar, calls, sessions } = world();
-		const run = nightjar(['1'], extra);
-		expect(run.stderr).toMatch(said);
-		expect(run.status).toBe(2);
-		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
-		expect(sessions()).not.toContain('--session-id');
-	});
+		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/],
+		[
+			'whose Repo line names another repo',
+			{ FAKE_GH_FEATURE_BODY: '**Repo:** o/other' },
+			/#1 is skipped: its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`/
+		]
+	])(
+		'refuses one %s, and touches nothing',
+		(_name, extra, said) => {
+			const { nightjar, calls, sessions } = world();
+			const run = nightjar(['1'], extra);
+			expect(run.stderr).toMatch(said);
+			expect(run.status).toBe(2);
+			expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
+			expect(sessions()).not.toContain('--session-id');
+		},
+		30_000
+	);
 
 	it('says so when the Feature cannot be read', () => {
 		const { nightjar, calls } = world();
@@ -358,6 +367,38 @@ describe('nightjar --once', () => {
 	});
 });
 
+describe('nightjar --once and the Repo line', () => {
+	it('builds a Feature whose Repo line names the run’s repo, in any case, with or without the bold', () => {
+		const { nightjar } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: 'repo: O/R' });
+		expect(run.stdout).toContain('nightjar: #1: draft pull request https://github.com/o/r/pull/9');
+		expect(run.status).toBe(0);
+	});
+
+	it('skips a Feature that names another repo, with a reason naming both, and changes nothing', () => {
+		const { root, nightjar, calls, sessions } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: '**Repo:** o/other' });
+		expect(run.stdout).toContain(
+			'nightjar: skipped #1 One escape: its `**Repo:**` line names `o/other`, and this run builds in `o/r`'
+		);
+		expect(run.status).toBe(0);
+		expect(calls()).not.toMatch(/-X (POST|PATCH|PUT|DELETE)/);
+		expect(sessions()).not.toContain('--session-id');
+		expect(readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')).toMatch(
+			/"kind":"skipped","why":"its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`"/
+		);
+	});
+
+	it('hands back a Feature whose Repo line names no repo, and says so', () => {
+		const { nightjar, calls, sessions } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: '**Repo:**' });
+		expect(calls()).toContain('its `**Repo:**` line names no repo');
+		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels[\s\S]*needs-info/);
+		expect(sessions()).not.toContain('--session-id');
+		expect(run.stdout).not.toContain('draft pull request');
+	});
+});
+
 describe('nightjar --profile', () => {
 	it("gives the sessions that profile's config folder, and no token", () => {
 		const { env, nightjar } = world();
@@ -377,7 +418,7 @@ describe('nightjar --profile', () => {
 });
 
 describe('nightjar retro', () => {
-	// a ledger whose one line is a build of yesterday that failed, with its transcript, and the file the Retro writes today
+	// a ledger whose one line is a build of yesterday that failed, with its Transcript, and the file the Retro writes today
 	function failedYesterday(root: string) {
 		const factory = join(root, '.factory');
 		mkdirSync(join(factory, 'logs'), { recursive: true });
@@ -421,7 +462,7 @@ describe('nightjar retro', () => {
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
 
-		// the one Session got the failure and its transcript's end, on the review's tools and settings, at $3
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');

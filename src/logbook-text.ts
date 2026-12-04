@@ -1,7 +1,10 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
 import { stopClause } from './fix-stop.js';
-import type { LogbookEntry } from './logbook.js';
+import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
+import type { LogbookEntry, OwedWrite } from './logbook.js';
+import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
+import { untilText } from './status-note.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -40,7 +43,78 @@ const CONFLICT_FIX_END = {
 	diverged: 'set its merge aside'
 } as const;
 
+// A write the run owes, as a line says it.
+const OWED_TEXT: Readonly<Record<OwedWrite, string>> = {
+	note: 'Status note write',
+	signal: 'Signal write',
+	comment: 'comment',
+	working: 'removal of the working Signal'
+};
+
 const why = (text: string | undefined) => (text === undefined || text === '' ? '' : `: ${text}`);
+
+// A Review's issues, one to a line: where it sits, then what is wrong and who settles it.
+export const issuesText = (
+	issues: readonly {
+		readonly file: string;
+		readonly line?: number | undefined;
+		readonly problem: string;
+		readonly fix?: IssueFixer | undefined;
+	}[]
+) =>
+	issues
+		.map((i) => `${i.file}${i.line === undefined ? '' : `:${String(i.line)}`} ${problemText(i)}`)
+		.join('\n');
+
+// How one axis of a Review came out: approved, found issues, did not finish, was skipped (no Session ran), or was paused.
+export type AxisOutcome = 'approved' | 'changes' | 'unfinished' | 'skipped' | 'paused';
+
+export function axisOutcome(run: ReviewAxisRun): AxisOutcome {
+	if (run.skipped) return 'skipped';
+	if (run.entry !== undefined) {
+		if (run.entry.verdict === null) return 'unfinished';
+		return run.entry.verdict === 'approve' ? 'approved' : 'changes';
+	}
+	// with no verdict logged, as for a pause, the last Session's own line says
+	const last = run.sessions.at(-1)?.outcome ?? '';
+	if (last === 'approve') return 'approved';
+	if (last === 'changes') return 'changes';
+	return /^paused\b/.test(last) ? 'paused' : 'unfinished';
+}
+
+// One axis in a few words: "Standards: 2 issues", "Spec: approved", "Standards: skipped", "Spec: did not finish".
+export function axisText(run: ReviewAxisRun): string {
+	const name = AXIS_NAMES[run.axis];
+	switch (axisOutcome(run)) {
+		case 'approved':
+			return `${name}: approved`;
+		case 'changes':
+			return run.entry === undefined
+				? `${name}: asked for changes`
+				: `${name}: ${count(run.entry.issues.length, 'issue')}`;
+		case 'skipped':
+			return `${name}: skipped`;
+		case 'paused':
+			return `${name}: paused`;
+		case 'unfinished':
+			return `${name}: did not finish`;
+	}
+}
+
+// How a whole Review came out, as Nightjar decides it: approved only when every axis that ran approved, as asking for changes when one found an issue or did not finish, and did not finish when none did; a skipped axis holds nothing back.
+export function reviewOutcome(pass: ReviewPass): Exclude<AxisOutcome, 'skipped'> {
+	const ran = pass.axes.map(axisOutcome).filter((o) => o !== 'skipped');
+	if (ran.includes('paused')) return 'paused';
+	if (ran.every((o) => o === 'unfinished')) return 'unfinished';
+	return ran.every((o) => o === 'approved') ? 'approved' : 'changes';
+}
+
+export const REVIEW_TEXT: Readonly<Record<Exclude<AxisOutcome, 'skipped'>, string>> = {
+	approved: 'Review approved',
+	changes: 'Review asked for changes',
+	unfinished: 'Review did not finish',
+	paused: 'Review paused'
+};
 
 export function decisionText(entry: LogbookEntry, signals: SignalNames): DecisionText {
 	switch (entry.kind) {
@@ -96,19 +170,23 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 						: `Preflight answered ${entry.answer}${why(entry.why)}`
 			};
 		case 'review': {
+			// a Review logged before the axes names none; the views read the axes' entries as one Review, so this line is the entry on its own
+			const review = entry.axis === undefined ? 'Review' : `Review ${AXIS_NAMES[entry.axis]} axis`;
 			const verdict =
 				entry.verdict === 'approve'
-					? 'Review approved'
+					? `${review} approved`
 					: entry.verdict === 'changes'
-						? 'Review asked for changes'
-						: 'Review did not finish';
+						? `${review} asked for changes`
+						: `${review} did not finish`;
 			const line = `${verdict}${why(entry.summary ?? undefined)}`;
 			if (entry.issues.length === 0) return { line };
-			const issues = entry.issues
-				.map((i) => `${i.file}${i.line === undefined ? '' : `:${String(i.line)}`} ${i.problem}`)
-				.join('\n');
-			return { line, more: { label: count(entry.issues.length, 'issue'), text: issues } };
+			return {
+				line,
+				more: { label: count(entry.issues.length, 'issue'), text: issuesText(entry.issues) }
+			};
 		}
+		case 'reviewSkipped':
+			return { line: `Review ${AXIS_NAMES[entry.axis]} axis ${SKIPPED_TEXT}` };
 		case 'signal':
 			return {
 				line: `Signal \`${signals[entry.signal]}\` ${entry.on ? 'put on' : 'taken off'}`
@@ -118,7 +196,9 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				line: `${entry.created ? 'Draft pull request opened' : 'Draft pull request updated'}: ${entry.url}`
 			};
 		case 'paused':
-			return { line: `Paused${why(entry.why)}` };
+			return {
+				line: `Paused${entry.until === undefined ? '' : ` until ${untilText(entry.until)}`}${why(entry.why)}`
+			};
 		case 'feedbackRound': {
 			const commit = entry.commit === undefined ? '' : ` in commit ${entry.commit}`;
 			const line = `Feedback round ${FEEDBACK_END[entry.end]}${commit}${why(entry.why)}: ${String(entry.answered.length)} answered, ${String(entry.left.length)} left`;
@@ -161,9 +241,25 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `The Source ${entry.source} gave the standing Go and assigned it to ${entry.owner}`
 			};
+		case 'skipped':
+			return { line: `Skipped${why(entry.why)}` };
 		case 'handed':
 			return {
-				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
+				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}`
+			};
+		case 'owed':
+			return {
+				line: `The Tracker refused the ${OWED_TEXT[entry.what]}, so the run owes it${why(entry.why)}`
+			};
+		case 'paid':
+			return { line: `The run made the ${OWED_TEXT[entry.what]} it owed` };
+		case 'stranded':
+			return {
+				line: `Stranded: the run that took this Feature at ${untilText(entry.started)} ended without an outcome${why(entry.why)}. Handed back with \`${signals.needsInfo}\`; ${entry.pushed ? 'its branch was pushed' : 'nothing was pushed'}`
+			};
+		case 'stopped':
+			return {
+				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
 			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;

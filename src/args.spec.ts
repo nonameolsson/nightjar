@@ -37,6 +37,35 @@ describe('parseArgs', () => {
 		});
 	});
 
+	it('reads build as the verb of a build, and keeps the bare forms', () => {
+		expect(parseArgs(['build', '42'])).toEqual(parseArgs(['42']));
+		expect(parseArgs(['build', '#42', '--model', 'opus'])).toEqual({
+			mode: 'feature',
+			feature: '42',
+			useApiKey: false,
+			model: 'opus'
+		});
+		expect(parseArgs(['build', 'PROJ-123'])).toMatchObject({
+			mode: 'feature',
+			feature: 'PROJ-123'
+		});
+		expect(parseArgs(['build', '--once'])).toEqual(parseArgs(['--once']));
+		expect(parseArgs(['build', '--watch', '--poll', '45'])).toMatchObject({
+			mode: 'watch',
+			poll: 45
+		});
+		expect(parseArgs(['build'])).toBe('build needs a Feature, --watch or --once');
+		expect(parseArgs(['build', '1', '2'])).toBe(
+			'choose one of --watch, --once, a Feature and doctor'
+		);
+		expect(parseArgs(['build', '42', '--poll', '60'])).toBe('--poll goes with --watch only');
+		const alone =
+			'build goes with one Feature, --watch or --once, and not with doctor, retro or preflight';
+		expect(parseArgs(['build', 'doctor'])).toBe(alone);
+		expect(parseArgs(['build', 'retro'])).toBe(alone);
+		expect(parseArgs(['build', 'preflight', '42'])).toBe(alone);
+	});
+
 	it('reads --poll with --watch, and refuses it elsewhere or under 30', () => {
 		expect(parseArgs(['--watch', '--poll', '45'])).toEqual({
 			mode: 'watch',

@@ -1,0 +1,20 @@
+# The Fleet stops, retries and hands back a Build
+
+`nightjar ui` only read (docs/adr/0009): it never put on a Signal, assigned or commented, and a Session was stopped with Ctrl-C at the terminal. The Fleet exists so the person can find a stuck or failing Build and act on it within a minute; a page that can only point at the terminal and the Tracker cannot do that, and acting on builds from the page was the second gap in `docs/research/software-factory-feature-gaps.md`.
+
+So the Fleet has three actions on a Build, each the person's own press. **Stop** ends the Build's running Session and frees its Slot, keeps the Tickets already committed on the branch, throws the running Session's uncommitted work away, and puts needs a person on the Feature, so it waits on the person rather than falling back to the Shelf. **Retry** gives the Feature the Go again. **Hand back** puts needs a person on the Feature. Retry and Hand back are Signal writes in the person's own name, through the same `Tracker` interface the build loop uses. This supersedes ADR 0009's rule that the page never puts on a Signal; the rest of 0009 stands, and the page still never assigns, comments or moves a Tracker state (docs/adr/0002).
+
+## Considered Options
+
+- **Keep the page read only, each action a link to the Tracker or a line to paste in the terminal.** Rejected: it fails the one-minute goal, and stopping a Session cannot be done from the Tracker at all.
+- **Stop only, leaving the Go and needs a person to the Tracker.** Rejected: after a stop the person nearly always wants one of the other two, and a page that does half leaves them switching tools mid-act.
+
+## Consequences
+
+The page now accepts writes on localhost, so it must refuse a request from another site. Stop needs a way for the page to reach the run that holds the Slot.
+
+## Naming
+
+The buttons are labelled **Give the Go** (first written as Retry) and **Take over** (first written as Hand back), because Retry already means a Step or Session retry and Hand back reads as the person handing the work to Nightjar, when Nightjar is the one that hands back. The Build's state keeps the word Handed back. The text above keeps the names it was decided under.
+
+Give the Go and Take over are offered only on a Feature's latest Build, as they act on the Feature and not on the Build, and never on a Feature whose pull request has merged. Take over stays on a Draft opened Build: a Feature that needs a person is left alone by Nightjar, so it is how a person keeps a draft for themselves.

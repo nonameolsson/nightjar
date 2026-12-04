@@ -1,6 +1,13 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
 import { resumes } from './build-cost.js';
-import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
+import {
+	sessionsOfItems,
+	type LoggedSession,
+	type LogbookItem,
+	type LogbookView,
+	type ReviewPass
+} from './logbook-reader.js';
+import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escapeHtml as escape } from './markdown.js';
 import type { Building } from './status.js';
@@ -84,6 +91,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'setup':
 		case 'madeBySource':
 		case 'standingGo':
+		case 'skipped':
 			return 'start';
 		case 'preflight':
 			return 'preflight';
@@ -98,6 +106,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'stepVerdict':
 			return `step:${e.step}`;
 		case 'review':
+		case 'reviewSkipped':
 			return 'review';
 		case 'pullOpened':
 			return 'pull';
@@ -189,12 +198,28 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			return { state: 'neutral', said: e.end === 'diverged' ? 'set aside' : e.end };
 		case 'handed':
 			return { state: 'handed', said: 'with a person' };
+		case 'stopped':
+			return { state: 'handed', said: 'stopped by a person' };
 		case 'fault':
 			return { state: 'failed', said: 'stopped by a fault' };
 		case 'paused':
 			return { state: 'neutral', said: 'paused' };
 		default:
 			return null;
+	}
+}
+
+// How a Review of axes leaves the Review part: approved only when every axis that ran approved.
+function reviewStanding(pass: ReviewPass): { state: PartState; said: string } {
+	switch (reviewOutcome(pass)) {
+		case 'approved':
+			return { state: 'done', said: 'approved' };
+		case 'changes':
+			return { state: 'neutral', said: 'asked for changes' };
+		case 'paused':
+			return { state: 'neutral', said: 'paused' };
+		case 'unfinished':
+			return { state: 'failed', said: 'did not finish' };
 	}
 }
 
@@ -229,6 +254,14 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		if (item.kind === 'session') {
 			into(sessionKey(item.session, current, reviewed), item, at);
 			if (item.session.kind === 'review') reviewed = true;
+			return;
+		}
+		// a Review of axes is one item of the Review part, whose standing it sets
+		if (item.kind === 'review') {
+			into('review', item, at);
+			reviewed = true;
+			const part = parts.get('review');
+			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
 			return;
 		}
 		const e = item.entry;
@@ -301,8 +334,11 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	return all;
 }
 
-const sessionsIn = (part: Part) =>
-	part.items.flatMap(({ item }) => (item.kind === 'session' ? [item.session] : []));
+// The Sessions of a part, a Review's axes' too.
+const sessionsIn = (part: Part) => sessionsOfItems(part.items.map(({ item }) => item));
+
+// What a part went through, a Review of axes counting as one: its Sessions and its Reviews, not its decisions.
+const roundsIn = (part: Part) => part.items.filter(({ item }) => item.kind !== 'decision').length;
 
 const costOf = (sessions: readonly LoggedSession[]) =>
 	sessions.reduce((sum, s) => sum + s.costUsd, 0);
@@ -364,8 +400,8 @@ function roundsText(part: Part): string | null {
 		};
 		const rounds = [...count('quick', 'Quick round'), ...count('fix', 'fix round')];
 		if (rounds.length > 0) return rounds.join(', ');
-	} else if (sessions.length > 1) {
-		return `${String(sessions.length)} rounds`;
+	} else if (roundsIn(part) > 1) {
+		return `${String(roundsIn(part))} rounds`;
 	}
 	return part.visits > 1 ? `×${String(part.visits)} visits` : null;
 }
@@ -508,7 +544,7 @@ function legendHtml(): string {
 			'<ul class="wf-legend" aria-label="Legend">' +
 				item('live', 'Building now') +
 				item('done', 'Done') +
-				item('handed', 'Handed to a person') +
+				item('handed', 'Handed back') +
 				item('failed', 'Did not pass') +
 				item('neutral', 'Started or in between') +
 				'<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>' +
@@ -570,27 +606,34 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): string {
 	);
 }
 
-// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it.
+// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
 export function standingLine(
 	parts: readonly Part[],
 	book: LogbookView,
 	liveText: string | null,
 	said: (entry: LogbookEntry) => string,
 	ring = '',
-	answer = ''
+	answer = '',
+	stranded = ''
 ): string {
 	if (liveText !== null) {
 		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
 	}
+	// a run that took the Feature ended without an outcome: it waits on the person, whatever its last decision says
+	if (stranded !== '' && parts.length > 0)
+		return `<p class="lb-standing lb-is-handed">${stateIcon('handed')}<strong>Waiting on you</strong> <span>${stranded}</span></p>`;
 	const last = [...book.items]
 		.reverse()
 		.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))
-		.find((e) => ['handed', 'fault', 'thrownAway', 'pullOpened', 'paused'].includes(e.kind));
+		.find((e) =>
+			['handed', 'fault', 'thrownAway', 'pullOpened', 'paused', 'stopped'].includes(e.kind)
+		);
 	if (last === undefined || parts.length === 0) return '';
 	const standing = standingOf(last);
 	const state = standing?.state ?? 'neutral';
 	const label: Readonly<Record<string, string>> = {
 		handed: 'Waiting on you',
+		stopped: 'Stopped',
 		fault: 'Stopped',
 		thrownAway: 'Thrown away',
 		pullOpened: 'Pull request open',
@@ -607,7 +650,7 @@ export function aboutCard(
 	stamp: (at: string) => string,
 	building = false
 ): string {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
 	const started = decisions.find((e) => e.kind === 'buildStarted');
 	const pull = [...decisions].reverse().find((e) => e.kind === 'pullOpened');
@@ -633,10 +676,14 @@ export function aboutCard(
 			)
 		);
 	}
+	// a Review of axes is counted once, as one Review
 	const kinds = new Map<LoggedSession['kind'], { count: number; usd: number }>();
-	for (const s of sessions) {
-		const was = kinds.get(s.kind) ?? { count: 0, usd: 0 };
-		kinds.set(s.kind, { count: was.count + 1, usd: was.usd + s.costUsd });
+	for (const item of book.items) {
+		if (item.kind === 'decision') continue;
+		const kind = item.kind === 'session' ? item.session.kind : 'review';
+		const usd = sessionsOfItems([item]).reduce((sum, s) => sum + s.costUsd, 0);
+		const was = kinds.get(kind) ?? { count: 0, usd: 0 };
+		kinds.set(kind, { count: was.count + 1, usd: was.usd + usd });
 	}
 	const rows = [...kinds.entries()]
 		.map(
