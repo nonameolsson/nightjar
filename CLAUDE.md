@@ -12,7 +12,7 @@ Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement c
 
 Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise install`).
 
-- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background. Run it before a commit (in a Nightjar Session, see the last bullet).
+- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background as `npm run check > <file> 2>&1`, with nothing after it, so the task's exit code is the check's. Run it before a commit (in a Nightjar Session, see the last bullet).
 - `npm test`: every spec (Vitest). One file: `npx vitest run src/build.spec.ts`; one test: `npx vitest run src/build.spec.ts -t 'hands back a Ticket'`.
 - `npm run build`: compiles `src/` to `dist/`; `dist/cli.js` is the `nightjar` bin.
 - `npm run lint`, `npm run format`, `npm run typecheck`. Lint one file: `npx eslint src/ui.spec.ts`.
