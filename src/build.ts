@@ -2818,7 +2818,7 @@ const sameFailure = (a: CheckResult, b: CheckResult): boolean =>
 const minutesLeft = (now: () => Date, deadline: number | undefined) =>
 	deadline === undefined ? undefined : (deadline - now().getTime()) / 60_000;
 
-// A draft pull request a revisit pass takes: unengaged, and on a Feature of the person's that holds no Signal.
+// A draft pull request a revisit pass takes: unengaged, and on a Feature of the person's that holds no Signal (a stray ready counts as none).
 export interface RevisitedDraft {
 	readonly draft: NightjarDraft;
 	// the Feature its body's marker names

@@ -131,7 +131,7 @@ export interface Tracker {
 	trusts?(person: string): Promise<boolean>;
 	// optional, so a Tracker module written before it still loads: how many Tickets each Feature has and how many are closed; every id asked about is answered, null for one whose count cannot be read
 	ticketCounts?(featureIds: readonly ItemId[]): Promise<Map<ItemId, TicketCount | null>>;
-	// optional, so a Tracker module written before it still loads: `person`'s Shelf, the open Features assigned to them that carry no Signal, most recently updated first, at most `max` of them, with how many there are in all (docs/adr/0009)
+	// optional, so a Tracker module written before it still loads: `person`'s Shelf, the open Features assigned to them that carry no Signal (a stray ready counts as none), most recently updated first, at most `max` of them, with how many there are in all (docs/adr/0009)
 	shelf?(person: string, max: number): Promise<Shelf>;
 	// optional, so a Tracker module written before it still loads: writes the Feature's Status note (docs/adr/0012), `body` with its marker first. The first call comments as the signed-in person; each later one edits that same comment in place, which notifies no one. A comment by anyone else is never touched, marker or not.
 	statusNote?(id: ItemId, body: string): Promise<void>;
