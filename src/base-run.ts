@@ -12,6 +12,12 @@ export type BaseRun =
 			readonly reason: 'setup' | 'broken' | 'unnamed';
 	  };
 
+// The Base failures a check passed on: the tests, and the base commit whose Base run failed them.
+export interface BaseFailures {
+	readonly commit: string;
+	readonly tests: readonly string[];
+}
+
 export interface BaseRuns {
 	// The Base run of `base`: the one recorded, else the one in flight, awaited; else `run`'s, recorded once it ends. `shared` says another ask started it.
 	of(base: string, run: () => Promise<BaseRun>): Promise<{ run: BaseRun; shared: boolean }>;

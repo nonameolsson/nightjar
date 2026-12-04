@@ -73,7 +73,8 @@ import { readStatus, StatusFile, statusPath, type Named } from './status.js';
 import { pidAlive } from './status-reader.js';
 import { watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
-import { branchPushed, openWorktree, worktreesFor } from './worktree.js';
+import { branchPushed, openBaseWorktree, openWorktree, worktreesFor } from './worktree.js';
+import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
@@ -303,9 +304,13 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		clock,
 		ready.person.dailyUsd
 	);
+	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
+	const bases: BaseRuns[] = [];
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
+		const based = baseRuns(baseRunsPath(parts.root));
+		bases.push(based);
 		roots.set(parts.repo, parts.root);
 		const setup: Setup = {
 			root: parts.root,
@@ -357,6 +362,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// written on a terminal or not, as the ledger is
 			logbook: fileLogbook(parts.root),
 			openWorktree,
+			openBaseWorktree,
+			baseRuns: based,
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),
@@ -607,6 +614,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(await queue(queueDeps, args.mode === 'once'));
 	} finally {
 		unwatchStops();
+		for (const based of bases) based.drop();
 		// the redraws would keep the process alive; the block ends on "stopped"
 		status.doing({ kind: 'off' });
 		live?.stop();

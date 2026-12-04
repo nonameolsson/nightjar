@@ -24,7 +24,8 @@ import {
 	type FaultPlace,
 	type FaultRun
 } from './fault.js';
-import { pullChecksReport, testFile } from './gate.js';
+import { pullChecksReport, testFile, untimed } from './gate.js';
+import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
 	OUT_OF_REACH_FIX,
@@ -139,6 +140,8 @@ import {
 	SESSION_TRAILER,
 	TRAILER_PREFIX,
 	branchFor,
+	GitFailure,
+	type OpenBaseWorktree,
 	type OpenWorktree,
 	type Worktree
 } from './worktree.js';
@@ -238,6 +241,10 @@ export interface Deps {
 	readonly logbook: Logbook;
 	// opens the Feature's worktree: real git, or in memory
 	readonly openWorktree: OpenWorktree;
+	// opens the repo's base worktree, where a Base run checks a base commit: real git, or in memory
+	readonly openBaseWorktree: OpenBaseWorktree;
+	// the run's Base runs in this repo, one per base commit, which every Slot shares (src/base-run.ts)
+	readonly baseRuns: BaseRuns;
 	readonly now: () => Date;
 	// waits between the tries of a Session that failed for a passing reason; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -1104,6 +1111,8 @@ class FeatureRun {
 	// the failing tests a check showed that its re-run on the same commit did not, which the pull request's check section lists
 	private readonly flaky: { readonly ticket: ItemId | null; readonly tests: readonly string[] }[] =
 		[];
+	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
+	private readonly baseRed = new Map<string, Set<string>>();
 	private featureComments: Comment[] = [];
 	// the run's Feedback round that landed, whose feedback gets its replies after the push
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
@@ -1377,7 +1386,7 @@ class FeatureRun {
 			},
 			o
 		);
-		this.noteFlaky(o.ticket, ended);
+		this.noteCheck(o.ticket, ended);
 		return ended;
 	}
 
@@ -1819,13 +1828,23 @@ class FeatureRun {
 			},
 			o
 		);
-		this.noteFlaky(o.ticket, ended);
+		this.noteCheck(o.ticket, ended);
 		return ended;
 	}
 
-	// The tests a check showed red that its re-run did not, for the pull request's check section.
-	private noteFlaky(ticket: ItemId | null, ended: FixEnd): void {
+	// The tests a check showed red that its re-run did not, for the pull request's check section, and the Base failures a check passed on, for its Red on the base too section.
+	private noteCheck(ticket: ItemId | null, ended: FixEnd): void {
 		if (ended.flaky !== undefined) this.flaky.push({ ticket, tests: ended.flaky });
+		if (ended.base !== undefined) {
+			const tests = this.baseRed.get(ended.base.commit) ?? new Set<string>();
+			for (const test of ended.base.tests) tests.add(test);
+			this.baseRed.set(ended.base.commit, tests);
+		}
+	}
+
+	// The Base failures the Feature's checks passed on, by base commit; while any remain, the Feature is not complete.
+	private baseFailures(): BaseFailures[] {
+		return [...this.baseRed].map(([commit, tests]) => ({ commit, tests: [...tests] }));
 	}
 
 	// The check run again before a fix round, shown as the work it belongs to, with no round of its own.
@@ -1944,7 +1963,10 @@ class FeatureRun {
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
-		const complete = left.length === 0 && red === null && paused === null;
+		// every Ticket built and the check green, but for Base failures, which keep the Feature from complete
+		const whole = left.length === 0 && red === null && paused === null;
+		const onBase = this.baseFailures();
+		const complete = whole && onBase.length === 0;
 		const ids = done.map((t) => t.id);
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
@@ -1978,10 +2000,12 @@ class FeatureRun {
 			feature: this.feature,
 			check: this.setup.check,
 			complete,
+			whole,
 			done,
 			left,
 			red,
 			flaky: this.flaky,
+			onBase,
 			reviewSessions,
 			declined,
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
@@ -2169,10 +2193,12 @@ class FeatureRun {
 				left: this.answered.left.length
 			});
 		}
-		if (this.feature.lone === true) return 'Nightjar built this issue into a draft pull request.';
+		const redOnBase = this.baseRed.size === 0 ? '' : ', and the check is red on the base too';
+		if (this.feature.lone === true)
+			return `Nightjar built this issue into a draft pull request${redOnBase}.`;
 		const total = this.tickets.length;
 		const builtHere = this.tickets.filter((t) => this.built.has(t.id)).length;
-		return `Nightjar built ${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'} into a draft pull request.`;
+		return `Nightjar built ${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'} into a draft pull request${redOnBase}.`;
 	}
 
 	// The line the pull request body opens with: the one the Status note opens with when this run ends, from the same wording function. It follows the order `finish` chooses what the run ends in.
@@ -2335,7 +2361,7 @@ class FeatureRun {
 			},
 			o
 		);
-		this.noteFlaky(o.ticket, ended);
+		this.noteCheck(o.ticket, ended);
 		return ended;
 	}
 
@@ -2467,19 +2493,20 @@ const inChange = (test: string, changed: ReadonlySet<string>): boolean => {
 	return file === undefined || changed.has(file);
 };
 
-// The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, and it never runs on the base. `outside` is those tests when the re-run stays red, which the fix rounds tell the Session; `flaky` when it is green.
+// The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session, and `all` says every one of them is; `flaky` when it is green.
 async function rerunBeforeFixing(
 	ctx: FixContext,
 	o: FixWork,
-	check: CheckResult
+	check: CheckResult,
+	failing: readonly string[]
 ): Promise<{
 	readonly check: CheckResult;
 	readonly outside: readonly string[];
+	readonly all?: true;
 	readonly flaky?: readonly string[];
 	readonly halt?: Halt;
 }> {
 	const { deps, setup, tree } = ctx;
-	const failing = check.failing ?? [];
 	if (check.ok || check.broken === true || failing.length === 0) return { check, outside: [] };
 	const changed = new Set(await tree.branchFiles());
 	if (failing.some((test) => inChange(test, changed))) return { check, outside: [] };
@@ -2498,11 +2525,148 @@ async function rerunBeforeFixing(
 		return { check: again, outside: [], flaky: failing };
 	}
 	// the tests the fix rounds were handed as outside the change: the re-run's own, which is the report they get
+	const tests = again.failing ?? [];
+	const outside = tests.filter((test) => !inChange(test, changed));
+	const all = again.broken !== true && tests.length > 0 && outside.length === tests.length;
+	return { check: again, outside, ...(all ? { all: true as const } : {}) };
+}
+
+// What a check red only on Base failures ends as: passed, with no fix round.
+const GREEN: CheckResult = { ok: true, tail: '' };
+
+// The failing tests split by a Base run: `red`, the ones it failed too, the Base failures; `own`, the rest, the Feature's. A test's timings do not tell two runs of it apart.
+function byBase(failing: readonly string[], run: BaseRun | null): { red: string[]; own: string[] } {
+	const base = new Set(run?.outcome === 'red' ? run.tests.map(untimed) : []);
 	return {
-		check: again,
-		outside: (again.failing ?? []).filter((test) => !inChange(test, changed))
+		red: failing.filter((test) => base.has(untimed(test))),
+		own: failing.filter((test) => !base.has(untimed(test)))
 	};
 }
+
+// The check once on `commit`, in the base worktree, outside the sandbox (ADR 0005): setup first when the worktree is fresh or a file setup installs from changed. It gets no re-run, so a test the base fails once is the base's.
+async function checkBase(
+	deps: Pick<Deps, 'openBaseWorktree' | 'runSetup' | 'runCheck' | 'say'>,
+	setup: Setup,
+	commit: string
+): Promise<BaseRun> {
+	const none = (reason: 'setup' | 'broken' | 'unnamed'): BaseRun => ({
+		base: commit,
+		outcome: 'none',
+		reason
+	});
+	const short = commit.slice(0, 9);
+	let tree;
+	try {
+		tree = await deps.openBaseWorktree(setup.root, setup.worktrees, commit, setup.env);
+	} catch (fault) {
+		if (!(fault instanceof GitFailure)) throw fault;
+		deps.say(`base ${short}: the base worktree could not open: ${fault.message}`);
+		return none('broken');
+	}
+	const command = setup.setupCommand;
+	if (command !== undefined && (await tree.setupStatus()) !== 'done') {
+		deps.say(`base ${short}: setup: ${command}`);
+		const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+		if (!got.ok) return none('setup');
+		await tree.markSetUp();
+	}
+	deps.say(`base ${short}: running the check on the base`);
+	const check = await deps.runCheck(setup.check, tree.at.folder, envOf(setup));
+	if (check.ok) return { base: commit, outcome: 'green' };
+	if (check.broken === true) return none('broken');
+	const failing = check.failing ?? [];
+	return failing.length === 0 ? none('unnamed') : { base: commit, outcome: 'red', tests: failing };
+}
+
+// A piece of work's checks judged by the Base run of the base commit its branch holds (docs/adr/0029): a check red only on Base failures passes, and the Logbook records the first answer the work gets.
+class BaseJudge {
+	private commit: string | null = null;
+	// the Base run the work's checks are judged by, once it has one
+	run: BaseRun | null = null;
+
+	constructor(
+		private readonly ctx: FixContext,
+		private readonly o: FixWork
+	) {}
+
+	private async baseCommit(): Promise<string> {
+		this.commit ??= await this.ctx.tree.baseCommit();
+		return this.commit;
+	}
+
+	// Takes up a Base run another Ticket or Feature recorded with Base failures for the branch's base commit, once a check names failing tests.
+	async known(check: CheckResult): Promise<void> {
+		if (this.run !== null || !named(check)) return;
+		const got = this.ctx.deps.baseRuns.recorded(await this.baseCommit());
+		if (got?.outcome !== 'red') return;
+		this.run = got;
+		this.note(check, true);
+	}
+
+	// The Base run of the branch's base commit: the one recorded or in flight, else one run now.
+	async ask(check: CheckResult): Promise<void> {
+		const { deps, setup } = this.ctx;
+		const commit = await this.baseCommit();
+		const got = await deps.baseRuns.of(commit, () => checkBase(deps, setup, commit));
+		this.run = got.run;
+		this.note(check, got.shared);
+	}
+
+	split(check: CheckResult): { red: string[]; own: string[] } {
+		return byBase(check.failing ?? [], this.run);
+	}
+
+	// Red only on Base failures, which passes the check.
+	passes(check: CheckResult): boolean {
+		return named(check) && this.run?.outcome === 'red' && this.split(check).own.length === 0;
+	}
+
+	// Whether the base answered: it passes or fails each test.
+	get answered(): boolean {
+		return this.run !== null && this.run.outcome !== 'none';
+	}
+
+	// The check passed on Base failures: what the work's end carries.
+	failures(check: CheckResult): BaseFailures {
+		return { commit: this.run?.base ?? '', tests: this.split(check).red };
+	}
+
+	// Whether two red checks fail the Feature's own tests alike, the Base failures aside.
+	sameOwn(a: CheckResult, b: CheckResult): boolean {
+		const key = (c: CheckResult) => this.split(c).own.map(untimed).sort().join('\n');
+		return named(a) && named(b) && key(a) === key(b);
+	}
+
+	private noted = false;
+
+	private note(check: CheckResult, shared: boolean): void {
+		const run = this.run;
+		if (this.noted || run === null) return;
+		this.noted = true;
+		const { red } = this.split(check);
+		this.ctx.note({
+			kind: 'baseRun',
+			base: run.base,
+			outcome: run.outcome,
+			...(run.outcome === 'none' ? { reason: run.reason } : {}),
+			tests: run.outcome === 'red' ? [...run.tests] : [],
+			verdicts:
+				run.outcome === 'none'
+					? []
+					: (check.failing ?? []).map((test) => ({
+							test,
+							on: red.includes(test) ? ('base' as const) : ('feature' as const)
+						})),
+			shared,
+			...(this.o.ticket === null ? {} : { ticket: this.o.ticket }),
+			session: this.o.sessionId
+		});
+	}
+}
+
+// A red check that ran and names its failing tests.
+const named = (check: CheckResult): boolean =>
+	!check.ok && check.broken !== true && (check.failing ?? []).length > 0;
 
 // The check's result on a piece of work that was halted before the check ran; no caller reads it, as each looks at the halt first.
 const NOT_RUN: CheckResult = { ok: false, tail: 'the check did not run' };
@@ -2542,8 +2706,19 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	let rounds = 0;
 	// the limit that ended them with the check red, when one did
 	let cause: FixStop['cause'] | undefined;
+	// the Base failures of the branch's base commit, once known, pass a check red only on them
+	const judge = new BaseJudge(ctx, o);
+	const passed = (on: CheckResult): FixEnd => ({
+		check: GREEN,
+		spent,
+		summaries,
+		rounds,
+		base: judge.failures(on)
+	});
+	await judge.known(check);
+	if (judge.passes(check)) return passed(check);
 	// a failure outside the Feature's change may be a flake: the check runs once more before any round is spent
-	const reran = await rerunBeforeFixing(ctx, o, check);
+	const reran = await rerunBeforeFixing(ctx, o, check, judge.split(check).own);
 	if (reran.halt !== undefined) {
 		return { check: reran.check, spent, summaries, rounds, halt: reran.halt };
 	}
@@ -2551,8 +2726,17 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		return { check: reran.check, spent, summaries, rounds, flaky: reran.flaky };
 	}
 	check = reran.check;
-	// the failing tests outside the Feature's change that stayed red on the re-run, for the Session to fix only if its change caused them
-	const { outside } = reran;
+	await judge.known(check);
+	// a re-run still red only outside the change is checked on the base, which tells whose each failing test is
+	if (reran.all === true && judge.run === null) {
+		await judge.ask(check);
+		if (setup.signal?.aborted === true)
+			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+	}
+	if (judge.passes(check)) return passed(check);
+	// the failing tests outside the Feature's change that stayed red on the re-run: with the base's answer, only the ones it passes, which the Session's change caused; without one, for the Session to fix only if its change caused them
+	const own = new Set(judge.split(check).own);
+	const outside = judge.answered ? reran.outside.filter((test) => own.has(test)) : reran.outside;
 	// a check that could not run gets no fix round: no Session can mend the machine
 	for (let round = 1; !check.ok && check.broken !== true; round += 1) {
 		if (round > limits.fixRounds) {
@@ -2596,6 +2780,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 					round,
 					tail: report,
 					...(outside.length === 0 ? {} : { outside }),
+					...(judge.answered ? { onBase: { red: judge.split(check).red } } : {}),
 					budgetUsd: usd,
 					...(minutes === undefined ? {} : { minutes })
 				});
@@ -2656,8 +2841,9 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		const after = await quickThenCheck();
 		if (after.halt !== undefined) return { check, spent, summaries, rounds, halt: after.halt };
 		check = after.check;
-		// a round that leaves the failure the round before left changed nothing a further round could build on
-		if (sameFailure(before, check)) {
+		if (judge.passes(check)) return passed(check);
+		// a round that leaves the failure the round before left changed nothing a further round could build on; with Base failures, only the Feature's own tests count
+		if (judge.run?.outcome === 'red' ? judge.sameOwn(before, check) : sameFailure(before, check)) {
 			cause = 'same failure';
 			break;
 		}
@@ -4027,7 +4213,12 @@ function pullBody(p: {
 	tracker: Tracker;
 	feature: Feature;
 	check: string;
+	// every Ticket built, the check green and no Base failure left: the publish mark's complete
 	complete: boolean;
+	// every Ticket built and the check green, Base failures aside
+	whole: boolean;
+	// the Base failures the checks passed on, by base commit; while any remain the Feature is not complete
+	onBase: readonly BaseFailures[];
 	// in the order they were built, which is the order of the branch's commits
 	done: readonly Ticket[];
 	left: readonly Waiting[];
@@ -4054,7 +4245,7 @@ function pullBody(p: {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
 	const parts = [
 		p.headline,
-		`Nightjar built ${p.complete ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
+		`Nightjar built ${p.whole ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
 		`## Built\n\n${p.done.map((t) => `- ${ref(t.id)} ${t.title}`).join('\n')}`
 	];
 	if (p.note !== null) {
@@ -4084,6 +4275,7 @@ function pullBody(p: {
 			`## The check had a flake\n\n\`${p.check}\` was red on failing tests in files this Feature did not change, and green when it ran again on the same commit, so no fix round was spent on them:\n\n${lines.join('\n')}`
 		);
 	}
+	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
 	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref)}`);
 	if (p.paused)
 		parts.push(
@@ -4105,6 +4297,15 @@ function pullBody(p: {
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
 	parts.push(publishMark({ complete: p.complete, approved }));
 	return `${parts.join('\n\n')}${FOOTER}`;
+}
+
+// The draft's list of Base failures (docs/adr/0029): why it is not complete though every Ticket is built.
+function redOnBaseSection(check: string, onBase: readonly BaseFailures[]): string {
+	const lists = onBase.map(
+		(b) =>
+			`On the base commit \`${b.commit}\`, ${plural(b.tests.length, 'test')}:\n\n${b.tests.map((t) => `- ${t}`).join('\n')}`
+	);
+	return `## Red on the base too\n\n\`${check}\` fails these tests on the base commit this branch holds as well as on the branch, so no fix round was spent on them. The draft is not complete while they fail: it waits for a base that runs green.\n\n${lists.join('\n\n')}`;
 }
 
 const MARKER = /<!-- nightjar-feature: (\S+) -->/;
