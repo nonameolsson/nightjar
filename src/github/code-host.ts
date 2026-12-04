@@ -8,6 +8,7 @@ import type {
 	BotPull,
 	ChangeRequest,
 	CodeHost,
+	CommitCheckState,
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
@@ -473,6 +474,32 @@ export class GitHubCodeHost implements CodeHost {
 				? []
 				: [{ head: p.head.sha, mergeCommit: p.merge_commit_sha }]
 		);
+	}
+
+	// What the commit's check runs and commit statuses say, whatever pull request it is on, with a red one before a pending one (a failure already known does not wait for the rest), the same red conclusions the Pull checks show, and every page of both lists.
+	async commitChecks(commit: string): Promise<CommitCheckState> {
+		const path = `repos/${this.repo}/commits/${commit}`;
+		const short = commit.slice(0, 7);
+		const runs = await this.api.everyPage(
+			`read the check runs of ${short}`,
+			`${path}/check-runs?filter=latest`,
+			CheckRunsSchema,
+			(page) => page.check_runs
+		);
+		const statuses = await this.api.everyPage(
+			`read the commit statuses of ${short}`,
+			`${path}/status`,
+			StatusesSchema,
+			(page) => page.statuses
+		);
+		if (runs.length + statuses.length === 0) return 'none';
+		const red =
+			runs.some((r) => r.status === 'completed' && RED.has(r.conclusion ?? '')) ||
+			statuses.some((s) => s.state === 'failure' || s.state === 'error');
+		if (red) return 'failed';
+		const pending =
+			runs.some((r) => r.status !== 'completed') || statuses.some((s) => s.state === 'pending');
+		return pending ? 'pending' : 'passed';
 	}
 
 	async createDraft(request: DraftRequest): Promise<Pull> {

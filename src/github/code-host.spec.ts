@@ -631,3 +631,106 @@ describe('GitHubCodeHost follows a pull request that changed', () => {
 		expect(got[0]?.changesRequested.map((r) => r.author)).toEqual(['bea']);
 	});
 });
+
+describe('GitHubCodeHost.commitChecks', () => {
+	const COMMIT = 'abc1234def5678';
+	const world = () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		return { github, host: new GitHubCodeHost('o/r', github.gh, noGit) };
+	};
+	const run = (conclusion: string | null, name = 'test') => ({
+		name,
+		status: conclusion === null ? 'in_progress' : 'completed',
+		conclusion,
+		app: 'github-actions'
+	});
+
+	it('says none for a commit with no check run and no commit status', async () => {
+		const { host } = world();
+		expect(await host.commitChecks(COMMIT)).toBe('none');
+	});
+
+	it('says passed when every check run and status finished green, skipped or neutral', async () => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('success', 'test'));
+		github.checkRun(COMMIT, run('skipped', 'deploy'));
+		github.checkRun(COMMIT, run('neutral', 'size'));
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state: 'success' });
+		expect(await host.commitChecks(COMMIT)).toBe('passed');
+	});
+
+	it('says passed for a commit with a commit status and no check run', async () => {
+		const { github, host } = world();
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state: 'success' });
+		expect(await host.commitChecks(COMMIT)).toBe('passed');
+	});
+
+	it.each(['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required'])(
+		'says failed when a check run ended in %s',
+		async (conclusion) => {
+			const { github, host } = world();
+			github.checkRun(COMMIT, run('success', 'lint'));
+			github.checkRun(COMMIT, run(conclusion, 'test'));
+			expect(await host.commitChecks(COMMIT)).toBe('failed');
+		}
+	);
+
+	it.each(['failure', 'error'])('says failed when a commit status is %s', async (state) => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('success'));
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state });
+		expect(await host.commitChecks(COMMIT)).toBe('failed');
+	});
+
+	it('says pending while a check run has not finished', async () => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('success', 'lint'));
+		github.checkRun(COMMIT, run(null, 'test'));
+		expect(await host.commitChecks(COMMIT)).toBe('pending');
+	});
+
+	it('says pending while a commit status is pending', async () => {
+		const { github, host } = world();
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state: 'pending' });
+		expect(await host.commitChecks(COMMIT)).toBe('pending');
+	});
+
+	it('says failed, not pending, when one check is red while another still runs', async () => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('failure', 'test'));
+		github.checkRun(COMMIT, run(null, 'lint'));
+		expect(await host.commitChecks(COMMIT)).toBe('failed');
+	});
+
+	it('reads the commit it is given, with the check runs and statuses of that commit only', async () => {
+		const { github, host } = world();
+		github.checkRun('other', run('failure'));
+		github.checkRun(COMMIT, run('success'));
+		expect(await host.commitChecks(COMMIT)).toBe('passed');
+	});
+
+	it('reads every page of a commit with more than a hundred check runs', async () => {
+		const { github, host } = world();
+		for (let i = 0; i < 100; i += 1) github.checkRun(COMMIT, run('success', `job ${String(i)}`));
+		github.checkRun(COMMIT, run('failure', 'the hundred and first'));
+		expect(await host.commitChecks(COMMIT)).toBe('failed');
+	});
+
+	it('asks only through gh api, for the commit and nothing else', async () => {
+		const { github, host } = world();
+		await host.commitChecks(COMMIT);
+		expect(github.calls.map((c) => c.path)).toEqual([
+			`repos/o/r/commits/${COMMIT}/check-runs`,
+			`repos/o/r/commits/${COMMIT}/status`
+		]);
+	});
+
+	it('refuses with its own words when GitHub cannot answer, so a caller can say it cannot tell', async () => {
+		const host = new GitHubCodeHost(
+			'o/r',
+			() => Promise.resolve(failed('HTTP 404: No commit found')),
+			noGit
+		);
+		await expect(host.commitChecks(COMMIT)).rejects.toThrow(GitHubFailure);
+	});
+});

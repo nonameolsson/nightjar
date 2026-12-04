@@ -7,6 +7,7 @@ import {
 	fakeTrackerHarness
 } from '../fakes/harness.js';
 import { assignContract } from './assign.js';
+import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness } from './code-host.js';
 import { feedbackContract } from './feedback.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
@@ -56,7 +57,8 @@ describe('runContract', () => {
 			'Code host publish',
 			'Code host bot pull requests',
 			'Code host pull state',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 		expect(report.suites[0]?.results.map((r) => r.name)).toEqual(
 			trackerContract.map((c) => c.name)
@@ -102,6 +104,9 @@ describe('runContract', () => {
 		expect(report.suites[15]?.results.map((r) => r.name)).toEqual(
 			reviewThreadsContract.map((c) => c.name)
 		);
+		expect(report.suites[16]?.results.map((r) => r.name)).toEqual(
+			commitChecksContract.map((c) => c.name)
+		);
 		expect(report.failed).toBe(0);
 	});
 
@@ -116,6 +121,7 @@ describe('runContract', () => {
 				botPulls: _e,
 				pullState: _f,
 				postReview: _g,
+				commitChecks: _h,
 				...only
 			} = asFakeCodeHost(codeHost);
 			return { ...rest, codeHost: only };
@@ -139,7 +145,8 @@ describe('runContract', () => {
 			'Code host publish',
 			'Code host bot pull requests',
 			'Code host pull state',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -158,7 +165,8 @@ describe('runContract', () => {
 			'Code host publish',
 			'Code host bot pull requests',
 			'Code host pull state',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -177,7 +185,8 @@ describe('runContract', () => {
 			'Code host open pull requests',
 			'Code host bot pull requests',
 			'Code host pull state',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -486,7 +495,8 @@ describe('runContract', () => {
 			'Code host open pull requests',
 			'Code host publish',
 			'Code host pull state',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -505,7 +515,8 @@ describe('runContract', () => {
 			'Code host open pull requests',
 			'Code host publish',
 			'Code host bot pull requests',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -519,6 +530,37 @@ describe('runContract', () => {
 		const report = await runContract({ codeHostHarness: lacks });
 		expect(report.suites.map((s) => s.title)).not.toContain('Code host Review threads');
 		expect(report.failed).toBe(0);
+	});
+
+	it('runs no commitChecks suite over a Code host without the method, as a module written before it', async () => {
+		const lacks: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			const { commitChecks: _gone, ...without } = asFakeCodeHost(subject.codeHost);
+			return { ...subject, codeHost: without };
+		};
+		const report = await runContract({ codeHostHarness: lacks });
+		expect(report.suites.map((s) => s.title)).not.toContain('Code host commit checks');
+		expect(report.failed).toBe(0);
+	});
+
+	it('names a commitChecks that never reads a commit as failed', async () => {
+		const wrong: CodeHostHarness = async () => {
+			const subject = await fakeCodeHostHarness();
+			return {
+				...subject,
+				codeHost: Object.assign(subject.codeHost, { commitChecks: () => Promise.resolve('passed') })
+			};
+		};
+		const report = await runContract({ codeHostHarness: wrong });
+		const suite = report.suites.find((s) => s.title === 'Code host commit checks')?.results ?? [];
+		expect(suite).toHaveLength(commitChecksContract.length);
+		expect(suite.filter((r) => !r.ok).map((r) => r.name)).toEqual([
+			'says none for a commit no check has run on',
+			'says failed for a commit with a check that finished red',
+			'says pending for a commit whose checks have not all finished',
+			'reads the commit it is given, not another',
+			'follows the commit as its checks go on, and when they are run again'
+		]);
 	});
 
 	it('names a postReview that puts every issue in the top text', async () => {
@@ -569,7 +611,8 @@ describe('runContract', () => {
 			'Code host publish',
 			'Code host bot pull requests',
 			'Code host pull state',
-			'Code host Review threads'
+			'Code host Review threads',
+			'Code host commit checks'
 		]);
 	});
 

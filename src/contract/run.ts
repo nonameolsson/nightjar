@@ -1,6 +1,7 @@
 // Runs the contract suites with no test runner, so an installed Nightjar can check a repo's own Adapter.
 import { assignContract } from './assign.js';
 import type { ContractCase } from './case.js';
+import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness, type CodeHostSubject } from './code-host.js';
 import { feedbackContract } from './feedback.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
@@ -111,7 +112,7 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 // Whether the Code host has `method`; a harness that cannot build one has failed every case already.
 async function hasMethod(
 	harness: CodeHostHarness,
-	method: 'nightjarDrafts' | 'publish' | 'botPulls' | 'pullState' | 'postReview'
+	method: 'nightjarDrafts' | 'publish' | 'botPulls' | 'pullState' | 'postReview' | 'commitChecks'
 ): Promise<boolean> {
 	let subject: CodeHostSubject;
 	try {
@@ -147,7 +148,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, and the Review threads suite when it has postReview.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, and the commit checks suite when it has commitChecks.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = harnessOf(exports, 'trackerHarness');
 	const codeHost = harnessOf(exports, 'codeHostHarness');
@@ -210,6 +211,11 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		if (await hasMethod(codeHost as CodeHostHarness, 'postReview')) {
 			suites.push(
 				await runSuite('Code host Review threads', reviewThreadsContract, codeHost as never)
+			);
+		}
+		if (await hasMethod(codeHost as CodeHostHarness, 'commitChecks')) {
+			suites.push(
+				await runSuite('Code host commit checks', commitChecksContract, codeHost as never)
 			);
 		}
 	}
