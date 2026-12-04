@@ -143,6 +143,12 @@ function codeBlock(text: string): string {
 	return `${fence}\n${text}\n${fence}`;
 }
 
+// The end of some output as a code block, as a comment quotes it; empty when the output holds nothing.
+export function quotedOutput(output: string): string {
+	const excerpt = excerptOf(output);
+	return excerpt === '' ? '' : codeBlock(excerpt);
+}
+
 // What a new comment on a Feature or Ticket says when it needs a person (docs/adr/0012): it stands on its own, so the notification alone says what happened and what to do.
 export interface WaitingComment {
 	// a hidden line the comment opens with, by which Nightjar finds it again, such as the one on a Ticket's questions
@@ -168,11 +174,11 @@ export function waitingCommentText(c: WaitingComment): string {
 		parts.push(
 			c.pull.section === undefined
 				? `The pull request: ${c.pull.url}`
-				: `The full report is in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
+				: `More in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
 		);
 	} else {
-		const excerpt = c.output === undefined ? '' : excerptOf(c.output);
-		if (excerpt !== '') parts.push(codeBlock(excerpt));
+		const quoted = quotedOutput(c.output ?? '');
+		if (quoted !== '') parts.push(quoted);
 	}
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
