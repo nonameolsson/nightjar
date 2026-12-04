@@ -6,8 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
 import { OUTPUT_LIMIT } from './git.js';
 import {
+	BASE_WORKTREE,
 	branchFor,
 	branchPushed,
+	openBaseWorktree,
 	openWorktree,
 	worktreesFor,
 	type OpenWorktree,
@@ -160,6 +162,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.stepsDone()).toEqual(new Set());
 		expect(await tree.setupStatus()).toBe('fresh');
 		expect(world.left(tree)).toEqual([]);
+	});
+
+	it('names the base commit the branch holds, which a move of the base changes only once it is merged in', async () => {
+		const { world, branch, tree } = await fresh();
+		const held = await tree.baseCommit();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		world.moveBase('main', `moved-${branch.replace(/\W/g, '-')}.txt`, 'from the base\n');
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.baseCommit()).toBe(held);
+		await reopened.mergeBase();
+		await reopened.commitConflictFix(1, 'Took it.', 's2');
+		expect(await reopened.baseCommit()).not.toBe(held);
 	});
 
 	it('reads a file of the worktree, and says none when it has none', async () => {
@@ -694,6 +709,69 @@ describe('the git worktree setup', () => {
 		install(tree, 'node_modules');
 		rmSync(join(tree.at.folder, 'node_modules'), { recursive: true });
 		expect(await (await open()).setupStatus()).toBe('done');
+	});
+});
+
+describe('the base worktree', () => {
+	const root = () => join(repo, 'app');
+	const folders = () => join(repo, 'base-worktrees');
+	// a base branch of its own, with node_modules ignored, and the commit each change makes on it
+	const based = (() => {
+		let n = 0;
+		return () => {
+			const world = gitHarness();
+			const base = `based-${String((n += 1))}`;
+			const commit = (file: string, text: string) => {
+				world.moveBase(base, file, text);
+				return sh('--git-dir', join(repo, 'origin.git'), 'rev-parse', base);
+			};
+			return { commit, fetch: () => sh('-C', root(), 'fetch', '-q', 'origin', base) };
+		};
+	})();
+	const inBase = (folder: string, ...args: string[]) => sh('-C', folder, ...args);
+
+	it('is one folder beside the Feature worktrees, checked out detached at the base commit', async () => {
+		const { commit, fetch } = based();
+		const at = commit('.gitignore', 'node_modules/\n');
+		fetch();
+		const tree = await openBaseWorktree(root(), folders(), at, env);
+		expect(tree.at.folder).toBe(join(folders(), BASE_WORKTREE));
+		expect(inBase(tree.at.folder, 'rev-parse', 'HEAD')).toBe(at);
+		expect(() => inBase(tree.at.folder, 'symbolic-ref', '-q', 'HEAD')).toThrow();
+	});
+
+	it('is reused for another base commit, reset and cleaned of what the last Base run left', async () => {
+		const { commit, fetch } = based();
+		const first = commit('.gitignore', 'node_modules/\n');
+		const second = commit('b.txt', 'b\n');
+		fetch();
+		const tree = await openBaseWorktree(root(), folders(), first, env);
+		writeFileSync(join(tree.at.folder, 'left.txt'), 'by the check\n');
+		writeFileSync(join(tree.at.folder, '.gitignore'), 'changed\n');
+		const again = await openBaseWorktree(root(), folders(), second, env);
+		expect(again.at.folder).toBe(tree.at.folder);
+		expect(inBase(again.at.folder, 'rev-parse', 'HEAD')).toBe(second);
+		expect(inBase(again.at.folder, 'status', '--porcelain')).toBe('');
+		expect(existsSync(join(again.at.folder, 'left.txt'))).toBe(false);
+	});
+
+	it('runs setup again only when a file it installs from changed between base commits', async () => {
+		const { commit, fetch } = based();
+		const first = commit('.gitignore', 'node_modules/\n');
+		const readme = commit('README.md', 'not an input\n');
+		const lock = commit('package-lock.json', '{}\n');
+		fetch();
+		const tree = await openBaseWorktree(root(), folders(), first, env);
+		mkdirSync(join(tree.at.folder, 'node_modules'), { recursive: true });
+		writeFileSync(join(tree.at.folder, 'node_modules', 'pkg'), 'x\n');
+		await tree.markSetUp();
+		// what setup installed is ignored, so cleaning keeps it
+		expect(await (await openBaseWorktree(root(), folders(), readme, env)).setupStatus()).toBe(
+			'done'
+		);
+		expect(await (await openBaseWorktree(root(), folders(), lock, env)).setupStatus()).toBe(
+			'stale'
+		);
 	});
 });
 

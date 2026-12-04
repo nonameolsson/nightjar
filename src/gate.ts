@@ -204,7 +204,8 @@ const CLOCK = /(?<![:\w.])\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?(?![:\d])/g;
 const DURATION =
 	/\b\d+(?:\.\d+)?\s?(?:ns|µs|us|ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/gi;
 
-const untimed = (line: string) =>
+// A line without its clock times, dates and durations, so two runs of one test name it alike.
+export const untimed = (line: string) =>
 	line.replace(DATE, '#').replace(CLOCK, '#').replace(DURATION, '#').replace(/\s+/g, ' ').trim();
 
 // The failing tests, else the red stages, else the end of the output, each without its timings; sorted, so the order a run prints them in does not count.

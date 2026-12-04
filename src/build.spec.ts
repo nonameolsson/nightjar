@@ -92,7 +92,16 @@ import type { WorkflowConfig } from './workflow.js';
 import type { Served } from './serve.js';
 import type { Doing, Happened } from './status.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
-import { attemptBranch, branchFor, openWorktree, type OpenWorktree } from './worktree.js';
+import {
+	attemptBranch,
+	BASE_WORKTREE,
+	branchFor,
+	openBaseWorktree,
+	openWorktree,
+	type OpenWorktree
+} from './worktree.js';
+import { baseRuns, type BaseRuns } from './base-run.js';
+import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
@@ -198,6 +207,16 @@ interface World {
 	checkOutput: string | ((run: number) => string) | undefined;
 	// a failing check that never ran, as a missing command makes
 	checkBroken: boolean;
+	// the run's Base runs, which two builds on one world share as two Slots do
+	readonly baseRuns: BaseRuns;
+	// each check run in the base worktree, by its folder; never in `checks`
+	readonly baseChecks: string[];
+	// what the check prints on the base, read as a red check's is; unset, the base is green
+	baseOutput: string | undefined;
+	// the check on the base could not run
+	baseBroken: boolean;
+	// how setup ends in the base worktree
+	baseSetupOk: boolean;
 	setupOk: boolean;
 	// the Sessions this machine has not got, as a Session made on another machine is
 	readonly goneSessions: Set<string>;
@@ -390,6 +409,11 @@ function worldOf(o: {
 		checkOk: true,
 		checkOutput: undefined,
 		checkBroken: false,
+		baseRuns: baseRuns(),
+		baseChecks: [],
+		baseOutput: undefined,
+		baseBroken: false,
+		baseSetupOk: true,
 		setupOk: true,
 		goneSessions: new Set(),
 		doing: [],
@@ -507,6 +531,21 @@ function deps(world: World): Deps {
 				})
 		},
 		runCheck: (command, cwd, env) => {
+			// the check knows the tree it runs in: the base worktree answers as the base does
+			if (cwd === baseTree(world)) {
+				world.baseChecks.push(cwd);
+				if (world.baseBroken) {
+					return Promise.resolve({ ok: false, tail: 'sh: tsc: command not found', broken: true });
+				}
+				if (world.baseOutput === undefined) return Promise.resolve({ ok: true, tail: '' });
+				const red = gateReport(world.baseOutput, {}, () => null, CHECK_OUTPUT);
+				return Promise.resolve({
+					ok: false,
+					tail: red.report,
+					fingerprint: red.fingerprint,
+					failing: red.failing
+				});
+			}
 			world.checks.push({ command, cwd });
 			world.checkEnvs.push(env);
 			if (world.checkBroken) {
@@ -540,7 +579,8 @@ function deps(world: World): Deps {
 		},
 		runSetup: (command, cwd, env) => {
 			world.setups.push({ command, cwd, env });
-			return Promise.resolve({ ok: world.setupOk, tail: 'deps: registry unreachable' });
+			const ok = cwd === baseTree(world) ? world.baseSetupOk : world.setupOk;
+			return Promise.resolve({ ok, tail: 'deps: registry unreachable' });
 		},
 		serve: (command, cwd, _env, port): Promise<Served> => {
 			world.serves.push({ command, cwd, port });
@@ -556,6 +596,8 @@ function deps(world: World): Deps {
 		spend: world.spend,
 		logbook: world.logbook,
 		openWorktree: world.git ? openWorktree : world.trees.open,
+		openBaseWorktree: world.git ? openBaseWorktree : world.trees.openBase,
+		baseRuns: world.baseRuns,
 		sleep: (ms) => {
 			world.waits.push(ms);
 			return Promise.resolve();
@@ -592,6 +634,9 @@ const git = (world: World, cwd: string, ...args: string[]) =>
 	execFileSync('git', ['-C', cwd, ...args], { env: world.env, encoding: 'utf8' }).trim();
 
 const tree = () => join(base, 'worktrees', '1-one-escape');
+
+// the base worktree, where a Base run checks the base commit
+const baseTree = (world: World) => join(world.worktrees, BASE_WORKTREE);
 
 // What a scripted Session does in the worktree, and what a spec reads of it, over either adapter.
 function write(world: World, folder: string, file: string): void {
@@ -2206,6 +2251,253 @@ describe('buildFeature', () => {
 		await buildFeature(run.deps, setup(rerun), '1');
 		expect(flakes(rerun)).toMatchObject([{ tests: [OTHER_TEST] }]);
 		expect(askedOf(rerun, 'fix')).toEqual([]);
+	});
+
+	describe('the Base run', () => {
+		const baseRunsOf = (world: World) =>
+			world.logbook
+				.all()
+				.filter((e): e is Extract<LogbookEntry, { kind: 'baseRun' }> => e.kind === 'baseRun');
+		const BASE = 'origin/main@0';
+		const ANOTHER = 'src/another.spec.ts';
+		const ANOTHER_TEST = 'src/another.spec.ts > another > works';
+		// the check red on `output`, and the base on `base`, or green on null
+		const red = (world: World, output: string, base: string | null = output) => {
+			world.checkOk = false;
+			world.checkOutput = output;
+			world.baseOutput = base ?? undefined;
+		};
+		// a second Feature, with one Ticket, on the same base
+		const second = (world: World) => {
+			world.tracker.add({
+				id: '4',
+				title: 'Two escape',
+				assignees: ['ann'],
+				signals: ['go'],
+				children: ['5']
+			});
+			world.tracker.add({ id: '5', title: 'Escape twice', signals: ['ready'] });
+		};
+
+		it('passes a Ticket whose re-run stays red only on tests the base fails too, spends no fix round, and builds the next Ticket', async () => {
+			const world = makeWorld();
+			red(world, failingTest('other', '1.0s', OTHER));
+			const got = await buildFeature(deps(world), setup(world), '1');
+
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			expect(askedOf(world, 'fix')).toEqual([]);
+			// the check and its re-run for #2; #3's check is judged by the Base run already made
+			expect(world.checks).toHaveLength(3);
+			expect(world.baseChecks).toEqual([baseTree(world)]);
+			expect(baseRunsOf(world)).toEqual([
+				{
+					at: new Date(2026, 9, 30, 9).toISOString(),
+					feature: '1',
+					kind: 'baseRun',
+					base: BASE,
+					outcome: 'red',
+					tests: [OTHER_TEST],
+					verdicts: [{ test: OTHER_TEST, on: 'base' }],
+					shared: false,
+					ticket: '2',
+					session: 'session-1'
+				},
+				expect.objectContaining({ ticket: '3', shared: true })
+			]);
+			expect(stops(world)).toEqual([]);
+		});
+
+		it('opens one report Feature for a red base, however many Tickets and Features it passes, and closes it on a green base', async () => {
+			const world = makeWorld();
+			second(world);
+			let head = BASE;
+			const report = reportBaseRuns(world.baseRuns, {
+				tracker: world.tracker,
+				codeHost: world.host,
+				repo: 'o/app',
+				branch: 'main',
+				base: { head: () => Promise.resolve(head), contains: (a, of) => Promise.resolve(a === of) },
+				say: () => undefined
+			});
+			red(world, failingTest('other', '1.0s', OTHER));
+			await buildFeature(deps(world), setup(world), '1');
+			await buildFeature(deps(world), setup(world), '4');
+			await report.settled();
+			const reports = () =>
+				[...world.tracker.items.values()].filter((i) => i.body.includes(BASE_RED_MARKER));
+			expect(reports()).toHaveLength(1);
+			expect(reports()[0]?.body).toContain(BASE);
+			expect(reports()[0]?.body).toContain(OTHER_TEST);
+			expect(reports()[0]?.signals).toEqual([]);
+
+			// the base moves on and runs green: the store records it, and the report is closed
+			head = 'origin/main@1';
+			await world.baseRuns.of(head, () => Promise.resolve({ base: head, outcome: 'green' }));
+			await report.settled();
+			expect(reports().map((i) => i.open)).toEqual([false]);
+		});
+
+		it('runs the fix rounds on tests the base passes, and tells the Session the base passes them', async () => {
+			const world = makeWorld();
+			red(world, failingTest('other', '1.0s', OTHER), null);
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(world.baseChecks).toHaveLength(1);
+			expect(fixRoundsOf(world)).toEqual([1]);
+			expect(askedOf(world, 'fix')[0]).toMatchObject({
+				outside: [OTHER_TEST],
+				onBase: { red: [] }
+			});
+			expect(baseRunsOf(world)).toMatchObject([
+				{ outcome: 'green', verdicts: [{ test: OTHER_TEST, on: 'feature' }], shared: false }
+			]);
+			expect(world.host.pulls[0]?.body).toContain('## The check fails');
+			expect(world.host.pulls[0]?.body).not.toContain('Red on the base too');
+		});
+
+		it('judges each failing test on its own: the one the base passes gets the fix rounds, which name the other as already red', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			const both = [failingTest('other', '1.0s', OTHER), failingTest('another', '1.0s', ANOTHER)];
+			// the check and its re-run fail both; the round fixes the Feature's own
+			world.checkOutput = (run) => (run <= 2 ? both.join('\n') : (both[0] ?? ''));
+			world.baseOutput = both[0];
+			const got = await buildFeature(deps(world), setup(world), '1');
+
+			expect(fixRoundsOf(world)).toEqual([1]);
+			expect(askedOf(world, 'fix')[0]).toMatchObject({
+				outside: [ANOTHER_TEST],
+				onBase: { red: [OTHER_TEST] }
+			});
+			expect(baseRunsOf(world)[0]).toMatchObject({
+				verdicts: [
+					{ test: OTHER_TEST, on: 'base' },
+					{ test: ANOTHER_TEST, on: 'feature' }
+				]
+			});
+			// the round left only the Base failure, which passes the check
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		});
+
+		it('gives a new failing test on top of Base failures fix rounds naming them, and stops on the same failure of the Feature’s own tests alone', async () => {
+			const world = makeWorld();
+			world.checkOk = false;
+			const base = failingTest('other', '1.0s', OTHER);
+			const own = failingTest('a', '1.0s', 'ticket-3.txt');
+			// #2 passes on the Base failure; #3 adds a test in its own file, and its round leaves that test red while the Base failure happens not to show
+			world.checkOutput = (run) => (run <= 2 ? base : run === 3 ? `${base}\n${own}` : own);
+			world.baseOutput = base;
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(fixRoundsOf(world)).toEqual([1]);
+			const [round] = askedOf(world, 'fix');
+			expect(round?.onBase).toEqual({ red: [OTHER_TEST] });
+			expect(round?.outside).toBeUndefined();
+			expect(world.baseChecks).toHaveLength(1);
+			expect(stops(world)).toMatchObject([{ cause: 'same failure', rounds: 1, ticket: '3' }]);
+		});
+
+		it('runs no Base run on a check that names no failing test, or one in the Feature’s change', async () => {
+			const none = makeWorld();
+			red(none, 'build failed\nno test named');
+			await buildFeature(deps(none), setup(none), '1');
+			expect(none.baseChecks).toEqual([]);
+
+			const inside = makeWorld();
+			red(inside, failingTest('a'));
+			await buildFeature(deps(inside), setup(inside), '1');
+			expect(inside.baseChecks).toEqual([]);
+			expect(baseRunsOf(inside)).toEqual([]);
+		});
+
+		it.each([
+			['its setup fails', 'setup' as const],
+			['its check could not run', 'broken' as const],
+			['it names no failing test', 'unnamed' as const]
+		])(
+			'leaves the fix rounds as they were when the Base run gives no answer, as %s, and keeps that answer for the base commit',
+			async (_why, reason) => {
+				const world = makeWorld();
+				red(world, failingTest('other', '1.0s', OTHER));
+				world.baseSetupOk = reason !== 'setup';
+				world.baseBroken = reason === 'broken';
+				if (reason === 'unnamed') world.baseOutput = 'build failed\nno test named';
+				second(world);
+				const s = setup(world, { setupCommand: 'npm ci' });
+				await buildFeature(deps(world), s, '1');
+				await buildFeature(deps(world), s, '4');
+
+				// today's rounds: the tests outside the change, with no word from the base
+				expect(askedOf(world, 'fix')[0]?.outside).toEqual([OTHER_TEST]);
+				expect(askedOf(world, 'fix')[0]?.onBase).toBeUndefined();
+				// one try at the base commit serves both Features
+				expect(world.baseChecks).toHaveLength(reason === 'setup' ? 0 : 1);
+				expect(world.setups.filter((r) => r.cwd === baseTree(world))).toHaveLength(1);
+				expect(baseRunsOf(world)).toMatchObject([
+					{ outcome: 'none', reason, verdicts: [], shared: false, feature: '1' },
+					{ outcome: 'none', reason, shared: true, feature: '4' }
+				]);
+			}
+		);
+
+		it('runs one Base run for two Features on one base commit, one after the other or started together', async () => {
+			const after = makeWorld();
+			red(after, failingTest('other', '1.0s', OTHER));
+			second(after);
+			await buildFeature(deps(after), setup(after), '1');
+			await buildFeature(deps(after), setup(after), '4');
+			expect(after.baseChecks).toHaveLength(1);
+			expect(askedOf(after, 'fix')).toEqual([]);
+
+			const together = makeWorld();
+			red(together, failingTest('other', '1.0s', OTHER));
+			second(together);
+			const d = deps(together);
+			await Promise.all([
+				buildFeature(d, setup(together), '1'),
+				buildFeature(d, setup(together), '4')
+			]);
+			expect(together.baseChecks).toHaveLength(1);
+			expect(askedOf(together, 'fix')).toEqual([]);
+			expect(
+				baseRunsOf(together)
+					.filter((e) => !e.shared)
+					.map((e) => e.feature)
+			).toHaveLength(1);
+		});
+
+		it('checks the base commit the branch holds in the base worktree, over real git', async () => {
+			const world = makeGitWorld();
+			red(world, failingTest('other', '1.0s', OTHER));
+			const got = await buildFeature(deps(world), setup(world), '1');
+
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			expect(world.baseChecks).toEqual([baseTree(world)]);
+			const held = git(world, tree(), 'merge-base', 'HEAD', 'origin/main');
+			expect(git(world, baseTree(world), 'rev-parse', 'HEAD')).toBe(held);
+			expect(baseRunsOf(world)[0]).toMatchObject({ base: held, outcome: 'red' });
+		});
+
+		it('publishes a Feature that ends with Base failures as not complete, with a Red on the base too section and the Status note’s headline, hands nothing back, and runs its Review', async () => {
+			const world = makeWorld();
+			red(world, failingTest('other', '1.0s', OTHER));
+			await buildFeature(deps(world), setup(world), '1');
+
+			const body = world.host.pulls[0]?.body ?? '';
+			expect(publishMarkOf(body)).toEqual({ complete: false, approved: true });
+			const section = body.split('## Red on the base too')[1]?.split('\n## ')[0] ?? '';
+			expect(section).toContain(`\`${BASE}\``);
+			expect(section).toContain(`- ${OTHER_TEST}`);
+			expect(body).toContain('Nightjar built all of');
+			expect(body).not.toContain('## The check fails');
+			const headline =
+				'**Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request, and the check is red on the base too.';
+			expect(body.split('\n')[0]).toBe(headline);
+			expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(world.tracker.signalsOf('1')).not.toContain('human');
+			expect(askedOf(world, 'review')).toHaveLength(1);
+		});
 	});
 
 	it('writes no stop when the fix rounds end on a green check, or on a check that could not run', async () => {

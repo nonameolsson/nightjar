@@ -83,6 +83,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const ticketCounts = tracker.ticketCounts?.bind(tracker);
 	const shelf = tracker.shelf?.bind(tracker);
 	const statusNote = tracker.statusNote?.bind(tracker);
+	const closeFeature = tracker.closeFeature?.bind(tracker);
+	const rewriteFeature = tracker.rewriteFeature?.bind(tracker);
 	const account = tracker.account?.bind(tracker);
 	return {
 		me: () => tracker.me(),
@@ -103,6 +105,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(ticketCounts === undefined ? {} : { ticketCounts }),
 		...(shelf === undefined ? {} : { shelf }),
 		...(statusNote === undefined ? {} : { statusNote }),
+		...(closeFeature === undefined ? {} : { closeFeature }),
+		...(rewriteFeature === undefined ? {} : { rewriteFeature }),
 		...(account === undefined ? {} : { account }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};

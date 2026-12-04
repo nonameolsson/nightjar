@@ -184,6 +184,10 @@ _Avoid_: baseline, main check, control run
 The failing tests the Base run shows on one base commit. A check whose only failing tests are Base failures passes without a fix round, but the Feature is not complete while any remain: its draft lists them, and it builds on until a later base runs green. A base that has Base failures is told to a person once per repo, not once per Feature.
 _Avoid_: known failures, pre-existing failures, main failures, red base (as a noun for the tests)
 
+**Report Feature**:
+The one Feature per repo that tells a person the base is red: made by Nightjar through the Tracker's `createFeature`, with no Go and no Signal, carrying the hidden marker `<!-- nightjar:base-red -->`, found again by that marker and rewritten as the base commit or the failing tests change. Its body names the base commit, the Base failures and what the Code host's checks say of that commit. It is closed when a Base run on the base branch's head is green, unless it carries the Go (a person's Feature then).
+_Avoid_: alert, base-red issue, base report
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build

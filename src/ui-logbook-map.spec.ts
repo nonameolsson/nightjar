@@ -98,6 +98,26 @@ describe('a Ticket that needed a Quick round', () => {
 		]);
 	});
 
+	it('keeps a Base run decision in its Ticket, which goes on to be built', () => {
+		const based = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({
+				kind: 'baseRun',
+				base: 'abc',
+				outcome: 'red',
+				tests: ['src/a.spec.ts > one'],
+				verdicts: [{ test: 'src/a.spec.ts > one', on: 'base' }],
+				shared: false,
+				ticket: '1'
+			}),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		expect(shape(based)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 4 }
+		]);
+	});
+
 	it('shows a running check re-run in its Ticket', () => {
 		const live: Building = {
 			kind: 'building',

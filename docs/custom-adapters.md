@@ -150,6 +150,33 @@ To let Nightjar keep one Status note on each Feature ([ADR 0012](adr/0012-one-st
 		statusNote: todo('statusNote'),
 ```
 
+To let Nightjar close a Feature it made as done, such as the one that reports a red base ([ADR 0029](adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)), give the Tracker one more optional method. A Tracker without it builds as before, and a Feature Nightjar would have closed stays open: Nightjar rewrites it to say what changed, and a person closes it.
+
+```js
+		// closes the Feature as done, not as ruled out: the way a person closes an item that is
+		// finished. GitHub closes the issue as completed; Azure DevOps moves the work item to the
+		// state of its type that its process files under Completed. Never "not planned" or
+		// Removed, which say the work was dropped. Change nothing else on the item and nothing on
+		// its Tickets. Closing one that is already closed is no fault and leaves it as it is, so a
+		// Feature a person ruled out stays ruled out. Once closed it is no longer among the open
+		// Features `assignedFeatures`, `waitingOn` and `shelf` list. Throw when the Tracker
+		// refuses, so the caller can say the Feature is still open.
+		closeFeature: todo('closeFeature'),
+```
+
+Nightjar calls it only on a Feature it made itself, found by its marker. It is the one place Nightjar sets a Tracker state, and only to the completed one ([ADR 0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
+
+To let Nightjar keep the report of a red base up to date, give the Tracker one more optional method. A Tracker without it leaves the report with the text it was made with, so it can go stale; Nightjar then says so in the run's output.
+
+```js
+		// rewrites the title and body of a Feature Nightjar made, in place: the body is Markdown, as
+		// `createFeature` takes it. Change nothing else on the item (no Signal, assignee, state or
+		// Ticket), and nothing on any other item. Throw when the Tracker refuses.
+		rewriteFeature: todo('rewriteFeature'),
+```
+
+The report is found again by `featuresFrom('base-red')`, so a Tracker that reports the report needs `createFeature` and `featuresFrom` too.
+
 To let a client of the run state check that the run builds for the person it shows ([ADR 0015](adr/0015-a-client-reads-run-state-through-the-exported-reader.md)), give the Tracker one more optional method. A Tracker without it builds as before: the run records the name `me` gives, with an id of `null`, and a client compares by name.
 
 ```js
@@ -295,6 +322,20 @@ To fill the release cell of the Fleet's Sweep grid, give the Code host one more 
 		releaseState: todo('releaseState'),
 ```
 
+To tell whether the Code host's own checks pass on one commit, give the Code host one more optional method. The report of a red base (ADR 0029) uses it: when a Base run finds the check red on the base commit, the report says whether the Code host's checks pass on that same commit, which tells a failure only this machine has (an OS limit, a tool version) from a red base. Without it the report says only that the base is red here, and claims nothing about the Code host's checks.
+
+```js
+		// What the Code host's own checks say of `commit`, read now, whatever pull request it is on:
+		//   'passed'  every check finished green, skipped or neutral
+		//   'failed'  a check finished red, even while others still run
+		//   'pending' none is red and one has not finished
+		//   'none'    the Code host has no check on the commit
+		// Read-only. Reject when the commit cannot be read.
+		commitChecks: todo('commitChecks'),
+```
+
+Its absence means "can't tell": a caller never reads a Code host without `commitChecks` as having green checks, and a read that rejects counts the same. Azure Repos leaves it out. GitHub answers from the commit's check runs (the latest of each) and its commit statuses, with the red conclusions its Pull checks show: `failure`, `timed_out`, `cancelled`, `startup_failure` and `action_required`, and a status of `failure` or `error`. The contract suite for `commitChecks` has the Code host's checks reach each state, so the harness's `drafts` world needs `commitChecks(commit, state)` ([Test the module](#test-the-module)).
+
 To post the build's last Review as a code review, with a Review thread on the line of each issue, give the Code host one more optional method. Without it, Nightjar posts the Review as one plain comment, as it always has.
 
 ```js
@@ -346,7 +387,7 @@ export async function trackerHarness(world) {
 }
 ```
 
-`codeHostHarness` is the same idea for a Code host: it takes no world and returns `{ codeHost, base, commit, branch, pull, close }`. A Code host with `nightjarDrafts` also returns `drafts`, what happens to a pull request outside Nightjar for the case to read back: `checks(pull, { pending, failed })` sets the Pull checks on its head commit, `passed(pull)` finishes one Pull check green on it, `engage(pull)` has another account comment on it, `ready(pull)` marks it ready for review and `closePull(pull)` closes it. A Code host with `botPulls` also gives `drafts.fork(pull)`, which moves the pull request's head branch to a fork. A Code host with `pullState` also gives `drafts.merge(pull)`, which merges it, closing it, and `commit(message)` takes the message of the commit to make. A Code host with `feedback` and `reply` adds a `bench`, `{ give, thread }`: `give(pull, given)` puts feedback on a pull request the way a person or a check on your host would, and resolves to the id `feedback` reads it back by; `thread(pull, id)` resolves to the bodies of the replies in the thread of line comment `id`. A `given` says its `kind`, who said it (`author`, or the `name` of a check), its `body` (a check's `output`), and whether your host would trust it (`trusted`); a line comment has `on: { path, line }`, with a `line` of `null` for a line the head commit lost, and a check has a `conclusion`. A Code host with `openPulls` gives both `drafts` and `bench`; its review `given` may say `changes: true`, a review that requests changes, and its `commit(message)` takes the message of the commit to make, each commit made on the ones before it. A Code host with `publish` needs nothing more: its suite reads `draft` from `pull(pull)`, so that must say what your host shows. A Code host with `postReview` adds `reviews`, a `ReviewBench`: `diff(pull, files)` makes the pull request's diff hold, for each `{ path, hunks: [{ from, to }] }`, lines `from` to `to` of the file's new side; `reviews(pull)` resolves to the reviews posted on it, oldest first, each `{ url, body }` with its top text; `threads(pull)` to the threads on lines of its diff, oldest first, each `{ id, path, line, comments: [{ author, body }], resolved }`; and `reply(pull, threadId, { author, body, trusted })` has someone other than the signed-in account reply in a thread, resolving to the id `feedback` reads the reply back by. The types are `TrackerHarness` and `CodeHostHarness`, with the `World*`, `DraftsWorld`, `PullView`, `FeedbackBench`, `ReviewBench`, `DiffFile`, `ShownReview`, `ShownThread` and `Given` types they use, exported from `@nonameolsson/nightjar`. `src/fakes/harness.ts` in this repo holds a complete pair for the in-memory fakes.
+`codeHostHarness` is the same idea for a Code host: it takes no world and returns `{ codeHost, base, commit, branch, pull, close }`. A Code host with `nightjarDrafts` also returns `drafts`, what happens to a pull request outside Nightjar for the case to read back: `checks(pull, { pending, failed })` sets the Pull checks on its head commit, `passed(pull)` finishes one Pull check green on it, `engage(pull)` has another account comment on it, `ready(pull)` marks it ready for review and `closePull(pull)` closes it. A Code host with `botPulls` also gives `drafts.fork(pull)`, which moves the pull request's head branch to a fork. A Code host with `pullState` also gives `drafts.merge(pull)`, which merges it, closing it, and `commit(message)` takes the message of the commit to make. A Code host with `commitChecks` also gives `drafts.commitChecks(commit, state)`, which has the Code host's own checks on that commit (one the case pushed, named as `commit()` resolves it) reach `state`: `'passed'`, `'failed'`, `'pending'` or `'none'`. A Code host with `feedback` and `reply` adds a `bench`, `{ give, thread }`: `give(pull, given)` puts feedback on a pull request the way a person or a check on your host would, and resolves to the id `feedback` reads it back by; `thread(pull, id)` resolves to the bodies of the replies in the thread of line comment `id`. A `given` says its `kind`, who said it (`author`, or the `name` of a check), its `body` (a check's `output`), and whether your host would trust it (`trusted`); a line comment has `on: { path, line }`, with a `line` of `null` for a line the head commit lost, and a check has a `conclusion`. A Code host with `openPulls` gives both `drafts` and `bench`; its review `given` may say `changes: true`, a review that requests changes, and its `commit(message)` takes the message of the commit to make, each commit made on the ones before it. A Code host with `publish` needs nothing more: its suite reads `draft` from `pull(pull)`, so that must say what your host shows. A Code host with `postReview` adds `reviews`, a `ReviewBench`: `diff(pull, files)` makes the pull request's diff hold, for each `{ path, hunks: [{ from, to }] }`, lines `from` to `to` of the file's new side; `reviews(pull)` resolves to the reviews posted on it, oldest first, each `{ url, body }` with its top text; `threads(pull)` to the threads on lines of its diff, oldest first, each `{ id, path, line, comments: [{ author, body }], resolved }`; and `reply(pull, threadId, { author, body, trusted })` has someone other than the signed-in account reply in a thread, resolving to the id `feedback` reads the reply back by. The types are `TrackerHarness` and `CodeHostHarness`, with the `World*`, `DraftsWorld`, `PullView`, `FeedbackBench`, `ReviewBench`, `DiffFile`, `ShownReview`, `ShownThread` and `Given` types they use, exported from `@nonameolsson/nightjar`. `src/fakes/harness.ts` in this repo holds a complete pair for the in-memory fakes.
 
 Then run, from the repo:
 
@@ -354,7 +395,7 @@ Then run, from the repo:
 nightjar contract ./tools/my-tracker.contract.js
 ```
 
-The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, and the Review threads suite (`reviewThreadsContract`) when it has `postReview`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
+The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, the Review threads suite (`reviewThreadsContract`) when it has `postReview`, and the `commitChecks` suite (`commitChecksContract`) when it has `commitChecks`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
 
 ```
 Tracker contract
@@ -367,6 +408,8 @@ Tracker contract
 12 of 12 behaviours fail.
 ```
 
-Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract` and `reviewThreadsContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
+Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract`, `reviewThreadsContract` and `commitChecksContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
+
+A Tracker with `closeFeature` runs the `closeFeatureContract` suite too; one without it skips it.
 
 Check an Adapter before its first build, and again whenever you change it.

@@ -1,8 +1,8 @@
 // What the Azure Boards Tracker does beyond the contract, over a fake Azure DevOps.
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
-import { AzureDevOpsApi } from './api.js';
-import { FakeAzureDevOps } from './fake-azure-devops.js';
+import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
+import { FakeAzureDevOps, type FakeProcess } from './fake-azure-devops.js';
 import { AzureBoardsTracker } from './tracker.js';
 
 const ANN = 'ann@contoso.com';
@@ -224,5 +224,136 @@ describe('AzureBoardsTracker', () => {
 		ado.workItem({ type: 'Epic', title: 'Done', description: '**Repos:** app', closed: true });
 		ado.workItem({ type: 'Feature', title: 'A Feature', description: '**Repos:** app' });
 		expect(await tracker.sweeps()).toEqual([String(first), String(second)]);
+	});
+
+	describe('closeFeature', () => {
+		const stateOfAfterClosing = async (
+			process: FakeProcess,
+			type: string
+		): Promise<[string | undefined, boolean]> => {
+			const { ado, tracker } = setUp();
+			ado.process = process;
+			const id = ado.workItem({ type, title: 'Base is red', state: 'New' });
+			await tracker.closeFeature(String(id));
+			return [ado.stateOf(id), ado.isClosed(id)];
+		};
+
+		it("moves the work item to its type's completed state, and Azure DevOps stamps it closed", async () => {
+			expect(await stateOfAfterClosing({ system: 'Agile' }, 'Feature')).toEqual(['Closed', true]);
+			expect(await stateOfAfterClosing({ system: 'Scrum' }, 'Feature')).toEqual(['Done', true]);
+			expect(await stateOfAfterClosing({ system: 'Scrum' }, 'Product Backlog Item')).toEqual([
+				'Done',
+				true
+			]);
+			expect(await stateOfAfterClosing({ system: 'CMMI' }, 'Requirement')).toEqual([
+				'Closed',
+				true
+			]);
+			expect(await stateOfAfterClosing({ system: 'Basic' }, 'Issue')).toEqual(['Done', true]);
+			expect(
+				await stateOfAfterClosing({ inherited: 'Fabrikam', from: 'Scrum' }, 'Feature')
+			).toEqual(['Done', true]);
+		});
+
+		it('reads the completed state from the work item type, the one whose category is Completed', async () => {
+			const { ado, tracker } = setUp();
+			ado.setStates('Feature', [
+				{ name: 'Proposed', category: 'Proposed' },
+				{ name: 'Shipped', category: 'Completed' },
+				{ name: 'Cut', category: 'Removed' }
+			]);
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			await tracker.closeFeature(String(id));
+			expect(ado.stateOf(id)).toBe('Shipped');
+			// it is never moved to Removed, which rules the item out
+			expect(ado.asked.map((c) => [c.method, c.body])).toContainEqual([
+				'PATCH',
+				[{ op: 'add', path: '/fields/System.State', value: 'Shipped' }]
+			]);
+		});
+
+		it('changes nothing else on the work item and nothing on any other', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({
+				type: 'Feature',
+				title: 'Base is red',
+				assignedTo: ANN,
+				tags: ['someday']
+			});
+			const other = ado.workItem({ type: 'Feature', title: 'Another' });
+			await tracker.closeFeature(String(id));
+			expect(ado.tagsOf(id)).toEqual(['someday']);
+			expect(ado.stateOf(other)).toBe('New');
+			expect(ado.isClosed(other)).toBe(false);
+		});
+
+		it('leaves a work item already in a closed state as it is, and sends no change', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Done', state: 'Removed', closed: true });
+			await tracker.closeFeature(String(id));
+			expect(ado.stateOf(id)).toBe('Removed');
+			expect(ado.asked.filter((c) => c.method === 'PATCH')).toEqual([]);
+		});
+
+		it('is a fault, naming the type, when the type has no completed state', async () => {
+			const { ado, tracker } = setUp();
+			ado.setStates('Feature', [{ name: 'New', category: 'Proposed' }]);
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			await expect(tracker.closeFeature(String(id))).rejects.toThrow(
+				/Feature has no completed state/
+			);
+			expect(ado.stateOf(id)).toBe('New');
+		});
+
+		it('is a fault, naming the work item, when Azure DevOps refuses the change', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			ado.failNext(/workitems\/1\?/, 403);
+			const closing = tracker.closeFeature(String(id));
+			await expect(closing).rejects.toThrow(AzureDevOpsFailure);
+			await expect(closing).rejects.toThrow(/set work item 1 to Closed/);
+			expect(ado.isClosed(id)).toBe(false);
+		});
+
+		it('refuses an id that is no work item number', async () => {
+			const { tracker } = setUp();
+			await expect(tracker.closeFeature('PROJ-1')).rejects.toThrow(AzureDevOpsFailure);
+		});
+	});
+	describe('rewriteFeature', () => {
+		it('rewrites the title and description as Markdown, and leaves the state, tags, assignee and every other work item as they are', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({
+				type: 'Feature',
+				title: 'Base is red',
+				description: 'old',
+				assignedTo: ANN,
+				tags: ['someday']
+			});
+			const other = ado.workItem({ type: 'Feature', title: 'Another', description: 'same' });
+			await tracker.rewriteFeature(String(id), { title: 'Base is green', body: 'new **body**' });
+			expect(await tracker.feature(String(id))).toMatchObject({
+				title: 'Base is green',
+				body: 'new **body**'
+			});
+			expect(ado.tagsOf(id)).toEqual(['someday']);
+			expect(ado.stateOf(id)).toBe('New');
+			expect(await tracker.feature(String(other))).toMatchObject({
+				title: 'Another',
+				body: 'same'
+			});
+		});
+
+		it('is a fault, naming the work item, when Azure DevOps refuses the change, and refuses an id that is no work item number', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			ado.failNext(/workitems\/1\?/, 403);
+			await expect(tracker.rewriteFeature(String(id), { title: 't', body: 'b' })).rejects.toThrow(
+				/rewrite work item 1/
+			);
+			await expect(tracker.rewriteFeature('PROJ-1', { title: 't', body: 'b' })).rejects.toThrow(
+				AzureDevOpsFailure
+			);
+		});
 	});
 });
