@@ -1,6 +1,6 @@
 // A Ticket's body checked against docs/ticket-contract.md, with no Coding agent.
 import { describe, expect, it } from 'vitest';
-import { acceptanceCriteria, ticketFaults } from './ticket-contract.js';
+import { acceptanceCriteria, ticketFaults, ticketLine } from './ticket-contract.js';
 
 const BODY = `**Model:** opus
 **Effort:** high
@@ -27,6 +27,20 @@ describe('acceptanceCriteria', () => {
 	it('gives null for a body without the heading, or with it only in a code block', () => {
 		expect(acceptanceCriteria('Do it.')).toBeNull();
 		expect(acceptanceCriteria('```\n### Acceptance criteria\n- [ ] no\n```')).toBeNull();
+	});
+});
+
+describe('ticketLine', () => {
+	it('reads the first word of a line, bold or plain, lower-cased', () => {
+		expect(ticketLine(BODY, 'Model')).toBe('opus');
+		expect(ticketLine('Effort: High now', 'Effort')).toBe('high');
+	});
+
+	it('gives none for an absent line, and for an empty one rather than the next line’s word', () => {
+		expect(ticketLine('Do it.', 'Model')).toBeUndefined();
+		expect(ticketLine('**Model:**\n**Effort:** high', 'Model')).toBeUndefined();
+		expect(ticketLine('**Model:**   \r\nsonnet', 'Model')).toBeUndefined();
+		expect(ticketLine('Model:\nsonnet', 'Model')).toBeUndefined();
 	});
 });
 

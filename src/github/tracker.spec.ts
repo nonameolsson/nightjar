@@ -439,6 +439,20 @@ describe('GitHubTracker', () => {
 			]);
 		});
 
+		it('reads a Signal from a label that differs from its configured name only in case', async () => {
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/issues/1', ok(rawIssue(1, { sub_issues_summary: { total: 1 } }))),
+				on(
+					'GET',
+					'repos/o/r/issues/1/sub_issues',
+					ok([rawIssue(2, { labels: [{ name: 'Ship-It' }, { name: 'QUEUED' }] })])
+				),
+				on('GET', 'repos/o/r/issues/2/dependencies/blocked_by', ok([]))
+			);
+			const found = await tracker(gh, MINE).tickets('1');
+			expect(found.map((t) => t.signals)).toEqual([['go', 'ready']]);
+		});
+
 		it('adds and removes a Signal under its configured name', async () => {
 			const { gh, calls } = fakeGh(on('POST', 'repos/o/r/issues/7/labels', ok([])));
 			const t = tracker(gh, MINE);
