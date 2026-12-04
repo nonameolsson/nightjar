@@ -425,6 +425,8 @@ describe('nightjar ui page', () => {
 		// the Ticket leads by its id, as the list beside it names it, and its place follows in brackets
 		expect(page).toContain('Ticket #3 (2 of 3), build, round 1 of 3');
 		expect(page).not.toContain('Ticket 2 of 3');
+		// and its card names the Ticket by its title, as its id says nothing of what it is
+		expect(page).toContain('<p class="ticket-title">Views list</p>');
 		expect(page).toContain('$1.18');
 		expect(page).toContain('Views list');
 		expect(page).toContain('waits for #3');

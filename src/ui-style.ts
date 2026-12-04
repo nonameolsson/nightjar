@@ -120,11 +120,14 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now .label .ring { margin-right: 6px; }
 .entry.building .now .label { display: inline-flex; margin-right: 0; vertical-align: -3px; }
 .entry.building .now .label + p { display: inline; }
+.entry.building .now .label:has(.ring) ~ p.ticket-title { padding-left: 20px; }
 .ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
 .ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
 .mover { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 500; gap: 6px; }
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
+.now p.ticket-title { color: var(--ink); font-size: 12.5px; margin-top: 2px; }
+.who .untitled { color: var(--muted); font-weight: 400; }
 .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--blue); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
