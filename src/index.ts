@@ -33,6 +33,7 @@ export { waitingOnContract } from './contract/waiting-on.js';
 export { ticketCountsContract } from './contract/ticket-counts.js';
 export { shelfContract } from './contract/shelf.js';
 export { statusNoteContract } from './contract/status-note.js';
+export { closeFeatureContract } from './contract/close-feature.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';

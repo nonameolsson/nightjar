@@ -441,6 +441,22 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		]);
 	}
 
+	// Closed as completed, the way a person closes an issue that is done. One already closed is left as it is, so an issue a person ruled out as not planned stays so.
+	async closeFeature(id: ItemId): Promise<void> {
+		const n = issue(id);
+		const path = `repos/${this.repo}/issues/${n}`;
+		const raw = await this.api.parse(`read issue #${n}`, [path], IssueSchema);
+		if (raw.state === 'closed') return;
+		const closed = await this.api.parse(
+			`close #${n} as completed`,
+			['-X', 'PATCH', path, '-f', 'state=closed', '-f', 'state_reason=completed'],
+			IssueSchema
+		);
+		if (closed.state !== 'closed') {
+			throw new GitHubFailure(`GitHub left #${n} still open after it was asked to close it.`);
+		}
+	}
+
 	private signedIn(): Promise<string> {
 		// a read that failed is not kept, so the next note asks again
 		this.login ??= this.me().catch((fault: unknown) => {
