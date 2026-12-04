@@ -52,6 +52,8 @@ Then take `needs-info` off, put `ready-for-agent` back on the Ticket, and give t
 
 Run your check yourself on a clean checkout. If it fails there, Nightjar can't make it pass either. Fix it first, then give the Go again.
 
+A draft with a "Red on the base too" section is this case: Nightjar ran the check on the base commit, and it fails the same tests there. The Feature kept building, and stays incomplete until the base is fixed.
+
 ## The agent couldn't run a command
 
 - **An install, such as `npm install`.** The agent has no network. Put installs in `setup` ([Configure](configure.md#setup-install-what-the-build-needs)).
