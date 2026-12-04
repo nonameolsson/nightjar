@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
+import { appendAgentSection, planAgentSection } from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
 	azureRepoFromRemote,
@@ -907,6 +908,19 @@ function ignoreFactory(root: string): void {
 	appendFileSync(file, `${gap}.factory/\n`);
 }
 
+// Appends the Nightjar section to the repo's agent instruction file, as a new setup's `factory.json` gives it; a file that holds Nightjar guidance already is left as it is, and init says so.
+function addNightjarSection(root: string, config: Config): void {
+	const plan = planAgentSection(root, config);
+	if (plan.keeps === 'marker') {
+		say(`kept ${plan.file}: it holds the Nightjar section already`);
+	} else if (plan.keeps === 'heading') {
+		say(`kept ${plan.file}: it has a Nightjar heading of its own, so no section was added`);
+	} else {
+		appendAgentSection(root, plan);
+		say(`added a Nightjar section to ${plan.file}, on how to file work Nightjar can build`);
+	}
+}
+
 const CHECK_TAIL_LINES = 30;
 
 function printTail(output: string): void {
@@ -1323,6 +1337,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 			ignoreFactory(o.root);
 			say('added `.factory/` to .gitignore');
 		}
+		addNightjarSection(o.root, settled.parsed);
 		say(OPTIONAL_SETTINGS);
 	}
 	if (!ignoresFactory(o.root)) say(ADD_FACTORY);

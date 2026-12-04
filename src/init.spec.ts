@@ -1,6 +1,6 @@
 // `nightjar init` over a machine of stand-ins and scripted answers, so it needs no terminal.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AzureDevOpsApi } from './azure-devops/api.js';
@@ -1931,7 +1931,9 @@ describe('nightjar init on a terminal', () => {
 				{ kind: 'pull', feature: '1', url: pull }
 			]);
 			// the checkout holds only what init wrote; the work is on the branch
-			expect(git(m.root, 'status', '--porcelain')).toBe('?? .gitignore\n?? factory.json');
+			expect(git(m.root, 'status', '--porcelain')).toBe(
+				'?? .gitignore\n?? AGENTS.md\n?? factory.json'
+			);
 		});
 
 		it('never gives the Go or assigns the Feature itself', async () => {
@@ -2156,6 +2158,115 @@ describe('nightjar init from an Azure DevOps origin', () => {
 		expect(await init([])).toBe(2);
 		expect(asked).toEqual(['Tracker: github, azure-devops, module [github]: ']);
 		expect(processReads()).toEqual([]);
+	});
+});
+
+describe('nightjar init adds a Nightjar section to the agent file', () => {
+	const piped = ['github', '', 'github', '', 'make check', '', ''];
+	const file = (name: string) => join(m.root, name);
+	const read = (name: string) => readFileSync(file(name), 'utf8');
+	const added = (name: string) => `nightjar: added a Nightjar section to ${name}`;
+	const said = () =>
+		out.filter((l) => l.startsWith('nightjar: ') && l.includes('Nightjar section'));
+
+	it('creates AGENTS.md with the section where neither file is there', async () => {
+		expect(await init(piped)).toBe(0);
+		const section = read('AGENTS.md');
+		expect(section.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(section).toContain('GitHub Issues');
+		expect(section).toContain('`ready-for-agent`');
+		expect(section).toContain('`factory-go`');
+		expect(existsSync(file('CLAUDE.md'))).toBe(false);
+		expect(said()).toEqual([`${added('AGENTS.md')}, on how to file work Nightjar can build`]);
+	});
+
+	it('appends to an existing CLAUDE.md, leaving its text as it is', async () => {
+		writeFileSync(file('CLAUDE.md'), '# Mine\n\nUse tabs.\n');
+		expect(await init(piped)).toBe(0);
+		const text = read('CLAUDE.md');
+		expect(text.startsWith('# Mine\n\nUse tabs.\n\n<!-- nightjar:begin -->\n## Nightjar\n')).toBe(
+			true
+		);
+		expect(existsSync(file('AGENTS.md'))).toBe(false);
+	});
+
+	it('adds it to AGENTS.md alone when both files are there', async () => {
+		writeFileSync(file('AGENTS.md'), '# Agents\n');
+		writeFileSync(file('CLAUDE.md'), '# Claude\n');
+		expect(await init(piped)).toBe(0);
+		expect(read('AGENTS.md')).toContain('<!-- nightjar:begin -->');
+		expect(read('AGENTS.md').startsWith('# Agents\n\n')).toBe(true);
+		expect(read('CLAUDE.md')).toBe('# Claude\n');
+	});
+
+	it('adds it under --yes, which asks nothing', async () => {
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(asked).toEqual([]);
+		expect(read('AGENTS.md')).toContain('<!-- nightjar:end -->');
+	});
+
+	it('adds nothing a second time, and says it is there', async () => {
+		await init(piped);
+		const once = read('AGENTS.md');
+		// a lost factory.json is a new setup again; the marker keeps the file as it is
+		rmSync(written());
+		expect(await init(piped)).toBe(0);
+		expect(read('AGENTS.md')).toBe(once);
+		expect(out).toContain('nightjar: kept AGENTS.md: it holds the Nightjar section already');
+	});
+
+	it('leaves a file that has a Nightjar heading of its own, and says so', async () => {
+		const own = '# Mine\n\n## Nightjar\n\nFile work with nightjar create.\n';
+		writeFileSync(file('AGENTS.md'), own);
+		expect(await init(piped)).toBe(0);
+		expect(read('AGENTS.md')).toBe(own);
+		expect(out).toContain(
+			'nightjar: kept AGENTS.md: it has a Nightjar heading of its own, so no section was added'
+		);
+	});
+
+	it('touches no agent file when factory.json is already there', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		});
+		writeFileSync(file('CLAUDE.md'), '# Mine\n');
+		expect(await init([])).toBe(0);
+		expect(read('CLAUDE.md')).toBe('# Mine\n');
+		expect(existsSync(file('AGENTS.md'))).toBe(false);
+		expect(said()).toEqual([]);
+	});
+
+	it('writes none under --dry-run', async () => {
+		writeFileSync(file('AGENTS.md'), '# Mine\n');
+		expect(await init([], {}, ['init', '--dry-run', '--yes', '--check', 'make check'])).toBe(0);
+		expect(read('AGENTS.md')).toBe('# Mine\n');
+		expect(said()).toEqual([]);
+	});
+
+	it('shows tags and the Ticket type on Azure DevOps', async () => {
+		const answers = [
+			'azure-devops',
+			'contoso',
+			'Fabrikam',
+			'',
+			'User Story',
+			'azure-devops',
+			'',
+			'',
+			'fabrikam-app',
+			'make check',
+			'',
+			''
+		];
+		expect(await init(answers)).toBe(0);
+		const section = read('AGENTS.md');
+		expect(section).toContain('Azure DevOps Boards');
+		expect(section).toContain('shown as tags');
+		expect(section).toContain('as a `User Story` work item');
+		expect(section).not.toContain('labels');
 	});
 });
 
