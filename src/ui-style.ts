@@ -32,6 +32,13 @@ header span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
 header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 12px; font-weight: 500; padding: 1px 8px; }
 header .stale { color: var(--ask); }
+/* A run held until the person acts (off, stopped, or Paused on the Daily limit) is theirs to move, so its state chip and the line under the header take Waiting on you's amber: its strong wash, its 2px edge and its diamond, as the Your move band does while it holds a card */
+header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); color: var(--ink); outline: 1px solid var(--ask); outline-offset: -1px; }
+.held { align-items: baseline; background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); border: 2px solid var(--ask); border-radius: 6px; color: var(--ink); display: flex; font-size: 12.5px; gap: 8px; margin: 4px 0 10px; max-width: 100%; padding: 6px 10px; text-wrap: pretty; width: fit-content; }
+.held b { font-weight: 600; }
+.held button.copy { background: var(--bg); }
+.held button.copy:hover { background: var(--surface-2); }
+.held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
 #cards, #measures .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
 .empty, small, .meta { color: var(--muted); }

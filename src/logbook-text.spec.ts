@@ -230,7 +230,7 @@ describe('decisionText', () => {
 			],
 			[
 				{ kind: 'handed', to: 'human', why: 'needs a login' },
-				'Handed to a person with `ready-for-human`: needs a login'
+				'Handed back with `ready-for-human`: needs a login'
 			],
 			[
 				{

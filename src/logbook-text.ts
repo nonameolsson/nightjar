@@ -245,7 +245,7 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return { line: `Skipped${why(entry.why)}` };
 		case 'handed':
 			return {
-				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
+				line: `Handed back with \`${signals[entry.to]}\`${why(entry.why)}`
 			};
 		case 'owed':
 			return {

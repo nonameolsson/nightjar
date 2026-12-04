@@ -335,12 +335,13 @@ function header(
 	const doing = view.status?.doing;
 	const after = pollAfter(view);
 	const pause = pauseOf(view);
+	const held = heldBy(view);
 	const poll =
 		after !== null
 			? ` <span>next poll after ${escape(after)}</span>`
 			: doing?.kind === 'idle' && running(view)
 				? ` <span>next poll <time data-until="${escape(doing.nextPollAt)}"></time></span>`
-				: pause !== null && running(view)
+				: pause !== null && running(view) && held === null
 					? ` <span>${escape(pause.why)}${pause.until === null ? '' : ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`}</span>`
 					: '';
 	// the Tracker account the run builds as; nothing while it is not known, as in a file from an older Nightjar
@@ -349,7 +350,32 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? ` <span class="account">signed in as ${escape(account.name)}</span>`
 			: '';
-	return `<header><h1>${escape(repo)}</h1> <span class="state">${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>`;
+	return `<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>${heldHtml(held)}`;
+}
+
+// What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
+type Held = 'off' | 'stopped' | 'dailyLimit';
+
+function heldBy(view: FactoryView): Held | null {
+	const state = runState(view);
+	if (state === 'off' || state === 'stopped') return state;
+	const status = view.status;
+	return state === 'paused' && status !== null && status.spentTodayUsd >= status.dailyUsd
+		? 'dailyLimit'
+		: null;
+}
+
+// The run header's line for a run held until the person acts, in Waiting on you's amber and diamond, with what they do to start it again; nothing for a run that goes on by itself
+function heldHtml(held: Held | null): string {
+	if (held === null) return '';
+	const start = `In this repo, run ${copyable('nightjar --watch')}`;
+	const said =
+		held === 'off'
+			? `<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
+			: held === 'stopped'
+				? `<b>Nightjar stopped, so nothing is built until you start it again.</b> ${start}`
+				: `<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.`;
+	return `<p class="held"><i class="held-mark" aria-hidden="true"></i><span>${said}</span></p>`;
 }
 
 // What is the person's move, one count for the run header, the tab's title and Today's first band: each Feature in Waiting on you, and each pull request that asks the person for more than a review. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
@@ -360,13 +386,13 @@ function yourMoveCount(all: Features, lists: Lists): number | undefined {
 
 function cards(view: FactoryView, all: Features, lists: Lists): string {
 	const status = view.status;
-	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at"; the pause itself is the header's to say
+	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at" the Daily limit; the pause itself is the header's to say
 	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
 	const spent =
 		status === null
 			? 'no spend recorded'
 			: limit
-				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} ${dollars(status.dailyUsd)}`
+				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${dollars(status.dailyUsd)}`
 				: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
 	const moves = yourMoveCount(all, lists);
 	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>your move</span> <b data-moves="${String(moves ?? 0)}">${moves === undefined ? '-' : String(moves)}</b></div></section>`;
@@ -387,10 +413,10 @@ function week(view: FactoryView): string {
 	const count = (n: number, pick: (typeof OUTCOMES)[number][0], what: string, shows: string) =>
 		`<li><a class="count" href="#panels" data-goto="${pick}"><b>${String(n)}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return (
-		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from the ledger, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
+		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
 		count(w.completed, 'completed', 'completed', 'every completed Feature') +
 		count(w.failed, 'failed', 'failed', 'every failed Feature') +
-		count(w.handed, 'waiting', 'handed to a person', 'the Features that need a person now') +
+		count(w.handed, 'waiting', 'handed back', 'the Features that need a person now') +
 		`<li><b>${dollars(w.spentUsd)}</b> spent</li></ul></section>`
 	);
 }
@@ -934,7 +960,7 @@ function stepsBar(card: FeatureCard, caption = false): string {
 	return `<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${STAGE_TEXT[running.stage]}, ${STATE_TEXT.running}</span></div>`;
 }
 
-const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>${(
+const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${(
 	['passed', 'retried', 'failed', 'running', 'stopped', 'notReached', 'notNeeded'] as const
 )
 	.map((s) => `<span><i class="seg ${s}"></i>${STATE_TEXT[s]}</span>`)
@@ -1677,13 +1703,13 @@ function costFold(cost: BuildCost | undefined, key: string, summary: string): st
 		note = `<p class="empty">Models were not recorded for ${sessionsText(unrecorded.sessions)}, ${dollars(unrecorded.usd)}.</p>`;
 	return (
 		`<details class="cost" data-key="${key}"><summary data-fold="${key}">${summary}</summary><div class="split">` +
-		`<p class="split-head">By stage</p><dl>${stages}</dl>` +
+		`<p class="split-head">By part of the build</p><dl>${stages}</dl>` +
 		`<p class="split-head">By model</p>${models === '' ? '' : `<dl>${models}</dl>`}${note}` +
 		'</div></details>'
 	);
 }
 
-const SPLIT_SUMMARY = 'Cost by stage and model';
+const SPLIT_SUMMARY = 'Cost by part of the build and by model';
 
 // A Feature in the Queue: its Ticket count, `k of N` built (closed, or on its open pull request) and its eggs; "?" and no eggs when the count failed; nothing when the Tracker cannot count.
 function queuedCard(card: QueuedCard, links: Links): string {
@@ -2051,15 +2077,15 @@ function todayDone(all: Features, links: Links): string {
 // What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
 function runSaid(view: FactoryView, builds: number): string {
 	const state = runState(view);
-	const start = hint(`Start it in this repo: ${copyable('nightjar --watch')}`);
-	if (state === 'off')
-		return `<p class="said">Nightjar is off, so nothing is being built.${start}</p>`;
+	// how to start it again is the run header's to say, on every view
+	if (state === 'off') return '<p class="said">Nightjar is off, so nothing is being built.</p>';
 	if (state === 'stopped')
-		return `<p class="said">Nightjar stopped, so nothing is being built.${start}</p>`;
+		return '<p class="said">Nightjar stopped, so nothing is being built.</p>';
 	const pause = pauseOf(view);
 	if (pause !== null) {
+		// a Pause on the Daily limit looks again at `until` but goes on only tomorrow, as the run header says
 		const until =
-			pause.until === null
+			pause.until === null || heldBy(view) === 'dailyLimit'
 				? ''
 				: ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`;
 		const then = builds > 0 ? 'the builds in flight finish, and' : '';
@@ -3162,8 +3188,8 @@ const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
 	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
-	else if (live) runs = '<p class="empty">The ledger has no line for this Session yet.</p>';
-	else runs = '<p class="empty">The ledger has no line for this Session.</p>';
+	else if (live) runs = '<p class="empty">Its outcome and cost are recorded once it ends.</p>';
+	else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
 	const state = live ? ' <span class="state" role="status">running</span>' : '';
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }

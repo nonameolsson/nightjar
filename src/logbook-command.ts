@@ -194,7 +194,7 @@ export function sessionPrint(
 	copy: string | null = null
 ): string[] {
 	const lines = [`Session ${view.id}`];
-	if (view.runs.length === 0) lines.push('The ledger has no line for this Session.');
+	if (view.runs.length === 0) lines.push('No outcome or cost was recorded for this Session.');
 	for (const ran of view.runs) {
 		// a Review's Session is one axis of it
 		const kind =

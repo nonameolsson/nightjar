@@ -128,8 +128,8 @@ describe('nightjar ui page', () => {
 
 	it.each([
 		[7.99, false, '$7.99 of $8.00'],
-		[8, true, '$8.00</b>, at $8.00'],
-		[20.2, true, '$20.20</b>, over $8.00']
+		[8, true, '$8.00</b>, at the Daily limit of $8.00'],
+		[20.2, true, '$20.20</b>, over the Daily limit of $8.00']
 	])(
 		'marks the spend stat in amber, with a shape and a word, once spend reaches the limit (%s)',
 		async (spent, limit, text) => {
@@ -154,7 +154,7 @@ describe('nightjar ui page', () => {
 			expect(stat).toContain(text);
 			expect(stat.includes('class="stat limit"')).toBe(limit);
 			expect(stat.includes('class="over-mark" aria-hidden="true"')).toBe(limit);
-			expect(stat.includes('of $8.00')).toBe(!limit);
+			expect(stat.includes('the Daily limit of $8.00')).toBe(limit);
 		}
 	);
 
@@ -374,7 +374,11 @@ describe('nightjar ui page', () => {
 		alive = false;
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toContain('stopped');
+		expect(page).toContain('<span class="state" data-yours>stopped</span>');
+		// as loud as Waiting on you, since nothing moves until the person starts it again
+		expect(page).toContain(
+			'<p class="held"><i class="held-mark" aria-hidden="true"></i><span><b>Nightjar stopped, so nothing is built until you start it again.</b> In this repo, run <code>nightjar --watch</code>'
+		);
 		expect(page).not.toContain('Saved filters');
 		expect(page).toContain('href="https://example.test/pull/9"');
 	});
@@ -726,7 +730,7 @@ describe('nightjar ui reads the Tracker', () => {
 		const before = structuredClone([...tracker.items.values()]);
 		await openOn(readsOf(tracker));
 		const html = await read();
-		expect(html).toContain('<span class="state">off</span>');
+		expect(html).toContain('<span class="state" data-yours>off</span>');
 		expect(html).not.toContain('not known while nightjar is off');
 		expect(mat(html, 'queue')).toContain('Saved filters');
 		expect(mat(html, 'queue')).toContain('1 of 2 built');
@@ -2457,7 +2461,7 @@ describe('nightjar ui last seven days', () => {
 		expect(week).toContain('<b>1</b> Feature completed');
 		expect(week).toContain('<b>1</b> Feature failed');
 		// the failed Feature was handed back too, and counts as failed alone
-		expect(week).toContain('<b>1</b> Feature handed to a person');
+		expect(week).toContain('<b>1</b> Feature handed back');
 		expect(week).toContain('<li><b>$7.50</b> spent</li>');
 	});
 
@@ -2484,7 +2488,7 @@ describe('nightjar ui last seven days', () => {
 		const week = weekOf();
 		expect(week).toContain('<b>0</b> Features completed');
 		expect(week).toContain('<b>0</b> Features failed');
-		expect(week).toContain('<b>0</b> Features handed to a person');
+		expect(week).toContain('<b>0</b> Features handed back');
 		expect(week).toContain('<li><b>$0.00</b> spent</li>');
 	});
 
@@ -2516,6 +2520,39 @@ describe('nightjar ui page, more', () => {
 		const page = (await get('/')).text;
 		expect(page).toContain('<span class="state">paused</span>');
 		expect(page).toContain('daily limit reached');
+		// a Pause that goes on by itself is not the person's move
+		expect(page).not.toContain('class="held"');
+	});
+
+	it('gives a run Paused on its Daily limit to the person, with how to spend more today', async () => {
+		record(ledgerFile(), {
+			at: at.toISOString(),
+			repo: 'o/r',
+			feature: '7',
+			ticket: '8',
+			branch: 'b',
+			step: 'build',
+			session: 's',
+			costUsd: 9,
+			outcome: 'built'
+		});
+		status().doing({
+			kind: 'paused',
+			why: 'the day is over $8.00',
+			until: new Date(at.getTime() + 1_800_000).toISOString()
+		});
+		await open();
+		const page = (await get('/')).text;
+		const head = page.split('<header>')[1]?.split('<section id="cards">')[0] ?? '';
+		expect(head).toContain('<span class="state" data-yours>paused</span>');
+		expect(head).toContain(
+			'<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.'
+		);
+		// the time it looks again is not when it goes on, so neither the header nor Running names it
+		expect(head).not.toContain('until <time');
+		expect(page).toContain(
+			'<p class="said">Paused: the day is over $8.00. No new build starts.</p>'
+		);
 	});
 
 	describe('review fixes', () => {
@@ -3359,7 +3396,7 @@ describe('nightjar ui Session page', () => {
 	it('shows the transcript with a note when the ledger has no line for the Session', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		const page = rendered('sess-1');
-		expect(page).toContain('The ledger has no line for this Session.');
+		expect(page).toContain('No outcome or cost was recorded for this Session.');
 		expect(page).toContain('hello');
 	});
 
@@ -3566,7 +3603,7 @@ describe('nightjar ui Session page', () => {
 				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events" data-from="1">'
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
-			expect(page).toContain('The ledger has no line for this Session yet.');
+			expect(page).toContain('Its outcome and cost are recorded once it ends.');
 			expect(page).toContain('<li class="text"><p>hello</p></li>');
 			expect(page).toContain('new EventSource(panels.dataset.events');
 		});
@@ -3712,7 +3749,7 @@ describe('nightjar ui Session page', () => {
 			await open();
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page).not.toContain('data-events');
-			expect(page).toContain('The ledger has no line for this Session.');
+			expect(page).toContain('No outcome or cost was recorded for this Session.');
 			const events = await fetch(eventsUrl('?from=1'));
 			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
 			expect((await next(reader))?.done).toBe(true);
@@ -4161,7 +4198,7 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain(`Signal <code>${DEFAULT_SIGNAL_NAMES.working}</code> put on`);
 		expect(page).toContain(`<li class="decision handed"><p><time datetime="${minute(1)}">`);
 		expect(page).toContain(
-			`Ticket #266: Handed to a person with <code>${DEFAULT_SIGNAL_NAMES.needsInfo}</code>: the check stayed red`
+			`Ticket #266: Handed back with <code>${DEFAULT_SIGNAL_NAMES.needsInfo}</code>: the check stayed red`
 		);
 	});
 
@@ -4613,7 +4650,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		expect(marks[3]).toContain('conic-gradient(var(--blue) 0 50%');
 		expect(style).not.toMatch(/^\.book[^\n]*border-left/m);
 		// and in words
-		expect(found.logbook).toContain('Handed to a person');
+		expect(found.logbook).toContain('Handed back');
 		expect(found.logbook).toContain('<span class="label">Building now</span>');
 	});
 
@@ -4721,7 +4758,7 @@ describe('nightjar ui cost by stage and model', () => {
 		const card = cardOf(page, '7');
 		expect(card).toContain('<details class="cost" data-key="card:7:');
 		expect(card).toContain('<summary data-fold="card:7:');
-		expect(card).toContain('>Cost by stage and model</summary>');
+		expect(card).toContain('>Cost by part of the build and by model</summary>');
 		expect(card).not.toMatch(/<details[^>]* open/);
 		expect(card).toContain('<dt>Tickets</dt><dd>$4.00 <small>2 Sessions</small></dd>');
 		expect(card).toContain('<dt>Review</dt><dd>$0.50 <small>1 Session</small></dd>');
@@ -4734,7 +4771,9 @@ describe('nightjar ui cost by stage and model', () => {
 		const row = rowOf(page, '7');
 		expect(row).toContain('data-cost="4.5"');
 		expect(row).toContain('<td class="cost"><details class="cost" data-key="row:7:');
-		expect(row).toContain('$4.50<span class="sr">, cost by stage and model</span></summary>');
+		expect(row).toContain(
+			'$4.50<span class="sr">, cost by part of the build and by model</span></summary>'
+		);
 		expect(row).toContain('<dt>Tickets</dt><dd>$4.00');
 	});
 
@@ -4780,7 +4819,7 @@ describe('nightjar ui cost by stage and model', () => {
 		const page = panels();
 		const panel = page.split('<aside class="detail"')[1]?.split('</aside>')[0] ?? '';
 		expect(panel).toContain('<details class="cost" data-key="now:272:');
-		expect(panel).toContain('>Cost by stage and model</summary>');
+		expect(panel).toContain('>Cost by part of the build and by model</summary>');
 		expect(panel).toContain('<dt>Tickets</dt><dd>$1.18 <small>1 Session</small></dd>');
 		expect(panel).toContain('<dt>model-a</dt>');
 		expect(rowOf(page, '272')).toContain('data-key="row:272:');
@@ -5063,7 +5102,7 @@ describe('nightjar ui Steps bar', () => {
 		pulled('7');
 		const page = panels();
 		const legend =
-			'<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>' +
+			'<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>' +
 			'<span><i class="seg passed"></i>passed</span>' +
 			'<span><i class="seg retried"></i>passed after a retry or a round</span>' +
 			'<span><i class="seg failed"></i>failed</span>' +

@@ -350,7 +350,7 @@ describe('the page over what it read of the Tracker', () => {
 
 	it('shows the Queue and Waiting on you while nightjar is off, and when it read them', async () => {
 		const html = panels({ last: await read(), fault: null });
-		expect(html).toContain('<span class="state">off</span>');
+		expect(html).toContain('<span class="state" data-yours>off</span>');
 		expect(html).not.toContain('not known while nightjar is off');
 		expect(mat(html, 'queue')).toContain('Saved filters');
 		expect(mat(html, 'queue')).toContain('1 of 2 built');
