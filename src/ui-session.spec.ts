@@ -189,8 +189,10 @@ describe('movesHtml', () => {
 			expect(MOVES_SCRIPT).toContain("link.closest('.mv-fold > details')");
 			expect(MOVES_SCRIPT).toContain('if (how.open && fold) fold.open = true;');
 			// the address on load and a change of it open the fold; a click and the default selection do not
-			expect(MOVES_SCRIPT).toContain('{ scroll: first !== null, open: first !== null }');
-			expect(MOVES_SCRIPT).toContain('{ scroll: true, open: true }');
+			expect(MOVES_SCRIPT).toContain(
+				'{ scroll: first !== null, open: first !== null, person: first !== null }'
+			);
+			expect(MOVES_SCRIPT).toContain('{ scroll: true, open: true, person: true }');
 			// the arrows pass over a Move in a closed fold, and stop at the fold's own line
 			expect(MOVES_SCRIPT).toContain('.mv-list a[data-move], .mv-fold summary');
 			expect(MOVES_SCRIPT).toContain("closest('details:not([open]) > ol')");
@@ -277,18 +279,37 @@ describe('movesHtml', () => {
 		it('selects a jump’s Move, opening the fold that holds it', () => {
 			expect(MOVES_SCRIPT).toContain("e.target.closest('a[data-jump]')");
 			expect(MOVES_SCRIPT).toContain(
-				'select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true });'
+				'select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true, person: true });'
 			);
 		});
 	});
 
 	it('runs as a script of its own in the browser', () => {
 		expect(() => new Script(MOVES_SCRIPT)).not.toThrow();
-		// it does nothing on a page with no Moves
-		expect(
-			MOVES_SCRIPT.trimStart().startsWith(
-				"const view = document.querySelector('.mv-view');\nif (view) {"
-			)
-		).toBe(true);
+		// in a block, so its names stay out of the scope the page's scripts share
+		expect(MOVES_SCRIPT.trimStart().startsWith('{')).toBe(true);
+		expect(MOVES_SCRIPT.trimEnd().endsWith('}')).toBe(true);
+	});
+
+	it('listens where a running Session’s push leaves it, and tells a person’s selection from the page’s', () => {
+		// on `#panels`, which a push keeps, finding the Moves anew each time
+		expect(MOVES_SCRIPT).toContain("const panels = document.getElementById('panels');");
+		expect(MOVES_SCRIPT).toContain(
+			"const links = () => Array.from(panels.querySelectorAll('.mv-list a[data-move]'));"
+		);
+		// the follow script names the Move to select once it has drawn the Moves again
+		expect(MOVES_SCRIPT).toContain(
+			"panels.addEventListener('moves-drawn', (e) => select(e.detail, {}));"
+		);
+		// a click, a key, a jump or the address is the person's choice, and stops following
+		expect(MOVES_SCRIPT).toContain(
+			"if (how.person) panels.dispatchEvent(new CustomEvent('move-chosen'));"
+		);
+		expect(MOVES_SCRIPT).toContain(
+			'select(a.dataset.move, { address: true, pane: e.detail === 0 || stacked.matches, person: true });'
+		);
+		expect(MOVES_SCRIPT).toContain(
+			'select(to.dataset.move, { address: true, focus: true, scroll: true, person: true });'
+		);
 	});
 });

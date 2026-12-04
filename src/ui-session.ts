@@ -302,92 +302,97 @@ export function movesHtml(found: SessionMoves, runs: SessionView['runs'], sessio
 }
 
 // The page's own script: `#move-<n>` selects that Move on load, opening the fold it is in, as a jump from the bar does; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a Move's text and says so.
-export const MOVES_SCRIPT = `
-const view = document.querySelector('.mv-view');
-if (view) {
-	const links = Array.from(view.querySelectorAll('.mv-list a[data-move]'));
+// A running Session's page draws its Moves again on each push (SESSION_SCRIPT), so the script listens on `#panels`, which stays, and finds the Moves anew each time. It hears `moves-drawn` (the Move to select once the view is new) and says `move-chosen` when the person, not the page, selects one, which stops following. It runs in a block of its own, as every script of the page shares one scope.
+export const MOVES_SCRIPT = `{
+const panels = document.getElementById('panels');
+const stacked = matchMedia('(max-width: 899px)');
+const links = () => Array.from(panels.querySelectorAll('.mv-list a[data-move]'));
+const select = (n, how) => {
+	const all = links();
+	const link = all.find((a) => a.dataset.move === String(n)) || all[0];
+	if (!link) return;
 	const pane = document.getElementById('move-pane');
-	const stacked = matchMedia('(max-width: 899px)');
-	const select = (n, how) => {
-		const link = links.find((a) => a.dataset.move === String(n)) || links[0];
-		if (!link) return;
-		// a Move inside a fold the person did not open: the address that names it opens its fold
-		const fold = link.closest('.mv-fold > details');
-		if (how.open && fold) fold.open = true;
-		for (const a of links) {
-			const on = a === link;
-			a.tabIndex = on ? 0 : -1;
-			if (on) a.setAttribute('aria-current', 'true');
-			else a.removeAttribute('aria-current');
+	// a Move inside a fold the person did not open: the address that names it opens its fold
+	const fold = link.closest('.mv-fold > details');
+	if (how.open && fold) fold.open = true;
+	for (const a of all) {
+		const on = a === link;
+		a.tabIndex = on ? 0 : -1;
+		if (on) a.setAttribute('aria-current', 'true');
+		else a.removeAttribute('aria-current');
+	}
+	for (const d of pane.querySelectorAll('.mv-detail')) d.hidden = d.dataset.move !== link.dataset.move;
+	pane.scrollTop = 0;
+	if (how.address) history.replaceState(null, '', '#move-' + link.dataset.move);
+	if (how.scroll) link.scrollIntoView({ block: 'nearest' });
+	if (how.focus) link.focus({ preventScroll: !how.scroll });
+	if (how.pane) {
+		if (stacked.matches) pane.scrollIntoView({ block: 'start' });
+		pane.focus({ preventScroll: true });
+	}
+	if (how.person) panels.dispatchEvent(new CustomEvent('move-chosen'));
+};
+const asked = () => {
+	const m = /^#move-(\\d+)$/.exec(location.hash);
+	return m ? m[1] : null;
+};
+const first = asked();
+select(first, { scroll: first !== null, open: first !== null, person: first !== null });
+// a running Session's page drew its Moves again: the Move it names is selected, as the page and not the person chose it
+panels.addEventListener('moves-drawn', (e) => select(e.detail, {}));
+panels.addEventListener('click', (e) => {
+	const copy = e.target.closest && e.target.closest('[data-copy-move]');
+	if (copy) {
+		// the Move's text as the server wrote it, secrets already hidden
+		const detail = copy.closest('.mv-detail');
+		const said = detail.querySelector('.mv-copied');
+		const tell = (text) => {
+			said.textContent = text;
+			setTimeout(() => { if (said.textContent === text) said.textContent = ''; }, 3000);
+		};
+		const text = detail.querySelector('template[data-copy-text]').content.textContent;
+		try {
+			navigator.clipboard.writeText(text).then(() => tell('Copied.'), () => tell('The browser would not copy it.'));
+		} catch {
+			tell('The browser would not copy it.');
 		}
-		for (const d of pane.querySelectorAll('.mv-detail')) d.hidden = d.dataset.move !== link.dataset.move;
-		pane.scrollTop = 0;
-		if (how.address) history.replaceState(null, '', '#move-' + link.dataset.move);
-		if (how.scroll) link.scrollIntoView({ block: 'nearest' });
-		if (how.focus) link.focus({ preventScroll: !how.scroll });
-		if (how.pane) {
-			if (stacked.matches) pane.scrollIntoView({ block: 'start' });
-			pane.focus({ preventScroll: true });
-		}
-	};
-	const asked = () => {
-		const m = /^#move-(\\d+)$/.exec(location.hash);
-		return m ? m[1] : null;
-	};
-	const first = asked();
-	select(first || (links[0] && links[0].dataset.move), { scroll: first !== null, open: first !== null });
-	view.addEventListener('click', (e) => {
-		const copy = e.target.closest && e.target.closest('[data-copy-move]');
-		if (copy) {
-			// the Move's text as the server wrote it, secrets already hidden
-			const detail = copy.closest('.mv-detail');
-			const said = detail.querySelector('.mv-copied');
-			const tell = (text) => {
-				said.textContent = text;
-				setTimeout(() => { if (said.textContent === text) said.textContent = ''; }, 3000);
-			};
-			const text = detail.querySelector('template[data-copy-text]').content.textContent;
-			try {
-				navigator.clipboard.writeText(text).then(() => tell('Copied.'), () => tell('The browser would not copy it.'));
-			} catch {
-				tell('The browser would not copy it.');
-			}
-			return;
-		}
-		// a jump from the bar selects its Move, opening the fold it is in, and takes focus to its line
-		const jump = e.target.closest && e.target.closest('a[data-jump]');
-		if (jump) {
-			e.preventDefault();
-			select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true });
-			return;
-		}
-		const a = e.target.closest && e.target.closest('.mv-list a[data-move]');
-		if (!a) return;
+		return;
+	}
+	// a jump from the bar selects its Move, opening the fold it is in, and takes focus to its line
+	const jump = e.target.closest && e.target.closest('a[data-jump]');
+	if (jump) {
 		e.preventDefault();
-		// Enter on a link is a click with no detail: it opens the Move in the pane
-		select(a.dataset.move, { address: true, pane: e.detail === 0 || stacked.matches });
-	});
-	view.addEventListener('keydown', (e) => {
-		const a = e.target.closest && e.target.closest('.mv-list a[data-move], .mv-fold summary');
-		if (a) {
-			// the lines on show: a Move in a closed fold is not one, its fold's own line is
-			const shown = Array.from(view.querySelectorAll('.mv-list a[data-move], .mv-fold summary'))
-				.filter((s) => !s.closest('details:not([open]) > ol'));
-			const i = shown.indexOf(a);
-			const to = e.key === 'ArrowDown' ? shown[i + 1] : e.key === 'ArrowUp' ? shown[i - 1]
-				: e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : null;
-			if (!to) return;
-			e.preventDefault();
-			if (to.dataset.move) select(to.dataset.move, { address: true, focus: true, scroll: true });
-			else to.focus();
-		} else if (e.key === 'Escape' && pane.contains(e.target)) {
-			const on = links.find((l) => l.tabIndex === 0);
-			if (on) on.focus();
-		}
-	});
-	addEventListener('hashchange', () => {
-		const n = asked();
-		if (n) select(n, { scroll: true, open: true });
-	});
+		select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true, person: true });
+		return;
+	}
+	const a = e.target.closest && e.target.closest('.mv-list a[data-move]');
+	if (!a) return;
+	e.preventDefault();
+	// Enter on a link is a click with no detail: it opens the Move in the pane
+	select(a.dataset.move, { address: true, pane: e.detail === 0 || stacked.matches, person: true });
+});
+panels.addEventListener('keydown', (e) => {
+	const a = e.target.closest && e.target.closest('.mv-list a[data-move], .mv-fold summary');
+	const pane = document.getElementById('move-pane');
+	if (a) {
+		// the lines on show: a Move in a closed fold is not one, its fold's own line is
+		const shown = Array.from(panels.querySelectorAll('.mv-list a[data-move], .mv-fold summary'))
+			.filter((s) => !s.closest('details:not([open]) > ol'));
+		const i = shown.indexOf(a);
+		const to = e.key === 'ArrowDown' ? shown[i + 1] : e.key === 'ArrowUp' ? shown[i - 1]
+			: e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : null;
+		if (!to) return;
+		e.preventDefault();
+		if (to.dataset.move) select(to.dataset.move, { address: true, focus: true, scroll: true, person: true });
+		else to.focus();
+	} else if (e.key === 'Escape' && pane && pane.contains(e.target)) {
+		const on = links().find((l) => l.tabIndex === 0);
+		if (on) on.focus();
+	}
+});
+addEventListener('hashchange', () => {
+	const n = asked();
+	if (n) select(n, { scroll: true, open: true, person: true });
+});
 }
 `;

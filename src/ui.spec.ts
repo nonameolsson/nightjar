@@ -3348,6 +3348,24 @@ describe('nightjar ui Session page', () => {
 		expect(style).toContain('.mv-view { display: grid; gap: 16px; }');
 	});
 
+	it('puts Follow under the Moves of a running Session, kept in view as the page scrolls, and none under an ended one', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		const found = readSession(root, 'sess-1');
+		if (found === null) throw new Error('no transcript for sess-1');
+		const live = sessionPage(found, NO_LINKS, { live: true });
+		expect(live.indexOf('<div id="session-moves">')).toBeLessThan(
+			live.indexOf('<p class="mv-follow" id="follow-bar">')
+		);
+		const style = live.split('<style>')[1]?.split('</style>')[0] ?? '';
+		expect(style).toMatch(/\.mv-follow \{[^}]*bottom: 0;[^}]*position: sticky;/);
+		expect(style).toContain('.mv-follow[hidden] { display: none; }');
+		expect(style.split('@media (pointer: coarse)')[1]).toContain('.mv-follow button');
+		const ended = sessionPage(found);
+		expect(ended).not.toContain('id="follow"');
+		expect(ended).not.toContain('id="session-moves"');
+		expect(ended).toContain('<li id="move-1" class="mv" data-kind="words">');
+	});
+
 	it('splits the timeline at each resume, under the name the ledger gives it', () => {
 		const init = { type: 'system', subtype: 'init' };
 		transcript('sess-1', [
@@ -3894,9 +3912,7 @@ describe('nightjar ui Session page', () => {
 			expect(text).toMatch(/^data: /);
 			return JSON.parse(text.slice('data: '.length)) as {
 				head: string;
-				from: number;
-				items: string;
-				next: number;
+				view: string;
 				done: boolean;
 			};
 		};
@@ -3909,43 +3925,50 @@ describe('nightjar ui Session page', () => {
 			expect(got.headers.get('content-security-policy')).toContain("connect-src 'self'");
 			const page = await got.text();
 			expect(page).toContain(
-				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events" data-from="1">'
+				'<main id="panels" tabindex="-1" data-events="/sessions/sess-1/events">'
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('The ledger has no line for this Session yet.');
-			expect(page).toContain('<li class="text"><p>hello</p></li>');
-			expect(page).toContain('new EventSource(panels.dataset.events');
+			// the Session as its Moves, in a box the stream fills again, with Follow under it
+			expect(page).toContain('<div id="session-moves"><div class="mv-view">');
+			expect(page).toContain('<li id="move-1" class="mv" data-kind="words">');
+			expect(page).toContain(
+				'<p class="mv-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the newest Move.</span></p>'
+			);
+			// the Moves script, then the follow script
+			expect(page).toContain("panels.addEventListener('moves-drawn'");
+			expect(page).toContain('new EventSource(panels.dataset.events)');
+			expect(page.indexOf("panels.addEventListener('moves-drawn'")).toBeLessThan(
+				page.indexOf('new EventSource(panels.dataset.events)')
+			);
 		});
 
-		it('sends the lines written to its log, and ends when the ledger has its line', async () => {
+		it('sends the whole Moves view as the transcript grows, and ends when the ledger has its line', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
-			const events = await fetch(eventsUrl('?from=1'));
+			const events = await fetch(eventsUrl());
 			expect(events.headers.get('content-type')).toBe('text/event-stream');
 			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-			// what the page already has is not sent again
 			const first = await next(reader);
-			expect(first?.items).toBe('');
-			expect(first?.from).toBe(1);
+			expect(first?.view).toContain('<li id="move-1" class="mv" data-kind="words">');
+			expect(first?.view).toContain('hello');
 			expect(first?.head).toContain('running');
 			expect(first?.done).toBe(false);
 
-			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }));
+			grow(assistant({ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'npm test' } }));
 			grow(result('3 passed\n1 failed'));
 			const more = await next(reader);
-			expect(more?.items).toContain('<li class="tool">Bash: npm test</li>');
-			expect(more?.items).toContain('<summary>Result <small>2 lines</small></summary>');
-			expect(more?.items).not.toContain('hello');
-			expect(more?.from).toBe(1);
-			expect(more?.next).toBe(3);
+			// the whole view again: the Move it had, and the new one
+			expect(more?.view).toContain('<li id="move-1"');
+			// a test run is a check
+			expect(more?.view).toContain('<li id="move-2" class="mv" data-kind="check">');
+			expect(more?.view).toContain('3 passed\n1 failed');
 			expect(more?.done).toBe(false);
 
-			// only what was added since the last send
 			grow(assistant({ type: 'text', text: 'all green' }));
 			const last = await next(reader);
-			expect(last?.items).toBe('<li class="text"><p>all green</p></li>');
-			expect(last?.from).toBe(3);
+			expect(last?.view).toContain('<li id="move-3" class="mv" data-kind="words">');
 
 			logged({ step: 'build', outcome: 'built' });
 			const ended = await next(reader);
@@ -3956,13 +3979,17 @@ describe('nightjar ui Session page', () => {
 			expect(await next(reader)).toBeNull();
 		});
 
-		it('sends the whole transcript when the page says none of it is drawn', async () => {
-			transcript('sess-1', [assistant({ type: 'text', text: 'one' })]);
+		it('hides a secret in the view it sends', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
-			const events = await fetch(eventsUrl());
-			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-			expect((await next(reader))?.items).toContain('one');
+			const reader = (await fetch(eventsUrl())).body?.getReader();
+			if (reader === undefined) throw new Error('no stream');
+			await next(reader);
+			grow(assistant({ type: 'text', text: `token ghp_${'a'.repeat(36)}` }));
+			const more = await next(reader);
+			expect(more?.view).toContain('<li id="move-2"');
+			expect(more?.view).not.toContain(`ghp_${'a'.repeat(36)}`);
 			await reader.cancel();
 		});
 
@@ -3970,7 +3997,7 @@ describe('nightjar ui Session page', () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
-			const events = await fetch(eventsUrl('?from=1'));
+			const events = await fetch(eventsUrl());
 			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
 			expect((await next(reader))?.done).toBe(false);
 			// the process is gone and the ledger has no line: the page is told it is over
@@ -3982,7 +4009,7 @@ describe('nightjar ui Session page', () => {
 			// a Session the ledger has a line for sends its update and ends at once
 			alive = true;
 			logged();
-			const again = await fetch(eventsUrl('?from=1'));
+			const again = await fetch(eventsUrl());
 			const second = (again.body as ReadableStream<Uint8Array>).getReader();
 			expect((await next(second))?.done).toBe(true);
 			expect(await next(second)).toBeNull();
@@ -4000,6 +4027,10 @@ describe('nightjar ui Session page', () => {
 			expect(page).not.toContain('EventSource');
 			expect(page).not.toContain('<span class="state"');
 			expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			// its Moves, with nothing to follow
+			expect(page).toContain('<li id="move-1" class="mv" data-kind="words">');
+			expect(page).not.toContain('id="follow"');
+			expect(page).not.toContain('Follow</button>');
 			// nor does a Session of a run that is not going
 			rmSync(ledgerFile());
 			alive = false;
@@ -4016,7 +4047,7 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain('data-events="/sessions/sess-1/events"');
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
-			const events = await fetch(eventsUrl('?from=1'));
+			const events = await fetch(eventsUrl());
 			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
 			expect((await next(reader))?.done).toBe(false);
 			// the fix round's own line ends it
@@ -4033,7 +4064,7 @@ describe('nightjar ui Session page', () => {
 			const page = (await get('/sessions/sess-1')).text;
 			expect(page).not.toContain('data-events');
 			expect(page).toContain('The ledger has no line for this Session.');
-			const events = await fetch(eventsUrl('?from=1'));
+			const events = await fetch(eventsUrl());
 			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
 			expect((await next(reader))?.done).toBe(true);
 			expect(await next(reader)).toBeNull();
@@ -4050,47 +4081,123 @@ describe('nightjar ui Session page', () => {
 			expect((await get('/sessions/sess-1/events', 'POST')).status).toBe(405);
 		});
 
-		it('appends the lines it is sent, keeps to the newest line unless the person scrolled up, and asks again from where it got to', async () => {
+		// The page's scripts, run in one context as a browser runs them (so a name two of them declare fails here as it would there), over stand-ins for the elements they use. The Moves box reads its Moves and folds from the HTML it is given; the Moves script's selection is stood in for by the `moves-drawn` it is sent, and the person's by a `move-chosen`.
+		const browse = (hash = '') => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
-			building();
-			await open();
-			const page = (await get('/sessions/sess-1')).text;
-			// every script of the page, run in one context as a browser runs them, so a name two of them declare fails here as it would there
+			const found = readSession(root, 'sess-1');
+			if (found === null) throw new Error('no transcript for sess-1');
+			const page = sessionPage(found, NO_LINKS, { live: true });
 			const scripts = page
 				.split('<script>')
 				.slice(1)
 				.map((s) => s.split('</script>')[0] ?? '');
-			expect(scripts).toHaveLength(3);
+			// the shell's, the Moves script, the follow script and the Key's
+			expect(scripts).toHaveLength(4);
+			// a view of Moves 1 to n, with a fold at Move 1
+			const view = (n: number) =>
+				`<details data-key="fold-1"></details>${Array.from({ length: n }, (_, i) => `<a data-move="${String(i + 1)}"></a>`).join('')}`;
 			let message: ((e: { data: string }) => void) | undefined;
 			let failed: (() => void) | undefined;
 			const urls: string[] = [];
 			let closed = 0;
-			const appended: string[] = [];
-			const scroller = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
-			const head = { innerHTML: 'old' };
-			const log = {
-				children: [] as unknown[],
-				insertAdjacentHTML: (_where: string, html: string) => {
-					appended.push(html);
-					log.children.push({});
+			// the Move the page shows selected, as the Moves script leaves it
+			let current = '1';
+			const drawnAt: string[] = [];
+			const opened = new Set<string>();
+			const listeners = new Map<string, ((e: unknown) => void)[]>();
+			const on = (type: string, f: (e: unknown) => void) =>
+				listeners.set(type, [...(listeners.get(type) ?? []), f]);
+			const scroller = {
+				scrollHeight: 1000,
+				clientHeight: 400,
+				scrollTop: 0,
+				addEventListener: (type: string, f: () => void) => on(`box-${type}`, f)
+			};
+			const pane = { scrollTop: 0 };
+			const dispatch = (e: { type: string; detail?: unknown }) => {
+				if (e.type === 'moves-drawn') {
+					current = String(e.detail);
+					drawnAt.push(current);
+					pane.scrollTop = 0;
+				}
+				for (const f of listeners.get(e.type) ?? []) f(e);
+				return true;
+			};
+			let html = view(2);
+			const moves = {
+				get innerHTML() {
+					return html;
+				},
+				set innerHTML(to: string) {
+					html = to;
+					// the Moves drawn again close every fold, and the page grows
+					opened.clear();
 					scroller.scrollHeight += 100;
+				},
+				contains: () => false,
+				querySelector: () => null,
+				querySelectorAll: (selector: string) => {
+					if (selector === '.mv-list a[data-move]')
+						return [...html.matchAll(/data-move="(\d+)"/g)].map((m) => ({
+							dataset: { move: m[1] },
+							getAttribute: () => (m[1] === current ? 'true' : null)
+						}));
+					if (selector === 'details[open]') return [...opened].map((key) => ({ dataset: { key } }));
+					if (selector === 'details[data-key]')
+						return [...html.matchAll(/data-key="([^"]+)"/g)].map((m) => ({
+							dataset: { key: m[1] },
+							set open(to: boolean) {
+								if (to) opened.add(m[1] ?? '');
+							}
+						}));
+					return [];
 				}
 			};
-			const none = { hidden: false };
+			const head = { innerHTML: 'old' };
+			const bar = { hidden: false };
+			const said = { textContent: '' };
+			let follow: (() => void) | undefined;
+			const location = { hash, pathname: '/sessions/sess-1', search: '' };
+			const replaced: string[] = [];
 			const timers: (() => void)[] = [];
 			const elements: Record<string, unknown> = {
-				panels: { dataset: { events: '/sessions/sess-1/events', from: '1' } },
+				panels: {
+					dataset: { events: '/sessions/sess-1/events' },
+					addEventListener: on,
+					dispatchEvent: dispatch,
+					// the Moves script finds no Move of its own here: the stand-in selects for it
+					querySelectorAll: () => []
+				},
 				scroll: scroller,
 				'session-head': head,
-				log,
-				none
+				'session-moves': moves,
+				'move-pane': pane,
+				'follow-bar': bar,
+				'follow-said': said,
+				follow: {
+					addEventListener: (_type: string, f: () => void) => {
+						follow = f;
+					}
+				}
 			};
 			const browser = createContext({
 				document: {
 					getElementById: (id: string) => elements[id],
 					scrollingElement: scroller,
+					activeElement: null,
 					addEventListener: () => undefined,
 					querySelectorAll: () => []
+				},
+				location,
+				history: {
+					replaceState: (_state: unknown, _title: string, to: string) => {
+						replaced.push(to);
+						location.hash = '';
+					}
+				},
+				addEventListener: (type: string, f: () => void) => on(`window-${type}`, f),
+				CustomEvent: function CustomEvent(type: string, init?: { detail?: unknown }) {
+					return { type, detail: init?.detail };
 				},
 				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 				setTimeout: (f: () => void) => timers.push(f),
@@ -4110,39 +4217,107 @@ describe('nightjar ui Session page', () => {
 				}
 			});
 			for (const script of scripts) runInContext(script, browser);
-			// the page was drawn with one line, and is at its end
-			expect(urls).toEqual(['/sessions/sess-1/events?from=1']);
 			const send = (over: object) =>
-				message?.({
-					data: JSON.stringify({
-						head: 'H',
-						from: 1,
-						items: '<li>x</li>',
-						next: 2,
-						done: false,
-						...over
-					})
-				});
-			send({});
-			expect(appended).toEqual(['<li>x</li>']);
-			expect(head.innerHTML).toBe('H');
-			expect(none.hidden).toBe(true);
-			// at the end before, so at the end after
-			expect(scroller.scrollTop).toBe(scroller.scrollHeight);
-			// scrolled up: the place is left alone
-			scroller.scrollTop = 100;
-			send({ items: '<li>y</li>', next: 3 });
-			expect(appended).toEqual(['<li>x</li>', '<li>y</li>']);
-			expect(scroller.scrollTop).toBe(100);
-			// a dropped stream is asked for again from the lines the page has
-			failed?.();
-			timers[0]?.();
-			expect(urls[1]).toBe('/sessions/sess-1/events?from=3');
-			// the last event closes the stream, and a close after it is not asked for again
-			send({ items: '', next: 3, done: true });
-			expect(closed).toBe(2);
-			failed?.();
-			expect(timers).toHaveLength(1);
+				message?.({ data: JSON.stringify({ head: 'H', view: html, done: false, ...over }) });
+			const scroll = (to: number) => {
+				scroller.scrollTop = to;
+				for (const f of listeners.get('box-scroll') ?? []) f({});
+			};
+			return {
+				view,
+				send,
+				scroll,
+				state: () => ({ current, drawnAt, opened, said: said.textContent, bar, head, closed }),
+				scroller,
+				pane,
+				urls,
+				replaced,
+				timers,
+				fail: () => failed?.(),
+				follow: () => follow?.(),
+				choose: (n: string) => {
+					current = n;
+					dispatch({ type: 'move-chosen' });
+				},
+				dispatch
+			};
+		};
+
+		it('follows the newest Move: it selects it and keeps to the end as Moves arrive', () => {
+			const page = browse();
+			expect(page.urls).toEqual(['/sessions/sess-1/events']);
+			// on load: the newest Move, and the end of the page
+			expect(page.state().drawnAt).toEqual(['2']);
+			expect(page.state().said).toBe('Following the newest Move.');
+			expect(page.scroller.scrollTop).toBe(1000);
+			page.send({ view: page.view(3) });
+			expect(page.state().head.innerHTML).toBe('H');
+			expect(page.state().drawnAt).toEqual(['2', '3']);
+			expect(page.scroller.scrollTop).toBe(1100);
+			// the same view again draws nothing again
+			page.send({ view: page.view(3) });
+			expect(page.state().drawnAt).toEqual(['2', '3']);
+		});
+
+		it('keeps the open folds and the selected Move across a push, and pauses while the person reads', () => {
+			const page = browse();
+			page.state().opened.add('fold-1');
+			// the person selects Move 1 and reads down its pane
+			page.choose('1');
+			expect(page.state().said).toBe('Paused. Follow goes back to the newest Move.');
+			page.pane.scrollTop = 300;
+			page.scroller.scrollTop = 200;
+			page.send({ view: page.view(4) });
+			expect(page.state().drawnAt).toEqual(['2', '1']);
+			expect(page.state().current).toBe('1');
+			expect([...page.state().opened]).toEqual(['fold-1']);
+			expect(page.pane.scrollTop).toBe(300);
+			// paused: the page stays where the person is
+			expect(page.scroller.scrollTop).toBe(200);
+			// Follow goes back to the newest Move, at the end
+			page.follow();
+			expect(page.state().said).toBe('Following the newest Move.');
+			expect(page.state().current).toBe('4');
+			expect(page.scroller.scrollTop).toBe(page.scroller.scrollHeight);
+		});
+
+		it('pauses when the person scrolls up, not when the page moves to the end', () => {
+			const page = browse();
+			// the page's own move to the end
+			page.scroll(page.scroller.scrollHeight);
+			expect(page.state().said).toBe('Following the newest Move.');
+			// up, away from the end
+			page.scroll(100);
+			expect(page.state().said).toBe('Paused. Follow goes back to the newest Move.');
+			page.send({ view: page.view(3) });
+			expect(page.state().current).toBe('2');
+			expect(page.scroller.scrollTop).toBe(100);
+			page.follow();
+			expect(page.state().current).toBe('3');
+		});
+
+		it('opens paused at the Move its address names, and Follow clears the address', () => {
+			const page = browse('#move-1');
+			expect(page.state().drawnAt).toEqual([]);
+			expect(page.state().said).toBe('Paused. Follow goes back to the newest Move.');
+			expect(page.scroller.scrollTop).toBe(0);
+			page.follow();
+			expect(page.replaced).toEqual(['/sessions/sess-1']);
+			expect(page.state().current).toBe('2');
+		});
+
+		it('asks for the stream again when it drops, and hides Follow once the Session has ended', () => {
+			const page = browse();
+			page.fail();
+			page.timers[0]?.();
+			expect(page.urls).toEqual(['/sessions/sess-1/events', '/sessions/sess-1/events']);
+			expect(page.state().bar.hidden).toBe(false);
+			page.send({ done: true });
+			expect(page.state().bar.hidden).toBe(true);
+			expect(page.state().closed).toBe(2);
+			// a close after the last event is not asked for again
+			page.fail();
+			expect(page.timers).toHaveLength(1);
 		});
 	});
 });

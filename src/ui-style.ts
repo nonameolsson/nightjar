@@ -415,6 +415,12 @@ header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; 
 .mv-err::before, .mv-err::after { background: var(--fault); content: ""; height: 1.5px; left: 1px; position: absolute; top: 2.75px; width: 5px; }
 .mv-err::before { transform: rotate(45deg); }
 .mv-err::after { transform: rotate(-45deg); }
+.mv-follow { align-items: center; background: var(--bg); border-top: 1px solid var(--line); bottom: 0; display: flex; gap: 8px; margin: 12px 0 0; padding: 6px 0; position: sticky; z-index: 1; }
+.mv-follow[hidden] { display: none; }
+.mv-follow button { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: 12px; min-height: 24px; padding: 1px 10px; }
+.mv-follow button:hover { background: var(--surface-2); }
+.mv-follow button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#follow-said { color: var(--muted); font-size: 12px; }
 .mv-pane { border: 1px solid var(--line); border-radius: 8px; min-width: 0; padding: 12px 14px; }
 .mv-pane:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mv-detail h2 { font-size: 14px; font-weight: 600; }
@@ -753,7 +759,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.mv-pane { max-height: calc(100dvh - 72px); overflow: auto; position: sticky; top: 0; }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-fold summary, .mv-thinking summary, .mv-jumps a { min-height: 44px; }
+	th button, #views a, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .mv-list a, .mv-fold summary, .mv-thinking summary, .mv-jumps a, .mv-follow button { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
