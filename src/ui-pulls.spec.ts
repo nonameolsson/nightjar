@@ -128,7 +128,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(pulls).toContain('Pull checks green');
 		expect(mat(html, 'shelf')).not.toContain('Reports');
 		// Nightjar is off, and the page still shows its pull requests
-		expect(html).toContain('<span class="state">off</span>');
+		expect(html).toContain('<span class="state" data-yours>off</span>');
 	});
 
 	it('takes the oldest open pull request of a Feature that has two, whatever order the Code host lists them in', async () => {

@@ -171,9 +171,12 @@ describe('Today', () => {
 	});
 
 	it('says in Running what the run is doing where no card does, then the Queue in a line', async () => {
-		const off = bandOf(await page(), 'running');
+		const html = await page();
+		const off = bandOf(html, 'running');
 		expect(off).toContain('Nightjar is off, so nothing is being built.');
-		expect(off).toContain('data-copy="nightjar --watch"');
+		// how to start it is the run header's to say, once, on every view
+		expect(off).not.toContain('data-copy="nightjar --watch"');
+		expect(html).toMatch(/<\/header><p class="held">.*data-copy="nightjar --watch"/);
 		expect(off).toMatch(/1 Feature in the Queue; next .*Saved filters/);
 		expect(off).toContain('<a class="open" href="#board">Board</a>');
 
