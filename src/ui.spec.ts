@@ -4684,8 +4684,66 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			const coarse = style.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 			expect(coarse).toContain('min-height: 44px');
 			for (const s of TARGETS) expect(coarse, s).toContain(s);
+			expect(outranking(style), 'list these in the coarse block').toEqual([]);
 		}
 	});
+
+	// a selector split on its top-level commas, so :is(a, b) stays whole
+	const parts = (selector: string) => {
+		const out: string[] = [];
+		let depth = 0;
+		let part = '';
+		for (const ch of selector) {
+			if (ch === '(') depth++;
+			if (ch === ')') depth--;
+			if (ch === ',' && depth === 0) {
+				out.push(part);
+				part = '';
+			} else part += ch;
+		}
+		return [...out, part].map((s) => s.trim()).filter(Boolean);
+	};
+	// a selector as its last compound's simple selectors and the simple selectors of the compounds before it
+	const tokens = (s: string): string[] =>
+		s.match(/[.#]?[\w-]+|:[\w-]+(?:\([^)]*\))?|\[[^\]]*\]/g) ?? [];
+	const split = (selector: string) => {
+		const compounds = selector.split(/\s*[\s>+~]\s*/).filter(Boolean);
+		return {
+			last: tokens(compounds.at(-1) ?? ''),
+			before: tokens(compounds.slice(0, -1).join(' '))
+		};
+	};
+	// rules outside the coarse block that sharpen a selector the coarse block lists (the same element, with all its
+	// context and more) and set a min-height under 44px: they win on specificity, so the target stays small on touch
+	const outranking = (style: string) => {
+		const [head = '', tail = ''] = style
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.split('@media (pointer: coarse) {');
+		const end = tail.indexOf('\n}');
+		const [coarse, after] = [tail.slice(0, end), tail.slice(end + 2)];
+		const listed = [...coarse.matchAll(/^\s*([^{]*) \{ min-height: 44px; \}/gm)].flatMap((l) =>
+			parts(l[1] ?? '')
+		);
+		const found: string[] = [];
+		for (const m of `${head}\n${after}`.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+			const px = /(?:^|;)\s*min-height:\s*(\d*\.?\d+)px/.exec(m[2] ?? '')?.[1];
+			if (px === undefined || Number(px) >= 44) continue;
+			for (const s of parts(m[1] ?? '')) {
+				if (listed.includes(s)) continue;
+				const { last, before } = split(s);
+				const sharpens = listed.some((c) => {
+					const target = split(c);
+					return (
+						target.last.every((t) => last.includes(t)) &&
+						target.before.every((t) => before.includes(t)) &&
+						last.length + before.length > target.last.length + target.before.length
+					);
+				});
+				if (sharpens) found.push(s);
+			}
+		}
+		return found;
+	};
 
 	it('draws colours from tokens and keeps font sizes on the 11.5px to 16px ramp', () => {
 		const { found } = pages();
