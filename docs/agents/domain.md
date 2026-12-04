@@ -20,7 +20,7 @@ An issue, a spec or a ticket cites an ADR by its path on `origin/main`, so write
 
 ## When a grilling settles
 
-A `/grill-with-docs` session that settles hands off to `/to-spec`, then `/to-tickets`. Both run only when the person types them, so name them when the frontier empties.
+A `/grill-with-docs` session that settles into a Feature hands off to `/to-spec`, then `/to-tickets`. Both run only when the person types them, so name them when the frontier empties. One that settles into a small change ends with that change as a pull request, once the person confirms.
 
 ## File structure
 
