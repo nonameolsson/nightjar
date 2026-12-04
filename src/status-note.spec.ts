@@ -37,17 +37,38 @@ const BARE: StatusNote = {
 const text = (more: Partial<StatusNote>) => statusNoteText({ ...BARE, ...more });
 
 describe('waitingOfNote', () => {
-	it("gives a Waiting on you note's sentence and Next step lines", () => {
+	it("gives a Waiting on you note's sentence, Next step lines and Cause", () => {
 		const body = text({
 			state: 'waiting',
 			sentence: 'The Review still asks for changes.',
+			cause: 'review',
 			next: ['Fix the issues on the branch.', 'Then hand it back: add `go`.'],
 			earlier: [{ at: '2026-01-02T00:00:00Z', state: 'stopped', sentence: 'A person stopped it.' }]
 		});
 		expect(waitingOfNote(body, '2026-02-01T00:00:00Z')).toEqual({
 			why: 'The Review still asks for changes.',
-			next: ['Fix the issues on the branch.', 'Then hand it back: add `go`.']
+			next: ['Fix the issues on the branch.', 'Then hand it back: add `go`.'],
+			cause: 'review'
 		});
+	});
+
+	it("names the Cause by its label under the headline, which stays the note's first line", () => {
+		const body = text({ state: 'waiting', sentence: 'It conflicts.', cause: 'conflict' });
+		const lines = body.split('\n');
+		expect(lines[1]).toBe('**Waiting on you**: It conflicts.');
+		expect(body).toContain('\n\n**Cause**: Merge conflict\n\n');
+		expect(readStatusNote(body, '2026-02-01T00:00:00Z').current?.sentence).toBe('It conflicts.');
+	});
+
+	it('reads a note written before Causes were, or naming one this code does not know, as unknown', () => {
+		const older = text({ state: 'waiting', sentence: 'It needs you.' });
+		expect(older).not.toContain('Cause');
+		expect(waitingOfNote(older, '2026-02-01T00:00:00Z')?.cause).toBe('unknown');
+		const newer = text({ state: 'waiting', sentence: 'It needs you.', cause: 'check' }).replace(
+			'nightjar:cause check',
+			'nightjar:cause somethingNewer'
+		);
+		expect(waitingOfNote(newer, '2026-02-01T00:00:00Z')?.cause).toBe('unknown');
 	});
 
 	it('gives the sentence that names the cause whole, with its Ticket, backticks and colons', () => {
@@ -60,7 +81,8 @@ describe('waitingOfNote', () => {
 			const body = text({ state: 'waiting', sentence, next: ['Fix it.'] });
 			expect(waitingOfNote(body, '2026-02-01T00:00:00Z')).toEqual({
 				why: sentence,
-				next: ['Fix it.']
+				next: ['Fix it.'],
+				cause: 'unknown'
 			});
 		}
 	});
@@ -93,7 +115,8 @@ describe('waitingOfNote', () => {
 		const body = text({ state: 'waiting', sentence: 'It needs you.' });
 		expect(waitingOfNote(body, '2026-02-01T00:00:00Z')).toEqual({
 			why: 'It needs you.',
-			next: []
+			next: [],
+			cause: 'unknown'
 		});
 	});
 

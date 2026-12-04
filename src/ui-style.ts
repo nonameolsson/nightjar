@@ -148,6 +148,7 @@ td.col-state .mover { margin-left: 10px; }
 .under > .plain { color: var(--ink); }
 .cause { color: var(--ink); overflow-wrap: anywhere; }
 .under > .cause { font-weight: 500; }
+.under > .causelabel { color: var(--ink); font-weight: 650; margin: 0 0 2px; }
 .raw p, .move .cause { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .move .cause { font-size: 12.5px; }
 .move .nexts { margin-bottom: 6px; }

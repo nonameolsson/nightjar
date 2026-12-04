@@ -13,6 +13,8 @@ import { readStatus, statusPath, type Building } from './status.js';
 import { buildViews, pauseOf, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
+// why a Feature was handed to a person, and each Cause's label and move, so a client says it in the page's words
+export { CAUSES, causeOf, causeWords, type Cause, type CauseWords } from './cause.js';
 export type { RecordedRepo } from './repo-record.js';
 // the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, `draftOpened` with the draft pull request pushed or updated. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';

@@ -2,6 +2,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { SIGNALS } from './signals.js';
@@ -32,6 +33,9 @@ const NOTE_STATES = [
 	'stopped'
 ] as const satisfies readonly NoteState[];
 
+// Why a Feature was handed back (cause.ts): left out of entries logged before Causes were, and a Cause this code does not know, as a newer Nightjar's, reads as none rather than losing the entry
+const CauseField = z.enum(CAUSES).optional().catch(undefined);
+
 // A Status note as the run meant to write it (`NoteWrite`), kept so the note owed can be written again whole.
 const OwedNote = z.object({
 	state: z.enum(NOTE_STATES).optional(),
@@ -50,7 +54,8 @@ const OwedNote = z.object({
 		.readonly(),
 	pull: z.object({ url: z.string() }).nullable(),
 	next: z.array(z.string()).readonly().nullable(),
-	session: z.string().nullable()
+	session: z.string().nullable(),
+	cause: CauseField
 });
 
 // What Nightjar decided, by kind; each kind's own fields beside it.
@@ -173,16 +178,22 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('standingGo'), source: z.string(), owner: z.string() }),
 	// a run left the Feature alone: its `**Repo:**` line names another repo than the run builds in; its Signals and Tracker stay as they were
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
-	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person
-	z.object({ kind: z.literal('handed'), to: z.enum(['needsInfo', 'human']), why: z.string() }),
+	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person, and its Cause
+	z.object({
+		kind: z.literal('handed'),
+		to: z.enum(['needsInfo', 'human']),
+		why: z.string(),
+		cause: CauseField
+	}),
 	// a person stopped the Build from the Fleet (docs/adr/0021): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),
-	// a fault stopped the build: where, as the comment says it, its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
+	// a fault stopped the build: where, as the comment says it, its message, whether it looks like one that goes away by itself, its Cause, and its stack trace, which stays here and never goes to the Tracker
 	z.object({
 		kind: z.literal('fault'),
 		place: z.string(),
 		why: z.string(),
 		passing: z.boolean(),
+		cause: CauseField,
 		stack: z.string().optional()
 	}),
 	// the Tracker refused a write the run makes as it lets the Feature go, so the run owes it and makes it on its next tick: `what` is the write, `why` the Tracker's refusal, and the one of `note` (the Status note), `signal` (the Signal the Feature ends on) or `comment` (its text) that matches `what` is what to write again; `working` carries nothing

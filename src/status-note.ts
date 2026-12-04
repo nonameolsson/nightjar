@@ -1,4 +1,5 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
+import { causeOf, causeWords, type Cause } from './cause.js';
 import { FOOTER } from './footer.js';
 import { plain } from './gate.js';
 import { nextStepText, type NextStep } from './next-step.js';
@@ -48,6 +49,8 @@ export interface StatusNote {
 	readonly until?: string;
 	// one sentence that says what the state means for this Feature now
 	readonly sentence: string;
+	// why the Feature waits on a person (cause.ts), on a Waiting on you note; left out on any other, and on one written before Causes were
+	readonly cause?: Cause;
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
 	readonly pull: { readonly url: string } | null;
@@ -185,6 +188,17 @@ const day = (at: string) => at.slice(0, 10);
 const AT_PREFIX = '<!-- nightjar:at ';
 const atLine = (at: string) => `${AT_PREFIX}${at} -->`;
 
+// the hidden line that names the Cause, by which a reader knows it whatever its label says; the label is the visible line a person reads
+const CAUSE_PREFIX = '<!-- nightjar:cause ';
+const causeLine = (cause: Cause) => `${CAUSE_PREFIX}${cause} -->`;
+
+// The line a Waiting on you note names its Cause in, under its headline.
+export const causeText = (cause: Cause): string => `**Cause**: ${causeWords(cause).label}`;
+
+// The value of a hidden line that opens with `prefix`, or undefined when the note has none.
+const hidden = (lines: readonly string[], prefix: string): string | undefined =>
+	lines.find((l) => l.startsWith(prefix))?.slice(prefix.length, -' -->'.length);
+
 const earlierLine = (r: EarlierRun) =>
 	`- ${day(r.at)} · ${r.state === undefined ? r.sentence : headline(r.state, r.sentence)}`;
 
@@ -193,9 +207,11 @@ const earlierSection = (earlier: readonly EarlierRun[]) =>
 
 export function statusNoteText(note: StatusNote): string {
 	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
+	const named = note.cause === undefined ? '' : `\n${causeLine(note.cause)}`;
 	const top =
 		note.state === undefined ? note.sentence : headline(note.state, note.sentence, note.until);
-	const parts = [`${STATUS_MARKER}\n${top}${written}`];
+	const parts = [`${STATUS_MARKER}\n${top}${written}${named}`];
+	if (note.cause !== undefined) parts.push(causeText(note.cause));
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);
 	}
@@ -227,7 +243,7 @@ const EARLIER_SECTION = /\*\*Earlier runs\*\*\n\n- [^\n]*(?:\n- [^\n]*)*/;
 export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 	const text = body.replaceAll('\r\n', '\n');
 	const lines = text.split('\n');
-	const at = lines.find((l) => l.startsWith(AT_PREFIX))?.slice(AT_PREFIX.length, -' -->'.length);
+	const at = hidden(lines, AT_PREFIX);
 	let current: EarlierRun | null = null;
 	const match = HEADLINE.exec(lines.find((l) => l.startsWith('**')) ?? '');
 	const state = stateOf(match?.[1] ?? '');
@@ -253,19 +269,20 @@ export function readStatusNote(body: string, fallbackAt: string): NoteRead {
 
 const NEXT_STEP = /\*\*Next step\*\*\n\n((?:\d+\. [^\n]*(?:\n|$))+)/;
 
-// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, and its Next step's lines as the Next step. Null for a note in any other state, or one whose headline cannot be read.
+// What a Status note in the Waiting on you state says to the person: its headline's sentence as the reason, its Next step's lines as the Next step, and its Cause, unknown on a note written before Causes were or naming one this code does not know. Null for a note in any other state, or one whose headline cannot be read.
 export function waitingOfNote(
 	body: string,
 	at: string
-): { readonly why: string; readonly next: string[] } | null {
+): { readonly why: string; readonly next: string[]; readonly cause: Cause } | null {
 	const { current } = readStatusNote(body, at);
 	if (current?.state !== 'waiting') return null;
-	const lines = NEXT_STEP.exec(body.replaceAll('\r\n', '\n'))?.[1] ?? '';
+	const text = body.replaceAll('\r\n', '\n');
+	const lines = NEXT_STEP.exec(text)?.[1] ?? '';
 	const next = lines
 		.split('\n')
 		.filter((l) => l !== '')
 		.map((l) => l.replace(/^\d+\. /, ''));
-	return { why: current.sentence, next };
+	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
 }
 
 // A pull request body whose first line is `line`, a headline: the one it opens with is replaced, and a body written before bodies opened with one gets it ahead of what it said. The rest of the body is as it was.

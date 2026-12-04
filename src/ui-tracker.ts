@@ -268,6 +268,7 @@ async function notesOf(
 						ticket: null,
 						why: waiting.why,
 						...(waiting.next.length === 0 ? {} : { next: waiting.next }),
+						cause: waiting.cause,
 						at: note.at
 					});
 				}

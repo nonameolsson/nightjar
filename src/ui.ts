@@ -67,6 +67,7 @@ import {
 	type FactoryView
 } from './status-reader.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
+import { causeWords, type Cause } from './cause.js';
 import type {
 	Doing,
 	FeaturePull,
@@ -1463,12 +1464,21 @@ function causeHtml(card: WaitingCard): string {
 	return `<p class="cause">${escape(said)}</p>${whole}`;
 }
 
+// Why a waiting Feature waits, as the build recorded it with its hand-back; a Stranded Feature the page found itself is Stranded; anything else nothing recorded a Cause for, as a hand-back from before Causes were, is unknown. Never read from the reason's text.
+function cardCause(card: WaitingCard): Cause {
+	return card.handBack?.cause ?? (card.answer?.stranded === undefined ? 'unknown' : 'stranded');
+}
+
+// The headline of a waiting Feature's card: its Cause's label, above what it stopped on
+const causeLabelHtml = (card: WaitingCard) =>
+	`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>`;
+
 // The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
 function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): string {
 	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
 }
 
-// A Feature that waits on a person. It leads, under its title, with what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
+// A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 // `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
 function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 	const back = card.handBack;
@@ -1496,7 +1506,7 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 			earlierHtml(card),
 		waitingAction(card, u, links) + runClock(card.done),
 		helpHtml(card, u, links, place) + runFold(card.id, card.done),
-		why + waitingTicketsHtml(card, links) + move
+		causeLabelHtml(card) + why + waitingTicketsHtml(card, links) + move
 	);
 }
 

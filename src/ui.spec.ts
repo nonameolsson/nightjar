@@ -877,6 +877,56 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).not.toContain('Ticket 1 of 2');
 		});
 
+		it("heads the card with the note's Cause, above the reason it shows", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote(
+				'4',
+				statusNoteText({
+					state: 'waiting',
+					sentence: sentences.waiting,
+					cause: 'review',
+					tickets: [],
+					pull: null,
+					next: ['Settle it.'],
+					earlier: [],
+					logbook: { feature: '4', session: null }
+				})
+			);
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain(
+				'<p class="causelabel">Review not satisfied</p><p class="cause">The Review still asks for changes.</p>'
+			);
+		});
+
+		it('heads the card with the Cause status.json recorded when there is no note', async () => {
+			status().happened({
+				kind: 'failed',
+				feature: '4',
+				why: 'git commit failed: error: 1Password: agent returned an error',
+				cause: 'machine'
+			});
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="causelabel">Machine problem</p>');
+			expect(card.indexOf('Machine problem')).toBeLessThan(card.indexOf('git commit failed'));
+		});
+
+		it('heads the card with unknown for a note or a hand-back from before Causes were, never reading the reason', async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			await openOn(readsOf(tracker));
+			expect(cardOf(await read())).toContain('<p class="causelabel">Cause unknown</p>');
+		});
+
+		it('heads the card with unknown when nothing recorded a Cause, as a status.json from an older run', async () => {
+			status().happened({ kind: 'needs-info', feature: '4', ticket: null, why: 'the network' });
+			await openOn(readsOf(fakeTracker()));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="causelabel">Cause unknown</p>');
+			expect(card).not.toContain('Passing fault');
+		});
+
 		it('says no reason is recorded when neither the note nor status.json has one', async () => {
 			await openOn(readsOf(fakeTracker()));
 			const html = await read();
@@ -1567,7 +1617,7 @@ describe('nightjar ui board', () => {
 		expect(row).toContain('needs info: 1 Ticket waits');
 	});
 
-	it('leads a Waiting card with what it stopped on, then the move and its action; the plain sentence and the later steps are in the drawer', async () => {
+	it('leads a Waiting card with its Cause and what it stopped on, then the move and its action; the plain sentence and the later steps are in the drawer', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		file.happened({
@@ -1575,7 +1625,8 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: null,
 			why: 'git commit failed: error: 1Password: agent returned an error',
-			next: ['Fix the cause named above.', 'Then hand it back: add `go`.']
+			next: ['Fix the cause named above.', 'Then hand it back: add `go`.'],
+			cause: 'machine'
 		});
 		file.happened({
 			kind: 'needs-info',
@@ -1584,7 +1635,8 @@ describe('nightjar ui board', () => {
 			why: 'the Review asks',
 			next: [
 				"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong."
-			]
+			],
+			cause: 'review'
 		});
 		file.happened({
 			kind: 'failed',
@@ -1608,20 +1660,20 @@ describe('nightjar ui board', () => {
 				.slice(1)
 				.find((a) => a.includes(title)) ?? '';
 		const under = (title: string) => cardOf(title).split('<div class="under">')[1] ?? '';
-		// the cause, then the one move, worded for the cause shown over it rather than for a fold; the later step is left to the drawer
+		// the Cause's label as the headline, the reason, then the one move, worded for the reason shown over it rather than for a fold; the later step is left to the drawer
 		expect(under('Webhooks')).toMatch(
-			/^<p class="cause">git commit failed: error: 1Password: agent returned an error<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Fix the cause it stopped on\.<\/p><\/div>/
+			/^<p class="causelabel">Machine problem<\/p><p class="cause">git commit failed: error: 1Password: agent returned an error<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Fix the cause it stopped on\.<\/p><\/div>/
 		);
 		expect(cardOf('Webhooks')).not.toContain('could not go on');
 		expect(cardOf('Webhooks')).not.toContain('more step');
 		expect(cardOf('Webhooks')).not.toContain('<details class="raw"');
 		// the Review's issues are in the pull request, not above the step on the card
 		expect(under('Exports')).toMatch(
-			/^<p class="cause">the Review asks<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Read the Review&#39;s issues in the pull request and fix the ones that are right/
+			/^<p class="causelabel">Review not satisfied<\/p><p class="cause">the Review asks<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Read the Review&#39;s issues in the pull request and fix the ones that are right/
 		);
-		// a failed build with no Next step: its cause's first line, the whole log folded, and the plain sentence as its move
+		// a failed build with no Next step and no Cause recorded, as an older run's: unknown, then its cause's first line, the whole log folded, and the plain sentence as its move
 		expect(under('Broke')).toMatch(
-			/^<p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
+			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
 		// the drawer keeps all the card leaves out: the plain sentence, the whole reason and every step
 		const drawer =
