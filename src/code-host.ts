@@ -111,6 +111,8 @@ export interface ChangeRequest {
 export interface OpenPull {
 	readonly pull: Pull;
 	readonly branch: string;
+	// its title, which Nightjar sets to its Feature's; optional, so a Code host module written before it still loads
+	readonly title?: string;
 	readonly body: string;
 	// the commits on its branch that its base lacks, oldest first
 	readonly commits: readonly PullCommit[];
@@ -139,6 +141,8 @@ export interface PullState {
 	readonly merged: boolean;
 	// when it was merged, as an ISO time; optional, so a Code host module written before it still loads, and `nightjar ui` then dates a merge by the read that found it
 	readonly mergedAt?: string;
+	// its title, which Nightjar sets to its Feature's, so `nightjar ui` names a merged Feature the Tracker no longer lists; optional, so a Code host module written before it still loads
+	readonly title?: string;
 	// the commits on its branch that its base lacked, oldest first, as `commits` of a draft lists them. Nightjar makes its commits under the person's own git identity, so an author's name cannot tell them apart: a commit is Nightjar's when its message carries a `Factory-` trailer.
 	readonly commits: readonly PullCommit[];
 }

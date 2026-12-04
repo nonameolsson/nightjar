@@ -210,6 +210,7 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve({
 			merged: found.merged === true,
 			...(found.mergedAt === undefined ? {} : { mergedAt: found.mergedAt }),
+			title: found.title,
 			commits: this.branchCommits.get(found.head) ?? []
 		});
 	};
@@ -260,6 +261,7 @@ export class FakeCodeHost implements CodeHost {
 		const listed = open.map((p): OpenPull => ({
 			pull: { id: p.id, url: p.url },
 			branch: p.head,
+			title: p.title,
 			body: p.body,
 			commits: this.branchCommits.get(p.head) ?? [],
 			changesRequested: this.asked.get(p.id) ?? []
