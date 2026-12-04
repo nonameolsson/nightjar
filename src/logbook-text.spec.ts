@@ -128,6 +128,32 @@ describe('decisionText', () => {
 				'Review Spec axis approved: Fine.'
 			],
 			[{ kind: 'reviewSkipped', axis: 'standards' }, `Review Standards axis ${SKIPPED_TEXT}`],
+			[
+				{
+					kind: 'reviewRound',
+					round: 1,
+					end: 'fixed',
+					declined: [
+						{ file: 'a.ts', line: 1, problem: 'p', axis: 'standards', reason: 'It is right.' },
+						{ file: 'b.ts', problem: 'q', reason: 'It would do harm.' }
+					]
+				},
+				'Review round 1 fixed: 2 issues declined'
+			],
+			[
+				{ kind: 'reviewRound', round: 2, end: 'fixed', declined: [] },
+				'Review round 2 fixed: 0 issues declined'
+			],
+			[
+				{
+					kind: 'reviewRound',
+					round: 1,
+					end: 'thrownAway',
+					why: 'it reports itself blocked: no',
+					declined: []
+				},
+				'Review round 1 thrown away: it reports itself blocked: no: 0 issues declined'
+			],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
 				{

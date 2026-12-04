@@ -257,7 +257,7 @@ A Build that is Building and whose running work has spent more than a set share 
 _Avoid_: expensive, over budget
 
 **Logbook**:
-Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session. It stays on the person's machine.
+Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session; each Review round is logged with how it ended and the issues it declined, each with its reason. It stays on the person's machine.
 _Avoid_: log, run log, build log, history, timeline, attach, tail
 
 **Retro**:

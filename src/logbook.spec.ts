@@ -245,4 +245,33 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
 		expect(logbook.read('1')).toEqual([asked, out, old]);
 	});
+
+	it("reads a Review round's entry with its declined issues, and one with none", () => {
+		const root = join(dir, 'app');
+		const declined: LogbookEntry = {
+			at: at(1),
+			feature: '1',
+			kind: 'reviewRound',
+			round: 1,
+			end: 'fixed',
+			declined: [
+				{ file: 'a.ts', line: 3, problem: 'p', axis: 'spec', reason: 'It is right.' },
+				{ file: 'b.ts', problem: 'q', reason: 'It would do harm.' }
+			],
+			session: 's-1'
+		};
+		const none: LogbookEntry = {
+			at: at(2),
+			feature: '1',
+			kind: 'reviewRound',
+			round: 2,
+			end: 'thrownAway',
+			why: 'it changed no file',
+			declined: []
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(declined);
+		logbook.write(none);
+		expect(logbook.read('1')).toEqual([declined, none]);
+	});
 });

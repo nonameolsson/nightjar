@@ -7874,6 +7874,75 @@ describe('a Review round', () => {
 			);
 		});
 
+		const roundEntries = (world: World) =>
+			world.logbook.all().flatMap((e) => (e.kind === 'reviewRound' ? [e] : []));
+
+		it('logs the issues a round declined, with the round’s reasons, in the Logbook', async () => {
+			const world = makeWorld();
+			changesFor(world, 1, [ISSUE, OTHER]);
+			world.reviewRoundAgent = (req) => decline(req, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toEqual([
+				{
+					at: new Date(2026, 9, 30, 9).toISOString(),
+					feature: '1',
+					kind: 'reviewRound',
+					round: 1,
+					end: 'fixed',
+					declined: [
+						{ file: 'README.md', problem: OTHER.problem, axis: 'spec', reason: 'Reason 1.' }
+					],
+					session: 'session-5'
+				}
+			]);
+		});
+
+		it('logs a round that declines nothing with an empty list', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([{ round: 1, end: 'fixed', declined: [] }]);
+		});
+
+		it('logs a round that declines every issue and changes no file', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+			world.reviewRoundWrites = false;
+			world.reviewRoundAgent = (req) => decline(req, 0);
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([
+				{
+					round: 1,
+					end: 'fixed',
+					declined: [{ file: 'src/marks.ts', line: 3, reason: 'Reason 0.' }]
+				}
+			]);
+		});
+
+		it('logs a round that is thrown away, with why and no declined issues', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'The Review is wrong.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(roundEntries(world)).toMatchObject([
+				{
+					round: 1,
+					end: 'thrownAway',
+					why: 'it reports itself blocked: The Review is wrong.',
+					declined: []
+				}
+			]);
+		});
+
 		it('lists none on a pull request where nothing was declined', async () => {
 			const world = makeWorld();
 			changesFor(world, 1);

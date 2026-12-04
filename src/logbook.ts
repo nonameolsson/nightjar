@@ -125,6 +125,22 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		summary: z.string().nullable(),
 		issues: z.array(Issue)
 	}),
+	// a Review round `round` of the build, in the Session of the entry: how it ended, `why` for one thrown away, paused or stopped, and the issues it `declined`, each with the round's reason (empty when it declined none, or ended before it said). The issues it fixed are not listed: one missing from the next Review was fixed.
+	z.object({
+		kind: z.literal('reviewRound'),
+		round: z.number(),
+		end: z.enum(['fixed', 'thrownAway', 'paused', 'stopped']),
+		why: z.string().optional(),
+		declined: z.array(
+			z.object({
+				file: z.string(),
+				line: z.number().optional(),
+				problem: z.string(),
+				axis: z.enum(REVIEW_AXES).optional(),
+				reason: z.string()
+			})
+		)
+	}),
 	// an axis of the Review that ran no Session: Standards, when the base branch has none of the files it reviews against. It has no ledger line, so this entry is all the views have of it.
 	z.object({ kind: z.literal('reviewSkipped'), axis: z.enum(REVIEW_AXES) }),
 	// a Signal put on (`on`) or taken off the Feature, or off the entry's Ticket; `pid`, on working put on the Feature, is the process of the run that took it, so a later run can tell whether it still runs (left out of the entries logged before it was kept)

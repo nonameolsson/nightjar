@@ -28,6 +28,13 @@ const FEEDBACK_END = {
 	stopped: 'stopped'
 } as const;
 
+const REVIEW_ROUND_END = {
+	fixed: 'fixed',
+	thrownAway: 'thrown away',
+	paused: 'paused',
+	stopped: 'stopped'
+} as const;
+
 const PULL_FIX_END = {
 	pushed: 'pushed a fix',
 	gaveUp: 'gave up',
@@ -185,6 +192,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				more: { label: count(entry.issues.length, 'issue'), text: issuesText(entry.issues) }
 			};
 		}
+		case 'reviewRound':
+			return {
+				line: `Review round ${String(entry.round)} ${REVIEW_ROUND_END[entry.end]}${why(entry.why)}: ${count(entry.declined.length, 'issue')} declined`
+			};
 		case 'reviewSkipped':
 			return { line: `Review ${AXIS_NAMES[entry.axis]} axis ${SKIPPED_TEXT}` };
 		case 'signal':

@@ -1,5 +1,6 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer.
 import type { CodingAgent } from './coding-agent.js';
+import type { Note } from './logbook.js';
 import type { Declined, Review } from './prompt.js';
 import { modelsOf, type Allowance, type LogEntry } from './spend.js';
 import type { Feature } from './tracker.js';
@@ -39,6 +40,7 @@ export interface ReviewRoundContext {
 	// the check's fix rounds, in the round's Session
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
 	readonly log: (entry: LogEntry) => void;
+	readonly note: Note;
 	readonly building: (session: string) => void;
 }
 
@@ -74,13 +76,36 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			outcome,
 			...extra
 		});
+	// the round's Logbook entry: how it ended and the issues it declined, each with its reason
+	const record = (
+		end: 'fixed' | 'thrownAway' | 'paused' | 'stopped',
+		o: { readonly declined?: readonly Declined[]; readonly why?: string } = {}
+	) =>
+		ctx.note({
+			kind: 'reviewRound',
+			round: ctx.round,
+			end,
+			...(o.why === undefined ? {} : { why: o.why }),
+			declined: (o.declined ?? []).map((d) => ({
+				file: d.file,
+				...(d.line === undefined ? {} : { line: d.line }),
+				problem: d.problem,
+				...(d.axis === undefined ? {} : { axis: d.axis }),
+				reason: d.reason
+			})),
+			session: got.sessionId
+		});
 	const failed = async (why: string): Promise<ReviewRoundEnd> => {
 		const side = await tree.discard(before, 'review');
 		ctx.say(`${name} thrown away: ${why}`);
+		record('thrownAway', { why });
 		return { kind: 'failed', why, side };
 	};
 	const halted = async (halt: Halt): Promise<ReviewRoundEnd> => {
 		await tree.discard(before, 'review');
+		record(halt.kind === 'paused' ? 'paused' : 'stopped', {
+			why: halt.kind === 'paused' ? halt.why : 'stopped by a person'
+		});
 		return halt;
 	};
 
@@ -126,8 +151,10 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			return failed('it said it fixed the issues but changed no file');
 		}
 		ctx.say(`${name}: declined every issue`);
+		record('fixed', { declined });
 		return { kind: 'fixed', summary, declined };
 	}
 	ctx.say(`${name}: committed`);
+	record('fixed', { declined });
 	return { kind: 'fixed', summary, declined };
 }

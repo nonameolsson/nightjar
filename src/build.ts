@@ -2267,6 +2267,7 @@ class FeatureRun {
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
 				log: (entry) => this.log(entry),
+				note: this.note,
 				building: (session) => this.building(null, 'reviewRound', session, { round, rounds })
 			});
 			if (end.kind === 'paused') {
