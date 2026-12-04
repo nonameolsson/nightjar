@@ -19,7 +19,7 @@ const transcript = [
 ];
 
 describe('renderSession', () => {
-	it('summary shows the text and one line per tool call, with its main argument', () => {
+	it('summary shows the text and one line per Tool call, with its main argument', () => {
 		expect(renderSession(transcript)).toEqual([
 			{ kind: 'text', text: 'Reading the marks module.' },
 			{ kind: 'tool', text: 'Read: src/marks.ts' },
@@ -43,7 +43,7 @@ describe('renderSession', () => {
 		]);
 	});
 
-	it('cuts a tool call to one line', () => {
+	it('cuts a Tool call to one line', () => {
 		const command = `cat <<EOF\n${'x'.repeat(500)}\nEOF`;
 		const [line] = renderSession([assistant(tool('Bash', { command }))]);
 		expect(line?.text).not.toContain('\n');

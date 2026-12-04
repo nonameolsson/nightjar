@@ -353,7 +353,7 @@ describe('readFactory', () => {
 		expect(view.featureCostUsd).toBe(4);
 	});
 
-	it('tails the session: assistant text, and each tool call by its command or file, without results', () => {
+	it('tails the session: assistant text, and each Tool call by its command or file, without results', () => {
 		status().doing(building('s1'));
 		log('s1', [
 			{ type: 'system', subtype: 'init' },

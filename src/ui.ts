@@ -480,7 +480,7 @@ function ticketItems(tickets: readonly TicketProgress[], links: Links): string {
 function current(view: FactoryView, links: Links): string {
 	const builds = running(view) ? buildViews(view) : [];
 	const paused = pauseOf(view) !== null;
-	// one block per busy Slot, oldest first, each with its own Session tail
+	// one block per busy Slot, oldest first, each with the end of its own Session's Transcript
 	const one = ({ build: doing, tail, costUsd }: BuildView) => {
 		const progress = ticketItems(doing.tickets ?? [], links);
 		const lines = tail.map(escape).join('\n');
@@ -704,7 +704,7 @@ const estimateHtml = (ms: number | null) =>
 interface BuildingCard extends FeatureCard {
 	readonly state: 'building';
 	readonly doing: Building;
-	// the build's own Session tail and cost
+	// the end of the build's own Session's Transcript, and its cost
 	readonly tail: readonly string[];
 	readonly costUsd: number;
 	readonly cost?: BuildCost;
@@ -3043,7 +3043,7 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+// The Session page's own script: it follows a running Session. Each event brings the head again and the Transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
 const SESSION_SCRIPT = `{
 const panels = document.getElementById('panels');
 const scroller = document.getElementById('scroll');
@@ -3079,12 +3079,12 @@ const tally = (fold) => {
 		summary.append(' ', em);
 	}
 };
-// a move's mark, as the server's moveMark gives it
-const mark = (move) => {
-	move.classList.toggle('failed', move.querySelector('li.out.failed') !== null);
-	move.classList.toggle('changed', !move.classList.contains('failed') && move.querySelector('li.call.change') !== null);
+// a Passage's mark, as the server's passageMark gives it
+const mark = (passage) => {
+	passage.classList.toggle('failed', passage.querySelector('li.out.failed') !== null);
+	passage.classList.toggle('changed', !passage.classList.contains('failed') && passage.querySelector('li.call.change') !== null);
 };
-// calls that came before the Coding agent next spoke belong to the move already on the page
+// Tool calls that came before the Coding agent next spoke belong to the Passage already on the page
 const join = (before) => {
 	const cont = before ? before.nextElementSibling : null;
 	if (!cont || !cont.classList.contains('cont')) return;
@@ -3201,24 +3201,24 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// A tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
+// A Tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
 function toolName(text: string): string {
 	const at = text.indexOf(': ');
 	return at === -1 ? text : text.slice(0, at);
 }
 
-// The tools whose call changes a file in the worktree: a move with one is marked as Done's green disc.
+// The tools whose call changes a file in the worktree: a Passage with one is marked as Done's green disc.
 const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
-// How a move is marked in the log's gutter, in the Logbook's marks: a red ring with a cross where a call failed, a green disc where it changed a file, else a grey dot. The move the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
-function moveMark(calls: readonly SessionView['lines'][number][]): string {
+// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a green disc where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
+function passageMark(calls: readonly SessionView['lines'][number][]): string {
 	if (calls.some((c) => c.failed === true)) return ' failed';
 	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
 		return ' changed';
 	return '';
 }
 
-// What a fold of tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
+// What a fold of Tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 Tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
 function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
 	const counts = new Map<string, number>();
 	for (const call of calls) {
@@ -3254,16 +3254,16 @@ function callItem(line: SessionView['lines'][number]): string {
 	return `<li class="out"><details><summary>Output ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
 }
 
-// The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
+// The list items of Transcript lines in the shared rendering, one per Passage: what the Coding agent said, then the Tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Tool calls before any words are a Passage with none (`cont`), which a followed page joins to the Passage before it.
 function transcriptItems(lines: SessionView['lines']): string {
-	const moves: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	const passages: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
 	for (const line of lines) {
-		const last = moves.at(-1);
-		if (line.kind === 'text') moves.push({ text: line.text, calls: [] });
-		else if (last === undefined) moves.push({ text: null, calls: [line] });
+		const last = passages.at(-1);
+		if (line.kind === 'text') passages.push({ text: line.text, calls: [] });
+		else if (last === undefined) passages.push({ text: null, calls: [line] });
 		else last.calls.push(line);
 	}
-	return moves
+	return passages
 		.map(({ text, calls }) => {
 			// the Coding agent may answer in a right-to-left language: its words take their own direction
 			const said = text === null ? '' : `<p dir="auto">${escape(text)}</p>`;
@@ -3271,7 +3271,7 @@ function transcriptItems(lines: SessionView['lines']): string {
 				calls.length === 0
 					? ''
 					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
-			return `<li class="say${text === null ? ' cont' : ''}${moveMark(calls)}">${said}${work}</li>`;
+			return `<li class="say${text === null ? ' cont' : ''}${passageMark(calls)}">${said}${work}</li>`;
 		})
 		.join('');
 }
@@ -3281,9 +3281,9 @@ function transcriptHtml(lines: SessionView['lines']): string {
 	return `<ol class="log" aria-label="Transcript">${transcriptItems(lines)}</ol>`;
 }
 
-const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
+const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
 	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
@@ -3293,7 +3293,7 @@ function sessionHead(session: SessionView, links: Links, live: boolean): string 
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
+// `/sessions/<id>`: the whole Transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
 export function sessionPage(
 	session: SessionView,
 	links: Links = NO_LINKS,
@@ -3307,7 +3307,7 @@ export function sessionPage(
 	if (!live) {
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
-			`${head}${open}<h2 class="part">What the Coding agent did</h2>${transcriptHtml(session.lines)}`,
+			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
 			links
 		);
 	}
@@ -3315,7 +3315,7 @@ export function sessionPage(
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div>${open}<h2 class="part">What the Coding agent did</h2>${log}`,
+		`<div id="session-head">${head}</div>${open}<h2 class="part">Transcript</h2>${log}`,
 		links,
 		{
 			events: `/sessions/${session.id}/events`,
@@ -3325,7 +3325,7 @@ export function sessionPage(
 	);
 }
 
-// What one event of a followed Session brings: its head again when it changed, the transcript lines from `from` on (`next` is how many the transcript has now), and whether the Session has ended, after which nothing more is sent.
+// What one event of a followed Session brings: its head again when it changed, the Transcript lines from `from` on (`next` is how many the Transcript has now), and whether the Session has ended, after which nothing more is sent.
 export interface SessionUpdate {
 	readonly head: string;
 	readonly from: number;
@@ -3334,7 +3334,7 @@ export interface SessionUpdate {
 	readonly done: boolean;
 }
 
-// The update for a followed Session, whose lines are those added since line `from`; `followed` null is a transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
+// The update for a followed Session, whose lines are those added since line `from`; `followed` null is a Transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
 export function sessionUpdate(
 	followed: Followed | null,
 	from: number,
@@ -3342,7 +3342,7 @@ export function sessionUpdate(
 ): SessionUpdate {
 	if (followed === null) {
 		return {
-			head: '<header><h1>Session not found</h1></header><p class="empty">There is no transcript for this Session on this machine.</p>',
+			head: '<header><h1>Session not found</h1></header><p class="empty">There is no Transcript for this Session on this machine.</p>',
 			from,
 			items: '',
 			next: from,
@@ -3359,11 +3359,11 @@ export function sessionUpdate(
 	};
 }
 
-// A Session id with no transcript on this machine
+// A Session id with no Transcript on this machine
 export function noSessionPage(id: string, links: Links = NO_LINKS): string {
 	return sessionShell(
 		'nightjar: no such Session',
-		`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no transcript for this Session on this machine.</p>`,
+		`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no Transcript for this Session on this machine.</p>`,
 		links
 	);
 }
@@ -3374,7 +3374,7 @@ const fold = (key: string, label: string, body: string) =>
 
 const linesText = (n: number) => (n === 1 ? '1 line' : `${String(n)} lines`);
 
-// One Session in a Logbook: its kind, Ticket, outcome, cost and duration, a link to its page, and its summary folded. `summary` null is the Feature detail panel's entry, which holds no summary: the link to the whole transcript, in a tab of its own, is how it opens.
+// One Session in a Logbook: its kind, Ticket, outcome, cost and duration, a link to its page, and its summary folded. `summary` null is the Feature detail panel's entry, which holds no summary: the link to the whole Transcript, in a tab of its own, is how it opens.
 function logbookSession(
 	session: LoggedSession,
 	key: string,
@@ -3395,7 +3395,7 @@ function logbookSession(
 		const label = `Summary <small>${linesText(summary.length)}</small>`;
 		shown =
 			summary.length === 0
-				? '<p class="empty">No transcript of this Session on this machine.</p>'
+				? '<p class="empty">No Transcript of this Session on this machine.</p>'
 				: fold(key, label, transcriptHtml(summary));
 	}
 	return (
@@ -3411,7 +3411,7 @@ function logbookSession(
 	);
 }
 
-// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
+// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and Transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
 function logbookReview(
 	pass: ReviewPass,
 	key: string,
@@ -4109,7 +4109,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
+			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
 			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
 			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {

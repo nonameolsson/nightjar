@@ -1,6 +1,6 @@
-// `npm run ui:dev -- long-session`: two Sessions' transcripts written as Claude Code streams them (`--output-format stream-json`), noisy as a real one is: a system line first, one assistant line per content block, many tool calls between two sentences, results that fail (one with no content), long unbroken paths, a long MCP tool name, right-to-left text, emoji, and a stretch of a few hundred calls.
+// `npm run ui:dev -- long-session`: two Sessions' Transcripts written as Claude Code streams them (`--output-format stream-json`), noisy as a real one is: a system line first, one assistant line per content block, many Tool calls between two sentences, results that fail (one with no content), long unbroken paths, a long MCP tool name, right-to-left text, emoji, and a stretch of a few hundred calls.
 
-// one tool call and what came back; `error` is a result Claude Code marks `is_error`
+// one Tool call and what came back; `error` is a result Claude Code marks `is_error`
 export interface Call {
 	readonly name: string;
 	readonly input: Readonly<Record<string, unknown>>;
@@ -8,7 +8,7 @@ export interface Call {
 	readonly error?: true;
 }
 // what the Coding agent said, then the calls it made before it next said something, `parallel` of them in each turn (one when unset)
-export interface Move {
+export interface Passage {
 	readonly say: string;
 	readonly calls: readonly Call[];
 	readonly parallel?: number;
@@ -17,7 +17,7 @@ export interface Move {
 const MODEL = 'claude-opus-5-5';
 
 // The stream-json lines of a Session: `ended` false leaves its last call without a result and writes no result line, as a Session still running does.
-export function streamJson(session: string, moves: readonly Move[], ended: boolean): string {
+export function streamJson(session: string, passages: readonly Passage[], ended: boolean): string {
 	let n = 0;
 	let turn = 0;
 	const lines: unknown[] = [
@@ -47,17 +47,17 @@ export function streamJson(session: string, moves: readonly Move[], ended: boole
 			session_id: session
 		});
 	};
-	moves.forEach((move, m) => {
+	passages.forEach((passage, m) => {
 		turn += 1;
-		assistant({ type: 'text', text: move.say });
-		const width = move.parallel ?? 1;
-		for (let at = 0; at < move.calls.length; at += width) {
-			const batch = move.calls.slice(at, at + width);
+		assistant({ type: 'text', text: passage.say });
+		const width = passage.parallel ?? 1;
+		for (let at = 0; at < passage.calls.length; at += width) {
+			const batch = passage.calls.slice(at, at + width);
 			const ids = batch.map(() => `toolu_01${String((n += 1)).padStart(8, '0')}`);
 			batch.forEach((c, i) => {
 				assistant({ type: 'tool_use', id: ids[i], name: c.name, input: c.input });
 			});
-			const last = m === moves.length - 1 && at + width >= move.calls.length;
+			const last = m === passages.length - 1 && at + width >= passage.calls.length;
 			batch.forEach((c, i) => {
 				// the running Session's last call is still out
 				if (!ended && last && i === batch.length - 1) return;
@@ -88,7 +88,7 @@ export function streamJson(session: string, moves: readonly Move[], ended: boole
 			is_error: false,
 			duration_ms: 1_834_220,
 			num_turns: turn,
-			result: moves.at(-1)?.say ?? '',
+			result: passages.at(-1)?.say ?? '',
 			session_id: session,
 			total_cost_usd: 4.82
 		});
@@ -166,7 +166,7 @@ const failingTests = [
 ].join('\n');
 
 // #272's Session for Ticket 3, still running: it says little and calls a lot
-export const RUNNING: readonly Move[] = [
+export const RUNNING: readonly Passage[] = [
 	{
 		say: 'Reading the Ticket and the views feature before I change anything.',
 		parallel: 3,
@@ -272,7 +272,7 @@ export const RUNNING: readonly Move[] = [
 ];
 
 // #272's Session for Ticket 1, ended: a check that went red, its fix, a commit with an emoji in its message
-export const FINISHED: readonly Move[] = [
+export const FINISHED: readonly Passage[] = [
 	{
 		say: 'Starting on the view model.',
 		parallel: 4,

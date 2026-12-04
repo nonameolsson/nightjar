@@ -234,8 +234,8 @@ describe('runSession', () => {
 		expect(readFileSync(join(dir, 'ttl.txt'), 'utf8').trim()).toBe('1h');
 	});
 
-	// The first real run died here: its log's open error escaped every catch and left the Feature agent-working.
-	it('makes the folder of its log', async () => {
+	// The first real run died here: its Transcript's open error escaped every catch and left the Feature agent-working.
+	it('makes the folder of its Transcript', async () => {
 		const command = fake([init(), result()]);
 		const log = join(dir, '.factory', 'logs', 'run.jsonl');
 		const got = await runSession(request({ cwd: dir, log }), command);

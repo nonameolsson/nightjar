@@ -286,7 +286,7 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result.
+// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result.
 function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
 	const lines = steps.flatMap(([text, command, output = 'ok']) => {
 		const edit = command.startsWith('edit ') ? command.slice(5) : null;
@@ -912,7 +912,7 @@ if (
 				)
 				.join('\n')
 		);
-	// the Session in flight: its text, its tool calls and what they printed
+	// the Session in flight: its text, its Tool calls and what they printed
 	transcript('dev', [
 		['Reading the views list and its spec.', 'cat src/views.ts'],
 		[
