@@ -12,14 +12,15 @@ Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement c
 
 Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise install`).
 
-- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background. Run it before a commit, except in a Nightjar Session: there the sandbox refuses the ports `ui`, `intake`, `serve` and the CLI specs open (EPERM), so run only the specs for the files you change, as `npm test -- src/build.spec.ts` (the one form `factory.json` allows: no `npx`, no pipes, no `;` or `&&`), and Nightjar runs the whole check outside the sandbox after you.
+- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background. Run it before a commit (in a Nightjar Session, see the last bullet).
 - `npm test`: every spec (Vitest). One file: `npx vitest run src/build.spec.ts`; one test: `npx vitest run src/build.spec.ts -t 'hands back a Ticket'`.
 - `npm run build`: compiles `src/` to `dist/`; `dist/cli.js` is the `nightjar` bin.
 - `npm run lint`, `npm run format`, `npm run typecheck`. Lint one file: `npx eslint src/ui.spec.ts`.
-- CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; a pre-commit hook (`.husky/`) refuses a staged file prettier or eslint rejects: fix it with `npx --no-install prettier --write <file>`. A Nightjar Session runs no hooks and may not run `npx`: there, run `npm run format` after your edits.
+- CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; a pre-commit hook (`.husky/`) refuses a staged file prettier or eslint rejects: fix it with `npx --no-install prettier --write <file>`.
 - `npm run schema`: rewrites `schema/factory.schema.json` from the zod schema in `src/config.ts`. A spec fails while the two differ.
 - `npm run ui:dev [building|two-builds|review-round|conflict-fix|fleet|many-repos|sweep|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files and stand-ins for the Tracker and the Code host (open drafts and merged pull requests), restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario). To check a change, `-- building --get /features/264` prints that route's HTML once the mock Tracker is read, and exits.
 - `npm run self -- <command>` (`-- --watch`, `-- doctor`): builds this checkout and runs it on this repo. Run Nightjar on Nightjar this way, not with a global or `npx` install: `factory.json` may already use a key that no release has yet, and a release refuses an unknown key. It runs whatever this checkout holds, not a release, so keep the checkout on an up-to-date `main` when you start it; a `--watch` run keeps the code it started with. Do not `npm link` it, which points every repo's global `nightjar` at this checkout.
+- In a Nightjar Session, run only what `factory.json`'s `allowedCommands` lists, one command per call: the specs for the files you change as `npm test -- src/build.spec.ts`, and `npm run format` after your edits, as no hook runs. `npx`, pipes, `;` and `&&` are refused. The sandbox refuses the ports `ui`, `intake`, `serve` and the CLI specs open (EPERM), so skip `npm run check`: Nightjar runs it outside the sandbox after you.
 
 ## Architecture
 
@@ -45,7 +46,7 @@ The skills in `.claude/skills/` change only through a reviewed pull request; Imp
 
 ### Issue tracker
 
-GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person asks why a Feature's build went wrong, or asks you to rebase or fix a Feature's branch, see `docs/agents/diagnosing-a-build.md`.
+GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person asks why a Feature's build or one of its Sessions went wrong, often from a `nightjar ui` screenshot, or asks you to rebase or fix a Feature's branch, see `docs/agents/diagnosing-a-build.md`.
 
 ### Model and effort
 
