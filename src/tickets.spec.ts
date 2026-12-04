@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildOrder,
 	checkTickets,
+	signalsFrom,
 	tallyChecks,
 	ticketSettings,
 	type Feature,
 	type Signal,
+	type SignalNames,
 	type Ticket
 } from './tickets.js';
 
@@ -139,6 +141,25 @@ describe('ticketSettings', () => {
 
 	it('gives none for an empty line, as the build reads it', () => {
 		expect(ticketSettings('**Model:**\n**Effort:** high')).toEqual({ effort: 'high' });
+	});
+});
+
+describe('signalsFrom', () => {
+	const names: SignalNames = {
+		go: 'Go-Now',
+		ready: 'queued',
+		working: 'busy',
+		needsInfo: 'question',
+		human: 'person'
+	};
+
+	it('finds each Signal under renamed Signal names, in any case', () => {
+		expect(signalsFrom(['QUEUED', 'go-now', 'Person'], names)).toEqual(['go', 'ready', 'human']);
+	});
+
+	it('ignores other marks, and the default names once renamed', () => {
+		expect(signalsFrom(['bug', 'ready-for-agent', 'factory-go'], names)).toEqual([]);
+		expect(signalsFrom([], names)).toEqual([]);
 	});
 });
 

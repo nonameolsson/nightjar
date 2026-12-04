@@ -5,6 +5,12 @@ export type Signal = (typeof SIGNALS)[number];
 
 export type SignalNames = Readonly<Record<Signal, string>>;
 
+// The Signals among an item's marks (labels, tags) under the repo's Signal names, matched ignoring case, in the order of SIGNALS. Other marks are not Signals.
+export function signalsFrom(marks: readonly string[], names: SignalNames): Signal[] {
+	const lower = new Set(marks.map((m) => m.toLowerCase()));
+	return SIGNALS.filter((s) => lower.has(names[s].toLowerCase()));
+}
+
 // The names factory.json leaves unset: the Go has a mark of its own; the rest match the triage roles.
 export const DEFAULT_SIGNAL_NAMES: SignalNames = {
 	go: 'factory-go',

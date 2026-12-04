@@ -1,6 +1,7 @@
 // Azure DevOps Boards as a Tracker: a work item's state is never read or set (docs/adr/0002).
 import { z } from 'zod';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { signalsFrom, type Signal, type SignalNames } from '../signals.js';
+import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
 	Blocker,
@@ -103,12 +104,12 @@ const linked = (item: Item, rel: string): number[] =>
 // A team's process ranks its backlog by one of these; an item no one has ordered has neither.
 const RANKS = ['Microsoft.VSTS.Common.StackRank', 'Microsoft.VSTS.Common.BacklogPriority'];
 
-const rankOf = (item: Item): number => {
+const rankOf = (item: Item): number | undefined => {
 	for (const field of RANKS) {
 		const value = item.fields[field];
 		if (typeof value === 'number') return value;
 	}
-	return Infinity;
+	return undefined;
 };
 
 const quoted = (value: string) => `'${value.replace(/'/g, "''")}'`;
@@ -129,8 +130,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 	}
 
 	private signalsOf(item: Item): Signal[] {
-		const tags = tagsOf(item);
-		return SIGNALS.filter((s) => tags.some((t) => same(t, this.names[s])));
+		return signalsFrom(tagsOf(item), this.names);
 	}
 
 	private body(item: Item): string {
@@ -311,11 +311,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 				return found ? [{ id: String(id), open: found.fields[CLOSED_DATE] === undefined }] : [];
 			});
 		// the backlog's order, and the order of the links where the backlog has none
-		const ranked = children
-			.map((child) => ({ child, rank: rankOf(child), at: order.indexOf(child.id) }))
-			.sort((a, b) => a.rank - b.rank || a.at - b.at)
-			.map((r) => r.child);
-		return ranked.map((child) => ({
+		return rankOrder(children, rankOf).map((child) => ({
 			id: String(child.id),
 			title: text(child.fields['System.Title']),
 			body: this.body(child),
