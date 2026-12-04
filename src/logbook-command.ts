@@ -61,7 +61,7 @@ type LogbookArgs =
 			readonly follow: boolean;
 	  };
 
-// A Feature id as `nightjar FEATURE` takes it: 42, #42 or PROJ-123.
+// A Feature id as `nightjar build FEATURE` takes it: 42, #42 or PROJ-123.
 const FEATURE_ID = /^#?[A-Za-z0-9][\w.-]*$/;
 
 // The arguments, or the line that says what is wrong with them.
