@@ -31,6 +31,7 @@ const LONE_METHODS = [
 	'ticketCounts',
 	'shelf',
 	'statusNote',
+	'closeFeature',
 	'account'
 ] as const satisfies readonly (keyof Tracker)[];
 

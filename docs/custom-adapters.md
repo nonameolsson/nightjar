@@ -150,6 +150,22 @@ To let Nightjar keep one Status note on each Feature ([ADR 0012](adr/0012-one-st
 		statusNote: todo('statusNote'),
 ```
 
+To let Nightjar close a Feature it made as done, such as the one that reports a red base ([ADR 0029](adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)), give the Tracker one more optional method. A Tracker without it builds as before, and a Feature Nightjar would have closed stays open: Nightjar rewrites it to say what changed, and a person closes it.
+
+```js
+		// closes the Feature as done, not as ruled out: the way a person closes an item that is
+		// finished. GitHub closes the issue as completed; Azure DevOps moves the work item to the
+		// state of its type that its process files under Completed. Never "not planned" or
+		// Removed, which say the work was dropped. Change nothing else on the item and nothing on
+		// its Tickets. Closing one that is already closed is no fault and leaves it as it is, so a
+		// Feature a person ruled out stays ruled out. Once closed it is no longer among the open
+		// Features `assignedFeatures`, `waitingOn` and `shelf` list. Throw when the Tracker
+		// refuses, so the caller can say the Feature is still open.
+		closeFeature: todo('closeFeature'),
+```
+
+Nightjar calls it only on a Feature it made itself, found by its marker. It is the one place Nightjar sets a Tracker state, and only to the completed one ([ADR 0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
+
 To let a client of the run state check that the run builds for the person it shows ([ADR 0015](adr/0015-a-client-reads-run-state-through-the-exported-reader.md)), give the Tracker one more optional method. A Tracker without it builds as before: the run records the name `me` gives, with an id of `null`, and a client compares by name.
 
 ```js
@@ -368,5 +384,7 @@ Tracker contract
 ```
 
 Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract` and `reviewThreadsContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
+
+A Tracker with `closeFeature` runs the `closeFeatureContract` suite too; one without it skips it.
 
 Check an Adapter before its first build, and again whenever you change it.

@@ -7,6 +7,8 @@ export interface NewIssue {
 	readonly title: string;
 	readonly body: string | null;
 	readonly state: 'open' | 'closed';
+	// why it was closed; a closed issue made with none was closed as completed
+	readonly stateReason?: 'completed' | 'not_planned';
 	readonly labels: readonly string[];
 	readonly assignees: readonly string[];
 }
@@ -472,9 +474,15 @@ export class FakeGitHub {
 		this.forked.add(number);
 	}
 
-	// A person closes issue or pull request `number`.
-	close(number: number): void {
-		this.change(number, () => ({ state: 'closed' }));
+	// A person closes issue or pull request `number`, as completed unless they rule it out.
+	close(number: number, reason: 'completed' | 'not_planned' = 'completed'): void {
+		this.change(number, () => ({ state: 'closed', stateReason: reason }));
+	}
+
+	// Why issue `number` was closed, as GitHub's `state_reason` says; undefined while it is open.
+	closedAs(number: number): 'completed' | 'not_planned' | undefined {
+		const issue = this.get(number);
+		return issue.state === 'closed' ? (issue.stateReason ?? 'completed') : undefined;
 	}
 
 	// A person merges pull request `number`, which closes it.
@@ -582,6 +590,7 @@ export class FakeGitHub {
 				)
 			);
 		}
+		if (method === 'PATCH' && rest === '') return this.edit(issue, call);
 		if (method === 'POST' && rest === '/labels') return this.label(issue, call);
 		if (method === 'POST' && rest === '/assignees') return this.assign(issue, call);
 		const label = /^\/labels\/([^/]+)$/.exec(rest);
@@ -898,6 +907,25 @@ export class FakeGitHub {
 		return ok(labels.map((name) => ({ name })));
 	}
 
+	// Closes or reopens an issue; `state_reason` says why, and GitHub answers 422 for one it does not know. Any other field is not Nightjar's to change, so the fake fails on it.
+	private edit(issue: Issue, call: GhCall): Run {
+		const { state, state_reason: reason, ...rest } = call.fields;
+		if (Object.keys(rest).length > 0) {
+			throw new Error(
+				`the fake GitHub edits only state and state_reason: ${Object.keys(rest).join()}`
+			);
+		}
+		if (state !== 'open' && state !== 'closed') return INVALID('state is not open or closed');
+		if (reason !== undefined && reason !== 'completed' && reason !== 'not_planned') {
+			return INVALID('state_reason is not known');
+		}
+		this.change(issue.number, () => ({
+			state,
+			...(state === 'closed' ? { stateReason: reason ?? 'completed' } : {})
+		}));
+		return ok(this.render(this.get(issue.number)));
+	}
+
 	// GitHub assigns only the signed-in person and the repo's collaborators, and drops anyone else without a word.
 	private assign(issue: Issue, call: GhCall): Run {
 		const asked = call.fields['assignees[]'];
@@ -1197,6 +1225,7 @@ export class FakeGitHub {
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			state_reason: issue.state === 'closed' ? (issue.stateReason ?? 'completed') : null,
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),
 			labels: issue.labels.map((name) => ({ name })),

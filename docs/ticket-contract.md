@@ -60,7 +60,7 @@ Which Signal each item carries, and when it changes, under the default names:
 
 The pass counts a pull request's rounds from the `Factory-Pull-Fix` trailers on its branch, so neither a new run nor taking `ready-for-human` off resets them. Once it hands a Feature to a person it marks the pull request's body, and leaves the pull request alone from then on; the Go runs a normal build on the branch, which writes the body afresh.
 
-Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
+Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
 
 Every comment Nightjar leaves for a person ends with a **Next step**: first the person's task, worded from what was handed back (for example "Answer the questions above"), then, as its last step, "Then hand it back: …", which names the Signal to take off and put on and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).
 
