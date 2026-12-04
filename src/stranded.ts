@@ -145,6 +145,10 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 				: `it was building Ticket #${e.ticket}`;
 		case 'ticketBuilt':
 			return e.ticket === undefined ? 'it built a Ticket' : `it built Ticket #${e.ticket}`;
+		case 'take':
+			return `it ended Take ${String(e.take)} of ${String(e.of)}${e.ticket === undefined ? '' : ` of Ticket #${e.ticket}`}`;
+		case 'picked':
+			return `it picked Take ${String(e.take)}${e.ticket === undefined ? '' : ` of Ticket #${e.ticket}`}`;
 		case 'checkRed':
 			return `the check was red${onTicket(e)}, fix round ${String(e.round)} of ${String(e.rounds)}`;
 		case 'quickRed':

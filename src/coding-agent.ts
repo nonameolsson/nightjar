@@ -133,6 +133,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
+	readonly model?: string;
 }
 
 // A Step's fix rounds run with the Step's own extras and model, so a fix can do what the Step could; a Pull-check fix runs as the build it fixes; a Feedback round's fix keeps its answer's shape.
@@ -447,7 +449,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...noting(req.output),
 				sessionId: req.sessionId,
 				...pick({
-					model: ticketLine(req.ticket.body, 'Model'),
+					model: req.model ?? ticketLine(req.ticket.body, 'Model'),
 					effort: ticketLine(req.ticket.body, 'Effort')
 				})
 			}),

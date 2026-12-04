@@ -92,7 +92,13 @@ import type { WorkflowConfig } from './workflow.js';
 import type { Served } from './serve.js';
 import type { Doing, Happened } from './status.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
-import { attemptBranch, branchFor, openWorktree, type OpenWorktree } from './worktree.js';
+import {
+	attemptBranch,
+	branchFor,
+	openWorktree,
+	takeBranch,
+	type OpenWorktree
+} from './worktree.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
@@ -10372,5 +10378,310 @@ describe('a Rate limit under --watch', () => {
 		);
 		expect(world.tracker.said('1')).toEqual([]);
 		expect(world.host.pulls).toHaveLength(1);
+	});
+});
+
+describe('Takes', () => {
+	const branch = 'factory/1-one-escape';
+	const side = (k: number) => takeBranch(branch, '2', k);
+	const withTakes = (world: World, line: string) => {
+		const item = world.tracker.items.get('2');
+		if (item) world.tracker.items.set('2', { ...item, body: `${item.body}\n\n**Takes:** ${line}` });
+	};
+	const builds = (world: World, id = '2') =>
+		askedOf(world, 'build').filter((r) => r.ticket.id === id);
+	const takes = (world: World) =>
+		world.logbook.all().flatMap((e) => (e.kind === 'take' && e.ticket === '2' ? [e] : []));
+	const picked = (world: World) => world.logbook.all().filter((e) => e.kind === 'picked');
+	const body = (world: World) => world.host.pulls[0]?.body ?? '';
+	const commitOf2 = (world: World) =>
+		world.trees.messages(tree()).find((m) => m.includes('Factory-Ticket: #2')) ?? '';
+	// `each` sees every build Session of Ticket 2 before it runs, with its number from 1
+	const watched = (world: World, d: Deps, each: (req: BuildRequest, n: number) => void): Deps => {
+		let n = 0;
+		return {
+			...d,
+			codingAgent: {
+				...d.codingAgent,
+				build: (req) => {
+					if (req.ticket.id === '2') each(req, (n += 1));
+					return d.codingAgent.build(req);
+				}
+			}
+		};
+	};
+	// the check ends as `ends` says, the first run first; a run past the list is green
+	const checksIn = (d: Deps, ends: readonly boolean[]): Deps => {
+		let n = 0;
+		return {
+			...d,
+			runCheck: () => {
+				const ok = ends[n] ?? true;
+				n += 1;
+				return Promise.resolve({ ok, tail: ok ? '' : `lint: 1 problem (run ${String(n)})` });
+			}
+		};
+	};
+
+	it('builds a Ticket three times from the same commit and keeps every Take but the winner on its side branch', async () => {
+		const world = makeWorld();
+		withTakes(world, '3');
+		world.tests['2'] = 'src/a.spec.ts > shows it';
+		// what the branch holds as each Session starts: commits and files left
+		const held: number[] = [];
+		const d = watched(world, deps(world), () => {
+			held.push(world.trees.subjects(tree()).length + world.trees.left(tree()).length);
+		});
+		await buildFeature(d, setup(world), '1');
+
+		expect(builds(world)).toHaveLength(3);
+		expect(builds(world).map((r) => r.model)).toEqual([undefined, undefined, undefined]);
+		expect(held).toEqual([0, 0, 0]);
+		expect(builds(world, '3')).toHaveLength(1);
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		expect(commitOf2(world)).toMatch(
+			/Factory-Ticket: #2\nFactory-Session: \S+\nFactory-Take: 1\/3$/
+		);
+		expect(world.trees.keptMessages(side(1))).toBeNull();
+		for (const k of [2, 3]) {
+			const kept = world.trees.keptMessages(side(k)) ?? [];
+			expect(kept).toHaveLength(1);
+			expect(kept[0]).toContain(`Factory-Ticket: #2`);
+			expect(kept[0]).toContain(`Factory-Take: ${String(k)}/3`);
+		}
+		expect(
+			ledger(world)
+				.filter((e) => e.ticket === '2')
+				.map((e) => e.outcome)
+		).toEqual(['built, take 1 of 3', 'built, take 2 of 3', 'built, take 3 of 3']);
+		expect(takes(world)).toMatchObject([
+			{ take: 1, of: 3, model: null, outcome: 'green', rounds: 0, lines: 1, branch: side(1) },
+			{ take: 2, of: 3, model: null, outcome: 'green', rounds: 0, lines: 1, branch: side(2) },
+			{ take: 3, of: 3, model: null, outcome: 'green', rounds: 0, lines: 1, branch: side(3) }
+		]);
+		expect(picked(world)).toMatchObject([{ ticket: '2', take: 1, rule: 'earliest' }]);
+		expect(world.logbook.all().filter((e) => e.kind === 'ticketBuilt')).toHaveLength(2);
+
+		const text = body(world);
+		expect(text.indexOf('## Test that shows the bug')).toBeLessThan(text.indexOf('## Takes'));
+		expect(text).toContain(
+			'- Take 1 on the default model: green, 0 fix rounds, $3.00, **the winner**, now the Ticket’s commit'
+		);
+		expect(text).toContain(
+			`- Take 2 on the default model: green, 0 fix rounds, $3.00, kept on \`${side(2)}\``
+		);
+		expect(text).toContain(
+			'Take 1 won: the green Takes tied on fix rounds and changed lines, and it was the earliest.'
+		);
+		expect(text).not.toContain('### #3');
+	});
+
+	it('keeps each losing Take as one commit on its side branch over real git, and moves the branch to the winner', async () => {
+		const world = makeGitWorld();
+		withTakes(world, '2');
+		const d = watched(world, deps(world), (req, n) => {
+			if (n === 1) write(world, req.at.folder, 'extra.txt');
+		});
+		await buildFeature(d, setup(world), '1');
+		const start = git(world, tree(), 'rev-parse', 'origin/main');
+		expect(picked(world)).toMatchObject([{ take: 2, rule: 'lines' }]);
+		expect(takes(world).map((e) => e.lines)).toEqual([2, 1]);
+		expect(git(world, tree(), 'rev-parse', `${side(1)}^`)).toBe(start);
+		expect(git(world, tree(), 'log', '-1', '--format=%(trailers:only)', side(1))).toContain(
+			'Factory-Take: 1/2'
+		);
+		expect(git(world, tree(), 'show', '--name-only', '--format=', side(1))).toBe(
+			'extra.txt\nticket-2.txt'
+		);
+		expect(git(world, tree(), 'branch', '--list', side(2))).toBe('');
+		expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+		expect(git(world, tree(), 'log', '-1', '--format=%(trailers:only)', 'HEAD^')).toContain(
+			'Factory-Take: 2/2'
+		);
+		expect(left(world)).toEqual([]);
+		expect(existsSync(join(tree(), 'extra.txt'))).toBe(false);
+	});
+
+	it('runs one Take on each model a Takes line lists, in order, and --model wins over the list', async () => {
+		const world = makeWorld();
+		withTakes(world, 'opus, sonnet');
+		await buildFeature(deps(world), setup(world), '1');
+		expect(builds(world).map((r) => r.model)).toEqual(['opus', 'sonnet']);
+		expect(takes(world).map((e) => e.model)).toEqual(['opus', 'sonnet']);
+		expect(body(world)).toContain('- Take 2 on sonnet: green');
+
+		const other = makeWorld();
+		withTakes(other, 'opus, sonnet');
+		await buildFeature(deps(other), setup(other, { model: 'haiku' }), '1');
+		expect(builds(other)).toHaveLength(2);
+		expect(takes(other).map((e) => e.model)).toEqual(['haiku', 'haiku']);
+	});
+
+	it('runs each Take on the Ticket’s own model for a count', async () => {
+		const world = makeWorld();
+		withTakes(world, '2\n**Model:** sonnet');
+		await buildFeature(deps(world), setup(world), '1');
+		expect(builds(world).map((r) => r.model)).toEqual([undefined, undefined]);
+		expect(takes(world).map((e) => e.model)).toEqual(['sonnet', 'sonnet']);
+	});
+
+	it('picks a green Take over a red one', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		// Take 1 stays red through its 3 fix rounds; Take 2 is green
+		await buildFeature(checksIn(deps(world), [false, false, false, false]), setup(world), '1');
+		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
+			['red', 3],
+			['green', 0]
+		]);
+		expect(picked(world)).toMatchObject([{ take: 2, rule: 'alone' }]);
+		expect(commitOf2(world)).toContain('Factory-Take: 2/2');
+		expect(world.trees.keptMessages(side(1))?.[0]).toContain('Factory-Take: 1/2');
+		expect(world.trees.keptMessages(side(2))).toBeNull();
+		expect(body(world)).not.toContain('## The check fails');
+		expect(body(world)).toContain('Take 2 won: it was the only green Take.');
+		expect(
+			ledger(world)
+				.filter((e) => e.step === 'fix')
+				.map((e) => e.outcome)
+		).toEqual(['round 1, take 1 of 2', 'round 2, take 1 of 2', 'round 3, take 1 of 2']);
+	});
+
+	it('picks the green Take with the fewest fix rounds', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		await buildFeature(checksIn(deps(world), [false, true]), setup(world), '1');
+		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
+			['green', 1],
+			['green', 0]
+		]);
+		expect(picked(world)).toMatchObject([{ take: 2, rule: 'fixRounds' }]);
+	});
+
+	it('picks the green Take with the fewest changed lines when their fix rounds tie', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		const d = watched(world, deps(world), (req, n) => {
+			if (n === 1) write(world, req.at.folder, 'extra.txt');
+		});
+		await buildFeature(d, setup(world), '1');
+		expect(takes(world).map((e) => e.lines)).toEqual([2, 1]);
+		expect(picked(world)).toMatchObject([{ take: 2, rule: 'lines' }]);
+		expect(world.trees.has(tree(), 'extra.txt')).toBe(false);
+	});
+
+	it('commits the earliest Take that built when none is green, and stops red', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		world.checkOk = false;
+		await buildFeature(deps(world), setup(world), '1');
+		expect(takes(world).map((e) => e.outcome)).toEqual(['red', 'red']);
+		expect(picked(world)).toMatchObject([{ take: 1, rule: 'noneGreen' }]);
+		expect(subjects(world)).toEqual(['Share the function (#2)']);
+		expect(commitOf2(world)).toContain('Factory-Take: 1/2');
+		expect(builds(world, '3')).toEqual([]);
+		expect(body(world)).toContain('## The check fails');
+		expect(world.tracker.said('1')[0]).toContain('The check fails after #2.');
+	});
+
+	it('hands back the earliest questions when no Take built', async () => {
+		const world = makeWorld();
+		withTakes(world, '3');
+		const d = watched(world, deps(world), (_req, n) => {
+			world.acts['2'] = n === 2 ? 'ask' : 'fail';
+		});
+		await buildFeature(d, setup(world), '1');
+		expect(takes(world).map((e) => e.outcome)).toEqual(['failed', 'questions', 'failed']);
+		expect(picked(world)).toEqual([]);
+		expect(world.tracker.signalsOf('2')).toContain('needsInfo');
+		expect(world.tracker.said('2').join('\n')).toContain(QUESTIONS_MARK);
+		expect(world.trees.keptMessages(side(1))).toBeNull();
+		expect(subjects(world)).toEqual([]);
+	});
+
+	it('hands back the earliest failure when no Take built or asked', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		world.acts['2'] = 'fail';
+		await buildFeature(deps(world), setup(world), '1');
+		expect(takes(world)).toMatchObject([
+			{ outcome: 'failed', why: 'it reached its budget', branch: null },
+			{ outcome: 'failed', branch: null }
+		]);
+		expect(world.tracker.said('2').join('\n')).toContain(
+			'Nightjar could not build this Ticket: it reached its budget.'
+		);
+	});
+
+	it('starts no Take the day’s allowance cannot cover, and picks among those that ran', async () => {
+		const world = makeWorld();
+		withTakes(world, '3');
+		// Take 1 costs $3, which leaves $14 of the day: less than a Ticket's $15 cap
+		await buildFeature(deps(world), setup(world, { limits: { ...LIMITS, dailyUsd: 17 } }), '1');
+		expect(builds(world)).toHaveLength(1);
+		expect(takes(world)).toMatchObject([
+			{ take: 1, outcome: 'green' },
+			{ take: 2, outcome: 'notStarted', why: 'the daily limit', branch: null },
+			{ take: 3, outcome: 'notStarted', why: 'the daily limit', branch: null }
+		]);
+		expect(picked(world)).toMatchObject([{ take: 1, rule: 'alone' }]);
+		expect(body(world)).toContain('- Take 2 on the default model: not started: the daily limit\n');
+	});
+
+	it.each([
+		['pause', { kind: 'paused', why: 'the plan’s usage limit was reached' } as const, 'paused'],
+		['stop', { kind: 'aborted' } as const, 'stopped']
+	])(
+		'ends the run on a %s during a Take, keeping the side branches already made',
+		async (_what, ending, kind) => {
+			const world = makeWorld();
+			withTakes(world, '3');
+			let n = 0;
+			world.settle = (req) => {
+				if (req.kind !== 'build' || req.ticket.id !== '2') return undefined;
+				n += 1;
+				if (n < 2) return undefined;
+				write(world, req.at.folder, 'half-done.txt');
+				return { ...ending, sessionId: req.sessionId, costUsd: 1 };
+			};
+			const got = await buildFeature(deps(world), setup(world), '1');
+			expect(got.kind).toBe(kind);
+			expect(builds(world)).toHaveLength(2);
+			expect(world.trees.keptMessages(side(1))?.[0]).toContain('Factory-Take: 1/3');
+			expect(world.trees.keptMessages(side(2))).toBeNull();
+			expect(subjects(world)).toEqual([]);
+			expect(left(world)).toEqual([]);
+			expect(takes(world).map((e) => e.take)).toEqual([1]);
+			expect(picked(world)).toEqual([]);
+			expect(world.trees.sides.get(attemptBranch(branch, '2'))).toEqual(['half-done.txt']);
+		}
+	);
+
+	it('runs the afterEachTicket Steps once, on the winner', async () => {
+		const world = makeWorld();
+		withTakes(world, '3');
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** tidy' });
+		const tidy = { name: 'tidy', prompt: '/tidy', point: 'afterEachTicket' } as const;
+		await buildFeature(deps(world), setup(world, { workflows: { tidy: { steps: [tidy] } } }), '1');
+		expect(builds(world)).toHaveLength(3);
+		expect(askedOf(world, 'step').map((s) => s.ticket?.id)).toEqual(['2', '3']);
+	});
+
+	it('says which Take builds in the Status note', async () => {
+		const world = makeWorld();
+		withTakes(world, '3');
+		const notes: string[] = [];
+		const d = watched(world, deps(world), () => {
+			notes.push(world.tracker.note('1') ?? '');
+		});
+		await buildFeature(d, setup(world), '1');
+		expect(notes.map((n) => /take \d of 3/.exec(n)?.[0])).toEqual([
+			'take 1 of 3',
+			'take 2 of 3',
+			'take 3 of 3'
+		]);
+		expect(notes[1]).toMatch(/Ticket \d of 2, take 2 of 3: Share the function/);
+		expect(world.tracker.note('1')).not.toContain('take ');
 	});
 });

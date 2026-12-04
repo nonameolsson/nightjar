@@ -5,6 +5,7 @@ import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { untilText } from './status-note.js';
+import { PICK_RULE_TEXT, takeModelText, takeOutcomeText } from './takes.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -132,6 +133,18 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return { line: 'Ticket started' };
 		case 'ticketBuilt':
 			return { line: `Ticket built in commit ${entry.commit}` };
+		case 'take': {
+			const ran =
+				entry.outcome === 'notStarted'
+					? ''
+					: `, ${count(entry.rounds, 'fix round')}, ${count(entry.lines, 'changed line')}`;
+			const kept = entry.branch === null ? '' : `, kept on ${entry.branch}`;
+			return {
+				line: `Take ${String(entry.take)} of ${String(entry.of)} on ${takeModelText(entry.model)}: ${takeOutcomeText(entry.outcome, entry.why)}${ran}${kept}`
+			};
+		}
+		case 'picked':
+			return { line: `Take ${String(entry.take)} picked: ${PICK_RULE_TEXT[entry.rule]}` };
 		case 'checkRed':
 			return {
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,

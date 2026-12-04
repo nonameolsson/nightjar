@@ -97,6 +97,8 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 			return 'preflight';
 		case 'ticketStarted':
 		case 'ticketBuilt':
+		case 'take':
+		case 'picked':
 		case 'thrownAway':
 		case 'quickRed':
 		case 'checkRed':

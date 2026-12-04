@@ -9,6 +9,7 @@ import {
 	branchFor,
 	branchPushed,
 	openWorktree,
+	takeBranch,
 	worktreesFor,
 	type OpenWorktree,
 	type Worktree
@@ -214,6 +215,30 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.subjects(tree)).toEqual(['w: lint (after #2)']);
 		expect(await tree.stepsDone()).toEqual(new Set(['w/lint']));
 		expect(await tree.built()).toEqual(new Set());
+	});
+
+	it('keeps a Take on a side branch, counts the lines it changes, and moves the branch to it', async () => {
+		const { world, branch, tree } = await fresh();
+		const before = await tree.head();
+		world.write(tree, 'a.txt');
+		world.write(tree, 'b.txt');
+		expect(await tree.commitTicket('2', 'Share it', 'Done.', 's1', { k: 2, of: 3 })).toBe(true);
+		expect((await tree.headTrailers()).get('Factory-Take')).toBe('2/3');
+		expect(await tree.linesSince(before)).toBe(2);
+		const side = takeBranch(branch, '2', 2);
+		expect(side).toBe(`${branch}-take-2-2`);
+		await tree.keep(side);
+		await tree.revert(before);
+		expect(await tree.ahead()).toBe(0);
+		expect(world.has(tree, 'a.txt')).toBe(false);
+
+		await tree.adopt(side);
+		expect(world.subjects(tree)).toEqual(['Share it (#2)']);
+		expect(await tree.built()).toEqual(new Set(['2']));
+		expect(world.has(tree, 'b.txt')).toBe(true);
+		expect(world.left(tree)).toEqual([]);
+		// the side branch is gone once the branch holds its commit
+		await expect(tree.adopt(side)).rejects.toThrow();
 	});
 
 	it('discards what a session left onto a side branch, and leaves the worktree clean', async () => {

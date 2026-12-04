@@ -80,7 +80,7 @@ const SEALED = {
 const permissions = (req: SessionRequest | undefined) =>
 	(req?.settings as { permissions: Record<string, string[]> }).permissions;
 
-const buildRequest = (over: Partial<{ ticket: Ticket }> = {}) => ({
+const buildRequest = (over: Partial<{ ticket: Ticket; model: string }> = {}) => ({
 	kind: 'build' as const,
 	at,
 	sessionId: 's-1',
@@ -89,6 +89,7 @@ const buildRequest = (over: Partial<{ ticket: Ticket }> = {}) => ({
 	featureComments: [],
 	ticketComments: [],
 	built: [],
+	...(over.model === undefined ? {} : { model: over.model }),
 	budgetUsd: 15
 });
 
@@ -1637,6 +1638,21 @@ const owners: [
 		})
 	],
 	[
+		"a Take of a build, by the model its Takes line lists and its Ticket's Effort line",
+		(own) => ({
+			call: (agent) =>
+				agent.build(
+					buildRequest({
+						ticket: {
+							...plain,
+							body: ticketBody({ ...(own.effort ? { effort: own.effort } : {}) })
+						},
+						...(own.model === undefined ? {} : { model: own.model })
+					})
+				)
+		})
+	],
+	[
 		"a Step round, by the Step's config",
 		(own) => ({ call: (agent) => agent.step(stepRequest({ step: { ...looks, ...own } })) })
 	],
@@ -1691,6 +1707,15 @@ describe.each(owners)('the model and effort of %s', (_name, work) => {
 
 	it('is left to Claude Code where nobody names one', async () => {
 		expect(await sentWith({}, unset)).toEqual([undefined, undefined]);
+	});
+});
+
+describe('the model of a Take', () => {
+	it("is the Takes line's over the Ticket's Model line", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const ticket = { ...plain, body: ticketBody({ model: 'opus' }) };
+		await codingAgent(SETUP, session).build(buildRequest({ ticket, model: 'sonnet' }));
+		expect(sent[0]?.model).toBe('sonnet');
 	});
 });
 

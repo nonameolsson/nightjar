@@ -27,7 +27,7 @@ What a Ticket must hold to be built: its blocking links and its acceptance crite
 _Avoid_: ticket format, template
 
 **Take**:
-One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line; the green Take the judge picks becomes the Ticket's commit.
+One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line; the green Take that wins the pick (docs/adr/0027) becomes the Ticket's commit, and each other Take stays on its side branch.
 _Avoid_: attempt (a failed build's side branch), try (a retry after a passing fault), retry (a Fleet action), rival, candidate
 
 **Build order**:

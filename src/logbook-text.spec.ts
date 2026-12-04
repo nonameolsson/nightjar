@@ -32,6 +32,37 @@ describe('decisionText', () => {
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
+				{
+					kind: 'take',
+					take: 2,
+					of: 3,
+					model: 'sonnet',
+					outcome: 'green',
+					rounds: 1,
+					lines: 12,
+					branch: 'factory/1-x-take-2-2'
+				},
+				'Take 2 of 3 on sonnet: green, 1 fix round, 12 changed lines, kept on factory/1-x-take-2-2'
+			],
+			[
+				{
+					kind: 'take',
+					take: 3,
+					of: 3,
+					model: null,
+					outcome: 'notStarted',
+					why: 'the daily limit',
+					rounds: 0,
+					lines: 0,
+					branch: null
+				},
+				'Take 3 of 3 on the default model: not started: the daily limit'
+			],
+			[
+				{ kind: 'picked', take: 2, rule: 'fixRounds' },
+				'Take 2 picked: of the green Takes, it needed the fewest fix rounds'
+			],
+			[
 				{ kind: 'checkRed', report: 'lint: 1 problem', round: 2, rounds: 3 },
 				'Check red, so fix round 2 of 3',
 				'Gate report: lint: 1 problem'

@@ -18,6 +18,15 @@ export class GitFailure extends Error {}
 // Names the Ticket a commit built, so a later run on the branch knows what is done.
 export const TICKET_TRAILER = 'Factory-Ticket';
 
+// Names which Take of a Ticket with a Takes line a commit holds, as `2/3`: on each Take's side branch, and on the winner's commit on the Feature's branch.
+export const TAKE_TRAILER = 'Factory-Take';
+
+// One Take of a Ticket built more than once: the `k`th of `of`.
+export interface TakeOf {
+	readonly k: number;
+	readonly of: number;
+}
+
 // Names the Workflow Step a commit holds, so a later run knows it is done.
 export const STEP_TRAILER = 'Factory-Step';
 
@@ -74,14 +83,16 @@ export interface FeatureBranch {
 	readonly base: string;
 }
 
-// What a commit says, so the real and the in-memory worktree word it alike.
+// What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too.
 export function ticketCommitMessage(
 	id: string,
 	title: string,
 	summary: string,
-	session: string
+	session: string,
+	take?: TakeOf
 ): string {
-	return `${title} (#${id})\n\n${summary.trim()}\n\n${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}`;
+	const taken = take === undefined ? '' : `\n${TAKE_TRAILER}: ${String(take.k)}/${String(take.of)}`;
+	return `${title} (#${id})\n\n${summary.trim()}\n\n${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}`;
 }
 
 // The commit of one Pull-check fix round, the `round`th on the branch.
@@ -153,6 +164,11 @@ export function attemptBranch(branch: string, ticket: string): string {
 	return `${branch}-attempt-${refPart(ticket)}`;
 }
 
+// The side branch the `k`th Take of a Ticket is kept on, one commit on the commit the Takes started from.
+export function takeBranch(branch: string, ticket: string, k: number): string {
+	return `${branch}-take-${refPart(ticket)}-${String(k)}`;
+}
+
 // The Feature's folder under `worktrees`: its branch name without the prefix.
 export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
@@ -192,8 +208,20 @@ export interface Worktree {
 	ahead(): Promise<number>;
 	// The Tickets the branch's own commits built, from their trailers.
 	built(): Promise<Set<string>>;
-	// One commit of everything the session left, or false when it left nothing.
-	commitTicket(id: string, title: string, summary: string, session: string): Promise<boolean>;
+	// One commit of everything the session left, or false when it left nothing; a Take's commit names the Take in its trailers.
+	commitTicket(
+		id: string,
+		title: string,
+		summary: string,
+		session: string,
+		take?: TakeOf
+	): Promise<boolean>;
+	// A side branch `side` at the head commit, overwriting one of that name kept before; the branch itself stays where it is.
+	keep(side: string): Promise<void>;
+	// Moves the branch to the commit the side branch `side` holds, with nothing left in the folder, and deletes `side`.
+	adopt(side: string): Promise<void>;
+	// How many lines the branch's head changes against `before`, added and removed, as `git diff --numstat` counts them.
+	linesSince(before: string): Promise<number>;
 	// The folder the Steps share, made, and kept out of the branch.
 	notes(): Promise<string>;
 	// A file of the worktree, by its path from the root, or null when there is none.
@@ -379,12 +407,33 @@ export class GitWorktree implements Worktree {
 		id: string,
 		title: string,
 		summary: string,
-		session: string
+		session: string,
+		take?: TakeOf
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(ticketCommitMessage(id, title, summary, session));
+		await this.commit(ticketCommitMessage(id, title, summary, session, take));
 		return true;
+	}
+
+	async keep(side: string): Promise<void> {
+		await this.git(['branch', '-f', side, 'HEAD']);
+	}
+
+	async adopt(side: string): Promise<void> {
+		await this.resetTo(side);
+		await this.git(['branch', '-D', side]);
+	}
+
+	// A binary file counts no line, as numstat gives it `-`.
+	async linesSince(before: string): Promise<number> {
+		const out = await this.git(['diff', '--numstat', before, 'HEAD'], FILE_LIST);
+		let lines = 0;
+		for (const row of out.split('\n')) {
+			const [added = '', removed = ''] = row.split('\t');
+			lines += (Number.parseInt(added, 10) || 0) + (Number.parseInt(removed, 10) || 0);
+		}
+		return lines;
 	}
 
 	// The folder the Steps share, made, and kept out of every `git add` and `git clean` by the checkout's exclude file.
