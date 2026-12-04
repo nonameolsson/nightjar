@@ -33,6 +33,14 @@ Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). 
 2. A git or shell fault often turns on the person's worktree or repo, which only they can read: give them the command to run in `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>` and ask for its output, rather than settling on a cause from the code alone.
 3. Fix it test-first: a spec that fails with the person's exact message. `src/worktree.spec.ts` runs the worktree over a real git repo.
 
+## A Session's command was refused
+
+A Session that says Bash was denied, or that it could not run the specs, had a command refused. Its settings (`src/settings.ts`, `defaultMode: dontAsk`) allow `factory.json`'s `allowedCommands`, the Workflow's own, and git's read commands; everything else is refused with nobody to ask. Find the refused command in the Session's transcript (`nightjar logbook --session <id>`) and hold it against the list:
+
+- A pattern without `*` matches that exact command: `npm test` refuses `npm test -- src/a.spec.ts`. The fix is a pattern ending in ` *` beside it, and `nightjar doctor` names one for a known test runner.
+- A call chained with `;` or `&&`, or piped into another tool, runs only when every command in it is listed.
+- `CLAUDE.md` or a Ticket naming a command the list refuses is the cause as often as the list: fix whichever is wrong.
+
 ## What you can't do from a cloud session
 
 A cloud session pushes only to its own branch, or to a Feature's branch when the person says to (below): deleting a Feature's branch, removing a worktree, or stopping a run are the person's to do. Give them the commands.
