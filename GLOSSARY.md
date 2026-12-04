@@ -240,6 +240,10 @@ _Avoid_: agent, subagent, worker, sub-session
 One thing the Coding agent does in a Session: a stretch of its own words, or one call of a tool with what came back. A Session is its Moves, in order.
 _Avoid_: step, event, span, action, turn
 
+**Beat**:
+A stretch of the Coding agent's own words in a Session, with the tool-call Moves it makes before it next speaks. The words say what it is after; the calls are how. The Session page shows a Session as its Beats, in order, each with its calls folded and a mark for how they went; calls made before the Coding agent says anything are a Beat with no words.
+_Avoid_: move (one Move is a single stretch of words or a single call), step, turn, block, group, chunk
+
 **Home repo**:
 The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these; each repo still sets its own check, setup, Workflows and Model defaults. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.
 _Avoid_: main repo, root repo, primary repo

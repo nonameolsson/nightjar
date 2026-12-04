@@ -3323,7 +3323,7 @@ describe('nightjar ui Session page', () => {
 		return sessionPage(found);
 	};
 
-	it('shows the whole transcript as moves: the text, then the tool calls it made folded under a count, each result folded again', () => {
+	it('shows the whole transcript as Beats: the text, then the tool calls it made folded under a count, each result folded again', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Reading <the> spec' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3335,7 +3335,7 @@ describe('nightjar ui Session page', () => {
 			'<li class="say changed"><p dir="auto">Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
 		);
 		expect(page).toContain('<li class="call" data-tool="Bash"><b>Bash</b> npm test</li>');
-		// a call that changes a file is marked so: its move gets Done's green disc
+		// a call that changes a file is marked so: its Beat gets Done's green disc
 		expect(page).toContain('<li class="call change" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
 		// the folds are closed <details> the keyboard opens: nothing says `open`
 		expect(page).toContain(
@@ -3348,7 +3348,7 @@ describe('nightjar ui Session page', () => {
 		expect(where('3 passed')).toBeLessThan(where('</b> src/x.ts'));
 	});
 
-	it('marks a move whose call failed, says how many failed, and folds the output as failed', () => {
+	it('marks a Beat whose call failed, says how many failed, and folds the output as failed', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Running the specs' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3363,20 +3363,20 @@ describe('nightjar ui Session page', () => {
 			assistant({ type: 'tool_use', name: 'Read', input: { file_path: 'src/x.ts' } })
 		]);
 		const page = rendered('sess-1');
-		// a failure outweighs a change: the move is marked failed, not changed
+		// a failure outweighs a change: the Beat is marked failed, not changed
 		expect(page).toContain(
 			'<li class="say failed"><p dir="auto">Running the specs</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small> <em>1 failed</em></summary>'
 		);
 		expect(page).toContain(
 			'<li class="out failed"><details><summary>Failed <small>1 line</small></summary><pre dir="auto">1 failed</pre></details></li>'
 		);
-		// a move that only read is left unmarked: the grey dot
+		// a Beat that only read is left unmarked: the grey dot
 		expect(page).toContain('<li class="say"><p dir="auto">Reading</p>');
-		// a page that is not followed marks no move as the one being worked on
+		// a page that is not followed marks no Beat as the one being worked on
 		expect(page).not.toContain('class="log live"');
 	});
 
-	it('marks a move failed when its failed call printed nothing, with nothing to unfold', () => {
+	it('marks a Beat failed when its failed call printed nothing, with nothing to unfold', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Running the specs' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3686,7 +3686,7 @@ describe('nightjar ui Session page', () => {
 			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }));
 			grow(result('3 passed\n1 failed'));
 			const more = await next(reader);
-			// calls before the Coding agent next speaks are a move with no words, which the page joins to the one it has
+			// calls before the Coding agent next speaks are a Beat with no words, which the page joins to the one it has
 			expect(more?.items).toContain('<li class="say cont"><details class="calls">');
 			expect(more?.items).toContain('<b>Bash</b> npm test</li>');
 			expect(more?.items).toContain('<summary>Output <small>2 lines</small></summary>');
@@ -3924,7 +3924,7 @@ describe('nightjar ui Session page', () => {
 			timers[0]?.();
 			expect(urls[1]).toBe('/sessions/sess-1/events?from=3');
 			// the last event closes the stream, and a close after it is not asked for again
-			// while it runs, the newest move is marked as the one being worked on
+			// while it runs, the newest Beat is marked as the one being worked on
 			expect(marks.has('live')).toBe(true);
 			send({ items: '', next: 3, done: true });
 			expect(closed).toBe(2);

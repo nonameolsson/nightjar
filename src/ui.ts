@@ -3079,12 +3079,12 @@ const tally = (fold) => {
 		summary.append(' ', em);
 	}
 };
-// a move's mark, as the server's moveMark gives it
-const mark = (move) => {
-	move.classList.toggle('failed', move.querySelector('li.out.failed') !== null);
-	move.classList.toggle('changed', !move.classList.contains('failed') && move.querySelector('li.call.change') !== null);
+// a Beat's mark, as the server's beatMark gives it
+const mark = (beat) => {
+	beat.classList.toggle('failed', beat.querySelector('li.out.failed') !== null);
+	beat.classList.toggle('changed', !beat.classList.contains('failed') && beat.querySelector('li.call.change') !== null);
 };
-// calls that came before the Coding agent next spoke belong to the move already on the page
+// calls that came before the Coding agent next spoke belong to the Beat already on the page
 const join = (before) => {
 	const cont = before ? before.nextElementSibling : null;
 	if (!cont || !cont.classList.contains('cont')) return;
@@ -3207,11 +3207,11 @@ function toolName(text: string): string {
 	return at === -1 ? text : text.slice(0, at);
 }
 
-// The tools whose call changes a file in the worktree: a move with one is marked as Done's green disc.
+// The tools whose call changes a file in the worktree: a Beat with one is marked as Done's green disc.
 const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
-// How a move is marked in the log's gutter, in the Logbook's marks: a red ring with a cross where a call failed, a green disc where it changed a file, else a grey dot. The move the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
-function moveMark(calls: readonly SessionView['lines'][number][]): string {
+// How a Beat is marked in the log's gutter, in the Logbook's marks: a red ring with a cross where a call failed, a green disc where it changed a file, else a grey dot. The Beat the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
+function beatMark(calls: readonly SessionView['lines'][number][]): string {
 	if (calls.some((c) => c.failed === true)) return ' failed';
 	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
 		return ' changed';
@@ -3254,16 +3254,16 @@ function callItem(line: SessionView['lines'][number]): string {
 	return `<li class="out"><details><summary>Output ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
 }
 
-// The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
+// The list items of transcript lines in the shared rendering, one per Beat (GLOSSARY.md): what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a Beat with none (`cont`), which a followed page joins to the Beat before it.
 function transcriptItems(lines: SessionView['lines']): string {
-	const moves: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	const beats: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
 	for (const line of lines) {
-		const last = moves.at(-1);
-		if (line.kind === 'text') moves.push({ text: line.text, calls: [] });
-		else if (last === undefined) moves.push({ text: null, calls: [line] });
+		const last = beats.at(-1);
+		if (line.kind === 'text') beats.push({ text: line.text, calls: [] });
+		else if (last === undefined) beats.push({ text: null, calls: [line] });
 		else last.calls.push(line);
 	}
-	return moves
+	return beats
 		.map(({ text, calls }) => {
 			// the Coding agent may answer in a right-to-left language: its words take their own direction
 			const said = text === null ? '' : `<p dir="auto">${escape(text)}</p>`;
@@ -3271,7 +3271,7 @@ function transcriptItems(lines: SessionView['lines']): string {
 				calls.length === 0
 					? ''
 					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
-			return `<li class="say${text === null ? ' cont' : ''}${moveMark(calls)}">${said}${work}</li>`;
+			return `<li class="say${text === null ? ' cont' : ''}${beatMark(calls)}">${said}${work}</li>`;
 		})
 		.join('');
 }
