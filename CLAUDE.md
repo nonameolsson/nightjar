@@ -34,6 +34,10 @@ The module map is `docs/architecture.md`. The rules that are not visible from th
 - Specs use placeholder repo names (`o/app`); `scripts/leak-check.spec.ts` rejects a real one, even from a ticket mockup.
 - A fresh worktree has no `node_modules`: run `npm install` before `npm run check`. For a quick merge or commit in a temporary worktree, `ln -s <main checkout>/node_modules node_modules` instead, so the pre-commit hook runs.
 
+## Keeping docs current
+
+A change that alters what a user or contributor sees (a command, a `factory.json` key, a Signal, a page of `nightjar ui`, a module's role) ships with its docs in the same pull request. Revise the page that describes it, or add a section when none does: the README (the full reference), the matching page in `docs/guide/`, `docs/architecture.md` for a module-map change, `docs/custom-adapters.md` or `docs/ticket-contract.md` for adapter and ticket changes, and `GLOSSARY.md` for a new term. A decision worth keeping gets an ADR. Before finishing, grep the docs for the old name or behaviour and update every hit.
+
 ## Agent skills
 
 ### Pull requests
