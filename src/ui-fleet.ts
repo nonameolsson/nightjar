@@ -92,11 +92,19 @@ export interface FleetInput {
 	readonly limits: FleetLimits;
 	// the Sweeps as the last read left them, each drawn as a grid of its Features, one row per repo; left out, the Fleet has none
 	readonly sweeps?: SweepsKnown;
+	// each Feature's title as the page knows it, the Tracker's last read included, for a Build that recorded none; left out, such a Build is named by its id
+	readonly titles?: ReadonlyMap<string, string>;
 	// present where the page can put a Signal on a Feature: the Features that carry the Go, which Retry is not offered on. Left out, the rows offer no action.
 	readonly actions?: { readonly goes: ReadonlySet<string> };
 }
 
-// What is wrong with a Building Build: Stuck (it has written no Logbook entry and no log line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
+// The name a row gives its Feature: the title its Build recorded, else the one the page knows from the Tracker, else its id, so a Feature never reads as a word that is not its name
+function titleOf(feature: string, recorded: string | null, input: FleetInput): string {
+	if (recorded !== null && recorded !== '') return recorded;
+	return input.titles?.get(feature) ?? idText(feature);
+}
+
+// What is wrong with a Building Build: Stuck (it has written no Logbook entry and no Transcript line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
 export type Trouble = 'stuck' | 'costly';
 
 const TROUBLE_WORDS: Readonly<Record<Trouble, string>> = { stuck: 'Stuck', costly: 'Costly' };
@@ -142,8 +150,8 @@ function ordered(lines: readonly Line[]): Line[] {
 // The words of a trouble's tooltip: static between events, so the page does not change with the clock
 function troubleTitle(t: Trouble, b: Build, input: FleetInput): string {
 	if (t === 'stuck')
-		return `No Logbook entry or log line for ${elapsed(input.limits.stuckMs)} or more`;
-	return `The running work has cost about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap, the Session in flight estimated from its log: more than ${String(Math.round(input.limits.costlyShare * 100))}%`;
+		return `No Logbook entry or Transcript line for ${elapsed(input.limits.stuckMs)} or more`;
+	return `The running work has cost about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap, the Session in flight estimated from its Transcript: more than ${String(Math.round(input.limits.costlyShare * 100))}%`;
 }
 
 // A Build's state with its mark, and a trouble beside it with a mark of its own shape and its word, so no trouble is told by its hue alone
@@ -194,14 +202,13 @@ function row(
 ): string {
 	const { links } = input;
 	const standing = repo.standingOf(b.feature);
-	const title = b.title ?? '';
+	const title = titleOf(b.feature, b.title, input);
 	const book = logbookHref(repo, b.feature);
-	const shown = title === '' ? 'Logbook' : title;
 	// each Build opens its Feature's Logbook in its own repo, at that Build; a repo the page cannot read names its Feature without a link that would open an empty page
 	const name =
 		book === null
-			? escape(title === '' ? idText(b.feature) : title)
-			: `<a class="open" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook of ${escape(title === '' ? b.feature : title)} at its ${ordinal(b.nth)} Build">${escape(shown)}</a>`;
+			? escape(title)
+			: `<a class="open" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook of ${escape(title)} at its ${ordinal(b.nth)} Build">${escape(title)}</a>`;
 	// a running Build counts in the browser, as the Table's does, so the row stays the same between events
 	let time = '';
 	if (b.state === 'building' && b.startedAt !== null)
@@ -336,7 +343,8 @@ const RANGES = [
 const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever the range';
 
 // The filters: the Build's state as chips, the time range, the repo, the Feature and the base branch as menus, and the switch that groups the rows by Feature. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
-function filters(lines: readonly Line[], sweeps: readonly SweepRead[]): string {
+function filters(lines: readonly Line[], input: FleetInput): string {
+	const sweeps = input.sweeps?.reads ?? [];
 	const states = (Object.keys(BUILD_STATE_WORDS) as BuildState[])
 		.map(
 			(s) =>
@@ -350,7 +358,11 @@ function filters(lines: readonly Line[], sweeps: readonly SweepRead[]): string {
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 	const titles = new Map<string, string>();
 	for (const { build: b } of lines)
-		if (!titles.has(b.feature)) titles.set(b.feature, b.title ?? '');
+		if (!titles.has(b.feature))
+			titles.set(
+				b.feature,
+				b.title !== null && b.title !== '' ? b.title : (input.titles?.get(b.feature) ?? '')
+			);
 	const menu = (key: string, label: string, any: string, items: readonly [string, string][]) =>
 		`<label class="fpick"><span class="chips-label">${label}</span><select data-ffilter="${key}"><option value="">${any}</option>${items
 			.map(([value, text]) => `<option value="${escape(value)}">${escape(text)}</option>`)
@@ -394,14 +406,13 @@ function filters(lines: readonly Line[], sweeps: readonly SweepRead[]): string {
 // The heading a Feature's Builds sit under when the rows are grouped by Feature: its id, title and Standing, and its repo. It stays hidden until the page script groups the rows.
 function heading(group: number, { repo, build: b }: Line, input: FleetInput): string {
 	const standing = repo.standingOf(b.feature);
-	const title = b.title ?? '';
-	const text = title === '' ? idText(b.feature) : title;
+	const text = titleOf(b.feature, b.title, input);
 	// as a row names its Feature, linked to its Logbook in its own repo
 	const book = logbookHref(repo, b.feature);
 	const name =
 		book === null
 			? escape(text)
-			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(title === '' ? 'Logbook' : title)}</a>`;
+			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(text)}</a>`;
 	return (
 		`<tr class="ghead" data-ghead="${String(group)}" hidden${standing === null ? '' : ` data-standing="${standing}"`}>` +
 		`<th colspan="${String(columnsOf(input).length)}" scope="colgroup"><div class="cell">${idHtml(b.feature, input.links)}<span class="clip" title="${escape(text)}">${name}</span>${standing === null ? '' : `<span class="gstate">${input.standingWords[standing]}</span>`}<span class="clip grepo" title="${escape(repo.name)}">${escape(repo.name)}</span></div></th>` +
@@ -447,11 +458,11 @@ function gridRow(
 	const b = latest?.build;
 	const standing = (latest?.repo ?? repo)?.standingOf(row.feature) ?? null;
 	const book = logbookHref(latest?.repo ?? repo, row.feature);
-	const text = row.title === '' ? idText(row.feature) : row.title;
+	const text = titleOf(row.feature, row.title, input);
 	const name =
 		book === null
 			? escape(text)
-			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(row.title === '' ? 'Logbook' : row.title)}</a>`;
+			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(text)}</a>`;
 	const named = row.repo ?? 'no Repo line';
 	const out: string[] = [];
 	if (b?.pullUrl != null && safeUrl(b.pullUrl))
@@ -571,7 +582,7 @@ export function fleetPanel(input: FleetInput): string {
 	const table =
 		rows.length === 0
 			? '<p class="empty">no Builds yet</p>'
-			: `${filters(lines, input.sweeps?.reads ?? [])}<p class="meta">${count}</p><div class="scroll" tabindex="0" role="region" aria-label="Builds"><table><thead><tr>${head}</tr></thead><tbody>${placed.join('')}${heads.join('')}</tbody></table></div>`;
+			: `${filters(lines, input)}<p class="meta">${count}</p><div class="scroll" tabindex="0" role="region" aria-label="Builds"><table><thead><tr>${head}</tr></thead><tbody>${placed.join('')}${heads.join('')}</tbody></table></div>`;
 	return `<div class="fleet">${strip(lines, input)}${keyOf(STATE_KEY)}${sweepGrids(lines, input)}${table}</div>`;
 }
 

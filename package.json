@@ -1,6 +1,6 @@
 {
 	"name": "@nonameolsson/nightjar",
-	"version": "0.9.5",
+	"version": "0.9.7",
 	"description": "Builds a repo's Features from its Tracker with nobody at the keyboard, one draft pull request per Feature.",
 	"license": "MIT",
 	"repository": {
@@ -76,6 +76,7 @@
 		"@types/node": "^24",
 		"eslint": "^10.14.0",
 		"eslint-config-prettier": "^10.1.8",
+		"happy-dom": "^21.0.4",
 		"husky": "^9.1.7",
 		"lint-staged": "^17.6.3",
 		"prettier": "^3.9.10",
@@ -83,9 +84,5 @@
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.72.1",
 		"vitest": "^5.0.5"
-	},
-	"lint-staged": {
-		"*": "prettier --check --ignore-unknown",
-		"*.{ts,mts,cts,js,mjs,cjs}": "eslint --no-warn-ignored"
 	}
 }

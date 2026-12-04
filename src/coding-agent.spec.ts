@@ -1240,7 +1240,7 @@ describe('the Retro', () => {
 		expect(req?.log).toBe('/repo/.factory/logs/s-13.jsonl');
 	});
 
-	it('hands it each failure with its transcript, fenced so the transcript cannot close the fence', async () => {
+	it('hands it each failure with its Transcript, fenced so the Transcript cannot close the fence', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).retro(retroRequest());
 		const prompt = sent[0]?.prompt ?? '';

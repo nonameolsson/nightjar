@@ -1,5 +1,5 @@
 // What the page reads of the Code host for Pull request and Merged, and what it says for it, over a fake Code host and a fake Tracker; only the last spec starts a server, as the Measures' do.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -128,7 +128,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(pulls).toContain('Pull checks green');
 		expect(mat(html, 'shelf')).not.toContain('Reports');
 		// Nightjar is off, and the page still shows its pull requests
-		expect(html).toContain('<span class="state">off</span>');
+		expect(html).toContain('<span class="state" data-yours>off</span>');
 	});
 
 	it('takes the oldest open pull request of a Feature that has two, whatever order the Code host lists them in', async () => {
@@ -277,6 +277,7 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 		const kept = readPulls(pullsPath(root));
 		expect(kept?.settled[pull.url]).toEqual({
 			feature: '14',
+			title: 'Feature 14',
 			mine: true,
 			state: 'merged',
 			at: ago(1)
@@ -302,10 +303,39 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 		const [settled] = Object.values(readPulls(pullsPath(root))?.settled ?? {});
 		expect(settled).toEqual({
 			feature: '16',
+			title: 'Feature 16',
 			mine: true,
 			state: 'merged',
 			at: at.toISOString()
 		});
+	});
+
+	it('names a merged Feature by its pull request once the Tracker no longer lists it, and never by its id twice', async () => {
+		const host = new FakeCodeHost();
+		// built on another machine: no Logbook and no run here gives its title
+		const pull = await drafted(host, '17');
+		await look(host, at, ['17']);
+		host.merge(pull, ago(2));
+		await look(host);
+		const card = cardOf(page(await look(host), await read(tracker({}))), 'merged', '#17');
+		expect(card).toContain('>Feature 17</button>');
+		expect(card).not.toContain('title not read yet');
+	});
+
+	it('asks once more for the title of a recent merge kept before titles were', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '18', true);
+		host.merge(pull, ago(2));
+		await look(host);
+		// as a .factory/pulls.json from before titles were kept has it
+		const path = pullsPath(root);
+		const before = readPulls(path);
+		const { title: _, ...untitled } = before?.settled[pull.url] ?? {};
+		writeFileSync(path, JSON.stringify({ ...before, settled: { [pull.url]: untitled } }));
+		await look(host);
+		await look(host);
+		expect(host.stateReads.get(pull.id)).toBe(2);
+		expect(readPulls(path)?.settled[pull.url]?.title).toBe('Feature 18');
 	});
 
 	it("shows only the person's own pull requests under Merged, though the repo holds everyone's", async () => {

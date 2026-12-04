@@ -132,7 +132,7 @@ function world() {
 	// 4: stopped
 	started('4', 0);
 	log('4', 6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
-	// 5: building, its Session's last tool call in its log
+	// 5: building, its Session's last Tool call in its Transcript
 	started('5', 90);
 	mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 	writeFileSync(
@@ -223,7 +223,7 @@ describe('the Fleet', () => {
 		expect(page).toMatch(/data-stat="needyou" data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});
 
-	it('shows a Building row’s clock and the Session’s latest tool call, and a Queued one with no time or cost', async () => {
+	it('shows a Building row’s clock and the Session’s latest Tool call, and a Queued one with no time or cost', async () => {
 		world();
 		await open();
 		const page = await get();
@@ -289,6 +289,20 @@ describe('the Fleet', () => {
 		expect(live).not.toContain('pull request</a>');
 	});
 
+	it('names a Build that recorded no title by its Feature’s title on the Tracker, else by its id, never by the word Logbook', async () => {
+		world();
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '3', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
+		await open({ tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) });
+		await vi.waitFor(async () => {
+			expect(rowOf(await get(), '3', 1)).toContain('>Audit log</a>');
+		});
+		const page = await get();
+		expect(rowOf(page, '2', 1)).toContain('at its 1st Build">#2</a>');
+		for (const feature of ['1', '2', '3', '4', '5', '6'])
+			expect(rowOf(page, feature, 1)).not.toContain('>Logbook</a>');
+	});
+
 	it('is a title and an id as text, never markup', async () => {
 		const file = new StatusFile({
 			path: join(root, '.factory', 'status.json'),
@@ -328,7 +342,7 @@ describe('the Fleet puts problems first', () => {
 			dailyUsd: 20
 		});
 
-	// a Session log last written at minute `minute`
+	// a Transcript last written at minute `minute`
 	const touch = (name: string, minute: number) => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const file = join(root, '.factory', 'logs', `${name}.jsonl`);
@@ -428,7 +442,7 @@ describe('the Fleet puts problems first', () => {
 	});
 
 	describe('Stuck', () => {
-		it('is a Building Build that wrote no Logbook entry and no log line for 10 minutes, by default', async () => {
+		it('is a Building Build that wrote no Logbook entry and no Transcript line for 10 minutes, by default', async () => {
 			const file = slots();
 			// 11 minutes without a line or an entry; 10, exactly; 9
 			live(file, '51', { began: 100, logged: 169 });
@@ -446,9 +460,9 @@ describe('the Fleet puts problems first', () => {
 
 		it('is never a long Build that moves: a line or a Logbook entry within the time keeps it Building', async () => {
 			const file = slots();
-			// two hours old, its log written a minute ago
+			// two hours old, its Transcript written a minute ago
 			live(file, '54', { began: 60, logged: 179 });
-			// its log silent for 40 minutes, its Logbook written 5 minutes ago
+			// its Transcript silent for 40 minutes, its Logbook written 5 minutes ago
 			live(file, '55', { began: 100, entry: 175, logged: 140 });
 			await open();
 			const page = await get();
@@ -478,7 +492,7 @@ describe('the Fleet puts problems first', () => {
 			expect(troubles(page, '58')).toBeNull();
 			expect(troubles(page, '59')).toBe('stuck');
 			expect(rowOf(page, '59', 1)).toContain(
-				'title="No Logbook entry or log line for 30m 00s or more"'
+				'title="No Logbook entry or Transcript line for 30m 00s or more"'
 			);
 		});
 
@@ -506,7 +520,7 @@ describe('the Fleet puts problems first', () => {
 				'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 			);
 			expect(rowOf(page, '61', 1)).toContain(
-				'title="The running work has cost about $13.00 of its $15.00 cap, the Session in flight estimated from its log: more than 80%"'
+				'title="The running work has cost about $13.00 of its $15.00 cap, the Session in flight estimated from its Transcript: more than 80%"'
 			);
 		});
 

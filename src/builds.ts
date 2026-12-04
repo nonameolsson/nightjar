@@ -39,15 +39,15 @@ export interface Build {
 	readonly base: string | null;
 	// the Feature's branch, where the Logbook names it
 	readonly branch: string | null;
-	// the latest tool call of the running Session, else the latest Logbook entry; only while Building
+	// the latest Tool call of the running Session, else the latest Logbook entry; only while Building
 	readonly lastStep: string | null;
 	// why it Failed or was Handed back or Stopped, in one line
 	readonly reason: string | null;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
-	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's log file, and the start of the step the Slot is in; null otherwise, and where no file gives a time
+	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
 	readonly lastActivityAt: string | null;
-	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its log's token usage (src/live-cost.ts); null otherwise
+	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its Transcript's token usage (src/live-cost.ts); null otherwise
 	readonly sessionUsd: number | null;
 	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
@@ -194,7 +194,7 @@ function endOf(piece: Piece): NonNullable<Piece['ended']> | null {
 	}
 }
 
-// What the Fleet shows of a Build in flight: the running Session's latest tool call, else the Feature's latest Logbook entry.
+// What the Fleet shows of a Build in flight: the running Session's latest Tool call, else the Feature's latest Logbook entry.
 function lastStepOf(
 	lastCall: string | null | undefined,
 	entries: readonly LogbookEntry[],
@@ -206,7 +206,7 @@ function lastStepOf(
 	return entry === undefined ? null : oneLine(decisionText(entry, signals).line);
 }
 
-// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's log, and the start of the step. A file that is not there gives no time; null when none does.
+// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's Transcript, and the start of the step. A file that is not there gives no time; null when none does.
 function lastActivity(
 	root: string,
 	slot: Building,
@@ -217,14 +217,14 @@ function lastActivity(
 		try {
 			times.push(statSync(join(logsPath(root), `${slot.session}.jsonl`)).mtimeMs);
 		} catch {
-			// no log written yet
+			// no Transcript written yet
 		}
 	}
 	const known = times.filter((t) => !Number.isNaN(t));
 	return known.length === 0 ? null : new Date(Math.max(...known)).toISOString();
 }
 
-// What the running work has cost so far: a Ticket's own ended Sessions since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else the ended Sessions since the step began, and the running Session's spend as its log estimates it (src/live-cost.ts), which the ledger learns only when it ends. The running Session's own ledger line is left out, so a Session that just ended is not counted twice.
+// What the running work has cost so far: a Ticket's own ended Sessions since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else the ended Sessions since the step began, and the running Session's spend as its Transcript estimates it (src/live-cost.ts), which the ledger learns only when it ends. The running Session's own ledger line is left out, so a Session that just ended is not counted twice.
 function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const since = Date.parse(slot.ticket === null ? slot.startedAt : featureStart(slot));
 	const ended = own
