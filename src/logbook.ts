@@ -109,11 +109,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number().optional(),
 		left: z.array(z.string())
 	}),
-	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on
+	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on. `questions` (each cut to 500 characters) are the questions of a `questions` answer, and `reason` is the reason of an `out of reach` one; entries logged before the Logbook kept them lack both.
 	z.object({
 		kind: z.literal('preflight'),
 		answer: z.enum(PREFLIGHT_ANSWERS).nullable(),
-		why: z.string().optional()
+		why: z.string().optional(),
+		questions: z.array(z.string()).optional(),
+		reason: z.string().optional()
 	}),
 	// one axis of the Review: its verdict, which Nightjar decides from its issues, and the issues; a null verdict is an axis that did not finish. An entry logged before the Review had axes has no axis.
 	z.object({
