@@ -2,13 +2,13 @@
 import type { Env } from './git.js';
 import { MAX_PARALLEL, MIN_POLL_SECONDS } from './person-config.js';
 
-export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEATURE]> [--use-api-key] [--profile NAME] [--model M] [--effort LEVEL] [--poll SECONDS] [--parallel N]
+export const USAGE = `usage: nightjar <build <FEATURE | --watch | --once> | doctor [FEATURE]> [--use-api-key] [--profile NAME] [--model M] [--effort LEVEL] [--poll SECONDS] [--parallel N]
 
+  build FEATURE  build that Feature, by its id (42, #42, PROJ-123), now; plain "nightjar FEATURE" does the same
   --watch        build the Features assigned to you with the Go, oldest first, and look again every 2 minutes (pollSeconds in config.json)
   --poll SECONDS with --watch only: look again after this many seconds (at least 30), over config.json's pollSeconds
   --parallel N   with --watch or --once only: hold N Slots, so N Features build at once (1 to 8), over config.json's parallel
   --once         build the oldest Feature assigned to you with the Go, then exit
-  FEATURE        build that Feature, by its id (42, #42, PROJ-123), now
   doctor         check this machine and list the Features it would build, building nothing (--dry-run is the old name)
   doctor FEATURE check that Feature's open Tickets against the Ticket contract, changing nothing; exits 1 when one fails
   --use-api-key  let the sessions bill ANTHROPIC_API_KEY instead of your Claude plan
@@ -91,6 +91,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let effort: string | undefined;
 	let poll: number | undefined;
 	let retro = false;
+	let build = false;
 	let create = false;
 	let parallel: number | undefined;
 	// with preflight, the Features named are counted rather than picked, so a second one is refused as preflight's own fault
@@ -115,6 +116,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === '--once') fault = pick('once');
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
+		// the verb of a build: `build 42`, `build --once`, `build --watch`; the bare forms still work
+		else if (a === 'build') build = true;
 		else if (a === 'preflight') continue;
 		else if (a === '--create') create = true;
 		else if (a === '--use-api-key') useApiKey = true;
@@ -150,6 +153,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		if (fault) return fault;
 	}
 	if (create && !retro) return '--create goes with retro only';
+	if (build && (preflight || retro || chosen.doctor))
+		return 'build goes with one Feature, --watch or --once, and not with doctor, retro or preflight';
 	if (preflight) {
 		if (chosen.mode !== null || chosen.doctor || retro || named.length > 1)
 			return 'preflight goes with one Feature, and no --watch, --once, doctor or retro';
@@ -185,7 +190,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		: chosen.mode === 'build'
 			? 'feature'
 			: chosen.mode;
-	if (mode === null) return 'say what to build';
+	if (mode === null)
+		return build ? 'build needs a Feature, --watch or --once' : 'say what to build';
 	if (poll !== undefined && mode !== 'watch') return '--poll goes with --watch only';
 	if (parallel !== undefined && mode !== 'watch' && mode !== 'once')
 		return '--parallel goes with --watch and --once only';
