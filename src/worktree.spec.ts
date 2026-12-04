@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
+import { OUTPUT_LIMIT } from './git.js';
 import {
 	branchFor,
 	branchPushed,
@@ -696,6 +697,9 @@ describe('the git worktree setup', () => {
 	});
 });
 
+// macOS refuses a path past 1024 bytes (ENAMETOOLONG); its temp folder takes up to about 120 of them
+const WITHIN_PATH_MAX = 1024 - 200;
+
 describe('the git worktree after a setup that left many files', () => {
 	it('lists more changed files than 16 MB of names', async () => {
 		const world = gitHarness();
@@ -707,15 +711,20 @@ describe('the git worktree after a setup that left many files', () => {
 			'many-files',
 			{}
 		);
-		// long names in a deep folder, so a few thousand files make more than 16 MB of paths
-		const deep = join(
-			tree.at.folder,
-			...Array.from({ length: 15 }, (_, i) => `${String(i)}${'d'.repeat(240)}`)
-		);
+		// long names a few folders down, so twenty thousand files make more than 16 MB of paths and none passes PATH_MAX
+		const folders = Array.from({ length: 3 }, (_, i) => `${String(i)}${'d'.repeat(200)}`);
+		const deep = join(tree.at.folder, ...folders);
 		mkdirSync(deep, { recursive: true });
-		for (let i = 0; i < 4500; i += 1)
-			writeFileSync(join(deep, `${String(i)}${'f'.repeat(240)}`), '');
-		expect(await tree.changed()).toHaveLength(4500);
+		const names = Array.from({ length: 22_000 }, (_, i) => `${String(i)}${'f'.repeat(195)}`);
+		for (const name of names) writeFileSync(join(deep, name), '');
+		const paths = names.map((name) => join(...folders, name));
+		expect(Math.max(...paths.map((p) => Buffer.byteLength(p)))).toBeLessThanOrEqual(
+			WITHIN_PATH_MAX
+		);
+		expect(paths.reduce((sum, p) => sum + Buffer.byteLength(p) + 1, 0)).toBeGreaterThan(
+			OUTPUT_LIMIT
+		);
+		expect(await tree.changed()).toHaveLength(names.length);
 	});
 });
 

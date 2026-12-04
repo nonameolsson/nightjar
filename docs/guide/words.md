@@ -49,4 +49,31 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Step**: one instruction in a Workflow, given to the Coding agent after each Ticket or after all of them.
 - **Source**: something that makes Features with nobody writing them, such as an alert or a schedule. See [Going further](going-further.md).
 
+## AI-coding words
+
+These are not Nightjar's own words, but the README and `nightjar ui` use them. For the rest of the field's vocabulary, see Matt Pocock's [AI Coding Dictionary](https://www.aihero.dev/ai-coding-dictionary).
+
+- **Model**: the AI that the Coding agent runs on, such as `sonnet` or `opus`. You set one for every Session, and a Ticket can pick its own.
+- **Effort**: how hard the model thinks before it answers. More effort costs more and works better on hard Tickets.
+- **Token**: the unit a model reads and writes, roughly a word. What a Session costs is counted in tokens.
+- **Context window**: everything the model can see at once. A Ticket's Session starts with an empty one, which is why a Ticket must say all it needs.
+- **Sandbox**: the walled-off place a Session runs in, with no network. The Coding agent can change the Feature's own copy of your repo there, and nothing else.
+- **Skill**: a packaged set of instructions the Coding agent loads when a task needs it. A Workflow Step can name one, such as `/impeccable`.
+- **CLAUDE.md** or **AGENTS.md**: a file in your repo that every Session reads first: your project's standing brief to the Coding agent.
+- **AFK**: away from keyboard. Nightjar's way of working: you give the Go and leave, and it builds unattended.
+
+### Same idea, different word
+
+If you know the AI Coding Dictionary, these are the words Nightjar uses in their place:
+
+| Elsewhere         | In Nightjar                                                                 |
+| ----------------- | --------------------------------------------------------------------------- |
+| spec              | **Feature**. In Nightjar, **Spec** is one half of the Review, not a document. |
+| ticket            | **Ticket**, built as one commit.                                            |
+| session           | **Session**, always one run on one piece of work.                           |
+| subagent          | **Helper**.                                                                 |
+| automated check   | **Check**.                                                                  |
+| automated review  | **Review**.                                                                 |
+| software factory  | Nightjar itself.                                                            |
+
 Next: [Install](install.md)
