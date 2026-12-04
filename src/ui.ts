@@ -352,13 +352,13 @@ function header(
 	return `<header><h1>${escape(repo)}</h1> <span class="state">${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>`;
 }
 
-// The Features that stand in Waiting on you, and the Tickets of a building Feature that wait on the person; '-' while neither the list nor a failure is known
-function waitingCount(all: Features): number | undefined {
-	const tickets = all.building.reduce((n, b) => n + b.waitingTickets.length, 0);
-	return all.waitingRead || all.waiting.length > 0 ? all.waiting.length + tickets : undefined;
+// What is the person's move, one count for the run header, the tab's title and Today's first band: each Feature in Waiting on you, and each pull request that asks the person for more than a review. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
+function yourMoveCount(all: Features, lists: Lists): number | undefined {
+	const count = all.waiting.length + all.pull.filter(asksOfYou).length;
+	return (lists.known && all.waitingRead) || count > 0 ? count : undefined;
 }
 
-function cards(view: FactoryView, all: Features): string {
+function cards(view: FactoryView, all: Features, lists: Lists): string {
 	const status = view.status;
 	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at"; the pause itself is the header's to say
 	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
@@ -368,18 +368,8 @@ function cards(view: FactoryView, all: Features): string {
 			: limit
 				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} ${dollars(status.dailyUsd)}`
 				: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
-	const waiting = waitingCount(all);
-	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
-}
-
-// The run header's last line: each Feature in Waiting on you, its title opening the drawer as on its card, with its Answer; nothing while none waits
-function yourMove(all: Features, links: Links): string {
-	if (all.waiting.length === 0) return '';
-	const item = (c: WaitingCard) => {
-		const answer = actionLink(unblock(c, links), links);
-		return `<li>${c.id === '' ? '' : idHtml(c.id, links)} ${titleHtml(c)}${answer === '' ? '' : ` ${answer}`}</li>`;
-	};
-	return `<section id="yours" aria-labelledby="yours-head"><h2 id="yours-head">Your move</h2><ul>${all.waiting.map(item).join('')}</ul></section>`;
+	const moves = yourMoveCount(all, lists);
+	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>your move</span> <b data-moves="${String(moves ?? 0)}">${moves === undefined ? '-' : String(moves)}</b></div></section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
@@ -1972,7 +1962,7 @@ function todayYours(all: Features, lists: Lists, links: Links): string {
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = '<p class="empty">not read yet</p>';
 	else if (cards === '') note = '<p class="empty">Nothing needs you.</p>';
-	const count = lists.known && all.waitingRead ? all.waiting.length + asks.length : null;
+	const count = yourMoveCount(all, lists) ?? null;
 	return `<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${note}${cards}</div></section>`;
 }
 
@@ -2459,8 +2449,7 @@ export function renderPanels(
 	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
-		cards(view, all),
-		yourMove(all, links),
+		cards(view, all, lists),
 		MAIN,
 		today(view, all, lists, links),
 		board(view, all, lists, links),
@@ -2820,7 +2809,7 @@ setInterval(tick, 1000);
 
 // The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
 const GLANCE_SCRIPT = `
-// The tab says how many Features wait on the person, in its title and as an amber dot on its icon, drawn in the page's own tokens.
+// The tab says how many things are the person's move (the run header's count, as Today's Your move counts them), in its title and as an amber dot on its icon, drawn in the page's own tokens.
 const windowStart = ${String(windowStart)};
 const sinceText = ${String(sinceText)};
 const doneText = ${String(doneText)};
@@ -2833,7 +2822,8 @@ const statesNow = () => new Map(Array.from(document.querySelectorAll('tr[data-id
 const CARDS = ':is(.mat, .band) article.entry[data-id]';
 let iconWas = '';
 function applyTab() {
-	const waiting = document.querySelectorAll('tr[data-state="waiting"]').length;
+	const moves = document.querySelector('#cards [data-moves]');
+	const waiting = moves ? Number(moves.dataset.moves) || 0 : 0;
 	document.title = tabTitle(waiting, repoName());
 	const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);

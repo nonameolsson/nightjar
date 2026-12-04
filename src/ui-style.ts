@@ -34,13 +34,6 @@ header .state { background: var(--surface-3); border-radius: 9999px; color: var(
 header .stale { color: var(--ask); }
 #cards, #measures .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
-#yours { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 0 10px; }
-#yours h2 { align-items: center; display: inline-flex; font-weight: 600; gap: 8px; }
-#yours h2::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg); width: 8px; }
-#yours ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; min-width: 0; padding: 0; }
-#yours li { align-items: baseline; display: inline-flex; gap: 6px; list-style: none; max-width: 100%; min-width: 0; }
-#yours li button.open { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#yours a.act { align-self: center; height: 24px; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
 .empty { margin: 8px 0; }
@@ -579,7 +572,7 @@ header + .meta { margin: 2px 0 0; }
 .now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
-/* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. The run header's Your move line would say the first band again, so Today leaves it out */
+/* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. */
 .today { display: flex; flex-direction: column; gap: 24px; }
 .band { --h: var(--muted); border: 2px solid transparent; border-radius: 8px; padding: 0 9px; }
 .band[data-band="yours"] { --h: var(--ask); }
@@ -615,7 +608,6 @@ header + .meta { margin: 2px 0 0; }
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: 8px 2px 0; }
-body:has(#panels[data-view="today"]) #yours { display: none; }
 tbody tr[data-state] { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); }
 .chips button[data-chip] { --h: var(--blue); border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); color: var(--ink); }

@@ -356,7 +356,7 @@ describe('the page over what it read of the Tracker', () => {
 		expect(mat(html, 'queue')).toContain('1 of 2 built');
 		expect(mat(html, 'waiting')).toContain('Audit log');
 		expect(mat(html, 'waiting')).toContain('needs a person');
-		expect(html).toMatch(/waiting on you<\/span> <b>2<\/b>/);
+		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
 		expect(html).toContain(`Tracker read <time datetime="${at.toISOString()}">`);
 		expect(html.split('<div class="table">')[1]).toContain('data-title="Saved filters"');
 		expect(html.split('<div class="overview">')[1]).toContain('Audit log');
@@ -623,9 +623,9 @@ describe('the page over what it read of the Tracker', () => {
 		const html = renderPanels(root, view, NO_LINKS, lists, true);
 		const opener = /<button type="button" class="open" data-feature="(\d+)"/g;
 		const opened = (part: string) => [...part.matchAll(opener)].map((m) => m[1]);
-		// the run header names only what waits on the person: its Your move line opens them too
+		// the run header only counts what waits on the person: Today's Your move band opens them
 		const [top = '', main = ''] = html.split('<!--main-->');
-		expect(opened(top).sort()).toEqual(['4', '5']);
+		expect(opened(top)).toEqual([]);
 		const [today = '', views = ''] = main.split('<div class="board">');
 		const [board = '', rest = ''] = views.split('<div class="table">');
 		const [table = '', overview = ''] = rest.split('<div class="overview">');
@@ -716,7 +716,7 @@ describe('the page over what it read of the Tracker', () => {
 			expect(card(html, 'waiting', 'Old idea')).toContain('last build failed');
 			expect(card(html, 'waiting', 'Old idea')).toContain('<p>push refused</p>');
 			expect(card(html, 'waiting', 'Reports')).toContain('<p>check red</p>');
-			expect(html).toMatch(/waiting on you<\/span> <b>4<\/b>/);
+			expect(html).toMatch(/your move<\/span> <b data-moves="4">4<\/b>/);
 		});
 
 		it('keeps a failed Feature given the Go again in the Queue, with its failure on its card', async () => {

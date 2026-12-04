@@ -732,7 +732,7 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(mat(html, 'queue')).toContain('1 of 2 built');
 		expect(mat(html, 'waiting')).toContain('Audit log');
 		expect(mat(html, 'waiting')).toContain('needs info');
-		expect(html).toMatch(/waiting on you<\/span> <b>1<\/b>/);
+		expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
 		expect(html).toContain(`Tracker read <time datetime="${at.toISOString()}">`);
 		// the Table and Overview read the same lists
 		expect(atTable(html)[1]).toContain('data-title="Saved filters"');
@@ -907,7 +907,7 @@ describe('nightjar ui reads the Tracker', () => {
 		await vi.waitFor(async () => expect(mat(await page(), 'building')).toContain('Audit log'));
 		const html = await page();
 		expect(mat(html, 'waiting')).not.toContain('Audit log');
-		expect(html).toMatch(/waiting on you<\/span> <b>0<\/b>/);
+		expect(html).toMatch(/your move<\/span> <b data-moves="0">0<\/b>/);
 	});
 
 	it('reads on open and then once a minute, never on a change under .factory/', async () => {
@@ -1269,8 +1269,8 @@ describe('nightjar ui events', () => {
 		file.happened({ kind: 'failed', feature: '12', why: 'check red' });
 		const swapped = await nextPanels(reader);
 		expect(swapped).toContain('failed: check red');
-		// the run header's Your move line comes with each swap, so it names the Feature that now waits
-		expect(swapped.split('<!--main-->')[0]).toContain('<h2 id="yours-head">Your move</h2>');
+		// the run header's Your move count comes with each swap, so it counts the Feature that now waits
+		expect(swapped.split('<!--main-->')[0]).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
 		await reader.cancel();
 	});
 
@@ -1362,8 +1362,8 @@ describe('nightjar ui board', () => {
 		const card = cards.find((a) => a.includes('entry building')) ?? '';
 		expect(card).toContain('Facets <small>needs info</small>');
 		expect(page).toContain('<h2>Waiting on you</h2><i class="tally">0</i>');
-		// the header still counts the Ticket: it waits on the person
-		expect(page).toMatch(/waiting on you<\/span> <b>1<\/b>/);
+		// the header counts what Today's Your move holds, so the Ticket stays on its Building card and out of the count
+		expect(page).toMatch(/your move<\/span> <b data-moves="0">0<\/b>/);
 		const rows = table.split('<tr ').filter((r) => r.includes('Search'));
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toContain('needs info');
@@ -1406,7 +1406,7 @@ describe('nightjar ui board', () => {
 		expect(card).not.toContain('egg need');
 		// a build's first question round says nothing, so the card leaves it out
 		expect(card).toContain('Ticket #7 (2 of 4), build<');
-		expect(page).toMatch(/waiting on you<\/span> <b>0<\/b>/);
+		expect(page).toMatch(/your move<\/span> <b data-moves="0">0<\/b>/);
 		// the drawer names why it waits, without saying a person is needed
 		expect(page).toContain('Facets <small>blocked by #7</small>');
 	});
@@ -3137,7 +3137,7 @@ describe('nightjar ui guidance and links', () => {
 		expect(page).toContain('aria-label="Answer #268 on GitHub"');
 	});
 
-	it("names each Feature in Waiting on you in the run header's Your move line, with its Answer, and the Overview and Table lead with them", async () => {
+	it('counts each Feature in Waiting on you in the run header, and the Overview and Table lead with them', async () => {
 		writeFileSync(join(root, 'factory.json'), JSON.stringify(config));
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
@@ -3154,23 +3154,11 @@ describe('nightjar ui guidance and links', () => {
 		});
 		await open();
 		const page = (await get('/')).text;
-		const top = page.split('<div id="top">')[1]?.split('<section id="away"')[0] ?? '';
-		const line = top.split('<section id="yours"')[1]?.split('</section>')[0] ?? '';
-		// under the run's numbers, led by Waiting on you's mark and words
-		expect(top.indexOf('<section id="cards">')).toBeLessThan(top.indexOf('<section id="yours"'));
-		expect(line).toContain('<h2 id="yours-head">Your move</h2>');
-		const items = line.split('<li>').slice(1);
-		expect(items).toHaveLength(2);
-		const [asks = '', failed = ''] = items;
-		expect(asks).toContain('href="https://github.com/o/app/issues/268"');
-		expect(asks).toContain('Webhook retries');
-		expect(asks).toContain('aria-label="Answer #268 on GitHub"');
-		// a Feature whose last build failed waits too, with no Answer to give
-		expect(failed).toContain('Broke');
-		expect(failed).not.toContain('Answer');
-		// only what waits on the person
-		expect(line).not.toContain('Exports');
-		expect(line).not.toContain('Alerts');
+		const top = page.split('<div id="top">')[1]?.split('<!--main-->')[0] ?? '';
+		// the needs info Feature and the one whose last build failed; a draft that only waits for review and the Queue are not the person's move
+		expect(top).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
+		// Today's first band names them, so the header lists none
+		expect(top).not.toContain('id="yours"');
 		// the Overview's Standings in the stacked Board's order, what needs the person first
 		const overview = page.split('<div class="overview">')[1] ?? '';
 		const place = (id: string) => overview.indexOf(`<section id="${id}">`);
@@ -3182,13 +3170,13 @@ describe('nightjar ui guidance and links', () => {
 		expect(mats).toEqual(['shelf', 'queue', 'building', 'waiting', 'pull', 'merged']);
 	});
 
-	it('has no Your move line while nothing waits on the person', async () => {
+	it('counts no move of the person while nothing waits on them', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		file.refreshed([{ id: '9', title: 'Alerts' }], { items: [], trackerCannotList: false });
 		await open();
 		const page = (await get('/')).text;
-		expect(page).toMatch(/waiting on you<\/span> <b>0<\/b>/);
+		expect(page).toMatch(/your move<\/span> <b data-moves="0">0<\/b>/);
 		expect(page).not.toContain('id="yours"');
 	});
 
@@ -3213,8 +3201,8 @@ describe('nightjar ui guidance and links', () => {
 		const glance = scripts.find((c) => c.includes('function glanceAfter(')) ?? '';
 		expect(glance).not.toBe('');
 		expect(() => new Script(glance)).not.toThrow();
-		// it counts Features waiting on the person from the Table's rows, and keeps Today's window per repo, nowhere but this browser
-		expect(glance).toContain('tr[data-state="waiting"]');
+		// it takes the person's moves from the run header's count, as Today's Your move counts them, and keeps Today's window per repo, nowhere but this browser
+		expect(glance).toContain("document.querySelector('#cards [data-moves]')");
 		expect(glance).toContain("'nightjar-left:' + repoName()");
 		expect(scripts[0]).toContain("typeof glanceBefore === 'function' ? glanceBefore() : null");
 		expect(scripts[0]).toContain("if (typeof glanceAfter === 'function') glanceAfter(before);");

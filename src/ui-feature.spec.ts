@@ -400,13 +400,6 @@ describe('the panel script', () => {
 		expect(p.top.innerHTML).toBe('');
 	});
 
-	it("opens the drawer from a title in the run header's Your move line", () => {
-		const p = page(() => Promise.resolve('never'), [['1', '<p>where it is</p>']], false);
-		p.fire('top', 'click', { target: p.title });
-		expect(p.dialog.showModal).toHaveBeenCalled();
-		expect(p.top.innerHTML).toBe('<p>where it is</p>');
-	});
-
 	it('opens a title that carries no data-read without asking the Tracker', () => {
 		const p = page(() => Promise.resolve('never'), [['1', '<p>where it is</p>']], false);
 		p.fire('panels', 'click', { target: p.title });
