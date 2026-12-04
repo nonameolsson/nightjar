@@ -320,4 +320,40 @@ describe('AzureBoardsTracker', () => {
 			await expect(tracker.closeFeature('PROJ-1')).rejects.toThrow(AzureDevOpsFailure);
 		});
 	});
+	describe('rewriteFeature', () => {
+		it('rewrites the title and description as Markdown, and leaves the state, tags, assignee and every other work item as they are', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({
+				type: 'Feature',
+				title: 'Base is red',
+				description: 'old',
+				assignedTo: ANN,
+				tags: ['someday']
+			});
+			const other = ado.workItem({ type: 'Feature', title: 'Another', description: 'same' });
+			await tracker.rewriteFeature(String(id), { title: 'Base is green', body: 'new **body**' });
+			expect(await tracker.feature(String(id))).toMatchObject({
+				title: 'Base is green',
+				body: 'new **body**'
+			});
+			expect(ado.tagsOf(id)).toEqual(['someday']);
+			expect(ado.stateOf(id)).toBe('New');
+			expect(await tracker.feature(String(other))).toMatchObject({
+				title: 'Another',
+				body: 'same'
+			});
+		});
+
+		it('is a fault, naming the work item, when Azure DevOps refuses the change, and refuses an id that is no work item number', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			ado.failNext(/workitems\/1\?/, 403);
+			await expect(tracker.rewriteFeature(String(id), { title: 't', body: 'b' })).rejects.toThrow(
+				/rewrite work item 1/
+			);
+			await expect(tracker.rewriteFeature('PROJ-1', { title: 't', body: 'b' })).rejects.toThrow(
+				AzureDevOpsFailure
+			);
+		});
+	});
 });

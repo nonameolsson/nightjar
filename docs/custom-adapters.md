@@ -166,6 +166,17 @@ To let Nightjar close a Feature it made as done, such as the one that reports a 
 
 Nightjar calls it only on a Feature it made itself, found by its marker. It is the one place Nightjar sets a Tracker state, and only to the completed one ([ADR 0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
 
+To let Nightjar keep the report of a red base up to date, give the Tracker one more optional method. A Tracker without it leaves the report with the text it was made with, so it can go stale; Nightjar then says so in the run's output.
+
+```js
+		// rewrites the title and body of a Feature Nightjar made, in place: the body is Markdown, as
+		// `createFeature` takes it. Change nothing else on the item (no Signal, assignee, state or
+		// Ticket), and nothing on any other item. Throw when the Tracker refuses.
+		rewriteFeature: todo('rewriteFeature'),
+```
+
+The report is found again by `featuresFrom('base-red')`, so a Tracker that reports the report needs `createFeature` and `featuresFrom` too.
+
 To let a client of the run state check that the run builds for the person it shows ([ADR 0015](adr/0015-a-client-reads-run-state-through-the-exported-reader.md)), give the Tracker one more optional method. A Tracker without it builds as before: the run records the name `me` gives, with an id of `null`, and a client compares by name.
 
 ```js

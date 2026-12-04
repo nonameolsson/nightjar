@@ -567,4 +567,44 @@ describe('GitHubTracker', () => {
 			await expect(tracker(gh).closeFeature('9')).rejects.toThrow(/still open/);
 		});
 	});
+	describe('rewriteFeature', () => {
+		it('rewrites the title and body of the issue, and leaves its state, labels, assignees and every other issue as they are', async () => {
+			const github = new FakeGitHub('o/r', 'ann');
+			const made = github.issue({
+				title: 'Base is red',
+				body: 'old',
+				state: 'open',
+				labels: ['factory-go'],
+				assignees: ['ann']
+			});
+			const other = github.issue({
+				title: 'Another',
+				body: 'same',
+				state: 'open',
+				labels: [],
+				assignees: []
+			});
+			const t = tracker(github.gh);
+			await t.rewriteFeature(String(made), { title: 'Base is green', body: 'new **body**' });
+			expect(await t.feature(String(made))).toMatchObject({
+				title: 'Base is green',
+				body: 'new **body**'
+			});
+			expect((await t.standing(String(made))).signals).toEqual(['go']);
+			expect(github.closedAs(made)).toBeUndefined();
+			expect(await t.feature(String(other))).toMatchObject({ title: 'Another', body: 'same' });
+			const patch = github.calls.find((c) => c.method === 'PATCH');
+			expect(patch?.fields).toEqual({ title: 'Base is green', body: 'new **body**' });
+		});
+
+		it('names the issue in the fault when GitHub refuses, and refuses an id that is no number', async () => {
+			const { gh } = fakeGh(on('PATCH', 'repos/o/r/issues/9', failed('gh: Forbidden (HTTP 403)')));
+			await expect(tracker(gh).rewriteFeature('9', { title: 't', body: 'b' })).rejects.toThrow(
+				/rewrite #9/
+			);
+			await expect(tracker(gh).rewriteFeature('PROJ-9', { title: 't', body: 'b' })).rejects.toThrow(
+				GitHubFailure
+			);
+		});
+	});
 });

@@ -31,7 +31,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 For each Ticket, in Build order:
 
 1. Starts a Session of Claude Code in a sandbox with no network.
-2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it. A test that fails outside the Feature's files is run again first, and then checked on your base branch: one that fails there too is not the Feature's, and costs no round (see [the README](../../README.md#a-red-check-the-flake-re-run-and-the-base-run)).
+2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it. A test that fails outside the Feature's files is run again first, and then checked on your base branch: one that fails there too is not the Feature's, and costs no round (see [the README](../../README.md#a-red-check-the-flake-re-run-and-the-base-run)). When the base is red, Nightjar tells you once per repo, as one Feature on your Tracker marked `<!-- nightjar:base-red -->`: it names the failing tests and the base commit, says whether your Code host's checks pass there (then the cause is your machine), and is closed when the base runs green again, unless you gave it the Go to have Nightjar fix the base (see [the report Feature](../../README.md#the-report-feature)).
 3. Commits the Ticket.
 
 Then it runs a review of the whole change, fixes what the review found, pushes the branch and opens a **draft** pull request. It keeps a **Status note** comment on the Feature up to date throughout.

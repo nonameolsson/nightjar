@@ -457,6 +457,24 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		}
 	}
 
+	// The title and body only; the state, the labels and the assignees stay as they are.
+	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
+		const n = issue(id);
+		await this.api.parse(
+			`rewrite #${n}`,
+			[
+				'-X',
+				'PATCH',
+				`repos/${this.repo}/issues/${n}`,
+				'-f',
+				`title=${title}`,
+				'-f',
+				`body=${body}`
+			],
+			IssueSchema
+		);
+	}
+
 	private signedIn(): Promise<string> {
 		// a read that failed is not kept, so the next note asks again
 		this.login ??= this.me().catch((fault: unknown) => {

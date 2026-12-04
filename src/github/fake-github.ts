@@ -907,13 +907,19 @@ export class FakeGitHub {
 		return ok(labels.map((name) => ({ name })));
 	}
 
-	// Closes or reopens an issue; `state_reason` says why, and GitHub answers 422 for one it does not know. Any other field is not Nightjar's to change, so the fake fails on it.
+	// Closes or reopens an issue, or rewrites its title and body; `state_reason` says why, and GitHub answers 422 for one it does not know. Any other field is not Nightjar's to change, so the fake fails on it.
 	private edit(issue: Issue, call: GhCall): Run {
-		const { state, state_reason: reason, ...rest } = call.fields;
+		const { state, state_reason: reason, title, body, ...rest } = call.fields;
 		if (Object.keys(rest).length > 0) {
 			throw new Error(
-				`the fake GitHub edits only state and state_reason: ${Object.keys(rest).join()}`
+				`the fake GitHub edits only state, state_reason, title and body: ${Object.keys(rest).join()}`
 			);
+		}
+		if (state === undefined && (title !== undefined || body !== undefined)) {
+			if (typeof title !== 'string' || title.trim() === '') return INVALID('title is missing');
+			if (typeof body !== 'string') return INVALID('body is missing');
+			this.change(issue.number, () => ({ title, body }));
+			return ok(this.render(this.get(issue.number)));
 		}
 		if (state !== 'open' && state !== 'closed') return INVALID('state is not open or closed');
 		if (reason !== undefined && reason !== 'completed' && reason !== 'not_planned') {
