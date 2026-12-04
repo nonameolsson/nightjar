@@ -222,6 +222,8 @@ export interface Worktree {
 	adopt(side: string): Promise<void>;
 	// How many lines the branch's head changes against `before`, added and removed, as `git diff --numstat` counts them.
 	linesSince(before: string): Promise<number>;
+	// The diff of the branch's head against `before`, cut at `limit` characters.
+	diffSince(before: string, limit: number): Promise<{ text: string; truncated: boolean }>;
 	// The folder the Steps share, made, and kept out of the branch.
 	notes(): Promise<string>;
 	// A file of the worktree, by its path from the root, or null when there is none.
@@ -434,6 +436,13 @@ export class GitWorktree implements Worktree {
 			lines += (Number.parseInt(added, 10) || 0) + (Number.parseInt(removed, 10) || 0);
 		}
 		return lines;
+	}
+
+	async diffSince(before: string, limit: number): Promise<{ text: string; truncated: boolean }> {
+		const text = await this.git(['diff', before, 'HEAD']);
+		return text.length > limit
+			? { text: text.slice(0, limit), truncated: true }
+			: { text, truncated: false };
 	}
 
 	// The folder the Steps share, made, and kept out of every `git add` and `git clean` by the checkout's exclude file.

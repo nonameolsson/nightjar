@@ -9,6 +9,7 @@ import {
 	type CodingAgent,
 	type Fixing,
 	type FixOutcome,
+	type JudgeOutcome,
 	type ReviewOutcome
 } from './coding-agent.js';
 import {
@@ -105,7 +106,14 @@ import {
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
 import { takesOf, ticketFaults, type Takes } from './ticket-contract.js';
-import { pickTake, takesSection, type TakeRun, type TicketTakes } from './takes.js';
+import {
+	pickTake,
+	shareDiffs,
+	takesSection,
+	type Picked,
+	type TakeRun,
+	type TicketTakes
+} from './takes.js';
 import { retryPassing, TRIES } from './retry.js';
 import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
@@ -346,11 +354,12 @@ const allowanceOf =
 		deps.spend.allowance(cap, spent);
 const hash = (id: ItemId) => `#${id}`;
 
-// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick'.
+// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', and the judge of its Takes 'judge'.
 type Work =
 	| 'build'
 	| 'quick'
 	| 'fix'
+	| 'judge'
 	| 'steps'
 	| 'review'
 	| 'pullChecks'
@@ -390,15 +399,19 @@ type Step =
 
 type Failed = Extract<BuildOutcome, { readonly kind: 'failed' }>;
 
+// A Take that built: its commit's check and fix rounds, and its diff against the commit the Takes started from, cut at DIFF_CHARS, which the judge is shown.
+interface BuiltEnd {
+	readonly kind: 'built';
+	readonly session: string;
+	readonly fixed: FixEnd;
+	readonly test?: string;
+	readonly diff: { readonly text: string; readonly truncated: boolean };
+}
+
 // One Take that ran, with what the run needs to end the Ticket on it: its check and fix rounds once it built, else its questions, its failure, or its Session that changed no file.
 interface TakeEnd extends TakeRun {
 	readonly end?:
-		| {
-				readonly kind: 'built';
-				readonly session: string;
-				readonly fixed: FixEnd;
-				readonly test?: string;
-		  }
+		| BuiltEnd
 		| {
 				readonly kind: 'questions';
 				readonly session: string;
@@ -420,6 +433,17 @@ function takesOfTicket(ticket: Ticket): Takes | null {
 
 // The Take as the pull request and the Logbook keep it, without what the run ended the Ticket on.
 const takeRun = ({ end: _end, ...take }: TakeEnd): TakeRun => take;
+
+// A Take that built and is kept on its side branch, which the pick can make the Ticket's commit.
+type KeptTake = TakeEnd & { readonly end: BuiltEnd; readonly side: string };
+
+const isKept = (t: TakeEnd | undefined): t is KeptTake =>
+	t?.end?.kind === 'built' && t.side !== null;
+
+// What the judge came to: the Take it named, with its reason, or why it left the pick to the fixed rule; `halt` when the run paused or was stopped in it, which ends the run once the fixed rule's winner is committed.
+type Judged =
+	| { readonly kind: 'picked'; readonly k: number; readonly reason: string }
+	| { readonly kind: 'unjudged'; readonly why: string; readonly halt?: Halt };
 
 // A Preflight answer that stops the build, which the run turns into a hand-back to a person.
 interface PreflightStop {
@@ -1892,6 +1916,7 @@ class FeatureRun {
 			return { ...ran, outcome: 'noChange', rounds, usd: usd(), end };
 		}
 		const lines = await this.tree.linesSince(before);
+		const diff = await this.tree.diffSince(before, DIFF_CHARS);
 		const side = takeBranch(this.tree.at.branch, ticket.id, take.k);
 		await this.tree.keep(side);
 		await this.tree.revert(before);
@@ -1899,7 +1924,8 @@ class FeatureRun {
 			kind: 'built' as const,
 			session,
 			fixed,
-			...(got.test === undefined ? {} : { test: got.test })
+			...(got.test === undefined ? {} : { test: got.test }),
+			diff
 		};
 		const outcome = fixed.check.ok ? ('green' as const) : ('red' as const);
 		return { ...ran, outcome, rounds, lines, side, usd: usd(), end };
@@ -1923,24 +1949,122 @@ class FeatureRun {
 		return t;
 	}
 
-	// The winner by the fixed rule becomes the Ticket's commit, and the run goes on as after any Ticket's commit. With no Take built, the Ticket ends as one build would: the earliest Take's questions, else its failure, are handed back.
+	// The winner becomes the Ticket's commit, and the run goes on as after any Ticket's commit: among two or more green Takes the judge's, else the fixed rule's. With no Take built, the Ticket ends as one build would: the earliest Take's questions, else its failure, are handed back. A pause or a stop in the judge ends the run once the fixed rule's winner is committed.
 	private async pickTakes(ticket: Ticket, before: string, ran: readonly TakeEnd[]): Promise<Step> {
-		const picked = pickTake(ran);
-		const won = picked?.take.end;
-		if (picked === null || won?.kind !== 'built' || picked.take.side === null) {
+		const ruled = pickTake(ran);
+		if (ruled === null || !isKept(ruled.take)) {
 			this.takes.push({ ticket: ticket.id, takes: ran.map(takeRun), picked: null });
 			return this.handBackTakes(ticket, before, ran);
 		}
-		const { take, rule } = picked;
-		await this.tree.adopt(picked.take.side);
-		this.note({ kind: 'picked', ticket: ticket.id, take: take.k, rule, session: won.session });
+		const green = ran.filter((t): t is KeptTake => t.outcome === 'green' && isKept(t));
+		const judged = green.length > 1 ? await this.judge(ticket, before, green) : null;
+		const named = judged?.kind === 'picked' ? green.find((t) => t.k === judged.k) : undefined;
+		const take = named ?? ruled.take;
+		const picked: Picked =
+			judged?.kind === 'picked' && named !== undefined
+				? { k: take.k, rule: 'judge', reason: judged.reason }
+				: {
+						k: take.k,
+						rule: ruled.rule,
+						...(judged?.kind === 'unjudged' ? { unjudged: judged.why } : {})
+					};
+		const won = take.end;
+		await this.tree.adopt(take.side);
+		const { k, ...how } = picked;
+		this.note({ kind: 'picked', ticket: ticket.id, take: k, ...how, session: won.session });
 		this.takes.push({
 			ticket: ticket.id,
 			takes: ran.map((t) => takeRun(t.k === take.k ? { ...t, side: null } : t)),
-			picked: { k: take.k, rule }
+			picked
 		});
 		this.noteFlaky(ticket.id, won.fixed);
-		return this.committed(ticket, won.session, won.fixed, won.test);
+		const halt = judged?.kind === 'unjudged' ? judged.halt : undefined;
+		return this.committed(ticket, won.session, won.fixed, won.test, halt);
+	}
+
+	// The judge (docs/adr/0027): one reading Session among the green Takes, each shown as its diff cut to an equal share of DIFF_CHARS, on the Review's model and cap, tried again after a passing fault. Its ledger line is the Ticket's, as `judge`.
+	private async judge(ticket: Ticket, before: string, green: readonly KeptTake[]): Promise<Judged> {
+		const diffs = shareDiffs(
+			green.map((t) => t.end.diff),
+			DIFF_CHARS
+		);
+		const takes = green.map((t, i) => ({
+			k: t.k,
+			model: t.model,
+			rounds: t.rounds,
+			lines: t.lines,
+			diff: diffs[i] ?? t.end.diff
+		}));
+		const cap = this.setup.limits.reviewUsd;
+		const { outcome: got } = await retryPassing<JudgeOutcome>({
+			budgetUsd: cap,
+			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
+			reset: () => this.tree.revert(before),
+			sleep: this.deps.sleep,
+			signal: this.setup.signal,
+			run: (budgetUsd, attempt) => {
+				const sessionId = this.deps.newId();
+				this.deps.say(
+					`${hash(ticket.id)}: judge of ${plural(green.length, 'green Take')}, session ${sessionId}`
+				);
+				// shown as the Ticket's build, which it ends
+				this.building(ticket.id, 'build', sessionId, { round: null, rounds: null }, attempt);
+				return this.deps.codingAgent.judge({
+					kind: 'judge',
+					at: this.tree.at,
+					sessionId,
+					feature: this.feature,
+					ticket,
+					takes,
+					budgetUsd
+				});
+			},
+			record: (failed) =>
+				this.log({
+					ticket: ticket.id,
+					step: 'judge',
+					session: failed.sessionId,
+					costUsd: failed.costUsd,
+					...modelsOf(failed),
+					outcome: `failed: ${failed.why}`,
+					failure: 'passing'
+				}),
+			retrying: (attempt, why) => {
+				this.deps.say(
+					`${hash(ticket.id)}: judge: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				);
+			}
+		});
+		const entry = {
+			ticket: ticket.id,
+			step: 'judge' as const,
+			session: got.sessionId,
+			costUsd: got.costUsd,
+			...modelsOf(got)
+		};
+		switch (got.kind) {
+			case 'picked':
+				this.log({ ...entry, outcome: `picked take ${String(got.winner)}` });
+				return { kind: 'picked', k: got.winner, reason: got.reason };
+			case 'failed': {
+				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+				const why =
+					got.failure === 'budget'
+						? `it reached its cap of ${dollars(cap)}`
+						: `it failed: ${got.why.split('\n')[0]?.trim() ?? ''}`;
+				return { kind: 'unjudged', why };
+			}
+			case 'paused':
+				this.log({ ...entry, outcome: `paused: ${got.why}` });
+				return {
+					kind: 'unjudged',
+					why: `the run paused: ${got.why}`,
+					halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+				};
+			case 'aborted':
+				this.log({ ...entry, outcome: STOPPED });
+				return { kind: 'unjudged', why: `it was ${STOPPED}`, halt: { kind: 'aborted' } };
+		}
 	}
 
 	// No Take built: the earliest Take's questions are handed back, else the earliest failure, as one build's would be.
@@ -2030,12 +2154,13 @@ class FeatureRun {
 		return this.committed(ticket, sessionId, fixed, test);
 	}
 
-	// The Ticket's commit is on the branch: it is built, and the run stops on a red check, else runs the Steps after it.
+	// The Ticket's commit is on the branch: it is built, and the run stops on a red check, else on `halt`, a pause or a stop that came after the commit, else runs the Steps after it.
 	private async committed(
 		ticket: Ticket,
 		sessionId: string,
 		fixed: FixEnd,
-		test?: string
+		test?: string,
+		halt?: Halt
 	): Promise<Step> {
 		const { check } = fixed;
 		this.note({
@@ -2069,6 +2194,7 @@ class FeatureRun {
 				...(check.broken === true ? { broken: true } : {})
 			};
 		}
+		if (halt !== undefined) return halt;
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
 
@@ -4443,6 +4569,7 @@ function costSection(
 			['build', 'build'],
 			['Quick rounds', 'quick'],
 			['fix', 'fix'],
+			['judge', 'judge'],
 			['Steps', 'steps']
 		];
 		const parts = kinds

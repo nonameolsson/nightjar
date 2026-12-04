@@ -84,8 +84,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		lines: z.number(),
 		branch: z.string().nullable()
 	}),
-	// the Take whose commit became the Ticket's, and the rule that picked it
-	z.object({ kind: z.literal('picked'), take: z.number(), rule: z.enum(PICK_RULES) }),
+	// the Take whose commit became the Ticket's, and the rule that picked it: `judge` with the judge's `reason`, else the fixed rule's, with `unjudged`, why the judge left the pick to it, when a judge ran
+	z.object({
+		kind: z.literal('picked'),
+		take: z.number(),
+		rule: z.enum(PICK_RULES),
+		reason: z.string().optional(),
+		unjudged: z.string().optional()
+	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`
 	z.object({
 		kind: z.literal('checkRed'),

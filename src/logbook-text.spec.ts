@@ -63,6 +63,19 @@ describe('decisionText', () => {
 				'Take 2 picked: of the green Takes, it needed the fewest fix rounds'
 			],
 			[
+				{ kind: 'picked', take: 3, rule: 'judge', reason: 'It tests the escape.' },
+				'Take 3 picked: the judge picked it: It tests the escape'
+			],
+			[
+				{
+					kind: 'picked',
+					take: 1,
+					rule: 'fixRounds',
+					unjudged: 'it failed: it answered in a shape not known'
+				},
+				'Take 1 picked: of the green Takes, it needed the fewest fix rounds. The judge left the pick to the fixed rule: it failed: it answered in a shape not known'
+			],
+			[
 				{ kind: 'checkRed', report: 'lint: 1 problem', round: 2, rounds: 3 },
 				'Check red, so fix round 2 of 3',
 				'Gate report: lint: 1 problem'

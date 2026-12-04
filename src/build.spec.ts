@@ -49,6 +49,8 @@ import type {
 	FeedbackRequest,
 	FixOutcome,
 	FixRequest,
+	JudgeOutcome,
+	JudgeRequest,
 	PreflightOutcome,
 	PreflightRequest,
 	ReviewOutcome,
@@ -129,6 +131,7 @@ type Work =
 	| ConflictsRequest
 	| ReviewRequest
 	| ReviewRoundRequest
+	| JudgeRequest
 	| PreflightRequest;
 
 // How any kind of work can end besides its answer.
@@ -182,6 +185,8 @@ interface World {
 	reviewRoundAgent: (req: ReviewRoundRequest) => ReviewRoundOutcome;
 	// whether a Review round leaves a changed file; the default does
 	reviewRoundWrites: boolean;
+	// what the scripted judge of a Ticket's green Takes answers; the default names the last of them, at a cost of $0.50
+	judgeAgent: (req: JudgeRequest) => JudgeOutcome;
 	// what the scripted agent's Preflight answers; the default says buildable, at a cost of $0.40
 	preflightAgent: (req: PreflightRequest) => PreflightOutcome;
 	// whether the Preflight leaves a changed file; the default does not
@@ -379,6 +384,13 @@ function worldOf(o: {
 			costUsd: 2
 		}),
 		reviewRoundWrites: true,
+		judgeAgent: (req) => ({
+			kind: 'picked',
+			winner: req.takes.at(-1)?.k ?? 0,
+			reason: 'It does all the Ticket asks.',
+			sessionId: req.sessionId,
+			costUsd: 0.5
+		}),
 		preflightAgent: (req) => ({
 			kind: 'answered',
 			answer: { answer: 'buildable' },
@@ -506,6 +518,7 @@ function deps(world: World): Deps {
 					if (world.reviewRoundWrites) write(world, req.at.folder, `review-${req.sessionId}.txt`);
 					return world.reviewRoundAgent(req);
 				}),
+			judge: (req) => answer(req, () => world.judgeAgent(req)),
 			preflight: (req) =>
 				answer(req, () => {
 					if (world.preflightWrites) write(world, req.at.folder, 'preflight.txt');
@@ -10423,9 +10436,32 @@ describe('Takes', () => {
 		};
 	};
 
+	// the judge names Take `k`, at a cost of $0.50
+	const judgeNames = (world: World, k: number, reason = 'It does all the Ticket asks.') => {
+		world.judgeAgent = (req) => ({
+			kind: 'picked',
+			winner: k,
+			reason,
+			sessionId: req.sessionId,
+			costUsd: 0.5
+		});
+	};
+	// a judge whose answer names no green Take, as the Coding agent reads it
+	const SHAPELESS: Ended = {
+		kind: 'failed',
+		why: 'it answered in a shape not known',
+		failure: 'lasting'
+	};
+	// the judge ends as `ending` says, so the fixed rule picks
+	const judgeEnds = (world: World, ending: Ended = SHAPELESS) => {
+		world.judgeAgent = (req) => ({ ...ending, sessionId: req.sessionId, costUsd: 0.5 });
+	};
+	const judged = (world: World) => askedOf(world, 'judge');
+
 	it('builds a Ticket three times from the same commit and keeps every Take but the winner on its side branch', async () => {
 		const world = makeWorld();
 		withTakes(world, '3');
+		judgeNames(world, 1);
 		world.tests['2'] = 'src/a.spec.ts > shows it';
 		// what the branch holds as each Session starts: commits and files left
 		const held: number[] = [];
@@ -10453,13 +10489,15 @@ describe('Takes', () => {
 			ledger(world)
 				.filter((e) => e.ticket === '2')
 				.map((e) => e.outcome)
-		).toEqual(['built, take 1 of 3', 'built, take 2 of 3', 'built, take 3 of 3']);
+		).toEqual(['built, take 1 of 3', 'built, take 2 of 3', 'built, take 3 of 3', 'picked take 1']);
 		expect(takes(world)).toMatchObject([
 			{ take: 1, of: 3, model: null, outcome: 'green', rounds: 0, lines: 1, branch: side(1) },
 			{ take: 2, of: 3, model: null, outcome: 'green', rounds: 0, lines: 1, branch: side(2) },
 			{ take: 3, of: 3, model: null, outcome: 'green', rounds: 0, lines: 1, branch: side(3) }
 		]);
-		expect(picked(world)).toMatchObject([{ ticket: '2', take: 1, rule: 'earliest' }]);
+		expect(picked(world)).toMatchObject([
+			{ ticket: '2', take: 1, rule: 'judge', reason: 'It does all the Ticket asks.' }
+		]);
 		expect(world.logbook.all().filter((e) => e.kind === 'ticketBuilt')).toHaveLength(2);
 
 		const text = body(world);
@@ -10470,9 +10508,7 @@ describe('Takes', () => {
 		expect(text).toContain(
 			`- Take 2 on the default model: green, 0 fix rounds, $3.00, kept on \`${side(2)}\``
 		);
-		expect(text).toContain(
-			'Take 1 won: the green Takes tied on fix rounds and changed lines, and it was the earliest.'
-		);
+		expect(text).toContain('Take 1 won: the judge picked it: It does all the Ticket asks.');
 		expect(text).not.toContain('### #3');
 	});
 
@@ -10482,10 +10518,17 @@ describe('Takes', () => {
 		const d = watched(world, deps(world), (req, n) => {
 			if (n === 1) write(world, req.at.folder, 'extra.txt');
 		});
+		judgeNames(world, 2);
 		await buildFeature(d, setup(world), '1');
 		const start = git(world, tree(), 'rev-parse', 'origin/main');
-		expect(picked(world)).toMatchObject([{ take: 2, rule: 'lines' }]);
+		expect(picked(world)).toMatchObject([{ take: 2, rule: 'judge' }]);
 		expect(takes(world).map((e) => e.lines)).toEqual([2, 1]);
+		// the judge sees each Take's own diff against the commit the Takes started from
+		const [one, two] = judged(world)[0]?.takes ?? [];
+		expect(one?.diff.text).toContain('+++ b/extra.txt');
+		expect(one?.diff.text).toContain('+++ b/ticket-2.txt');
+		expect(two?.diff.text).not.toContain('extra.txt');
+		expect(two?.diff.text).toContain('+++ b/ticket-2.txt');
 		expect(git(world, tree(), 'rev-parse', `${side(1)}^`)).toBe(start);
 		expect(git(world, tree(), 'log', '-1', '--format=%(trailers:only)', side(1))).toContain(
 			'Factory-Take: 1/2'
@@ -10535,6 +10578,7 @@ describe('Takes', () => {
 			['green', 0]
 		]);
 		expect(picked(world)).toMatchObject([{ take: 2, rule: 'alone' }]);
+		expect(judged(world)).toEqual([]);
 		expect(commitOf2(world)).toContain('Factory-Take: 2/2');
 		expect(world.trees.keptMessages(side(1))?.[0]).toContain('Factory-Take: 1/2');
 		expect(world.trees.keptMessages(side(2))).toBeNull();
@@ -10547,27 +10591,114 @@ describe('Takes', () => {
 		).toEqual(['round 1, take 1 of 2', 'round 2, take 1 of 2', 'round 3, take 1 of 2']);
 	});
 
-	it('picks the green Take with the fewest fix rounds', async () => {
+	it('has one judge Session pick among the green Takes, on the Review’s cap, and makes its winner the Ticket’s commit', async () => {
+		const world = makeWorld();
+		withTakes(world, 'opus, sonnet, haiku');
+		judgeNames(world, 3, 'It tests the escape as the criteria ask.\nTake 1 does not.');
+		// Take 1 is green after one fix round; Take 2 stays red through its 3; Take 3 is green
+		const d = checksIn(deps(world), [false, true, false, false, false, false, true]);
+		await buildFeature(d, setup(world), '1');
+		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
+			['green', 1],
+			['red', 3],
+			['green', 0]
+		]);
+		expect(judged(world)).toHaveLength(1);
+		const [req] = judged(world);
+		expect(req?.budgetUsd).toBe(LIMITS.reviewUsd);
+		expect(req?.ticket.id).toBe('2');
+		expect(req?.feature.id).toBe('1');
+		expect(req?.takes.map(({ diff: _diff, ...t }) => t)).toEqual([
+			{ k: 1, model: 'opus', rounds: 1, lines: 1 },
+			{ k: 3, model: 'haiku', rounds: 0, lines: 1 }
+		]);
+		expect(req?.takes[0]?.diff).toEqual({
+			text: 'diff --git a/ticket-2.txt b/ticket-2.txt\n+++ b/ticket-2.txt\n+work\n',
+			truncated: false
+		});
+
+		expect(commitOf2(world)).toContain('Factory-Take: 3/3');
+		expect(world.trees.keptMessages(side(1))?.[0]).toContain('Factory-Take: 1/3');
+		expect(world.trees.keptMessages(side(3))).toBeNull();
+		expect(picked(world)).toMatchObject([
+			{
+				take: 3,
+				rule: 'judge',
+				reason: 'It tests the escape as the criteria ask.\nTake 1 does not.'
+			}
+		]);
+		expect(body(world)).toContain(
+			'Take 3 won: the judge picked it: It tests the escape as the criteria ask. Take 1 does not.'
+		);
+
+		const judge = ledger(world).filter((e) => e.step === 'judge');
+		expect(judge).toMatchObject([{ ticket: '2', costUsd: 0.5, outcome: 'picked take 3' }]);
+		expect(body(world)).toMatch(
+			/- #2 Share the function: build \$9\.00, fix \$\d+\.\d\d, judge \$0\.50/
+		);
+	});
+
+	it('leaves the pick to the fixed rule when the judge pauses, keeps the Ticket’s commit and pauses the run', async () => {
 		const world = makeWorld();
 		withTakes(world, '2');
+		judgeEnds(world, { kind: 'paused', why: 'the plan’s usage limit was reached' });
+		const got = await buildFeature(deps(world), setup(world), '1');
+		// a built Ticket opens the draft, and the run pauses after it
+		expect(got).toMatchObject({
+			kind: 'pull',
+			built: ['2'],
+			pause: { why: 'the plan’s usage limit was reached' }
+		});
+		expect(picked(world)).toMatchObject([
+			{
+				take: 1,
+				rule: 'earliest',
+				unjudged: 'the run paused: the plan’s usage limit was reached'
+			}
+		]);
+		expect(subjects(world)).toEqual(['Share the function (#2)']);
+		expect(commitOf2(world)).toContain('Factory-Take: 1/2');
+		expect(world.trees.keptMessages(side(2))?.[0]).toContain('Factory-Take: 2/2');
+		expect(builds(world, '3')).toEqual([]);
+		expect(ledger(world).filter((e) => e.step === 'judge')).toMatchObject([
+			{ outcome: 'paused: the plan’s usage limit was reached' }
+		]);
+	});
+
+	it('picks the green Take with the fewest fix rounds when the judge names no green Take', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		judgeEnds(world);
 		await buildFeature(checksIn(deps(world), [false, true]), setup(world), '1');
 		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
 			['green', 1],
 			['green', 0]
 		]);
-		expect(picked(world)).toMatchObject([{ take: 2, rule: 'fixRounds' }]);
+		expect(judged(world)).toHaveLength(1);
+		expect(picked(world)).toMatchObject([
+			{ take: 2, rule: 'fixRounds', unjudged: 'it failed: it answered in a shape not known' }
+		]);
+		expect(body(world)).toContain(
+			'Take 2 won: of the green Takes, it needed the fewest fix rounds. The judge left the pick to the fixed rule: it failed: it answered in a shape not known.'
+		);
 	});
 
-	it('picks the green Take with the fewest changed lines when their fix rounds tie', async () => {
+	it('picks the green Take with the fewest changed lines when their fix rounds tie and the judge fails', async () => {
 		const world = makeWorld();
 		withTakes(world, '2');
+		judgeEnds(world, { kind: 'failed', why: 'it reached its budget', failure: 'budget' });
 		const d = watched(world, deps(world), (req, n) => {
 			if (n === 1) write(world, req.at.folder, 'extra.txt');
 		});
 		await buildFeature(d, setup(world), '1');
 		expect(takes(world).map((e) => e.lines)).toEqual([2, 1]);
-		expect(picked(world)).toMatchObject([{ take: 2, rule: 'lines' }]);
+		expect(picked(world)).toMatchObject([
+			{ take: 2, rule: 'lines', unjudged: 'it reached its cap of $3.00' }
+		]);
 		expect(world.trees.has(tree(), 'extra.txt')).toBe(false);
+		expect(body(world)).toContain(
+			'The judge left the pick to the fixed rule: it reached its cap of $3.00.'
+		);
 	});
 
 	it('commits the earliest Take that built when none is green, and stops red', async () => {
@@ -10577,6 +10708,7 @@ describe('Takes', () => {
 		await buildFeature(deps(world), setup(world), '1');
 		expect(takes(world).map((e) => e.outcome)).toEqual(['red', 'red']);
 		expect(picked(world)).toMatchObject([{ take: 1, rule: 'noneGreen' }]);
+		expect(judged(world)).toEqual([]);
 		expect(subjects(world)).toEqual(['Share the function (#2)']);
 		expect(commitOf2(world)).toContain('Factory-Take: 1/2');
 		expect(builds(world, '3')).toEqual([]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickTake, takesSection, type TakeRun } from './takes.js';
+import { pickTake, shareDiffs, takesSection, wonText, type Picked, type TakeRun } from './takes.js';
 
 const take = (k: number, over: Partial<TakeRun> = {}): TakeRun => ({
 	k,
@@ -100,5 +100,43 @@ describe('takesSection', () => {
 				'No Take built, so the Ticket was handed back.'
 			].join('\n')
 		);
+	});
+
+	it('says the judge picked the winner, with its reason, or why it left the pick to the fixed rule', () => {
+		const section = (picked: Picked) =>
+			takesSection(
+				[{ ticket: '2', takes: [take(1), take(2)], picked }],
+				(id) => `#${id}`,
+				() => undefined
+			);
+		expect(
+			section({ k: 2, rule: 'judge', reason: 'It tests the escape.\nTake 1 does not.' })
+		).toContain('Take 2 won: the judge picked it: It tests the escape. Take 1 does not.');
+		expect(section({ k: 1, rule: 'earliest', unjudged: 'it reached its cap of $3.00' })).toContain(
+			'Take 1 won: the green Takes tied on fix rounds and changed lines, and it was the earliest. The judge left the pick to the fixed rule: it reached its cap of $3.00.'
+		);
+	});
+});
+
+describe('wonText', () => {
+	it('is the rule alone when no judge ran', () => {
+		expect(wonText({ rule: 'alone' })).toBe('it was the only green Take');
+	});
+});
+
+describe('shareDiffs', () => {
+	it('cuts each diff to an equal share, marking a cut one truncated', () => {
+		const long = { text: 'x'.repeat(40), truncated: false };
+		const short = { text: 'y'.repeat(10), truncated: false };
+		expect(shareDiffs([long, short, short], 60)).toEqual([
+			{ text: 'x'.repeat(20), truncated: true },
+			short,
+			short
+		]);
+	});
+
+	it('keeps a diff already cut marked truncated', () => {
+		const cut = { text: 'z'.repeat(5), truncated: true };
+		expect(shareDiffs([cut, cut], 60)).toEqual([cut, cut]);
 	});
 });

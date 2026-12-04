@@ -1,4 +1,4 @@
-// A Ticket built more than once (its Takes, GLOSSARY.md): how each Take ended, the fixed rule that picks the winner (docs/adr/0027), and how the pull request and the Logbook say it.
+// A Ticket built more than once (its Takes, GLOSSARY.md): how each Take ended, the fixed rule that picks the winner when the judge does not (docs/adr/0027), and how the pull request and the Logbook say it.
 import type { ItemId } from './tracker.js';
 import { dollars } from './view-text.js';
 
@@ -13,9 +13,26 @@ export const TAKE_OUTCOMES = [
 ] as const;
 export type TakeOutcome = (typeof TAKE_OUTCOMES)[number];
 
-// What picked the winner: it was the only green Take; it had the fewest fix rounds of the green Takes; then the fewest changed lines; then it was the earliest; or no Take was green, and it was the earliest that built.
-export const PICK_RULES = ['alone', 'fixRounds', 'lines', 'earliest', 'noneGreen'] as const;
+// What picked the winner: the judge named it among two or more green Takes; it was the only green Take; it had the fewest fix rounds of the green Takes; then the fewest changed lines; then it was the earliest; or no Take was green, and it was the earliest that built.
+export const PICK_RULES = [
+	'judge',
+	'alone',
+	'fixRounds',
+	'lines',
+	'earliest',
+	'noneGreen'
+] as const;
 export type PickRule = (typeof PICK_RULES)[number];
+
+// How the winner was picked: by the judge, with its reason, or by `rule`, with why the judge left the pick to it when a judge ran.
+export interface Picked {
+	readonly k: number;
+	readonly rule: PickRule;
+	// the judge's reason, when it picked
+	readonly reason?: string;
+	// why the judge left the pick to the fixed rule: it failed, reached its cap, answered out of shape, or the run paused or was stopped
+	readonly unjudged?: string;
+}
 
 // One Take as the run keeps it.
 export interface TakeRun {
@@ -58,14 +75,38 @@ export function pickTake<T extends TakeRun>(
 	return { take: earliest, rule: byLines.length === 1 ? 'lines' : 'earliest' };
 }
 
+// Each diff cut to an equal share of `chars`, and marked truncated when cut, so the judge sees as much of every Take.
+export function shareDiffs(
+	diffs: readonly { readonly text: string; readonly truncated: boolean }[],
+	chars: number
+): { readonly text: string; readonly truncated: boolean }[] {
+	const share = Math.floor(chars / Math.max(1, diffs.length));
+	return diffs.map((d) =>
+		d.text.length > share ? { text: d.text.slice(0, share), truncated: true } : d
+	);
+}
+
 // Why the winner won, after "Take 2 won: ".
 export const PICK_RULE_TEXT: Readonly<Record<PickRule, string>> = {
+	judge: 'the judge picked it',
 	alone: 'it was the only green Take',
 	fixRounds: 'of the green Takes, it needed the fewest fix rounds',
 	lines: 'of the green Takes with the fewest fix rounds, it changed the fewest lines',
 	earliest: 'the green Takes tied on fix rounds and changed lines, and it was the earliest',
 	noneGreen: 'no Take was green, and it was the earliest that built, so its check is red'
 };
+
+// A reason as the end of a sentence: on one line, with no full stop of its own.
+const clause = (text: string) => text.replaceAll(/\s+/g, ' ').trim().replace(/\.+$/, '');
+
+// Why the winner won, after "Take 2 won: ", with no full stop at the end: the judge's reason, else the fixed rule's, and why the judge left the pick to it when one ran.
+export function wonText(p: Omit<Picked, 'k'>): string {
+	const rule = PICK_RULE_TEXT[p.rule];
+	if (p.rule === 'judge') return p.reason === undefined ? rule : `${rule}: ${clause(p.reason)}`;
+	return p.unjudged === undefined
+		? rule
+		: `${rule}. The judge left the pick to the fixed rule: ${clause(p.unjudged)}`;
+}
 
 const OUTCOME_TEXT: Readonly<Record<TakeOutcome, string>> = {
 	green: 'green',
@@ -89,8 +130,8 @@ export const takeModelText = (model: string | null): string => model ?? 'the def
 export interface TicketTakes {
 	readonly ticket: ItemId;
 	readonly takes: readonly TakeRun[];
-	// the winner and its rule; null when no Take built, so the Ticket was handed back
-	readonly picked: { readonly k: number; readonly rule: PickRule } | null;
+	// the winner and how it was picked; null when no Take built, so the Ticket was handed back
+	readonly picked: Picked | null;
 }
 
 // One Take's line: its model, how it ended, its fix rounds, its cost and where it is kept.
@@ -117,7 +158,7 @@ export function takesSection(
 		const won =
 			b.picked === null
 				? 'No Take built, so the Ticket was handed back.'
-				: `Take ${String(b.picked.k)} won: ${PICK_RULE_TEXT[b.picked.rule]}.`;
+				: `Take ${String(b.picked.k)} won: ${wonText(b.picked)}.`;
 		return `### ${ref(b.ticket)}${title === undefined ? '' : ` ${title}`}\n\n${lines}\n\n${won}`;
 	});
 	return `## Takes\n\nNightjar built ${blocks.length === 1 ? 'this Ticket' : 'these Tickets'} more than once from the same commit and kept the best Take.\n\n${parts.join('\n\n')}`;

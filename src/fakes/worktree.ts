@@ -219,7 +219,16 @@ class MemoryWorktree implements Worktree {
 	notes = () => Promise.resolve(`${this.at.folder}/.factory/notes`);
 
 	diff(limit: number) {
-		const text = this.folder.commits
+		return this.diffOf(this.folder.commits, limit);
+	}
+
+	diffSince(before: string, limit: number) {
+		return this.diffOf(this.folder.commits.slice(Number(before)), limit);
+	}
+
+	// Each file the commits write, as a diff that adds it.
+	private diffOf(commits: readonly Commit[], limit: number) {
+		const text = commits
 			.flatMap((c) => [...c.files])
 			.map(([file, body]) => `diff --git a/${file} b/${file}\n+++ b/${file}\n+${body}`)
 			.join('\n');

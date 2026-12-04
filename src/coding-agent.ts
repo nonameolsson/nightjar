@@ -9,6 +9,7 @@ import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
 	FEEDBACK_SCHEMA,
+	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
@@ -19,12 +20,14 @@ import {
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
+	judgePrompt,
 	preflightPrompt,
 	pullChecksPrompt,
 	quickPrompt,
 	readBuildAnswer,
 	readConflictsAnswer,
 	readFeedbackAnswer,
+	readJudgeAnswer,
 	readPreflightAnswer,
 	readRetroAnswer,
 	readReview,
@@ -37,6 +40,7 @@ import {
 	stepPrompt,
 	stepRoundPrompt,
 	type FeedbackItem,
+	type JudgedTake,
 	type RetroFailure,
 	type Question,
 	type Declined,
@@ -236,6 +240,16 @@ export interface ReviewRequest extends Work {
 	readonly declined: readonly Declined[];
 }
 
+// The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
+export interface JudgeRequest extends Work {
+	readonly kind: 'judge';
+	readonly sessionId: string;
+	readonly feature: Feature;
+	readonly ticket: Ticket;
+	// the green Takes, in the order they ran, each diff cut to an equal share of DIFF_CHARS
+	readonly takes: readonly JudgedTake[];
+}
+
 // The Preflight: one reading Session before a Feature's first Ticket, which says whether the Feature can be built in the sandbox.
 export interface PreflightRequest extends Work {
 	readonly kind: 'preflight';
@@ -332,6 +346,13 @@ export type ReviewOutcome = Outcome<
 	{ readonly kind: 'reviewed'; readonly review: Review } | { readonly kind: 'skipped' }
 >;
 
+// `winner`: always the number of a green Take the judge was shown; any other answer is a failure, out of shape
+export type JudgeOutcome = Outcome<{
+	readonly kind: 'picked';
+	readonly winner: number;
+	readonly reason: string;
+}>;
+
 export type PreflightOutcome = Outcome<{
 	readonly kind: 'answered';
 	readonly answer: PreflightAnswer;
@@ -351,6 +372,7 @@ export interface CodingAgent {
 	conflicts(req: ConflictsRequest): Promise<ConflictsOutcome>;
 	review(req: ReviewRequest): Promise<ReviewOutcome>;
 	reviewRound(req: ReviewRoundRequest): Promise<ReviewRoundOutcome>;
+	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
 }
@@ -683,6 +705,27 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// The judge reads as the Review does, with its tools, settings and minutes, on the Review's model and effort; an answer that names no green Take it was shown is out of shape.
+	const judge = (req: JudgeRequest) =>
+		outcomeOf(
+			request(req, {
+				prompt: judgePrompt({ feature: req.feature, ticket: req.ticket, takes: req.takes }),
+				sessionId: req.sessionId,
+				schema: JUDGE_SCHEMA,
+				tools: REVIEW_TOOLS,
+				settings: reviewSettings(),
+				minutes: setup.limits.reviewMinutes,
+				...pick(setup.review)
+			}),
+			(output) => {
+				const answer = readJudgeAnswer(
+					output,
+					req.takes.map((t) => t.k)
+				);
+				return answer === null ? null : { kind: 'picked' as const, ...answer };
+			}
+		);
+
 	// The Preflight reads and writes nothing, in the sandbox, on its own model and effort: its tools, settings and rules are fixed here, and a Workflow reaches only the description of its Steps. It loads no plugin, as it has no Skill tool to use one with.
 	const preflight = (req: PreflightRequest) => {
 		const workflow = req.workflow;
@@ -766,6 +809,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		feedback,
 		conflicts,
 		reviewRound,
+		judge,
 		preflight,
 		retro,
 		review: async (req) => {

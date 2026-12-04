@@ -225,6 +225,14 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.commitTicket('2', 'Share it', 'Done.', 's1', { k: 2, of: 3 })).toBe(true);
 		expect((await tree.headTrailers()).get('Factory-Take')).toBe('2/3');
 		expect(await tree.linesSince(before)).toBe(2);
+		const diff = await tree.diffSince(before, 60_000);
+		expect(diff.truncated).toBe(false);
+		expect(diff.text).toContain('+++ b/a.txt');
+		expect(diff.text).toContain('+++ b/b.txt');
+		expect(await tree.diffSince(before, 10)).toEqual({
+			text: diff.text.slice(0, 10),
+			truncated: true
+		});
 		const side = takeBranch(branch, '2', 2);
 		expect(side).toBe(`${branch}-take-2-2`);
 		await tree.keep(side);

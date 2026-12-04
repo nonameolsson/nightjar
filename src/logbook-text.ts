@@ -5,7 +5,7 @@ import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
 import type { SignalNames } from './signals.js';
 import { untilText } from './status-note.js';
-import { PICK_RULE_TEXT, takeModelText, takeOutcomeText } from './takes.js';
+import { takeModelText, takeOutcomeText, wonText } from './takes.js';
 
 export interface DecisionText {
 	// what happened, in one line
@@ -144,7 +144,7 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		}
 		case 'picked':
-			return { line: `Take ${String(entry.take)} picked: ${PICK_RULE_TEXT[entry.rule]}` };
+			return { line: `Take ${String(entry.take)} picked: ${wonText(entry)}` };
 		case 'checkRed':
 			return {
 				line: `Check red, so fix round ${String(entry.round)} of ${String(entry.rounds)}`,
