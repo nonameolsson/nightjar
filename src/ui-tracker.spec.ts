@@ -714,8 +714,8 @@ describe('the page over what it read of the Tracker', () => {
 			expect(where(html, 'Old idea')).toEqual(['waiting']);
 			expect(where(html, 'Reports')).toEqual(['waiting']);
 			expect(card(html, 'waiting', 'Old idea')).toContain('last build failed');
-			expect(card(html, 'waiting', 'Old idea')).toContain('<p>push refused</p>');
-			expect(card(html, 'waiting', 'Reports')).toContain('<p>check red</p>');
+			expect(card(html, 'waiting', 'Old idea')).toContain('<p class="cause">push refused</p>');
+			expect(card(html, 'waiting', 'Reports')).toContain('<p class="cause">check red</p>');
 			expect(html).toMatch(/your move<\/span> <b data-moves="4">4<\/b>/);
 		});
 
@@ -810,12 +810,13 @@ describe('the page over what it read of the Tracker', () => {
 			// the page as `nightjar ui` draws it: the Tracker read told which Features a run left unended
 			const strandedPage = async (
 				from: ReadingTracker = tracker(),
-				alive: (pid: number) => boolean = () => false
+				alive: (pid: number) => boolean = () => false,
+				links: Links = NO_LINKS
 			) => {
 				const last = await readUpcoming({ tracker: from, person: 'ann' }, () => at, [
 					...unendedRuns(root, alive).keys()
 				]);
-				return renderPanels(root, readFactory(root, { now: () => at, alive }), NO_LINKS, {
+				return renderPanels(root, readFactory(root, { now: () => at, alive }), links, {
 					last,
 					fault: null
 				});
@@ -836,6 +837,29 @@ describe('the page over what it read of the Tracker', () => {
 				expect(table).toMatch(/<tr data-state="waiting"[^>]*data-title="Digest"/);
 				expect(table).toContain(`${SENTENCE} Last recorded: stopped by a person`);
 				expect(overview).toContain(`${SENTENCE} Last recorded: stopped by a person`);
+			});
+
+			it('leads its card with what the run last recorded, and gives the Go on the Tracker as its action, in the drawer too', async () => {
+				status();
+				took('10', 20);
+				log('10', 30, { kind: 'thrownAway', branch: null, why: 'stopped by a person' });
+				const links: Links = {
+					...NO_LINKS,
+					tracker: 'GitHub',
+					issue: (id) => `https://github.com/o/app/issues/${id}`
+				};
+				const html = await strandedPage(tracker(), () => false, links);
+				const digest = card(html, 'waiting', 'Digest');
+				expect(digest).toContain('<p class="cause">Last recorded: stopped by a person</p>');
+				const go =
+					'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>';
+				expect(digest).toContain(go);
+				expect(digest).not.toContain('>Answer</a>');
+				const drawer =
+					html.split('<div data-drawer="10">')[1]?.split('<section class="where">')[0] ?? '';
+				expect(drawer).toContain(SENTENCE);
+				expect(drawer).toContain('Last recorded: stopped by a person');
+				expect(drawer).toContain(go);
 			});
 
 			it('shows it only once the Tracker was read of it, and never a Feature of another person or one whose run ended', async () => {
