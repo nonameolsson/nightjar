@@ -3288,10 +3288,31 @@ describe('the Stranded Features', () => {
 		);
 	});
 
-	it('leaves alone a Feature already handed back, or with the Go', async () => {
-		for (const signals of [['needsInfo'], ['human'], ['go'], ['working', 'go']] as Signal[][]) {
+	it('leaves alone a Feature already handed back, or with the Go and no working', async () => {
+		for (const signals of [['needsInfo'], ['human'], ['go']] as Signal[][]) {
 			await untouched(await strandedWorld(signals, { note: 'building' }), signals);
 		}
+	});
+
+	it('takes in a Pause that died between putting the Go back and taking working off', async () => {
+		const w = await strandedWorld(['working', 'go'], {
+			entries: [
+				{ kind: 'buildStarted', by: 'go', branch: 'factory/10-dropped', workflow: null },
+				{ kind: 'signal', signal: 'working', on: true, pid: 4242 },
+				{ kind: 'paused', why: 'the daily limit' },
+				{ kind: 'signal', signal: 'go', on: true }
+			]
+		});
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['2']);
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.tracker.said('10')[0]).toContain(
+			'The last thing it recorded: it paused: the daily limit.'
+		);
+		const kinds = (w.logbook.read('10') ?? [])
+			.slice(4)
+			.map((e) => (e.kind === 'signal' ? `${e.signal} ${e.on ? 'on' : 'off'}` : e.kind));
+		expect(kinds).toEqual(['needsInfo on', 'working off', 'stranded']);
 	});
 
 	it('leaves alone a Feature with no Signal whose note a run ended on', async () => {
