@@ -45,7 +45,7 @@ The skills in `.claude/skills/` change only through a reviewed pull request; Imp
 
 ### Issue tracker
 
-GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person asks why a Feature's build went wrong, or asks you to rebase or fix a Feature's branch, see `docs/agents/diagnosing-a-build.md`.
+GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person shows a `nightjar ui` page or asks why a Feature stopped, failed or went wrong, or asks you to rebase or fix its branch, see `docs/agents/diagnosing-a-build.md`.
 
 ### Model and effort
 
