@@ -7,6 +7,7 @@ import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
 import { loadPersonConfig } from './person-config.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { inProject, repoOf, sameRepo } from './repo-line.js';
 import { why } from './say.js';
 import { readStatusNote, waitingOfNote, type NoteState } from './status-note.js';
 import type { FeaturePull, HandBack, Queued, TicketCounts, WaitingItem } from './status-shape.js';
@@ -17,6 +18,7 @@ import {
 	type Feature,
 	type ItemId,
 	type Shelf,
+	type SweepMaker,
 	type Ticket,
 	type Tracker,
 	type WaitingFeature
@@ -35,8 +37,27 @@ export type ReadingTracker = Lists &
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 
+// The one write the page makes of the Tracker (docs/adr/0021): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002).
+export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
+
 // The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; and whether a pull request merged, for Merged and the Measures.
 export type PullReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
+
+// The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023).
+export type SweepCodeHost = Pick<
+	CodeHost,
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState'
+>;
+
+// What the Fleet's Sweep grids read, through the Tracker and a Code host for each repo (docs/adr/0023).
+export interface SweepAccess {
+	// reads the Sweeps and the Features under them; it never makes one
+	readonly tracker: Pick<SweepMaker, 'sweeps' | 'sweep'>;
+	// the Code host of a repo as a Feature's `**Repo:**` line names it; undefined for a repo the page reaches none of
+	readonly codeHostOf: (repo: string) => SweepCodeHost | undefined;
+	// the Home repo, as its Code host names it
+	readonly home: string;
+}
 
 // The Code host the page reads, its open list shared: the Tracker read and the look at the Code host's pull requests (src/ui-pulls.ts) begin together every minute, and a call for the list within `withinMs` of one that is in flight or has just answered gets that answer, so the Code host is listed once a minute, as the Tracker is read. A failed list is not kept.
 export function shareOpenPulls(
@@ -71,6 +92,12 @@ export interface PageTracker<T = ReadingTracker> {
 	readonly person: string;
 	// left out, or without openPulls, a Feature's built count is the Tracker's closed Tickets alone
 	readonly codeHost?: PullReader;
+	// what Retry and Hand back put a Signal on with; left out, the page offers neither
+	readonly writer?: SignalWriter;
+	// what the Fleet's Sweep grids read; left out, the page has no grid
+	readonly sweeps?: SweepAccess;
+	// the Code host of another repo the person's run builds in, by its name, for its Features' Pull request and Merged Standings on the Fleet; left out, or undefined for a repo, the page knows those pull requests only from the repo's Logbook
+	readonly codeHostOf?: (repo: string) => PullReader | undefined;
 }
 
 // What one read of the Tracker gave.
@@ -179,7 +206,14 @@ export async function readUpcoming(
 		const note = notes.get(w.id);
 		return note === undefined ? w : { ...w, note };
 	});
-	const queue = features.map((f): Queued => ({ id: f.id, title: f.title }));
+	const queue = features.map((f): Queued => {
+		const named = repoOf(f.body);
+		return {
+			id: f.id,
+			title: f.title,
+			...(named !== null && 'repo' in named ? { repo: named.repo } : {})
+		};
+	});
 	// the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, which no run left Stranded
 	const listed = new Set([...queue, ...waiting].map((f) => f.id));
 	const [counts, taken] = await Promise.all([
@@ -354,13 +388,61 @@ export async function openPageTracker(
 	seams: Seams
 ): Promise<PageTracker<ReadingTracker & FeatureReader> & DetailTracker> {
 	const config = loadConfig(root);
-	const { tracker, codeHost } = await makeAdapters(config, root, env, seams);
+	const adapters = await makeAdapters(config, root, env, seams);
+	const { tracker, codeHost, sweeper, repoName, sibling } = adapters;
 	const person = loadPersonConfig(env).assignee ?? (await tracker.me());
+	const shared = shareOpenPulls(codeHost);
+	// the Home repo's open list is the one the Board reads, shared; its release state is its own
+	const own: SweepCodeHost = {
+		...shared,
+		...(codeHost.releaseState === undefined
+			? {}
+			: { releaseState: codeHost.releaseState.bind(codeHost) })
+	};
+	// each repo's Code host, made once and shared by the Sweep grids and the Fleet's pull requests; none where the Code host names no Home repo to match a repo against
+	const codeHostOf = repoName === null ? undefined : sweepCodeHosts(repoName, own, sibling);
 	return {
 		tracker,
-		codeHost: shareOpenPulls(codeHost),
+		codeHost: shared,
+		writer: tracker,
 		person,
-		workflows: Object.keys(config.workflows ?? {})
+		workflows: Object.keys(config.workflows ?? {}),
+		...(codeHostOf === undefined ? {} : { codeHostOf }),
+		// a Sweep is read only where the Tracker reads Sweeps and the Code host names the Home repo, so a repo can be matched against it
+		...(typeof sweeper === 'string' || repoName === null || codeHostOf === undefined
+			? {}
+			: {
+					sweeps: {
+						tracker: sweeper,
+						home: repoName,
+						codeHostOf
+					}
+				})
+	};
+}
+
+// The Code host of each repo a Sweep's Features or the Fleet's rows name: the Home repo's own, or another repo of its project through `sibling`, its open list shared as the Home repo's is; none for a repo outside the project or where the Code host reaches no other repo. Each is made once.
+function sweepCodeHosts(
+	home: string,
+	own: SweepCodeHost,
+	sibling: ((repo: string) => { readonly codeHost: CodeHost }) | undefined
+): (repo: string) => SweepCodeHost | undefined {
+	const made = new Map<string, SweepCodeHost | undefined>();
+	return (repo) => {
+		if (sameRepo(repo, home)) return own;
+		const full = sibling === undefined ? null : inProject(repo, home);
+		if (full === null || sibling === undefined) return undefined;
+		const key = full.toLowerCase();
+		if (!made.has(key)) {
+			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost;
+			made.set(key, {
+				...shareOpenPulls(codeHost),
+				...(codeHost.releaseState === undefined
+					? {}
+					: { releaseState: codeHost.releaseState.bind(codeHost) })
+			});
+		}
+		return made.get(key);
 	};
 }
 
@@ -381,6 +463,8 @@ export interface TrackerWatch {
 	readonly lists: () => TrackerLists;
 	// the read in flight, done at once when there is none
 	readonly reading: () => Promise<void>;
+	// reads again now rather than at the next minute (after a read in flight), so the page shows a Signal the person has just put on
+	readonly refresh: () => void;
 	readonly stop: () => void;
 }
 
@@ -417,6 +501,10 @@ export function watchTracker(o: WatchOptions): TrackerWatch {
 	return {
 		lists: () => lists,
 		reading: () => inFlight ?? Promise.resolve(),
+		refresh: () => {
+			if (inFlight === null) tick();
+			else void inFlight.then(tick);
+		},
 		stop: () => {
 			stopped = true;
 			stopTicks();

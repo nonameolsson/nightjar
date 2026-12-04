@@ -28,10 +28,11 @@ import { runInitCommand, type TourBuild } from './init.js';
 import { runContractCommand } from './contract/command.js';
 import { runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
+import { runSweepCommand } from './sweep.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { fileLogbook } from './logbook.js';
+import { fileLogbook, noteFor } from './logbook.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -46,10 +47,19 @@ import {
 	pullChecksPass,
 	revisitExit,
 	queue,
+	type DraftsPass,
+	type FeedbackPass,
 	type PortEnv,
+	type PublishPass,
 	type QueueDeps,
 	type Say
 } from './queue.js';
+import { readyToPublish } from './publish.js';
+import { oneRepo } from './repo-line.js';
+import { recordRepo } from './repo-record.js';
+import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from './repos.js';
+import { RunStatus } from './run-status.js';
+import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
@@ -61,6 +71,8 @@ import { startServe } from './serve.js';
 import { readTrackerAccount } from './tracker-account.js';
 import { readStatus, StatusFile, statusPath, type Named } from './status.js';
 import { pidAlive } from './status-reader.js';
+import { watchStops } from './stop-request.js';
+import type { ItemId } from './tracker.js';
 import { branchPushed, openWorktree, worktreesFor } from './worktree.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
@@ -122,8 +134,14 @@ export interface Host {
 	readonly prompter?: Prompter;
 	// ends `nightjar ui`, `nightjar intake` and init's wait for the Go; Ctrl-C or SIGTERM unless a spec passes its own
 	readonly stop?: AbortSignal;
+	// ends a run's builds (--once, --watch, `nightjar <id>`) as Ctrl-C does; only Ctrl-C and SIGTERM unless a spec passes its own
+	readonly stopRun?: AbortSignal;
+	// how a run waits, as it pauses or polls; a real timer unless a spec passes its own
+	readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 	// what init's tour waits between two reads of the first Feature; a few seconds unless a spec passes its own
 	readonly tourPoll?: (stop: AbortSignal) => Promise<void>;
+	// the run's clock, which counts the day's spend and stamps its ledger and Logbook; the machine's unless a spec passes its own
+	readonly now?: () => Date;
 	// whether a pid is alive, for `nightjar logbook --follow`; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
 	// what `nightjar logbook --follow` waits between two reads; a second unless a spec passes its own
@@ -163,6 +181,7 @@ export async function runNightjar(
 	}
 	if (argv[0] === 'contract') return runContractCommand(argv.slice(1));
 	if (argv[0] === 'create') return runCreateCommand(argv.slice(1));
+	if (argv[0] === 'sweep') return runSweepCommand(argv.slice(1), host);
 	if (argv[0] === 'ui') return runUiCommand(argv.slice(1), host);
 	if (argv[0] === 'intake') return runIntakeCommand(argv.slice(1), host);
 	if (argv[0] === 'logbook') return runLogbookCommand(argv.slice(1), host);
@@ -217,21 +236,35 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
+	const clock = host.now ?? (() => new Date());
+	const wait = host.sleep ?? sleep;
+	// the HOME the command is given, as the Claude login and config.json are read under it
+	const homeDir = env.HOME ?? homedir();
+	// the Home repo is recorded with every repo the run builds in, so a client can list them all (docs/adr/0022)
+	const homeName = adapters.repoName ?? adapters.repo;
+	recordRepo(homeDir, { name: homeName, root });
 
-	const spend = fileSpend(ledgerPath(root));
+	// each repo the run builds in, by the name its ledger lines carry, for the one spend across them
+	const roots = new Map<string, string>([[adapters.repo, root]]);
+	const spend = spendOver(runLedgers({ homeRoot: root, homeDir, roots }));
 	// who the run builds as, for a client to check; a read that fails writes none and the run goes on
 	const trackerAccount = await readTrackerAccount(adapters.tracker);
 	// the run before's process, read before this run writes the file: it judges a Stranded Feature whose Logbook start names none
 	const lastPid = readStatus(statusPath(root))?.pid ?? null;
-	const status = new StatusFile({
-		path: statusPath(root),
-		spend,
-		now: () => new Date(),
-		pid: process.pid,
-		dailyUsd: ready.person.dailyUsd,
-		slots: slotsFor(args.parallel, ready.person),
-		...(trackerAccount === undefined ? {} : { trackerAccount })
-	});
+	// each repo's status.json says its own spend and builds, and the run's state
+	const status = new RunStatus(
+		root,
+		(at) =>
+			new StatusFile({
+				path: statusPath(at),
+				spend: fileSpend(ledgerPath(at)),
+				now: clock,
+				pid: process.pid,
+				dailyUsd: ready.person.dailyUsd,
+				slots: slotsFor(args.parallel, ready.person),
+				...(trackerAccount === undefined ? {} : { trackerAccount })
+			})
+	);
 	// Each Slot claims its own block of ports when it takes work and gives it back when the work ends. The blocks held now are also given back when the process ends, whatever ends it.
 	const held = new Set<PortLease>();
 	const reserved = config.ports;
@@ -255,128 +288,244 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		for (const lease of [...held]) lease.release();
 	});
 	const stop = new AbortController();
+	if (host.stopRun?.aborted === true) stop.abort();
+	host.stopRun?.addEventListener('abort', () => stop.abort(), { once: true });
 	// on a terminal the block redraws in place and the lines the command says go to it and to .factory/nightjar.log
 	const live = process.stdout.isTTY
-		? startLive({ root, repo: adapters.repo, out: process.stdout, now: () => new Date() })
+		? startLive({ root, repo: adapters.repo, out: process.stdout, now: clock })
 		: null;
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
-	const setup: Setup = {
-		root,
-		repo: adapters.repo,
-		// the HOME the command is given, as the Claude login and config.json are read under it
-		worktrees: worktreesFor(env.HOME ?? homedir(), root),
-		baseBranch: ready.baseBranch,
-		check: config.check,
-		...(config.quickCheck === undefined ? {} : { quickCheck: config.quickCheck }),
-		allowedCommands: config.allowedCommands,
-		signals: config.signals,
-		...(ready.rules === null ? {} : { rules: ready.rules }),
-		reviewFiles: {
-			...(config.review?.standards === undefined ? {} : { standards: config.review.standards }),
-			...(config.rules === undefined ? {} : { rules: config.rules })
-		},
-		...(config.plugins === undefined ? {} : { plugins: config.plugins }),
-		defaults: { model: config.model, effort: config.effort },
-		review: config.review,
-		preflight: config.preflight,
-		...(config.setup === undefined ? {} : { setupCommand: config.setup }),
-		...(config.workflows === undefined ? {} : { workflows: config.workflows }),
-		...(config.defaultWorkflow === undefined ? {} : { defaultWorkflow: config.defaultWorkflow }),
-		brokenWorkflows: ready.workflowProblems,
-		allowApiKey: args.useApiKey,
-		env: ready.env,
-		...(args.model === undefined ? {} : { model: args.model }),
-		...(args.effort === undefined ? {} : { effort: args.effort }),
-		limits: {
-			...LIMITS,
-			dailyUsd: ready.person.dailyUsd,
-			...pullFixLimits(config.pullChecks),
-			...conflictFixLimits(config.conflicts)
-		},
-		signal: stop.signal
-	};
-	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
+	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
 	const session: Session = heldSession(
 		(req) => runSession(req),
 		spend,
-		() => new Date(),
-		setup.limits.dailyUsd
+		clock,
+		ready.person.dailyUsd
 	);
-	const deps: Deps = {
-		tracker: adapters.tracker,
-		codeHost: adapters.codeHost,
-		codingAgent: codingAgent(setup, session),
-		runCheck: (command, cwd, env) =>
-			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: CHECK_OUTPUT }),
-		// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
-		runQuick: (command, cwd, env) =>
-			runCheck(command, cwd, env, { gate: config.gate ?? {}, save: QUICK_OUTPUT }),
-		runSetup: runCheck,
-		serve: startServe,
-		spend,
-		// written on a terminal or not, as the ledger is
-		logbook: fileLogbook(root),
-		openWorktree,
-		now: () => new Date(),
-		sleep,
-		newId: () => randomUUID(),
-		sessionExists: (id) => sessionExists(id, ready.env),
-		say: runSay,
-		status,
-		// --watch tries a paused Feature again after PAUSE_MS, which its Status note gives as the time it is paused until
-		...(args.mode === 'watch' ? { pauseMs: PAUSE_MS } : {})
+	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
+	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
+		const own = parts.config;
+		roots.set(parts.repo, parts.root);
+		const setup: Setup = {
+			root: parts.root,
+			repo: parts.repo,
+			worktrees: worktreesFor(homeDir, parts.root),
+			baseBranch: parts.baseBranch,
+			check: own.check,
+			...(own.quickCheck === undefined ? {} : { quickCheck: own.quickCheck }),
+			allowedCommands: own.allowedCommands,
+			// the Home repo's, which every repo the run builds in agrees with
+			signals: config.signals,
+			...(parts.rules === null ? {} : { rules: parts.rules }),
+			reviewFiles: {
+				...(own.review?.standards === undefined ? {} : { standards: own.review.standards }),
+				...(own.rules === undefined ? {} : { rules: own.rules })
+			},
+			...(own.plugins === undefined ? {} : { plugins: own.plugins }),
+			defaults: { model: own.model, effort: own.effort },
+			review: own.review,
+			preflight: own.preflight,
+			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
+			...(own.workflows === undefined ? {} : { workflows: own.workflows }),
+			...(own.defaultWorkflow === undefined ? {} : { defaultWorkflow: own.defaultWorkflow }),
+			brokenWorkflows: parts.workflowProblems,
+			allowApiKey: args.useApiKey,
+			env: ready.env,
+			...(args.model === undefined ? {} : { model: args.model }),
+			...(args.effort === undefined ? {} : { effort: args.effort }),
+			limits: {
+				...LIMITS,
+				dailyUsd: ready.person.dailyUsd,
+				...pullFixLimits(own.pullChecks),
+				...conflictFixLimits(own.conflicts)
+			},
+			signal: stop.signal
+		};
+		const deps: Deps = {
+			tracker: adapters.tracker,
+			codeHost: parts.codeHost,
+			codingAgent: codingAgent(setup, session),
+			runCheck: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: CHECK_OUTPUT }),
+			// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
+			runQuick: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
+			runSetup: runCheck,
+			serve: startServe,
+			spend,
+			// written on a terminal or not, as the ledger is
+			logbook: fileLogbook(parts.root),
+			openWorktree,
+			now: clock,
+			sleep: wait,
+			newId: () => randomUUID(),
+			sessionExists: (id) => sessionExists(id, ready.env),
+			say: runSay,
+			status,
+			// --watch tries a paused Feature again after PAUSE_MS, which its Status note gives as the time it is paused until
+			...(args.mode === 'watch' ? { pauseMs: PAUSE_MS } : {})
+		};
+		return { setup, deps };
 	};
+	const repos = new RunRepos({
+		home: {
+			name: homeName,
+			root,
+			config,
+			codeHost: adapters.codeHost,
+			repo: adapters.repo,
+			baseBranch: ready.baseBranch,
+			rules: ready.rules,
+			workflowProblems: ready.workflowProblems
+		},
+		homeDir,
+		env,
+		...(adapters.sibling === undefined ? {} : { sibling: adapters.sibling }),
+		make: workOf
+	});
+	// whether the run may build in other repos than its Home repo, so its passes look at each
+	const spans = adapters.sibling !== undefined;
 	// the Features being built, so a fault that escapes every catch can still hand them back
 	const building = new Set<Named>();
-	// a Slot's work speaks through the Slot's own say
-	const slotDeps = (say: Say): Deps => (say === deps.say ? deps : { ...deps, say });
-	// What one Slot's work runs on: its own say, and the block of ports the Slot claimed, which its Sessions and commands see. With no ports, the run's own setup and Coding agent.
-	const workOf = (say: Say, portEnv?: PortEnv): { deps: Deps; setup: Setup } => {
-		if (portEnv === undefined) return { deps: slotDeps(say), setup };
-		const own: Setup = { ...setup, portEnv };
+	// What one Slot's work in a repo runs on: its own say, the block of ports the Slot claimed, which its Sessions and commands see, and its own stop, which a Stop from the Fleet ends that Slot's work by and Ctrl-C ends every Slot's by.
+	const slotWork = (
+		work: RepoWork,
+		say: Say,
+		portEnv: PortEnv | undefined,
+		signal: AbortSignal
+	): { deps: Deps; setup: Setup } => {
+		const deps = say === work.deps.say ? work.deps : { ...work.deps, say };
+		const own: Setup = { ...work.setup, signal, ...(portEnv === undefined ? {} : { portEnv }) };
+		return { deps: { ...deps, codingAgent: codingAgent(own, session) }, setup: own };
+	};
+	// A Stop from the Fleet (docs/adr/0021): each Slot's work has a stop of its own, by its Feature, which the page reaches through a request under the .factory/ of the repo the Build is in (src/stop-request.ts).
+	const slotStops = new Map<ItemId, AbortController>();
+	const stopSlot = (feature: ItemId): boolean => {
+		const own = slotStops.get(feature);
+		if (own === undefined || own.signal.aborted) return own !== undefined;
+		runSay(`#${feature}: stopping, as a person asked from the Fleet`);
+		own.abort();
+		return true;
+	};
+	// One Slot's work on a Feature in `work`'s repo, under a stop of its own. Work a Stop ended leaves the Feature waiting on the person: needs a person on, and the Go and working off, so it neither builds again nor falls back to the Shelf; its Logbook records the Stop. The Tickets it committed stay on the branch, and the Session's uncommitted work is thrown away, as on any stop.
+	const inSlot = async <O extends { readonly kind: string }>(
+		feature: ItemId,
+		work: RepoWork,
+		run: (signal: AbortSignal) => Promise<O>
+	): Promise<O> => {
+		const own = new AbortController();
+		slotStops.set(feature, own);
+		const got = await run(AbortSignal.any([stop.signal, own.signal])).finally(() =>
+			slotStops.delete(feature)
+		);
+		if (!own.signal.aborted || stop.signal.aborted || got.kind !== 'stopped') return got;
+		const note = noteFor(work.deps.logbook, feature, clock);
+		note({ kind: 'stopped' });
+		const tracker = adapters.tracker;
+		try {
+			await tracker.addSignal(feature, 'human');
+			note({ kind: 'signal', signal: 'human', on: true });
+			await tracker.removeSignal(feature, 'working');
+			await tracker.removeSignal(feature, 'go');
+		} catch (fault) {
+			runSay(`#${feature}: stopped, but could not put needs a person on it: ${why(fault)}`);
+		}
+		return got;
+	};
+	// A revisit pass over every repo the run builds in, each draft fixed in its own repo; with one repo, that repo's pass alone.
+	const revisitPass = <O>(
+		passOf: (work: RepoWork) => DraftsPass<O> | null
+	): DraftsPass<O> | null => {
+		if (!spans) return passOf(repos.home);
+		const across = acrossRepos(repos, passOf);
 		return {
-			deps: { ...slotDeps(say), codingAgent: codingAgent(own, session) },
-			setup: own
+			drafts: across.drafts,
+			fix: (taken, say, portEnv) => across.owner(taken.draft).fix(taken, say, portEnv)
 		};
 	};
-	const pullChecks = pullChecksPass(config.pullChecks, adapters.codeHost, (red, say, portEnv) => {
-		const work = workOf(say, portEnv);
-		return fixPullChecks(work.deps, work.setup, red);
-	});
-	const conflicts = conflictsPass(
-		config.conflicts,
-		adapters.codeHost,
-		(conflicting, say, portEnv) => {
-			const work = workOf(say, portEnv);
-			return fixConflicts(work.deps, work.setup, conflicting);
-		}
+	const pullChecks = revisitPass((work) =>
+		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
+			status.place(red.feature, work.root);
+			return inSlot(red.feature, work, (signal) => {
+				const slot = slotWork(work, say, portEnv, signal);
+				return fixPullChecks(slot.deps, slot.setup, red);
+			});
+		})
 	);
-	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
-	// the build of one Feature, with the request for changes that started it when it has no Go
+	const conflicts = revisitPass((work) =>
+		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
+			status.place(conflicting.feature, work.root);
+			return inSlot(conflicting.feature, work, (signal) => {
+				const slot = slotWork(work, say, portEnv, signal);
+				return fixConflicts(slot.deps, slot.setup, conflicting);
+			});
+		})
+	);
+	const publishOf = (work: RepoWork) =>
+		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
+	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
+		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
+		readyToPublish(draft, clock(), { conflicts: pass.conflicts === true })
+	);
+	const publish: PublishPass | null = spans
+		? {
+				drafts: publishAcross.drafts,
+				publish: (draft) => publishAcross.owner(draft).publish(draft)
+			}
+		: publishOf(repos.home);
+	// the build of one Feature, in the repo its `**Repo:**` line names, with the request for changes that started it when it has no Go
 	const build = async (feature: Named, say: Say, portEnv?: PortEnv, started?: Asked) => {
 		building.add(feature);
 		try {
-			const work = workOf(say, portEnv);
-			return await buildFeature(work.deps, work.setup, feature.id, started);
+			const work = spans
+				? await repos.forFeature((await adapters.tracker.feature(feature.id)).body)
+				: repos.home;
+			status.place(feature.id, work.root);
+			if (work !== repos.home && work.setup.refused === undefined) {
+				say(`#${feature.id} builds in ${work.name}`);
+			}
+			return await inSlot(feature.id, work, async (signal) => {
+				const slot = slotWork(work, say, portEnv, signal);
+				const got = await buildFeature(slot.deps, slot.setup, feature.id, started);
+				// a Build a person stopped from the Fleet frees its Slot for the next Feature, as work that was never taken does
+				return got.kind === 'stopped' && signal.aborted && !stop.signal.aborted
+					? { ...got, freed: true as const }
+					: got;
+			});
 		} finally {
 			building.delete(feature);
 		}
 	};
-	const feedback = feedbackPass(adapters.codeHost, (feature, asked, say, portEnv) =>
-		build(feature, say, portEnv, { asked })
-	);
+	const answer: FeedbackPass['answer'] = (feature, asked, say, portEnv) =>
+		build(feature, say, portEnv, { asked });
+	const homeFeedback = feedbackPass(adapters.codeHost, answer);
+	// with many repos, the open pull requests of each one whose Code host answers feedback
+	const feedback: FeedbackPass | null = spans
+		? {
+				pulls: async () => {
+					const all = [];
+					for (const work of await repos.known()) {
+						const pass = feedbackPass(work.codeHost, answer);
+						if (pass !== null) all.push(...(await pass.pulls()));
+					}
+					return all;
+				},
+				answer
+			}
+		: homeFeedback;
 	const queueDeps: QueueDeps = {
 		tracker: adapters.tracker,
-		logbook: deps.logbook,
 		person: ready.assignee,
+		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
+		logbook: repos.home.deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
 		...(claimBlock === undefined ? {} : { claimPorts: claimBlock }),
 		...(feedback === null ? {} : { feedback }),
 		status,
-		now: () => new Date(),
+		now: clock,
 		say: runSay,
-		sleep,
+		sleep: wait,
 		signal: stop.signal,
 		signals: config.signals,
 		...(pullChecks === null ? {} : { pullChecks }),
@@ -411,6 +560,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		void Promise.all(now).finally(() => process.exit(1));
 	});
 
+	// the requests to stop a Build, under the .factory/ of each repo the run builds in
+	const unwatchStops = watchStops(() => roots.values(), stopSlot);
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
 			// the one Feature holds one block of ports, as a Slot's work does
@@ -455,6 +606,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		}
 		return ended(await queue(queueDeps, args.mode === 'once'));
 	} finally {
+		unwatchStops();
 		// the redraws would keep the process alive; the block ends on "stopped"
 		status.doing({ kind: 'off' });
 		live?.stop();

@@ -696,6 +696,29 @@ describe('the git worktree setup', () => {
 	});
 });
 
+describe('the git worktree after a setup that left many files', () => {
+	it('lists more changed files than 16 MB of names', async () => {
+		const world = gitHarness();
+		world.moveBase('many-files', 'README.md', 'many\n');
+		const tree = await world.open(
+			'/unused',
+			world.worktrees,
+			'factory/many-files',
+			'many-files',
+			{}
+		);
+		// long names in a deep folder, so a few thousand files make more than 16 MB of paths
+		const deep = join(
+			tree.at.folder,
+			...Array.from({ length: 15 }, (_, i) => `${String(i)}${'d'.repeat(240)}`)
+		);
+		mkdirSync(deep, { recursive: true });
+		for (let i = 0; i < 4500; i += 1)
+			writeFileSync(join(deep, `${String(i)}${'f'.repeat(240)}`), '');
+		expect(await tree.changed()).toHaveLength(4500);
+	});
+});
+
 describe('the git worktree under the repo’s own commit hook', () => {
 	it('commits what a Session left though a pre-commit hook would refuse it', async () => {
 		const world = gitHarness();

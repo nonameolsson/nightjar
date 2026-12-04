@@ -43,6 +43,7 @@ import {
 } from './feedback-round.js';
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
+import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
 import type { Env } from './git.js';
 import { stopClause, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
@@ -296,6 +297,8 @@ export interface Setup extends WorkflowSettings {
 	readonly signals: SignalNames;
 	readonly limits: Limits;
 	readonly signal?: AbortSignal;
+	// why the repo the Feature names cannot be built in, such as a repo with no committed factory.json (docs/adr/0022): the Feature is handed back with it, with needs info, and no Ticket is started
+	readonly refused?: string;
 }
 
 export type FeatureOutcome =
@@ -310,7 +313,8 @@ export type FeatureOutcome =
 	| { readonly kind: 'nothing'; readonly waiting: Waiting[] }
 	// the run stopped for a reason of the machine or the plan, not of the Feature; it goes on later. A Rate limit's pause wrote nothing, and `owed` is what its Status note lists once the run writes it.
 	| ({ readonly kind: 'paused'; readonly owed?: PausedNote } & Pause)
-	| { readonly kind: 'stopped' }
+	// `freed`: a person stopped this one Build from the Fleet, not the whole run, so its Slot takes the next Feature
+	| { readonly kind: 'stopped'; readonly freed?: true }
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
@@ -547,12 +551,19 @@ async function startFeature(
 	// the Feature's start, before anything else reads the clock
 	const show = buildingOf(feature, deps.now);
 	const signals = signalsOf(tracker, feature.id, note);
-	const chosen = chooseWorkflow(setup, feature.body);
+	const chosen: ReturnType<typeof chooseWorkflow> =
+		setup.refused === undefined
+			? chooseWorkflow(setup, feature.body)
+			: { kind: 'refused', why: setup.refused };
+	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
+	const base = baseOf(feature.body);
 	note({
 		kind: 'buildStarted',
 		by: started === undefined ? 'go' : 'feedback',
 		...(started === undefined ? {} : { asked: started.asked }),
 		branch,
+		// the branch its own is cut from, which the Fleet shows beside the Build
+		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
 		workflow: chosen.kind === 'workflow' ? chosen.name : null
 	});
 	await signals.on('working');
@@ -575,7 +586,8 @@ async function startFeature(
 		}
 	}
 	if (chosen.kind === 'refused') {
-		const why = `its Workflow cannot be used: ${chosen.why}`;
+		const why =
+			setup.refused === undefined ? `its Workflow cannot be used: ${chosen.why}` : setup.refused;
 		return needsInfoStop(
 			deps,
 			{ feature, note, tickets, built: new Set() },
@@ -584,13 +596,32 @@ async function startFeature(
 			setup.signals
 		);
 	}
-	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
-	const base = baseOf(feature.body);
 	if (base !== null && 'fault' in base) {
 		return needsInfoStop(
 			deps,
 			{ feature, note, tickets, built: new Set() },
 			base.fault,
+			{ text: 'No Ticket was started.' },
+			setup.signals
+		);
+	}
+	// the repo a Feature names is read as the Base line is: a line that names none is a fault the person reads
+	const repo = repoOf(feature.body);
+	if (repo !== null && 'fault' in repo) {
+		return needsInfoStop(
+			deps,
+			{ feature, note, tickets, built: new Set() },
+			repo.fault,
+			{ text: 'No Ticket was started.' },
+			setup.signals
+		);
+	}
+	// a Sweep holds the spec for many repos and is never built (docs/adr/0023); its Features are
+	if (reposOf(feature.body) !== null) {
+		return needsInfoStop(
+			deps,
+			{ feature, note, tickets, built: new Set() },
+			sweepNeverBuilt(id),
 			{ text: 'No Ticket was started.' },
 			setup.signals
 		);

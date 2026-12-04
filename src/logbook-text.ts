@@ -241,6 +241,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `The Source ${entry.source} gave the standing Go and assigned it to ${entry.owner}`
 			};
+		case 'skipped':
+			return { line: `Skipped${why(entry.why)}` };
 		case 'handed':
 			return {
 				line: `Handed to a person with \`${signals[entry.to]}\`${why(entry.why)}`
@@ -254,6 +256,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 		case 'stranded':
 			return {
 				line: `Stranded: the run that took this Feature at ${untilText(entry.started)} ended without an outcome${why(entry.why)}. Handed back with \`${signals.needsInfo}\`; ${entry.pushed ? 'its branch was pushed' : 'nothing was pushed'}`
+			};
+		case 'stopped':
+			return {
+				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
 			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;

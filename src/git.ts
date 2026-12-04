@@ -6,19 +6,53 @@ export type Env = Readonly<Record<string, string | undefined>>;
 export interface Run {
 	readonly ok: boolean;
 	readonly out: string;
+	// What the command wrote to stderr; when it failed and wrote nothing there, why it failed: its output passed the limit, a signal killed it, or the code it exited with.
 	readonly err: string;
 	// true when the command itself is not on the PATH
 	readonly missing: boolean;
 }
 
-export function run(command: string, args: readonly string[], cwd: string, env: Env): Promise<Run> {
+// The most output `run` holds from one command before it stops it.
+export const OUTPUT_LIMIT = 16 * 1024 * 1024;
+
+export interface RunOptions {
+	// more output than `OUTPUT_LIMIT`, for a command whose output grows with the repo, such as a list of its files
+	readonly maxBuffer?: number;
+}
+
+export function run(
+	command: string,
+	args: readonly string[],
+	cwd: string,
+	env: Env,
+	options: RunOptions = {}
+): Promise<Run> {
+	const maxBuffer = options.maxBuffer ?? OUTPUT_LIMIT;
 	return new Promise((done) => {
-		execFile(command, args, { cwd, env, maxBuffer: 16 * 1024 * 1024 }, (fault, out, err) => {
+		execFile(command, args, { cwd, env, maxBuffer }, (fault, out, err) => {
 			const missing = (fault as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-			done({ ok: fault === null, out, err, missing });
+			const said =
+				fault === null || missing || err.trim() !== '' ? err : silentFault(fault, maxBuffer);
+			done({ ok: fault === null, out, err: said, missing });
 		});
 	});
 }
+
+// Why a command that wrote nothing to stderr failed.
+function silentFault(
+	fault: Error & { code?: unknown; signal?: unknown },
+	maxBuffer: number
+): string {
+	if (fault.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+		return `its output passed ${bytes(maxBuffer)}, so it was stopped`;
+	if (typeof fault.signal === 'string') return `it was killed by ${fault.signal}`;
+	if (typeof fault.code === 'number')
+		return `it exited with code ${String(fault.code)} and wrote nothing`;
+	return fault.message;
+}
+
+const bytes = (n: number): string =>
+	n % (1024 * 1024) === 0 ? `${String(n / (1024 * 1024))} MB` : `${String(n)} bytes`;
 
 export const firstLine = (text: string): string => text.trim().split('\n')[0] ?? '';
 

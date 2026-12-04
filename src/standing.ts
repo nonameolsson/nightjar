@@ -37,6 +37,8 @@ export function logbookMarks(entries: readonly LogbookEntry[]): Mark[] {
 				return [{ kind: 'paused', at, why: e.why }];
 			case 'handed':
 				return [{ kind: 'handed', at }];
+			case 'stopped':
+				return [{ kind: 'stopped', at }];
 			case 'thrownAway':
 				return e.why === STOPPED_BY_A_PERSON ? [{ kind: 'stopped', at }] : [];
 			case 'feedbackRound':

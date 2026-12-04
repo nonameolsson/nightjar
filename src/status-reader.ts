@@ -57,6 +57,8 @@ export interface BuildView {
 	readonly build: Building;
 	// the last readable lines of this build's Session log, oldest first
 	readonly tail: readonly string[];
+	// the latest tool call in the end of that log, as the views word it; null with none, and absent in a hand-made view
+	readonly lastCall?: string | null;
 	// what this build's sessions cost since it started
 	readonly costUsd: number;
 	// the same cost by stage and by model, and how each stage is going; absent in a hand-made view
@@ -133,13 +135,20 @@ function readEnd(path: string): string | null {
 	}
 }
 
-function sessionTail(root: string, session: string | null, keep: number): string[] {
-	if (session === null) return [];
+// The end of a Session's log: its last readable lines, and its latest tool call in that stretch
+function sessionEnd(
+	root: string,
+	session: string | null,
+	keep: number
+): { tail: string[]; lastCall: string | null } {
+	if (session === null) return { tail: [], lastCall: null };
 	const text = readEnd(join(logsPath(root), `${session}.jsonl`));
-	if (text === null) return [];
-	return renderSession(text.split('\n'))
-		.map((line) => line.text)
-		.slice(-keep);
+	if (text === null) return { tail: [], lastCall: null };
+	const lines = renderSession(text.split('\n'));
+	return {
+		tail: lines.map((line) => line.text).slice(-keep),
+		lastCall: lines.findLast((line) => line.kind === 'tool')?.text ?? null
+	};
 }
 
 const isDone = (event: Event): event is Done => event.kind === 'pull' || event.kind === 'failed';
@@ -223,9 +232,11 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		// a session recorded the moment the build starts is its own
 		const lines = linesOnFeature(spent, build.feature, Date.parse(featureStart(build)) - 1, null);
 		const cost = buildCost(lines);
+		const end = sessionEnd(root, build.session, keep);
 		return {
 			build,
-			tail: sessionTail(root, build.session, keep),
+			tail: end.tail,
+			lastCall: end.lastCall,
 			costUsd: cost.usd,
 			cost,
 			stages: buildStages(lines, {

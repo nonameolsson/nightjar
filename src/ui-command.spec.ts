@@ -164,6 +164,21 @@ describe('nightjar ui', () => {
 		}
 	});
 
+	it('refuses a wrong Stuck time or Costly share in the person’s own config, naming the file and the field, and serves nothing', async () => {
+		mkdirSync(join(dir, 'nightjar'));
+		const file = join(dir, 'nightjar', 'config.json');
+		writeFileSync(file, JSON.stringify({ stuckMinutes: 0, costlyShare: 80 }));
+		const code = await runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir }
+		});
+		expect(code).toBe(2);
+		const said = err.join('\n');
+		expect(said).toContain(`${file}: stuckMinutes: `);
+		expect(said).toContain(`${file}: costlyShare: `);
+		expect(servedPort()).toBeNaN();
+	});
+
 	it('refuses outside a git checkout', async () => {
 		const loose = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-ui-loose-')));
 		try {
