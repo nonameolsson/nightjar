@@ -53,6 +53,57 @@ describe('decisionText', () => {
 				'Flaky tests: src/a.spec.ts > one\nsrc/b.spec.ts > two'
 			],
 			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'red',
+					tests: ['src/a.spec.ts > one', 'src/c.spec.ts > three'],
+					verdicts: [
+						{ test: 'src/a.spec.ts > one', on: 'base' },
+						{ test: 'src/b.spec.ts > two', on: 'feature' }
+					],
+					shared: false
+				},
+				"Base run on abc1234: 1 test red on the base too, 1 test the Feature's own",
+				"Verdicts: src/a.spec.ts > one: red on the base too\nsrc/b.spec.ts > two: the Feature's own, as the base passes it"
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'green',
+					tests: [],
+					verdicts: [{ test: 'src/b.spec.ts > two', on: 'feature' }],
+					shared: true
+				},
+				"Base run on abc1234, shared: green, so 1 test the Feature's own",
+				"Verdicts: src/b.spec.ts > two: the Feature's own, as the base passes it"
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'none',
+					reason: 'setup',
+					tests: [],
+					verdicts: [],
+					shared: false
+				},
+				'Base run on abc1234 gave no answer: its setup failed, so the fix rounds go on'
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'none',
+					reason: 'unnamed',
+					tests: [],
+					verdicts: [],
+					shared: true
+				},
+				'Base run on abc1234, shared, gave no answer: it named no failing test, so the fix rounds go on'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
 				'The money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3'
 			],

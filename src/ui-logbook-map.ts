@@ -101,6 +101,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'quickRed':
 		case 'checkRed':
 		case 'flaky':
+		case 'baseRun':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
@@ -165,6 +166,13 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			};
 		case 'flaky':
 			return { state: 'neutral', said: 'check flaky, green on re-run' };
+		case 'baseRun':
+			return {
+				state: 'neutral',
+				said: e.verdicts.some((v) => v.on === 'feature')
+					? 'check red, base run'
+					: 'check red on the base too'
+			};
 		case 'fixStopped':
 			return { state: 'neutral', said: `fix rounds ended: ${e.cause}` };
 		case 'thrownAway':
