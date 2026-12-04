@@ -1,4 +1,4 @@
-// Stop, Retry and Hand back on the Fleet (docs/adr/0021), over temporary .factory/ folders and a fake Tracker, as the page serves them over HTTP: which rows offer which action, what a press writes or asks of a stand-in run, what the page refuses, and what the row says.
+// Stop, Give the Go and Take over on the Fleet (docs/adr/0021), over temporary .factory/ folders and a fake Tracker, as the page serves them over HTTP: which rows offer which action, what a press writes or asks of a stand-in run, what the page refuses, and what the row says.
 import { request } from 'node:http';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -161,24 +161,24 @@ const post = (
 	});
 const origin = () => `http://127.0.0.1:${String(ui?.port)}`;
 
-describe('the Fleet’s Retry and Hand back', () => {
-	it('offers Retry on a Failed, Handed back or Stopped Build whose Feature has no Go and is not building, and Hand back on a Queued, Building, Failed or Draft opened one', async () => {
+describe('the Fleet’s Give the Go and Take over', () => {
+	it('offers Give the Go on a Failed, Handed back or Stopped Build whose Feature has no Go and is not building, and Take over on a Queued, Building, Failed or Draft opened one', async () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(rowOf(page, '2', 1))).toEqual(['retry', 'handBack']);
-		expect(offered(rowOf(page, '3', 1))).toEqual(['retry']);
-		expect(offered(rowOf(page, '4', 1))).toEqual(['retry']);
-		expect(offered(rowOf(page, '1', 1))).toEqual(['handBack']);
-		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'handBack']);
-		expect(offered(rowOf(page, '6', 1))).toEqual(['handBack']);
+		expect(offered(rowOf(page, '2', 1))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(rowOf(page, '3', 1))).toEqual(['giveGo']);
+		expect(offered(rowOf(page, '4', 1))).toEqual(['giveGo']);
+		expect(offered(rowOf(page, '1', 1))).toEqual(['takeOver']);
+		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'takeOver']);
+		expect(offered(rowOf(page, '6', 1))).toEqual(['takeOver']);
 		// each button names its Feature to a screen reader, and the Actions column heads them
-		expect(rowOf(page, '3', 1)).toContain('aria-label="Retry #3"');
-		expect(rowOf(page, '2', 1)).toContain('aria-label="Hand back #2"');
+		expect(rowOf(page, '3', 1)).toContain('aria-label="Give the Go #3"');
+		expect(rowOf(page, '2', 1)).toContain('aria-label="Take over #2"');
 		expect(page).toContain('<th class="col-act">Actions</th>');
 	});
 
-	it('does not offer Retry on a Build whose Feature has the Go: the Queue holds it already', async () => {
+	it('does not offer Give the Go on a Build whose Feature has the Go: the Queue holds it already', async () => {
 		world();
 		const mine = tracker();
 		// the Go as a person gives it again: needs info off, the Go on, so the Feature stands in the Queue
@@ -190,13 +190,13 @@ describe('the Fleet’s Retry and Hand back', () => {
 			expect(rowOf(html, '2', 2)).toContain('data-bstate="queued"');
 			return html;
 		});
-		// its Failed Build is still Failed, but a Retry would give the Go it has
+		// its Failed Build is still Failed, but Give the Go would give the Go it has
 		expect(rowOf(page, '2', 1)).toContain('data-bstate="failed"');
-		expect(offered(rowOf(page, '2', 1))).toEqual(['handBack']);
-		expect(offered(rowOf(page, '2', 2))).toEqual(['handBack']);
+		expect(offered(rowOf(page, '2', 1))).toEqual(['takeOver']);
+		expect(offered(rowOf(page, '2', 2))).toEqual(['takeOver']);
 	});
 
-	it('does not offer Retry on an earlier Build of a Feature that is building now', async () => {
+	it('does not offer Give the Go on an earlier Build of a Feature that is building now', async () => {
 		started('5', 0);
 		log('5', 3, {
 			kind: 'fault',
@@ -216,17 +216,17 @@ describe('the Fleet’s Retry and Hand back', () => {
 		await open(mine);
 		const page = await get();
 		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
-		expect(offered(rowOf(page, '5', 1))).toEqual(['handBack']);
+		expect(offered(rowOf(page, '5', 1))).toEqual(['takeOver']);
 		expect(rowOf(page, '5', 2)).toContain('data-bstate="building"');
-		expect(offered(rowOf(page, '5', 2))).toEqual(['stop', 'handBack']);
+		expect(offered(rowOf(page, '5', 2))).toEqual(['stop', 'takeOver']);
 	});
 
-	it('does not offer Hand back on a Handed back or Stopped Build, which already waits on the person', async () => {
+	it('does not offer Take over on a Handed back or Stopped Build, which already waits on the person', async () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(rowOf(page, '3', 1))).not.toContain('handBack');
-		expect(offered(rowOf(page, '4', 1))).not.toContain('handBack');
+		expect(offered(rowOf(page, '3', 1))).not.toContain('takeOver');
+		expect(offered(rowOf(page, '4', 1))).not.toContain('takeOver');
 	});
 
 	it('offers nothing, and draws no Actions column, where the page has no Tracker to write to', async () => {
@@ -237,14 +237,14 @@ describe('the Fleet’s Retry and Hand back', () => {
 		expect(page).not.toContain('col-act">Actions');
 		expect(page).not.toContain('class="fresult"');
 		// and a write posted to it finds nothing to write with
-		expect((await post('/fleet/retry?feature=3')).status).toBe(404);
+		expect((await post('/fleet/giveGo?feature=3')).status).toBe(404);
 	});
 
-	it('gives the Feature the Go again on Retry, taking off needs info and needs a person it carried', async () => {
+	it('gives the Feature the Go again on Give the Go, taking off needs info and needs a person it carried', async () => {
 		world();
 		const mine = tracker();
 		await open(mine);
-		const answer = await post('/fleet/retry?feature=3');
+		const answer = await post('/fleet/giveGo?feature=3');
 		expect(answer.status).toBe(200);
 		expect(JSON.parse(answer.body)).toEqual({ ok: true });
 		expect(mine.signalsOf('3')).toEqual(['go']);
@@ -254,13 +254,13 @@ describe('the Fleet’s Retry and Hand back', () => {
 		});
 	});
 
-	it('puts needs a person on the Feature on Hand back, and takes the Go off a Feature that waits in the Queue', async () => {
+	it('puts needs a person on the Feature on Take over, and takes the Go off a Feature that waits in the Queue', async () => {
 		world();
 		const mine = tracker();
 		await open(mine);
-		expect((await post('/fleet/handBack?feature=6')).status).toBe(200);
+		expect((await post('/fleet/takeOver?feature=6')).status).toBe(200);
 		expect(mine.signalsOf('6')).toEqual(['human']);
-		expect((await post('/fleet/handBack?feature=1')).status).toBe(200);
+		expect((await post('/fleet/takeOver?feature=1')).status).toBe(200);
 		expect(mine.signalsOf('1')).toEqual(['human']);
 	});
 
@@ -268,8 +268,8 @@ describe('the Fleet’s Retry and Hand back', () => {
 		world();
 		const mine = tracker();
 		await open(mine);
-		await post('/fleet/retry?feature=2');
-		await post('/fleet/handBack?feature=1');
+		await post('/fleet/giveGo?feature=2');
+		await post('/fleet/takeOver?feature=1');
 		for (const id of ['1', '2']) {
 			const item = mine.items.get(id);
 			expect(item?.assignees).toEqual(['ann']);
@@ -283,7 +283,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 		const mine = tracker();
 		await open(mine);
 		for (const origin of ['https://evil.example', 'null', 'http://127.0.0.1:1']) {
-			const answer = await post('/fleet/retry?feature=3', { origin });
+			const answer = await post('/fleet/giveGo?feature=3', { origin });
 			expect(answer.status).toBe(403);
 			expect(JSON.parse(answer.body)).toEqual({
 				ok: false,
@@ -291,7 +291,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 			});
 		}
 		expect(
-			(await post('/fleet/handBack?feature=1', { origin: 'https://evil.example' })).status
+			(await post('/fleet/takeOver?feature=1', { origin: 'https://evil.example' })).status
 		).toBe(403);
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
 		expect(mine.signalsOf('1')).toEqual([]);
@@ -302,7 +302,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 		const mine = tracker();
 		await open(mine);
 		for (const site of ['cross-site', 'same-site', 'none']) {
-			const answer = await post('/fleet/retry?feature=3', {
+			const answer = await post('/fleet/giveGo?feature=3', {
 				'sec-fetch-site': site,
 				origin: origin()
 			});
@@ -315,7 +315,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 		world();
 		const mine = tracker();
 		await open(mine);
-		const answer = await post('/fleet/retry?feature=3', {
+		const answer = await post('/fleet/giveGo?feature=3', {
 			origin: origin(),
 			'sec-fetch-site': 'same-origin'
 		});
@@ -331,7 +331,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 			addSignal: () => Promise.reject(new Error('403 Forbidden: no write access to #3'))
 		};
 		await open(mine, refusing);
-		const answer = await post('/fleet/retry?feature=3');
+		const answer = await post('/fleet/giveGo?feature=3');
 		expect(answer.status).toBe(502);
 		expect(JSON.parse(answer.body)).toEqual({
 			ok: false,
@@ -345,13 +345,13 @@ describe('the Fleet’s Retry and Hand back', () => {
 		world();
 		const mine = tracker();
 		await open(mine);
-		expect((await post('/fleet/retry')).status).toBe(400);
-		expect((await post('/fleet/retry?feature=')).status).toBe(400);
-		expect((await post('/fleet/retry?feature=%00')).status).toBe(400);
+		expect((await post('/fleet/giveGo')).status).toBe(400);
+		expect((await post('/fleet/giveGo?feature=')).status).toBe(400);
+		expect((await post('/fleet/giveGo?feature=%00')).status).toBe(400);
 		// no other action, and no other write: the page takes a POST nowhere else
 		expect((await post('/fleet/assign?feature=3')).status).toBe(405);
 		expect((await post('/')).status).toBe(405);
-		expect((await fetch(`${origin()}/fleet/retry?feature=3`)).status).toBe(404);
+		expect((await fetch(`${origin()}/fleet/giveGo?feature=3`)).status).toBe(404);
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
 	});
 
@@ -359,7 +359,7 @@ describe('the Fleet’s Retry and Hand back', () => {
 		world();
 		const mine = tracker();
 		await open(mine);
-		const answer = await post('/fleet/retry?feature=3', { host: 'evil.example' });
+		const answer = await post('/fleet/giveGo?feature=3', { host: 'evil.example' });
 		expect(answer.status).toBe(403);
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
 	});
@@ -394,7 +394,7 @@ describe('the Fleet’s Stop', () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'handBack']);
+		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'takeOver']);
 		expect(rowOf(page, '5', 1)).toContain('aria-label="Stop #5"');
 		for (const id of ['1', '2', '3', '4', '6'])
 			expect(offered(rowOf(page, id, 1))).not.toContain('stop');
@@ -448,7 +448,7 @@ describe('the Fleet’s Stop', () => {
 				{ name: 'o/other', root: other }
 			]
 		});
-		expect(offered(rowOf(await get(), '7', 1))).toEqual(['stop', 'handBack']);
+		expect(offered(rowOf(await get(), '7', 1))).toEqual(['stop', 'takeOver']);
 		const asked = standIn([other], () => true);
 		expect((await post('/fleet/stop?feature=7')).status).toBe(200);
 		expect(asked).toEqual(['7']);
@@ -515,7 +515,7 @@ describe('the Fleet’s Stop', () => {
 		expect(requestsIn(root)).toEqual([]);
 	});
 
-	it('shows a Build its Logbook records a Stop on as Stopped, offers Retry on it, and its Logbook page says the Stop', async () => {
+	it('shows a Build its Logbook records a Stop on as Stopped, offers Give the Go on it, and its Logbook page says the Stop', async () => {
 		world();
 		started('8', 0);
 		log('8', 4, { kind: 'ticketBuilt', commit: 'abc1234' });
@@ -527,7 +527,7 @@ describe('the Fleet’s Stop', () => {
 		const row = rowOf(await get(), '8', 1);
 		expect(row).toContain('data-bstate="stopped"');
 		expect(row).toContain(STOPPED_BY_A_PERSON);
-		expect(offered(row)).toEqual(['retry']);
+		expect(offered(row)).toEqual(['giveGo']);
 		const logbook = await (await fetch(`${origin()}/features/8`)).text();
 		expect(logbook).toContain('Stopped by a person from the Fleet');
 	});
@@ -540,7 +540,7 @@ describe('the Fleet’s page script on a press', () => {
 		querySelector: (sel: string) => unknown;
 		querySelectorAll: (sel: string) => unknown[];
 	}
-	function stage(answer: () => Promise<unknown>, action = 'retry') {
+	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
 		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
 		const button = {
 			dataset: { faction: action, ftarget: '3' } as Record<string, string>,
@@ -580,7 +580,7 @@ describe('the Fleet’s page script on a press', () => {
 			Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) })
 		);
 		await s.press();
-		expect(s.posted).toEqual(['POST /fleet/retry?feature=3']);
+		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3']);
 		expect(s.out.hidden).toBe(false);
 		expect(s.out.textContent).toBe('Go given');
 		expect(s.out.dataset['ok']).toBe('true');

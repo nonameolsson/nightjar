@@ -1,4 +1,4 @@
-// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. Each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view. Where the page can write to the Tracker, a row also offers Stop, Retry and Hand back (src/ui-fleet-actions.ts), each the person's own press.
+// The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, one row per Build, under a health strip, beside the Board, the Table and the Overview. Each row names its repo, says what its Build is and where it stands, and links to its Feature's Logbook, to its draft pull request, and while it builds to its branch's compare view. Where the page can write to the Tracker, a row also offers Stop, Give the Go and Take over (src/ui-fleet-actions.ts), each the person's own press.
 import type { Build, BuildKind, BuildState } from './builds.js';
 import type { ReleaseState } from './code-host.js';
 import { escapeHtml as escape } from './markdown.js';
@@ -94,7 +94,7 @@ export interface FleetInput {
 	readonly sweeps?: SweepsKnown;
 	// each Feature's title as the page knows it, the Tracker's last read included, for a Build that recorded none; left out, such a Build is named by its id
 	readonly titles?: ReadonlyMap<string, string>;
-	// present where the page can put a Signal on a Feature: the Features that carry the Go, which Retry is not offered on. Left out, the rows offer no action.
+	// present where the page can put a Signal on a Feature: the Features that carry the Go, which Give the Go is not offered on. Left out, the rows offer no action.
 	readonly actions?: { readonly goes: ReadonlySet<string> };
 }
 
@@ -684,7 +684,7 @@ function showFleetResults() {
 		out.dataset.ok = r ? String(r.ok) : '';
 	}
 }
-// a press on Stop, Retry or Hand back: the page posts it to its own server, which asks the run to stop the Build or puts the Signal on in the person's name, and the row says how it went
+// a press on Stop, Give the Go or Take over: the page posts it to its own server, which asks the run to stop the Build or puts the Signal on in the person's name, and the row says how it went
 async function fleetAct(button) {
 	const tr = button.closest('tr');
 	const action = button.dataset.faction;

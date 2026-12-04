@@ -1,4 +1,4 @@
-// What the Fleet lets the person do to a Build from its row (docs/adr/0021): Stop ends a Building Build, Retry gives its Feature the Go again, Hand back puts needs a person on it. Each is made only when they press its button. Retry and Hand back are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
+// What the Fleet lets the person do to a Build from its row (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Build, BuildState } from './builds.js';
 import { readFactory } from './status-reader.js';
@@ -7,7 +7,7 @@ import type { ItemId } from './tracker.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { buildViews, running } from './view-text.js';
 
-export const FLEET_ACTIONS = ['stop', 'retry', 'handBack'] as const;
+export const FLEET_ACTIONS = ['stop', 'giveGo', 'takeOver'] as const;
 export type FleetAction = (typeof FLEET_ACTIONS)[number];
 
 // the actions that are a Signal write the page makes itself
@@ -21,15 +21,15 @@ export const ACTION_WORDS: Readonly<
 	Record<FleetAction, { button: string; done: string; failed: string }>
 > = {
 	stop: { button: 'Stop', done: 'Stopping', failed: 'Could not stop' },
-	retry: { button: 'Retry', done: 'Go given', failed: 'Could not give the Go' },
-	handBack: { button: 'Hand back', done: 'Handed back', failed: 'Could not hand back' }
+	giveGo: { button: 'Give the Go', done: 'Go given', failed: 'Could not give the Go' },
+	takeOver: { button: 'Take over', done: 'Taken over', failed: 'Could not take over' }
 };
 
-// The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Retry on one that ended without a draft or by the person's own hand, Hand back on one that is waiting, running, failed or done
+// The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft or by the person's own hand, Take over on one that is waiting, running, failed or done
 const OFFERED: Readonly<Record<FleetAction, readonly BuildState[]>> = {
 	stop: ['building'],
-	retry: ['failed', 'handedBack', 'stopped'],
-	handBack: ['queued', 'building', 'failed', 'draftOpened']
+	giveGo: ['failed', 'handedBack', 'stopped'],
+	takeOver: ['queued', 'building', 'failed', 'draftOpened']
 };
 
 // What the Fleet knows of the Features, beyond the Build itself
@@ -40,27 +40,27 @@ export interface ActionContext {
 	readonly building: ReadonlySet<ItemId>;
 }
 
-// The actions offered on a Build's row. Retry only where the Feature has no Go and is not building, so it never starts a second Build beside one that runs or waits.
+// The actions offered on a Build's row. Give the Go only where the Feature has no Go and is not building, so it never starts a second Build beside one that runs or waits.
 export function offeredActions(build: Build, context: ActionContext): FleetAction[] {
 	const actions: FleetAction[] = [];
 	if (OFFERED.stop.includes(build.state)) actions.push('stop');
 	if (
-		OFFERED.retry.includes(build.state) &&
+		OFFERED.giveGo.includes(build.state) &&
 		!context.goes.has(build.feature) &&
 		!context.building.has(build.feature)
 	)
-		actions.push('retry');
-	if (OFFERED.handBack.includes(build.state)) actions.push('handBack');
+		actions.push('giveGo');
+	if (OFFERED.takeOver.includes(build.state)) actions.push('takeOver');
 	return actions;
 }
 
-// Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Retry takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Hand back takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.
+// Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.
 export async function performAction(
 	writer: SignalWriter,
 	action: SignalAction,
 	feature: ItemId
 ): Promise<void> {
-	if (action === 'retry') {
+	if (action === 'giveGo') {
 		await writer.addSignal(feature, 'go');
 		await writer.removeSignal(feature, 'needsInfo');
 		await writer.removeSignal(feature, 'human');
