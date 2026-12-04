@@ -405,6 +405,17 @@ describe('queue --watch with the Pull-check pass', () => {
 		expect(work(w.trail)).toEqual(['fix 20', 'fix 22', 'build 2', 'build 4']);
 	});
 
+	it('fixes a red draft whose Feature carries only a stray ready, and leaves one that carries another Signal too', async () => {
+		const w = world();
+		const d = withDrafts(w);
+		d.done('20', { signals: ['ready'] });
+		await d.open('20');
+		d.done('22', { signals: ['ready', 'needsInfo'] });
+		await d.open('22');
+		await queue(w.deps, false);
+		expect(d.fixed).toEqual(['20']);
+	});
+
 	it("leaves alone a draft that is pending, green, engaged, unmarked, on another person's Feature or on one holding a Signal", async () => {
 		const w = world();
 		const d = withDrafts(w);
@@ -676,6 +687,17 @@ describe('queue --watch with the Conflict fix pass', () => {
 		expect(handed).toMatchObject([
 			{ feature: '20', draft: { pull, branch: 'factory/20-done', conflicts: 'yes' } }
 		]);
+	});
+
+	it('resolves a draft whose Feature carries only a stray ready, and leaves one that carries another Signal too', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('20', { signals: ['ready'] });
+		await c.conflicting('20');
+		c.done('22', { signals: ['ready', 'human'] });
+		await c.conflicting('22');
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
 	});
 
 	it("leaves alone a draft that does not conflict, or whose state is unknown, and one engaged, unmarked, on another person's Feature or on one holding a Signal", async () => {
@@ -2183,6 +2205,17 @@ describe('dryRun with the Conflict fix', () => {
 		expect(w.lines).toHaveLength(1);
 		expect(w.lines[0]).not.toContain('would');
 		w.lines.length = 0;
+		const conflicting = await c.conflicting('20');
+		await dry(w);
+		expect(w.lines).toEqual([`would resolve conflicts on #20 Done 20, on ${conflicting.url}`]);
+	});
+
+	it('lists a draft whose Feature carries only a stray ready as it would one with no Signal', async () => {
+		const w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		const c = withConflicts(w);
+		c.done('20', { signals: ['ready'] });
 		const conflicting = await c.conflicting('20');
 		await dry(w);
 		expect(w.lines).toEqual([`would resolve conflicts on #20 Done 20, on ${conflicting.url}`]);

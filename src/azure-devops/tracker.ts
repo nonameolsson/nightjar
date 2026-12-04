@@ -1,6 +1,6 @@
 // Azure DevOps Boards as a Tracker: a work item's state is never read or set (docs/adr/0002).
 import { z } from 'zod';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, SIGNALS, type Signal, type SignalNames } from '../signals.js';
 import type {
 	Account,
 	Blocker,
@@ -227,7 +227,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	async shelf(person: string, max: number): Promise<Shelf> {
 		const items = await this.assignedItems(person, `find the Features assigned to ${person}`, '');
 		const shelved = items
-			.filter((i) => i.fields[CLOSED_DATE] === undefined && this.signalsOf(i).length === 0)
+			.filter(
+				(i) => i.fields[CLOSED_DATE] === undefined && featureSignals(this.signalsOf(i)).length === 0
+			)
 			.map((i) => ({ item: i, updated: text(i.fields[CHANGED_DATE]) }))
 			.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || b.item.id - a.item.id);
 		return {

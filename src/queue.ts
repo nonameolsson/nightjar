@@ -36,7 +36,7 @@ import {
 	sweepNeverBuilt,
 	type RepoReach
 } from './repo-line.js';
-import { DEFAULT_SIGNAL_NAMES, type Signal, type SignalNames } from './signals.js';
+import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } from './signals.js';
 import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { lastRunOf, strandedOf, type LoggedRun } from './stranded.js';
@@ -651,7 +651,7 @@ const isRed = ({ checks, body }: NightjarDraft) =>
 const isConflicting = (draft: NightjarDraft) =>
 	draft.conflicts === 'yes' && !conflictsHandedOver(draft.body);
 
-// The oldest draft a revisit pass may take: one `wanted` picks, no person engaged, its body naming a Feature assigned to the person that holds no Signal.
+// The oldest draft a revisit pass may take: one `wanted` picks, no person engaged, its body naming a Feature assigned to the person that holds no Signal (a stray ready counts as none).
 async function nextDraft(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
 	listed: readonly NightjarDraft[],
@@ -671,7 +671,8 @@ async function nextDraft(
 		if (busy.has(feature)) continue;
 		try {
 			const { assignees, signals } = await deps.tracker.standing(feature);
-			if (!assignees.some((a) => samePerson(a, deps.person)) || signals.length > 0) continue;
+			if (!assignees.some((a) => samePerson(a, deps.person)) || featureSignals(signals).length > 0)
+				continue;
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${feature} of ${draft.pull.url}: ${why(fault)}`);
