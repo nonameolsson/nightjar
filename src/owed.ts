@@ -1,4 +1,4 @@
-// What a run still owes a Feature (docs/adr/0021): the writes the Tracker refused as the run let go of it, which its Logbook says as `owed` and clears as `paid`.
+// What a run still owes a Feature (docs/adr/0024): the writes the Tracker refused as the run let go of it, which its Logbook says as `owed` and clears as `paid`.
 import type { NoteWrite } from './build.js';
 import type { LogbookEntry, OwedWrite } from './logbook.js';
 

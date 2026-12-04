@@ -106,7 +106,7 @@ export function feedbackAnsweredSentence(o: {
 	return `Feedback round on #${String(o.pull)} ${done}${rest}.`;
 }
 
-// The Waiting on you sentence of a Stranded Feature (docs/adr/0021): the run that took it at `startedAt`, an ISO date, said nothing of how it ended. The hour and minute are UTC, as every time a note gives.
+// The Waiting on you sentence of a Stranded Feature (docs/adr/0024): the run that took it at `startedAt`, an ISO date, said nothing of how it ended. The hour and minute are UTC, as every time a note gives.
 export const strandedSentence = (startedAt: string): string =>
 	`the run that took this Feature at ${startedAt.slice(11, 16)} UTC ended without an outcome.`;
 

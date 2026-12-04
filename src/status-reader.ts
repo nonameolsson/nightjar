@@ -76,7 +76,7 @@ export interface FactoryView {
 	readonly completed: readonly Completed[];
 	// each Feature's marks from its Logbook and the ledger, which with `completed` give its History; absent in a hand-made view
 	readonly marks?: ReadonlyMap<ItemId, readonly Mark[]>;
-	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0021): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
+	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0024): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
 	readonly unended?: ReadonlyMap<ItemId, LastRun>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
 	readonly featureCostUsd: number;

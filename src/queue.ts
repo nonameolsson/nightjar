@@ -330,7 +330,7 @@ export async function cannotClaim(
 	return null;
 }
 
-// Takes in the Features this machine's runs left Stranded (docs/adr/0021), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose local Logbook has a run that never ended is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
+// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose local Logbook has a run that never ended is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
 export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	const { logbook } = deps;
 	if (logbook?.features === undefined) return;

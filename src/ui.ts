@@ -669,7 +669,7 @@ interface WaitingCard extends FeatureCard {
 }
 // The words on a Feature whose last build failed
 const LAST_FAILED = 'last build failed';
-// The words on a Stranded Feature (docs/adr/0021): the run that took it ended without an outcome. The next run takes it in, or the Go again sends it on.
+// The words on a Stranded Feature (docs/adr/0024): the run that took it ended without an outcome. The next run takes it in, or the Go again sends it on.
 const STRANDED = 'Stranded: the next run repairs it, or give the Go again.';
 
 interface PullCard extends FeatureCard {

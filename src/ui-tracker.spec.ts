@@ -785,7 +785,7 @@ describe('the page over what it read of the Tracker', () => {
 			expect(card(html, 'shelf', 'Old idea')).toContain('Stopped by you');
 		});
 
-		// a Feature a run took and never let go of (docs/adr/0021): the Tracker still shows it taken, and no live process holds the run
+		// a Feature a run took and never let go of (docs/adr/0024): the Tracker still shows it taken, and no live process holds the run
 		describe('a Feature a run took and left unended', () => {
 			const SENTENCE = 'Stranded: the next run repairs it, or give the Go again.';
 			// the run's process is 4242, which is gone unless `alive` says it is; status.json's is 42

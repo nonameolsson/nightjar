@@ -190,7 +190,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the run made a write the Logbook says it owed
 	z.object({ kind: z.literal('paid'), what: z.enum(OWED_WRITES) }),
-	// a later run took in the Feature the run that put working on it at `started` left Stranded (docs/adr/0021): needs info on, the Status note and a comment saying `why`, the last thing that run recorded, and whether its branch's head was `pushed`. It ends that run.
+	// a later run took in the Feature the run that put working on it at `started` left Stranded (docs/adr/0024): needs info on, the Status note and a comment saying `why`, the last thing that run recorded, and whether its branch's head was `pushed`. It ends that run.
 	z.object({
 		kind: z.literal('stranded'),
 		started: z.string(),

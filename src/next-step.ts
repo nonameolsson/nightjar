@@ -174,7 +174,7 @@ export const stoppedStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} add ${tag(n.go)} to this Feature ${KEEP}. Nightjar goes on from the branch.`
 ];
 
-// A run ended without an outcome and a later run took the Feature in (docs/adr/0021): the reason it recorded may name something to settle, and the Go builds it again from the branch.
+// A run ended without an outcome and a later run took the Feature in (docs/adr/0024): the reason it recorded may name something to settle, and the Go builds it again from the branch.
 export const strandedStep = (n: SignalNames): NextStep => [
 	STRANDED_WHY,
 	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again, going on from the branch.`

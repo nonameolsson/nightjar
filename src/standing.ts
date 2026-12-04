@@ -105,7 +105,7 @@ export interface StandingInput {
 	readonly pullWork?: boolean;
 	// the moment the page is drawn, which the 7 days of Merged are counted back from; without it a merged pull request is always recent
 	readonly now?: string;
-	// the Feature is Stranded (`strandedOf`, docs/adr/0021): the run that took it at `startedAt` ended without an outcome, the last thing it recorded being `reason`. It is Waiting on you, whatever else the page knows of it: the Tracker's lists hold it nowhere, or on the Shelf, and its Logbook may show a draft.
+	// the Feature is Stranded (`strandedOf`, docs/adr/0024): the run that took it at `startedAt` ended without an outcome, the last thing it recorded being `reason`. It is Waiting on you, whatever else the page knows of it: the Tracker's lists hold it nowhere, or on the Shelf, and its Logbook may show a draft.
 	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 }
 
