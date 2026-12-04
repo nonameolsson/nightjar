@@ -3097,6 +3097,47 @@ describe('nightjar ui audit fixes', () => {
 		expect(link.focus).toHaveBeenCalledOnce();
 	});
 
+	it('puts focus back on a Fleet line’s open button or a Fleet switch after a live swap', async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const button = (dataset: Record<string, string>) => ({
+			dataset,
+			focus: vi.fn(),
+			getAttribute: () => null
+		});
+		const opener = button({ fopen: 'o/app 1' });
+		const all = button({ fall: '' });
+		const need = button({ fneed: '' });
+		for (const [was, sel] of [
+			[opener, '[data-fopen]'],
+			[all, '[data-fall]'],
+			[need, '[data-fneed]']
+		] as const) {
+			const doc = {
+				activeElement: was,
+				getElementById: () => ({ dataset: {}, innerHTML: '', textContent: '' }),
+				querySelectorAll: (s: string) => (s === sel ? [was] : [])
+			};
+			let message: ((e: { data: string }) => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				requestAnimationFrame: (f: () => void) => f(),
+				document: doc,
+				localStorage: { getItem: () => null, setItem: () => {} },
+				EventSource: function EventSource() {
+					return {
+						set onmessage(f: (e: { data: string }) => void) {
+							message = f;
+						}
+					};
+				},
+				setInterval: () => 0
+			});
+			message?.({ data: JSON.stringify('') });
+		}
+		for (const b of [opener, all, need]) expect(b.focus).toHaveBeenCalledOnce();
+	});
+
 	it('takes the page region out of the tab order when the whole page scrolls', async () => {
 		await open();
 		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';

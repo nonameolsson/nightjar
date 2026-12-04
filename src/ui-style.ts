@@ -698,6 +698,8 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 button.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; flex: none; font: inherit; font-size: 12.5px; height: 28px; min-height: 24px; padding: 0 10px; white-space: nowrap; }
 button.fact:hover { background: var(--surface-2); }
 button.fact:disabled { color: var(--muted); cursor: default; }
+button.fact.stop { margin-left: 8px; }
+button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) var(--wash), var(--bg)); border-color: var(--fault); color: var(--fault); font-weight: 600; }
 .fresult { color: var(--muted); font-size: 12px; max-width: 22rem; white-space: normal; }
 .fresult[data-ok="false"] { color: var(--fault); font-weight: 500; }
 .fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
@@ -724,20 +726,26 @@ button.fact:disabled { color: var(--muted); cursor: default; }
 .fleet tr.fline td.col-title { width: 34%; }
 .fleet tr.fline td.col-title .clip { min-width: 8ch; }
 .fleet tr.fline td.col-title small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fleet tr.fline td.col-title small.why { max-width: 28rem; }
 .fleet .fleetcount { align-items: center; column-gap: 12px; }
 .fleet .fleetcount .meta { margin: 0; }
+button.fclear { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; min-height: 24px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
+button.fclear[hidden] { display: none; }
+button.fclear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleet tr.fline .trouble { margin-left: 6px; }
 button.fopen { align-items: center; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; padding: 0; width: 24px; }
 button.fopen::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; transform: rotate(-45deg); width: 6px; }
 button.fopen[aria-expanded="true"]::after { transform: translateY(-2px) rotate(45deg); }
 button.fopen:hover { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
 button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fleet .buildrun { align-items: center; display: inline-flex; gap: 5px; }
+.fleet .buildrun { align-items: center; display: inline-flex; margin-left: -7px; }
+.fleet .buildrun .bhit { align-items: center; border-radius: 6px; display: inline-flex; height: 24px; justify-content: center; width: 24px; }
+.fleet .buildrun a.bhit:hover { background: var(--surface-2); }
+.fleet .buildrun a.bhit:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .fleet .buildrun .bmark { margin-right: 0; }
-.fleet .buildrun small { margin-right: 3px; }
-.fleet .buildrun [data-last] { outline: 1.5px solid var(--ink); outline-offset: 2px; }
-.fleet .buildrun [data-last][data-bstate="handedBack"] { outline-offset: 1px; }
-.fleet .buildrun a.bmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fleet .buildrun small { margin: 0 3px 0 7px; }
+.fleet .buildrun [data-last] .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+.fleet .buildrun [data-last] .bmark[data-bstate="handedBack"] { outline-offset: 1px; }
 .fleet tbody tr.fbuilds, .fleet tbody tr.fbuilds:hover { background: var(--bg); }
 .fleet tr.fbuilds > td { padding: 2px 10px 12px 44px; white-space: normal; }
 .fleet table.builds th { border-bottom-color: var(--line); padding-top: 4px; }
@@ -754,6 +762,11 @@ button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fleetlegend .tmark { margin-right: 0; }
 .fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
 .fleet td.col-repo .clip { color: var(--muted); }
+button.stat { background: none; border: 1px solid transparent; border-radius: 9999px; color: inherit; cursor: pointer; font: inherit; margin: -3px -8px; min-height: 24px; padding: 2px 8px; }
+button.stat b { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+button.stat:hover { background: var(--surface-2); }
+button.stat[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); }
+button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fleetstrip .stat[data-hot] b { color: var(--fault); font-weight: 600; }
 .fleetstrip .stat[data-ask] b { color: var(--ask); font-weight: 600; }
 body:has(#panels[data-view="fleet"]) #cards { display: none; }
@@ -870,7 +883,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	#scroll { overflow: visible; }
 }
 @media (max-width: 760px) {
-	.fleet tr.fline td.col-title small { display: none; }
+	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
 	#cards, #measures .stats { gap: 2px 14px; }
 	.mark { margin-right: 12px; }

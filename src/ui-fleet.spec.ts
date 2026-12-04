@@ -194,9 +194,15 @@ describe('the Fleet', () => {
 			'draftOpened'
 		]);
 		expect(run).toContain(
-			'href="/features/1#build-2" aria-label="2nd Build, Pull-check fix: Draft opened"'
+			'href="/features/1#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened"'
 		);
 		expect(run.split('data-last').length - 1).toBe(1);
+		// each mark sits in a link the size of a fingertip, the mark itself hidden from a screen reader
+		expect(run).toContain(
+			'<a class="bhit" data-last href="/features/1#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened" title="2nd Build, the latest, Pull-check fix: Draft opened"><i class="bmark" data-bstate="draftOpened" aria-hidden="true"></i></a>'
+		);
+		// a Feature with one Build draws no run: its one mark would repeat the state beside it
+		expect(lineOf(page, '5')).toContain('<td class="col-run"></td>');
 		// its history row holds its Builds newest first, hidden until the person opens it
 		const history =
 			page.split('<tr class="fbuilds" data-fbuilds="o/app 1"')[1]?.split('</table>')[0] ?? '';
@@ -244,7 +250,7 @@ describe('the Fleet', () => {
 		for (const s of ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'])
 			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
 		// the Handed back Build counts in the health strip as one that needs the person
-		expect(page).toMatch(/data-stat="needyou" data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
+		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});
 
 	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
@@ -270,6 +276,67 @@ describe('the Fleet', () => {
 		);
 	});
 
+	it('counts Features in the health strip by their latest Build, so three failures of one Feature count once', async () => {
+		const fault = (feature: string, minute: number) => {
+			started(feature, minute);
+			log(feature, minute + 5, {
+				kind: 'fault',
+				place: 'while building',
+				why: 'no',
+				passing: false
+			});
+		};
+		fault('8', 0);
+		fault('8', 20);
+		fault('8', 40);
+		await open();
+		const page = await get();
+		expect(page).toMatch(
+			/data-stat="failed"[^>]*><span>failed in the last 24 hours<\/span> <b>1<\/b>/
+		);
+	});
+
+	it('counts as needing the person each Feature whose line is washed: Failed, Handed back, Stuck or Costly', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toMatch(/data-stat="needyou"[^>]*><span>need you<\/span> <b>2<\/b>/);
+		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-need ');
+		for (const f of ['1', '4', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-need');
+	});
+
+	it('makes the strip’s Building, Queued and need you counts into switches that show only those Features', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toContain(
+			'<button type="button" class="stat" data-stat="building" data-fchip="building" aria-pressed="false">'
+		);
+		expect(page).toContain(
+			'<button type="button" class="stat" data-stat="queued" data-fchip="queued" aria-pressed="false">'
+		);
+		expect(page).toMatch(
+			/<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
+		);
+	});
+
+	it('says under a Failed or Handed back Feature’s title why its latest Build ended, in place of its kind', async () => {
+		world();
+		await open();
+		const page = await get();
+		const titleCell = (f: string) =>
+			/<td class="col-title">(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
+		expect(titleCell('2')).toContain(
+			'<small class="why" title="out of budget">out of budget</small>'
+		);
+		expect(titleCell('3')).toContain(
+			'<small class="why" title="the Preflight asked 2 questions">the Preflight asked 2 questions</small>'
+		);
+		// a later Build names its kind; a first Build from the Go says nothing the run of marks does not
+		expect(titleCell('1')).toContain('<small>Pull-check fix, 2nd Build</small>');
+		expect(titleCell('5')).not.toContain('<small');
+	});
+
 	it('shows a Building row’s clock and the Session’s latest Tool call, and a Queued one with no time or cost', async () => {
 		world();
 		await open();
@@ -279,6 +346,8 @@ describe('the Fleet', () => {
 		expect(live).toContain('<code class="clip" title="Bash: npm test">Bash: npm test</code>');
 		const queued = rowOf(page, '6', 1);
 		expect(lineOf(page, '6')).toContain('Waits for a Slot');
+		// its open button names it by id and title to a screen reader
+		expect(lineOf(page, '6')).toContain('aria-label="Show the 1 Build of #6, Waits for a Slot"');
 		expect(queued).not.toContain('<time');
 		expect(queued).toContain('<td class="cost"></td>');
 	});
@@ -658,6 +727,24 @@ describe('the Fleet puts problems first', () => {
 		const page = await get();
 		expect(troubles(page, '71')).toBe('stuck costly');
 		expect(order(page)).toEqual(['71', '72', '73']);
+	});
+
+	it('keeps in the Key only the marks the chips do not name: Stuck and Costly', async () => {
+		await open();
+		const page = await get();
+		const fleet = page.split('<div class="fleet">')[1] ?? '';
+		const key = /<details class="key"[^>]*>(.*?)<\/details>/.exec(fleet)?.[1] ?? '';
+		expect(key).not.toContain('data-bstate');
+		expect(key).toContain('A Build in a Slot that is:');
+	});
+
+	it('draws no shelf heading over the one repo: the run header names it and the strip holds its spend', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toMatch(
+			/<section class="shelf" data-shelf="o\/app" aria-label="o\/app"><div class="scroll"/
+		);
 	});
 
 	it('gives Stuck and Costly each a mark of its own shape in the stylesheet and the Key, so no hue tells them alone', async () => {
