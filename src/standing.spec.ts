@@ -147,6 +147,27 @@ describe('standingOf with what the Code host says of the pull request', () => {
 		expect(stands({ pull: open, listed: undefined })).toBe('pull');
 	});
 
+	it('keeps an open pull request in Pull request when the whole lists hold its Feature nowhere', () => {
+		// a Signal the Shelf leaves out, or a Feature closed while its pull request stays open: the Code host gives a Feature an open pull request only when it is the person's
+		expect(standingOf(input({ pull: open, listed: false, now }))).toEqual({
+			standing: 'pull',
+			next: 'you',
+			since: at(10),
+			pull: { url, at: at(10), state: 'open' }
+		});
+		expect(standingOf(input({ pull: open, listed: false, pullWork: true, now }))?.next).toBe(
+			'nightjar'
+		);
+		// it notes how its last build ended, as on the lists
+		expect(
+			standingOf(input({ pull: open, listed: false, history: { ...failed, pull: null }, now }))
+		).toMatchObject({ standing: 'pull', failed: 'check red' });
+		// a Slot still comes first
+		expect(stands({ pull: open, listed: false, held: at(30) })).toBe('building');
+		// a Logbook's draft alone, its state unknown, does not stand without a list
+		expect(stands({ history: draft, listed: false })).toBeNull();
+	});
+
 	it('puts a Slot, a Signal and the Go ahead of an open pull request', () => {
 		expect(stands({ pull: open, held: at(30) })).toBe('building');
 		expect(stands({ pull: open, signal: 'waiting' })).toBe('waiting');

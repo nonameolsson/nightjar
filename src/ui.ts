@@ -1074,7 +1074,7 @@ function features(
 	// needs info or needs a person comes first, as the rule puts Waiting on you before the Queue
 	for (const w of waiting) signals.set(w.id, 'waiting');
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
-	// the Tracker's lists hold every open Feature of the person's, so one on none of them is closed or someone else's
+	// the Tracker's lists hold the person's open Features, save one that keeps a Signal other than the Go (the Shelf leaves it out); one on none of them is closed, someone else's, or such a Feature, so the rule shows it only for an open pull request of the person's or a recent merge
 	const whole =
 		found !== undefined &&
 		!found.trackerCannotList &&

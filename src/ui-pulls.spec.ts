@@ -156,6 +156,18 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(readPulls(pullsPath(root))?.open[0]?.mine).toBeUndefined();
 	});
 
+	it('keeps a Feature in Pull request while its own pull request is open, though the whole lists hold it nowhere', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '5');
+		// the page saw it open while Feature 5 was on Ann's lists, so it is hers
+		await look(host, at, ['5']);
+		// then she closed Feature 5 and left the pull request open; the lists are whole and hold it nowhere
+		const lists = await read(tracker({ '1': 'Mine' }, { '5': 'Reports' }));
+		const html = page(await look(host, at, []), lists);
+		expect(mat(html, 'pull')).toContain('<h2>Pull request</h2><i class="tally">1</i>');
+		expect(mat(html, 'pull')).toContain(pull.url);
+	});
+
 	it('marks a published pull request published, and shows its Pull checks and a conflict', async () => {
 		const host = new FakeCodeHost();
 		const ready = await drafted(host, '2');
