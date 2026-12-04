@@ -49,6 +49,7 @@ with more than one line goes in through a heredoc into `-F body=@-`.
 - **Open**: `gh api -X POST repos/{owner}/{repo}/pulls -f title='…' -f head=<branch> -f base=main -F body=@- -F draft=true`.
 - **Read**: `gh api repos/{owner}/{repo}/pulls/<n>`, the diff with
   `gh api repos/{owner}/{repo}/pulls/<n> -H 'Accept: application/vnd.github.diff'`.
+- **Before saying what a pull request needs**, read it again: `gh api repos/{owner}/{repo}/pulls/<n> --jq '"\(.state) merged=\(.merged_at != null) draft=\(.draft)"'`. The person may have merged or closed it since.
 - **Edit**: `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> -F body=@-`.
 - **Comment**: as on an issue, `repos/{owner}/{repo}/issues/<n>/comments`.
 - **Mark ready for review**: GraphQL only on GitHub. In a cloud session use
