@@ -335,12 +335,13 @@ function header(
 	const doing = view.status?.doing;
 	const after = pollAfter(view);
 	const pause = pauseOf(view);
+	const held = heldBy(view);
 	const poll =
 		after !== null
 			? ` <span>next poll after ${escape(after)}</span>`
 			: doing?.kind === 'idle' && running(view)
 				? ` <span>next poll <time data-until="${escape(doing.nextPollAt)}"></time></span>`
-				: pause !== null && running(view)
+				: pause !== null && running(view) && held === null
 					? ` <span>${escape(pause.why)}${pause.until === null ? '' : ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`}</span>`
 					: '';
 	// the Tracker account the run builds as; nothing while it is not known, as in a file from an older Nightjar
@@ -349,37 +350,52 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? ` <span class="account">signed in as ${escape(account.name)}</span>`
 			: '';
-	return `<header><h1>${escape(repo)}</h1> <span class="state">${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>`;
+	return `<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>${heldHtml(held)}`;
 }
 
-// The Features that stand in Waiting on you, and the Tickets of a building Feature that wait on the person; '-' while neither the list nor a failure is known
-function waitingCount(all: Features): number | undefined {
-	const tickets = all.building.reduce((n, b) => n + b.waitingTickets.length, 0);
-	return all.waitingRead || all.waiting.length > 0 ? all.waiting.length + tickets : undefined;
-}
+// What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
+type Held = 'off' | 'stopped' | 'dailyLimit';
 
-function cards(view: FactoryView, all: Features): string {
+function heldBy(view: FactoryView): Held | null {
+	const state = runState(view);
+	if (state === 'off' || state === 'stopped') return state;
 	const status = view.status;
-	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at"; the pause itself is the header's to say
+	return state === 'paused' && status !== null && status.spentTodayUsd >= status.dailyUsd
+		? 'dailyLimit'
+		: null;
+}
+
+// The run header's line for a run held until the person acts, in Waiting on you's amber and diamond, with what they do to start it again; nothing for a run that goes on by itself
+function heldHtml(held: Held | null): string {
+	if (held === null) return '';
+	const start = `In this repo, run ${copyable('nightjar --watch')}`;
+	const said =
+		held === 'off'
+			? `<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
+			: held === 'stopped'
+				? `<b>Nightjar stopped, so nothing is built until you start it again.</b> ${start}`
+				: `<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.`;
+	return `<p class="held"><i class="held-mark" aria-hidden="true"></i><span>${said}</span></p>`;
+}
+
+// What is the person's move, one count for the run header, the tab's title and Today's first band: each Feature in Waiting on you, and each pull request that asks the person for more than a review. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
+function yourMoveCount(all: Features, lists: Lists): number | undefined {
+	const count = all.waiting.length + all.pull.filter(asksOfYou).length;
+	return (lists.known && all.waitingRead) || count > 0 ? count : undefined;
+}
+
+function cards(view: FactoryView, all: Features, lists: Lists): string {
+	const status = view.status;
+	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at" the Daily limit; the pause itself is the header's to say
 	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
 	const spent =
 		status === null
 			? 'no spend recorded'
 			: limit
-				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} ${dollars(status.dailyUsd)}`
+				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${dollars(status.dailyUsd)}`
 				: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
-	const waiting = waitingCount(all);
-	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
-}
-
-// The run header's last line: each Feature in Waiting on you, its title opening the drawer as on its card, with its Answer; nothing while none waits
-function yourMove(all: Features, links: Links): string {
-	if (all.waiting.length === 0) return '';
-	const item = (c: WaitingCard) => {
-		const answer = actionLink(unblock(c, links), links);
-		return `<li>${c.id === '' ? '' : idHtml(c.id, links)} ${titleHtml(c)}${answer === '' ? '' : ` ${answer}`}</li>`;
-	};
-	return `<section id="yours" aria-labelledby="yours-head"><h2 id="yours-head">Your move</h2><ul>${all.waiting.map(item).join('')}</ul></section>`;
+	const moves = yourMoveCount(all, lists);
+	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>your move</span> <b data-moves="${String(moves ?? 0)}">${moves === undefined ? '-' : String(moves)}</b></div></section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
@@ -397,10 +413,10 @@ function week(view: FactoryView): string {
 	const count = (n: number, pick: (typeof OUTCOMES)[number][0], what: string, shows: string) =>
 		`<li><a class="count" href="#panels" data-goto="${pick}"><b>${String(n)}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return (
-		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from the ledger, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
+		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
 		count(w.completed, 'completed', 'completed', 'every completed Feature') +
 		count(w.failed, 'failed', 'failed', 'every failed Feature') +
-		count(w.handed, 'waiting', 'handed to a person', 'the Features that need a person now') +
+		count(w.handed, 'waiting', 'handed back', 'the Features that need a person now') +
 		`<li><b>${dollars(w.spentUsd)}</b> spent</li></ul></section>`
 	);
 }
@@ -944,7 +960,7 @@ function stepsBar(card: FeatureCard, caption = false): string {
 	return `<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${STAGE_TEXT[running.stage]}, ${STATE_TEXT.running}</span></div>`;
 }
 
-const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>${(
+const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${(
 	['passed', 'retried', 'failed', 'running', 'stopped', 'notReached', 'notNeeded'] as const
 )
 	.map((s) => `<span><i class="seg ${s}"></i>${STATE_TEXT[s]}</span>`)
@@ -1402,16 +1418,26 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. A line that points at the comment's own layout ("above", "here") is worded for the card, which folds the reason under Details when `details`.
-function nextStepHtml(back: HandBack | undefined, key: string, details = false): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key` (`rest` 'fold'), left to the drawer ('none') or listed open, as the drawer lists it ('open'). A line that points at the comment's own layout ("above", "here") is worded for the page, which shows the reason over the step when `shown`.
+function nextStepHtml(
+	back: HandBack | undefined,
+	key: string,
+	shown = false,
+	rest: 'fold' | 'none' | 'open' = 'fold'
+): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
 	const line = (l: string) =>
-		escape(pageStepLine(l, { details })).replace(/`([^`]*)`/g, '<code>$1</code>');
-	const [first = '', ...rest] = back.next;
+		escape(pageStepLine(l, { shown })).replace(/`([^`]*)`/g, '<code>$1</code>');
+	const [first = '', ...later] = back.next;
+	const items = (from: number, ls: readonly string[]) =>
+		`<ol${from === 1 ? '' : ` start="${String(from)}"`}>${ls.map((l) => `<li>${line(l)}</li>`).join('')}</ol>`;
+	// listed open, every line is numbered under the heading, as the comment numbers them
+	if (rest === 'open' && later.length > 0)
+		return `<div class="nexts"><p class="first"><span>Next step</span></p>${items(1, back.next)}</div>`;
 	const more =
-		rest.length === 0
+		later.length === 0 || rest === 'none'
 			? ''
-			: `<details class="next" data-key="next-${escape(key)}"><summary>${rest.length === 1 ? '1 more step' : `${String(rest.length)} more steps`}</summary><ol start="2">${rest.map((l) => `<li>${line(l)}</li>`).join('')}</ol></details>`;
+			: `<details class="next" data-key="next-${escape(key)}"><summary>${later.length === 1 ? '1 more step' : `${String(later.length)} more steps`}</summary>${items(2, later)}</details>`;
 	return `<div class="nexts"><p class="first"><span>Next step</span> ${line(first)}</p>${more}</div>`;
 }
 
@@ -1420,19 +1446,44 @@ const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 		? ''
 		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
-// A Feature that waits on a person. It leads, under its title, with one plain sentence of what happened and the person's move; the recorded reason, often a raw error, folds under Details beneath it, kept open across a live swap. Its own Next step comes last, as it speaks of the Tickets above
+// The longest first line of a recorded reason a Waiting card shows; a longer one is cut, and the whole folds beneath it
+const CAUSE_MAX = 160;
+
+// What a waiting Feature stopped on, as its card leads with it: the recorded reason's first line in Ink (a Stranded Feature's as what its run last recorded), and the whole reason, often a raw log, folded under it when that line does not hold it all; nothing when no reason is recorded
+function causeHtml(card: WaitingCard): string {
+	const raw = (card.handBack?.why ?? '').trim();
+	if (raw === '') return '';
+	const head = raw.split('\n')[0]?.trim() ?? '';
+	const line = head.length > CAUSE_MAX ? `${head.slice(0, CAUSE_MAX - 1).trimEnd()}…` : head;
+	const said = card.answer?.stranded === undefined ? line : `Last recorded: ${line}`;
+	const whole =
+		line === raw
+			? ''
+			: `<details class="raw" data-key="why-${escape(card.id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
+	return `<p class="cause">${escape(said)}</p>${whole}`;
+}
+
+// The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
+function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): string {
+	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
+}
+
+// A Feature that waits on a person. It leads, under its title, with what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 // `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
 function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
 	const u = unblock(card, links);
-	const raw = back?.why ?? '';
+	const cause = causeHtml(card);
 	const why =
-		raw !== ''
-			? `<details class="raw" data-key="why-${escape(card.id)}"><summary>Details</summary><p>${escape(raw)}</p></details>`
-			: known
-				? ''
-				: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
+		cause !== '' || known
+			? cause
+			: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
+	const step = nextStepHtml(back, card.id, cause !== '', 'none');
+	const move =
+		step !== '' || card.answer?.stranded !== undefined
+			? step
+			: `<p class="plain">${remedyText(card, u)}</p>`;
 	return nest(
 		card.why === LAST_FAILED ? 'waiting failed' : 'waiting',
 		card,
@@ -1443,13 +1494,18 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 			notesHtml(card) +
 			pullHtml(card) +
 			earlierHtml(card),
-		actionLink(u, links) + runClock(card.done),
+		waitingAction(card, u, links) + runClock(card.done),
 		helpHtml(card, u, links, place) + runFold(card.id, card.done),
-		`<p class="plain">${remedyText(card, u)}</p>` +
-			why +
-			waitingTicketsHtml(card, links) +
-			nextStepHtml(back, card.id, raw !== '')
+		why + waitingTicketsHtml(card, links) + move
 	);
+}
+
+// What the drawer's move box says of a waiting Feature after its plain sentence: the whole recorded reason, then every line of its Next step, so nothing its card leaves out is lost
+function waitingMore(card: WaitingCard): string {
+	const raw = (card.handBack?.why ?? '').trim();
+	const said = card.answer?.stranded === undefined ? raw : `Last recorded: ${raw}`;
+	const reason = raw === '' ? '' : `<p class="cause">${escape(said)}</p>`;
+	return reason + nextStepHtml(card.handBack, card.id, raw !== '', 'open');
 }
 
 // Where the Feature's last build stopped, as a line under its reason
@@ -1528,7 +1584,7 @@ function moveAction(card: FeatureCard, links: Links): string {
 	if (a === undefined) return '';
 	switch (a.standing) {
 		case 'shelf':
-			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card as ShelfCard, links)}`;
+			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card, links)}`;
 		case 'queue': {
 			if (a.paused !== undefined)
 				return '<p>Waits for the pause to end, then Nightjar builds it.</p>';
@@ -1538,11 +1594,11 @@ function moveAction(card: FeatureCard, links: Links): string {
 		case 'building':
 			return '<p>Nightjar is building it now.</p>';
 		case 'waiting': {
-			// a Stranded Feature has no Signal to answer: its label's sentence is what the drawer says too
-			if (a.stranded !== undefined) return `<p>${escape(STRANDED)}</p>`;
 			const waiting = card as WaitingCard;
 			const u = unblock(waiting, links);
-			return `<p>${remedyText(waiting, u)}</p>${actionLink(u, links)}`;
+			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
+			const label = a.stranded === undefined ? '' : `<p>${escape(STRANDED)}</p>`;
+			return `${label}<p>${remedyText(waiting, u)}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
 		}
 		case 'pull': {
 			const p = card as PullCard;
@@ -1647,13 +1703,13 @@ function costFold(cost: BuildCost | undefined, key: string, summary: string): st
 		note = `<p class="empty">Models were not recorded for ${sessionsText(unrecorded.sessions)}, ${dollars(unrecorded.usd)}.</p>`;
 	return (
 		`<details class="cost" data-key="${key}"><summary data-fold="${key}">${summary}</summary><div class="split">` +
-		`<p class="split-head">By stage</p><dl>${stages}</dl>` +
+		`<p class="split-head">By part of the build</p><dl>${stages}</dl>` +
 		`<p class="split-head">By model</p>${models === '' ? '' : `<dl>${models}</dl>`}${note}` +
 		'</div></details>'
 	);
 }
 
-const SPLIT_SUMMARY = 'Cost by stage and model';
+const SPLIT_SUMMARY = 'Cost by part of the build and by model';
 
 // A Feature in the Queue: its Ticket count, `k of N` built (closed, or on its open pull request) and its eggs; "?" and no eggs when the count failed; nothing when the Tracker cannot count.
 function queuedCard(card: QueuedCard, links: Links): string {
@@ -1732,7 +1788,7 @@ const updatedHtml = (iso: string) =>
 		: `updated <time datetime="${escape(iso)}">${new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time>`;
 
 // The Shelf card's action: a link to the Feature on the Tracker, where the Go is given (the page never gives it); none for a Tracker the page cannot link to
-function giveTheGo(card: ShelfCard, links: Links): string {
+function giveTheGo(card: FeatureCard, links: Links): string {
 	const href = card.id === '' ? null : links.issue(card.id);
 	if (href === null) return '';
 	return `<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Give the Go to ${escape(idText(card.id))} on ${onTracker(links)}">Give the Go</a>`;
@@ -1838,14 +1894,14 @@ const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 function remedyText(card: WaitingCard, u: Unblock | null): string {
 	// the card's label says what the next run does; this says why
 	if (card.answer?.stranded !== undefined)
-		return 'The run that took it ended without saying how the Feature stands. What it last recorded is under Details.';
+		return 'The run that took it ended without saying how the Feature stands.';
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The Answer the Board's Waiting card gives a Feature, for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+// The action the Board's Waiting card gives a Feature (Answer, or Give the Go for a Stranded one), for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
 export function answerOf(
 	feature: string,
 	view: FactoryView,
@@ -1853,7 +1909,7 @@ export function answerOf(
 	tracker?: TrackerLists
 ): string {
 	const card = waitingCardOf(feature, view, tracker);
-	return card === undefined ? '' : actionLink(unblock(card, links), links);
+	return card === undefined ? '' : waitingAction(card, unblock(card, links), links);
 }
 
 // The Board's Waiting on you card of a Feature, when it has one
@@ -1972,7 +2028,7 @@ function todayYours(all: Features, lists: Lists, links: Links): string {
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = '<p class="empty">not read yet</p>';
 	else if (cards === '') note = '<p class="empty">Nothing needs you.</p>';
-	const count = lists.known && all.waitingRead ? all.waiting.length + asks.length : null;
+	const count = yourMoveCount(all, lists) ?? null;
 	return `<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${note}${cards}</div></section>`;
 }
 
@@ -2021,15 +2077,15 @@ function todayDone(all: Features, links: Links): string {
 // What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
 function runSaid(view: FactoryView, builds: number): string {
 	const state = runState(view);
-	const start = hint(`Start it in this repo: ${copyable('nightjar --watch')}`);
-	if (state === 'off')
-		return `<p class="said">Nightjar is off, so nothing is being built.${start}</p>`;
+	// how to start it again is the run header's to say, on every view
+	if (state === 'off') return '<p class="said">Nightjar is off, so nothing is being built.</p>';
 	if (state === 'stopped')
-		return `<p class="said">Nightjar stopped, so nothing is being built.${start}</p>`;
+		return '<p class="said">Nightjar stopped, so nothing is being built.</p>';
 	const pause = pauseOf(view);
 	if (pause !== null) {
+		// a Pause on the Daily limit looks again at `until` but goes on only tomorrow, as the run header says
 		const until =
-			pause.until === null
+			pause.until === null || heldBy(view) === 'dailyLimit'
 				? ''
 				: ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`;
 		const then = builds > 0 ? 'the builds in flight finish, and' : '';
@@ -2459,8 +2515,7 @@ export function renderPanels(
 	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
-		cards(view, all),
-		yourMove(all, links),
+		cards(view, all, lists),
 		MAIN,
 		today(view, all, lists, links),
 		board(view, all, lists, links),
@@ -2470,6 +2525,8 @@ export function renderPanels(
 			repos,
 			standingWords: STANDING_WORDS,
 			links,
+			// a Build that recorded no title is named as the Board names its Feature, from the Tracker where the run did not say
+			titles: titlesOf(view, tracker?.last ?? null),
 			now: fleet.now,
 			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS,
 			...(fleet.sweeps === undefined ? {} : { sweeps: fleet.sweeps }),
@@ -2820,7 +2877,7 @@ setInterval(tick, 1000);
 
 // The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
 const GLANCE_SCRIPT = `
-// The tab says how many Features wait on the person, in its title and as an amber dot on its icon, drawn in the page's own tokens.
+// The tab says how many things are the person's move (the run header's count, as Today's Your move counts them), in its title and as an amber dot on its icon, drawn in the page's own tokens.
 const windowStart = ${String(windowStart)};
 const sinceText = ${String(sinceText)};
 const doneText = ${String(doneText)};
@@ -2833,7 +2890,8 @@ const statesNow = () => new Map(Array.from(document.querySelectorAll('tr[data-id
 const CARDS = ':is(.mat, .band) article.entry[data-id]';
 let iconWas = '';
 function applyTab() {
-	const waiting = document.querySelectorAll('tr[data-state="waiting"]').length;
+	const moves = document.querySelector('#cards [data-moves]');
+	const waiting = moves ? Number(moves.dataset.moves) || 0 : 0;
 	document.title = tabTitle(waiting, repoName());
 	const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);
@@ -3130,8 +3188,8 @@ const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
 	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
-	else if (live) runs = '<p class="empty">The ledger has no line for this Session yet.</p>';
-	else runs = '<p class="empty">The ledger has no line for this Session.</p>';
+	else if (live) runs = '<p class="empty">Its outcome and cost are recorded once it ends.</p>';
+	else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
 	const state = live ? ' <span class="state" role="status">running</span>' : '';
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }

@@ -432,7 +432,7 @@ describe('nightjar logbook --session ID --follow', () => {
 		expect(err).toEqual([]);
 		expect(untimed(out.join('\n')).split('\n')).toEqual([
 			'Session session-1',
-			'The ledger has no line for this Session.',
+			'No outcome or cost was recorded for this Session.',
 			'',
 			'Reading the code',
 			'  Bash: npm test',
