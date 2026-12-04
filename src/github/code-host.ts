@@ -32,6 +32,7 @@ import type { TicketReference } from '../tracker.js';
 import { BRANCH_PREFIX } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
 import { newSideLines } from './diff.js';
+import { Kept, type KeptRead } from './kept.js';
 import { GitHubTrust } from './trust.js';
 
 export type GitRunner = (args: readonly string[], cwd: string) => Promise<Run>;
@@ -41,7 +42,12 @@ export interface GitHubCodeHostOptions {
 	readonly trusted?: readonly string[] | undefined;
 	// factory.json's codeHost.trustedChecks: app slugs whose failed checks count besides GitHub Actions
 	readonly trustedChecks?: readonly string[] | undefined;
+	// the clock the kept answers run out by; Date.now when left out
+	readonly now?: () => number;
 }
+
+// How long a kept answer about something that changes without touching the pull request lasts: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
+export const RECHECK_MS = 5 * 60_000;
 
 const PullSchema = z.looseObject({
 	number: z.int(),
@@ -80,6 +86,8 @@ const ListedPullSchema = PullSchema.extend({
 	title: z.string().nullish(),
 	draft: z.boolean().optional(),
 	created_at: z.string().nullish(),
+	// moves with each push, comment and review, so an answer read at one updated_at holds while it does
+	updated_at: z.string().nullish(),
 	head: z.looseObject({
 		ref: z.string(),
 		sha: z.string(),
@@ -328,6 +336,7 @@ export class GitHubCodeHost implements CodeHost {
 	private signedIn: Promise<string> | undefined;
 	private readonly trust: GitHubTrust;
 	private readonly trustedChecks: readonly string[];
+	private readonly kept: Kept;
 
 	constructor(
 		readonly repo: string,
@@ -338,6 +347,19 @@ export class GitHubCodeHost implements CodeHost {
 		this.api = new GitHubApi(repo, gh);
 		this.trust = new GitHubTrust(this.api, options.trusted);
 		this.trustedChecks = (options.trustedChecks ?? []).map((slug) => slug.toLowerCase());
+		this.kept = new Kept(options.now ?? Date.now);
+	}
+
+	// What `read` says of listed pull request `p`, kept while its updated_at and head commit hold; read each time when GitHub gave no updated_at.
+	private ofPull<T>(
+		what: string,
+		p: z.infer<typeof ListedPullSchema>,
+		read: () => Promise<T>,
+		options?: KeptRead<T>
+	): Promise<T> {
+		if (p.updated_at == null) return read();
+		const key = `${what} ${String(p.number)}`;
+		return this.kept.get(key, `${p.updated_at} ${p.head.sha}`, read, options);
 	}
 
 	async push(folder: string, branch: string): Promise<void> {
@@ -619,12 +641,20 @@ export class GitHubCodeHost implements CodeHost {
 				headCommit: p.head.sha,
 				body: p.body ?? '',
 				checks,
-				personEngaged: await this.personEngaged(pull),
+				personEngaged: await this.ofPull('engaged', p, () => this.personEngaged(pull)),
 				...(p.created_at == null ? {} : { openedAt: p.created_at }),
 				checkCount: count,
 				// GitHub's list leaves `mergeable` out; one read of the pull request then says it
-				conflicts: p.mergeable === undefined ? await this.conflicts(pull) : conflictOf(p.mergeable),
-				...(listing.commits === true ? { commits: await this.commits(pull) } : {})
+				conflicts:
+					p.mergeable === undefined
+						? await this.ofPull('conflicts', p, () => this.conflicts(pull), {
+								lasts: RECHECK_MS,
+								keep: (c) => c !== 'unknown'
+							})
+						: conflictOf(p.mergeable),
+				...(listing.commits === true
+					? { commits: await this.ofPull('commits', p, () => this.commits(pull)) }
+					: {})
 			});
 		}
 		return drafts;
@@ -649,8 +679,8 @@ export class GitHubCodeHost implements CodeHost {
 				branch: p.head.ref,
 				...(p.title == null ? {} : { title: p.title }),
 				body: p.body ?? '',
-				commits: await this.commits(pull),
-				changesRequested: await this.changesRequested(pull)
+				commits: await this.ofPull('commits', p, () => this.commits(pull)),
+				changesRequested: await this.ofPull('asked', p, () => this.changesRequested(pull))
 			});
 		}
 		return found;
@@ -712,8 +742,15 @@ export class GitHubCodeHost implements CodeHost {
 		return found;
 	}
 
-	// The check runs and commit statuses on `sha`, and how many there are.
-	private async pullChecks(sha: string): Promise<{ checks: PullChecks; count: number }> {
+	// The check runs and commit statuses on `sha`, and how many there are. Green ones are kept a while; pending or red ones, which a person may re-run, and none yet, before GitHub registers the first, are read each time.
+	private pullChecks(sha: string): Promise<{ checks: PullChecks; count: number }> {
+		return this.kept.get(`checks ${sha}`, sha, () => this.readChecks(sha), {
+			lasts: RECHECK_MS,
+			keep: ({ checks, count }) => count > 0 && !checks.pending && checks.failed.length === 0
+		});
+	}
+
+	private async readChecks(sha: string): Promise<{ checks: PullChecks; count: number }> {
 		const commit = `repos/${this.repo}/commits/${sha}`;
 		const short = sha.slice(0, 7);
 		const runs = await this.api.parse(

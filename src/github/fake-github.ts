@@ -279,6 +279,7 @@ export class FakeGitHub {
 		this.pullAt(pull);
 		const id = this.nextId();
 		this.lineComments.push({ ...comment, id, pull, createdAt: this.stamp() });
+		this.touch(pull);
 		return id;
 	}
 
@@ -302,6 +303,7 @@ export class FakeGitHub {
 			inReplyTo: first.inReplyTo ?? first.id,
 			review
 		});
+		this.touch(first.pull);
 		return id;
 	}
 
@@ -347,6 +349,7 @@ export class FakeGitHub {
 			state: review.state ?? 'COMMENTED',
 			submittedAt: this.stamp()
 		});
+		this.touch(pull);
 		return id;
 	}
 
@@ -414,6 +417,10 @@ export class FakeGitHub {
 			branch,
 			commits.map((c) => known.get(c.sha) ?? { ...c, date: this.stamp() })
 		);
+		// as GitHub has it, a push moves the updated_at of each pull request of the branch
+		for (const issue of this.issues.values()) {
+			if (issue.pull?.head === branch) this.touch(issue.number);
+		}
 	}
 
 	// The commit pull request `number`'s head branch points at.
@@ -762,6 +769,7 @@ export class FakeGitHub {
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
 			created_at: this.createdAt(issue.number),
+			updated_at: this.updatedAt(issue.number),
 			head: {
 				ref: head,
 				sha: this.shaOf(issue.number),
@@ -1095,6 +1103,7 @@ export class FakeGitHub {
 				review: review.id
 			});
 		}
+		this.touch(number);
 		return ok(this.renderReview(review));
 	}
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pull } from '../code-host.js';
 import type { Run } from '../git.js';
 import { GitHubFailure } from './api.js';
-import { GitHubCodeHost, type GitRunner } from './code-host.js';
+import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
 
@@ -451,5 +451,112 @@ describe('GitHubCodeHost lists its drafts', () => {
 		const { github, host } = draftsWorld();
 		github.signOut();
 		await expect(host.nightjarDrafts()).rejects.toThrow(GitHubFailure);
+	});
+});
+
+// draftsWorld with a clock a spec moves on, and the calls each listing made past its first, the list itself.
+function keptWorld() {
+	const github = new FakeGitHub('o/r', 'nightjar-bot');
+	let now = 0;
+	const host = new GitHubCodeHost('o/r', github.gh, noGit, { now: () => now });
+	const open = (branch: string, commit: string) => {
+		github.pushed(branch, commit);
+		return host.createDraft({ title: branch, head: branch, base: 'main', body: 'b' });
+	};
+	// the paths a call made, less the list of pull requests
+	const asked = async <T>(call: () => Promise<T>) => {
+		const from = github.calls.length;
+		const got = await call();
+		const paths = github.calls
+			.slice(from)
+			.map((c) => c.path)
+			.filter((p) => p !== 'repos/o/r/pulls');
+		return { got, paths };
+	};
+	const later = (ms: number) => {
+		now += ms;
+	};
+	return { github, host, open, asked, later };
+}
+
+describe('GitHubCodeHost keeps what it read of a pull request that has not changed', () => {
+	it('lists unchanged drafts again with no call past the list', async () => {
+		const { github, host, open, asked } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await open('factory/2-b', 'c2');
+		for (const commit of ['c1', 'c2']) {
+			github.checkRun(commit, {
+				name: 'test',
+				status: 'completed',
+				conclusion: 'success',
+				app: 'x'
+			});
+		}
+		await host.nightjarDrafts({ commits: true });
+		const { paths } = await asked(() => host.nightjarDrafts({ commits: true }));
+		expect(paths).toEqual([]);
+	});
+
+	it('reads a draft again once someone comments on it', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		await host.nightjarDrafts();
+		github.say(pull.id, 'bea', 'Why this change?');
+		const { got, paths } = await asked(() => host.nightjarDrafts());
+		expect(got[0]?.personEngaged).toBe(true);
+		expect(paths).toContain(`repos/o/r/issues/${String(pull.id)}/comments`);
+	});
+
+	it('reads the checks again on each listing while one is pending', async () => {
+		const { github, host, open, asked } = keptWorld();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', { name: 'test', status: 'in_progress', conclusion: null, app: 'x' });
+		await host.nightjarDrafts();
+		const { paths } = await asked(() => host.nightjarDrafts());
+		expect(paths.filter((p) => p.includes('/check-runs'))).toHaveLength(1);
+	});
+
+	it('keeps green checks a while, then reads them again for a re-run', async () => {
+		const { github, host, open, later } = keptWorld();
+		await open('factory/1-a', 'c1');
+		const passed = { name: 'test', status: 'completed', conclusion: 'success', app: 'x' };
+		github.checkRun('c1', passed);
+		await host.nightjarDrafts();
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...passed, conclusion: 'failure' });
+		expect((await host.nightjarDrafts())[0]?.checks.failed).toEqual([]);
+		later(RECHECK_MS);
+		expect((await host.nightjarDrafts())[0]?.checks.failed).toHaveLength(1);
+	});
+
+	it('reads red checks, and a commit with none yet, on each listing', async () => {
+		const { github, host, open, asked } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await host.nightjarDrafts();
+		const runs = (paths: string[]) => paths.filter((p) => p.includes('/check-runs'));
+		expect(runs((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+		github.checkRun('c1', { name: 'test', status: 'completed', conclusion: 'failure', app: 'x' });
+		await host.nightjarDrafts();
+		expect(runs((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+	});
+
+	it('follows a push to the draft at once', async () => {
+		const { github, host, open, asked } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await host.nightjarDrafts({ commits: true });
+		github.pushed('factory/1-a', 'c2', [{ sha: 'c2', message: 'Fix the test' }]);
+		const { got } = await asked(() => host.nightjarDrafts({ commits: true }));
+		expect(got[0]).toMatchObject({ headCommit: 'c2' });
+		expect(got[0]?.commits?.map((c) => c.message)).toEqual(['Fix the test']);
+	});
+
+	it('lists open pull requests again with no call past the list until one changes', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		await host.openPulls('factory/');
+		expect((await asked(() => host.openPulls('factory/'))).paths).toEqual([]);
+		github.review(pull.id, { login: 'bea', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+		const { got } = await asked(() => host.openPulls('factory/'));
+		expect(got[0]?.changesRequested.map((r) => r.author)).toEqual(['bea']);
 	});
 });
