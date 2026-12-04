@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
-import { appendAgentSection, planAgentSection } from './agent-file.js';
+import { appendAgentSection, planAgentSection, type AgentSectionPlan } from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
 	azureRepoFromRemote,
@@ -908,17 +908,55 @@ function ignoreFactory(root: string): void {
 	appendFileSync(file, `${gap}.factory/\n`);
 }
 
-// Appends the Nightjar section to the repo's agent instruction file, as a new setup's `factory.json` gives it; a file that holds Nightjar guidance already is left as it is, and init says so.
-function addNightjarSection(root: string, config: Config): void {
-	const plan = planAgentSection(root, config);
-	if (plan.keeps === 'marker') {
-		say(`kept ${plan.file}: it holds the Nightjar section already`);
-	} else if (plan.keeps === 'heading') {
-		say(`kept ${plan.file}: it has a Nightjar heading of its own, so no section was added`);
+// What init does with the agent file, as a line: it makes the file where there is none.
+const sectionAction = (root: string, plan: AgentSectionPlan) =>
+	existsSync(join(root, plan.file))
+		? `add a Nightjar section to ${plan.file}`
+		: `create ${plan.file} with a Nightjar section`;
+
+// Why a file that holds Nightjar guidance already is left as it is.
+const keptLine = (plan: AgentSectionPlan) =>
+	plan.keeps === 'marker'
+		? `kept ${plan.file}: it holds the Nightjar section already`
+		: `kept ${plan.file}: it has a Nightjar heading of its own, so no section was added`;
+
+// Says what init does with the agent file, then every line of the section it would add.
+function showSection(root: string, plan: AgentSectionPlan, lead: string): void {
+	say(`${lead} ${sectionAction(root, plan)}, as follows:`);
+	for (const line of plan.section.trimEnd().split('\n'))
+		console.log(line === '' ? '' : `  ${line}`);
+}
+
+// Whether the Nightjar section is to be added: a file that holds Nightjar guidance is kept without asking; a person at a terminal is shown the section first and may say no; piped answers and --yes take it.
+async function agreeToSection(
+	root: string,
+	terminal: Prompter | undefined,
+	plan: AgentSectionPlan
+): Promise<boolean> {
+	if (plan.keeps !== null) return false;
+	if (terminal === undefined) return true;
+	showSection(root, plan, 'init would');
+	const question = `Add this section to ${plan.file}?`;
+	return orCancel(await terminal.confirm(question, true), question);
+}
+
+// Appends the Nightjar section to the repo's agent instruction file when it was agreed to; a file that holds Nightjar guidance already, or one the person said no to, is left as it is, and init says so.
+function addNightjarSection(root: string, plan: AgentSectionPlan, agreed: boolean): void {
+	if (plan.keeps !== null) {
+		say(keptLine(plan));
+	} else if (!agreed) {
+		say(`left ${plan.file} as it is: no Nightjar section was added`);
 	} else {
 		appendAgentSection(root, plan);
 		say(`added a Nightjar section to ${plan.file}, on how to file work Nightjar can build`);
 	}
+}
+
+// A dry run's word on the agent file: where the section would go, and the section; or why the file would be kept.
+function showDryRunSection(root: string, config: Pick<Config, 'tracker' | 'signals'>): void {
+	const plan = planAgentSection(root, config);
+	if (plan.keeps !== null) say(keptLine(plan).replace(/^kept/, 'would keep'));
+	else showSection(root, plan, 'would');
 }
 
 const CHECK_TAIL_LINES = 30;
@@ -1100,6 +1138,12 @@ async function showDryRun(
 				: 'logins (only claude is checked until the Tracker and Code host lack no value):'
 	});
 	if (!gitignore && !ignoresFactory(o.root)) say(ADD_FACTORY);
+	// a kept factory.json leaves the agent file alone
+	if (wrote)
+		showDryRunSection(o.root, {
+			tracker: shown.tracker,
+			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
+		});
 	for (const line of missing) say(line);
 	if (missing.length > 0) say('`init --yes` would write nothing until each of these is given');
 	return 0;
@@ -1330,6 +1374,9 @@ export async function runInit(given: InitOptions): Promise<number> {
 				? await settleByAnswers(o, fromOrigin)
 				: await settleAtTerminal(o, terminal, fromOrigin, known);
 		if (typeof settled === 'number') return settled;
+		// asked before anything is written, so a cancel leaves the repo as it was
+		const sectionPlan = planAgentSection(o.root, settled.parsed);
+		const addSection = await agreeToSection(o.root, terminal, sectionPlan);
 		writeFileSync(file, `${JSON.stringify(settled.written, null, '\t')}\n`);
 		say(`wrote ${CONFIG_FILE}`);
 		await formatLikeRepo(o);
@@ -1337,7 +1384,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 			ignoreFactory(o.root);
 			say('added `.factory/` to .gitignore');
 		}
-		addNightjarSection(o.root, settled.parsed);
+		addNightjarSection(o.root, sectionPlan, addSection);
 		say(OPTIONAL_SETTINGS);
 	}
 	if (!ignoresFactory(o.root)) say(ADD_FACTORY);
