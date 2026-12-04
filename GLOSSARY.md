@@ -161,7 +161,7 @@ The run taking no new work until a time, on the day's spend, the plan's usage li
 _Avoid_: hold, suspend, wait, throttle
 
 **Check**:
-The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, and a Ticket whose check stays red stops the run.
+The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, unless its only failing tests are Base failures, which pass it, and a Ticket whose check stays red stops the run.
 _Avoid_: CI, tests, gate (the gate is how its output is read)
 
 **Quick round**:
