@@ -54,6 +54,8 @@ Run your check yourself on a clean checkout. If it fails there, Nightjar can't m
 
 ## The agent couldn't run a command
 
+To see which commands were refused, run `nightjar logbook 42`: each refused call has a `refused:` line under its session. In `nightjar ui`, the session's page has a **Refused** field, and the call is tagged refused in the transcript ([The Logbook](../../README.md#the-logbook)).
+
 - **An install, such as `npm install`.** The agent has no network. Put installs in `setup` ([Configure](configure.md#setup-install-what-the-build-needs)).
 - **A test command with a file name.** `npm test` allows only exactly `npm test`. Add `npm test *` to `allowedCommands`.
 

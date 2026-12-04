@@ -375,6 +375,12 @@ header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; 
 .log li { overflow-wrap: anywhere; padding: 4px 0; }
 .log p { margin: 0; }
 .log .tool { background: var(--surface-2); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); padding: 3px 10px; }
+.log .tool .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-left: 6px; padding: 0 8px; }
+.run dl > div.refused { grid-column: 1 / -1; }
+.run .refused code { display: inline-block; margin: 0 4px 2px 0; }
+.book .run dl > div.refused { flex-basis: 100%; }
+.book .run dl > div.refused::before { content: none; }
+.book .run dl > div.refused dt { clip: auto; clip-path: none; height: auto; margin-right: 6px; overflow: visible; position: static; white-space: normal; width: auto; }
 .log .result { padding-left: 10px; }
 .log summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

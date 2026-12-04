@@ -2984,7 +2984,14 @@ ${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}
 const sessionShell = (title: string, main: string, links: Links) =>
 	shell(title, 'Session', main, links);
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was.
+function refusedField(refused: readonly string[] | undefined): string {
+	if (refused === undefined || refused.length === 0) return '';
+	const calls = refused.map((c) => `<code>${escape(c)}</code>`).join(' ');
+	return `<div class="refused"><dt>Refused</dt><dd>${calls}${hint("Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>")}</dd></div>`;
+}
+
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused, what it cost and how long it ran.
 function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 	let about = '';
@@ -3003,19 +3010,24 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
+		refusedField(run.refused) +
 		'</dl>' +
 		book +
 		'</section>'
 	);
 }
 
-// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call (tagged when the Session's settings refused it), and each tool result folded until opened.
 function transcriptItems(lines: SessionView['lines']): string {
 	return lines
 		.map((line) => {
 			const text = escape(line.text);
 			if (line.kind === 'text') return `<li class="text"><p>${text}</p></li>`;
-			if (line.kind === 'tool') return `<li class="tool">${text}</li>`;
+			if (line.kind === 'tool') {
+				return line.refused === true
+					? `<li class="tool refused">${text} <span class="tag">refused</span></li>`
+					: `<li class="tool">${text}</li>`;
+			}
 			const count = line.text.split('\n').length;
 			return `<li class="result"><details><summary>Result <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${text}</pre></details></li>`;
 		})
@@ -3167,6 +3179,7 @@ function logbookSession(
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
+		refusedField(session.refused) +
 		`</dl>${shown}</section></li>`
 	);
 }

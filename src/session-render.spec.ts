@@ -69,6 +69,38 @@ describe('renderSession', () => {
 		expect(last.endsWith('…')).toBe(true);
 	});
 
+	it("marks a tool call the result line's permission_denials lists as refused, and no other", () => {
+		const lines = [
+			assistant(
+				{
+					type: 'tool_use',
+					id: 'a',
+					name: 'Bash',
+					input: { command: 'npm test -- src/a.spec.ts' }
+				},
+				{ type: 'tool_use', id: 'b', name: 'Read', input: { file_path: 'src/a.ts' } }
+			),
+			JSON.stringify({
+				type: 'result',
+				permission_denials: [
+					{ tool_name: 'Bash', tool_use_id: 'a', tool_input: { command: 'npm test' } },
+					'not a denial'
+				]
+			})
+		];
+		expect(renderSession(lines)).toEqual([
+			{ kind: 'tool', text: 'Bash: npm test -- src/a.spec.ts', refused: true },
+			{ kind: 'tool', text: 'Read: src/a.ts' }
+		]);
+	});
+
+	it('marks nothing in a transcript with no result line, as a running Session has', () => {
+		const running = [
+			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } })
+		];
+		expect(renderSession(running)).toEqual([{ kind: 'tool', text: 'Bash: npm test' }]);
+	});
+
 	it('skips a line that does not parse, and a kind it does not know', () => {
 		const lines = [
 			'{"type":"assistant","message":',

@@ -705,6 +705,8 @@ nightjar logbook --session SESSION_ID --follow  # one running session's lines, u
 
 `--follow` only reads: it never steers a session. With a Feature it moves from session to session as the build goes on and exits when the build ends. A Feature that is not building prints its Logbook, says so and exits. If Nightjar's process is gone in the middle of a build it prints a line saying the run stopped and exits 1.
 
+A session runs with nobody to ask, so a tool call its settings do not allow, such as a command `allowedCommands` does not list, is refused. Each session that had a call refused says so: `nightjar logbook` prints a `refused: Bash: npm test -- src/a.spec.ts` line under it, and its Logbook entry and its page in `nightjar ui` have a **Refused** field listing each call. In the transcript, `nightjar logbook --session` ends a refused call's line with ` (refused)`, and the session's page tags it **refused**. The transcript marks them only once the session has ended, as Claude Code names them in its last line.
+
 `nightjar logbook` for a Feature or a session it has nothing about prints a message and exits 1; a wrong argument exits 2. A Feature built before the Logbook existed shows its sessions from `.factory/runs.jsonl`, with a note that its decisions were not recorded.
 
 ## Check a Feature before the Go: `nightjar preflight`

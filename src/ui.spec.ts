@@ -3311,6 +3311,32 @@ describe('nightjar ui Session page', () => {
 		expect(page).not.toContain('<dt>Duration</dt>');
 	});
 
+	it('lists the tool calls the ledger line has as refused, naming allowedCommands, and no field without them', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ refused: ['Bash: npm test -- src/a.spec.ts', 'Bash: cat <x>'] });
+		const page = rendered('sess-1');
+		expect(page).toContain(
+			'<dt>Refused</dt><dd><code>Bash: npm test -- src/a.spec.ts</code> <code>Bash: cat &#60;x&#62;</code>'
+		);
+		expect(page).toContain('see <code>allowedCommands</code> in <code>factory.json</code>');
+		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ session: 'sess-2' });
+		expect(rendered('sess-2')).not.toContain('<dt>Refused</dt>');
+	});
+
+	it("tags a tool call the transcript's result line lists as refused, and no other", () => {
+		transcript('sess-1', [
+			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } }),
+			assistant({ type: 'tool_use', id: 'b', name: 'Edit', input: { file_path: 'src/x.ts' } }),
+			{ type: 'result', permission_denials: [{ tool_name: 'Bash', tool_use_id: 'a' }] }
+		]);
+		const page = rendered('sess-1');
+		expect(page).toContain(
+			'<li class="tool refused">Bash: npm test <span class="tag">refused</span></li>'
+		);
+		expect(page).toContain('<li class="tool">Edit: src/x.ts</li>');
+	});
+
 	it('shows the transcript with a note when the ledger has no line for the Session', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		const page = rendered('sess-1');
@@ -3871,6 +3897,18 @@ describe('nightjar ui Logbook page', () => {
 		// a Session over the whole Feature has no Ticket, and one with no transcript here says so
 		expect(page).toContain('<dt>Ticket</dt><dd>the whole Feature</dd>');
 		expect(page).toContain('No transcript of this Session on this machine.');
+	});
+
+	it('lists the tool calls a Session had refused under it, and no such field for one without', () => {
+		ran(4, { refused: ['Bash: npm test -- src/a.spec.ts'] });
+		ran(6, { step: 'fix', session: 'sess-2', outcome: 'round 1' });
+		const list = drawn().split('<ol class="book" aria-label="Logbook">')[1] ?? '';
+		const [, build = '', fix = ''] = list.split('<li class="session">');
+		expect(build).toContain(
+			'<dt>Refused</dt><dd><code>Bash: npm test -- src/a.spec.ts</code> <span class="hint">'
+		);
+		expect(build).toContain('<code>allowedCommands</code>');
+		expect(fix).not.toContain('<dt>Refused</dt>');
 	});
 
 	it('opens on where the build stands and the map of its parts, beside what it cost, above the whole Logbook', () => {

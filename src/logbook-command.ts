@@ -121,6 +121,10 @@ const indent = (text: string, by: string) =>
 const copyLines = (copy: string | null) =>
 	copy === null ? [] : [`    a copy in Claude Code: ${copy}`];
 
+// A line for each tool call the Session's settings refused, under its Session line.
+const refusedLines = (s: LoggedSession, by: string) =>
+	(s.refused ?? []).map((c) => `${by}refused: ${c}`);
+
 // Where the Logbook's Sessions find their command: Claude Code's Sessions and the worktree, read as each line is printed.
 type CopyOf = (feature: string, id: string) => string | null;
 
@@ -131,6 +135,7 @@ function sessionLines(s: LoggedSession, copy: string | null = null): string[] {
 	return [
 		`${stamp(s.at)}  Session ${s.id}: ${[kind, ticket, s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
 		`    transcript: ${s.transcript}`,
+		...refusedLines(s, '    '),
 		...copyLines(copy)
 	];
 }
@@ -152,7 +157,8 @@ function reviewLines(pass: ReviewPass): string[] {
 			const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 			lines.push(
 				`      Session ${s.id}: ${[s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
-				`        transcript: ${s.transcript}`
+				`        transcript: ${s.transcript}`,
+				...refusedLines(s, '        ')
 			);
 		}
 	}
@@ -216,7 +222,7 @@ export function sessionPrint(
 			ran.kind === 'retro'
 				? [kind, ...end].join(', ')
 				: `Feature ${idText(ran.feature)}: ${[kind, ticket, ...end].join(', ')}`;
-		lines.push(`${stamp(ran.at)}  ${line}`);
+		lines.push(`${stamp(ran.at)}  ${line}`, ...refusedLines(ran, '    '));
 	}
 	lines.push(...copyLines(copy), '');
 	const shown = transcriptLines(view.lines, full);
@@ -233,7 +239,7 @@ function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
 			l.kind === 'text'
 				? [l.text]
 				: l.kind === 'tool'
-					? [`  ${l.text}`]
+					? [`  ${l.text}${l.refused === true ? ' (refused)' : ''}`]
 					: ['  Result:', indent(l.text, '    ')]
 		);
 }
