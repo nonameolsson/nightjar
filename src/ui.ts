@@ -145,12 +145,19 @@ import {
 	standingOf as partStandingOf,
 	type EntriesHtml
 } from './ui-logbook-map.js';
+import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
+
+// What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
+const APP_HEAD =
+	`<link rel="manifest" href="${MANIFEST_PATH}">` +
+	'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">' +
+	'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191919">';
 
 export interface Ui {
 	readonly address: string;
@@ -2437,6 +2444,7 @@ const PAGE = (panels: string, links: Links) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_HEAD}
 <title>nightjar</title>
 <style>${STYLE}</style>
 </head>
@@ -2961,6 +2969,7 @@ function shell(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_HEAD}
 <title>${escape(title)}</title>
 <style>${STYLE}</style>
 </head>
@@ -3695,8 +3704,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		res.writeHead(status, {
 			'content-type': 'text/html; charset=utf-8',
 			'cache-control': 'no-store',
-			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
+			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:; manifest-src 'self'`
 		});
+	// the app's manifest and icons, drawn once
+	const icons = new Map<string, Buffer>();
+	const icon = (path: string) => {
+		const size = ICON_SIZES.find((s) => iconPath(s) === path);
+		if (size === undefined) return null;
+		const drawn = icons.get(path) ?? appIcon(size);
+		icons.set(path, drawn);
+		return drawn;
+	};
 
 	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
@@ -3759,6 +3777,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerAction(req, res, action, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
+		} else if (pathOf(req.url) === MANIFEST_PATH) {
+			res.writeHead(200, {
+				'content-type': 'application/manifest+json',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : appManifest());
+		} else if (icon(pathOf(req.url)) !== null) {
+			res.writeHead(200, {
+				'content-type': 'image/png',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : icon(pathOf(req.url)));
 		} else if (req.url === '/events') {
 			listen(res, '/', panelsNow);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
