@@ -1,4 +1,4 @@
-// followSession over a tmp .factory/ (ledger, status.json, a transcript) and an injected `alive`: the one rule that says which lines are new and whether a Session goes on.
+// followSession over a tmp .factory/ (ledger, status.json, a Transcript) and an injected `alive`: the one rule that says which lines are new and whether a Session goes on.
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,7 +82,7 @@ const grow = (id: string, ...lines: unknown[]) =>
 const words = (lines: readonly { text: string }[] | undefined) => lines?.map((l) => l.text);
 
 describe('followSession', () => {
-	it('is null for a Session with no transcript on this machine, and for an id that is no file name', () => {
+	it('is null for a Session with no Transcript on this machine, and for an id that is no file name', () => {
 		status();
 		expect(followSession(dir, 'session-1', null, yes)).toBeNull();
 		expect(followSession(dir, '../runs', null, yes)).toBeNull();

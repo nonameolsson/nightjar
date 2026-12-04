@@ -18,7 +18,7 @@ afterEach(async () => {
 	opened = [];
 });
 
-// The page drawn with `drawn`, its scripts run; `send` gives it the event that brings `added` as the server would, and `log` is the transcript as the page has it.
+// The page drawn with `drawn`, its scripts run; `send` gives it the event that brings `added` as the server would, and `log` is the Transcript as the page has it.
 function follow(drawn: readonly SessionLine[]) {
 	const window = new Window({
 		url: 'http://127.0.0.1/sessions/sess-1',
@@ -78,7 +78,7 @@ describe('a followed Session page', () => {
 		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events?from=1']);
 	});
 
-	it('moves the calls an event starts with into the fold of the move before, recounts it, and marks it failed', () => {
+	it('moves the calls an event starts with into the fold of the Passage before, recounts it, and marks it failed', () => {
 		const { log, send, expected } = follow([
 			text('Reading the ticket'),
 			tool('Bash: ls'),
@@ -86,9 +86,9 @@ describe('a followed Session page', () => {
 		]);
 		send([tool('Bash: npm test'), result('boom', true), text('Fixing it'), tool('Read: a.ts')]);
 		expect(log.querySelector('.cont')).toBeNull();
-		const moves = log.querySelectorAll(':scope > li');
-		expect(moves).toHaveLength(2);
-		const first = moves[0];
+		const passages = log.querySelectorAll(':scope > li');
+		expect(passages).toHaveLength(2);
+		const first = passages[0];
 		expect(first?.querySelectorAll('details.calls')).toHaveLength(1);
 		expect(first?.querySelectorAll('li.call')).toHaveLength(2);
 		expect(first?.querySelector('summary')?.innerHTML).toBe(
@@ -98,18 +98,20 @@ describe('a followed Session page', () => {
 		expect(log.innerHTML).toBe(expected());
 	});
 
-	it('gives a move that had no calls the fold an event starts with, and marks it changed', () => {
+	it('gives a Passage that had no calls the fold an event starts with, and marks it changed', () => {
 		const { log, send, expected } = follow([text('Writing the fix')]);
 		send([tool('Edit: src/a.ts'), result('ok')]);
 		expect(log.querySelector('.cont')).toBeNull();
-		const moves = log.querySelectorAll(':scope > li');
-		expect(moves).toHaveLength(1);
-		expect(moves[0]?.className).toBe('say changed');
-		expect(moves[0]?.querySelector('summary')?.innerHTML).toBe('1 tool call <small>Edit</small>');
+		const passages = log.querySelectorAll(':scope > li');
+		expect(passages).toHaveLength(1);
+		expect(passages[0]?.className).toBe('say changed');
+		expect(passages[0]?.querySelector('summary')?.innerHTML).toBe(
+			'1 tool call <small>Edit</small>'
+		);
 		expect(log.innerHTML).toBe(expected());
 	});
 
-	it('takes a failure an event brings over a change the move already had', () => {
+	it('takes a failure an event brings over a change the Passage already had', () => {
 		const { log, send, expected } = follow([text('Editing'), tool('Write: b.ts')]);
 		expect(log.querySelector(':scope > li')?.className).toBe('say changed');
 		send([result('', true)]);
@@ -139,14 +141,14 @@ describe('a followed Session page', () => {
 		expect(log.innerHTML).toBe(expected());
 	});
 
-	it('leaves an event that starts with words as its own move', () => {
+	it('leaves an event that starts with words as its own Passage', () => {
 		const { log, send, expected } = follow([text('One'), tool('Bash: a')]);
 		send([text('Two'), tool('Edit: b')]);
 		expect(log.querySelectorAll(':scope > li')).toHaveLength(2);
 		expect(log.innerHTML).toBe(expected());
 	});
 
-	it('stops marking the newest move as worked on, and closes the stream, once the Session is done', () => {
+	it('stops marking the newest Passage as worked on, and closes the stream, once the Session is done', () => {
 		const { log, send, sources } = follow([text('One')]);
 		expect(log.classList.contains('live')).toBe(true);
 		send([tool('Bash: a')]);
