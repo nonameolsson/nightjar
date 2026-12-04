@@ -2,7 +2,7 @@
 
 Research note, read 2026-12-04. Every source below was read on that date.
 
-Grill: #TBD.
+Grill: #634.
 
 ## 1. Question and short answer
 
