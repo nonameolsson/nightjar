@@ -789,7 +789,14 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 					return {
 						code: end.code,
 						explored: true,
-						...(end.paused === undefined ? {} : { paused: { why: end.paused } })
+						...(end.paused === undefined
+							? {}
+							: {
+									paused: {
+										why: end.paused,
+										...(end.resetsAt === undefined ? {} : { resetsAt: end.resetsAt })
+									}
+								})
 					};
 				}
 			};

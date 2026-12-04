@@ -419,6 +419,25 @@ describe('queue --watch with Explorations', () => {
 		expect(w.tracker.said('10')).toEqual([]);
 	});
 
+	it("waits until the plan's usage limit resets when an Exploration's Session met it, and explores the issue after it", async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const resetsAt = Math.floor(new Date(2026, 9, 30, 9, 45).getTime() / 1000);
+		const explored = exploring(w, () => ({
+			code: 1,
+			paused: "the plan's usage limit was reached",
+			resetsAt
+		}));
+		await queue(w.deps, false);
+		expect(w.sleeps[0]).toBe(45 * 60_000);
+		expect(w.doing[0]).toMatchObject({
+			kind: 'paused',
+			why: "the plan's usage limit was reached"
+		});
+		expect(explored).toEqual(['10', '10']);
+		expect(w.tracker.said('10')).toEqual([]);
+	});
+
 	it('says a read of the waiting issues that failed, and builds on', async () => {
 		const w = world();
 		exploring(w);

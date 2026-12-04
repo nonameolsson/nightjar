@@ -197,13 +197,14 @@ async function referencedBy(d: ExploreDeps, id: ItemId): Promise<ReferencedItem[
 	}
 }
 
-// How an Exploration ended: the exit code `nightjar explore <id>` gives, and, when the day's limit left no room, why; `--watch` waits out that pause and explores the issue then, where a code of 1 or 2 alone leaves it alone.
+// How an Exploration ended: the exit code `nightjar explore <id>` gives, and, when the day's limit left no room or its Session met the plan's usage limit, why (with the time the limit resets, in seconds, when the plan gave one); `--watch` waits out that pause and explores the issue then, where a code of 1 or 2 alone leaves it alone.
 export interface ExploreEnd {
 	readonly code: number;
 	readonly paused?: string;
+	readonly resetsAt?: number;
 }
 
-// 0 when the write-up is posted, 1 when the day's limit leaves no room or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
+// 0 when the write-up is posted, 1 when the day's limit leaves no room, the Session paused on the plan's usage limit (no comment, the explore Signal stays) or the Exploration gave no answer, 2 when the issue may not be explored. A fault of the Tracker after the claim is thrown, and leaves the working Signal on, as a build's does.
 export async function runExplore(d: ExploreDeps, id: ItemId): Promise<number> {
 	return (await exploreIssue(d, id)).code;
 }
@@ -240,6 +241,8 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 	let answer: ExploreAnswer | null = null;
 	let scratch: Scratch | null = null;
 	let served: Served | null = null;
+	// the plan's usage limit stopped the Session: a pause, not an answer, so the issue keeps the explore Signal
+	let paused: { readonly why: string; readonly resetsAt?: number } | null = null;
 	try {
 		scratch = await d.openScratch(id);
 		const prepared = await prepare(d, id, scratch);
@@ -278,12 +281,30 @@ export async function exploreIssue(d: ExploreDeps, id: ItemId): Promise<ExploreE
 			});
 			reason = said;
 			if (got.kind === 'explored') answer = got.answer;
+			if (got.kind === 'paused') {
+				paused = {
+					why: got.why,
+					...(got.resetsAt === undefined ? {} : { resetsAt: got.resetsAt })
+				};
+			}
 		}
 	} catch (fault) {
 		reason = `${scratch === null ? 'Nightjar could not make its worktree' : 'Nightjar met a fault'}: ${why(fault)}`;
 	} finally {
 		if (served?.ok === true) await served.stop();
 		await scratch?.remove().catch(() => undefined);
+	}
+	if (paused !== null) {
+		// no comment and the explore Signal stays, so the issue is explored again once the limit resets
+		await d.tracker.removeSignal(id, 'working');
+		d.error(
+			`#${id}: the Exploration paused: ${paused.why}. The explore Signal stays on, so it is explored again once the limit resets.`
+		);
+		return {
+			code: 1,
+			paused: paused.why,
+			...(paused.resetsAt === undefined ? {} : { resetsAt: paused.resetsAt })
+		};
 	}
 	const body =
 		answer === null

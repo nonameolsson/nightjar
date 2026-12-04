@@ -8,6 +8,7 @@ import { DEFAULT_EXPLORE } from './config.js';
 import {
 	EXPLORATION_MARKER,
 	explorationText,
+	exploreIssue,
 	noAnswerText,
 	runExplore,
 	type ExploreDeps
@@ -115,7 +116,7 @@ function exploring(
 		error: (line) => errors.push(line),
 		...over
 	};
-	return { run: () => runExplore(deps, '42'), spend, asked, said, errors, scratches, setups };
+	return { run: () => runExplore(deps, '42'), deps, spend, asked, said, errors, scratches, setups };
 }
 
 const ready = (over: Parameters<FakeTracker['add']>[0] = { id: '42', title: 'Drafts vanish' }) =>
@@ -433,17 +434,6 @@ describe('nightjar explore', () => {
 			'failed: it answered in a shape not known'
 		],
 		[
-			'a Session that pauses',
-			{
-				kind: 'paused',
-				why: "the plan's usage limit was reached",
-				sessionId: 's-explore',
-				costUsd: 0
-			},
-			"its Session paused: the plan's usage limit was reached",
-			"paused: the plan's usage limit was reached"
-		],
-		[
 			'a Session a person stopped',
 			{ kind: 'aborted', sessionId: 's-explore', costUsd: 0.5 },
 			'a person stopped its Session',
@@ -462,6 +452,29 @@ describe('nightjar explore', () => {
 			expect(scratches[0]?.removed).toBe(true);
 		}
 	);
+
+	it("after a Session that meets the plan's usage limit, pauses: no comment, the explore Signal stays, and the working Signal comes off", async () => {
+		const tracker = ready();
+		const { spend, errors, scratches, deps } = exploring(tracker, {
+			kind: 'paused',
+			why: "the plan's usage limit was reached",
+			resetsAt: 1_800_000_000,
+			sessionId: 's-explore',
+			costUsd: 0
+		});
+		expect(await exploreIssue(deps, '42')).toEqual({
+			code: 1,
+			paused: "the plan's usage limit was reached",
+			resetsAt: 1_800_000_000
+		});
+		expect(tracker.said('42')).toEqual([]);
+		expect(tracker.signalsOf('42')).toEqual(['explore']);
+		expect(errors).toEqual([
+			"#42: the Exploration paused: the plan's usage limit was reached. The explore Signal stays on, so it is explored again once the limit resets."
+		]);
+		expect(spend.entries()[0]?.outcome).toBe("paused: the plan's usage limit was reached");
+		expect(scratches[0]?.removed).toBe(true);
+	});
 
 	it('says why when setup fails, starting no Session, and takes both Signals off', async () => {
 		const tracker = ready();
