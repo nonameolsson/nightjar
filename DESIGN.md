@@ -169,9 +169,9 @@ A warm paper-grey palette in two schemes, with five state hues that each own a r
 
 ### Tertiary
 
-- **Building Blue** (`blue`; `blue-ink` for text, and for the skip link, where Focus Blue falls under 4.5:1 on the dark Paper): Building. Its Mat's half-filled ring, a building Ticket's mark, the live blip dot, a build's progress ring and its running arc, Nightjar's next-mover hexagon, the in-flight build in a Logbook, and a running check's words and the run's state word in the header (in `blue-ink`).
+- **Building Blue** (`blue`; `blue-ink` for text, and for the skip link, where Focus Blue falls under 4.5:1 on the dark Paper): Building. Its Mat's half-filled ring, a building Ticket's mark, the live blip dot, a build's progress ring and its running arc, the in-flight build in a Logbook, and a running check's words and the run's state word in the header (in `blue-ink`).
 - **Built Green** (`built`): Pull request. Its Mat's triangle, built Tickets, a published pull request's square, green checks, a passed Steps-bar segment, a passed Standing on the drawer's track and the run header's built today figure (at 600).
-- **Queue Violet** (`purple`): Queue's region (its Mat's rounded square, wash, edges and count, its chip and its Table rows), a Queued Build's mark on the Fleet, the Queue line on Today, and the wash of a Workflow map's box that Nightjar runs.
+- **Queue Violet** (`purple`): Queue's region (its Mat's rounded square, wash, edges and count, its chip and its Table rows), a Queued Build's mark on the Fleet, the Queue line on Today, Nightjar's next-mover hexagon and the wash of a Workflow map's box that Nightjar runs, so Nightjar is one hue wherever it acts.
 - **Shelf Grey** (`gray`): the Shelf Mat's hollow ring, a draft pull request's dashed ring, a closed one's struck ring, a Stopped Build's hollow square, the Sweep's release marks and a Logbook decision's mark.
 - **Fault Red** (`fault`): a failed Feature, red checks, a conflict, failed Steps-bar segments and faults, in words as well as colour.
 
@@ -188,10 +188,6 @@ A warm paper-grey palette in two schemes, with five state hues that each own a r
 The mixes are derived, not new colours: `--ask-bg` is `color-mix()` of Needs-Person Amber, and `--accent-bg` of Focus Blue at 20%.
 
 Known drift: the track's diamond puts Focus Blue on a place in a Feature's life. Everywhere else Focus Blue stays off state.
-
-Known drift: the run header's state tag is meant to be Ink at 500 on its pill, but `header span.state`, written for the Session page's "running", also matches it, so every run state (idle, paused, stopped) reads in `blue-ink` at 600, a hue with no mark beside it.
-
-Known drift: Nightjar has two hues. Its next-mover hexagon is Building Blue, but a Workflow map's box that Nightjar runs is washed in Queue Violet.
 
 ### Named Rules
 
@@ -290,7 +286,7 @@ Paper, 8px radius, 12 by 14px padding, a 1px edge of its Standing's hue mixed in
 
 ### Next-Mover Mark
 
-Who moves next, on every card but a Merged one, as a 10px mark and a 12px Muted word 5px beside it: a solid Ink disc and "you", or a Building Blue hexagon and "Nightjar". A screen reader hears "Moves next: You" (or "Nightjar") instead. It sits in the card's top-right corner, and in the Table after the Standing's word, the mark alone. The drawer repeats it larger.
+Who moves next, on every card but a Merged one, as a 10px mark and a 12px Muted word 5px beside it: a solid Ink disc and "you", or a Queue Violet hexagon and "Nightjar". A screen reader hears "Moves next: You" (or "Nightjar") instead. It sits in the card's top-right corner, and in the Table after the Standing's word, the mark alone. The drawer repeats it larger.
 
 ### Status Mark
 
@@ -322,7 +318,7 @@ A Sweep is a grid above the Builds, after the Key: a 13px 600 heading (the Sweep
 
 ### Run Header
 
-The run's name (Title), a Paper Shade pill with the run's state (11.5px; Building Blue Ink at 600 as shipped, see Known drift under Colors), and Muted 12px facts on one wrapping baseline. When the Tracker could not be read, that fact turns Needs-Person Amber and says when and why. The numbers beneath are Muted 12px with their figures in Ink at 500, but built today's figure is Built Green and waiting on you's Needs-Person Amber, both at 600. Once the day's spend reaches the daily limit, the spend number turns Needs-Person Amber at 600 with a plus mark of its own shape, and says it in words ("spent today $20.20, over $8.00", "at" when equal); below the limit it reads "$3.50 of $8.00". A pause for the limit is the header's fact, not this number's.
+The run's name (Title), a Paper Shade pill with the run's state (11.5px Ink at 500), and Muted 12px facts on one wrapping baseline. When the Tracker could not be read, that fact turns Needs-Person Amber and says when and why. The numbers beneath are Muted 12px with their figures in Ink at 500, but built today's figure is Built Green and waiting on you's Needs-Person Amber, both at 600. Once the day's spend reaches the daily limit, the spend number turns Needs-Person Amber at 600 with a plus mark of its own shape, and says it in words ("spent today $20.20, over $8.00", "at" when equal); below the limit it reads "$3.50 of $8.00". A pause for the limit is the header's fact, not this number's.
 
 ### Drawer
 

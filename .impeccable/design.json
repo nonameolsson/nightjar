@@ -472,9 +472,9 @@
 			"name": "Next-Mover Mark",
 			"kind": "custom",
 			"refersTo": "mover-mark",
-			"description": "Who moves next: an Ink disc for the person, a Building Blue hexagon for Nightjar, each with a 12px Muted word.",
+			"description": "Who moves next: an Ink disc for the person, a Queue Violet hexagon for Nightjar, each with a 12px Muted word.",
 			"html": "<p class=\"ds-mv ds-you\"><i></i><span>you</span></p><p class=\"ds-mv ds-nj\"><i></i><span>Nightjar</span></p>",
-			"css": ".ds-mv{align-items:center;color:var(--ink);display:flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12px;gap:5px;margin:0 0 6px}.ds-mv i{display:inline-block;flex:none;height:10px;width:10px}.ds-mv span{color:var(--muted)}.ds-you i{background:var(--ink);border-radius:50%}.ds-nj i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}"
+			"css": ".ds-mv{align-items:center;color:var(--ink);display:flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12px;gap:5px;margin:0 0 6px}.ds-mv i{display:inline-block;flex:none;height:10px;width:10px}.ds-mv span{color:var(--muted)}.ds-you i{background:var(--ink);border-radius:50%}.ds-nj i{background:var(--purple);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}"
 		},
 		{
 			"name": "Steps Bar",
