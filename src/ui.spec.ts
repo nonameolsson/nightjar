@@ -3585,6 +3585,32 @@ describe('nightjar ui Session page', () => {
 			expect(await next(reader)).toBeNull();
 		});
 
+		it('sends the last lines with the event that says the Session is done, when its ledger line lands with them', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			building();
+			await open();
+			const events = await fetch(eventsUrl('?from=1'));
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			expect((await next(reader))?.done).toBe(false);
+			// the Session writes its last lines and Nightjar its ledger line, one after the other
+			grow(assistant({ type: 'text', text: 'last words' }));
+			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'git status' } }));
+			logged({ step: 'build', outcome: 'built' });
+			let items = '';
+			let ended = await next(reader);
+			while (ended !== null && !ended.done) {
+				items += ended.items;
+				ended = await next(reader);
+			}
+			// whichever event says it is done holds the lines the ones before it did not
+			expect(items + (ended?.items ?? '')).toBe(
+				'<li class="text"><p>last words</p></li><li class="tool">Bash: git status</li>'
+			);
+			expect(ended?.done).toBe(true);
+			expect(ended?.next).toBe(3);
+			expect(await next(reader)).toBeNull();
+		});
+
 		it('sends the whole transcript when the page says none of it is drawn', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'one' })]);
 			building();

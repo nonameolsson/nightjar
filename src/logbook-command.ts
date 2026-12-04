@@ -3,17 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { run, type Env } from './git.js';
-import { ledgerPath, readEntries } from './ledger.js';
 import { copyCommandForFeature, copyCommandForSession } from './session-copy.js';
+import { followSession } from './session-follow.js';
 import { renderSession, type SessionLine } from './session-render.js';
-import {
-	buildOfSession,
-	buildsOf,
-	readStatus,
-	sessionGoing,
-	statusPath,
-	type Status
-} from './status.js';
+import { buildsOf, readStatus, statusPath, type Status } from './status.js';
 import {
 	readLogbook,
 	readSession,
@@ -261,54 +254,42 @@ function readText(path: string): string {
 const STOPPED_SESSION =
 	'The run stopped: Nightjar is no longer running this Session, so it will not end.';
 
-// Prints the Session so far, then each line its transcript gains, until this run of it ends or the run's process is gone. It runs while a build's step in status.json names it; it ends with a ledger line from that step's start on, since a fix round resumes a Session the ledger already has a line for, or when status.json names it no more.
-async function followSession(
+// Prints the Session so far, then each line its transcript gains, until this run of it ends or the run's process is gone. Whether it is going is `followSession`'s (src/session-follow.ts); this only prints.
+async function followSessionLines(
 	root: string,
 	id: string,
 	full: boolean,
 	host: LogbookHost
 ): Promise<number> {
-	const path = join(logsPath(root), `${id}.jsonl`);
 	const alive = host.alive ?? pidAlive;
 	const poll = host.followPoll ?? (() => new Promise<void>((r) => setTimeout(r, 1000)));
-	const endedAt = () =>
-		readEntries(ledgerPath(root))
-			.filter((e) => e.session === id)
-			.map((e) => Date.parse(e.at));
-	// the ledger before the status, and both before the transcript, so a line written as the Session ends is not missed
-	const ended = endedAt();
-	const status = readStatus(statusPath(root));
-	const first = readSession(root, id);
-	if (first === null) {
+	const noTranscript = () => {
 		console.error(`nightjar: no transcript for Session ${id} in .factory/logs/.`);
 		return 1;
-	}
-	let seen = wholeLines(readText(path));
-	const view = { ...first, lines: renderSession(seen, 'full') };
-	console.log(sessionPrint(view, full, copyCommandForSession(root, view, host.env)).join('\n'));
-	const going = status !== null && alive(status.pid) && sessionGoing(status, id, ended);
-	if (!going) {
-		if (ended.length > 0) return 0;
+	};
+	let followed = followSession(root, id, null, alive);
+	if (followed === null) return noTranscript();
+	const { session } = followed;
+	console.log(
+		sessionPrint(session, full, copyCommandForSession(root, session, host.env)).join('\n')
+	);
+	if (followed.state !== 'going') {
+		// a Session the ledger has a line for ended; else its run is not running it
+		if (session.runs.length > 0) return 0;
 		console.log(STOPPED_SESSION);
 		return 1;
 	}
-	// the start of the step that runs it, which a newer step resuming it again does not move
-	const start = Date.parse(buildOfSession(status, id)?.startedAt ?? '');
 	for (;;) {
 		await poll();
-		const over = endedAt().some((at) => at >= start);
-		const now = readStatus(statusPath(root));
-		const named = buildOfSession(now, id) !== undefined;
-		const fresh = wholeLines(readText(path));
-		const lines = transcriptLines(renderSession(fresh.slice(seen.length), 'full'), full);
-		seen = fresh;
+		followed = followSession(root, id, followed.cursor, alive);
+		if (followed === null) return noTranscript();
+		const lines = transcriptLines(followed.lines, full);
 		if (lines.length > 0) console.log(lines.join('\n'));
-		if (over) return 0;
-		if (now === null || !alive(now.pid)) {
+		if (followed.state === 'ended') return 0;
+		if (followed.state === 'stopped') {
 			console.log(STOPPED_SESSION);
 			return 1;
 		}
-		if (!named) return 0;
 	}
 }
 
@@ -438,12 +419,12 @@ export async function runLogbookCommand(
 	}
 	const root = top.out.trim();
 	if (args.kind === 'session') {
+		if (args.follow) return followSessionLines(root, args.session, args.full, host);
 		const view = readSession(root, args.session);
 		if (view === null) {
 			console.error(`nightjar: no transcript for Session ${args.session} in .factory/logs/.`);
 			return 1;
 		}
-		if (args.follow) return followSession(root, args.session, args.full, host);
 		const copy = copyCommandForSession(root, view, host.env);
 		console.log(sessionPrint(view, args.full, copy).join('\n'));
 		return 0;
