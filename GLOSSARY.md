@@ -115,7 +115,7 @@ _Avoid_: stop, stopped, blocked, waiting, throttled
 ### The page
 
 **Fleet**:
-The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Builds across every repo their run builds in on their own machine, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
+The view of `nightjar ui`, beside the Board, the Table and the Overview, that lists the person's Builds across every repo their run builds in on their own machine, one line per Feature on its repo's shelf with its Builds beneath, those that need them first, so they can find and act on a stuck or failing one at a glance. It shows each Feature's Standing and never moves a Tracker state.
 _Avoid_: fleet view, control room, dashboard, runs view
 
 **Standing**:

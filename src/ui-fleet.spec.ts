@@ -104,6 +104,13 @@ const rowOf = (html: string, feature: string, nth: number): string =>
 		.map((row) => row.split('</tr>')[0] ?? '')
 		.find((row) => row.includes(`data-feature="${feature}" data-nth="${String(nth)}"`)) ?? '';
 const rowsIn = (html: string) => html.split('<tr data-bstate=').length - 1;
+// the line a Feature has on its repo's shelf, which speaks for its latest Build
+const lineOf = (html: string, feature: string): string =>
+	html
+		.split('<tr class="fline" ')
+		.slice(1)
+		.map((row) => row.split('</tr>')[0] ?? '')
+		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
 
 // a repo with a Build of each state and each kind
 function world() {
@@ -173,12 +180,29 @@ describe('the Fleet', () => {
 		expect(rowsIn(page)).toBe(0);
 	});
 
-	it('shows one row per Build: seven here, two of them the same Feature’s', async () => {
+	it('shows one line per Feature and one row per Build in its history: six Features, seven Builds, two of them the same Feature’s', async () => {
 		world();
 		await open();
 		const page = await get();
 		expect(rowsIn(page)).toBe(7);
-		expect(page).toContain('<p class="meta">7 Builds</p>');
+		expect(page.split('<tr class="fline" ').length - 1).toBe(6);
+		expect(page).toContain('<p class="meta">6 Features, 7 Builds</p>');
+		// the Feature with two Builds draws both as its run of marks, oldest first, the latest ringed
+		const run = /<span class="buildrun">(.*?)<\/span><\/td>/.exec(lineOf(page, '1'))?.[1] ?? '';
+		expect([...run.matchAll(/data-bstate="(\w+)"/g)].map((m) => m[1])).toEqual([
+			'draftOpened',
+			'draftOpened'
+		]);
+		expect(run).toContain(
+			'href="/features/1#build-2" aria-label="2nd Build, Pull-check fix: Draft opened"'
+		);
+		expect(run.split('data-last').length - 1).toBe(1);
+		// its history row holds its Builds newest first, hidden until the person opens it
+		const history =
+			page.split('<tr class="fbuilds" data-fbuilds="o/app 1"')[1]?.split('</table>')[0] ?? '';
+		expect(history.startsWith(' id="fleet-builds-')).toBe(true);
+		expect(history).toContain(' hidden>');
+		expect([...history.matchAll(/data-nth="(\d+)"/g)].map((m) => m[1])).toEqual(['2', '1']);
 	});
 
 	it('says each Build’s kind, which of its Feature’s Builds it is, its state, its base, its start, its time and its cost', async () => {
@@ -223,6 +247,29 @@ describe('the Fleet', () => {
 		expect(page).toMatch(/data-stat="needyou" data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});
 
+	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
+		const fault = (feature: string, minute: number, why: string) => {
+			started(feature, minute);
+			log(feature, minute + 5, { kind: 'fault', place: 'while building', why, passing: false });
+		};
+		fault('8', 0, 'gh could not add the label');
+		fault('8', 20, 'out of budget');
+		fault('8', 40, 'gh could not add the label');
+		await open();
+		const page = await get();
+		expect(rowOf(page, '8', 3)).toContain(
+			'<span class="clip" title="gh could not add the label">gh could not add the label</span>'
+		);
+		expect(rowOf(page, '8', 2)).toContain('>out of budget</span>');
+		expect(rowOf(page, '8', 1)).toContain(
+			'<span class="clip same" title="gh could not add the label">Same reason as the 3rd Build</span>'
+		);
+		// the line names its latest Build's reason on hover, not in a column of its own
+		expect(lineOf(page, '8')).toContain(
+			'<td class="col-bstate" title="gh could not add the label">'
+		);
+	});
+
 	it('shows a Building row’s clock and the Session’s latest Tool call, and a Queued one with no time or cost', async () => {
 		world();
 		await open();
@@ -231,17 +278,40 @@ describe('the Fleet', () => {
 		expect(live).toContain(`<time data-since="${t(90)}"></time>`);
 		expect(live).toContain('<code class="clip" title="Bash: npm test">Bash: npm test</code>');
 		const queued = rowOf(page, '6', 1);
-		expect(queued).toContain('Waits for a Slot');
+		expect(lineOf(page, '6')).toContain('Waits for a Slot');
 		expect(queued).not.toContain('<time');
 		expect(queued).toContain('<td class="cost"></td>');
 	});
 
-	it('shows each Feature’s Standing beside the Build’s state', async () => {
+	it('says on a Feature’s line when its latest Build ended, or how long it has run, under Ended', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toContain('<th class="col-time">Ended</th>');
+		expect(lineOf(page, '5')).toContain(
+			`<td class="col-time">running <time data-since="${t(90)}"></time></td>`
+		);
+	});
+
+	it('sets Open every Feature beside the count, apart from the filters', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toMatch(
+			/<div class="fleetcount chips"><p class="meta">6 Features, 7 Builds<\/p><button type="button" data-fall aria-pressed="false">Open every Feature<\/button><\/div>/
+		);
+		const filters =
+			/<div class="filters fleetfilters">.*?<p class="meta" data-fshown><\/p>/.exec(page)?.[0] ??
+			'';
+		expect(filters).not.toContain('data-fall');
+	});
+
+	it('shows each Feature’s Standing beside its latest Build’s state', async () => {
 		world();
 		await open();
 		const page = await get();
 		const standing = (feature: string) =>
-			/<td class="col-state">([^<]*)<\/td>/.exec(rowOf(page, feature, 1))?.[1];
+			/<td class="col-state">([^<]*)<\/td>/.exec(lineOf(page, feature))?.[1];
 		expect(standing('1')).toBe('Pull request');
 		expect(standing('2')).toBe('Waiting on you');
 		expect(standing('5')).toBe('Building');
@@ -271,7 +341,7 @@ describe('the Fleet', () => {
 		});
 		const row = rowOf(await get(), '12', 1);
 		expect(row).toContain('Draft opened');
-		expect(row).toContain('<td class="col-state">Merged</td>');
+		expect(lineOf(await get(), '12')).toContain('<td class="col-state">Merged</td>');
 	});
 
 	it('opens the Feature’s Logbook at the Build, links its draft, and while it builds its branch’s compare view', async () => {
@@ -295,12 +365,12 @@ describe('the Fleet', () => {
 		mine.add({ id: '3', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
 		await open({ tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) });
 		await vi.waitFor(async () => {
-			expect(rowOf(await get(), '3', 1)).toContain('>Audit log</a>');
+			expect(lineOf(await get(), '3')).toContain('>Audit log</a>');
 		});
 		const page = await get();
-		expect(rowOf(page, '2', 1)).toContain('at its 1st Build">#2</a>');
+		expect(lineOf(page, '2')).toContain('title="Open the Logbook of #2">#2</a>');
 		for (const feature of ['1', '2', '3', '4', '5', '6'])
-			expect(rowOf(page, feature, 1)).not.toContain('>Logbook</a>');
+			expect(lineOf(page, feature)).not.toContain('>Logbook</a>');
 	});
 
 	it('is a title and an id as text, never markup', async () => {
@@ -315,7 +385,7 @@ describe('the Fleet', () => {
 		file.refreshed([{ id: '7', title: 'CSV <export>' }], { items: [], trackerCannotList: false });
 		await open();
 		const page = await get();
-		expect(rowOf(page, '7', 1)).toContain('CSV &#60;export&#62;');
+		expect(lineOf(page, '7')).toContain('CSV &#60;export&#62;');
 		expect(page).not.toContain('<export>');
 	});
 
@@ -379,10 +449,11 @@ describe('the Fleet puts problems first', () => {
 			});
 	}
 
+	// the Features in the order their lines are drawn
 	const order = (html: string) =>
 		[
 			...html.matchAll(
-				/<tr data-bstate="[^"]*" data-kind="[^"]*" data-repo="[^"]*" data-feature="([^"]*)"/g
+				/<tr class="fline" data-fline="[^"]*" data-lstate="[^"]*" data-repo="[^"]*" data-feature="([^"]*)"/g
 			)
 		].map((m) => m[1]);
 	const troubles = (html: string, feature: string) =>
