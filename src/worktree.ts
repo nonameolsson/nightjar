@@ -74,14 +74,50 @@ export interface FeatureBranch {
 	readonly base: string;
 }
 
-// What a commit says, so the real and the in-memory worktree word it alike.
+// The heading of the paragraph of a Ticket's commit message that lists its Assumptions.
+const ASSUMPTIONS_HEADING = 'Assumptions:';
+
+// What a commit says, so the real and the in-memory worktree word it alike. A Ticket's Assumptions are a paragraph of `- ` lines between the summary and the trailers, which stay the last paragraph; one Assumption is one line, so its whitespace is folded, and a blank one is left out.
 export function ticketCommitMessage(
 	id: string,
 	title: string,
 	summary: string,
-	session: string
+	session: string,
+	assumptions: readonly string[] = []
 ): string {
-	return `${title} (#${id})\n\n${summary.trim()}\n\n${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}`;
+	const lines = assumptions.map((a) => a.replace(/\s+/g, ' ').trim()).filter((a) => a !== '');
+	const listed =
+		lines.length === 0
+			? ''
+			: `${ASSUMPTIONS_HEADING}\n${lines.map((a) => `- ${a}`).join('\n')}\n\n`;
+	return `${title} (#${id})\n\n${summary.trim()}\n\n${listed}${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}`;
+}
+
+// The Assumptions a Ticket's commit message lists: the `- ` lines of the paragraph just before its trailers.
+export function assumptionsOf(message: string): string[] {
+	const paragraphs = message.trimEnd().split(/\n\s*\n/);
+	const before = paragraphs.at(-2)?.split('\n') ?? [];
+	if (before[0]?.trim() !== ASSUMPTIONS_HEADING) return [];
+	return before.slice(1).flatMap((line) => {
+		const item = /^- (.*)$/.exec(line)?.[1]?.trim();
+		return item === undefined || item === '' ? [] : [item];
+	});
+}
+
+// What the branch's own commits hold of a built Ticket's Assumptions, oldest first; a Ticket that named none has an empty list.
+export interface TicketAssumptions {
+	readonly ticket: string;
+	readonly assumptions: readonly string[];
+}
+
+// The Tickets a list of commit messages built, each with its Assumptions, in the order given.
+export function ticketAssumptionsOf(messages: readonly string[]): TicketAssumptions[] {
+	return messages.flatMap((message) => {
+		const ticket = trailersOf(message).get(TICKET_TRAILER);
+		return ticket?.startsWith('#') === true
+			? [{ ticket: ticket.slice(1), assumptions: assumptionsOf(message) }]
+			: [];
+	});
 }
 
 // The commit of one Pull-check fix round, the `round`th on the branch.
@@ -192,8 +228,16 @@ export interface Worktree {
 	ahead(): Promise<number>;
 	// The Tickets the branch's own commits built, from their trailers.
 	built(): Promise<Set<string>>;
-	// One commit of everything the session left, or false when it left nothing.
-	commitTicket(id: string, title: string, summary: string, session: string): Promise<boolean>;
+	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
+	assumptions(): Promise<TicketAssumptions[]>;
+	// One commit of everything the session left, or false when it left nothing; the Ticket's Assumptions go in its message.
+	commitTicket(
+		id: string,
+		title: string,
+		summary: string,
+		session: string,
+		assumptions?: readonly string[]
+	): Promise<boolean>;
 	// The folder the Steps share, made, and kept out of the branch.
 	notes(): Promise<string>;
 	// A file of the worktree, by its path from the root, or null when there is none.
@@ -374,16 +418,29 @@ export class GitWorktree implements Worktree {
 		return new Set([...out.matchAll(/^#(\S+)$/gm)].flatMap((m) => (m[1] ? [m[1]] : [])));
 	}
 
+	// The Tickets the branch's own commits built, each with the Assumptions its message lists, oldest first.
+	async assumptions(): Promise<TicketAssumptions[]> {
+		const out = await this.git([
+			'log',
+			'--reverse',
+			// a record separator before each message, which no message holds
+			'--format=%x1e%B',
+			`${this.at.base}..HEAD`
+		]);
+		return ticketAssumptionsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
+	}
+
 	// One commit of everything the session left, or false when it left nothing.
 	async commitTicket(
 		id: string,
 		title: string,
 		summary: string,
-		session: string
+		session: string,
+		assumptions: readonly string[] = []
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(ticketCommitMessage(id, title, summary, session));
+		await this.commit(ticketCommitMessage(id, title, summary, session, assumptions));
 		return true;
 	}
 

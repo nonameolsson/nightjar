@@ -92,7 +92,13 @@ import type { WorkflowConfig } from './workflow.js';
 import type { Served } from './serve.js';
 import type { Doing, Happened } from './status.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
-import { attemptBranch, branchFor, openWorktree, type OpenWorktree } from './worktree.js';
+import {
+	attemptBranch,
+	branchFor,
+	openWorktree,
+	ticketAssumptionsOf,
+	type OpenWorktree
+} from './worktree.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
@@ -189,6 +195,8 @@ interface World {
 	readonly tries: Record<string, number>;
 	// the test the scripted agent says shows a Ticket's bug, by Ticket
 	tests: Record<string, string>;
+	// the Assumptions the scripted agent names when it builds a Ticket, by Ticket
+	assumed: Record<string, string[]>;
 	// an end to give a piece of work in place of the scripted agent's answer
 	settle: (req: Work) => Ending | undefined;
 	// what every Session reports of the models it ran on, when set
@@ -385,6 +393,7 @@ function worldOf(o: {
 		waits: [],
 		tries: {},
 		tests: {},
+		assumed: {},
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
@@ -466,10 +475,12 @@ function deps(world: World): Deps {
 						};
 					}
 					const test = world.tests[n];
+					const assumptions = world.assumed[n];
 					return {
 						kind: 'built',
 						summary: `Built #${n}`,
 						...(test === undefined ? {} : { test }),
+						...(assumptions === undefined ? {} : { assumptions }),
 						sessionId,
 						costUsd: 3
 					};
@@ -9892,6 +9903,57 @@ describe('Quick rounds', () => {
 		expect(world.quicks.map((q) => q.env)).toEqual(world.checkEnvs);
 		expect(askedOf(world, 'fix')).toEqual([]);
 		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+	});
+
+	it('keeps a Ticket’s Assumptions in its commit: the build’s, then the Quick round’s, with a repeat once', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		world.assumed['2'] = ['Used the older helper.', 'Kept the old name.'];
+		world.fixAgent = (req) => ({
+			kind: 'fixed',
+			summary: 'Fixed the types',
+			assumptions: ['Kept the old name.', 'Put the type in src/a.ts.'],
+			sessionId: req.resume,
+			costUsd: 1
+		});
+		await buildFeature(deps(world), quickSetup(world), '1');
+
+		const messages = world.trees.messages(tree());
+		const of = (id: string) => messages.find((m) => m.includes(`Factory-Ticket: #${id}\n`));
+		expect(of('2')).toContain(
+			'Built #2\n\nFixed the types\n\nAssumptions:\n- Used the older helper.\n- Kept the old name.\n- Put the type in src/a.ts.\n\nFactory-Ticket: #2'
+		);
+		// a Ticket that named none has no such paragraph
+		expect(of('3')).not.toContain('Assumptions');
+		expect(ticketAssumptionsOf(messages.reverse())).toEqual([
+			{
+				ticket: '2',
+				assumptions: ['Used the older helper.', 'Kept the old name.', 'Put the type in src/a.ts.']
+			},
+			{ ticket: '3', assumptions: [] }
+		]);
+	});
+
+	it('adds the Assumptions of the fix rounds after the build’s', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.assumed['2'] = ['From the build.'];
+		let rounds = 0;
+		world.fixAgent = (req) =>
+			(rounds += 1) === 1
+				? {
+						kind: 'fixed',
+						summary: 'Fixed the lint',
+						assumptions: ['From the fix.', 'From the build.'],
+						sessionId: req.resume,
+						costUsd: 1
+					}
+				: { kind: 'gaveUp', sessionId: req.resume, costUsd: 1 };
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(world.trees.messages(tree())[0]).toContain(
+			'Fixed the lint\n\nAssumptions:\n- From the build.\n- From the fix.\n\nFactory-Ticket: #2'
+		);
 	});
 
 	it('runs no quick command and no Quick round with no quickCheck', async () => {

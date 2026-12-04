@@ -43,7 +43,8 @@ describe('readBuildAnswer', () => {
 	it('reads a built answer and a questions answer', () => {
 		expect(readBuildAnswer({ outcome: 'built', summary: 'done', questions: [] })).toEqual({
 			outcome: 'built',
-			summary: 'done'
+			summary: 'done',
+			assumptions: []
 		});
 		const asked = { question: 'Which?', recommendation: 'This one' };
 		expect(readBuildAnswer({ outcome: 'questions', summary: '', questions: [asked] })).toEqual({
@@ -64,12 +65,55 @@ describe('readBuildAnswer test', () => {
 	it('reads the test a built answer names, trimmed, and drops an empty one', () => {
 		expect(
 			readBuildAnswer({ outcome: 'built', summary: 'done', test: ' src/a.spec.ts: fails on x ' })
-		).toEqual({ outcome: 'built', summary: 'done', test: 'src/a.spec.ts: fails on x' });
+		).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			test: 'src/a.spec.ts: fails on x',
+			assumptions: []
+		});
 		expect(readBuildAnswer({ outcome: 'built', summary: 'done', test: '  ' })).toEqual({
 			outcome: 'built',
-			summary: 'done'
+			summary: 'done',
+			assumptions: []
 		});
 		expect(BUILD_SCHEMA.required).not.toContain('test');
+	});
+});
+
+describe('readBuildAnswer assumptions', () => {
+	const built = (assumptions?: unknown) => ({
+		outcome: 'built',
+		summary: 'done',
+		...(assumptions === undefined ? {} : { assumptions })
+	});
+
+	it('reads the Assumptions of a built answer, trimmed', () => {
+		expect(readBuildAnswer(built([' Used the old helper. ', 'Put it in src/a.ts']))).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			assumptions: ['Used the old helper.', 'Put it in src/a.ts']
+		});
+	});
+
+	it('drops items that are not strings and items that are blank', () => {
+		expect(
+			readBuildAnswer(built(['Kept it.', '', '  \n ', 3, null, { a: 1 }, 'And this.']))
+		).toEqual({ outcome: 'built', summary: 'done', assumptions: ['Kept it.', 'And this.'] });
+	});
+
+	it('reads none for a missing field and for one that is not a list', () => {
+		expect(readBuildAnswer(built())).toMatchObject({ assumptions: [] });
+		expect(readBuildAnswer(built('Kept it.'))).toMatchObject({ assumptions: [] });
+		expect(readBuildAnswer(built([]))).toMatchObject({ assumptions: [] });
+	});
+
+	it('asks for an optional list of at most 5 strings of at most 300 characters', () => {
+		const field = BUILD_SCHEMA.properties.assumptions;
+		expect(field.type).toBe('array');
+		expect(field.maxItems).toBe(5);
+		expect(field.items).toEqual({ type: 'string', maxLength: 300 });
+		expect(field.description).toContain('Not a restatement of what you built');
+		expect(BUILD_SCHEMA.required).not.toContain('assumptions');
 	});
 });
 
@@ -448,6 +492,48 @@ describe('fixPrompt with a quick command', () => {
 		expect(fix).toContain(
 			'Run the quick command, `npm run typecheck`, and the parts of the check that run here before you answer'
 		);
+	});
+});
+
+describe('Assumptions in the prompts', () => {
+	const ticket = { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] };
+	const build = buildPrompt({
+		feature,
+		ticket,
+		featureComments: [],
+		ticketComments: [],
+		built: [],
+		allowed: [],
+		check: 'c'
+	});
+
+	it('tells the build Session what an Assumption is, what it is not, and to leave none empty', () => {
+		const rules = build.slice(0, build.indexOf(feature.body));
+		expect(rules).toContain('Name your Assumptions in the `assumptions` list');
+		expect(rules).toContain('a choice you made where the Ticket left the answer open');
+		expect(rules).toContain('built on rather than asking about');
+		expect(rules).toContain('not a restatement of what you built (that is the summary)');
+		expect(rules).toContain('not a question (that is outcome "questions", which builds nothing)');
+		expect(rules).toContain('Leave the list empty when you made none');
+	});
+
+	it('tells a fix round and a Quick round of a build, which name only their own', () => {
+		for (const prompt of [
+			fixPrompt(1, 3, 'make check', 'lint: 1 problem'),
+			quickPrompt(1, 2, 'npm run typecheck', 'make check', 'src/a.ts: error')
+		]) {
+			expect(prompt).toContain('Name the Assumptions you make in this round, and only those');
+			expect(prompt).toContain('not a restatement of what you changed (that is the summary)');
+			expect(prompt).toContain('not a question');
+			expect(prompt).toContain('Leave the list empty when you made none');
+		}
+	});
+
+	it('leaves it out of the rounds of work that answers in another shape', () => {
+		expect(fixPrompt(1, 3, 'make check', 'red', undefined, undefined, false)).not.toContain(
+			'Assumption'
+		);
+		expect(quickPrompt(1, 2, 'q', 'make check', 'red', false)).not.toContain('Assumption');
 	});
 });
 
