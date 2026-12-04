@@ -140,6 +140,7 @@ import {
 	TRAILER_PREFIX,
 	branchFor,
 	type OpenWorktree,
+	type TicketAssumptions,
 	type Worktree
 } from './worktree.js';
 import {
@@ -1975,7 +1976,10 @@ class FeatureRun {
 				: noteName !== null
 					? noteSentence(noteName)
 					: null);
+		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
+		const assumptions = await this.tree.assumptions();
 		const body = pullBody({
+			assumptions,
 			// the line the Status note opens with at the end of this run
 			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
 			tracker,
@@ -4039,7 +4043,25 @@ function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = ha
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
+// The Assumptions section: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
+function assumptionsSection(
+	assumptions: readonly TicketAssumptions[],
+	ref: (id: ItemId) => string,
+	titleOf: (id: ItemId) => string | undefined
+): string | null {
+	const named = assumptions.filter((t) => t.assumptions.length > 0);
+	if (named.length === 0) return null;
+	const each = named.map((t) => {
+		const title = titleOf(t.ticket);
+		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
+		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
+	});
+	return `## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+}
+
 function pullBody(p: {
+	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
+	assumptions: readonly TicketAssumptions[];
 	// the state word and sentence the body opens with, which the Status note opens with too
 	headline: string;
 	tracker: Tracker;
@@ -4080,6 +4102,8 @@ function pullBody(p: {
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
+	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
+	if (assumed !== null) parts.push(assumed);
 	if (p.red?.broken === true) {
 		parts.push(
 			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``

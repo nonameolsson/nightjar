@@ -9956,6 +9956,84 @@ describe('Quick rounds', () => {
 		);
 	});
 
+	describe('in the draft pull request', () => {
+		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+		const OPENING =
+			'## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.';
+
+		it('lists each Ticket’s Assumptions right after Built, in build order, and leaves out a Ticket with none', async () => {
+			const world = makeWorld();
+			world.assumed['3'] = ['Put it in src/b.ts.'];
+			world.assumed['2'] = ['Used the older helper.', 'Kept the old name.'];
+			await buildFeature(deps(world), setup(world), '1');
+
+			const body = bodyOf(world);
+			expect(body).toContain(
+				`## Built\n\n- #2 Share the function\n- #3 Use it in marks\n\n${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n- Kept the old name.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.\n\n`
+			);
+		});
+
+		it('leaves a Ticket that named none out, and the whole section out when none did', async () => {
+			const some = makeWorld();
+			some.assumed['3'] = ['Put it in src/b.ts.'];
+			await buildFeature(deps(some), setup(some), '1');
+			expect(bodyOf(some)).toContain(`${OPENING}\n\n#3 Use it in marks\n\n- Put it in src/b.ts.`);
+			expect(bodyOf(some)).not.toContain('#2 Share the function\n\n-');
+
+			const none = makeWorld();
+			await buildFeature(deps(none), setup(none), '1');
+			expect(bodyOf(none)).not.toContain('Assumptions');
+		});
+
+		it('comes after the note of a Workflow whose output is a note', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Why the build is slow',
+				body: '**Workflow:** exploration\n\nWhy is the build slow?\n\n### Acceptance criteria\n\n- [ ] a note says why',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			world.asked.length = 0;
+			world.assumed['9'] = ['Read only the build loop.'];
+			await buildFeature(
+				deps(world),
+				setup(world, {
+					workflows: { exploration: { prompt: 'Find out.', output: 'note', steps: [] } }
+				}),
+				'9'
+			);
+
+			const body = bodyOf(world);
+			expect(body.indexOf('## Built')).toBeLessThan(body.indexOf('## A note, not code'));
+			expect(body.indexOf('## A note, not code')).toBeLessThan(body.indexOf('## Assumptions'));
+			expect(body).toContain('#9 Why the build is slow\n\n- Read only the build loop.');
+		});
+
+		it('lists the Assumptions of the Tickets an earlier run built, read from the branch’s commits', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			world.assumed['2'] = ['Used the older helper.'];
+			await buildFeature(deps(world), setup(world), '1');
+			expect(bodyOf(world)).toContain('#2 Share the function\n\n- Used the older helper.');
+
+			world.acts['3'] = 'build';
+			world.assumed['2'] = ['Not what the first run said.'];
+			world.assumed['3'] = ['Put it in src/b.ts.'];
+			await world.tracker.addSignal('3', 'ready');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+
+			// the second run built only #3
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3', '3']);
+			const body = bodyOf(world);
+			expect(body).toContain(
+				`${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.`
+			);
+			expect(body).not.toContain('Not what the first run said.');
+		});
+	});
+
 	it('runs no quick command and no Quick round with no quickCheck', async () => {
 		const world = makeWorld();
 		world.quickOk = [false, false, false];
