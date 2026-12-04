@@ -232,7 +232,7 @@ describe('the Builds of a repo', () => {
 		});
 	});
 
-	it("reads a build in a Slot as Building, with no duration, its Session's latest tool call as its last step, and what its Sessions cost so far", () => {
+	it("reads a build in a Slot as Building, with no duration, its Session's latest Tool call as its last step, and what its Sessions cost so far", () => {
 		started('8', 0);
 		session('8', 10, 'build', { usd: 2, took: 9 });
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
@@ -299,7 +299,7 @@ describe('the Builds of a repo', () => {
 		// a step that began later than all of them
 		file.doing({ ...slot('20', 'build', 'live-20'), startedAt: t(150) });
 		expect(of('20').at(-1)?.lastActivityAt).toBe(t(150));
-		// no Session log yet: the step's start and the Logbook are all there is
+		// no Transcript yet: the step's start and the Logbook are all there is
 		file.doing({ ...slot('20', 'build', null), startedAt: t(100) });
 		expect(of('20').at(-1)?.lastActivityAt).toBe(t(130));
 	});
@@ -337,7 +337,7 @@ describe('the Builds of a repo', () => {
 		expect(caps).toEqual(['build']);
 	});
 
-	it('adds the running Session, estimated from its log, and counts its ledger line once when it ends', () => {
+	it('adds the running Session, estimated from its Transcript, and counts its ledger line once when it ends', () => {
 		started('22', 0);
 		const own = { ...slot('22', 'build', 'live-22'), ticket: '9' };
 		record(ledgerPath(root), {

@@ -1,7 +1,7 @@
-// One rendering of a Session's transcript (`.factory/logs/<session>.jsonl`, the Coding agent's stream-json) for every view.
+// One rendering of a Session's Transcript (`.factory/logs/<session>.jsonl`, the Coding agent's stream-json) for every view.
 import { z } from 'zod';
 
-// summary: the Coding agent's text and one line per tool call; full: each tool result as well
+// summary: the Coding agent's text and one line per Tool call; full: each tool result as well
 export type SessionMode = 'summary' | 'full';
 
 export interface SessionLine {
@@ -11,12 +11,12 @@ export interface SessionLine {
 	readonly failed?: true;
 }
 
-// a tool call is cut to this many characters so it stays one line
+// a Tool call is cut to this many characters so it stays one line
 const CALL_MAX = 200;
 // a tool result is cut to this many characters
 const RESULT_MAX = 2000;
 
-// The argument that says most about a tool call, the first of these that the call has.
+// The argument that says most about a Tool call, the first of these that the call has.
 const MAIN_ARGUMENTS = [
 	'command',
 	'file_path',
@@ -102,7 +102,7 @@ function shown(raw: string, mode: SessionMode): SessionLine[] {
 	return out;
 }
 
-// What a view shows of a transcript, in order. A line that does not parse, or a kind this does not know, is skipped.
+// What a view shows of a Transcript, in order. A line that does not parse, or a kind this does not know, is skipped.
 export function renderSession(
 	lines: readonly string[],
 	mode: SessionMode = 'summary'

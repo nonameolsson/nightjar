@@ -146,7 +146,7 @@ export interface RepoBuild {
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;
 	readonly branch: string | null;
-	// while Building: the running Session's latest tool call, else the Feature's latest Logbook entry
+	// while Building: the running Session's latest Tool call, else the Feature's latest Logbook entry
 	readonly lastStep: string | null;
 	// why it Failed, was Handed back or was Stopped, in one line
 	readonly reason: string | null;
