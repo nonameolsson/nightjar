@@ -200,14 +200,16 @@ describe('the Fleet’s filters and shelves, as served', () => {
 		for (const label of ['Started', 'Repo', 'Feature', 'Base'])
 			expect(fleet).toContain(`<span class="chips-label">${label}</span><select`);
 		// the line that says how many show is empty until a filter is on
-		expect(fleet).toContain('<p class="meta" data-fshown></p>');
+		expect(fleet).toContain(
+			'<p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>'
+		);
 	});
 
 	it('draws no filter where there is no Build', async () => {
 		await open([{ name: HOME, root: repo() }]);
 		const fleet = fleetOf(await get());
 		expect(fleet).toContain('<p class="empty">no Builds yet</p>');
-		expect(fleet).not.toContain('data-fchip');
+		expect(fleet).not.toContain('<button type="button" data-fchip');
 	});
 
 	it('puts each repo on a shelf, the worst trouble first, its Features in the problems-first order of their latest Build, each with its history hidden beneath', async () => {
@@ -297,6 +299,9 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		);
 	const chips = button('fchip');
 	const alls = button('fall');
+	const needs = [
+		...fleet.matchAll(/<button type="button" class="stat" data-stat="needyou" data-fneed/g)
+	].map((): { dataset: Record<string, string> } => ({ dataset: { fneed: '' } }));
 	const menus = [...fleet.matchAll(/<select data-ffilter="(\w+)">(.*?)<\/select>/g)].map((m) => ({
 		dataset: { ffilter: m[1] ?? '' },
 		options: [...(m[2] ?? '').matchAll(/<option value="([^"]*)"/g)].map((o) => ({
@@ -305,6 +310,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		value: ''
 	}));
 	const shown = { textContent: '' };
+	const clear = { hidden: true, dataset: { fclear: '' } as Record<string, string> };
 	let message: ((e: { data: string }) => void) | undefined;
 	const panels: {
 		dataset: Record<string, string>;
@@ -325,8 +331,10 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 						'button[data-fopen]': dom.openers,
 						'button[data-fchip]': chips,
 						'button[data-fall]': alls,
+						'button[data-fneed]': needs,
 						'select[data-ffilter]': menus,
-						'[data-fshown]': [shown]
+						'[data-fshown]': [shown],
+						'button[data-fclear]': [clear]
 					})[sel] ?? []
 			},
 			localStorage: {
@@ -344,7 +352,10 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 			Date: { now: () => nowAt.getTime(), parse: Date.parse }
 		});
 	};
-	const press = (item: { dataset: Record<string, string> }, attr: 'fchip' | 'fall' | 'fopen') =>
+	const press = (
+		item: { dataset: Record<string, string> },
+		attr: 'fchip' | 'fall' | 'fopen' | 'fneed' | 'fclear'
+	) =>
 		panels.onclick?.({
 			target: { closest: (sel: string) => (sel === `[data-${attr}]` ? item : null) }
 		});
@@ -357,7 +368,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	// a live swap draws the panels again as the server drew them: every line shown, every history hidden, every control unset
 	const swap = () => {
 		dom = drawn();
-		for (const c of [...chips, ...alls]) c.dataset['on'] = 'false';
+		for (const c of [...chips, ...alls, ...needs]) c.dataset['on'] = 'false';
 		for (const m of menus) m.value = '';
 		shown.textContent = '';
 		message?.({ data: JSON.stringify('') });
@@ -374,6 +385,8 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		swap,
 		chips,
 		alls,
+		needs,
+		clear,
 		menus,
 		shown,
 		opener,
@@ -388,7 +401,8 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		pressed: () =>
 			[
 				...chips.map((c) => [c, c.dataset['fchip']] as const),
-				...alls.map((c) => [c, 'all'] as const)
+				...alls.map((c) => [c, 'all'] as const),
+				...needs.map((c) => [c, 'need'] as const)
 			]
 				.filter(([c]) => c.dataset['on'] === 'true')
 				.map(([, name]) => name ?? '')
@@ -454,6 +468,36 @@ describe('the Fleet’s filters', () => {
 		s.press(chip(s, 'draftOpened'), 'fchip');
 		expect(s.features()).toEqual(ALL);
 		expect(s.shown.textContent).toBe('');
+	});
+
+	it('offers Clear filters while a filter is on, and it takes every filter off', async () => {
+		const s = sandbox(await served(), {});
+		s.load();
+		expect(s.clear.hidden).toBe(true);
+		s.press(chip(s, 'failed'), 'fchip');
+		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		s.choose(menu(s, 'repo'), API);
+		range(s, 'day');
+		expect(s.clear.hidden).toBe(false);
+		s.press(s.clear, 'fclear');
+		expect(s.features()).toEqual(ALL);
+		expect(s.pressed()).toEqual([]);
+		expect(menu(s, 'repo').value).toBe('');
+		expect(menu(s, 'range').value).toBe('any');
+		expect(s.shown.textContent).toBe('');
+		expect(s.clear.hidden).toBe(true);
+	});
+
+	it('shows only the Features that need the person when need you is pressed in the health strip', async () => {
+		const s = sandbox(await served(), {});
+		s.load();
+		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		// 11 and 21 failed, 12 was handed back; 22 opened a draft and 31 builds
+		expect(s.features()).toEqual(['11', '12', '21']);
+		expect(s.shown.textContent).toBe('Showing 3 of 5 Features');
+		expect(s.pressed()).toEqual(['need']);
+		s.press(must(s.needs[0], 'need you switch'), 'fneed');
+		expect(s.features()).toEqual(ALL);
 	});
 
 	it('narrows the Features to a repo, a Feature and a base branch, and hides a shelf with none left', async () => {
