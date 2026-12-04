@@ -202,7 +202,7 @@
 			"light.fault": {
 				"role": "tertiary",
 				"displayName": "Fault Red",
-				"canonical": "#c93a3f",
+				"canonical": "#be353a",
 				"tonalRamp": [
 					"#361718",
 					"#622427",

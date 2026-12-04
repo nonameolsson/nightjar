@@ -289,6 +289,20 @@ describe('the Fleet', () => {
 		expect(live).not.toContain('pull request</a>');
 	});
 
+	it('names a Build that recorded no title by its Feature’s title on the Tracker, else by its id, never by the word Logbook', async () => {
+		world();
+		const mine = new FakeTracker('ann', () => at);
+		mine.add({ id: '3', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
+		await open({ tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) });
+		await vi.waitFor(async () => {
+			expect(rowOf(await get(), '3', 1)).toContain('>Audit log</a>');
+		});
+		const page = await get();
+		expect(rowOf(page, '2', 1)).toContain('at its 1st Build">#2</a>');
+		for (const feature of ['1', '2', '3', '4', '5', '6'])
+			expect(rowOf(page, feature, 1)).not.toContain('>Logbook</a>');
+	});
+
 	it('is a title and an id as text, never markup', async () => {
 		const file = new StatusFile({
 			path: join(root, '.factory', 'status.json'),

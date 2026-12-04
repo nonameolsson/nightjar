@@ -2459,6 +2459,8 @@ export function renderPanels(
 			repos,
 			standingWords: STANDING_WORDS,
 			links,
+			// a Build that recorded no title is named as the Board names its Feature, from the Tracker where the run did not say
+			titles: titlesOf(view, tracker?.last ?? null),
 			now: fleet.now,
 			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS,
 			...(fleet.sweeps === undefined ? {} : { sweeps: fleet.sweeps }),
