@@ -161,7 +161,7 @@ The run taking no new work until a time, on the day's spend, the plan's usage li
 _Avoid_: hold, suspend, wait, throttle
 
 **Check**:
-The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, and a Ticket whose check stays red stops the run.
+The repo's own command, `check` in `factory.json`, that Nightjar runs outside the sandbox after each piece of work; a red one gets fix rounds, unless its only failing tests are Base failures, which pass it, and a Ticket whose check stays red stops the run.
 _Avoid_: CI, tests, gate (the gate is how its output is read)
 
 **Quick round**:
@@ -173,8 +173,16 @@ A Session that resumes the Session of the work it mends while the check is red, 
 _Avoid_: retry, repair, CI fix
 
 **Flake re-run**:
-The check run once more on the same commit, before the first fix round of a piece of work, when the check is red on failing tests and none is in a file the Feature's branch changed against its base. It is the whole check, never a single test and never on the base. A green re-run passes the check: the Logbook records the tests as flaky, the draft lists them, and no fix round is spent. A red one goes on to the fix rounds, whose prompt names those tests as outside the Feature's change.
+The check run once more on the same commit, before the first fix round of a piece of work, when the check is red on failing tests and none is in a file the Feature's branch changed against its base. It is the whole check, never a single test, and always on the Feature's commit. A green re-run passes the check: the Logbook records the tests as flaky, the draft lists them, and no fix round is spent. A red one goes on to the Base run.
 _Avoid_: retry, rerun of a test
+
+**Base run**:
+The check run once on the base commit a Feature's branch holds, apart from the Feature, after a red Flake re-run whose failing tests are all outside the change. One Base run serves every Feature and Ticket on that base commit. The tests it fails are that commit's Base failures; the Feature's failing tests the base passes are the Feature's own, and get fix rounds.
+_Avoid_: baseline, main check, control run
+
+**Base failures**:
+The failing tests the Base run shows on one base commit. A check whose only failing tests are Base failures passes without a fix round, but the Feature is not complete while any remain: its draft lists them, and it builds on until a later base runs green. A base that has Base failures is told to a person once per repo, not once per Feature.
+_Avoid_: known failures, pre-existing failures, main failures, red base (as a noun for the tests)
 
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
