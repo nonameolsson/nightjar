@@ -4,6 +4,7 @@ import {
 	FEEDBACK_TRAILER,
 	PULL_FIX_TRAILER,
 	SETUP_INPUTS,
+	BASE_WORKTREE,
 	attemptBranch,
 	catchUpCommitMessage,
 	conflictFixCommitMessage,
@@ -19,6 +20,7 @@ import {
 	type CatchUp,
 	type FeatureBranch,
 	type MergeOutcome,
+	type OpenBaseWorktree,
 	type OpenWorktree,
 	type PushOutcome,
 	type SetupStatus,
@@ -26,6 +28,7 @@ import {
 	type TakeOf,
 	type Worktree
 } from '../worktree.js';
+import { join } from 'node:path';
 import type { MergedPull } from '../code-host.js';
 
 interface Commit {
@@ -61,6 +64,8 @@ type BaseCommit = ReadonlyMap<string, string>;
 
 export interface MemoryWorktrees {
 	readonly open: OpenWorktree;
+	// The base worktree, whose setup is kept as a Feature worktree's is; the commit it is at is the Base run's to name.
+	readonly openBase: OpenBaseWorktree;
 	// A Session writing a file in the worktree at `folder`.
 	loseSetup(folder: string): void;
 	// A lock file, .nvmrc or mise.toml changed in the worktree since its setup ran, as a merge of the base can bring.
@@ -133,8 +138,23 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		return Promise.resolve(new MemoryWorktree(at, folder, sides, kept, remote, base));
 	};
 
+	const openBase: OpenBaseWorktree = (_root, worktrees) => {
+		const at = { folder: join(worktrees, BASE_WORKTREE) };
+		const folder = state(at.folder);
+		folder.dirty.clear();
+		return Promise.resolve({
+			at,
+			setupStatus: () => Promise.resolve(folder.setUp === 'none' ? 'fresh' : folder.setUp),
+			markSetUp: () => {
+				folder.setUp = 'done';
+				return Promise.resolve();
+			}
+		});
+	};
+
 	return {
 		open,
+		openBase,
 		// a folder the setup left, such as node_modules, is gone from the worktree
 		loseSetup: (folder) => {
 			const got = state(folder);
@@ -463,6 +483,9 @@ class MemoryWorktree implements Worktree {
 	}
 
 	behindBase = () => Promise.resolve(this.seen > this.holdsOfBase());
+
+	// the model's base commits have no hash: one is named by the base and how many of its commits it is
+	baseCommit = () => Promise.resolve(`${this.at.base}@${String(this.holdsOfBase())}`);
 
 	changed = () => Promise.resolve([...this.folder.dirty.keys()].sort());
 

@@ -141,8 +141,8 @@ describe('nightjar FEATURE', () => {
 	});
 
 	it('names every failing test in the pull request when the check stays red', () => {
-		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match
-		const check = String.raw`mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
+		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match. The base is green, so the tests are the Feature's own and the check stays red
+		const check = String.raw`case "$PWD" in */.base) exit 0;; esac; mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
 		const { nightjar, calls } = world(true, {
 			check,
 			gate: { stages: { red: '^(\\S+)\\s+red\\b', log: 'logs/{stage}.log' }, ignore: '^budget: ' }
@@ -418,7 +418,7 @@ describe('nightjar --profile', () => {
 });
 
 describe('nightjar retro', () => {
-	// a ledger whose one line is a build of yesterday that failed, with its transcript, and the file the Retro writes today
+	// a ledger whose one line is a build of yesterday that failed, with its Transcript, and the file the Retro writes today
 	function failedYesterday(root: string) {
 		const factory = join(root, '.factory');
 		mkdirSync(join(factory, 'logs'), { recursive: true });
@@ -462,7 +462,7 @@ describe('nightjar retro', () => {
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
 
-		// the one Session got the failure and its transcript's end, on the review's tools and settings, at $3
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');

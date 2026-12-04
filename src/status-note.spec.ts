@@ -312,7 +312,7 @@ describe('waitingCommentText', () => {
 		expect(text).not.toContain('```');
 		expect(text).not.toContain('expected 1 to be 2');
 		expect(text).toContain(
-			'The full report is in the pull request https://example.test/o/app/pull/9, in its “The check fails” section.'
+			'More in the pull request https://example.test/o/app/pull/9, in its “The check fails” section.'
 		);
 	});
 

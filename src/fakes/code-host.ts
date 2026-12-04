@@ -4,6 +4,7 @@ import type {
 	BotPull,
 	ChangeRequest,
 	CodeHost,
+	CommitCheckState,
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
@@ -228,6 +229,21 @@ export class FakeCodeHost implements CodeHost {
 	// what the host says of the pull request's change against the newest release/ branch
 	setRelease(pull: Pull, state: ReleaseState): void {
 		this.releases.set(pull.id, state);
+	}
+
+	// what the Code host's own checks say of each commit, by commit; a commit a spec never set has none
+	private readonly commitStates = new Map<string, CommitCheckState>();
+	// every commit whose checks were asked, in the order asked
+	readonly commitCheckReads: string[] = [];
+
+	commitChecks = (commit: string): Promise<CommitCheckState> => {
+		this.commitCheckReads.push(commit);
+		return Promise.resolve(this.commitStates.get(commit) ?? 'none');
+	};
+
+	// what the host's own checks say of the commit, which a person's or a pull request's makes no difference to
+	setCommitChecks(commit: string, state: CommitCheckState): void {
+		this.commitStates.set(commit, state);
 	}
 
 	// in the order they were opened, which is the order of their ids

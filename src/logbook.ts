@@ -109,6 +109,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the check was red on failing tests none in a file the Feature changed, and its re-run on the same commit was green: `tests` are the flaky ones, and no fix round was spent
 	z.object({ kind: z.literal('flaky'), tests: z.array(z.string()) }),
+	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, no fix round) or the Feature's own; `shared` when another Ticket or Feature on that commit ran it
+	z.object({
+		kind: z.literal('baseRun'),
+		base: z.string(),
+		outcome: z.enum(['red', 'green', 'none']),
+		reason: z.enum(['setup', 'broken', 'unnamed']).optional(),
+		tests: z.array(z.string()),
+		verdicts: z.array(z.object({ test: z.string(), on: z.enum(['base', 'feature']) })),
+		shared: z.boolean()
+	}),
 	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
 	z.object({
 		kind: z.literal('fixStopped'),

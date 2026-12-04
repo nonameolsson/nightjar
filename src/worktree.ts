@@ -278,6 +278,8 @@ export interface Worktree {
 	catchUpMerged(merged: MergedPull): Promise<CatchUp>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
+	// The base commit the branch holds: its merge-base with the base, where a Base run checks the base.
+	baseCommit(): Promise<string>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
 	changed(): Promise<string[]>;
 	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
@@ -763,6 +765,8 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
 	}
 
+	baseCommit = async () => (await this.git(['merge-base', 'HEAD', this.at.base])).trim();
+
 	// The files the branch changed against its base, committed or not, which the flake re-run reads.
 	async branchFiles(): Promise<string[]> {
 		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
@@ -838,6 +842,38 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	// what a person pushed to the branch since, such as a fix to its check, so the next push is not rejected;
 	// a branch with commits on both sides takes the remote's in by a merge, and one that clashes stays as it is, and its push says so
 	if (!(await tree.toRemote())) await tree.mergeRemote();
+	return tree;
+};
+
+// The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.
+export const BASE_WORKTREE = '.base';
+
+// The worktree a Base run checks a base commit in: one per repo, beside the Feature worktrees, with the setup marker a Feature worktree has.
+export type BaseWorktree = Pick<Worktree, 'setupStatus' | 'markSetUp'> & {
+	readonly at: { readonly folder: string };
+};
+
+// Opens the base worktree detached at `commit`, which the repo already holds: reused, reset and cleaned when a Base run before left it, and the ignored folders setup left are kept.
+export type OpenBaseWorktree = (
+	root: string,
+	worktrees: string,
+	commit: string,
+	env: Env
+) => Promise<BaseWorktree>;
+
+export const openBaseWorktree: OpenBaseWorktree = async (root, worktrees, commit, env) => {
+	const folder = join(worktrees, BASE_WORKTREE);
+	const tree = new GitWorktree({ branch: commit, folder, base: commit }, env);
+	if (existsSync(folder)) {
+		await tree.git(['checkout', '-q', '--force', '--detach', commit]);
+		await tree.git(['reset', '-q', '--hard']);
+		await tree.git(['clean', '-q', '-fd']);
+		return tree;
+	}
+	const pruned = await inRoot(root, ['worktree', 'prune'], env);
+	if (pruned.missing) throw new GitFailure('git is not on the PATH.');
+	const got = await inRoot(root, ['worktree', 'add', '-q', '--detach', folder, commit], env);
+	if (!got.ok) throw new GitFailure(`git worktree failed: ${firstLine(got.err)}`);
 	return tree;
 };
 

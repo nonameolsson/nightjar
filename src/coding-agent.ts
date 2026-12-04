@@ -41,6 +41,7 @@ import {
 	stepRoundPrompt,
 	type FeedbackItem,
 	type JudgedTake,
+	type OnBase,
 	type RetroFailure,
 	type Question,
 	type Declined,
@@ -171,6 +172,8 @@ export interface FixRequest extends Work {
 	readonly quick?: string;
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
+	// what the Base run said, when one answered: the base passes `outside`, and `red` are the Base failures; left out with no answer
+	readonly onBase?: OnBase;
 	// the most minutes the Session may run, what is left of its work's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
 }
@@ -271,7 +274,7 @@ export interface PreflightRequest extends Work {
 export interface RetroRequest {
 	readonly kind: 'retro';
 	readonly sessionId: string;
-	// the main checkout, whose .factory/logs/ holds the transcripts it reads
+	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;
@@ -511,7 +514,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					setup.check,
 					req.tail,
 					setup.quickCheck,
-					req.outside
+					req.outside,
+					req.onBase
 				);
 			}
 			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);

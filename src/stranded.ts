@@ -157,6 +157,8 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 			return `the check stayed red${onTicket(e)} after ${count(e.rounds, 'fix round', 'fix rounds')}`;
 		case 'flaky':
 			return `the check ran again over flaky tests${onTicket(e)}`;
+		case 'baseRun':
+			return `the check ran on the base commit${onTicket(e)}`;
 		case 'stepVerdict':
 			return `the Step ${e.step} of the Workflow ${e.workflow} ${VERDICT[e.verdict]}${because(e.why)}`;
 		case 'preflight':
