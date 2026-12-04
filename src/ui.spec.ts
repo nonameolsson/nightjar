@@ -1738,6 +1738,24 @@ describe('nightjar ui board', () => {
 		expect(page).not.toContain('>?<');
 	});
 
+	it('can be installed as an app: each page links the manifest, which it serves with its icons', async () => {
+		await open();
+		const base = `http://127.0.0.1:${String(ui?.port)}`;
+		const got = await fetch(`${base}/`);
+		expect(got.headers.get('content-security-policy')).toContain("manifest-src 'self'");
+		expect(await got.text()).toContain('<link rel="manifest" href="/app.webmanifest">');
+		const manifest = await fetch(`${base}/app.webmanifest`);
+		expect(manifest.headers.get('content-type')).toBe('application/manifest+json');
+		expect(await manifest.json()).toMatchObject({ display: 'standalone', start_url: '/' });
+		for (const size of [192, 512]) {
+			const icon = await fetch(`${base}/app-${String(size)}.png`);
+			expect(icon.headers.get('content-type')).toBe('image/png');
+			expect(Buffer.from(await icon.arrayBuffer()).readUInt32BE(16)).toBe(size);
+		}
+		expect((await fetch(`${base}/app-64.png`)).status).toBe(404);
+		expect(await (await fetch(`${base}/workflows`)).text()).toContain('rel="manifest"');
+	});
+
 	it('shows the build in flight in a detail panel: its Tickets in order, clock, cost and the Session tail', async () => {
 		status().doing({
 			kind: 'building',
