@@ -12,6 +12,8 @@ with more than one line goes in through a heredoc into `-F body=@-`.
 - **Create an issue**: `gh api -X POST repos/{owner}/{repo}/issues -f title='…' -F body=@- -f 'labels[]=…'`.
   The answer's `number` is the `#number`; its `id` is the **database id**, which
   the sub-issue and blocking calls take.
+  Work for Nightjar to build starts from `docs/guide/write-a-feature.md`: a Feature
+  file made with `nightjar create`, or a spec from `/to-spec` split by `/to-tickets`.
 - **A Ticket's body** holds what `docs/ticket-contract.md` asks: an `Acceptance criteria` checklist, its blocking links set natively (below), optional `**Model:**` and `**Effort:**` lines, and the `ready-for-agent` label. A Feature gets no Signal: the person gives it the Go.
 - **Read an issue**: `gh api repos/{owner}/{repo}/issues/<n>`, and its comments with
   `gh api repos/{owner}/{repo}/issues/<n>/comments`. Then read its state and the
@@ -68,7 +70,9 @@ either: `gh api repos/{owner}/{repo}/issues/42` answers for both, and carries a
 
 ## When a skill says "publish to the issue tracker"
 
-Create a GitHub issue, as **Create an issue** above.
+Create a GitHub issue, as **Create an issue** above. A spec is a Feature, so it
+gets no Signal label, even where the skill says to apply `ready-for-agent`: the
+person gives it the Go. Only its Tickets carry `ready-for-agent`.
 
 ## When a skill says "fetch the relevant ticket"
 
