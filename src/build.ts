@@ -24,7 +24,7 @@ import {
 	type FaultPlace,
 	type FaultRun
 } from './fault.js';
-import { pullChecksReport, testFile, untimed } from './gate.js';
+import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
@@ -46,7 +46,7 @@ import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
 import type { Env } from './git.js';
-import { stopClause, type FixStop } from './fix-stop.js';
+import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
@@ -118,6 +118,7 @@ import {
 	feedbackAnsweredSentence,
 	headline,
 	NOT_BUILT,
+	quotedOutput,
 	readStatusNote,
 	statusNoteText,
 	waitingCommentText,
@@ -388,6 +389,8 @@ type Step =
 			// the limit that ended the fix rounds, when one did
 			readonly stop?: FixStop;
 			readonly broken?: true;
+			// the failing tests the check named, once each
+			readonly failing?: readonly string[];
 	  }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
 
@@ -1803,7 +1806,10 @@ class FeatureRun {
 				tail: check.excerpt ?? check.tail,
 				rounds: fixed.rounds ?? 0,
 				...(fixed.stop === undefined ? {} : { stop: fixed.stop }),
-				...(check.broken === true ? { broken: true } : {})
+				...(check.broken === true ? { broken: true } : {}),
+				...(check.failing === undefined || check.failing.length === 0
+					? {}
+					: { failing: check.failing })
 			};
 		}
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
@@ -1916,7 +1922,8 @@ class FeatureRun {
 						tail: last.tail,
 						rounds: last.rounds,
 						...(last.stop === undefined ? {} : { stop: last.stop }),
-						...(last.broken === true ? { broken: true as const } : {})
+						...(last.broken === true ? { broken: true as const } : {}),
+						...(last.failing === undefined ? {} : { failing: last.failing })
 					}
 				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
@@ -1983,7 +1990,8 @@ class FeatureRun {
 						left,
 						red,
 						repeated: last.kind === 'repeated' ? last.why : null,
-						name: (n) => tracker.reference(n).text
+						name: (n) => tracker.reference(n).text,
+						lone: this.feature.lone === true
 					})
 				: null;
 		const handedFor =
@@ -2055,10 +2063,12 @@ class FeatureRun {
 		let ask: { readonly signal: 'needsInfo' | 'human'; readonly ask: Ask } | null = null;
 		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
+			const branch = this.tree.at.branch;
 			const next = featureAfterRunStep(this.setup.signals, {
 				waiting: left.length > 0,
 				red: red !== null,
-				broken: red?.broken === true
+				broken: red?.broken === true,
+				check: { command: this.setup.check, branch }
 			});
 			const why = red
 				? `the check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}`
@@ -2067,14 +2077,25 @@ class FeatureRun {
 					: waits;
 			this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 			this.note({ kind: 'handed', to: 'needsInfo', why });
-			const failing = red
-				? `The check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}.\n\n`
-				: '';
+			const failed =
+				red === null
+					? ''
+					: whatFailed({
+							check: this.setup.check,
+							branch,
+							broken: red.broken === true,
+							ticket: hash(red.ticket),
+							title: this.tickets.find((t) => t.id === red.ticket)?.title,
+							failing: red.failing ?? [],
+							output: red.tail
+						});
+			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
+			const waitingPart = red === null || left.length > 0 ? waitingList(left) : '';
 			ask = {
 				signal: 'needsInfo',
 				ask: {
 					sentence: stopped,
-					cause: `${repeated}${failing}${waitingList(left)}`,
+					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
 					// the pull request body holds the check's output, or the list of waiting Tickets
 					pull: {
 						url: pull.url,
@@ -4160,17 +4181,17 @@ function stoppedSentence(o: {
 	readonly repeated: string | null;
 	// how a Ticket is named
 	readonly name: (id: ItemId) => string;
+	// a Lone issue is its own Ticket, so the sentence names none
+	readonly lone?: boolean;
 }): string {
 	if (o.red !== null) {
-		const after = `Stopped after ${o.name(o.red.ticket)}:`;
-		if (o.red.broken === true) return `${after} the check could not run.`;
+		const after = o.lone === true ? '' : ` after Ticket ${o.name(o.red.ticket)}`;
+		if (o.red.broken === true) return `The check could not run${after}.`;
 		// a limit that ended the rounds is named, as the person must know which one to change
-		if (o.red.stop !== undefined) return `${after} the check fails; ${stopClause(o.red.stop)}.`;
-		const ran =
-			o.red.rounds === 0
-				? 'no fix round ran'
-				: `${plural(o.red.rounds, 'fix round')} did not mend it`;
-		return `${after} the check fails, and ${ran}.`;
+		if (o.red.stop !== undefined)
+			return `The check still fails${after}. ${stopSentence(o.red.stop)}`;
+		if (o.red.rounds === 0) return `The check fails${after}, and no fix round ran.`;
+		return `The check still fails${after}, and ${plural(o.red.rounds, 'fix round')} did not mend it.`;
 	}
 	if (o.repeated !== null) return `Stopped: Tickets keep failing: ${clause(o.repeated)}.`;
 	const named = o.left.map((w) => o.name(w.id)).join(', ');
@@ -4198,6 +4219,38 @@ const pausedSentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.sli
 
 const BLOCKED_FROM_OUTSIDE =
 	", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";
+
+// The most failing tests the comment names; more are counted, and the pull request lists them.
+const MOST_FAILING = 5;
+
+// A name as inline code, whatever backticks it holds.
+const inlineCode = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
+
+// What failed, for the comment that hands a red check to a person: the command, the branch and the Ticket it failed after, so they can run it themselves; the failing tests the check named; and the end of its output, so the notification alone shows the failure, though the pull request holds more.
+function whatFailed(o: {
+	readonly check: string;
+	readonly branch: string;
+	readonly broken: boolean;
+	readonly ticket: string;
+	readonly title: string | undefined;
+	readonly failing: readonly string[];
+	readonly output: string;
+}): string {
+	const ticket = o.title === undefined ? o.ticket : `${o.ticket}, “${o.title}”`;
+	const lines = [
+		`**What failed**\n\n${inlineCode(o.check)} ${o.broken ? 'could not run' : 'fails'} on the branch ${inlineCode(o.branch)} after Nightjar built ${ticket}.`
+	];
+	if (o.failing.length > 0) {
+		const more = o.failing.length - MOST_FAILING;
+		const named = o.failing.slice(0, MOST_FAILING).map((t) => `- ${inlineCode(t)}`);
+		if (more > 0) named.push(`- and ${String(more)} more, listed in the pull request`);
+		lines.push(`Failing tests (${String(o.failing.length)}):\n\n${named.join('\n')}`);
+	}
+	// the failing tests are listed above, so only the end of the output is quoted
+	const quoted = quotedOutput(outputEndOf(o.output));
+	if (quoted !== '') lines.push(quoted);
+	return lines.join('\n\n');
+}
 
 // `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host.
 function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = hash): string {
@@ -4260,10 +4313,10 @@ function pullBody(p: {
 	} else if (p.red) {
 		const still =
 			p.red.stop === undefined
-				? 'still fails after the fix rounds'
-				: `still fails: ${stopClause(p.red.stop)}`;
+				? 'still fails after the fix rounds:'
+				: `still fails. ${stopSentence(p.red.stop)}`;
 		parts.push(
-			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` ${still}:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	}
 	if (p.flaky.length > 0) {

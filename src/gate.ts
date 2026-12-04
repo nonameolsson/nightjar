@@ -320,6 +320,9 @@ function report(lines: readonly string[], found: Found, saved: string | undefine
 }
 
 // Short, for a person reading the draft at a glance (#442).
+// The line an excerpt's end of the output starts under.
+const END_OF_OUTPUT = 'End of the output';
+
 function excerpt(lines: readonly string[], found: Found): string {
 	const parts: string[] = [];
 	if (found.red.length > 0) parts.push(`Red: ${found.red.join(', ')}`);
@@ -332,8 +335,17 @@ function excerpt(lines: readonly string[], found: Found): string {
 		);
 	}
 	const cut = lines.length > TAIL ? ` (last ${String(TAIL)} lines)` : '';
-	parts.push(`End of the output${cut}:\n${lines.slice(-TAIL).map(clip).join('\n')}`);
+	parts.push(`${END_OF_OUTPUT}${cut}:\n${lines.slice(-TAIL).map(clip).join('\n')}`);
 	return parts.join('\n\n');
+}
+
+// What an excerpt quotes of the output after its red stages, failing tests and files, for a place that names those itself; the whole text when it is no excerpt of a gate report.
+export function outputEndOf(excerpt: string): string {
+	const at = excerpt.lastIndexOf(`\n\n${END_OF_OUTPUT}`);
+	const from = at >= 0 ? at + 2 : excerpt.startsWith(END_OF_OUTPUT) ? 0 : -1;
+	if (from < 0) return excerpt;
+	const line = excerpt.indexOf('\n', from);
+	return line < 0 ? '' : excerpt.slice(line + 1);
 }
 
 // Where a Pull check failed, such as `job test, step Run npm test`; empty when the Code host names neither.

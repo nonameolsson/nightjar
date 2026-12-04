@@ -1,5 +1,5 @@
 // What a view says of one Logbook decision: one line, and what it folds beneath it. Plain text; a Signal's name and a command sit in backticks, which the page sets as code.
-import { stopClause } from './fix-stop.js';
+import { stopSentence } from './fix-stop.js';
 import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { LogbookEntry, OwedWrite } from './logbook.js';
 import { AXIS_NAMES, problemText, SKIPPED_TEXT, type IssueFixer } from './prompt.js';
@@ -178,10 +178,8 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'baseRun':
 			return baseRunText(entry);
-		case 'fixStopped': {
-			const clause = stopClause(entry);
-			return { line: `${clause.charAt(0).toUpperCase()}${clause.slice(1)}` };
-		}
+		case 'fixStopped':
+			return { line: stopSentence(entry).slice(0, -1) };
 		case 'thrownAway':
 			return {
 				line: `${entry.branch === null ? 'Thrown away, leaving nothing' : `Thrown away onto ${entry.branch}`}${why(entry.why)}`

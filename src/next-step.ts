@@ -62,14 +62,25 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 
 export function featureAfterRunStep(
 	n: SignalNames,
-	why: { readonly waiting: boolean; readonly red: boolean; readonly broken?: boolean }
+	why: {
+		readonly waiting: boolean;
+		readonly red: boolean;
+		readonly broken?: boolean;
+		// the check command and the Feature's branch, so a red check's step says what to run where
+		readonly check?: { readonly command: string; readonly branch: string };
+	}
 ): NextStep {
+	const fixRed =
+		why.check === undefined
+			? 'Fix the failing check on the branch.'
+			: `Run ${tag(why.check.command)} on the branch ${tag(why.check.branch)}, fix what fails, and push the fix to that branch.`;
+	const red = why.red && why.broken !== true;
 	const todo = [
 		...(why.red
 			? [
 					why.broken === true
 						? "Make the check run in the Feature's worktree, such as installing its dependencies there."
-						: 'Fix the failing check on the branch.'
+						: fixRed
 				]
 			: []),
 		...(why.waiting
@@ -81,7 +92,12 @@ export function featureAfterRunStep(
 	if (todo.length === 0) {
 		return ['Add a Ticket to the Feature, or close the Feature if it is done.'];
 	}
-	return [...todo, `${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch.`];
+	// the next build takes in what a person pushed to the branch (src/worktree.ts)
+	const goesOn =
+		red && why.check !== undefined
+			? 'Nightjar takes in your push and goes on from the branch.'
+			: 'Nightjar goes on from the branch.';
+	return [...todo, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
 }
 
 // The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.
