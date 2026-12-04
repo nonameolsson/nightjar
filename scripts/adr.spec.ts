@@ -39,7 +39,10 @@ describe('docs/adr', () => {
 		const dead: string[] = [];
 		for (const path of repoFiles()) {
 			if (path === 'scripts/adr.spec.ts') continue;
-			for (const [, n] of readFileSync(path, 'utf8').matchAll(/\bADR[ -](\d{4})\b/g))
+			// as `ADR 0021` in prose, and as `docs/adr/0021` in a code comment
+			for (const [, n] of readFileSync(path, 'utf8').matchAll(
+				/\b(?:ADR[ -]|docs\/adr\/)(\d{4})\b/g
+			))
 				if (!numbers.has(n ?? '')) dead.push(`${path}: ADR ${n ?? ''}`);
 		}
 		expect(dead).toEqual([]);

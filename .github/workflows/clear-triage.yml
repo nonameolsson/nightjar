@@ -1,0 +1,19 @@
+name: clear-triage
+
+# Takes needs-triage off an issue once it closes, so a settled issue never reads as waiting on a maintainer. Only needs-triage: the other triage labels double as Nightjar's Signals (src/signals.ts), which this leaves to Nightjar.
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: write
+
+jobs:
+  clear:
+    if: contains(github.event.issue.labels.*.name, 'needs-triage')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh api -X DELETE "repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/labels/needs-triage"

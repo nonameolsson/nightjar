@@ -544,7 +544,7 @@ function legendHtml(): string {
 			'<ul class="wf-legend" aria-label="Legend">' +
 				item('live', 'Building now') +
 				item('done', 'Done') +
-				item('handed', 'Handed to a person') +
+				item('handed', 'Handed back') +
 				item('failed', 'Did not pass') +
 				item('neutral', 'Started or in between') +
 				'<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>' +
@@ -606,18 +606,22 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): string {
 	);
 }
 
-// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it.
+// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
 export function standingLine(
 	parts: readonly Part[],
 	book: LogbookView,
 	liveText: string | null,
 	said: (entry: LogbookEntry) => string,
 	ring = '',
-	answer = ''
+	answer = '',
+	stranded = ''
 ): string {
 	if (liveText !== null) {
 		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
 	}
+	// a run that took the Feature ended without an outcome: it waits on the person, whatever its last decision says
+	if (stranded !== '' && parts.length > 0)
+		return `<p class="lb-standing lb-is-handed">${stateIcon('handed')}<strong>Waiting on you</strong> <span>${stranded}</span></p>`;
 	const last = [...book.items]
 		.reverse()
 		.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))

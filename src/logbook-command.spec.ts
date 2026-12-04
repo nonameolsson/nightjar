@@ -278,6 +278,20 @@ describe('nightjar logbook --session ID', () => {
 		expect(said).toContain('  Bash: npm test\n  Result:\n    all green\n  Edit: src/x.ts');
 	});
 
+	it('says Failed for a tool result the tool reported as an error, even an empty one', async () => {
+		transcript('session-1', [
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
+			results({ type: 'tool_result', tool_use_id: 't', content: '1 failed', is_error: true }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm run lint' } }),
+			results({ type: 'tool_result', tool_use_id: 't', content: '', is_error: true })
+		]);
+		record(ledgerPath(dir), ran(4, {}));
+		expect(await runNightjar(['logbook', '--session', 'session-1', '--full'], host(dir))).toBe(0);
+		expect(out.join('\n')).toContain(
+			'  Bash: npm test\n  Failed:\n    1 failed\n  Bash: npm run lint\n  Failed:'
+		);
+	});
+
 	it('prints a plain message and exits 1 for a Session with no transcript, or no Session id', async () => {
 		expect(await runNightjar(['logbook', '--session', 'nope'], host(dir))).toBe(1);
 		expect(err.join('\n')).toContain('no transcript for Session nope');
@@ -432,7 +446,7 @@ describe('nightjar logbook --session ID --follow', () => {
 		expect(err).toEqual([]);
 		expect(untimed(out.join('\n')).split('\n')).toEqual([
 			'Session session-1',
-			'The ledger has no line for this Session.',
+			'No outcome or cost was recorded for this Session.',
 			'',
 			'Reading the code',
 			'  Bash: npm test',

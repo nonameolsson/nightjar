@@ -6,20 +6,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Nightjar builds a repo's Features with nobody at the keyboard: it reads Tickets from a Tracker, has a Coding agent build each one, and opens one draft pull request per Feature on a Code host. Specced in #1, with its tickets as that issue's sub-issues.
 
-Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement calls the reviewer holds the code to: `CODING_STANDARDS.md`. UI colors and design principles: `DESIGN.md` (product context: `PRODUCT.md`). `docs/design/color-scheme.md` is the brand palette for the icon, not the page.
+Words: `GLOSSARY.md`. Use its terms exactly. Decisions: `docs/adr/`. Judgement calls the reviewer holds the code to: `CODING_STANDARDS.md`. UI colors and design principles: `DESIGN.md` (product context: `PRODUCT.md`). The user's guide: `docs/guide/`, short task pages that link into the README, which stays the full reference. `docs/design/color-scheme.md` is the brand palette for the icon, not the page.
 
 ## Build, lint, test
 
 Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise install`).
 
-- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background. Run it before a commit, except in a Nightjar Session: there the sandbox refuses the ports `ui`, `intake`, `serve` and the CLI specs open (EPERM), so run only the specs for the files you change, as `npm test -- src/build.spec.ts` (the one form `factory.json` allows: no `npx`, no pipes, no `;` or `&&`), and Nightjar runs the whole check outside the sandbox after you.
+- `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background as `npm run check > <file> 2>&1`, with nothing after it, so the task's exit code is the check's. Run it before a commit (in a Nightjar Session, see the last bullet).
 - `npm test`: every spec (Vitest). One file: `npx vitest run src/build.spec.ts`; one test: `npx vitest run src/build.spec.ts -t 'hands back a Ticket'`.
 - `npm run build`: compiles `src/` to `dist/`; `dist/cli.js` is the `nightjar` bin.
 - `npm run lint`, `npm run format`, `npm run typecheck`. Lint one file: `npx eslint src/ui.spec.ts`.
-- CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; a pre-commit hook (`.husky/`) refuses a staged file prettier or eslint rejects: fix it with `npx --no-install prettier --write <file>`. A Nightjar Session runs no hooks and may not run `npx`: there, run `npm run format` after your edits.
+- CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; a pre-commit hook (`.husky/`) refuses a staged file prettier or eslint rejects: fix it with `npx --no-install prettier --write <file>`.
 - `npm run schema`: rewrites `schema/factory.schema.json` from the zod schema in `src/config.ts`. A spec fails while the two differ.
-- `npm run ui:dev [building|two-builds|review-round|conflict-fix|fleet|many-repos|sweep|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files and stand-ins for the Tracker and the Code host (open drafts and merged pull requests), restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario). To check a change, `-- building --get /features/264` prints that route's HTML once the mock Tracker is read, and exits.
+- `npm run ui:dev [building|two-builds|review-round|conflict-fix|fleet|many-repos|sweep|idle|paused|stopped|off|shelf]`: the `nightjar ui` page over mock `.factory/` files and stand-ins for the Tracker and the Code host (open drafts and merged pull requests), restarting on each edit (`PORT` picks the port; `-- idle` picks the scenario). To check a change, `-- building --get /features/264` prints that route's HTML once the mock Tracker is read, and exits. To look at it, `.claude/skills/impeccable/scripts/impeccable shot http://127.0.0.1:<PORT>/#today --viewport 1280x800`; the page scrolls inside `#scroll`, so a full-page capture holds one viewport, and every card has a hidden copy for the drawer, so a script selects within `[data-band]` or `.mat`.
 - `npm run self -- <command>` (`-- --watch`, `-- doctor`): builds this checkout and runs it on this repo. Run Nightjar on Nightjar this way, not with a global or `npx` install: `factory.json` may already use a key that no release has yet, and a release refuses an unknown key. It runs whatever this checkout holds, not a release, so keep the checkout on an up-to-date `main` when you start it; a `--watch` run keeps the code it started with. Do not `npm link` it, which points every repo's global `nightjar` at this checkout.
+- In a Nightjar Session, run only what `factory.json`'s `allowedCommands` lists, one command per call: the specs for the files you change as `npm test -- src/build.spec.ts`, and `npm run format` after your edits, as no hook runs. `npx`, pipes, `;` and `&&` are refused. The sandbox refuses the ports `ui`, `intake`, `serve` and the CLI specs open (EPERM), so skip `npm run check`: Nightjar runs it outside the sandbox after you.
 
 ## Architecture
 
@@ -31,7 +32,11 @@ The module map is `docs/architecture.md`. The rules that are not visible from th
 - Sessions run in the sandbox (`src/settings.ts`): no network, no port. Nightjar's own `setup`, check and `serve` run outside it (`src/check.ts`, ADR 0005), so a check a Session runs can fail where Nightjar's passes.
 - A Workflow only adds Steps to the loop: it can never loosen the deny rules in `src/settings.ts`.
 - Specs use placeholder repo names (`o/app`); `scripts/leak-check.spec.ts` rejects a real one, even from a ticket mockup.
-- A fresh worktree has no `node_modules`: run `npm install` before `npm run check`.
+- A fresh worktree has no `node_modules`: run `npm install` before `npm run check`. For a quick merge or commit in a temporary worktree, `ln -s <main checkout>/node_modules node_modules` instead, so the pre-commit hook runs.
+
+## Keeping docs current
+
+A change that alters what a user or contributor sees (a command, a `factory.json` key, a Signal, a page of `nightjar ui`, a module's role) ships with its docs in the same pull request. Revise the page that describes it, or add a section when none does: the README (the full reference), the matching page in `docs/guide/`, `docs/architecture.md` for a module-map change, `docs/custom-adapters.md` or `docs/ticket-contract.md` for adapter and ticket changes, and `GLOSSARY.md` for a new term. A decision worth keeping gets an ADR. Before finishing, grep the docs for the old name or behaviour and update every hit.
 
 ## Agent skills
 
@@ -45,7 +50,7 @@ The skills in `.claude/skills/` change only through a reviewed pull request; Imp
 
 ### Issue tracker
 
-GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person asks why a Feature's build went wrong, or asks you to rebase or fix a Feature's branch, see `docs/agents/diagnosing-a-build.md`.
+GitHub Issues (`nonameolsson/nightjar`) via `gh api` (REST); `gh issue` and `gh pr` fail in a cloud session. Use `gh api` over the GitHub MCP tools, whose issue reads return every body in full. Before reading or writing an issue, see `docs/agents/issue-tracker.md`: it says how to tell whether a pull request already built it. When a person shows a `nightjar ui` page or asks why a Feature or one of its Sessions stopped, failed or went wrong, or asks you to rebase or fix its branch, see `docs/agents/diagnosing-a-build.md`.
 
 ### Model and effort
 

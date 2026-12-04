@@ -7,6 +7,8 @@ export type SessionMode = 'summary' | 'full';
 export interface SessionLine {
 	readonly kind: 'text' | 'tool' | 'result';
 	readonly text: string;
+	// a result the tool reported as an error (a command that exited non-zero, an edit that did not apply); set only when true
+	readonly failed?: true;
 }
 
 // a tool call is cut to this many characters so it stays one line
@@ -36,7 +38,10 @@ const ToolUse = z.looseObject({
 	name: z.string(),
 	input: z.record(z.string(), z.unknown()).optional()
 });
-const ToolResult = z.looseObject({ content: z.unknown().optional() });
+const ToolResult = z.looseObject({
+	content: z.unknown().optional(),
+	is_error: z.boolean().optional()
+});
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -88,7 +93,10 @@ function shown(raw: string, mode: SessionMode): SessionLine[] {
 		} else if (type === 'user' && block.type === 'tool_result') {
 			const got = ToolResult.safeParse(block);
 			const text = got.success ? resultText(got.data.content).trim() : '';
-			if (text !== '') out.push({ kind: 'result', text: cut(text, RESULT_MAX) });
+			const failed = got.success && got.data.is_error === true;
+			// an empty result says nothing, but an empty failure still says the call failed
+			if (text === '' && !failed) continue;
+			out.push({ kind: 'result', text: cut(text, RESULT_MAX), ...(failed ? { failed } : {}) });
 		}
 	}
 	return out;

@@ -269,11 +269,20 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed
+// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result.
 function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
 	const lines = steps.flatMap(([text, command, output = 'ok']) => {
-		const call = { type: 'tool_use', name: 'Bash', input: { command } };
-		const result = { type: 'tool_result', tool_use_id: 't', content: `$ ${command}\n${output}` };
+		const edit = command.startsWith('edit ') ? command.slice(5) : null;
+		const call =
+			edit === null
+				? { type: 'tool_use', name: 'Bash', input: { command } }
+				: { type: 'tool_use', name: 'Edit', input: { file_path: edit } };
+		const result = {
+			type: 'tool_result',
+			tool_use_id: 't',
+			content: edit === null ? `$ ${command}\n${output}` : output,
+			is_error: /FAIL|error|fatal/.test(output)
+		};
 		return [
 			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
 			{ type: 'assistant', message: { content: [call] } },
@@ -298,9 +307,10 @@ transcript('s-271-1', [
 	],
 	[
 		'The page size cut the selection; selecting across pages.',
-		'npm test -- table',
-		' Tests  42 passed'
+		'edit src/table.ts',
+		'The file src/table.ts has been updated.'
 	],
+	['Running the table specs again.', 'npm test -- table', ' Tests  42 passed'],
 	['Committing Ticket 1.', 'git commit -m "Bulk edit: select rows"']
 ]);
 transcript('s-271-2', [
@@ -847,6 +857,15 @@ tracker
 	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
 if (scenario === 'preflight-stopped')
 	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
+// the Feature a run is building carries the working Signal. In `stopped` its run is gone and nothing took the Signal off, so the page finds it Stranded and shows it in Waiting on you.
+if (
+	scenario === 'building' ||
+	scenario === 'two-builds' ||
+	scenario === 'stopped' ||
+	scenario === 'review-round' ||
+	scenario === 'conflict-fix'
+)
+	tracker.add({ id: '272', title: 'Custom <views>', assignees: ['ann'], signals: ['working'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
 if (scenario === 'shelf') {
 	for (let i = 1; i <= SHELF_MAX + 7; i += 1) {
@@ -882,7 +901,12 @@ if (
 			'npm test -- views',
 			' FAIL  src/views.spec.ts > lists views by name\n  expected "Mine" before "Team"\n Tests  1 failed | 18 passed'
 		],
-		['Sorting by name, not by date.', 'npm test -- views', ' Tests  19 passed (19)'],
+		[
+			'Sorting by name, not by date.',
+			'edit src/views.ts',
+			'The file src/views.ts has been updated.'
+		],
+		['Running the views specs again.', 'npm test -- views', ' Tests  19 passed (19)'],
 		['The list renders; now the share links.', 'npm run lint', '0 problems']
 	]);
 	transcript('s-272-1', [

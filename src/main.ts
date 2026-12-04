@@ -69,10 +69,11 @@ import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
 import { readTrackerAccount } from './tracker-account.js';
-import { StatusFile, statusPath, type Named } from './status.js';
+import { readStatus, StatusFile, statusPath, type Named } from './status.js';
+import { pidAlive } from './status-reader.js';
 import { watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
-import { openWorktree, worktreesFor } from './worktree.js';
+import { branchPushed, openWorktree, worktreesFor } from './worktree.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
@@ -248,6 +249,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const spend = spendOver(runLedgers({ homeRoot: root, homeDir, roots }));
 	// who the run builds as, for a client to check; a read that fails writes none and the run goes on
 	const trackerAccount = await readTrackerAccount(adapters.tracker);
+	// the run before's process, read before this run writes the file: it judges a Stranded Feature whose Logbook start names none
+	const lastPid = readStatus(statusPath(root))?.pid ?? null;
 	// each repo's status.json says its own spend and builds, and the run's state
 	const status = new RunStatus(
 		root,
@@ -530,6 +533,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(publish === null ? {} : { publish }),
 		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
 		slots: slotsFor(args.parallel, ready.person),
+		alive: pidAlive,
+		pid: process.pid,
+		lastPid,
+		branchPushed: (branch) => branchPushed(root, branch, ready.env),
 		...(args.mode === 'watch' ? { newer: await startStale(realSeams(PACKAGE_DIR, ready.env)) } : {})
 	};
 
@@ -570,7 +577,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				runSay(`ports ${lease.ports}`);
 			}
 			try {
-				// a Feature with a red draft is fixed, not built: it holds no Go by now
+				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
 				if (fixed !== null) return ended(revisitExit(fixed));
 				let refusal: string | null;

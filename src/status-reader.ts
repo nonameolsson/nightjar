@@ -27,6 +27,7 @@ import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { everyLogbook } from './logbook-reader.js';
 import { renderSession } from './session-render.js';
 import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
+import { lastRunOf, type LastRun } from './stranded.js';
 import {
 	buildsOf,
 	featureStart,
@@ -77,6 +78,8 @@ export interface FactoryView {
 	readonly completed: readonly Completed[];
 	// each Feature's marks from its Logbook and the ledger, which with `completed` give its History; absent in a hand-made view
 	readonly marks?: ReadonlyMap<ItemId, readonly Mark[]>;
+	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0024): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
+	readonly unended?: ReadonlyMap<ItemId, LastRun>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
 	readonly featureCostUsd: number;
 	// how each stage went on the latest run of a Feature the Preflight stopped, which ends in no pull request and no failure and so is in no `completed` run; a Feature stands here until a later Session of it is recorded; absent when none is, and in a hand-made view
@@ -190,6 +193,31 @@ function marksOf(
 	return marks;
 }
 
+// The runs that began and never ended: each Feature's last Logbook run with no end, whose process is gone. The process is the one its start names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
+function unendedIn(
+	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
+	status: Status | null,
+	alive: (pid: number) => boolean
+): Map<ItemId, LastRun> {
+	const runs = new Map<ItemId, LastRun>();
+	for (const [feature, entries] of books) {
+		const run = lastRunOf(entries);
+		if (run === null || run.endedAt !== null) continue;
+		const pid = run.pid ?? status?.pid ?? null;
+		if (pid !== null && alive(pid)) continue;
+		runs.set(feature, { ...run, pid, pushed: false });
+	}
+	return runs;
+}
+
+// The Features with a run that began here and never ended, and that no live process holds, read from the repo root's .factory/: the ones the page asks the Tracker about.
+export function unendedRuns(
+	root: string,
+	alive: (pid: number) => boolean = pidAlive
+): Map<ItemId, LastRun> {
+	return unendedIn(everyLogbook(root), readStatus(statusPath(root)), alive);
+}
+
 // What a view shows, read from the repo root's .factory/ and nothing else.
 export function readFactory(root: string, options: ReadOptions = {}): FactoryView {
 	const status = readStatus(statusPath(root));
@@ -223,11 +251,13 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const oldest = builds[0];
 	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
+	const unended = unendedIn(books, status, alive);
 	return {
 		status,
 		builds,
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		marks: marksOf(books, spent),
+		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,
 		...(oldest?.cost === undefined ? {} : { featureCost: oldest.cost }),
 		...(oldest?.stages === undefined ? {} : { featureStages: oldest.stages }),
