@@ -378,6 +378,11 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log li { overflow-wrap: anywhere; }
 .log > li { padding: 10px 0; }
 .log > li + li { border-top: 1px solid var(--line); }
+.log > li.say { padding-left: 22px; position: relative; }
+.log > li.say::before { background: var(--gray); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; left: 7px; position: absolute; top: 20px; transform: translate(-50%, -50%); width: 6px; }
+.log > li.say.changed::before { background: var(--built); height: 10px; width: 10px; }
+.log.live > li.say:last-child:not(.failed)::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); height: 11px; width: 11px; }
+.log > li.say.failed::before { background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--fault) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat, linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--fault) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat; border: 1.5px solid var(--fault); height: 11px; width: 11px; }
 .log .say > p { line-height: 1.5; margin: 0; max-width: 72ch; text-wrap: pretty; }
 .log .calls { margin-top: 2px; }
 .log .say.cont > .calls { margin-top: 0; }
@@ -387,14 +392,18 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .log summary:hover { color: var(--ink); }
 .log summary small { font-size: inherit; }
-.log summary small::before { content: "·"; margin-right: 6px; }
+.log summary small::before, .log summary em::before { color: var(--muted); content: "·"; margin-right: 6px; }
+.log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .log .calls > ol { margin: 2px 0 4px; padding-left: 13px; }
 .log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
 .log .call b { color: var(--ink); font-weight: 600; }
+.log .call.change b { color: var(--built); }
 .log .out { padding-left: 13px; }
 .log .out summary { font-size: 11.5px; min-height: 20px; }
 .log pre { margin: 2px 0 6px; max-height: 24rem; }
+.log .out.failed summary { color: var(--fault); }
+.log .out.failed pre { background: color-mix(in oklab, var(--fault) var(--tint), var(--bg)); border-color: color-mix(in oklab, var(--fault) var(--edge), var(--bg)); color: var(--ink); }
 .book { margin: 12px 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }

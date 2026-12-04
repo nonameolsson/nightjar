@@ -3270,10 +3270,11 @@ describe('nightjar ui Session page', () => {
 		]);
 		const page = rendered('sess-1');
 		expect(page).toContain(
-			'<li class="say"><p>Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
+			'<li class="say changed"><p>Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
 		);
 		expect(page).toContain('<li class="call" data-tool="Bash"><b>Bash</b> npm test</li>');
-		expect(page).toContain('<li class="call" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
+		// a call that changes a file is marked so: its move gets Done's green disc
+		expect(page).toContain('<li class="call change" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
 		// the folds are closed <details> the keyboard opens: nothing says `open`
 		expect(page).toContain(
 			'<li class="out"><details><summary>Output <small>2 lines</small></summary><pre>3 passed\n1 failed</pre></details></li>'
@@ -3283,6 +3284,34 @@ describe('nightjar ui Session page', () => {
 		expect(where('Reading')).toBeLessThan(where('</b> npm test'));
 		expect(where('</b> npm test')).toBeLessThan(where('3 passed'));
 		expect(where('3 passed')).toBeLessThan(where('</b> src/x.ts'));
+	});
+
+	it('marks a move whose call failed, says how many failed, and folds the output as failed', () => {
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'Running the specs' }),
+			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
+			{
+				type: 'user',
+				message: {
+					content: [{ type: 'tool_result', tool_use_id: 't', content: '1 failed', is_error: true }]
+				}
+			},
+			assistant({ type: 'tool_use', name: 'Edit', input: { file_path: 'src/x.ts' } }),
+			assistant({ type: 'text', text: 'Reading' }),
+			assistant({ type: 'tool_use', name: 'Read', input: { file_path: 'src/x.ts' } })
+		]);
+		const page = rendered('sess-1');
+		// a failure outweighs a change: the move is marked failed, not changed
+		expect(page).toContain(
+			'<li class="say failed"><p>Running the specs</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small> <em>1 failed</em></summary>'
+		);
+		expect(page).toContain(
+			'<li class="out failed"><details><summary>Failed <small>1 line</small></summary><pre>1 failed</pre></details></li>'
+		);
+		// a move that only read is left unmarked: the grey dot
+		expect(page).toContain('<li class="say"><p>Reading</p>');
+		// a page that is not followed marks no move as the one being worked on
+		expect(page).not.toContain('class="log live"');
 	});
 
 	it('says what the ledger has of the Session: Feature, Ticket, kind, outcome, cost and duration', () => {
@@ -3729,8 +3758,10 @@ describe('nightjar ui Session page', () => {
 			const appended: string[] = [];
 			const scroller = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
 			const head = { innerHTML: 'old' };
+			const marks = new Set(['live']);
 			const log = {
 				children: [] as unknown[],
+				classList: { remove: (c: string) => marks.delete(c) },
 				insertAdjacentHTML: (_where: string, html: string) => {
 					appended.push(html);
 					log.children.push({});
@@ -3800,8 +3831,11 @@ describe('nightjar ui Session page', () => {
 			timers[0]?.();
 			expect(urls[1]).toBe('/sessions/sess-1/events?from=3');
 			// the last event closes the stream, and a close after it is not asked for again
+			// while it runs, the newest move is marked as the one being worked on
+			expect(marks.has('live')).toBe(true);
 			send({ items: '', next: 3, done: true });
 			expect(closed).toBe(2);
+			expect(marks.has('live')).toBe(false);
 			failed?.();
 			expect(timers).toHaveLength(1);
 		});

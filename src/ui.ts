@@ -3008,11 +3008,23 @@ const tally = (fold) => {
 	const each = [];
 	for (const [name, c] of counts) { n += c; each.push(c === 1 ? name : name + ' ×' + c); }
 	const summary = fold.querySelector('summary');
-	if (n === 0) { summary.textContent = 'Output'; return; }
-	summary.textContent = n + ' tool ' + (n === 1 ? 'call' : 'calls') + ' ';
-	const small = document.createElement('small');
-	small.textContent = each.join(', ');
-	summary.append(small);
+	const failed = fold.querySelectorAll('li.out.failed').length;
+	summary.textContent = n === 0 ? 'Output' : n + ' tool ' + (n === 1 ? 'call' : 'calls') + ' ';
+	if (n > 0) {
+		const small = document.createElement('small');
+		small.textContent = each.join(', ');
+		summary.append(small);
+	}
+	if (failed > 0) {
+		const em = document.createElement('em');
+		em.textContent = failed + ' failed';
+		summary.append(' ', em);
+	}
+};
+// a move's mark, as the server's moveMark gives it
+const mark = (move) => {
+	move.classList.toggle('failed', move.querySelector('li.out.failed') !== null);
+	move.classList.toggle('changed', !move.classList.contains('failed') && move.querySelector('li.call.change') !== null);
 };
 // calls that came before the Coding agent next spoke belong to the move already on the page
 const join = (before) => {
@@ -3023,6 +3035,7 @@ const join = (before) => {
 	if (into) { into.querySelector('ol').append(...work.querySelector('ol').children); tally(into); }
 	else before.append(work);
 	cont.remove();
+	mark(before);
 };
 const follow = () => {
 	const source = new EventSource(panels.dataset.events + '?from=' + next);
@@ -3034,7 +3047,7 @@ const follow = () => {
 		next = got.next;
 		none.hidden = log.children.length > 0;
 		if (stay) toEnd();
-		if (got.done) { ended = true; source.close(); }
+		if (got.done) { ended = true; log.classList.remove('live'); source.close(); }
 	};
 	// a dropped stream is asked for again from the line the page has reached, never from the one it was drawn with
 	source.onerror = () => {
@@ -3136,7 +3149,18 @@ function toolName(text: string): string {
 	return at === -1 ? text : text.slice(0, at);
 }
 
-// What a fold of tool calls says while closed: how many, then each tool and its count in the order first used ("3 tool calls · Bash ×2, Edit"; the dot is the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
+// The tools whose call changes a file in the worktree: a move with one is marked as Done's green disc.
+const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+
+// How a move is marked in the log's gutter, in the Logbook's marks: a red ring with a cross where a call failed, a green disc where it changed a file, else a grey dot. The move the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
+function moveMark(calls: readonly SessionView['lines'][number][]): string {
+	if (calls.some((c) => c.failed === true)) return ' failed';
+	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
+		return ' changed';
+	return '';
+}
+
+// What a fold of tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
 function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
 	const counts = new Map<string, number>();
 	for (const call of calls) {
@@ -3145,21 +3169,28 @@ function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
 		counts.set(name, (counts.get(name) ?? 0) + 1);
 	}
 	const n = [...counts.values()].reduce((a, b) => a + b, 0);
-	if (n === 0) return 'Output';
+	const failed = calls.filter((c) => c.failed === true).length;
+	const bad = failed === 0 ? '' : ` <em>${String(failed)} failed</em>`;
+	if (n === 0) return `Output${bad}`;
 	const each = [...counts]
 		.map(([name, c]) => escape(c === 1 ? name : `${name} ×${String(c)}`))
 		.join(', ');
-	return `${String(n)} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>`;
+	return `${String(n)} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>${bad}`;
 }
 
 function callItem(line: SessionView['lines'][number]): string {
 	if (line.kind === 'tool') {
 		const name = toolName(line.text);
 		const rest = line.text.slice(name.length + 2);
-		return `<li class="call" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
+		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
+		return `<li class="call${change}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
 	}
 	const count = line.text.split('\n').length;
-	return `<li class="out"><details><summary>Output <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${escape(line.text)}</pre></details></li>`;
+	const lines = `<small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small>`;
+	if (line.failed === true) {
+		return `<li class="out failed"><details><summary>Failed ${lines}</summary><pre>${escape(line.text)}</pre></details></li>`;
+	}
+	return `<li class="out"><details><summary>Output ${lines}</summary><pre>${escape(line.text)}</pre></details></li>`;
 }
 
 // The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
@@ -3178,7 +3209,7 @@ function transcriptItems(lines: SessionView['lines']): string {
 				calls.length === 0
 					? ''
 					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
-			return `<li class="${text === null ? 'say cont' : 'say'}">${said}${work}</li>`;
+			return `<li class="say${text === null ? ' cont' : ''}${moveMark(calls)}">${said}${work}</li>`;
 		})
 		.join('');
 }
@@ -3218,7 +3249,7 @@ export function sessionPage(
 			links
 		);
 	}
-	const log = `<ol class="log" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
+	const log = `<ol class="log live" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
