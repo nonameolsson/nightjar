@@ -24,6 +24,8 @@ with more than one line goes in through a heredoc into `-F body=@-`.
   Lead with what you find, and read it again before you act on the issue.
 - **List issues**: `gh api 'repos/{owner}/{repo}/issues?state=open&labels=<label>' --jq '[.[] | select(.pull_request | not) | {number, title, labels: [.labels[].name]}]'`.
   This endpoint returns pull requests too; the `select` drops them.
+- **Search issues**: `gh api -X GET search/issues -f q='repo:{owner}/{repo} is:issue is:open <terms>' --jq '.items[] | "#\(.number) \(.title)"'`.
+  The query needs `is:issue` or `is:pull-request`, or GitHub answers HTTP 422; `{owner}/{repo}` is not filled in inside `q`, so write the repo out.
 - **Make an issue a sub-issue of a parent**: `gh api -X POST repos/{owner}/{repo}/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`.
   List them, one line each, with `gh api repos/{owner}/{repo}/issues/<parent>/sub_issues --jq '.[] | "#\(.number) \(.state) \(.title)"'`;
   without `--jq` it returns every sub-issue's whole body.
