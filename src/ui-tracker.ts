@@ -425,7 +425,7 @@ export async function openPageTracker(
 function sweepCodeHosts(
 	home: string,
 	own: SweepCodeHost,
-	sibling: ((repo: string) => { readonly codeHost: CodeHost }) | undefined
+	sibling: ((repo: string) => { readonly codeHost: () => CodeHost }) | undefined
 ): (repo: string) => SweepCodeHost | undefined {
 	const made = new Map<string, SweepCodeHost | undefined>();
 	return (repo) => {
@@ -434,7 +434,8 @@ function sweepCodeHosts(
 		if (full === null || sibling === undefined) return undefined;
 		const key = full.toLowerCase();
 		if (!made.has(key)) {
-			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost;
+			// its open list and release state only, which no trusted check bears on, so its factory.json is not read
+			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost();
 			made.set(key, {
 				...shareOpenPulls(codeHost),
 				...(codeHost.releaseState === undefined

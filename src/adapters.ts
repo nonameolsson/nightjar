@@ -58,7 +58,8 @@ export interface Adapters {
 
 // Another repo of the Home repo's project on its Code host.
 export interface SiblingRepo {
-	readonly codeHost: CodeHost;
+	// the repo's Code host, trusting the checks the repo's own factory.json `own` names in codeHost.trustedChecks; left out, the Code host's default ones
+	readonly codeHost: (own?: Config) => CodeHost;
 	// what the ledger names the repo by
 	readonly repo: string;
 	// the repo as a Feature's `**Repo:**` line names it in full
@@ -250,7 +251,8 @@ const CODE_HOSTS: {
 		const linked = t.organization !== undefined && sameName(t.organization, organization);
 		const referencesAs: ReferencesAs = linked ? 'work items' : 'text';
 		const api = m.azureDevOps(organization);
-		const hostOf = (name: string) =>
+		// trustedChecks is each repo's own; trusted agrees across them, as the Tracker they share reads it (docs/adr/0022)
+		const hostOf = (name: string, trustedChecks: readonly string[] | undefined) =>
 			new AzureReposCodeHost(
 				api,
 				{
@@ -258,11 +260,11 @@ const CODE_HOSTS: {
 					repo: name,
 					referencesAs,
 					trusted: m.config.trusted,
-					trustedChecks: spec.trustedChecks
+					trustedChecks
 				},
 				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
 			);
-		const codeHost = hostOf(repo);
+		const codeHost = hostOf(repo, spec.trustedChecks);
 		// Azure Repos reads #N as a work item of its own organization, so any other Ticket is named by its page
 		const page = t.page;
 		const fit = linked
@@ -271,7 +273,10 @@ const CODE_HOSTS: {
 				? null
 				: (r: TicketReference) => ({ ...r, text: page(r.id) });
 		const sibling = (name: string): SiblingRepo => ({
-			codeHost: hostOf(name),
+			codeHost: (own) => {
+				const theirs = own?.codeHost;
+				return hostOf(name, theirs?.type === 'azure-devops' ? theirs.trustedChecks : undefined);
+			},
 			repo: `${organization}/${project}/${name}`,
 			repoName: `${organization}/${project}/${name}`,
 			// in the form origin is in, so the login that fetches the Home repo fetches this one; else where the Code host pushes

@@ -241,7 +241,7 @@ One thing the Coding agent does in a Session: a stretch of its own words, or one
 _Avoid_: step, event, span, action, turn
 
 **Home repo**:
-The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these; each repo still sets its own check, setup, Workflows and Model defaults.
+The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these (the `featureType` and trusted logins without regard to case, the logins in any order); each repo still sets its own check, setup, Workflows, Model defaults and `codeHost.trustedChecks`, which belong to its own Code host.
 _Avoid_: main repo, root repo, primary repo
 
 **Build**:
