@@ -6,6 +6,7 @@ import { STOP_CAUSES } from './fix-stop.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
+import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
 import type { ItemId } from './tracker.js';
 
 // `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
@@ -71,6 +72,26 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch
 	z.object({ kind: z.literal('ticketBuilt'), commit: z.string() }),
+	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it.
+	z.object({
+		kind: z.literal('take'),
+		take: z.number(),
+		of: z.number(),
+		model: z.string().nullable(),
+		outcome: z.enum(TAKE_OUTCOMES),
+		why: z.string().optional(),
+		rounds: z.number(),
+		lines: z.number(),
+		branch: z.string().nullable()
+	}),
+	// the Take whose commit became the Ticket's, and the rule that picked it: `judge` with the judge's `reason`, else the fixed rule's, with `unjudged`, why the judge left the pick to it, when a judge ran
+	z.object({
+		kind: z.literal('picked'),
+		take: z.number(),
+		rule: z.enum(PICK_RULES),
+		reason: z.string().optional(),
+		unjudged: z.string().optional()
+	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`
 	z.object({
 		kind: z.literal('checkRed'),

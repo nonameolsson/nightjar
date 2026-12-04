@@ -32,6 +32,50 @@ describe('decisionText', () => {
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
+				{
+					kind: 'take',
+					take: 2,
+					of: 3,
+					model: 'sonnet',
+					outcome: 'green',
+					rounds: 1,
+					lines: 12,
+					branch: 'factory/1-x-take-2-2'
+				},
+				'Take 2 of 3 on sonnet: green, 1 fix round, 12 changed lines, kept on factory/1-x-take-2-2'
+			],
+			[
+				{
+					kind: 'take',
+					take: 3,
+					of: 3,
+					model: null,
+					outcome: 'notStarted',
+					why: 'the daily limit',
+					rounds: 0,
+					lines: 0,
+					branch: null
+				},
+				'Take 3 of 3 on the default model: not started: the daily limit'
+			],
+			[
+				{ kind: 'picked', take: 2, rule: 'fixRounds' },
+				'Take 2 picked: of the green Takes, it needed the fewest fix rounds'
+			],
+			[
+				{ kind: 'picked', take: 3, rule: 'judge', reason: 'It tests the escape.' },
+				'Take 3 picked: the judge picked it: It tests the escape'
+			],
+			[
+				{
+					kind: 'picked',
+					take: 1,
+					rule: 'fixRounds',
+					unjudged: 'it failed: it answered in a shape not known'
+				},
+				'Take 1 picked: of the green Takes, it needed the fewest fix rounds. The judge left the pick to the fixed rule: it failed: it answered in a shape not known'
+			],
+			[
 				{ kind: 'checkRed', report: 'lint: 1 problem', round: 2, rounds: 3 },
 				'Check red, so fix round 2 of 3',
 				'Gate report: lint: 1 problem'

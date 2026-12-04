@@ -23,8 +23,12 @@ One buildable child of a Feature, built as one commit.
 _Avoid_: sub-issue, task, story
 
 **Ticket contract**:
-What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults.
+What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults, and a Takes line.
 _Avoid_: ticket format, template
+
+**Take**:
+One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line; the green Take that wins the pick (docs/adr/0027) becomes the Ticket's commit, and each other Take stays on its side branch. Among two or more green Takes the judge picks: one read-only Session, run as the Review is, that sees each green Take only as its diff and names the winner with its reason; when it gives no such answer, a fixed rule picks.
+_Avoid_: attempt (a failed build's side branch), try (a retry after a passing fault), retry (a Fleet action), rival, candidate
 
 **Build order**:
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.

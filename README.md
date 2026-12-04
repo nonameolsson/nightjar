@@ -203,7 +203,7 @@ A full one:
 | `workflows`, `defaultWorkflow` | no | Work the repo adds to the build loop: see [Workflows](#workflows). A Feature picks a Workflow with a `**Workflow:**` line; `defaultWorkflow` is the one a Feature without the line gets. Left out, a build runs no Step. |
 | `sources`         | no       | What makes Features with nobody writing them, run by `nightjar intake`: see [Make Features from Sources](#make-features-from-sources). |
 
-Model and effort are chosen, strongest first: the `--model` / `--effort` option, the Ticket's own `**Model:**` / `**Effort:**` line, then `factory.json`. `--model` and `--effort` override every Session's model and effort, the Review's and its Review rounds' included, so a run with `--model` reviews on the model that builds.
+Model and effort are chosen, strongest first: the `--model` / `--effort` option, the Ticket's own `**Model:**` / `**Effort:**` line, then `factory.json`. A Take of a Ticket whose `**Takes:**` line lists models runs on its model from the list in place of the `**Model:**` line; `--model` still wins. `--model` and `--effort` override every Session's model and effort, the Review's and its Review rounds' included, so a run with `--model` reviews on the model that builds.
 
 With Azure DevOps Boards as the Tracker, and the code on GitHub:
 
@@ -605,7 +605,7 @@ The open Features and the day's count are read from the Tracker, so two intakes 
 
 ## The Ticket contract
 
-Every Ticket holds acceptance criteria (a checklist under an `Acceptance criteria` heading), optional blocking links to the Tickets that must be done first, and optional `**Model:**` and `**Effort:**` lines. The full contract, which holds on any Tracker, is in [docs/ticket-contract.md](docs/ticket-contract.md); the package ships it.
+Every Ticket holds acceptance criteria (a checklist under an `Acceptance criteria` heading), optional blocking links to the Tickets that must be done first, and optional `**Model:**` and `**Effort:**` lines. A hard Ticket may carry a `**Takes:**` line (`**Takes:** 3`, or `**Takes:** opus, sonnet`): Nightjar builds it that many times from the same commit, one Take after another, keeps each on a side branch `<branch>-take-<ticket>-<k>`, and makes the best green Take the Ticket's commit. One green Take wins alone; among several, a read-only judge Session, on the review's `model`, `effort` and cap, reads each green Take's diff against the Ticket and names the winner with its reason. A judge that fails, reaches its cap or answers out of shape leaves the pick to the fewest fix rounds, then the fewest changed lines, then the earliest. The draft's `## Takes` section lists each Take and why the winner won; the judge's ledger line (`judge`) counts under the Tickets. The full contract, which holds on any Tracker, is in [docs/ticket-contract.md](docs/ticket-contract.md); the package ships it.
 
 ## Give the Go
 

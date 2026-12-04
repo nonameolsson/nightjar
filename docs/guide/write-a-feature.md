@@ -89,6 +89,7 @@ Put these on a line of their own in a body:
 | ------------------------ | ------- | --------------------------------------------------- |
 | `**Model:** opus`        | Ticket  | Build this Ticket on a stronger model               |
 | `**Effort:** high`       | Ticket  | Have the agent think harder on this Ticket          |
+| `**Takes:** 3`           | Ticket  | Build a hard Ticket 2 to 4 times and keep the best green Take; `**Takes:** opus, sonnet` builds one on each model ([the Ticket contract](../ticket-contract.md)) |
 | `**Workflow:** bug`      | Feature | Add a Workflow's Steps to this build ([Workflows](workflows.md)) |
 
 ## Tips

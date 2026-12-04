@@ -1,5 +1,11 @@
 // A Feature file: one Feature and its Tickets as Markdown, in the shape docs/ticket-contract.md sets.
-import { emptySettings, hasAcceptanceCriteria } from './ticket-contract.js';
+import {
+	emptySettings,
+	hasAcceptanceCriteria,
+	isTakes,
+	TAKES_RULE,
+	takesOf
+} from './ticket-contract.js';
 import type { ItemText } from './tracker.js';
 
 export class FeatureFileError extends Error {}
@@ -95,8 +101,14 @@ export function readFeatureFile(text: string): FeaturePlan {
 				} else if (!blockedBy.includes(blocker)) blockedBy.push(blocker);
 			}
 		}
-		for (const setting of emptySettings(body)) {
+		// an empty Takes line is named by its own fault below, which says what it takes
+		for (const setting of emptySettings(body).filter((s) => !isTakes(s))) {
 			faults.push(`${at}: ${name} has an empty ${setting} line; give it a value or leave it out`);
+		}
+		const takes = takesOf(body.join('\n'));
+		if (takes !== null && 'fault' in takes) {
+			const own = section.line + 1 + section.lines.findIndex((l) => takesOf(l) !== null);
+			faults.push(`line ${String(own)}: ${name}'s **Takes:** line ${TAKES_RULE}`);
 		}
 		if (!hasAcceptanceCriteria(body)) {
 			faults.push(

@@ -156,6 +156,21 @@ describe('buildingSentence', () => {
 		);
 	});
 
+	it('says which Take of a Ticket with a Takes line builds, until it is built', () => {
+		expect(buildingSentence({ ticket, take: { k: 2, of: 3 } })).toBe(
+			'Ticket 3 of 5, take 2 of 3: Share the function'
+		);
+		expect(buildingSentence({ ticket, take: { k: 2, of: 3 }, retry: { attempt: 2, of: 3 } })).toBe(
+			'Ticket 3 of 5, take 2 of 3: Share the function, retrying after a fault (try 2 of 3)'
+		);
+		expect(buildingSentence({ ticket: null, take: { k: 1, of: 2 } })).toBe(
+			'Nightjar is building this issue, take 1 of 2.'
+		);
+		expect(buildingSentence({ ticket, take: { k: 3, of: 3 }, built: true })).toBe(
+			'Ticket 3 of 5 built: Share the function'
+		);
+	});
+
 	it('names no Ticket of a Lone issue', () => {
 		expect(buildingSentence({ ticket: null })).toBe('Nightjar is building this issue.');
 		expect(buildingSentence({ ticket: null, retry: { attempt: 3, of: 3 } })).toBe(

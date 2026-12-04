@@ -37,6 +37,7 @@ export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	build: 'build',
 	quick: 'Quick round',
 	fix: 'fix round',
+	judge: 'judge of the Takes',
 	step: 'Step round',
 	review: 'Review',
 	pullChecks: 'Pull-check fix',

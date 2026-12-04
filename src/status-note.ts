@@ -74,6 +74,8 @@ export function buildingSentence(at: {
 	readonly built?: boolean;
 	readonly retry?: { readonly attempt: number; readonly of: number };
 	readonly feedbackRound?: { readonly pull: number; readonly replies: number };
+	// the Take of a Ticket with a Takes line now building, the `k`th of `of`
+	readonly take?: { readonly k: number; readonly of: number };
 }): string {
 	if (at.feedbackRound !== undefined) {
 		const { pull, replies } = at.feedbackRound;
@@ -83,9 +85,13 @@ export function buildingSentence(at: {
 		at.retry === undefined
 			? ''
 			: `, retrying after a fault (try ${String(at.retry.attempt)} of ${String(at.retry.of)})`;
-	if (at.ticket === null) return `Nightjar is building this issue${retry}.`;
+	const take =
+		at.take === undefined || at.built === true
+			? ''
+			: `, take ${String(at.take.k)} of ${String(at.take.of)}`;
+	if (at.ticket === null) return `Nightjar is building this issue${take}${retry}.`;
 	const { place, of, title } = at.ticket;
-	const which = `Ticket ${String(place)} of ${String(of)}`;
+	const which = `Ticket ${String(place)} of ${String(of)}${take}`;
 	return at.built === true ? `${which} built: ${title}` : `${which}: ${title}${retry}`;
 }
 

@@ -216,6 +216,36 @@ describe('the parts of a build on its Logbook page', () => {
 		expect(about).not.toContain('reviewRound');
 	});
 
+	it('keeps a Ticket’s Takes, their judge Session and the pick in the Ticket’s part', () => {
+		const take = (k: number): Decision & Place => ({
+			kind: 'take',
+			take: k,
+			of: 2,
+			model: null,
+			outcome: 'green',
+			rounds: 0,
+			lines: 1,
+			branch: `nightjar/9-take-1-${String(k)}`,
+			ticket: '1'
+		});
+		const takes = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision(take(1)),
+			session(),
+			decision(take(2)),
+			session({ kind: 'judge', outcome: 'picked take 2', costUsd: 0.5 }),
+			decision({ kind: 'picked', take: 2, rule: 'judge', reason: 'It does it all.', ticket: '1' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			session({ ticket: '2' })
+		);
+		expect(shape(takes)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 8 },
+			{ name: 'Ticket #2', state: 'neutral', said: 'started', visits: 1, items: 2 }
+		]);
+	});
+
 	describe('a Review of two axes', () => {
 		const axisRun = (
 			axis: ReviewAxis,

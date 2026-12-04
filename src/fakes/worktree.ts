@@ -25,6 +25,7 @@ import {
 	type PushOutcome,
 	type SetupStatus,
 	type StepCommit,
+	type TakeOf,
 	type Worktree
 } from '../worktree.js';
 import { join } from 'node:path';
@@ -80,6 +81,8 @@ export interface MemoryWorktrees {
 	subjects(folder: string): string[];
 	// The side branches failed attempts were kept on, with the files each kept.
 	readonly sides: ReadonlyMap<string, string[]>;
+	// The commit messages of a side branch `keep` made, such as a Take's, newest first; null when there is no such branch.
+	keptMessages(side: string): string[] | null;
 	// A person's own commit on the branch, of one file, with no trailer.
 	commitAsPerson(folder: string, message: string, file: string): void;
 	// A commit of one file on a base branch, which a Feature's branch holds only once merged in; a branch is made on its first.
@@ -93,6 +96,8 @@ export type RemoteBranch = (branch: string) => readonly string[] | null;
 export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 	const folders = new Map<string, Folder>();
 	const sides = new Map<string, string[]>();
+	// the side branches `keep` made, by name: the commits each holds
+	const kept = new Map<string, Commit[]>();
 	const bases = new Map<string, BaseCommit[]>();
 	const baseOf = (name: string): BaseCommit[] => {
 		let got = bases.get(name);
@@ -130,7 +135,7 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		folder.merge = null;
 		const base = baseOf(baseBranch);
 		folder.forkedAt ??= base.length;
-		return Promise.resolve(new MemoryWorktree(at, folder, sides, remote, base));
+		return Promise.resolve(new MemoryWorktree(at, folder, sides, kept, remote, base));
 	};
 
 	const openBase: OpenBaseWorktree = (_root, worktrees) => {
@@ -171,6 +176,10 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		subjects: (folder) =>
 			[...state(folder).commits].reverse().map((c) => c.message.split('\n')[0] ?? ''),
 		sides,
+		keptMessages: (side) => {
+			const commits = kept.get(side);
+			return commits === undefined ? null : [...commits].reverse().map((c) => c.message);
+		},
 		commitAsPerson: (folder, message, file) => {
 			state(folder).commits.push({ message, files: new Map([[file, 'by hand\n']]) });
 		},
@@ -188,6 +197,7 @@ class MemoryWorktree implements Worktree {
 		readonly at: FeatureBranch,
 		private readonly folder: Folder,
 		private readonly sides: Map<string, string[]>,
+		private readonly kept: Map<string, Commit[]>,
 		private readonly remote: RemoteBranch | undefined,
 		// the commits of the base branch, which the worktree sees as of when it opened
 		private readonly base: readonly BaseCommit[]
@@ -229,7 +239,16 @@ class MemoryWorktree implements Worktree {
 	notes = () => Promise.resolve(`${this.at.folder}/.factory/notes`);
 
 	diff(limit: number) {
-		const text = this.folder.commits
+		return this.diffOf(this.folder.commits, limit);
+	}
+
+	diffSince(before: string, limit: number) {
+		return this.diffOf(this.folder.commits.slice(Number(before)), limit);
+	}
+
+	// Each file the commits write, as a diff that adds it.
+	private diffOf(commits: readonly Commit[], limit: number) {
+		const text = commits
 			.flatMap((c) => [...c.files])
 			.map(([file, body]) => `diff --git a/${file} b/${file}\n+++ b/${file}\n+${body}`)
 			.join('\n');
@@ -247,9 +266,32 @@ class MemoryWorktree implements Worktree {
 		return true;
 	}
 
-	commitTicket(id: string, title: string, summary: string, session: string) {
-		const message = ticketCommitMessage(id, title, summary, session);
+	commitTicket(id: string, title: string, summary: string, session: string, take?: TakeOf) {
+		const message = ticketCommitMessage(id, title, summary, session, take);
 		return Promise.resolve(this.commit({ message, ticket: id }));
+	}
+
+	keep(side: string) {
+		this.kept.set(side, [...this.folder.commits]);
+		return Promise.resolve();
+	}
+
+	adopt(side: string) {
+		const commits = this.kept.get(side);
+		if (commits === undefined) return Promise.reject(new Error(`no side branch ${side}`));
+		this.folder.commits = [...commits];
+		this.folder.dirty.clear();
+		this.folder.merge = null;
+		this.kept.delete(side);
+		return Promise.resolve();
+	}
+
+	// each file a commit since `before` writes counts its lines, as a new file's lines are all added
+	linesSince(before: string) {
+		const files = this.folder.commits.slice(Number(before)).flatMap((c) => [...c.files.values()]);
+		return Promise.resolve(
+			files.reduce((n, text) => n + text.split('\n').filter((l) => l !== '').length, 0)
+		);
 	}
 
 	commitStep(o: StepCommit) {
