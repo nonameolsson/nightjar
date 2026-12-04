@@ -738,6 +738,15 @@ function inRoot(root: string, args: readonly string[], env: Env) {
 const hasRef = async (root: string, ref: string, env: Env) =>
 	(await inRoot(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env)).ok;
 
+// Whether the head of the local branch `branch` is on the remote, as git last fetched or pushed it: the remote branch holds it. A branch with no local head has nothing unpushed, so it is pushed when the remote has the branch at all. Nothing is fetched.
+export async function branchPushed(root: string, branch: string, env: Env): Promise<boolean> {
+	const remote = `refs/remotes/origin/${branch}`;
+	if (!(await hasRef(root, remote, env))) return false;
+	const local = `refs/heads/${branch}`;
+	if (!(await hasRef(root, local, env))) return true;
+	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
+}
+
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {
 	const must = async (args: readonly string[]) => {

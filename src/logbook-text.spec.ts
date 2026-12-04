@@ -130,6 +130,15 @@ describe('decisionText', () => {
 			[{ kind: 'reviewSkipped', axis: 'standards' }, `Review Standards axis ${SKIPPED_TEXT}`],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
+				{
+					kind: 'stranded',
+					started: '2026-12-03T14:14:00.000Z',
+					why: 'stopped by a person during the Feedback round',
+					pushed: false
+				},
+				'Stranded: the run that took this Feature at 2026-12-03 14:14 UTC ended without an outcome: stopped by a person during the Feedback round. Handed back with `needs-info`; nothing was pushed'
+			],
+			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
 				'Draft pull request updated: https://example.test/pull/1'
 			],
@@ -250,6 +259,18 @@ describe('decisionText', () => {
 			const folded = text.more === undefined ? undefined : `${text.more.label}: ${text.more.text}`;
 			expect(folded).toBe(more);
 		}
+	});
+});
+
+describe('decisionText of a write the run owes', () => {
+	it('says the Tracker refused it and the run owes it, then that the run made it', () => {
+		expect(said({ kind: 'owed', what: 'signal', why: 'the Tracker is down' }).line).toBe(
+			'The Tracker refused the Signal write, so the run owes it: the Tracker is down'
+		);
+		expect(said({ kind: 'owed', what: 'working', why: 'a 502' }).line).toBe(
+			'The Tracker refused the removal of the working Signal, so the run owes it: a 502'
+		);
+		expect(said({ kind: 'paid', what: 'comment' }).line).toBe('The run made the comment it owed');
 	});
 });
 

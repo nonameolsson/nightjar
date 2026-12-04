@@ -59,7 +59,13 @@ import {
 } from './ui-fleet.js';
 import { copyCommandForSession } from './session-copy.js';
 import { NO_WEEK } from './last-week.js';
-import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
+import {
+	readFactory,
+	unendedRuns,
+	type BuildView,
+	type Completed,
+	type FactoryView
+} from './status-reader.js';
 import type {
 	Doing,
 	FeaturePull,
@@ -88,6 +94,7 @@ import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
 import { pageStepLine } from './next-step.js';
+import { strandedOf, type Stranded } from './stranded.js';
 import {
 	actionOf,
 	fromAnotherSite,
@@ -100,6 +107,7 @@ import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
 import {
 	watchTracker,
 	type FeatureDetail,
+	type Taken,
 	type SignalWriter,
 	type TrackerLists,
 	type Upcoming
@@ -145,12 +153,19 @@ import {
 	standingOf as partStandingOf,
 	type EntriesHtml
 } from './ui-logbook-map.js';
+import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
+
+// What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
+const APP_HEAD =
+	`<link rel="manifest" href="${MANIFEST_PATH}">` +
+	'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">' +
+	'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191919">';
 
 export interface Ui {
 	readonly address: string;
@@ -168,7 +183,8 @@ export interface UiOptions {
 	// whether a pid is alive; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
 	// reads the Queue and Waiting on you from the Tracker; left out, the page knows them only from a run's status.json
-	readonly tracker?: () => Promise<Upcoming>;
+	// `candidates` are the Features a run took on this machine and left unended, which the read says what the Tracker shows of
+	readonly tracker?: (candidates: readonly ItemId[]) => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Code host, read-only (docs/adr/0014): its open pull requests once a minute with the Tracker, for Pull request, and whether one that left that list merged, for Merged; and the Measures' pull states, at most once an hour. Left out, or without `openPulls` or `pullState`, the page knows a pull request only from a Logbook, and the Measures show no Autonomy
@@ -223,6 +239,8 @@ type Lists =
 			readonly at: string | undefined;
 			// whether a Feature's drawer also reads its spec and Tickets from the Tracker
 			readonly opens: boolean;
+			// what the Tracker shows of the Features a run took here and left unended, which neither the Queue nor Waiting on you holds; undefined with no Tracker read
+			readonly taken: ReadonlyMap<string, Taken> | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: string };
@@ -248,7 +266,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			shelf: last.shelf,
 			person: last.person,
 			at: last.at,
-			opens
+			opens,
+			taken: last.taken
 		};
 	}
 	if (on) {
@@ -259,7 +278,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			shelf: undefined,
 			person: undefined,
 			at: status?.refreshedAt,
-			opens
+			opens,
+			taken: undefined
 		};
 	}
 	if (tracker === undefined) return { known: false, empty: OFF };
@@ -462,12 +482,20 @@ function current(view: FactoryView, links: Links): string {
 // A reason, after a comma; nothing without one
 const andWhy = (back: HandBack | undefined) => (back === undefined ? '' : `, ${escape(back.why)}`);
 
+// What a waiting Feature says of itself with its reason after `join`. A Stranded Feature's sentence ends in a full stop, so its reason follows as a sentence of its own.
+const waitingSaid = (card: WaitingCard, join: string) =>
+	card.handBack === undefined
+		? card.why
+		: card.answer?.stranded === undefined
+			? `${card.why}${join}${card.handBack.why}`
+			: `${card.why} Last recorded: ${card.handBack.why}`;
+
 // Each Feature that waits, with why, and each of its Tickets that waits, with why Nightjar handed it back
 function overviewWaiting(all: Features, lists: Lists, links: Links): string {
 	const ticket = (t: WaitingTicket) =>
 		`<li>${idHtml(t.id, links)} ${escape(t.title)}: ${escape(t.why)}${andWhy(t.handBack)}</li>`;
 	const item = (c: WaitingCard) =>
-		overviewItem(c, links, `: ${escape(c.why)}${andWhy(c.handBack)}${notesText(c)}`) +
+		overviewItem(c, links, `: ${escape(waitingSaid(c, ', '))}${notesText(c)}`) +
 		c.waitingTickets.map(ticket).join('');
 	const items = all.waiting.map(item).join('');
 	let note = '';
@@ -709,6 +737,8 @@ interface WaitingCard extends FeatureCard {
 }
 // The words on a Feature whose last build failed
 const LAST_FAILED = 'last build failed';
+// The words on a Stranded Feature (docs/adr/0024): the run that took it ended without an outcome. The next run takes it in, or the Go again sends it on.
+const STRANDED = 'Stranded: the next run repairs it, or give the Go again.';
 
 interface PullCard extends FeatureCard {
 	readonly state: 'pull';
@@ -1136,6 +1166,16 @@ function features(
 	for (const q of queue ?? []) signals.set(q.id, 'go');
 	// needs info or needs a person comes first, as the rule puts Waiting on you before the Queue
 	for (const w of waiting) signals.set(w.id, 'waiting');
+	// a Feature a run took here and left unended, which the Tracker still shows as taken, is Stranded: the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, so only the rest are judged
+	const stranded = new Map<string, Stranded>();
+	if (lists.known)
+		for (const [id, lastRun] of view.unended ?? []) {
+			const seen = signals.has(id) ? undefined : lists.taken?.get(id);
+			if (seen === undefined) continue;
+			// the reader kept only runs no live process holds
+			const found = strandedOf({ lastRun, alive: () => false, tracker: seen });
+			if (found !== null) stranded.set(id, found);
+		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
 	// the Tracker's lists hold every open Feature of the person's, so one on none of them is closed or someone else's
 	const whole =
@@ -1167,12 +1207,14 @@ function features(
 	const answers = new Map<string, StandingAnswer>();
 	const ids = new Set([
 		...held.keys(),
+		...stranded.keys(),
 		...signals.keys(),
 		...shelfIds,
 		...histories.keys(),
 		...facts.keys()
 	]);
 	for (const id of ids) {
+		const strandedHere = stranded.get(id);
 		const answer = standingOf({
 			held: held.get(id) ?? null,
 			signal: signals.get(id) ?? null,
@@ -1181,7 +1223,8 @@ function features(
 			pause,
 			pull: facts.get(id),
 			pullWork: pullWork(facts.get(id)),
-			...(code === undefined ? {} : { now: code.now.toISOString() })
+			...(code === undefined ? {} : { now: code.now.toISOString() }),
+			...(strandedHere === undefined ? {} : { stranded: strandedHere })
 		});
 		if (answer !== null) answers.set(id, answer);
 	}
@@ -1196,9 +1239,18 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
+	// the titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
+	const pullTitles = new Map<string, string>();
+	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
+		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
+			pullTitles.set(p.feature, p.title);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
-		const title = shelfCards?.find((c) => c.id === id)?.title ?? titles.get(id);
+		const title =
+			shelfCards?.find((c) => c.id === id)?.title ??
+			titles.get(id) ??
+			pullTitles.get(id) ??
+			(lists.known ? lists.taken?.get(id)?.title : undefined);
 		return { ...(title === undefined ? {} : { title }), ...opens };
 	};
 	const failedCard = (id: string, answer: StandingAnswer): WaitingCard => {
@@ -1226,6 +1278,17 @@ function features(
 			answer
 		};
 	};
+	// a Stranded Feature waits on the person, though no Signal says so: its card says what the next run does and the last thing the run that took it recorded
+	const strandedCard = (id: string, answer: StandingAnswer, s: Stranded): WaitingCard => ({
+		state: 'waiting',
+		id,
+		...own(id),
+		why: STRANDED,
+		handBack: { feature: id, ticket: null, why: s.reason, at: s.startedAt },
+		waitingTickets: [],
+		progress: null,
+		answer
+	});
 	const pullCard = (id: string, answer: StandingAnswer, pull: PullOf): PullCard => {
 		const run = latest.get(id);
 		const done = run?.done.event.kind === 'pull' ? run.done : undefined;
@@ -1261,7 +1324,10 @@ function features(
 	const merges: MergedCard[] = [];
 	for (const [id, answer] of answers) {
 		if (answer.standing === 'waiting' && !listedWaiting.has(id)) {
-			failed.push(failedCard(id, answer));
+			const stranding = stranded.get(id);
+			failed.push(
+				stranding === undefined ? failedCard(id, answer) : strandedCard(id, answer, stranding)
+			);
 		}
 		if (answer.standing === 'pull' && answer.pull !== undefined) {
 			pulls.push(pullCard(id, answer, answer.pull));
@@ -1292,7 +1358,8 @@ function features(
 			: 'unavailable';
 	// the latest run first: by its time, then by its place in the recent events
 	const runs = [...latest.keys()];
-	const lastAt = (c: FeatureCard) => Date.parse(histories.get(c.id)?.last?.at ?? '') || 0;
+	const lastAt = (c: FeatureCard) =>
+		Date.parse(histories.get(c.id)?.last?.at ?? stranded.get(c.id)?.startedAt ?? '') || 0;
 	const newest = (a: FeatureCard, b: FeatureCard) =>
 		lastAt(b) - lastAt(a) || runs.indexOf(b.id) - runs.indexOf(a.id);
 	const shelf = shelfCards?.filter(standsIn('shelf'));
@@ -1317,13 +1384,16 @@ function features(
 	};
 }
 
+const UNTITLED = '<span class="untitled">title not read yet</span>';
+
 // A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
 function titleHtml(card: FeatureCard): string {
 	const { id, title } = card;
 	const reads = card.opens === true;
 	if (id === '' || (!reads && card.answer === undefined))
 		return title === undefined ? '' : escape(title);
-	const text = escape(title ?? idText(id));
+	// the id already heads the card, so a Feature whose title the page has not read says so rather than repeat it
+	const text = title === undefined ? UNTITLED : escape(title);
 	const shows = reads ? 'its spec and Tickets' : 'where it is';
 	return `<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
 }
@@ -1374,7 +1444,7 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 			earlierHtml(card),
 		actionLink(u, links) + runClock(card.done),
 		helpHtml(card, u, links, place) + runFold(card.id, card.done),
-		`<p class="plain">${remedyText(u)}</p>` +
+		`<p class="plain">${remedyText(card, u)}</p>` +
 			why +
 			waitingTicketsHtml(card, links) +
 			nextStepHtml(back, card.id, raw !== '')
@@ -1418,12 +1488,15 @@ function nest(
 function buildingCard(card: BuildingCard, links: Links): string {
 	const { doing } = card;
 	const tickets = doing.tickets ?? [];
+	// the Ticket being built, by its title, as its id says nothing of what it is
+	const named = tickets.find((t) => t.id === doing.ticket)?.title ?? '';
+	const ticket = named === '' ? '' : `<p class="ticket-title">${escape(named)}</p>`;
 	return nest(
 		'building',
 		card,
 		links,
 		card.progress === null ? '' : progressHtml(card.progress, tickets),
-		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${earlierHtml(card)}`,
+		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${ticket}${earlierHtml(card)}`,
 		`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)
@@ -1464,8 +1537,11 @@ function moveAction(card: FeatureCard, links: Links): string {
 		case 'building':
 			return '<p>Nightjar is building it now.</p>';
 		case 'waiting': {
-			const u = unblock(card as WaitingCard, links);
-			return `<p>${remedyText(u)}</p>${actionLink(u, links)}`;
+			// a Stranded Feature has no Signal to answer: its label's sentence is what the drawer says too
+			if (a.stranded !== undefined) return `<p>${escape(STRANDED)}</p>`;
+			const waiting = card as WaitingCard;
+			const u = unblock(waiting, links);
+			return `<p>${remedyText(waiting, u)}</p>${actionLink(u, links)}`;
 		}
 		case 'pull': {
 			const p = card as PullCard;
@@ -1758,7 +1834,10 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
 // What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
-function remedyText(u: Unblock | null): string {
+function remedyText(card: WaitingCard, u: Unblock | null): string {
+	// the card's label says what the next run does; this says why
+	if (card.answer?.stranded !== undefined)
+		return 'The run that took it ended without saying how the Feature stands. What it last recorded is under Details.';
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
@@ -1772,8 +1851,24 @@ export function answerOf(
 	links: Links,
 	tracker?: TrackerLists
 ): string {
-	const card = features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
+	const card = waitingCardOf(feature, view, tracker);
 	return card === undefined ? '' : actionLink(unblock(card, links), links);
+}
+
+// The Board's Waiting on you card of a Feature, when it has one
+function waitingCardOf(
+	feature: string,
+	view: FactoryView,
+	tracker?: TrackerLists
+): WaitingCard | undefined {
+	return features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
+}
+
+// What a Stranded Feature's Logbook page says of it: the sentence its Board card says, and the last thing the run that took it recorded; nothing for a Feature that is not Stranded
+function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists): string {
+	const card = waitingCardOf(feature, view, tracker);
+	if (card?.answer?.stranded === undefined) return '';
+	return escape(waitingSaid(card, ': '));
 }
 
 function actionLink(u: Unblock | null, links: Links): string {
@@ -2095,8 +2190,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 		};
 	};
 	for (const card of all.waiting) {
-		const why = card.handBack === undefined ? card.why : `${card.why}: ${card.handBack.why}`;
-		const said = [why, ...notesOf(card)].join(', ');
+		const said = [waitingSaid(card, ': '), ...notesOf(card)].join(', ');
 		rows.push({
 			card,
 			state: 'waiting',
@@ -2425,6 +2519,7 @@ const PAGE = (panels: string, links: Links) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_HEAD}
 <title>nightjar</title>
 <style>${STYLE}</style>
 </head>
@@ -2949,6 +3044,7 @@ function shell(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_HEAD}
 <title>${escape(title)}</title>
 <style>${STYLE}</style>
 </head>
@@ -3324,7 +3420,8 @@ export function logbookMain(
 		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
 		(entry) => decisionLine(entry, links),
 		doing === null ? '' : ticketsRing(doing.tickets ?? []),
-		answerOf(book.feature, view, links, tracker)
+		answerOf(book.feature, view, links, tracker),
+		strandedLine(book.feature, view, tracker)
 	);
 	return (
 		head +
@@ -3506,6 +3603,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			? null
 			: watchTracker({
 					read,
+					// the Features no live process holds a run of, which a Tracker read says are Stranded or not
+					strayed: () => [...unendedRuns(o.root, o.alive).keys()],
 					changed: () => refresh(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
@@ -3683,8 +3782,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		res.writeHead(status, {
 			'content-type': 'text/html; charset=utf-8',
 			'cache-control': 'no-store',
-			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
+			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:; manifest-src 'self'`
 		});
+	// the app's manifest and icons, drawn once
+	const icons = new Map<string, Buffer>();
+	const icon = (path: string) => {
+		const size = ICON_SIZES.find((s) => iconPath(s) === path);
+		if (size === undefined) return null;
+		const drawn = icons.get(path) ?? appIcon(size);
+		icons.set(path, drawn);
+		return drawn;
+	};
 
 	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
@@ -3747,6 +3855,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerAction(req, res, action, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
+		} else if (pathOf(req.url) === MANIFEST_PATH) {
+			res.writeHead(200, {
+				'content-type': 'application/manifest+json',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : appManifest());
+		} else if (icon(pathOf(req.url)) !== null) {
+			res.writeHead(200, {
+				'content-type': 'image/png',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : icon(pathOf(req.url)));
 		} else if (req.url === '/events') {
 			listen(res, '/', panelsNow);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {

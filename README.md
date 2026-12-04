@@ -6,6 +6,8 @@ Nightjar builds a repo's Features with nobody at the keyboard. It reads a Featur
 
 Today the Tracker is GitHub Issues or Azure DevOps Boards, and the Code host is GitHub or Azure Repos, chosen apart. The words used here (Feature, Ticket, Signal, Go, …) are defined in [GLOSSARY.md](GLOSSARY.md).
 
+**New here?** Start with [the guide](docs/guide/README.md): short pages from install to your first draft pull request, writing Features, configuring and Workflows. This README is the full reference.
+
 ## Get started
 
 You need Node 24, git, `gh` or `az` signed in, and `claude` signed in; `init` checks the rest. In the repo you want built:
@@ -673,6 +675,10 @@ To change how a run is set up, such as giving it more Slots with `--parallel N`,
 - Nightjar takes the Go (`factory-go`) off a Feature when it starts building it, so a stopped Feature is not in the Queue. Put the Go back on it, still assigned to you, before you start the run again.
 
 The next run goes on from the Feature's branch, building only the Tickets left.
+
+### The page in a window of its own
+
+`nightjar ui` serves the page at `http://127.0.0.1:4545`. Chrome and Edge can install it as an app: open the page, then the install icon at the end of the address bar (or the menu's **Cast, save and share → Install page as app**). It opens in a window with no tabs and no address bar, which you can keep on a monitor of its own: a link to the Tracker or the Code host opens in your browser, not in that window, and launching the app again brings the open window forward. The app is the address, so it opens whatever repo's `nightjar ui` is on that port; the window's title names the repo. It shows nothing while `nightjar ui` is not running.
 
 ## What you get
 

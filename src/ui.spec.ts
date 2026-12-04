@@ -425,6 +425,8 @@ describe('nightjar ui page', () => {
 		// the Ticket leads by its id, as the list beside it names it, and its place follows in brackets
 		expect(page).toContain('Ticket #3 (2 of 3), build, round 1 of 3');
 		expect(page).not.toContain('Ticket 2 of 3');
+		// and its card names the Ticket by its title, as its id says nothing of what it is
+		expect(page).toContain('<p class="ticket-title">Views list</p>');
 		expect(page).toContain('$1.18');
 		expect(page).toContain('Views list');
 		expect(page).toContain('waits for #3');
@@ -1734,6 +1736,24 @@ describe('nightjar ui board', () => {
 		expect(got.headers.get('content-security-policy')).toContain('img-src data:');
 		expect(page).toContain('<span>Tickets</span><span>State</span>');
 		expect(page).not.toContain('>?<');
+	});
+
+	it('can be installed as an app: each page links the manifest, which it serves with its icons', async () => {
+		await open();
+		const base = `http://127.0.0.1:${String(ui?.port)}`;
+		const got = await fetch(`${base}/`);
+		expect(got.headers.get('content-security-policy')).toContain("manifest-src 'self'");
+		expect(await got.text()).toContain('<link rel="manifest" href="/app.webmanifest">');
+		const manifest = await fetch(`${base}/app.webmanifest`);
+		expect(manifest.headers.get('content-type')).toBe('application/manifest+json');
+		expect(await manifest.json()).toMatchObject({ display: 'standalone', start_url: '/' });
+		for (const size of [192, 512]) {
+			const icon = await fetch(`${base}/app-${String(size)}.png`);
+			expect(icon.headers.get('content-type')).toBe('image/png');
+			expect(Buffer.from(await icon.arrayBuffer()).readUInt32BE(16)).toBe(size);
+		}
+		expect((await fetch(`${base}/app-64.png`)).status).toBe(404);
+		expect(await (await fetch(`${base}/workflows`)).text()).toContain('rel="manifest"');
 	});
 
 	it('shows the build in flight in a detail panel: its Tickets in order, clock, cost and the Session tail', async () => {

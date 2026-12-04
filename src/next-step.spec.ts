@@ -209,7 +209,8 @@ describe('a Next step as a page words it', () => {
 		next.pullChecksStep(names)[0],
 		next.reviewStep(names)[0],
 		next.feedbackStep(names)[0],
-		next.faultStep(names, { passing: false })[0]
+		next.faultStep(names, { passing: false })[0],
+		next.strandedStep(names)[0]
 	].map((l) => l ?? '');
 
 	it.each(pointing)('words "%s" for where it is shown, with no "above" or "here"', (line) => {
@@ -232,6 +233,16 @@ describe('a Next step as a page words it', () => {
 		);
 		expect(next.pageStepLine(fault, { details: false })).toMatch(
 			/^Fix what the fault in Nightjar's comment on the Tracker/
+		);
+	});
+
+	it('points the reason a Stranded run last recorded at Details, else at the comment on the Tracker', () => {
+		const stranded = next.strandedStep(names)[0] ?? '';
+		expect(next.pageStepLine(stranded, { details: true })).toBe(
+			'Read what the run last recorded, under Details, and settle it first if it names something to fix.'
+		);
+		expect(next.pageStepLine(stranded, { details: false })).toBe(
+			"Read what the run last recorded, in Nightjar's comment on the Tracker, and settle it first if it names something to fix."
 		);
 	});
 

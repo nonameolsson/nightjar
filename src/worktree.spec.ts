@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
 import {
 	branchFor,
+	branchPushed,
 	openWorktree,
 	worktreesFor,
 	type OpenWorktree,
@@ -787,6 +788,20 @@ describe('the git worktree against its remote', () => {
 
 	it('says so when the remote has no such branch', async () => {
 		expect(await (await open('factory/nowhere')).toRemote()).toBe(false);
+	});
+
+	// what the comment on a Stranded Feature says of its branch
+	it("says whether the branch's head is on the remote", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchPushed(app, branch, env)).toBe(true);
+		writeFileSync(join(tree.at.folder, 'b.txt'), 'work\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		expect(await branchPushed(app, branch, env)).toBe(false);
+		const local = await open(`factory/r${String((n += 1))}-local`);
+		writeFileSync(join(local.at.folder, 'a.txt'), 'work\n');
+		await local.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
 	});
 
 	it('stays where it is when it is at the remote', async () => {
