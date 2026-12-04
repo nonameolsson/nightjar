@@ -210,7 +210,7 @@ Known drift: the track's diamond puts Focus Blue on a place in a Feature's life.
 - **Name** (600, 14px, 1.4): a Feature's title on a card.
 - **Body** (400, 13px, 1.4): everything else; secondary lines are 12 to 13.5px in Muted.
 - **Label** (500, 12px, 1.4, Muted): Mat names beside their mark (600, 13px, Ink), a Mat's sentence (400), the drawer's next-mover words (Ink), a card's mover word and running-segment caption (400), section heads, column heads, meter captions (11.5px). No text a person reads to act on is under 12px. Sentence case, never uppercase, never tracked. The drawer's "Your move" line is 13.5px, 600.
-- **Code** (400, 12px, 1.5, mono): code, commands, tool calls and the folded logs.
+- **Code** (400, 12px, 1.5, mono): code, commands, Tool calls and the folded Transcripts.
 
 ### Type ramp
 
