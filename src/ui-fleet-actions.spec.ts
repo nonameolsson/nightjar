@@ -141,6 +141,13 @@ const rowOf = (html: string, feature: string, nth: number): string =>
 		.find((row) => row.includes(`data-feature="${feature}" data-nth="${String(nth)}"`)) ?? '';
 
 // the actions a row offers, in the order it draws them
+// the line a Feature has on its repo's shelf, which holds the actions on its latest Build
+const lineOf = (html: string, feature: string): string =>
+	html
+		.split('<tr class="fline" ')
+		.slice(1)
+		.map((row) => row.split('</tr>')[0] ?? '')
+		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
 const offered = (row: string) => [...row.matchAll(/data-faction="(\w+)"/g)].map((m) => m[1] ?? '');
 
 // a POST as a browser or another program sends it, with the headers it chooses
@@ -168,15 +175,15 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(rowOf(page, '2', 1))).toEqual(['giveGo', 'takeOver']);
-		expect(offered(rowOf(page, '3', 1))).toEqual(['giveGo']);
-		expect(offered(rowOf(page, '4', 1))).toEqual(['giveGo']);
-		expect(offered(rowOf(page, '1', 1))).toEqual(['takeOver']);
-		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'takeOver']);
-		expect(offered(rowOf(page, '6', 1))).toEqual(['takeOver']);
+		expect(offered(lineOf(page, '2'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(lineOf(page, '3'))).toEqual(['giveGo']);
+		expect(offered(lineOf(page, '4'))).toEqual(['giveGo']);
+		expect(offered(lineOf(page, '1'))).toEqual(['takeOver']);
+		expect(offered(lineOf(page, '5'))).toEqual(['stop', 'takeOver']);
+		expect(offered(lineOf(page, '6'))).toEqual(['takeOver']);
 		// each button names its Feature to a screen reader, and the Actions column heads them
-		expect(rowOf(page, '3', 1)).toContain('aria-label="Give the Go #3"');
-		expect(rowOf(page, '2', 1)).toContain('aria-label="Take over #2"');
+		expect(lineOf(page, '3')).toContain('aria-label="Give the Go #3"');
+		expect(lineOf(page, '2')).toContain('aria-label="Take over #2"');
 		expect(page).toContain('<th class="col-act">Actions</th>');
 	});
 
@@ -195,7 +202,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		// its Failed Build is still Failed, but Give the Go would give the Go it has, and an earlier Build offers no action
 		expect(rowOf(page, '2', 1)).toContain('data-bstate="failed"');
 		expect(offered(rowOf(page, '2', 1))).toEqual([]);
-		expect(offered(rowOf(page, '2', 2))).toEqual(['takeOver']);
+		expect(offered(lineOf(page, '2'))).toEqual(['takeOver']);
 	});
 
 	it('offers no action on an earlier Build of a Feature, which the latest Build holds', async () => {
@@ -220,7 +227,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
 		expect(offered(rowOf(page, '5', 1))).toEqual([]);
 		expect(rowOf(page, '5', 2)).toContain('data-bstate="building"');
-		expect(offered(rowOf(page, '5', 2))).toEqual(['stop', 'takeOver']);
+		expect(offered(lineOf(page, '5'))).toEqual(['stop', 'takeOver']);
 	});
 
 	it('offers no Give the Go or Take over on a Build whose Feature has merged, though its Build says Draft opened', async () => {
@@ -244,17 +251,17 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			return html;
 		});
 		expect(rowOf(page, '12', 1)).toContain('Draft opened');
-		expect(offered(rowOf(page, '12', 1))).toEqual([]);
+		expect(offered(lineOf(page, '12'))).toEqual([]);
 		// a Feature that has not merged keeps Take over on its draft
-		expect(offered(rowOf(page, '1', 1))).toEqual(['takeOver']);
+		expect(offered(lineOf(page, '1'))).toEqual(['takeOver']);
 	});
 
 	it('does not offer Take over on a Handed back or Stopped Build, which already waits on the person', async () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(rowOf(page, '3', 1))).not.toContain('takeOver');
-		expect(offered(rowOf(page, '4', 1))).not.toContain('takeOver');
+		expect(offered(lineOf(page, '3'))).not.toContain('takeOver');
+		expect(offered(lineOf(page, '4'))).not.toContain('takeOver');
 	});
 
 	it('offers nothing, and draws no Actions column, where the page has no Tracker to write to', async () => {
@@ -276,9 +283,11 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(answer.status).toBe(200);
 		expect(JSON.parse(answer.body)).toEqual({ ok: true });
 		expect(mine.signalsOf('3')).toEqual(['go']);
-		// the Tracker is read again, so the Queue holds it and its Failed row no longer offers a second Go
+		// the Tracker is read again, so the Queue holds it: its line speaks for the Queued Build and offers no second Go
 		await vi.waitFor(async () => {
-			expect(offered(rowOf(await get(), '3', 1))).toEqual([]);
+			const line = lineOf(await get(), '3');
+			expect(line).toContain('data-lstate="queued"');
+			expect(offered(line)).toEqual(['takeOver']);
 		});
 	});
 
@@ -422,18 +431,18 @@ describe('the Fleet’s Stop', () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(rowOf(page, '5', 1))).toEqual(['stop', 'takeOver']);
-		expect(rowOf(page, '5', 1)).toContain('aria-label="Stop #5"');
+		expect(offered(lineOf(page, '5'))).toEqual(['stop', 'takeOver']);
+		expect(lineOf(page, '5')).toContain('aria-label="Stop #5"');
 		for (const id of ['1', '2', '3', '4', '6'])
-			expect(offered(rowOf(page, id, 1))).not.toContain('stop');
+			expect(offered(lineOf(page, id))).not.toContain('stop');
 	});
 
 	it('offers no Stop on a Build whose run is gone: it is no longer Building', async () => {
 		world();
 		await open(tracker(), undefined, { alive: () => false });
-		const row = rowOf(await get(), '5', 1);
-		expect(row).toContain('data-bstate="stopped"');
-		expect(offered(row)).not.toContain('stop');
+		const page = await get();
+		expect(rowOf(page, '5', 1)).toContain('data-bstate="stopped"');
+		expect(offered(lineOf(page, '5'))).not.toContain('stop');
 	});
 
 	it('asks the run that holds the Slot to stop the Build, and answers once the run says it is stopping', async () => {
@@ -476,7 +485,7 @@ describe('the Fleet’s Stop', () => {
 				{ name: 'o/other', root: other }
 			]
 		});
-		expect(offered(rowOf(await get(), '7', 1))).toEqual(['stop', 'takeOver']);
+		expect(offered(lineOf(await get(), '7'))).toEqual(['stop', 'takeOver']);
 		const asked = standIn([other], () => true);
 		expect((await post('/fleet/stop?feature=7')).status).toBe(200);
 		expect(asked).toEqual(['7']);
@@ -552,10 +561,11 @@ describe('the Fleet’s Stop', () => {
 		const mine = tracker();
 		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['human'] });
 		await open(mine);
-		const row = rowOf(await get(), '8', 1);
+		const page = await get();
+		const row = rowOf(page, '8', 1);
 		expect(row).toContain('data-bstate="stopped"');
 		expect(row).toContain(STOPPED_BY_A_PERSON);
-		expect(offered(row)).toEqual(['giveGo']);
+		expect(offered(lineOf(page, '8'))).toEqual(['giveGo']);
 		const logbook = await (await fetch(`${origin()}/features/8`)).text();
 		expect(logbook).toContain('Stopped by a person from the Fleet');
 	});
@@ -584,7 +594,7 @@ describe('the Fleet’s page script on a press', () => {
 		const context = createContext({
 			document: {
 				querySelectorAll: (sel: string) =>
-					sel === 'tr[data-bstate]' ? [row] : sel === 'button[data-faction]' ? [button] : []
+					sel === 'tr[data-fline]' ? [row] : sel === 'button[data-faction]' ? [button] : []
 			},
 			localStorage: { getItem: () => null, setItem: () => undefined },
 			fetch: (url: string, init: { method: string }) => {
