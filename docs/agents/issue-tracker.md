@@ -39,6 +39,7 @@ with more than one line goes in through a heredoc into `-F body=@-`.
 - **Apply / remove labels**: `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=<label>'`;
   remove one with `gh api -X DELETE repos/{owner}/{repo}/issues/<n>/labels/<label>`.
 - **Assign**: `gh api -X POST repos/{owner}/{repo}/issues/<n>/assignees -f 'assignees[]=<login>'`.
+- **A refused write**: in a cloud session, the auto-mode classifier may refuse a `gh api` write the person asked for (creating an issue, assigning, the Go). Tell the person, and retry once they confirm. Never add a permission rule to get past it: the Go is the person's to give, and a rule would let an agent give it unasked.
 - **Close**: `gh api -X PATCH repos/{owner}/{repo}/issues/<n> -f state=closed -f state_reason=completed`
   (`not_planned` for one ruled out).
 
