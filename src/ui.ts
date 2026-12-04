@@ -99,9 +99,12 @@ import { strandedOf, type Stranded } from './stranded.js';
 import {
 	actionOf,
 	fromAnotherSite,
+	NOT_OFFERED,
 	performAction,
+	stillOffered,
 	stopBuild,
-	type FleetAction
+	type FleetAction,
+	type SignalAction
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
@@ -2481,6 +2484,39 @@ function fleetRepos(
 	return repos;
 }
 
+// The lists and the one list of Features, each in its one Standing, which every view reads
+function placedFeatures(
+	root: string,
+	view: FactoryView,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined
+) {
+	const lists = listsOf(view, tracker, opens);
+	const all = features(view, lists, code, {
+		publishes: publishes(root),
+		totals: featureTotals(root)
+	});
+	return { lists, all };
+}
+
+// The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
+function fleetNow(
+	root: string,
+	view: FactoryView,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+): { repos: FleetRepo[]; goes: Set<string> } {
+	const { all } = placedFeatures(root, view, tracker, opens, code);
+	return {
+		repos: fleetRepos(root, view, all, links, tracker, fleet),
+		goes: new Set((all.queue ?? []).map((c) => c.id))
+	};
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
 // `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
@@ -2493,12 +2529,7 @@ export function renderPanels(
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): string {
-	const lists = listsOf(view, tracker, opens);
-	// one list of Features, each in its one Standing, which every view reads
-	const all = features(view, lists, code, {
-		publishes: publishes(root),
-		totals: featureTotals(root)
-	});
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = [
 		week(view),
 		// what needs the person first, as the stacked Board (PERSON_FIRST)
@@ -3820,6 +3851,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		for (const watch of otherWatches.values()) watch.stop();
 		otherWatches.clear();
 	};
+	const fleetOptions = (): FleetOptions => ({
+		repos: o.repos?.() ?? [],
+		...(sweeps === null ? {} : { sweeps: sweeps.known() }),
+		now: clockNow(),
+		actions: o.signals !== undefined,
+		linksOf,
+		...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
+		...(o.alive === undefined ? {} : { alive: o.alive }),
+		...(o.limits === undefined ? {} : { limits: o.limits })
+	});
 	const panelsNow = () =>
 		renderPanels(
 			o.root,
@@ -3829,16 +3870,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			measuresNow(),
 			pullsNow(),
-			{
-				repos: o.repos?.() ?? [],
-				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
-				now: clockNow(),
-				actions: o.signals !== undefined,
-				linksOf,
-				...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
-				...(o.alive === undefined ? {} : { alive: o.alive }),
-				...(o.limits === undefined ? {} : { limits: o.limits })
-			}
+			fleetOptions()
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(
@@ -3942,7 +3974,21 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return drawn;
 	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
+	// Whether the Fleet, read afresh as it is drawn, offers the Signal action on the Feature's line now: the page's lines are as old as the last read of the Tracker, so a press is checked again as it is posted
+	const offeredNow = (action: SignalAction, feature: string) => {
+		const { repos, goes } = fleetNow(
+			o.root,
+			factoryNow(),
+			linksFor(o.root, origin),
+			tracker?.lists(),
+			o.feature !== undefined,
+			pullsNow(),
+			fleetOptions()
+		);
+		return stillOffered(action, feature, repos, goes);
+	};
+
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -3979,6 +4025,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
 		} else if (id === null) {
 			say(400, { ok: false, why: 'not a Feature id' });
+		} else if (!offeredNow(action, id)) {
+			// the row the press was made on is out of date, or the press was made by hand
+			say(409, { ok: false, why: NOT_OFFERED });
 		} else {
 			void o
 				.signals()
