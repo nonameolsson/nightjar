@@ -512,4 +512,59 @@ describe('GitHubTracker', () => {
 			expect(got.map((c) => c.trusted)).toEqual([false, false, false]);
 		});
 	});
+
+	describe('closeFeature', () => {
+		const setUp = () => {
+			const github = new FakeGitHub('o/r', 'ann');
+			const open = (title: string) =>
+				github.issue({ title, body: null, state: 'open', labels: [], assignees: ['ann'] });
+			return { github, open, tracker: tracker(github.gh) };
+		};
+
+		it('closes the issue as completed, not as not planned', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('Base is red');
+			const other = open('Another');
+			await t.closeFeature(String(made));
+			expect(github.closedAs(made)).toBe('completed');
+			expect(github.closedAs(other)).toBeUndefined();
+			const patch = github.calls.find((c) => c.method === 'PATCH');
+			expect(patch?.path).toBe(`repos/o/r/issues/${String(made)}`);
+			expect(patch?.fields).toEqual({ state: 'closed', state_reason: 'completed' });
+		});
+
+		it('leaves an issue a person closed as it is, as not planned too, and makes no second close', async () => {
+			const { github, open, tracker: t } = setUp();
+			const ruledOut = open('Ruled out');
+			github.close(ruledOut, 'not_planned');
+			await t.closeFeature(String(ruledOut));
+			expect(github.closedAs(ruledOut)).toBe('not_planned');
+			expect(github.calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+		});
+
+		it('is no fault to close it twice', async () => {
+			const { github, open, tracker: t } = setUp();
+			const made = open('Base is red');
+			await t.closeFeature(String(made));
+			await t.closeFeature(String(made));
+			expect(github.closedAs(made)).toBe('completed');
+		});
+
+		it('names the issue in the fault when GitHub refuses, and refuses an id that is no number', async () => {
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/issues/9', ok(rawIssue(9))),
+				on('PATCH', 'repos/o/r/issues/9', failed('gh: Forbidden (HTTP 403)'))
+			);
+			await expect(tracker(gh).closeFeature('9')).rejects.toThrow(/close #9/);
+			await expect(tracker(gh).closeFeature('PROJ-9')).rejects.toThrow(GitHubFailure);
+		});
+
+		it('is a fault when GitHub answers a close that left the issue open', async () => {
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/issues/9', ok(rawIssue(9))),
+				on('PATCH', 'repos/o/r/issues/9', ok(rawIssue(9)))
+			);
+			await expect(tracker(gh).closeFeature('9')).rejects.toThrow(/still open/);
+		});
+	});
 });

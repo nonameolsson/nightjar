@@ -325,6 +325,12 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		return Promise.resolve();
 	};
 
+	// closes the Feature as done; one already closed stays so, as on a real Tracker
+	closeFeature = (id: ItemId): Promise<void> => {
+		if (this.get(id).open) this.close(id);
+		return Promise.resolve();
+	};
+
 	// the Feature's Status note as it reads now, if it has one
 	note = (id: ItemId): string | undefined => statusNoteOf(this.get(id).comments, this.person)?.body;
 

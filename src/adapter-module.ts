@@ -31,6 +31,7 @@ const LONE_METHODS = [
 	'ticketCounts',
 	'shelf',
 	'statusNote',
+	'closeFeature',
 	'account'
 ] as const satisfies readonly (keyof Tracker)[];
 
@@ -66,6 +67,7 @@ const CODE_HOST_METHODS: Record<
 		| 'releaseState'
 		| 'postReview'
 		| 'mergedPulls'
+		| 'commitChecks'
 	>,
 	true
 > = {
@@ -117,7 +119,8 @@ const CODE_HOST: Kind = {
 		'conflicts',
 		'pullState',
 		'releaseState',
-		'postReview'
+		'postReview',
+		'commitChecks'
 	]
 };
 
