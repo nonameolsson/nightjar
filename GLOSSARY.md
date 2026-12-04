@@ -75,7 +75,7 @@ The Signal by which a person tells Nightjar to build a Feature assigned to them.
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Hand back**:
-The person's press in the Fleet that puts needs a person on a Build's Feature, so the build hands it to a person as it would on its own. Stop does the same once it has ended the Build's Session.
+What a build does when it puts needs info or needs a person on a Feature and stops. The Build is then Handed back. The person's press in the Fleet that does the same is **Take over**: it puts needs a person on a Build's Feature, so it waits on the person as a Hand back does. Stop does the same once it has ended the Build's Session. The Fleet's **Give the Go** is the opposite press: it puts the Go (and takes off needs info and needs a person) so the Feature builds again.
 _Avoid_: escalate, flag, needs attention
 
 **Trusted comment**:
