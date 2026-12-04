@@ -221,4 +221,28 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
 		expect(logbook.read('1')).toEqual([standards, old]);
 	});
+
+	it("reads a Preflight's entry with its questions or reason, and one written before it kept them", () => {
+		const root = join(dir, 'app');
+		const old = { at: at(1), feature: '1', kind: 'preflight', answer: 'questions' };
+		const asked: LogbookEntry = {
+			at: at(2),
+			feature: '1',
+			kind: 'preflight',
+			answer: 'questions',
+			questions: ['Which file?']
+		};
+		const out: LogbookEntry = {
+			at: at(3),
+			feature: '1',
+			kind: 'preflight',
+			answer: 'out of reach',
+			reason: 'It needs a database.'
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(asked);
+		logbook.write(out);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([asked, out, old]);
+	});
 });

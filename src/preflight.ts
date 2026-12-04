@@ -22,6 +22,9 @@ export const PREFLIGHT_SENTENCE =
 export const preflightMissText = (why: string) =>
 	`The Preflight gave no answer (${why}), so the build went on without it.`;
 
+// How much of each question the Logbook keeps.
+const LOGGED_QUESTION_CHARS = 500;
+
 // Where a fix for a Feature that is out of reach usually goes, which a person is told after the Preflight's reason.
 export const OUT_OF_REACH_FIX =
 	'A fix usually goes in `factory.json`: `setup` for something missing in the worktree, such as a dependency or a tool, or `allowedCommands` for a command a Session may run. A Session has no network, so what needs one cannot be fetched there.';
@@ -126,7 +129,15 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 			}
 			const { answer } = got.answer;
 			log(answer, { answer });
-			ctx.note({ kind: 'preflight', answer, session: got.sessionId });
+			ctx.note({
+				kind: 'preflight',
+				answer,
+				...(got.answer.answer === 'questions'
+					? { questions: got.answer.questions.map((q) => q.slice(0, LOGGED_QUESTION_CHARS)) }
+					: {}),
+				...(got.answer.answer === 'out of reach' ? { reason: got.answer.reason } : {}),
+				session: got.sessionId
+			});
 			return { kind: 'answered', answer: got.answer };
 		}
 	}
