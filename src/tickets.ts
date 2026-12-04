@@ -1,0 +1,7 @@
+// @nonameolsson/nightjar/tickets: a client's check of a Feature's Tickets with Nightjar's own (docs/adr/0016). Pure: it loads no Adapter, starts no process and reads no file.
+export { checkTickets, tallyChecks } from './feature-faults.js';
+export type { Tally, TicketChecks } from './feature-faults.js';
+export { buildOrder } from './plan.js';
+export { ticketSettings } from './ticket-contract.js';
+export type { Blocker, Feature, ItemId, Ticket } from './tracker.js';
+export type { Signal, SignalNames } from './signals.js';
