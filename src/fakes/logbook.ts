@@ -18,6 +18,7 @@ export function memoryLogbook(): MemoryLogbook {
 			const own = lines.filter((e) => e.feature === feature);
 			return own.length === 0 ? null : own;
 		},
+		features: () => [...new Set(lines.map((e) => e.feature))],
 		all: () => [...lines]
 	};
 }

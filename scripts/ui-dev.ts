@@ -847,6 +847,15 @@ tracker
 	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
 if (scenario === 'preflight-stopped')
 	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
+// the Feature a run is building carries the working Signal. In `stopped` its run is gone and nothing took the Signal off, so the page finds it Stranded and shows it in Waiting on you.
+if (
+	scenario === 'building' ||
+	scenario === 'two-builds' ||
+	scenario === 'stopped' ||
+	scenario === 'review-round' ||
+	scenario === 'conflict-fix'
+)
+	tracker.add({ id: '272', title: 'Custom <views>', assignees: ['ann'], signals: ['working'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
 if (scenario === 'shelf') {
 	for (let i = 1; i <= SHELF_MAX + 7; i += 1) {

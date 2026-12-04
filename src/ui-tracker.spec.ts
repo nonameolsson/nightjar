@@ -8,11 +8,13 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { SHELF_MAX } from './tracker.js';
 import { NO_LINKS, type Links } from './ui-links.js';
-import { readFactory } from './status-reader.js';
+import { readFactory, unendedRuns } from './status-reader.js';
+import { statusNoteText } from './status-note.js';
 import { StatusFile } from './status.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
-import { renderPanels } from './ui.js';
+import { logbookMain, renderPanels } from './ui.js';
+import { readLogbook } from './logbook-reader.js';
 import {
 	listsFrom,
 	openOnce,
@@ -168,6 +170,48 @@ describe('readUpcoming with the Code host', () => {
 	});
 });
 
+describe('readUpcoming of the Features a run took and left unended', () => {
+	const tracker = () =>
+		fakeTracker()
+			.add({ id: '10', title: 'Digest', assignees: ['ann'], signals: ['working'] })
+			.add({ id: '11', title: 'Theirs', assignees: ['bob'], signals: ['working'] });
+
+	it("gives the Signals and title of those the lists do not hold that are the person's, and asks about no other", async () => {
+		const fake = tracker();
+		const got = await readUpcoming({ tracker: fake, person: 'ann' }, () => at, [
+			'10',
+			'11',
+			'4',
+			'1'
+		]);
+		// #4 waits and #1 has the Go, so a run did not leave them taken; #11 is Bob's
+		expect([...(got.taken?.keys() ?? [])]).toEqual(['10']);
+		expect(got.taken?.get('10')).toEqual({ title: 'Digest', signals: ['working'], note: null });
+	});
+
+	it('leaves a Feature the Tracker cannot read out, and the lists whole', async () => {
+		const fake = tracker();
+		const broken: ReadingTracker = {
+			assignedFeatures: (p) => fake.assignedFeatures(p),
+			standing: () => Promise.reject(new Error('gh: Bad Gateway (HTTP 502)')),
+			feature: (id) => fake.feature(id)
+		};
+		const got = await readUpcoming({ tracker: broken, person: 'ann' }, () => at, ['10']);
+		expect(got.queue.map((q) => q.id)).toEqual(['1']);
+		expect(got.taken).toBeUndefined();
+	});
+
+	it('says nothing of them when the Tracker cannot read a Feature', async () => {
+		const fake = tracker();
+		const got = await readUpcoming(
+			{ tracker: { assignedFeatures: (p) => fake.assignedFeatures(p) }, person: 'ann' },
+			() => at,
+			['10']
+		);
+		expect(got.taken).toBeUndefined();
+	});
+});
+
 describe('openOnce', () => {
 	it('opens the Tracker once, and again after an open that failed', async () => {
 		let opens = 0;
@@ -247,6 +291,29 @@ describe('watchTracker', () => {
 		ticks[0]?.tick();
 		await watch.reading();
 		expect(watch.lists().fault).toBeNull();
+	});
+
+	it('tells each read the Features a run took and left unended, as they are at that read', async () => {
+		let strayed = ['10'];
+		const asked: (readonly string[])[] = [];
+		const watch = watchTracker({
+			read: (candidates) => {
+				asked.push(candidates);
+				return upcoming();
+			},
+			strayed: () => strayed,
+			changed: () => {},
+			every: (ms, tick) => {
+				ticks.push({ ms, tick });
+				return () => {};
+			},
+			now: () => at
+		});
+		await watch.reading();
+		strayed = ['10', '12'];
+		ticks[0]?.tick();
+		await watch.reading();
+		expect(asked).toEqual([['10'], ['10', '12']]);
 	});
 
 	it('tells no change once stopped, and reads no more', async () => {
@@ -716,6 +783,203 @@ describe('the page over what it read of the Tracker', () => {
 			expect(where(html, 'Old idea')).toEqual(['shelf']);
 			expect(card(html, 'pull', 'Reports')).toContain('Stopped by you');
 			expect(card(html, 'shelf', 'Old idea')).toContain('Stopped by you');
+		});
+
+		// a Feature a run took and never let go of (docs/adr/0024): the Tracker still shows it taken, and no live process holds the run
+		describe('a Feature a run took and left unended', () => {
+			const SENTENCE = 'Stranded: the next run repairs it, or give the Go again.';
+			// the run's process is 4242, which is gone unless `alive` says it is; status.json's is 42
+			const took = (feature: string, m: number, pid: number | null = 4242) => {
+				log(feature, m, {
+					kind: 'buildStarted',
+					by: 'go',
+					branch: `nightjar/${feature}`,
+					workflow: null
+				});
+				log(feature, m, {
+					kind: 'signal',
+					signal: 'working',
+					on: true,
+					...(pid === null ? {} : { pid })
+				});
+			};
+			const tracker = () =>
+				shelfTracker()
+					.add({ id: '10', title: 'Digest', assignees: ['ann'], signals: ['working'] })
+					.add({ id: '11', title: 'Theirs, taken', assignees: ['bob'], signals: ['working'] });
+			// the page as `nightjar ui` draws it: the Tracker read told which Features a run left unended
+			const strandedPage = async (
+				from: ReadingTracker = tracker(),
+				alive: (pid: number) => boolean = () => false
+			) => {
+				const last = await readUpcoming({ tracker: from, person: 'ann' }, () => at, [
+					...unendedRuns(root, alive).keys()
+				]);
+				return renderPanels(root, readFactory(root, { now: () => at, alive }), NO_LINKS, {
+					last,
+					fault: null
+				});
+			};
+
+			it('shows a Feature carrying working, which no list holds, in Waiting on you with the sentence and the last thing the run recorded', async () => {
+				status();
+				took('10', 20);
+				log('10', 30, { kind: 'thrownAway', branch: null, why: 'stopped by a person' });
+				const html = await strandedPage();
+				expect(where(html, 'Digest')).toEqual(['waiting']);
+				const digest = card(html, 'waiting', 'Digest');
+				expect(digest).toContain(SENTENCE);
+				expect(digest).toContain('stopped by a person');
+				// the Table and the Overview say the same of it
+				const [, rest = ''] = html.split('<div class="table">');
+				const [table = '', overview = ''] = rest.split('<div class="overview">');
+				expect(table).toMatch(/<tr data-state="waiting"[^>]*data-title="Digest"/);
+				expect(table).toContain(`${SENTENCE} Last recorded: stopped by a person`);
+				expect(overview).toContain(`${SENTENCE} Last recorded: stopped by a person`);
+			});
+
+			it('shows it only once the Tracker was read of it, and never a Feature of another person or one whose run ended', async () => {
+				status();
+				took('10', 20);
+				took('11', 20);
+				took('1', 20);
+				log('1', 25, { kind: 'signal', signal: 'working', on: false });
+				// a read that was not told of #10 has nothing of it from the Tracker: it is not shown
+				const unasked = panels({ last: await read(tracker()), fault: null });
+				expect(where(unasked, 'Digest')).toEqual([]);
+				const html = await strandedPage();
+				expect(where(html, 'Digest')).toEqual(['waiting']);
+				expect(html).not.toContain('Theirs, taken');
+				// #1 let go of its Feature: it is in the Queue it has the Go in, as before
+				expect(where(html, 'Saved filters')).toEqual(['queue']);
+			});
+
+			it('takes the process from status.json when the start names none', async () => {
+				status();
+				took('10', 20, null);
+				// status.json names process 42, which is alive: the run goes on
+				expect(where(await strandedPage(tracker(), (pid) => pid === 42), 'Digest')).toEqual([]);
+				expect(where(await strandedPage(tracker(), () => false), 'Digest')).toEqual(['waiting']);
+			});
+
+			it('leaves a Feature whose run is alive building, and never Stranded', async () => {
+				took('10', 20);
+				status().doing({
+					kind: 'building',
+					feature: '10',
+					title: 'Digest',
+					ticket: null,
+					step: 'build',
+					round: null,
+					rounds: null,
+					session: null,
+					startedAt: minute(20)
+				});
+				const html = await strandedPage(tracker(), (pid) => pid === 42 || pid === 4242);
+				expect(where(html, 'Digest')).toEqual(['building']);
+				expect(html).not.toContain(SENTENCE);
+			});
+
+			it('puts one on the Shelf, or with a draft in its Logbook, in Waiting on you', async () => {
+				status();
+				// #6 is on the Shelf with no Signal; #7's Logbook shows a draft
+				took('6', 20);
+				took('7', 20);
+				draft('7', 25);
+				const html = await strandedPage();
+				expect(where(html, 'Old idea')).toEqual(['waiting']);
+				expect(where(html, 'Reports')).toEqual(['waiting']);
+				expect(card(html, 'waiting', 'Old idea')).toContain(SENTENCE);
+			});
+
+			it('leaves a Feature handed back, or one with the Go, where it stands', async () => {
+				status();
+				// #4 needs info and #1 has the Go: neither is Stranded, though a run of each began
+				took('4', 20);
+				took('1', 20);
+				const html = await strandedPage();
+				expect(where(html, 'Audit log')).toEqual(['waiting']);
+				expect(where(html, 'Saved filters')).toEqual(['queue']);
+				expect(html).not.toContain(SENTENCE);
+			});
+
+			it("reads the Feature's Status note when it carries no Signal: Building is Stranded, the note a run's end wrote is not", async () => {
+				status();
+				took('6', 20);
+				took('7', 20);
+				const from = tracker();
+				const note = (state: 'building' | 'pull') =>
+					statusNoteText({
+						state,
+						sentence: 'x',
+						tickets: [],
+						pull: null,
+						next: null,
+						earlier: [],
+						logbook: { feature: '6', session: null }
+					});
+				await from.statusNote('6', note('building'));
+				await from.statusNote('7', note('pull'));
+				const html = await strandedPage(from);
+				expect(where(html, 'Old idea')).toEqual(['waiting']);
+				expect(where(html, 'Reports')).toEqual(['shelf']);
+			});
+
+			it("says on the Feature's own page that it waits on the person, and why", async () => {
+				status();
+				took('10', 20);
+				log('10', 25, { kind: 'setup', command: 'npm ci', ok: true });
+				const alive = () => false;
+				const last = await readUpcoming({ tracker: tracker(), person: 'ann' }, () => at, [
+					...unendedRuns(root, alive).keys()
+				]);
+				const html = logbookMain(
+					readLogbook(root, '10'),
+					readFactory(root, { now: () => at, alive }),
+					NO_LINKS,
+					undefined,
+					{ last, fault: null }
+				);
+				expect(html).toContain(
+					`<strong>Waiting on you</strong> <span>${SENTENCE} Last recorded: it ran the setup command \`npm ci\`</span>`
+				);
+				// a Feature that is not Stranded has no such line
+				const calm = logbookMain(
+					readLogbook(root, '10'),
+					readFactory(root, { now: () => at, alive }),
+					NO_LINKS,
+					undefined,
+					{ last: await read(tracker()), fault: null }
+				);
+				expect(calm).not.toContain(SENTENCE);
+			});
+
+			it('writes nothing to the Tracker', async () => {
+				status();
+				took('10', 20);
+				const from = tracker();
+				const before = structuredClone([...from.items.values()]);
+				await strandedPage(from);
+				expect([...from.items.values()]).toEqual(before);
+			});
+
+			it('keeps a stopped build on the Board, in Waiting on you, though status.json still says it was building', async () => {
+				took('10', 20);
+				status().doing({
+					kind: 'building',
+					feature: '10',
+					title: 'Digest',
+					ticket: null,
+					step: 'build',
+					round: null,
+					rounds: null,
+					session: null,
+					startedAt: minute(20)
+				});
+				const html = await strandedPage(tracker(), () => false);
+				expect(where(html, 'Digest')).toEqual(['waiting']);
+				expect(card(html, 'waiting', 'Digest')).toContain(SENTENCE);
+			});
 		});
 
 		it('shows each Feature in one Mat, the same Standing in the Table and the Overview, Merged unknown, and no Completed', async () => {

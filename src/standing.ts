@@ -107,6 +107,8 @@ export interface StandingInput {
 	readonly pullWork?: boolean;
 	// the moment the page is drawn, which the 7 days of Merged are counted back from; without it a merged pull request is always recent
 	readonly now?: string;
+	// the Feature is Stranded (`strandedOf`, docs/adr/0024): the run that took it at `startedAt` ended without an outcome, the last thing it recorded being `reason`. It is Waiting on you, whatever else the page knows of it: the Tracker's lists hold it nowhere, or on the Shelf, and its Logbook may show a draft.
+	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 }
 
 // Where the Feature stands, and the facts its card shows.
@@ -122,6 +124,8 @@ export interface StandingAnswer {
 	readonly paused?: { readonly until: string | null };
 	// a person stopped its last build
 	readonly stopped?: true;
+	// the run that took it ended without an outcome; the next run repairs it, or the Go again sends it on
+	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 	// its pull request, and when it opened (merged: when it merged). Its state is `unknown` while the page knows it only from a Logbook, which says a draft opened and nothing after; `closed` on the Shelf, where a closed pull request sends a Feature back
 	readonly pull?: {
 		readonly url: string;
@@ -183,6 +187,8 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 	})();
 	const merged: StandingAnswer = { standing: 'merged', since: pull?.at ?? '', ...pr };
 	if (i.held !== null) return { standing: 'building', since: i.held, ...pr };
+	// a run that took it and ended without an outcome leaves it with the person, though the Tracker lists it on no Standing of its own, or its Logbook shows a draft
+	if (i.stranded !== undefined) return { standing: 'waiting', stranded: i.stranded, ...pr };
 	// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
 	if (i.listed === false) return recentMerge ? merged : null;
 	const notes = {
