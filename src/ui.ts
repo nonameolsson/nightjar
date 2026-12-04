@@ -1196,9 +1196,15 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
+	// the titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
+	const pullTitles = new Map<string, string>();
+	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
+		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
+			pullTitles.set(p.feature, p.title);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
-		const title = shelfCards?.find((c) => c.id === id)?.title ?? titles.get(id);
+		const title =
+			shelfCards?.find((c) => c.id === id)?.title ?? titles.get(id) ?? pullTitles.get(id);
 		return { ...(title === undefined ? {} : { title }), ...opens };
 	};
 	const failedCard = (id: string, answer: StandingAnswer): WaitingCard => {
@@ -1317,13 +1323,16 @@ function features(
 	};
 }
 
+const UNTITLED = '<span class="untitled">title not read yet</span>';
+
 // A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
 function titleHtml(card: FeatureCard): string {
 	const { id, title } = card;
 	const reads = card.opens === true;
 	if (id === '' || (!reads && card.answer === undefined))
 		return title === undefined ? '' : escape(title);
-	const text = escape(title ?? idText(id));
+	// the id already heads the card, so a Feature whose title the page has not read says so rather than repeat it
+	const text = title === undefined ? UNTITLED : escape(title);
 	const shows = reads ? 'its spec and Tickets' : 'where it is';
 	return `<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
 }
@@ -1418,12 +1427,15 @@ function nest(
 function buildingCard(card: BuildingCard, links: Links): string {
 	const { doing } = card;
 	const tickets = doing.tickets ?? [];
+	// the Ticket being built, by its title, as its id says nothing of what it is
+	const named = tickets.find((t) => t.id === doing.ticket)?.title ?? '';
+	const ticket = named === '' ? '' : `<p class="ticket-title">${escape(named)}</p>`;
 	return nest(
 		'building',
 		card,
 		links,
 		card.progress === null ? '' : progressHtml(card.progress, tickets),
-		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${earlierHtml(card)}`,
+		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${ticket}${earlierHtml(card)}`,
 		`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)

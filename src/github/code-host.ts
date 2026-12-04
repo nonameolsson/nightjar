@@ -68,6 +68,7 @@ const ClosedPullSchema = z.looseObject({
 });
 
 const MergedSchema = z.looseObject({
+	title: z.string().nullish(),
 	merged: z.boolean().optional(),
 	merged_at: z.string().nullish()
 });
@@ -441,6 +442,7 @@ export class GitHubCodeHost implements CodeHost {
 		return {
 			merged: raw.merged === true || raw.merged_at != null,
 			...(raw.merged_at == null ? {} : { mergedAt: raw.merged_at }),
+			...(raw.title == null ? {} : { title: raw.title }),
 			commits: await this.commits(pull)
 		};
 	}
@@ -645,6 +647,7 @@ export class GitHubCodeHost implements CodeHost {
 			found.push({
 				pull,
 				branch: p.head.ref,
+				...(p.title == null ? {} : { title: p.title }),
 				body: p.body ?? '',
 				commits: await this.commits(pull),
 				changesRequested: await this.changesRequested(pull)

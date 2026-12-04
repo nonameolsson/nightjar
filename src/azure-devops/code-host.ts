@@ -66,6 +66,7 @@ const CUT = '\n\n(Cut short: Azure Repos keeps 4000 characters of a description.
 
 const PullSchema = z.looseObject({
 	pullRequestId: z.int(),
+	title: z.string().nullish(),
 	description: z.string().nullish(),
 	artifactId: z.string().nullish(),
 	// notSet, queued, conflicts, succeeded, rejectedByPolicy or failure
@@ -617,11 +618,12 @@ export class AzureReposCodeHost implements CodeHost {
 
 	// Azure Repos calls a merged pull request completed; an abandoned one was closed without merging.
 	async pullState(pull: Pull): Promise<PullState> {
-		const { status, closedDate } = await this.read(pull);
+		const { status, closedDate, title } = await this.read(pull);
 		const merged = status === 'completed';
 		return {
 			merged,
 			...(merged && closedDate != null ? { mergedAt: closedDate } : {}),
+			...(title == null ? {} : { title }),
 			commits: await this.commits(pull)
 		};
 	}
@@ -783,11 +785,13 @@ export class AzureReposCodeHost implements CodeHost {
 		for (const { id, branch } of listed) {
 			if (!branch.startsWith(prefix)) continue;
 			const pull: Pull = { id, url: this.pullUrl(id) };
+			// the list cuts a description short
+			const { title, description } = await this.read(pull);
 			found.push({
 				pull,
 				branch,
-				// the list cuts a description short
-				body: (await this.read(pull)).description ?? '',
+				...(title == null ? {} : { title }),
+				body: description ?? '',
 				commits: await this.commits(pull),
 				changesRequested: await this.changesRequested(pull)
 			});
