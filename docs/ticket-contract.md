@@ -25,9 +25,18 @@ A Ticket is one child of a Feature, built as one commit. It holds:
 
   The first word after the colon is read, in any case; the bold is optional. A Ticket without them runs on `model` and `effort` from `factory.json`; `--model` and `--effort` on the command line win over both.
 
+- Optionally, a **`**Takes:**`** line, for a hard Ticket where a wrong approach would be costly: Nightjar builds it more than once from the same commit, one Take after another, and keeps the best green one ([docs/adr/0027](adr/0027-a-judge-session-picks-among-a-tickets-green-takes.md)). It takes one of two forms:
+
+  ```markdown
+  **Takes:** 3
+  **Takes:** opus, sonnet
+  ```
+
+  A number from 2 to 4 builds that many Takes on the Ticket's own model. A comma-separated list of 2 to 4 model names, each one word, builds one Take on each, in that order. The line is read in any case; the bold is optional. The Ticket's `**Effort:**` line holds for every Take. `--model` on the command line wins over both forms, as it wins over a `**Model:**` line: a list then becomes that many Takes on the command line's model. Any other value, an empty line included, is a fault.
+
 A Ticket that sets a layout says which order the page's source takes. If it asks for two visual orders (columns on a wide page, stacked on a narrow one), one of them is the source's and CSS moves the other, so the Tab and screen-reader order matches only the first; name that choice in the Ticket, and the review checks the other against [CODING_STANDARDS.md](../CODING_STANDARDS.md) ("One source order"). #388's Board did this: it kept the source in the order a Feature moves and reordered the stacked Board with CSS `order`.
 
-A **lone issue** is an issue assigned to you with the Go and no sub-issues, open or closed. Its body is both the spec and the Ticket, so it must hold what a Ticket holds: acceptance criteria, optional blocking links, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. It needs no ready Signal. It is never built alone while it is a sub-issue of a Feature, because that Feature owns it. A Feature whose sub-issues are all closed is not a lone issue and builds nothing.
+A **lone issue** is an issue assigned to you with the Go and no sub-issues, open or closed. Its body is both the spec and the Ticket, so it must hold what a Ticket holds: acceptance criteria, optional blocking links, and optional `**Model:**`, `**Effort:**`, `**Takes:**` and `**Workflow:**` lines. It needs no ready Signal. It is never built alone while it is a sub-issue of a Feature, because that Feature owns it. A Feature whose sub-issues are all closed is not a lone issue and builds nothing.
 
 A Ticket is built only while it carries the ready Signal (`ready-for-agent` by default). Its Feature carries no Signal until a person assigns it to themselves and gives it the Go (`factory-go` by default). The one exception is a Source with `"go": true` in `factory.json`: intake assigns each Feature it makes to the Source's trusted `owner` and gives it the Go, a standing Go from whoever committed that Source ([docs/adr/0003](adr/0003-a-source-may-give-a-standing-go.md)).
 
@@ -128,9 +137,9 @@ What to build.
 - The first line is `# ` and the Feature's title. Everything up to the first Ticket is the Feature's body.
 - Each Ticket starts with `## Ticket N: Title`, numbered 1, 2, 3 in the order they are to be built. A `## Ticket` line inside a fenced code block is text.
 - `**Blocked by:** 1, 2` names Tickets above it by number. It becomes blocking links on the Tracker and leaves the body; a Ticket can only wait for Tickets above it, so the links never form a loop. Leave the line out, or write `none`, for a Ticket that waits for nothing.
-- Every Ticket has acceptance criteria. `**Model:**` and `**Effort:**` lines, when there, have a value, and stay in the body as written.
+- Every Ticket has acceptance criteria. `**Model:**` and `**Effort:**` lines, when there, have a value, and stay in the body as written. A `**Takes:**` line, when there, is a number from 2 to 4 or 2 to 4 model names, and stays in the body too; `--dry-run` names it, as "3 takes" or "takes on opus, sonnet".
 
-A Ticket on the Tracker is held to the same contract before its Session. One without acceptance criteria, or with a `**Model:**` or `**Effort:**` line with no value, is handed back with no Session and no spend: the ready Signal comes off, needs info goes on, and a comment lists each fault. Nightjar never edits the issue.
+A Ticket on the Tracker is held to the same contract before its Session. One without acceptance criteria, with a `**Model:**` or `**Effort:**` line with no value, or with a `**Takes:**` line out of its two forms, is handed back with no Session and no spend: the ready Signal comes off, needs info goes on, and a comment lists each fault. Nightjar never edits the issue.
 
 `nightjar doctor FEATURE` checks a Feature's open Tickets against that contract, and also what sits across the Feature's Tickets, which the build does not check before a Session. Each is a fault, and any fault makes it exit 1:
 
