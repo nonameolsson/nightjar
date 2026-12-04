@@ -164,4 +164,4 @@ The `nightjar` Claude Code plugin ships a skill, `/nightjar:feature`, that write
 /plugin install nightjar@nightjar
 ```
 
-Without the plugin, `nightjar init --skills` copies it and the `setup` skill into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`.
+Without the plugin, `nightjar init --skills` (or the yes to the skills offer in `nightjar init`'s tour) copies it and the `setup` skill into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`.

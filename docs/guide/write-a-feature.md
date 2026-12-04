@@ -96,7 +96,8 @@ Put these on a line of their own in a body:
 - **Small Tickets build better.** If a Ticket needs "and" twice in its title, split it.
 - **Write acceptance criteria you could check yourself.** "Works well" can't be checked. "The choice is still there after a reload" can.
 - **Keep work that depends on each other in one Feature.** A Ticket blocked by another Feature's Ticket waits until that Feature's pull request is merged.
-- **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs `nightjar create`.
+- **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs `nightjar create`. Without the plugin, `nightjar init` offers to copy it into `.claude/skills` ([README](../../README.md#write-a-feature)).
+- **Your agent already knows these rules.** `nightjar init` adds a short Nightjar section to your `AGENTS.md` or `CLAUDE.md`, after asking, so an agent files work with `nightjar create` and leaves the Go to you ([README](../../README.md#set-up-nightjar-init)).
 
 More detail: [the Ticket contract](../ticket-contract.md) and [README: Write a Feature](../../README.md#write-a-feature).
 
