@@ -179,11 +179,11 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(offered(lineOf(page, '3'))).toEqual(['giveGo']);
 		expect(offered(lineOf(page, '4'))).toEqual(['giveGo']);
 		expect(offered(lineOf(page, '1'))).toEqual(['takeOver']);
-		expect(offered(lineOf(page, '5'))).toEqual(['stop', 'takeOver']);
+		expect(offered(lineOf(page, '5'))).toEqual(['takeOver', 'stop']);
 		expect(offered(lineOf(page, '6'))).toEqual(['takeOver']);
-		// each button names its Feature to a screen reader, and the Actions column heads them
-		expect(lineOf(page, '3')).toContain('aria-label="Give the Go #3"');
-		expect(lineOf(page, '2')).toContain('aria-label="Take over #2"');
+		// each button names its Feature by id and title to a screen reader, and the Actions column heads them
+		expect(lineOf(page, '3')).toMatch(/aria-label="Give the Go #3, [^"#][^"]*"/);
+		expect(lineOf(page, '2')).toMatch(/aria-label="Take over #2, [^"#][^"]*"/);
 		expect(page).toContain('<th class="col-act">Actions</th>');
 	});
 
@@ -227,7 +227,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
 		expect(offered(rowOf(page, '5', 1))).toEqual([]);
 		expect(rowOf(page, '5', 2)).toContain('data-bstate="building"');
-		expect(offered(lineOf(page, '5'))).toEqual(['stop', 'takeOver']);
+		expect(offered(lineOf(page, '5'))).toEqual(['takeOver', 'stop']);
 	});
 
 	it('offers no Give the Go or Take over on a Build whose Feature has merged, though its Build says Draft opened', async () => {
@@ -427,12 +427,13 @@ describe('the Fleet’s Stop', () => {
 	const requestsIn = (at: string) =>
 		existsSync(stopsFolder(at)) ? readdirSync(stopsFolder(at)) : [];
 
-	it('offers Stop on a Building Build alone, first in its row', async () => {
+	it('offers Stop on a Building Build alone, last in its row, apart from Take over', async () => {
 		world();
 		await open(tracker());
 		const page = await get();
-		expect(offered(lineOf(page, '5'))).toEqual(['stop', 'takeOver']);
-		expect(lineOf(page, '5')).toContain('aria-label="Stop #5"');
+		expect(offered(lineOf(page, '5'))).toEqual(['takeOver', 'stop']);
+		expect(lineOf(page, '5')).toMatch(/aria-label="Stop #5, [^"#][^"]*"/);
+		expect(lineOf(page, '5')).toContain('class="fact stop" data-faction="stop"');
 		for (const id of ['1', '2', '3', '4', '6'])
 			expect(offered(lineOf(page, id))).not.toContain('stop');
 	});
@@ -485,7 +486,7 @@ describe('the Fleet’s Stop', () => {
 				{ name: 'o/other', root: other }
 			]
 		});
-		expect(offered(lineOf(await get(), '7'))).toEqual(['stop', 'takeOver']);
+		expect(offered(lineOf(await get(), '7'))).toEqual(['takeOver', 'stop']);
 		const asked = standIn([other], () => true);
 		expect((await post('/fleet/stop?feature=7')).status).toBe(200);
 		expect(asked).toEqual(['7']);
@@ -583,6 +584,7 @@ describe('the Fleet’s page script on a press', () => {
 		const button = {
 			dataset: { faction: action, ftarget: '3' } as Record<string, string>,
 			disabled: false,
+			textContent: '',
 			closest: (sel: string) => (sel === 'tr' ? row : null)
 		};
 		const row: Row = {
@@ -603,14 +605,24 @@ describe('the Fleet’s page script on a press', () => {
 			}
 		});
 		runInContext(FLEET_SCRIPT, context);
-		const press = async () => {
+		const once = async () => {
 			const target = { closest: (sel: string) => (sel === '[data-faction]' ? button : null) };
 			context['pressed'] = target;
 			expect(runInContext('fleetClick(pressed)', context)).toBe(true);
 			await new Promise((done) => setImmediate(done));
 			await new Promise((done) => setImmediate(done));
 		};
-		return { out, button, posted, press };
+		// a click anywhere else on the panels
+		const elsewhere = () => {
+			context['pressed'] = { closest: () => null };
+			runInContext('fleetClick(pressed)', context);
+		};
+		// Stop and Give the Go ask to be pressed again; Take over goes on the first press
+		const press = async () => {
+			await once();
+			if (action !== 'takeOver') await once();
+		};
+		return { out, button, posted, press, once, elsewhere };
 	}
 
 	it('posts the action and the Feature to the page, and the row says the Go was given', async () => {
@@ -659,6 +671,36 @@ describe('the Fleet’s page script on a press', () => {
 		await ended.press();
 		expect(ended.out.textContent).toBe(`Could not stop: ${STOP_ENDED}`);
 		expect(ended.out.dataset['ok']).toBe('false');
+	});
+
+	it('asks for a second press before it stops a Build or gives the Go, and a click elsewhere calls it off', async () => {
+		for (const [action, ask] of [
+			['stop', 'Stop it?'],
+			['giveGo', 'Give the Go?']
+		] as const) {
+			const s = stage(
+				() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
+				action
+			);
+			await s.once();
+			expect(s.posted).toEqual([]);
+			expect(s.button.textContent).toBe(ask);
+			expect(s.button.dataset['armed']).toBe('true');
+			s.elsewhere();
+			expect(s.button.dataset['armed']).toBe('false');
+			await s.once();
+			await s.once();
+			expect(s.posted).toEqual([`POST /fleet/${action}?feature=3`]);
+		}
+	});
+
+	it('takes over on the first press: it only hands the Feature to the person', async () => {
+		const s = stage(
+			() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }),
+			'takeOver'
+		);
+		await s.once();
+		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3']);
 	});
 
 	it('shows a page that does not answer as a fault too', async () => {
