@@ -396,7 +396,7 @@ Put it in the [`check` command](#factory-check) instead, after the tests:
 }
 ```
 
-A finding then fails the check like a failing test does. The usual fix rounds work on it, and a check that stays red after them stops the run: the Tickets after it wait, the draft pull request opens, and the Feature gets the needs info Signal with a comment naming the Ticket after which the check fails. A Step's changes go through the same check, so a Step cannot bring in a finding either.
+A finding then fails the check like a failing test does. The usual fix rounds work on it, and a check that stays red after them stops the run: the Tickets after it wait, the draft pull request opens, and the Feature gets the needs info Signal with a comment naming the Ticket after which the check fails, why the fix rounds stopped, and what failed: the check command, the branch, the failing tests and the end of the output, so you can run it yourself, push a fix to the branch and give the Go again. A Step's changes go through the same check, so a Step cannot bring in a finding either.
 
 Nightjar runs the check itself, not as the Coding agent, so the agent's deny rules do not hold it: a scanner there may reach the network to fetch its rules or advisories, which the agent's own commands may not.
 
