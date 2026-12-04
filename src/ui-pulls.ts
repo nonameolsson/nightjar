@@ -9,7 +9,7 @@ import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
 import { publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
-import { historyOf, logbookMarks, type History, type PullFact } from './standing.js';
+import { MERGED_DAYS, historyOf, logbookMarks, type History, type PullFact } from './standing.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
 import { BRANCH_PREFIX } from './worktree.js';
 
@@ -23,6 +23,8 @@ const OpenSchema = z.object({
 	id: z.number(),
 	// the Feature its body names
 	feature: z.string().optional(),
+	// its title, which Nightjar sets to its Feature's: the page names the Feature by it once the Tracker no longer lists it
+	title: z.string().optional(),
 	// its Feature was on the person's Tracker lists when the page saw it open: the repo holds every Nightjar user's pull requests, and only these are the person's to show once merged
 	mine: z.literal(true).optional(),
 	// absent when the Code host cannot say
@@ -45,6 +47,7 @@ const CacheSchema = z.object({
 		z.object({
 			url: z.string(),
 			feature: z.string().optional(),
+			title: z.string().optional(),
 			mine: z.literal(true).optional()
 		})
 	),
@@ -53,6 +56,8 @@ const CacheSchema = z.object({
 		z.string(),
 		z.object({
 			feature: z.string().optional(),
+			// as above; empty once a read found none, so a pull request settled before titles were kept is asked once
+			title: z.string().optional(),
 			mine: z.literal(true).optional(),
 			state: z.enum(['merged', 'closed']),
 			at: z.string()
@@ -108,6 +113,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		url: p.pull.url,
 		id: p.pull.id,
 		...(feature === undefined ? {} : { feature }),
+		...(p.title === undefined || p.title === '' ? {} : { title: p.title }),
 		...(drafts === undefined ? {} : { draft: d !== undefined && !publishedByNightjar(d.body) }),
 		...(d?.openedAt === undefined ? {} : { openedAt: d.openedAt }),
 		...(checks === undefined ? {} : { checks }),
@@ -155,18 +161,24 @@ export async function readCodeHost(o: {
 	const settled = Object.fromEntries(
 		Object.entries(before?.settled ?? {}).filter(([u]) => !openUrls.has(u))
 	);
-	const candidates = new Map<string, { feature: string | undefined; mine: boolean }>();
-	for (const p of known) candidates.set(p.url, { feature: p.feature, mine: p.mine === true });
+	const candidates = new Map<
+		string,
+		{ feature: string | undefined; title: string | undefined; mine: boolean }
+	>();
+	for (const p of known)
+		candidates.set(p.url, { feature: p.feature, title: p.title, mine: p.mine === true });
 	// a pull request this machine's Logbook shows opened is the person's
 	for (const [url, feature] of logged) {
-		candidates.set(url, { feature: candidates.get(url)?.feature ?? feature, mine: true });
+		const was = candidates.get(url);
+		candidates.set(url, { feature: was?.feature ?? feature, title: was?.title, mine: true });
 	}
-	const unsettled: { url: string; feature?: string; mine?: true }[] = [];
+	const unsettled: { url: string; feature?: string; title?: string; mine?: true }[] = [];
 	let fault: string | undefined;
-	for (const [url, { feature, mine }] of candidates) {
+	for (const [url, { feature, title, mine }] of candidates) {
 		if (openUrls.has(url) || settled[url] !== undefined) continue;
 		const own = {
 			...(feature === undefined ? {} : { feature }),
+			...(title === undefined ? {} : { title }),
 			...(mine ? { mine: true as const } : {})
 		};
 		const pull = pullOfUrl(url);
@@ -178,16 +190,52 @@ export async function readCodeHost(o: {
 			const state = await codeHost.pullState(pull);
 			// the Code host that does not date a merge is dated by this read
 			const at = state.merged ? (state.mergedAt ?? now.toISOString()) : now.toISOString();
-			settled[url] = { ...own, state: state.merged ? 'merged' : 'closed', at };
+			const named = state.title ?? title;
+			settled[url] = {
+				...own,
+				...(named === undefined || named === '' ? {} : { title: named }),
+				state: state.merged ? 'merged' : 'closed',
+				at
+			};
 		} catch (failure) {
 			fault ??= `${url}: ${why(failure)}`;
 			unsettled.push({ url, ...own });
 		}
 	}
+	const naming = await nameMerged(codeHost, settled, now);
+	fault ??= naming;
 	return {
 		cache: { readAt: now.toISOString(), open, unsettled, settled },
 		...(fault === undefined ? {} : { fault })
 	};
+}
+
+// A merged pull request of the person's that settled before the page kept titles, and that Merged still shows: asked once more for its title, so its card names its Feature. One the Code host gives no title for keeps an empty one, and is not asked again. Returns the first fault.
+async function nameMerged(
+	codeHost: CodeHostReader,
+	settled: Record<string, PullsCache['settled'][string]>,
+	now: Date
+): Promise<string | undefined> {
+	if (codeHost.pullState === undefined) return undefined;
+	let fault: string | undefined;
+	for (const [url, s] of Object.entries(settled)) {
+		const recent = now.getTime() - Date.parse(s.at) < MERGED_DAYS * 24 * 60 * 60_000;
+		const pull = pullOfUrl(url);
+		if (
+			s.state !== 'merged' ||
+			s.mine !== true ||
+			s.title !== undefined ||
+			!recent ||
+			pull === null
+		)
+			continue;
+		try {
+			settled[url] = { ...s, title: (await codeHost.pullState(pull)).title ?? '' };
+		} catch (failure) {
+			fault ??= `${url}: ${why(failure)}`;
+		}
+	}
+	return fault;
 }
 
 // What the watch knows of the Code host.
