@@ -1,5 +1,6 @@
 // What a running Session has cost so far. `claude -p` says a Session's cost only in its last line, so while it runs the cost is estimated from the token usage each of its messages reports in the stream log, priced by the model that wrote it. The Fleet's Costly reads it.
 import { readFileSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 // The usage a message reports, in tokens.
 export interface Usage {
@@ -33,9 +34,9 @@ const PRICES: Readonly<Record<string, Price>> = {
 	'claude-haiku-4-5': { input: 1, output: 5, cacheRead: 0.1 }
 };
 
-// What `usage` cost on `model`, in dollars; null for a model with no price. A suffix such as `[1m]` names the same model.
+// What `usage` cost on `model`, in dollars; null for a model with no price. A suffix such as `[1m]`, and a trailing date such as `-20251001`, name the same model.
 export function usdOf(model: string, usage: Usage): number | null {
-	const price = PRICES[model.replace(/\[[^\]]*\]$/, '')];
+	const price = PRICES[model.replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '')];
 	if (price === undefined) return null;
 	const tokens =
 		(usage.input_tokens ?? 0) * price.input +
@@ -49,6 +50,13 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 // the last read of each log, by its path, so a log that has not grown is not read again
 const read = new Map<string, { readonly size: number; readonly usd: number }>();
+
+// Drops from the cache each log in the folder `dir` that is not in `keep`, the logs of the Sessions still in a Slot, so a long-running `nightjar ui` does not hold one entry per log it ever read. Logs outside `dir` (another repo's) stay.
+export function forgetLogsExcept(dir: string, keep: ReadonlySet<string>): void {
+	for (const log of read.keys()) {
+		if (dirname(log) === dir && !keep.has(log)) read.delete(log);
+	}
+}
 
 // What the Session whose stream log is at `log` has cost so far, estimated: each message once, by the last usage the log gives it (a message of several blocks is logged once per block), a Helper's messages too. 0 while it has written no log.
 export function liveUsd(log: string): number {
