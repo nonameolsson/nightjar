@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { featureMarker } from './build.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
@@ -190,13 +192,13 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			expect(rowOf(html, '2', 2)).toContain('data-bstate="queued"');
 			return html;
 		});
-		// its Failed Build is still Failed, but Give the Go would give the Go it has
+		// its Failed Build is still Failed, but Give the Go would give the Go it has, and an earlier Build offers no action
 		expect(rowOf(page, '2', 1)).toContain('data-bstate="failed"');
-		expect(offered(rowOf(page, '2', 1))).toEqual(['takeOver']);
+		expect(offered(rowOf(page, '2', 1))).toEqual([]);
 		expect(offered(rowOf(page, '2', 2))).toEqual(['takeOver']);
 	});
 
-	it('does not offer Give the Go on an earlier Build of a Feature that is building now', async () => {
+	it('offers no action on an earlier Build of a Feature, which the latest Build holds', async () => {
 		started('5', 0);
 		log('5', 3, {
 			kind: 'fault',
@@ -216,9 +218,35 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		await open(mine);
 		const page = await get();
 		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
-		expect(offered(rowOf(page, '5', 1))).toEqual(['takeOver']);
+		expect(offered(rowOf(page, '5', 1))).toEqual([]);
 		expect(rowOf(page, '5', 2)).toContain('data-bstate="building"');
 		expect(offered(rowOf(page, '5', 2))).toEqual(['stop', 'takeOver']);
+	});
+
+	it('offers no Give the Go or Take over on a Build whose Feature has merged, though its Build says Draft opened', async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12-x',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		world();
+		started('12', 0);
+		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		host.merge(pull, new Date(at.getTime() - 24 * 60 * 60_000).toISOString());
+		const mine = tracker();
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
+		await open(mine, mine, { codeHost: () => Promise.resolve(host) });
+		const page = await vi.waitFor(async () => {
+			const html = await get();
+			expect(rowOf(html, '12', 1)).toContain('data-standing="merged"');
+			return html;
+		});
+		expect(rowOf(page, '12', 1)).toContain('Draft opened');
+		expect(offered(rowOf(page, '12', 1))).toEqual([]);
+		// a Feature that has not merged keeps Take over on its draft
+		expect(offered(rowOf(page, '1', 1))).toEqual(['takeOver']);
 	});
 
 	it('does not offer Take over on a Handed back or Stopped Build, which already waits on the person', async () => {

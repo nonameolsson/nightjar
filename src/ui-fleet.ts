@@ -11,7 +11,8 @@ import {
 	ACTION_WORDS,
 	FLEET_ACTIONS,
 	offeredActions,
-	type ActionContext
+	type ActionContext,
+	type RowContext
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
 import { keyOf } from './ui-map.js';
@@ -184,14 +185,25 @@ interface Place {
 }
 
 // The Actions cell of a row: a button for each action offered on its Build, and the place the press's result shows, which the page script fills (and fills again after a live swap)
-function actionsCell(b: Build, context: ActionContext): string {
-	const buttons = offeredActions(b, context)
+function actionsCell(b: Build, context: ActionContext, at: RowContext): string {
+	const buttons = offeredActions(b, context, at)
 		.map(
 			(a) =>
-				`<button type="button" class="fact" data-faction="${a}" data-ftarget="${escape(b.feature)}" aria-label="${ACTION_WORDS[a].button} ${escape(idText(b.feature))}">${ACTION_WORDS[a].button}</button>`
+				`<button type="button" class="fact" data-faction="${a}" data-ftarget="${escape(b.feature)}" aria-label="${ACTION_WORDS[a].button} ${escape(idText(b.feature))}" title="${ACTION_WORDS[a].hint}">${ACTION_WORDS[a].button}</button>`
 		)
 		.join(' ');
 	return `<td class="col-act"><div class="cell">${buttons}<span class="fresult" data-fresult role="status" hidden></span></div></td>`;
+}
+
+// The latest Build of each Feature in each repo: the one that began last, which is the one an action on the Feature belongs to
+function latestBuilds(lines: readonly Line[]): ReadonlySet<Build> {
+	const best = new Map<string, Build>();
+	for (const l of lines) {
+		const key = `${l.repo.name}\u0000${l.build.feature}`;
+		const had = best.get(key);
+		if (had === undefined || l.build.nth > had.nth) best.set(key, l.build);
+	}
+	return new Set(best.values());
 }
 
 function row(
@@ -241,7 +253,9 @@ function row(
 		`<td class="cost">${b.state === 'queued' ? '' : dollars(b.costUsd)}</td>` +
 		`<td class="col-outcome"><div class="cell">${said}</div></td>` +
 		`<td class="col-links"><div class="cell">${out.join(' ')}</div></td>` +
-		(context === null ? '' : actionsCell(b, context)) +
+		(context === null
+			? ''
+			: actionsCell(b, context, { latest: context.latest.has(b), merged: standing === 'merged' })) +
 		'</tr>'
 	);
 }
@@ -563,7 +577,8 @@ export function fleetPanel(input: FleetInput): string {
 					goes: input.actions.goes,
 					building: new Set(
 						lines.filter((l) => l.build.state === 'building').map((l) => l.build.feature)
-					)
+					),
+					latest: latestBuilds(lines)
 				};
 	// a group is one Feature in one repo, numbered in the order its first row comes
 	const groups = new Map<string, { index: number; line: Line }>();

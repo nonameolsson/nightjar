@@ -18,11 +18,26 @@ export const isFleetAction = (name: string): name is FleetAction =>
 
 // The button's words, what the row says once the action went through, and what it says when it did not
 export const ACTION_WORDS: Readonly<
-	Record<FleetAction, { button: string; done: string; failed: string }>
+	Record<FleetAction, { button: string; hint: string; done: string; failed: string }>
 > = {
-	stop: { button: 'Stop', done: 'Stopping', failed: 'Could not stop' },
-	giveGo: { button: 'Give the Go', done: 'Go given', failed: 'Could not give the Go' },
-	takeOver: { button: 'Take over', done: 'Taken over', failed: 'Could not take over' }
+	stop: {
+		button: 'Stop',
+		hint: 'End the running Session and free its Slot',
+		done: 'Stopping',
+		failed: 'Could not stop'
+	},
+	giveGo: {
+		button: 'Give the Go',
+		hint: 'Put the Go on the Feature so Nightjar builds it again',
+		done: 'Go given',
+		failed: 'Could not give the Go'
+	},
+	takeOver: {
+		button: 'Take over',
+		hint: 'Put needs a person on the Feature and take the Go off, so Nightjar leaves it to you',
+		done: 'Taken over',
+		failed: 'Could not take over'
+	}
 };
 
 // The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft or by the person's own hand, Take over on one that is waiting, running, failed or done
@@ -38,12 +53,27 @@ export interface ActionContext {
 	readonly goes: ReadonlySet<ItemId>;
 	// the Features with a Build in a Slot now
 	readonly building: ReadonlySet<ItemId>;
+	// the latest Build of each Feature in each repo, the only one that offers an action
+	readonly latest: ReadonlySet<Build>;
 }
 
-// The actions offered on a Build's row. Give the Go only where the Feature has no Go and is not building, so it never starts a second Build beside one that runs or waits.
-export function offeredActions(build: Build, context: ActionContext): FleetAction[] {
+// What a row's Build is among its Feature's: the actions act on the Feature, so only its latest Build offers them, and a Feature already merged offers none
+export interface RowContext {
+	// the Build is the latest of its Feature in its repo
+	readonly latest: boolean;
+	// the Feature's pull request merged
+	readonly merged: boolean;
+}
+
+// The actions offered on a Build's row. Give the Go only where the Feature has no Go and is not building, so it never starts a second Build beside one that runs or waits. Neither Give the Go nor Take over is offered on an earlier Build of a Feature, nor on a merged Feature, where they would act on work that is finished.
+export function offeredActions(
+	build: Build,
+	context: ActionContext,
+	row: RowContext = { latest: true, merged: false }
+): FleetAction[] {
 	const actions: FleetAction[] = [];
 	if (OFFERED.stop.includes(build.state)) actions.push('stop');
+	if (!row.latest || row.merged) return actions;
 	if (
 		OFFERED.giveGo.includes(build.state) &&
 		!context.goes.has(build.feature) &&
