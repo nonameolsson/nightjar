@@ -146,7 +146,11 @@ td.col-state .mover { margin-left: 10px; }
 .under { grid-area: under; }
 .under > p { font-size: 12.5px; margin-top: 2px; text-wrap: pretty; }
 .under > .plain { color: var(--ink); }
-.raw p { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; }
+.cause { color: var(--ink); overflow-wrap: anywhere; }
+.under > .cause { font-weight: 500; }
+.raw p, .move .cause { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
+.move .cause { font-size: 12.5px; }
+.move .nexts { margin-bottom: 6px; }
 .nexts .first { color: var(--ink); font-size: 12.5px; margin-top: 4px; text-wrap: pretty; }
 .nexts .first > span { color: var(--muted); font-weight: 500; margin-right: 2px; }
 .next, .raw { color: var(--muted); font-size: 12.5px; margin: 0; }
@@ -163,8 +167,8 @@ td.col-state .mover { margin-left: 10px; }
 .key .standings > div { display: contents; }
 .key .standings dt { color: var(--ink); font-weight: 500; }
 .key .standings dd { margin: 0; }
-.next ol { list-style: decimal; margin: 0; padding-left: 1.6em; }
-.next li { padding: 1px 0; }
+:is(.next, .nexts) ol { font-size: 12.5px; list-style: decimal; margin: 0; padding-left: 1.6em; }
+:is(.next, .nexts) li { padding: 1px 0; }
 .tickets .reason { color: var(--muted); font-size: 12.5px; }
 .tickets .next { margin-left: 4px; }
 .entry.waiting .now .label { color: var(--ask); }

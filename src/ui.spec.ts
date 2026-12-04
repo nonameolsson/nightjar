@@ -815,13 +815,19 @@ describe('nightjar ui reads the Tracker', () => {
 			const writes = vi.spyOn(tracker, 'comment');
 			const notes = vi.spyOn(tracker, 'statusNote');
 			await openOn(readsOf(tracker));
-			const card = cardOf(await read());
+			const html = await read();
+			const card = cardOf(html);
+			expect(card).toContain('<p class="cause">The Review still asks for changes.</p>');
+			// the first Next step in view; the rest is in the drawer, numbered as the comment numbers it
 			expect(card).toContain(
-				'<details class="raw" data-key="why-4"><summary>Details</summary><p>The Review still asks for changes.</p></details>'
+				'<div class="nexts"><p class="first"><span>Next step</span> Read the issues above and fix the ones that are right on the branch.</p></div>'
 			);
-			// the first Next step in view, the rest folded
-			expect(card).toContain(
-				'<p class="first"><span>Next step</span> Read the issues above and fix the ones that are right on the branch.</p><details class="next" data-key="next-4"><summary>1 more step</summary><ol start="2"><li>Then hand it back: add <code>go</code>.</li></ol></details>'
+			expect(card).not.toContain('more step');
+			const drawer =
+				html.split('<div data-drawer="4">')[1]?.split('<section class="where">')[0] ?? '';
+			expect(drawer).toContain('<p class="cause">The Review still asks for changes.</p>');
+			expect(drawer).toContain(
+				'<ol><li>Read the issues above and fix the ones that are right on the branch.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
 			);
 			expect(card).not.toContain('no reason recorded');
 			// read-only: the page wrote nothing to the Tracker
@@ -853,7 +859,7 @@ describe('nightjar ui reads the Tracker', () => {
 			handBack();
 			await openOn(readsOf(fakeTracker()));
 			const card = cardOf(await read());
-			expect(card).toContain('<p>check red</p>');
+			expect(card).toContain('<p class="cause">check red</p>');
 			expect(card).toContain('Fix the check.');
 		});
 
@@ -863,7 +869,7 @@ describe('nightjar ui reads the Tracker', () => {
 			handBack();
 			await openOn(readsOf(tracker));
 			const card = cardOf(await read());
-			expect(card).toContain('<p>check red</p>');
+			expect(card).toContain('<p class="cause">check red</p>');
 			expect(card).not.toContain('Ticket 1 of 2');
 		});
 
@@ -1541,7 +1547,7 @@ describe('nightjar ui board', () => {
 				.split('<article')
 				.slice(1)
 				.find((a) => a.includes('Webhooks')) ?? '';
-		expect(card).toContain('<summary>Details</summary><p>1 Ticket waits</p>');
+		expect(card).toContain('<p class="cause">1 Ticket waits</p>');
 		expect(card).toContain('0 of 3 built now');
 		expect(card).toContain(
 			'Facets <small>needs info</small> <span class="reason">it asked 1 question, round 1</span>'
@@ -1557,7 +1563,7 @@ describe('nightjar ui board', () => {
 		expect(row).toContain('needs info: 1 Ticket waits');
 	});
 
-	it('leads a Waiting card with one plain sentence of what happened and the move, the recorded reason folded under Details', async () => {
+	it('leads a Waiting card with what it stopped on, then the move and its action; the plain sentence and the later steps are in the drawer', async () => {
 		const file = status();
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		file.happened({
@@ -1565,7 +1571,7 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: null,
 			why: 'git commit failed: error: 1Password: agent returned an error',
-			next: ['Fix the cause named above.']
+			next: ['Fix the cause named above.', 'Then hand it back: add `go`.']
 		});
 		file.happened({
 			kind: 'needs-info',
@@ -1576,7 +1582,12 @@ describe('nightjar ui board', () => {
 				"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong."
 			]
 		});
-		file.happened({ kind: 'failed', feature: '5', title: 'Broke', why: 'check red' });
+		file.happened({
+			kind: 'failed',
+			feature: '5',
+			title: 'Broke',
+			why: 'check red\n FAIL src/a.spec.ts\n Tests 1 failed'
+		});
 		file.refreshed([], {
 			items: [
 				{ kind: 'feature', id: '3', title: 'Webhooks', why: 'needs info' },
@@ -1585,34 +1596,60 @@ describe('nightjar ui board', () => {
 			trackerCannotList: false
 		});
 		await open();
-		const board = atTable((await get('/')).text)[0] ?? '';
+		const page = (await get('/')).text;
+		const board = atTable(page)[0] ?? '';
 		const cardOf = (title: string) =>
 			board
 				.split('<article')
 				.slice(1)
 				.find((a) => a.includes(title)) ?? '';
 		const under = (title: string) => cardOf(title).split('<div class="under">')[1] ?? '';
+		// the cause, then the one move, worded for the cause shown over it rather than for a fold; the later step is left to the drawer
 		expect(under('Webhooks')).toMatch(
-			/^<p class="plain">Nightjar could not go on without an answer: answer what it asked, then give the Go again\.<\/p><details class="raw" data-key="why-3"><summary>Details<\/summary><p>git commit failed: error: 1Password: agent returned an error<\/p><\/details>/
+			/^<p class="cause">git commit failed: error: 1Password: agent returned an error<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Fix the cause it stopped on\.<\/p><\/div>/
 		);
-		// a lone Next step is in view, with nothing folded after it; the cause the comment names above it is under Details here
-		expect(under('Webhooks')).toContain(
-			'<div class="nexts"><p class="first"><span>Next step</span> Fix the cause under Details.</p></div>'
-		);
-		expect(under('Exports')).toMatch(
-			/^<p class="plain">Nightjar reached something only a person can do: do it, then give the Go again\.<\/p><details class="raw"/
-		);
+		expect(cardOf('Webhooks')).not.toContain('could not go on');
+		expect(cardOf('Webhooks')).not.toContain('more step');
+		expect(cardOf('Webhooks')).not.toContain('<details class="raw"');
 		// the Review's issues are in the pull request, not above the step on the card
-		expect(under('Exports')).toContain(
-			'<span>Next step</span> Read the Review&#39;s issues in the pull request and fix the ones that are right'
+		expect(under('Exports')).toMatch(
+			/^<p class="cause">the Review asks<\/p><div class="nexts"><p class="first"><span>Next step<\/span> Read the Review&#39;s issues in the pull request and fix the ones that are right/
 		);
+		// a failed build with no Next step: its cause's first line, the whole log folded, and the plain sentence as its move
 		expect(under('Broke')).toMatch(
-			/^<p class="plain">Look into why the last build failed, then give the Go again\.<\/p><details class="raw" data-key="why-5"><summary>Details<\/summary><p>check red<\/p>/
+			/^<p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
-		// the help box holds the how; the card's sentence already said what happened
+		// the drawer keeps all the card leaves out: the plain sentence, the whole reason and every step
+		const drawer =
+			page.split('<div data-drawer="3">')[1]?.split('<section class="where">')[0] ?? '';
+		expect(drawer).toContain(
+			'<p>Nightjar could not go on without an answer: answer what it asked, then give the Go again.</p><p class="cause">git commit failed: error: 1Password: agent returned an error</p>'
+		);
+		expect(drawer).toContain(
+			'<p class="first"><span>Next step</span></p><ol><li>Fix the cause it stopped on.</li><li>Then hand it back: add <code>go</code>.</li></ol>'
+		);
+		// the help box holds the how; the drawer said what happened
 		const help = cardOf('Webhooks').split('<div class="help"')[1]?.split('</div>')[0] ?? '';
 		expect(help).toContain('<ol>');
 		expect(help).not.toContain('could not go on');
+	});
+
+	it('cuts a long first line of the reason on the card, and folds the whole of it beneath', async () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		const long = `the check failed: ${'x'.repeat(200)}`;
+		file.happened({ kind: 'failed', feature: '5', title: 'Broke', why: long });
+		await open();
+		const board = atTable((await get('/')).text)[0] ?? '';
+		const card =
+			board
+				.split('<article')
+				.slice(1)
+				.find((a) => a.includes('Broke')) ?? '';
+		const cause = card.split('<p class="cause">')[1]?.split('</p>')[0] ?? '';
+		expect(cause).toHaveLength(160);
+		expect(cause.endsWith('…')).toBe(true);
+		expect(card).toContain(`<summary>Full reason</summary><p>${long}</p>`);
 	});
 
 	it('says so when no reason is recorded for a waiting Feature', async () => {

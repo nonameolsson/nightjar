@@ -1402,16 +1402,26 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. A line that points at the comment's own layout ("above", "here") is worded for the card, which folds the reason under Details when `details`.
-function nextStepHtml(back: HandBack | undefined, key: string, details = false): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key` (`rest` 'fold'), left to the drawer ('none') or listed open, as the drawer lists it ('open'). A line that points at the comment's own layout ("above", "here") is worded for the page, which shows the reason over the step when `shown`.
+function nextStepHtml(
+	back: HandBack | undefined,
+	key: string,
+	shown = false,
+	rest: 'fold' | 'none' | 'open' = 'fold'
+): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
 	const line = (l: string) =>
-		escape(pageStepLine(l, { details })).replace(/`([^`]*)`/g, '<code>$1</code>');
-	const [first = '', ...rest] = back.next;
+		escape(pageStepLine(l, { shown })).replace(/`([^`]*)`/g, '<code>$1</code>');
+	const [first = '', ...later] = back.next;
+	const items = (from: number, ls: readonly string[]) =>
+		`<ol${from === 1 ? '' : ` start="${String(from)}"`}>${ls.map((l) => `<li>${line(l)}</li>`).join('')}</ol>`;
+	// listed open, every line is numbered under the heading, as the comment numbers them
+	if (rest === 'open' && later.length > 0)
+		return `<div class="nexts"><p class="first"><span>Next step</span></p>${items(1, back.next)}</div>`;
 	const more =
-		rest.length === 0
+		later.length === 0 || rest === 'none'
 			? ''
-			: `<details class="next" data-key="next-${escape(key)}"><summary>${rest.length === 1 ? '1 more step' : `${String(rest.length)} more steps`}</summary><ol start="2">${rest.map((l) => `<li>${line(l)}</li>`).join('')}</ol></details>`;
+			: `<details class="next" data-key="next-${escape(key)}"><summary>${later.length === 1 ? '1 more step' : `${String(later.length)} more steps`}</summary>${items(2, later)}</details>`;
 	return `<div class="nexts"><p class="first"><span>Next step</span> ${line(first)}</p>${more}</div>`;
 }
 
@@ -1420,19 +1430,44 @@ const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 		? ''
 		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
-// A Feature that waits on a person. It leads, under its title, with one plain sentence of what happened and the person's move; the recorded reason, often a raw error, folds under Details beneath it, kept open across a live swap. Its own Next step comes last, as it speaks of the Tickets above
+// The longest first line of a recorded reason a Waiting card shows; a longer one is cut, and the whole folds beneath it
+const CAUSE_MAX = 160;
+
+// What a waiting Feature stopped on, as its card leads with it: the recorded reason's first line in Ink (a Stranded Feature's as what its run last recorded), and the whole reason, often a raw log, folded under it when that line does not hold it all; nothing when no reason is recorded
+function causeHtml(card: WaitingCard): string {
+	const raw = (card.handBack?.why ?? '').trim();
+	if (raw === '') return '';
+	const head = raw.split('\n')[0]?.trim() ?? '';
+	const line = head.length > CAUSE_MAX ? `${head.slice(0, CAUSE_MAX - 1).trimEnd()}…` : head;
+	const said = card.answer?.stranded === undefined ? line : `Last recorded: ${line}`;
+	const whole =
+		line === raw
+			? ''
+			: `<details class="raw" data-key="why-${escape(card.id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
+	return `<p class="cause">${escape(said)}</p>${whole}`;
+}
+
+// The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
+function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): string {
+	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
+}
+
+// A Feature that waits on a person. It leads, under its title, with what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 // `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
 function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
 	const u = unblock(card, links);
-	const raw = back?.why ?? '';
+	const cause = causeHtml(card);
 	const why =
-		raw !== ''
-			? `<details class="raw" data-key="why-${escape(card.id)}"><summary>Details</summary><p>${escape(raw)}</p></details>`
-			: known
-				? ''
-				: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
+		cause !== '' || known
+			? cause
+			: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
+	const step = nextStepHtml(back, card.id, cause !== '', 'none');
+	const move =
+		step !== '' || card.answer?.stranded !== undefined
+			? step
+			: `<p class="plain">${remedyText(card, u)}</p>`;
 	return nest(
 		card.why === LAST_FAILED ? 'waiting failed' : 'waiting',
 		card,
@@ -1443,13 +1478,18 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 			notesHtml(card) +
 			pullHtml(card) +
 			earlierHtml(card),
-		actionLink(u, links) + runClock(card.done),
+		waitingAction(card, u, links) + runClock(card.done),
 		helpHtml(card, u, links, place) + runFold(card.id, card.done),
-		`<p class="plain">${remedyText(card, u)}</p>` +
-			why +
-			waitingTicketsHtml(card, links) +
-			nextStepHtml(back, card.id, raw !== '')
+		why + waitingTicketsHtml(card, links) + move
 	);
+}
+
+// What the drawer's move box says of a waiting Feature after its plain sentence: the whole recorded reason, then every line of its Next step, so nothing its card leaves out is lost
+function waitingMore(card: WaitingCard): string {
+	const raw = (card.handBack?.why ?? '').trim();
+	const said = card.answer?.stranded === undefined ? raw : `Last recorded: ${raw}`;
+	const reason = raw === '' ? '' : `<p class="cause">${escape(said)}</p>`;
+	return reason + nextStepHtml(card.handBack, card.id, raw !== '', 'open');
 }
 
 // Where the Feature's last build stopped, as a line under its reason
@@ -1528,7 +1568,7 @@ function moveAction(card: FeatureCard, links: Links): string {
 	if (a === undefined) return '';
 	switch (a.standing) {
 		case 'shelf':
-			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card as ShelfCard, links)}`;
+			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card, links)}`;
 		case 'queue': {
 			if (a.paused !== undefined)
 				return '<p>Waits for the pause to end, then Nightjar builds it.</p>';
@@ -1538,11 +1578,11 @@ function moveAction(card: FeatureCard, links: Links): string {
 		case 'building':
 			return '<p>Nightjar is building it now.</p>';
 		case 'waiting': {
-			// a Stranded Feature has no Signal to answer: its label's sentence is what the drawer says too
-			if (a.stranded !== undefined) return `<p>${escape(STRANDED)}</p>`;
 			const waiting = card as WaitingCard;
 			const u = unblock(waiting, links);
-			return `<p>${remedyText(waiting, u)}</p>${actionLink(u, links)}`;
+			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
+			const label = a.stranded === undefined ? '' : `<p>${escape(STRANDED)}</p>`;
+			return `${label}<p>${remedyText(waiting, u)}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
 		}
 		case 'pull': {
 			const p = card as PullCard;
@@ -1732,7 +1772,7 @@ const updatedHtml = (iso: string) =>
 		: `updated <time datetime="${escape(iso)}">${new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time>`;
 
 // The Shelf card's action: a link to the Feature on the Tracker, where the Go is given (the page never gives it); none for a Tracker the page cannot link to
-function giveTheGo(card: ShelfCard, links: Links): string {
+function giveTheGo(card: FeatureCard, links: Links): string {
 	const href = card.id === '' ? null : links.issue(card.id);
 	if (href === null) return '';
 	return `<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Give the Go to ${escape(idText(card.id))} on ${onTracker(links)}">Give the Go</a>`;
@@ -1838,14 +1878,14 @@ const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 function remedyText(card: WaitingCard, u: Unblock | null): string {
 	// the card's label says what the next run does; this says why
 	if (card.answer?.stranded !== undefined)
-		return 'The run that took it ended without saying how the Feature stands. What it last recorded is under Details.';
+		return 'The run that took it ended without saying how the Feature stands.';
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The Answer the Board's Waiting card gives a Feature, for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+// The action the Board's Waiting card gives a Feature (Answer, or Give the Go for a Stranded one), for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
 export function answerOf(
 	feature: string,
 	view: FactoryView,
@@ -1853,7 +1893,7 @@ export function answerOf(
 	tracker?: TrackerLists
 ): string {
 	const card = waitingCardOf(feature, view, tracker);
-	return card === undefined ? '' : actionLink(unblock(card, links), links);
+	return card === undefined ? '' : waitingAction(card, unblock(card, links), links);
 }
 
 // The Board's Waiting on you card of a Feature, when it has one
