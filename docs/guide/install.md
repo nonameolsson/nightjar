@@ -40,8 +40,8 @@ That's it. Nightjar is a tool on your machine, like `gh` or `claude`. Installing
 ## What `init` adds to your repo
 
 - `factory.json`, and `.factory/` in your `.gitignore`.
-- **A short Nightjar section in your agent file.** When `init` writes a new `factory.json`, it appends the section to your `AGENTS.md` (else your `CLAUDE.md`, else a new `AGENTS.md`), so any agent that files work in your repo files it the way Nightjar needs. At a terminal it shows you the section first and asks; say no and the file stays as it is. You can edit or delete the section afterwards: a later `init` leaves your edits alone. See [the Ticket contract](../ticket-contract.md) for the rules the section states.
-- **An offer of the Nightjar skills.** At a terminal, `init` asks once whether to copy the `nightjar-feature` and `nightjar-setup` skills into `.claude/skills`. Say no and `.claude/skills` is untouched; a skill already there is kept as it is. `nightjar init --skills` does the same copy on its own.
+- **A short Nightjar section in your agent file** (`AGENTS.md` or `CLAUDE.md`), so your agents file work the way Nightjar needs. It shows you the section and asks first. [README: the agent file](../../README.md#set-up-nightjar-init).
+- **An offer of the Nightjar skills**, copied into `.claude/skills` on a yes. [README: Write a Feature](../../README.md#write-a-feature).
 
 ## Other ways to install
 

@@ -1475,6 +1475,22 @@ describe('nightjar init on a terminal', () => {
 			expect(existsSync(join(m.root, '.claude'))).toBe(false);
 		});
 
+		const WOULD_OFFER =
+			'nightjar: the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+
+		it('names the skills it would offer under --dry-run at a terminal', async () => {
+			expect(await tourUi([], ['init', '--dry-run'])).toBe(0);
+			expect(out).toContain(WOULD_OFFER);
+		});
+
+		it.each([
+			['with --yes', ['init', '--dry-run', '--yes']],
+			['with --no-tour', ['init', '--dry-run', '--no-tour']]
+		])('names no skills offer under --dry-run %s, which would not ask', async (_how, argv) => {
+			expect(await tourUi([], argv)).toBe(0);
+			expect(out).not.toContain(WOULD_OFFER);
+		});
+
 		it('does not ask piped answers, which copy nothing', async () => {
 			expect(await init(['github', '', 'github', '', 'make check', '', ''], {}, ['init'])).toBe(0);
 			expect(existsSync(join(m.root, '.claude'))).toBe(false);

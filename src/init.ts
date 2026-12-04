@@ -1094,6 +1094,10 @@ async function settleAtTerminal(
 	return got === 'no' ? declined() : got;
 }
 
+// what a dry run says of the tour's skills offer
+const SKILLS_OFFER_DRY =
+	'the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+
 // What this run would do without --dry-run, each answer taken as --yes takes it: nothing is asked, written or created. `known` is the pair whose logins were checked.
 async function showDryRun(
 	o: InitOptions,
@@ -1144,6 +1148,8 @@ async function showDryRun(
 			tracker: shown.tracker,
 			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
 		});
+	// the tour asks only a person at a terminal, with no --yes or --no-tour, who gets a new factory.json
+	if (wrote && o.prompter !== undefined && !o.yes && !o.noTour) say(SKILLS_OFFER_DRY);
 	for (const line of missing) say(line);
 	if (missing.length > 0) say('`init --yes` would write nothing until each of these is given');
 	return 0;

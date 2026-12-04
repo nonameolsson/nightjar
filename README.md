@@ -500,7 +500,7 @@ Without the plugin, `nightjar init --skills` copies both skills into the repo's 
 nightjar init --skills
 ```
 
-A person at a terminal need not find that flag: when `nightjar init` sets up a new repo, its tour asks once, before the first Feature, whether to copy the same two skills, and keeps a skill that is there already. Answer no and `.claude/skills` is left as it is. `--yes`, piped answers, `--no-tour` and `--dry-run` do not ask and copy nothing, and neither does a run that keeps an existing `factory.json`.
+A person at a terminal need not find that flag: when `nightjar init` sets up a new repo, its tour asks once, before the first Feature, whether to copy the same two skills, and keeps a skill that is there already. Answer no and `.claude/skills` is left as it is. `--yes`, piped answers, `--no-tour` and `--dry-run` do not ask and copy nothing, and neither does a run that keeps an existing `factory.json`; at a terminal, `--dry-run` says the tour would offer them.
 
 ## Make Features from Sources
 
