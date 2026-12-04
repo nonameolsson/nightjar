@@ -128,11 +128,31 @@ describe('strandedOf', () => {
 		expect(strandedOf({ lastRun: ended, alive: DEAD, tracker: WORKING })).toBeNull();
 	});
 
-	it('leaves a Feature alone that the Tracker shows handed back, or with the Go', () => {
-		for (const signal of ['needsInfo', 'human', 'go'] as const) {
+	it('leaves a Feature alone that the Tracker shows handed back, or with the Go and no working', () => {
+		for (const signal of ['needsInfo', 'human'] as const) {
 			const tracker: TrackerView = { signals: ['working', signal], note: 'building' };
 			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
 		}
+		for (const note of ['building', 'paused', null] as const) {
+			const tracker: TrackerView = { signals: ['go'], note };
+			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
+		}
+	});
+
+	it('calls it Stranded with the Go and working: a Pause that died between putting the Go back and taking working off', () => {
+		const paused = lastRun(
+			log(
+				started(),
+				took,
+				{ kind: 'paused', why: 'the plan’s usage limit' },
+				{ kind: 'signal', signal: 'go', on: true }
+			)
+		);
+		const tracker: TrackerView = { signals: ['go', 'working'], note: 'paused' };
+		expect(strandedOf({ lastRun: paused, alive: DEAD, tracker })).toMatchObject({
+			reason: 'it paused: the plan’s usage limit'
+		});
+		expect(strandedOf({ lastRun: paused, alive: LIVE, tracker })).toBeNull();
 	});
 
 	it('leaves a Feature alone with no Signal and a note a run ended on', () => {
