@@ -11,6 +11,7 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	commitChecksContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
@@ -335,4 +336,8 @@ describe('GitHubCodeHost meets the pullState contract', () => {
 
 describe('GitHubCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the commitChecks contract', () => {
+	for (const c of commitChecksContract) it(c.name, () => c.run(gitHubCodeHost));
 });
