@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { gateReport } from './gate.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
@@ -7,13 +8,25 @@ import {
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
+	feedbackPrompt,
+	freshPullChecksPrompt,
 	fixPrompt,
 	questionList,
 	questionRounds,
+	quickPrompt,
+	quickSection,
 	readBuildAnswer,
 	readConflictsAnswer,
+	readCriteria,
 	readReview,
-	reviewPrompt
+	joinAxes,
+	SKIPPED_TEXT,
+	reviewRoundPrompt,
+	specPrompt,
+	standardsPrompt,
+	stepPrompt,
+	type AxisReview,
+	type ReviewIssue
 } from './prompt.js';
 import { waitingCommentText } from './status-note.js';
 import { PAYLOAD_HEADING } from './template.js';
@@ -62,36 +75,73 @@ describe('readBuildAnswer test', () => {
 });
 
 describe('readReview', () => {
-	it('keeps the issues that name a file and a problem', () => {
+	it('keeps the issues that name a file and a problem, each with who fixes it', () => {
 		const review = readReview({
-			verdict: 'changes',
 			summary: 's',
-			issues: [{ file: 'a.ts', line: 3, problem: 'p' }, { problem: 'no file' }]
+			issues: [
+				{ file: 'a.ts', line: 3, problem: 'p', fix: 'agent' },
+				{ file: 'b.ts', problem: 'q', fix: 'person' },
+				{ problem: 'no file', fix: 'agent' }
+			]
 		});
-		expect(review?.issues).toEqual([{ file: 'a.ts', line: 3, problem: 'p' }]);
-		expect(readReview({ verdict: 'lgtm', summary: '', issues: [] })).toBeNull();
+		expect(review?.issues).toEqual([
+			{ file: 'a.ts', line: 3, problem: 'p', fix: 'agent' },
+			{ file: 'b.ts', problem: 'q', fix: 'person' }
+		]);
+		expect(readReview({ summary: '', issues: 'none' })).toBeNull();
+		expect(readReview({ issues: [] })).toBeNull();
+	});
+
+	it("counts an issue with no fix a Session's, so it is never dropped", () => {
+		const review = readReview({ summary: 's', issues: [{ file: 'a.ts', problem: 'p' }] });
+		expect(review?.issues).toEqual([{ file: 'a.ts', problem: 'p', fix: 'agent' }]);
+	});
+
+	it('decides the verdict itself: approve exactly when there is no issue, whatever the answer says', () => {
+		expect(readReview({ verdict: 'changes', summary: 's', issues: [] })?.verdict).toBe('approve');
+		const listed = [{ file: 'a.ts', problem: 'p', fix: 'person' }];
+		expect(readReview({ verdict: 'approve', summary: 's', issues: listed })?.verdict).toBe(
+			'changes'
+		);
+	});
+
+	it('asks for no verdict, and for who fixes each issue', () => {
+		expect(REVIEW_SCHEMA.properties).not.toHaveProperty('verdict');
+		expect(REVIEW_SCHEMA.required).toEqual(['summary', 'issues']);
+		expect(REVIEW_SCHEMA.properties.issues.items.required).toContain('fix');
+		expect(REVIEW_SCHEMA.properties.issues.items.properties.fix.enum).toEqual(['agent', 'person']);
 	});
 });
 
-describe('readReview criteria', () => {
-	const base = { verdict: 'approve', summary: 's', issues: [] };
+describe('readCriteria', () => {
 	const met = { ticket: 1, criterion: 'c', status: 'met', evidence: 'a.ts:1' };
 
 	it('keeps well-formed criteria and drops malformed ones', () => {
-		const review = readReview({
-			...base,
-			criteria: [met, { ...met, status: 'maybe' }, { criterion: 'no ticket' }]
-		});
-		expect(review?.criteria).toEqual([met]);
+		expect(
+			readCriteria({
+				criteria: [met, { ...met, status: 'maybe' }, { criterion: 'no ticket' }]
+			})
+		).toEqual([met]);
 	});
 
-	it('reads a Review without criteria as an empty list', () => {
-		expect(readReview(base)?.criteria).toEqual([]);
+	it('reads an answer without criteria as an empty list', () => {
+		expect(readCriteria({ summary: 's', issues: [] })).toEqual([]);
 	});
+});
 
-	it('leaves the verdict changes when a criterion is not met', () => {
-		const review = readReview({ ...base, criteria: [{ ...met, status: 'not met' }] });
+describe('joinAxes criteria', () => {
+	const unmet = { ticket: 1, criterion: 'c', status: 'not met', evidence: 'a.ts:1' } as const;
+	const clean = { kind: 'reviewed', summary: 's', issues: [] } as const;
+
+	it('asks for changes when the Spec axis left a criterion not met, with no issue listed', () => {
+		const review = joinAxes({ standards: clean, spec: { ...clean, criteria: [unmet] } });
 		expect(review?.verdict).toBe('changes');
+		expect(review?.criteria).toEqual([unmet]);
+	});
+
+	it('approves when every criterion is met or unverified', () => {
+		const spec = { ...clean, criteria: [{ ...unmet, status: 'unverified' }] } as const;
+		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
 	});
 });
 
@@ -107,6 +157,55 @@ describe('question rounds', () => {
 		const comments = [comment(asked), comment('my answer'), comment(`quoting: ${asked}`)];
 		expect(questionRounds(comments)).toBe(1);
 		expect(asked).toContain('1. Q\n   - Recommended: R');
+	});
+});
+
+describe('the Bash rules every Session prompt carries', () => {
+	const allowed = ['make test', 'make lint *'];
+	const diff = { text: '', truncated: false };
+	const shared = { feature, base: 'main', diff, allowed, check: 'make check' };
+	const prompts = {
+		build: buildPrompt({
+			...shared,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			featureComments: [],
+			ticketComments: [],
+			built: []
+		}),
+		feedback: feedbackPrompt({ ...shared, feedback: [] }),
+		conflicts: conflictsPrompt({ ...shared, files: ['a'], baseCommits: diff }),
+		'review round': reviewRoundPrompt({ ...shared, issues: [], declined: [] }),
+		step: stepPrompt({
+			...shared,
+			workflow: 'w',
+			step: { name: 's', prompt: 'p' },
+			rounds: 1,
+			notes: 'notes'
+		}),
+		'fresh pull checks': freshPullChecksPrompt({ ...shared, report: 'red' })
+	};
+
+	const bashBlock = (p: string) =>
+		p.slice(p.indexOf('- The commands you may'), p.indexOf('Bash is unavailable.'));
+
+	it.each(Object.entries(prompts))('the %s prompt says them once, the same way', (_, prompt) => {
+		const rules = prompt.slice(0, prompt.indexOf(feature.body));
+		expect(rules.split('The commands you may run in Bash:')).toHaveLength(2);
+		expect(rules).toContain(
+			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log and show.'
+		);
+		expect(rules).toContain('one command per Bash call');
+		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
+		expect(rules).toMatch(/Do not chain commands with `;` or `&&`, or pipe them/);
+		expect(rules).toMatch(/When a command is refused[^\n]*name the refused command/);
+		expect(rules).toContain('never say Bash is unavailable');
+		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
+	});
+
+	it('says none when no command is listed', () => {
+		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
+			'The commands you may run in Bash: none, and git status'
+		);
 	});
 });
 
@@ -186,19 +285,107 @@ describe('buildPrompt', () => {
 	});
 });
 
-describe('reviewPrompt', () => {
-	it("judges the diff by the repo's rules file too, when it has one", () => {
-		const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
-		expect(reviewPrompt(feature, 'main', tickets, 'Name every variable after a bird.')).toContain(
-			'Name every variable after a bird.'
+describe('standardsPrompt', () => {
+	const rules = '## CLAUDE.md\n\nName every variable after a bird.';
+
+	it("judges the diff by the repo's rules, and says they are the base branch's, so a branch's own edit of them is not one", () => {
+		const prompt = standardsPrompt('main', rules);
+		expect(prompt).toContain(
+			'# Rules of this repo\n\n## CLAUDE.md\n\nName every variable after a bird.'
 		);
-		expect(reviewPrompt(feature, 'main', tickets)).not.toContain('bird');
+		expect(prompt).toContain("the repo's rules below, as the base branch has them");
+		expect(prompt).toContain('Review `git diff main...HEAD`');
+	});
+
+	it('judges the code, not the intent: it names no Feature', () => {
+		const prompt = standardsPrompt('main', rules);
+		expect(prompt).not.toContain('# The Feature');
+		expect(prompt).not.toContain(feature.title);
+		expect(prompt).toContain('judge the code, not what it was asked to do');
+	});
+
+	it('names the declined issues it is given, with their reasons', () => {
+		const declined = [
+			{ file: 'a.ts', problem: 'Tabs.', fix: 'agent' as const, reason: 'Spaces here.' }
+		];
+		expect(standardsPrompt('main', rules, declined)).toContain(
+			'# Issues declined earlier\n\nA Review round declined these issues of an earlier Review, each with its reason. Do not raise one again unless its reason is wrong, and then say why.\n\n- `a.ts`: Tabs.\n  Reason: Spaces here.'
+		);
+		expect(standardsPrompt('main', rules)).not.toContain('Issues declined earlier');
+	});
+});
+
+describe('specPrompt', () => {
+	const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
+
+	it('holds the diff to the Feature and its Tickets: what they ask, done correctly, nothing ruled out, and tested', () => {
+		const prompt = specPrompt(feature, 'main', tickets);
+		expect(prompt).toContain(`# The Feature: #${feature.id} ${feature.title}`);
+		expect(prompt).toContain('- #2 T\n\nb');
+		expect(prompt).toContain('does the code do what they ask, and do it correctly? Bugs are yours');
+		expect(prompt).toContain('does it do anything they rule out?');
+		expect(prompt).toContain('is the behaviour they ask for tested?');
+	});
+
+	it('carries no rules text', () => {
+		const prompt = specPrompt(feature, 'main', tickets);
+		expect(prompt).not.toContain('# Rules of this repo');
+		expect(prompt).not.toContain('CLAUDE.md');
 	});
 
 	it('names the event payload block of a Source as data too', () => {
-		const tickets = [{ id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] }];
-		const review = reviewPrompt(feature, 'main', tickets);
-		expect(review).toContain(`"${PAYLOAD_HEADING}"`);
+		expect(specPrompt(feature, 'main', tickets)).toContain(`"${PAYLOAD_HEADING}"`);
+	});
+});
+
+describe.each([
+	['standardsPrompt', () => standardsPrompt('main', 'Tabs.')],
+	['specPrompt', () => specPrompt(feature, 'main', [])]
+])('%s', (_name, prompt) => {
+	it("asks for no verdict, says Nightjar approves only when neither axis lists an issue, and when an issue is a person's", () => {
+		const review = prompt();
+		expect(review).not.toContain('verdict');
+		expect(review).toContain('Nightjar approves the branch only when neither axis lists an issue');
+		expect(review).toContain('"agent" when a Session can fix it in the code');
+		expect(review).toContain(
+			'"person" when fixing it needs a decision or a trade-off that belongs to a person'
+		);
+	});
+});
+
+describe('joinAxes', () => {
+	const issue = { file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' as const };
+	const reviewed = (issues: ReviewIssue[] = []): AxisReview => ({
+		kind: 'reviewed',
+		summary: issues.length === 0 ? 'Reads well.' : 'One bug.',
+		issues
+	});
+
+	it('approves only when both axes finished with no issue', () => {
+		expect(joinAxes({ standards: reviewed(), spec: reviewed() })?.verdict).toBe('approve');
+		expect(joinAxes({ standards: reviewed([issue]), spec: reviewed() })?.verdict).toBe('changes');
+		expect(joinAxes({ standards: reviewed(), spec: reviewed([issue]) })?.verdict).toBe('changes');
+	});
+
+	it('counts an axis that did not finish as not approving, and a skipped one as holding nothing back', () => {
+		expect(joinAxes({ standards: { kind: 'unfinished' }, spec: reviewed() })?.verdict).toBe(
+			'changes'
+		);
+		expect(joinAxes({ standards: { kind: 'skipped' }, spec: reviewed() })?.verdict).toBe('approve');
+	});
+
+	it('is no Review when no axis finished', () => {
+		expect(joinAxes({ standards: { kind: 'skipped' }, spec: { kind: 'unfinished' } })).toBeNull();
+		expect(
+			joinAxes({ standards: { kind: 'unfinished' }, spec: { kind: 'unfinished' } })
+		).toBeNull();
+	});
+
+	it('holds both axes, their issues each naming its axis, and a summary of each side by side', () => {
+		const got = joinAxes({ standards: { kind: 'skipped' }, spec: reviewed([issue]) });
+		expect(got?.issues).toEqual([{ ...issue, axis: 'spec' }]);
+		expect(got?.summary).toBe(`**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: One bug.`);
+		expect(got?.axes?.standards).toEqual({ kind: 'skipped' });
 	});
 });
 
@@ -208,6 +395,134 @@ describe('fixPrompt', () => {
 		expect(fix).toContain('`make check`');
 		expect(fix).toContain('fix round 2 of 3');
 		expect(fix).toContain('lint: 1 problem');
+	});
+
+	it('asks for the parts of the check that run in the sandbox before the answer', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).toContain('Run the parts of the check that run here before you answer');
+		expect(fix).toContain('typecheck and lint');
+	});
+
+	it('spells its rules out instead of pointing at the build prompt', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).not.toContain('same rules hold');
+		expect(fix).toContain('Fix the cause of the failure.');
+		expect(fix).toContain('Do not commit or push');
+		expect(fix).toContain('Answer with the same structured output');
+		expect(fix).toContain('a test the check runs can fail here for that reason alone');
+	});
+
+	it('says not to fix broken tests the change did not touch, and to name them in the answer', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).toContain(
+			'Do not fix broken tests your change did not touch. Name them in your answer'
+		);
+	});
+
+	it('says where the whole output is, which the report names', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'The whole output is in `.factory/check/output.log`');
+		expect(fix).toContain('grep that file for what is cut');
+		expect(fix).toContain('`.factory/check/output.log`');
+	});
+
+	it('names no test as unrunnable when the report names none, and has no blind-edit sentence', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem');
+		expect(fix).not.toContain('cannot re-run these failing tests');
+		expect(fix).not.toContain('only where the output below shows why');
+	});
+
+	it('names a test the sandbox cannot run as one the Session may still edit', () => {
+		const report = gateReport(
+			[
+				' FAIL  e2e/a.spec.ts > opens the page',
+				'Error: listen EPERM: operation not permitted 127.0.0.1:4000',
+				'    at Server.listen (node:net:1)',
+				' FAIL  src/b.spec.ts > adds',
+				'AssertionError: expected 1 to be 2',
+				''
+			].join('\n'),
+			{},
+			() => null
+		).report;
+		const fix = fixPrompt(1, 3, 'make check', report);
+		expect(fix).toContain('cannot re-run these failing tests');
+		expect(fix).toContain('  - e2e/a.spec.ts > opens the page');
+		expect(fix).not.toContain('  - src/b.spec.ts > adds');
+		expect(fix).toContain('You may still edit them: the next check verifies the edit');
+		expect(fix).toContain('Say in your summary that you could not run them');
+	});
+});
+
+describe('fixPrompt with failing tests outside the Feature’s change', () => {
+	it('names them as ones to fix only if the change caused them, after a re-run that stayed red', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', undefined, [
+			'src/other.spec.ts > other > works'
+		]);
+		expect(fix).toContain("files your Feature's change did not touch");
+		expect(fix).toContain(
+			'failed again when Nightjar ran the check a second time on the same commit'
+		);
+		expect(fix).toContain('  - src/other.spec.ts > other > works');
+		expect(fix).toContain('Fix them only if your change caused them');
+		expect(fix).toContain('name them in your answer');
+	});
+
+	it('says nothing of it when no test is outside the change', () => {
+		expect(fixPrompt(1, 3, 'make check', 'lint: 1 problem')).not.toContain('second time');
+		expect(fixPrompt(1, 3, 'make check', 'lint: 1 problem', undefined, [])).not.toContain(
+			'second time'
+		);
+	});
+});
+
+describe('fixPrompt with a quick command', () => {
+	it('asks for the quick command to be run before the answer', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', 'npm run typecheck');
+		expect(fix).toContain(
+			'Run the quick command, `npm run typecheck`, and the parts of the check that run here before you answer'
+		);
+	});
+});
+
+describe('quickPrompt', () => {
+	const quick = quickPrompt(
+		2,
+		2,
+		'npm run typecheck',
+		'make check',
+		'src/a.ts(1,1): error TS2322\n\nThe whole output is in `.factory/check/quick.log`'
+	);
+
+	it('names the quick command, its output, its number out of 2, and that it costs no fix round', () => {
+		expect(quick).toContain(
+			"The repo's quick command, `npm run typecheck`, fails after your work."
+		);
+		expect(quick).toContain('the check does not run while it fails');
+		expect(quick).toContain('This is Quick round 2 of 2');
+		expect(quick).toContain('uses up none of the fix rounds');
+		expect(quick).toContain('src/a.ts(1,1): error TS2322');
+		expect(quick).toContain('`.factory/check/quick.log`');
+	});
+
+	it('spells out the same rules as a fix round', () => {
+		expect(quick).not.toContain('same rules hold');
+		expect(quick).toContain('Fix the cause of the failure.');
+		expect(quick).toContain('Do not commit or push');
+		expect(quick).toContain('Answer with the same structured output');
+		expect(quick).toContain('Run the quick command, `npm run typecheck`');
+		expect(quick).toContain('a test the check runs can fail here for that reason alone');
+		expect(quick).toContain(
+			'Do not fix broken tests your change did not touch. Name them in your answer'
+		);
+		expect(quick).toContain('grep that file for what is cut');
+	});
+});
+
+describe('quickSection', () => {
+	it('leads with the quick command and its last output, then hands over to the check', () => {
+		expect(quickSection('npm run lint', 'a.ts: 1 problem')).toBe(
+			'## The quick command, `npm run lint`, still fails\n\nIt was red after the Quick rounds, so the check ran anyway. Its last output:\n\na.ts: 1 problem\n\n## The check'
+		);
 	});
 });
 
@@ -335,7 +650,8 @@ describe('plain-language comments', () => {
 			check: 'c'
 		};
 		expect(buildPrompt(base)).toContain(marker);
-		expect(reviewPrompt(feature, 'main', [])).toContain(marker);
+		expect(specPrompt(feature, 'main', [])).toContain(marker);
+		expect(standardsPrompt('main', 'Tabs.')).toContain(marker);
 		expect(
 			conflictsPrompt({
 				feature,

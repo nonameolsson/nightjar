@@ -155,17 +155,37 @@ describe('every card says who moves next', () => {
 			['waiting', 'Asked']
 		] as const) {
 			const card = cardOf(html, state, title);
-			expect(card).toContain('<p class="mover you"><i class="mv"></i>');
-			expect(card).toContain('</span>You</p>');
+			// the mark and a short word beside it say who moves; the whole words are for a screen reader and a pointer's tooltip
+			expect(card).toContain(
+				'<p class="mover you" title="Moves next: You"><i class="mv"></i><span class="mw" aria-hidden="true">you</span><span class="sr">Moves next: You</span></p>'
+			);
 		}
 		for (const [state, title] of [
 			['queue', 'Queued'],
 			['building', 'Building one']
 		] as const) {
 			const card = cardOf(html, state, title);
-			expect(card).toContain('<p class="mover nightjar"><i class="mv"></i>');
-			expect(card).toContain('</span>Nightjar</p>');
+			expect(card).toContain(
+				'<p class="mover nightjar" title="Moves next: Nightjar"><i class="mv"></i><span class="mw" aria-hidden="true">Nightjar</span><span class="sr">Moves next: Nightjar</span></p>'
+			);
 		}
+		// the Table's one line keeps the mark alone after the Standing's word
+		expect(rowOf(html, '2')).toContain(
+			'<span class="mover you" title="Moves next: You"><i class="mv"></i><span class="sr">Moves next: You</span></span>'
+		);
+	});
+
+	it("leaves the word beside a card's mover room in its corner: the clock, and the id line on the wide Board, step aside", () => {
+		expect(STYLE).toMatch(/\.mover \.mw \{[^}]*color: var\(--muted\);[^}]*font-size: 12px/);
+		expect(STYLE).toContain(
+			':is(.mat, .band) .entry:has(.now > .mover.you) .clock { padding-right: 40px; }'
+		);
+		expect(STYLE).toContain(
+			':is(.mat, .band) .entry:has(.now > .mover.nightjar) .clock { padding-right: 70px; }'
+		);
+		expect(STYLE).toMatch(
+			/@container board \(min-width: 1200px\) \{[^@]*\.mat \.entry:has\(\.now > \.mover\.nightjar\) \.who > b \{ padding-right: 70px; \}/
+		);
 	});
 
 	it('draws the two marks in different shapes, not by hue alone', () => {
@@ -195,10 +215,10 @@ describe('every card says who moves next', () => {
 		expect(cardOf(html, 'pull', 'Settled')).toContain('class="mover you"');
 		// the Table says the same
 		expect(rowOf(html, '5')).toContain(
-			'<td class="col-state">Pull request<span class="mover nightjar">'
+			'<td class="col-state">Pull request<span class="mover nightjar" title="Moves next: Nightjar">'
 		);
 		expect(rowOf(html, '6')).toContain(
-			'<td class="col-state">Pull request<span class="mover you">'
+			'<td class="col-state">Pull request<span class="mover you" title="Moves next: You">'
 		);
 	});
 
@@ -287,9 +307,9 @@ describe('what each Standing adds to its card', () => {
 		mine(t, '14', 'Second', 'go');
 		mine(t, '15', 'Third', 'go');
 		const html = page(await read(t));
-		expect(cardOf(html, 'queue', 'First')).toContain('1st in the Queue');
-		expect(cardOf(html, 'queue', 'Second')).toContain('2nd in the Queue');
-		expect(cardOf(html, 'queue', 'Third')).toContain('3rd in the Queue');
+		expect(cardOf(html, 'queue', 'First')).toContain('1st in line');
+		expect(cardOf(html, 'queue', 'Second')).toContain('2nd in line');
+		expect(cardOf(html, 'queue', 'Third')).toContain('3rd in line');
 	});
 
 	it('says what runs now on a Building card, and counts its time from the claim', async () => {
@@ -313,7 +333,7 @@ describe('what each Standing adds to its card', () => {
 		});
 		const html = page(await read(t));
 		const card = cardOf(html, 'building', 'Sixteen');
-		expect(card).toContain('Ticket 3 of 3, Review round, round 1 of 2');
+		expect(card).toContain('Ticket #3 (3 of 3), Review round, round 1 of 2');
 		expect(card).toContain(`data-since="${minutesAgo(90)}"`);
 	});
 

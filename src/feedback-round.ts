@@ -1,8 +1,6 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered.
-import type { RunCheck } from './check.js';
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
-import { envOf, type CodingAgent } from './coding-agent.js';
-import type { Env } from './git.js';
+import type { CodingAgent } from './coding-agent.js';
 import type { Note } from './logbook.js';
 import type { WaitingComment } from './status-note.js';
 import { modelsOf, type Allowance, type Entry, type LogEntry } from './spend.js';
@@ -42,13 +40,10 @@ export type FeedbackRoundEnd =
 export interface FeedbackRoundContext {
 	readonly codeHost: CodeHost;
 	readonly codingAgent: Pick<CodingAgent, 'feedback'>;
-	readonly runCheck: RunCheck;
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
 	readonly setup: {
 		readonly check: string;
-		readonly env: Env;
-		readonly portEnv?: Readonly<Record<string, string>>;
 		// a round runs on a Ticket's budget
 		readonly limits: { readonly ticketUsd: number };
 	};
@@ -66,6 +61,8 @@ export interface FeedbackRoundContext {
 	// writes the Feature's Logbook
 	readonly note: Note;
 	readonly building: (session: string) => void;
+	// the round has feedback to answer and is about to start its Session: the Status note says which pull request and how many replies
+	readonly started: (round: { readonly pull: number; readonly replies: number }) => Promise<void>;
 	// the id of the request for changes that started a round with no Go, which its commit names
 	readonly asked?: string;
 }
@@ -99,6 +96,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const sessionId = ctx.newId();
 	const name = `#${feature.id} Feedback round`;
 	ctx.say(`${name}: ${String(todo.length)} unanswered on ${pull.url}, session ${sessionId}`);
+	await ctx.started({ pull: pull.id, replies: todo.length });
 	ctx.building(sessionId);
 	const got = await ctx.codingAgent.feedback({
 		kind: 'feedback',
@@ -182,14 +180,13 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	log(`answered ${String(yes.length)} of ${String(todo.length)}`);
 	if (yes.length === 0) return failed('it answered none of the feedback');
 
-	const first = await ctx.runCheck(setup.check, tree.at.folder, envOf(setup));
+	// the quick command and then the check run first, in the fix's own hands
 	const fixed = await ctx.fix({
 		ticket: null,
 		name,
 		sessionId: got.sessionId,
 		cap,
 		spent: got.costUsd,
-		check: first,
 		of: { kind: 'feedback' }
 	});
 	if (fixed.halt !== undefined) return halted(fixed.halt);
@@ -257,14 +254,14 @@ export function feedbackLine(u: Unanswered): string {
 // What a reply to answered feedback says; the Code host adds the footer.
 export const replyText = (commit: string, note: string) => `Answered in ${commit}: ${note}`;
 
-// What a Feature whose round was thrown away tells a person: why, and each piece left unanswered. The pull request's Feedback section holds the rest.
+// What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
 export function thrownAwayAsk(
 	end: Extract<FeedbackRoundEnd, { kind: 'failed' }>
 ): Pick<WaitingComment, 'sentence' | 'cause' | 'pull'> {
 	const kept = end.side === null ? '' : ` The attempt is kept on branch \`${end.side}\`.`;
 	return {
-		sentence: 'Nightjar could not answer the feedback on its pull request.',
-		cause: `Its Feedback round was thrown away: ${end.why}.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
+		sentence: `Nightjar could not answer the feedback on its pull request: ${end.why}.`,
+		cause: `Its Feedback round was thrown away.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
 		pull: { url: end.pull.url, section: 'Feedback' }
 	};
 }

@@ -1,0 +1,144 @@
+{
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 2.75,
+	"dailyUsd": 80,
+	"doing": {
+		"kind": "building",
+		"feature": "101",
+		"title": "Sign-up page",
+		"ticket": null,
+		"step": "setup",
+		"round": null,
+		"rounds": null,
+		"session": null,
+		"startedAt": "2026-11-30T11:21:00.000Z",
+		"featureStartedAt": "2026-11-30T11:21:00.000Z"
+	},
+	"run": "building",
+	"builds": [
+		{
+			"kind": "building",
+			"feature": "101",
+			"title": "Sign-up page",
+			"ticket": null,
+			"step": "setup",
+			"round": null,
+			"rounds": null,
+			"session": null,
+			"startedAt": "2026-11-30T11:21:00.000Z",
+			"featureStartedAt": "2026-11-30T11:21:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "102",
+			"title": "Billing",
+			"ticket": null,
+			"step": "preflight",
+			"round": null,
+			"rounds": null,
+			"session": "s102",
+			"startedAt": "2026-11-30T11:22:00.000Z",
+			"featureStartedAt": "2026-11-30T11:22:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "103",
+			"title": "Sign-in form",
+			"ticket": "1031",
+			"step": "build",
+			"round": null,
+			"rounds": null,
+			"session": "s103",
+			"retry": { "attempt": 2, "of": 3 },
+			"startedAt": "2026-11-30T11:40:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z",
+			"tickets": [
+				{ "id": "1030", "title": "Add the page", "state": "built" },
+				{ "id": "1031", "title": "Add the form", "state": "building" }
+			]
+		},
+		{
+			"kind": "building",
+			"feature": "104",
+			"title": "Profile",
+			"ticket": "1041",
+			"step": "fix",
+			"round": 2,
+			"rounds": 3,
+			"session": "s104",
+			"startedAt": "2026-11-30T11:42:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "105",
+			"title": "Settings",
+			"ticket": null,
+			"step": "step",
+			"round": 1,
+			"rounds": 3,
+			"session": "s105",
+			"startedAt": "2026-11-30T11:43:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "106",
+			"title": "Search",
+			"ticket": null,
+			"step": "review",
+			"round": null,
+			"rounds": null,
+			"session": "s106",
+			"startedAt": "2026-11-30T11:44:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "107",
+			"title": "Export",
+			"ticket": null,
+			"step": "reviewRound",
+			"round": 1,
+			"rounds": 2,
+			"session": "s107",
+			"startedAt": "2026-11-30T11:45:00.000Z",
+			"featureStartedAt": "2026-11-30T11:20:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "108",
+			"title": "Import",
+			"ticket": null,
+			"step": "pullChecks",
+			"round": 1,
+			"rounds": 2,
+			"session": "s108",
+			"startedAt": "2026-11-30T11:46:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "109",
+			"title": "Reports",
+			"ticket": null,
+			"step": "conflicts",
+			"round": 1,
+			"rounds": 2,
+			"session": "s109",
+			"startedAt": "2026-11-30T11:47:00.000Z"
+		},
+		{
+			"kind": "building",
+			"feature": "110",
+			"ticket": null,
+			"step": "feedback",
+			"round": null,
+			"rounds": null,
+			"session": "s110",
+			"startedAt": "2026-11-30T11:48:00.000Z"
+		}
+	],
+	"recent": [],
+	"codeMoved": null
+}

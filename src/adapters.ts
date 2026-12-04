@@ -7,6 +7,7 @@ import {
 	azureDevOpsSignIn,
 	fetchRequest,
 	openAzureDevOps,
+	siblingRemote,
 	type AzureDevOpsApi,
 	type AzureDevOpsRequest,
 	type AzureDevOpsSignIn,
@@ -16,13 +17,16 @@ import type { CodeHost } from './code-host.js';
 import { CONFIG_FILE, ConfigError, type Config } from './config.js';
 import { run, type Env } from './git.js';
 import { GitHubApi, ghFix, ghRunner, repoFromRemote, type GhRunner } from './github/api.js';
+import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
 import { GitHubTracker } from './github/tracker.js';
 import {
 	canCreate,
+	canSweep,
 	FEATURE_WRITER_METHODS,
 	type FeatureWriter,
+	type SweepMaker,
 	type TicketReference,
 	type Tracker
 } from './tracker.js';
@@ -32,6 +36,8 @@ export interface Adapters {
 	readonly codeHost: CodeHost;
 	// what the ledger names the repo by
 	readonly repo: string;
+	// the repo as a Feature's `**Repo:**` line names it (`owner/name`, `organization/project/repo`); null for a Code host module, which names none
+	readonly repoName: string | null;
 	// how the preflight line names the Tracker it reached, as `person`, and the Code host
 	readonly checked: (person: string) => string;
 	// a failed `tracker.me` said with how to fix it on this Tracker
@@ -44,6 +50,21 @@ export interface Adapters {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// the Tracker as one that makes Features and Tickets, or why it cannot
 	readonly writer: (Tracker & FeatureWriter) | string;
+	// the Tracker as one that also reads a Sweep and makes a Feature under it (docs/adr/0023), or why it cannot
+	readonly sweeper: (Tracker & FeatureWriter & SweepMaker) | string;
+	// another repo of the Code host's project, by its name alone, which a run builds in beside its Home repo (docs/adr/0022); left out where the Code host reaches no other repo: only Azure Repos does
+	readonly sibling?: (repo: string) => SiblingRepo;
+}
+
+// Another repo of the Home repo's project on its Code host.
+export interface SiblingRepo {
+	readonly codeHost: CodeHost;
+	// what the ledger names the repo by
+	readonly repo: string;
+	// the repo as a Feature's `**Repo:**` line names it in full
+	readonly repoName: string;
+	// where git fetches the repo from, for a run that has not fetched it yet
+	readonly remote: () => Promise<string>;
 }
 
 // How a check's failure is said with its fix; one whose message says it already is kept as it is.
@@ -62,6 +83,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const ticketCounts = tracker.ticketCounts?.bind(tracker);
 	const shelf = tracker.shelf?.bind(tracker);
 	const statusNote = tracker.statusNote?.bind(tracker);
+	const account = tracker.account?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -81,6 +103,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(ticketCounts === undefined ? {} : { ticketCounts }),
 		...(shelf === undefined ? {} : { shelf }),
 		...(statusNote === undefined ? {} : { statusNote }),
+		...(account === undefined ? {} : { account }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }
@@ -94,6 +117,8 @@ interface Machine {
 	readonly gh: GhRunner;
 	readonly env: Env;
 	readonly fromOrigin: (field: string) => Promise<string>;
+	// origin's URL, or null when the checkout has no origin
+	readonly origin: () => Promise<string | null>;
 	readonly azureDevOps: (organization: string) => AzureDevOpsApi;
 }
 
@@ -104,6 +129,8 @@ interface TrackerBundle {
 	readonly prepareSignals: () => Promise<readonly string[]>;
 	// why this Tracker makes no Features though it may have the methods; null when it may
 	readonly cannotCreate: string | null;
+	// why this Tracker reads no Sweeps though it may have the methods; null when it may
+	readonly cannotSweep: string | null;
 	// set for Azure DevOps Boards, whose work items Azure Repos of the same organization links
 	readonly organization?: string;
 	// the link to an item's page, for a Code host that cannot read the Tracker's own reference
@@ -128,7 +155,10 @@ const TRACKERS: {
 				]),
 			cannotCreate: canCreate(tracker)
 				? null
-				: `${CONFIG_FILE}: tracker: ${spec.path} makes no Features; its Tracker needs ${WRITER_LIST}`
+				: `${CONFIG_FILE}: tracker: ${spec.path} makes no Features; its Tracker needs ${WRITER_LIST}`,
+			cannotSweep: canSweep(tracker)
+				? null
+				: `${CONFIG_FILE}: tracker: ${spec.path} reads no Sweeps; its Tracker needs sweep and createFeatureUnder`
 		};
 	},
 	'azure-devops': (spec, m) => {
@@ -148,6 +178,7 @@ const TRACKERS: {
 				spec.ticketType === undefined
 					? `${CONFIG_FILE}: tracker.ticketType: name the work item type each Ticket is made as, such as User Story`
 					: null,
+			cannotSweep: null,
 			organization,
 			page: (id) => `[work item ${id}](${items}${id})`
 		});
@@ -160,12 +191,17 @@ const TRACKERS: {
 			fix: ghFix,
 			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals),
 			cannotCreate: null,
+			cannotSweep:
+				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',
 			page: (id) => `[issue ${id}](https://github.com/${named}/issues/${id})`
 		};
 	}
 };
 
-type HostBundle = Pick<Adapters, 'codeHost' | 'repo' | 'reachCodeHost' | 'codeHostFix'> & {
+type HostBundle = Pick<
+	Adapters,
+	'codeHost' | 'repo' | 'repoName' | 'reachCodeHost' | 'codeHostFix' | 'sibling'
+> & {
 	// what the preflight line adds after the Tracker
 	readonly checkedTail: string;
 	// how a Ticket's reference is rewritten for this Code host; null keeps the Tracker's own
@@ -185,6 +221,7 @@ const CODE_HOSTS: {
 	module: async (spec, m) => ({
 		codeHost: await codeHostFromModule(spec, m.context),
 		repo: spec.path,
+		repoName: null,
 		reachCodeHost: () => Promise.resolve(),
 		codeHostFix: asSaid,
 		checkedTail: '',
@@ -198,6 +235,7 @@ const CODE_HOSTS: {
 				trustedChecks: spec.trustedChecks
 			}),
 			repo,
+			repoName: repo,
 			// the branch is pushed and the pull request opened as the person gh is signed in as
 			reachCodeHost: async () => {
 				await new GitHubApi(repo, m.gh).call('read the signed-in user', ['user']);
@@ -211,17 +249,20 @@ const CODE_HOSTS: {
 		const { organization, project, repo } = spec;
 		const linked = t.organization !== undefined && sameName(t.organization, organization);
 		const referencesAs: ReferencesAs = linked ? 'work items' : 'text';
-		const codeHost = new AzureReposCodeHost(
-			m.azureDevOps(organization),
-			{
-				project,
-				repo,
-				referencesAs,
-				trusted: m.config.trusted,
-				trustedChecks: spec.trustedChecks
-			},
-			(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
-		);
+		const api = m.azureDevOps(organization);
+		const hostOf = (name: string) =>
+			new AzureReposCodeHost(
+				api,
+				{
+					project,
+					repo: name,
+					referencesAs,
+					trusted: m.config.trusted,
+					trustedChecks: spec.trustedChecks
+				},
+				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
+			);
+		const codeHost = hostOf(repo);
 		// Azure Repos reads #N as a work item of its own organization, so any other Ticket is named by its page
 		const page = t.page;
 		const fit = linked
@@ -229,9 +270,24 @@ const CODE_HOSTS: {
 			: page === undefined
 				? null
 				: (r: TicketReference) => ({ ...r, text: page(r.id) });
+		const sibling = (name: string): SiblingRepo => ({
+			codeHost: hostOf(name),
+			repo: `${organization}/${project}/${name}`,
+			repoName: `${organization}/${project}/${name}`,
+			// in the form origin is in, so the login that fetches the Home repo fetches this one; else where the Code host pushes
+			remote: async () => {
+				const origin = await m.origin();
+				return (
+					(origin === null ? null : siblingRemote(origin, name)) ??
+					api.at(`${encodeURIComponent(project)}/_git/${encodeURIComponent(name)}`)
+				);
+			}
+		});
 		return Promise.resolve({
 			codeHost,
 			repo: `${organization}/${project}/${repo}`,
+			repoName: `${organization}/${project}/${repo}`,
+			sibling,
 			reachCodeHost: () => codeHost.check(),
 			codeHostFix: asSaid,
 			checkedTail: `, Azure Repos ${organization}/${project}/${repo}`,
@@ -266,23 +322,29 @@ export async function makeAdapters(
 	seams: Seams = {}
 ): Promise<Adapters> {
 	const request = seams.request ?? fetchRequest;
-	let origin: string | null | undefined;
+	let url: string | null | undefined;
+	const originUrl = async () => {
+		if (url === undefined) {
+			const got = await run('git', ['remote', 'get-url', 'origin'], root, env);
+			url = got.ok ? got.out.trim() : null;
+		}
+		return url;
+	};
 	// one sign-in for every Azure DevOps Adapter, made when the first needs it
 	let signIn: AzureDevOpsSignIn | undefined;
 	const machine: Machine = {
 		config,
 		env,
-		gh: seams.gh ?? ghRunner(root, env),
+		gh: seams.gh ?? conditionalGh(ghRunner(root, env)),
 		context: {
 			root,
 			signals: config.signals,
 			...(config.trusted === undefined ? {} : { trusted: config.trusted })
 		},
+		origin: originUrl,
 		fromOrigin: async (field) => {
-			if (origin === undefined) {
-				const got = await run('git', ['remote', 'get-url', 'origin'], root, env);
-				origin = got.ok ? repoFromRemote(got.out) : null;
-			}
+			const got = await originUrl();
+			const origin = got === null ? null : repoFromRemote(got);
 			if (origin === null) {
 				throw new ConfigError(
 					`origin is not a GitHub repo; set ${field} to owner/name in factory.json`
@@ -302,16 +364,24 @@ export async function makeAdapters(
 		t.cannotCreate === null && canCreate(t.tracker)
 			? t.tracker
 			: (t.cannotCreate ?? `${CONFIG_FILE}: tracker: this Tracker makes no Features`);
+	const sweeper =
+		typeof writer === 'string'
+			? writer
+			: (t.cannotSweep ??
+				(canSweep(writer) ? writer : `${CONFIG_FILE}: tracker: this Tracker reads no Sweeps`));
 	const host = await codeHostFor(config.codeHost, machine, t);
 	return {
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
 		codeHost: host.codeHost,
 		repo: host.repo,
+		repoName: host.repoName,
 		checked: (person) => `${t.checked(person)}${host.checkedTail}`,
 		trackerFix: t.fix,
 		reachCodeHost: host.reachCodeHost,
 		codeHostFix: host.codeHostFix,
 		prepareSignals: t.prepareSignals,
-		writer
+		writer,
+		sweeper,
+		...(host.sibling === undefined ? {} : { sibling: host.sibling })
 	};
 }

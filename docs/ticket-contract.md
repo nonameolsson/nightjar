@@ -84,6 +84,16 @@ A Feature may carry a **`**Base:**`** line, on a line of its own, naming the bra
 
 A `botPulls` Source writes it, naming the dependency bot's branch, so the build has the new versions to fix against. The draft pull request still opens against the repo's base branch, and the Feature's diff, its Review and its Steps read only what Nightjar added on top of the named branch. A Conflict fix merges the repo's base branch, the one the draft opens against and conflicts with, never the named branch. Nightjar never pushes to that branch. A name git could read as something else (an option, a range such as `a..b`, a space) marks the Feature as needing info, and nothing is built. A payload value can never write the line: a Source escapes a value that opens as `Base:`.
 
+## A Feature's repo
+
+A Feature may carry a **`**Repo:**`** line, on a line of its own, in any case, with or without the bold, naming the one repo it builds in:
+
+```markdown
+**Repo:** contoso/Fabrikam/fabrikam-app
+```
+
+The name is the repo as its Code host spells it (`owner/name` on GitHub, `organization/project/repo` on Azure Repos); the whole name or its last parts (`project/repo`, `fabrikam-app`) count, whatever the case. A run builds the Feature when the line names the run's repo, and when the Feature has no such line. On Azure Repos, a run also builds a Feature whose line names another repo of its Home repo's project, fetching that repo into `~/.nightjar/repos/` and building it under that repo's own committed `factory.json` (docs/adr/0022); once it builds in more than one repo, it skips a Feature with no line, saying why, as it never guesses the repo. A line that names a repo the run does not build in makes the run skip the Feature: it says why in its output and in the Feature's Logbook, leaves the Go and every Signal as they are, and pushes and comments nothing. A line that names no repo (empty, or not a repo name) marks the Feature as needing info, and nothing is built. A Feature builds in exactly one repo. `nightjar doctor FEATURE` says which repo the Feature names, or that it names none.
+
 ## The Feature file
 
 `nightjar create FILE` makes a Feature and its Tickets on the Tracker `factory.json` names, from one Markdown file:

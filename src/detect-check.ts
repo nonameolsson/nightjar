@@ -119,6 +119,29 @@ export function detectTools(root: string): Detected[] {
 	return found;
 }
 
+// The quick command the repo's typecheck and lint suggest: the package.json scripts, else the Makefile's or justfile's targets, of those names, joined with `&&` so both run; none when the repo has neither.
+export function detectQuick(root: string): Detected | undefined {
+	const names = ['typecheck', 'lint'];
+	let found = fromPackageJson(root, names);
+	for (const [file, tool] of [
+		['Makefile', 'make'],
+		['justfile', 'just'],
+		['Justfile', 'just']
+	] as const) {
+		if (found.length > 0) break;
+		const body = read(root, file);
+		if (body === null) continue;
+		found = names
+			.filter((n) => target(n).test(body))
+			.map((n) => ({ command: `${tool} ${n}`, source: `${file} "${n}"` }));
+	}
+	if (found.length === 0) return undefined;
+	return {
+		command: found.map((d) => d.command).join(' && '),
+		source: found.map((d) => d.source).join(' and ')
+	};
+}
+
 // Every distinct command the repo's files suggest, the likeliest first.
 export function detectChecks(root: string): Detected[] {
 	const exists = (f: string) => existsSync(join(root, f));

@@ -226,8 +226,16 @@ describe('runSession', () => {
 		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2);
 	});
 
-	// The first real run died here: its log's open error escaped every catch and left the Feature agent-working.
-	it('makes the folder of its log', async () => {
+	it('runs every session with a one-hour prompt cache', async () => {
+		const path = join(dir, 'claude');
+		writeFileSync(path, '#!/bin/sh\necho "$CLAUDE_CODE_PROMPT_CACHE_TTL" > ttl.txt\n');
+		chmodSync(path, 0o755);
+		await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(readFileSync(join(dir, 'ttl.txt'), 'utf8').trim()).toBe('1h');
+	});
+
+	// The first real run died here: its Transcript's open error escaped every catch and left the Feature agent-working.
+	it('makes the folder of its Transcript', async () => {
 		const command = fake([init(), result()]);
 		const log = join(dir, '.factory', 'logs', 'run.jsonl');
 		const got = await runSession(request({ cwd: dir, log }), command);

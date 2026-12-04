@@ -1,12 +1,17 @@
-// The Review section of a pull request body: each Review of the build and each Review round after it, in order, then what is still open, then the issues the rounds declined with their reasons.
+// The Review section of a pull request body: each Review of the build and each Review round after it, in order, then what is still open, then the issues the rounds declined with their reasons. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
 import {
+	AXIS_NAMES,
+	axisIssueLine,
 	declinedLine,
-	issueLine,
+	REVIEW_AXES,
 	type Declined,
 	type Review,
 	type ReviewCriterion
 } from './prompt.js';
 import { dollars } from './view-text.js';
+
+const counted = (n: number) => (n === 0 ? 'no issues' : `${String(n)} issue${n === 1 ? '' : 's'}`);
+const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 // One Session of the build's Review, in order: a Review, or the Review round after it.
 export type ReviewSession =
@@ -58,12 +63,18 @@ export function reviewSection(
 		const list = (session.review.criteria ?? []).map(criterionLine).join('\n');
 		const head = `${name}: ${verdict}\n\n${session.review.summary}${list === '' ? '' : `\n\n${list}`}`;
 		if (posted === undefined || at !== lastReview) return head;
-		const count = session.review.issues.length;
-		const issues = count === 0 ? 'No issues' : `${String(count)} issue${count === 1 ? '' : 's'}`;
-		return `${head}\n\n${issues} on [the posted review](${posted}).`;
+		const { axes } = session.review;
+		const all = session.review.issues;
+		const link = `[the posted review](${posted})`;
+		if (axes === undefined) return `${head}\n\n${capital(counted(all.length))} on ${link}.`;
+		// a Review on its axes counts each axis's issues apart; one that was skipped or did not finish has none to count
+		const each = REVIEW_AXES.filter((a) => axes[a].kind === 'reviewed')
+			.map((a) => `${AXIS_NAMES[a]}, ${counted(all.filter((i) => i.axis === a).length)}`)
+			.join('; ');
+		return `${head}\n\nOn ${link}: ${each}.`;
 	});
 	const issues = open(sessions);
-	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(issueLine).join('\n')}`);
+	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(axisIssueLine).join('\n')}`);
 	if (declined.length > 0) {
 		blocks.push(`### Issues declined\n\n${declined.map(declinedLine).join('\n')}`);
 	}

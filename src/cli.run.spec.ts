@@ -1,4 +1,5 @@
 // `nightjar 1` end to end, the whole chain the other specs cut at the seams, over the machine of stand-ins in src/fakes/machine.ts.
+// Each test runs a whole command and takes the suite's timeout (vitest.config.ts): under the full check a 30 s limit of its own timed out a different test each run.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -65,7 +66,7 @@ function world(withConfig = true, extraConfig: Record<string, unknown> = {}) {
 			cwd: root,
 			env: { ...env, ...extra },
 			encoding: 'utf8',
-			timeout: 25_000
+			timeout: 110_000
 		});
 	const calls = () => m.calls('gh');
 	const sessions = () => m.calls('claude');
@@ -127,7 +128,7 @@ describe('nightjar FEATURE', () => {
 			{ kind: 'built', feature: '1', ticket: '2', seq: 1 },
 			{ kind: 'pull', feature: '1', url: 'https://github.com/o/r/pull/9', seq: 2 }
 		]);
-	}, 30_000);
+	});
 
 	it('hands the configured check output on, without colour codes, when it stays red', () => {
 		const { nightjar, calls } = world();
@@ -137,7 +138,7 @@ describe('nightjar FEATURE', () => {
 		expect(pull).toContain('## The check fails');
 		expect(pull).toContain('red: a failing check');
 		expect(pull).not.toContain('\u001b');
-	}, 30_000);
+	});
 
 	it('names every failing test in the pull request when the check stays red', () => {
 		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match
@@ -154,7 +155,7 @@ describe('nightjar FEATURE', () => {
 		expect(pull).toContain('- b.spec > two');
 		expect(pull).not.toContain('budget: slow');
 		expect(pull).not.toContain('\u001b');
-	}, 30_000);
+	});
 
 	it('hands the Feature back, claim off and reason said, when a step fails', () => {
 		const { root, nightjar, calls } = world();
@@ -172,7 +173,7 @@ describe('nightjar FEATURE', () => {
 			recent: unknown[];
 		};
 		expect(status.recent).toMatchObject([{ kind: 'failed', feature: '1' }]);
-	}, 30_000);
+	});
 });
 
 // a Tracker module whose items are keyed as Jira or Linear keys them, held in the process
@@ -200,7 +201,12 @@ describe('nightjar FEATURE that may not be claimed', () => {
 	it.each([
 		['assigned to someone else', { FAKE_GH_FEATURE_ASSIGNEE: 'bob' }, /#1 is not assigned to ann/],
 		['without the Go', { FAKE_GH_FEATURE_LABEL: 'ready-for-agent' }, /#1 does not carry the Go/],
-		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/]
+		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/],
+		[
+			'whose Repo line names another repo',
+			{ FAKE_GH_FEATURE_BODY: '**Repo:** o/other' },
+			/#1 is skipped: its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`/
+		]
 	])(
 		'refuses one %s, and touches nothing',
 		(_name, extra, said) => {
@@ -220,7 +226,7 @@ describe('nightjar FEATURE that may not be claimed', () => {
 		expect(run.stderr).toContain('nightjar: gh could not read issue #99');
 		expect(run.status).toBe(2);
 		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
-	}, 30_000);
+	});
 });
 
 describe('nightjar FEATURE on a Tracker module keyed by strings', () => {
@@ -250,7 +256,7 @@ describe('nightjar FEATURE on a Tracker module keyed by strings', () => {
 			{ kind: 'built', feature: 'PROJ-1', ticket: 'PROJ-2' },
 			{ kind: 'pull', feature: 'PROJ-1' }
 		]);
-	}, 30_000);
+	});
 });
 
 describe("the person's own config.json", () => {
@@ -271,7 +277,7 @@ describe("the person's own config.json", () => {
 			dailyUsd: number;
 		};
 		expect(status.dailyUsd).toBe(25);
-	}, 30_000);
+	});
 
 	it('refuses to start when a field is wrong, naming it', () => {
 		const { env, nightjar } = world();
@@ -279,7 +285,7 @@ describe("the person's own config.json", () => {
 		const run = nightjar(['doctor']);
 		expect(run.status).toBe(2);
 		expect(run.stderr).toContain('config.json: dailyUsd: ');
-	}, 30_000);
+	});
 });
 
 describe('nightjar FEATURE with factory.json settings', () => {
@@ -302,14 +308,14 @@ describe('nightjar FEATURE with factory.json settings', () => {
 		expect(calls.match(/--session-id/g)).toHaveLength(1);
 		expect(calls).toContain('--model haiku --effort low');
 		expect(calls).toContain('Name every variable after a bird.');
-	}, 30_000);
+	});
 
 	it('refuses to start when the rules file named cannot be read', () => {
 		const { nightjar } = world(true, { rules: 'missing.md' });
 		const run = nightjar(['doctor']);
 		expect(run.status).toBe(2);
 		expect(run.stderr).toContain('factory.json: rules: cannot read missing.md');
-	}, 30_000);
+	});
 });
 
 describe('nightjar FEATURE with a setup command and reserved ports', () => {
@@ -326,7 +332,7 @@ describe('nightjar FEATURE with a setup command and reserved ports', () => {
 		expect(readFileSync(join(tree(env), 'port.txt'), 'utf8')).toBe(`${first}\n`);
 		// the locks are given back when the run ends
 		expect(readdirSync(join(env.TMPDIR ?? '', 'nightjar-ports'))).toEqual([]);
-	}, 30_000);
+	});
 
 	it('stops the Feature with a comment when the setup fails, before any session', () => {
 		const { env, nightjar, calls } = world(true, { setup: 'echo no network; exit 3' });
@@ -335,7 +341,7 @@ describe('nightjar FEATURE with a setup command and reserved ports', () => {
 			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Waiting on you\*\*: Nightjar built nothing: the setup command `echo no network; exit 3` failed[\s\S]*no network/
 		);
 		expect(existsSync(join(tree(env), 'built.txt'))).toBe(false);
-	}, 30_000);
+	});
 
 	it('holds no port and runs no setup when neither is configured', () => {
 		const { env, nightjar } = world();
@@ -343,7 +349,7 @@ describe('nightjar FEATURE with a setup command and reserved ports', () => {
 		expect(run.stdout).not.toContain('ports');
 		expect(readFileSync(join(tree(env), 'port.txt'), 'utf8')).toBe('none\n');
 		expect(existsSync(join(env.TMPDIR ?? '', 'nightjar-ports'))).toBe(false);
-	}, 30_000);
+	});
 });
 
 describe('nightjar --once', () => {
@@ -358,7 +364,39 @@ describe('nightjar --once', () => {
 		);
 		expect(run.stdout).toContain('nightjar: #1: draft pull request https://github.com/o/r/pull/9');
 		expect(run.status).toBe(0);
-	}, 30_000);
+	});
+});
+
+describe('nightjar --once and the Repo line', () => {
+	it('builds a Feature whose Repo line names the run’s repo, in any case, with or without the bold', () => {
+		const { nightjar } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: 'repo: O/R' });
+		expect(run.stdout).toContain('nightjar: #1: draft pull request https://github.com/o/r/pull/9');
+		expect(run.status).toBe(0);
+	});
+
+	it('skips a Feature that names another repo, with a reason naming both, and changes nothing', () => {
+		const { root, nightjar, calls, sessions } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: '**Repo:** o/other' });
+		expect(run.stdout).toContain(
+			'nightjar: skipped #1 One escape: its `**Repo:**` line names `o/other`, and this run builds in `o/r`'
+		);
+		expect(run.status).toBe(0);
+		expect(calls()).not.toMatch(/-X (POST|PATCH|PUT|DELETE)/);
+		expect(sessions()).not.toContain('--session-id');
+		expect(readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')).toMatch(
+			/"kind":"skipped","why":"its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`"/
+		);
+	});
+
+	it('hands back a Feature whose Repo line names no repo, and says so', () => {
+		const { nightjar, calls, sessions } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: '**Repo:**' });
+		expect(calls()).toContain('its `**Repo:**` line names no repo');
+		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels[\s\S]*needs-info/);
+		expect(sessions()).not.toContain('--session-id');
+		expect(run.stdout).not.toContain('draft pull request');
+	});
 });
 
 describe('nightjar --profile', () => {
@@ -370,17 +408,17 @@ describe('nightjar --profile', () => {
 		expect(readFileSync(join(tree(env), 'login.txt'), 'utf8')).toBe(
 			`${join(env.HOME ?? '', '.claude-work')} notoken\n`
 		);
-	}, 30_000);
+	});
 
 	it("leaves the terminal's login alone when no profile is named", () => {
 		const { env, nightjar } = world();
 		nightjar(['1'], { CLAUDE_CONFIG_DIR: '/from/terminal', CLAUDE_CODE_OAUTH_TOKEN: 'tok' });
 		expect(readFileSync(join(tree(env), 'login.txt'), 'utf8')).toBe('/from/terminal tok\n');
-	}, 30_000);
+	});
 });
 
 describe('nightjar retro', () => {
-	// a ledger whose one line is a build of yesterday that failed, with its transcript, and the file the Retro writes today
+	// a ledger whose one line is a build of yesterday that failed, with its Transcript, and the file the Retro writes today
 	function failedYesterday(root: string) {
 		const factory = join(root, '.factory');
 		mkdirSync(join(factory, 'logs'), { recursive: true });
@@ -424,7 +462,7 @@ describe('nightjar retro', () => {
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
 
-		// the one Session got the failure and its transcript's end, on the review's tools and settings, at $3
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');
@@ -446,7 +484,7 @@ describe('nightjar retro', () => {
 		expect(dry.stderr).toBe('');
 		expect(dry.status).toBe(0);
 		expect(dry.stdout).toContain('nightjar: would make the Feature Name the check in CLAUDE.md');
-	}, 30_000);
+	});
 
 	it('with --create, makes the Feature on the Tracker and gives it no Signal', () => {
 		const { root, nightjar, calls } = world();
@@ -462,7 +500,7 @@ describe('nightjar retro', () => {
 		// the Tickets get the ready Signal; nothing gives the Go
 		expect(calls()).toMatch(/labels\[\]=ready-for-agent/);
 		expect(calls()).not.toMatch(/labels\[\]=factory-go/);
-	}, 30_000);
+	});
 
 	it('says so and starts no Session when nothing failed in the last 30 days', () => {
 		const { root, nightjar, sessions } = world();
@@ -486,7 +524,7 @@ describe('nightjar retro', () => {
 		);
 		expect(sessions()).not.toContain('--session-id');
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
-	}, 30_000);
+	});
 
 	it('writes no file when the Session proposes nothing', () => {
 		const { root, nightjar } = world();
@@ -498,7 +536,7 @@ describe('nightjar retro', () => {
 		);
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
 		expect(ledger(root).at(-1)).toMatchObject({ step: 'retro', outcome: 'nothing to propose' });
-	}, 30_000);
+	});
 
 	it('starts no Session once the day has reached its limit', () => {
 		const { root, env, nightjar, sessions } = world();
@@ -524,7 +562,7 @@ describe('nightjar retro', () => {
 		expect(run.status).toBe(1);
 		expect(run.stderr).toContain("nightjar: no retro: today's estimated spend, $1.00");
 		expect(sessions()).not.toContain('--session-id');
-	}, 30_000);
+	});
 });
 
 describe('nightjar doctor', () => {
@@ -538,34 +576,34 @@ describe('nightjar doctor', () => {
 		expect(run.stdout).toContain('nightjar: would build #1 One escape');
 		expect(run.status).toBe(0);
 		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE)/);
-	}, 30_000);
+	});
 
 	it('looks for the Go under the name factory.json gives it', () => {
 		const { nightjar, calls } = world(true, { signals: { go: 'ship-it' } });
 		const run = nightjar(['doctor']);
 		expect(run.status).toBe(0);
 		expect(calls()).toMatch(/repos\/o\/r\/issues\?[^\n]*labels=ship-it/);
-	}, 30_000);
+	});
 
 	it('looks for factory-go unless factory.json names the Go', () => {
 		const { nightjar, calls } = world();
 		nightjar(['doctor']);
 		expect(calls()).toMatch(/repos\/o\/r\/issues\?[^\n]*labels=factory-go/);
-	}, 30_000);
+	});
 
 	it('refuses a Signal named needs-triage, naming the field', () => {
 		const { nightjar } = world(true, { signals: { human: 'needs-triage' } });
 		const run = nightjar(['doctor']);
 		expect(run.status).toBe(2);
 		expect(run.stderr).toContain('factory.json: signals.human: ');
-	}, 30_000);
+	});
 
 	it('refuses to start without a factory.json, and says why', () => {
 		const { root, nightjar } = world(false);
 		const run = nightjar(['doctor']);
 		expect(run.status).toBe(2);
 		expect(run.stderr).toContain(`FAIL  factory.json: no factory.json in ${root}`);
-	}, 30_000);
+	});
 
 	it("reads the Features from the Tracker module factory.json names, resolved from the repo's root", () => {
 		const { root, nightjar } = world(true, {
@@ -592,7 +630,7 @@ describe('nightjar doctor', () => {
 		expect(run.stdout).toContain('./tools/tracker.mjs as zed');
 		expect(run.stdout).toContain('nightjar: would build #7 Seen by zed');
 		expect(run.status).toBe(0);
-	}, 30_000);
+	});
 
 	it('refuses to start when the Tracker module lacks what it must export, naming it', () => {
 		const { root, nightjar } = world(true, {
@@ -604,5 +642,49 @@ describe('nightjar doctor', () => {
 		expect(run.stderr).toContain(
 			'FAIL  Tracker: tracker: createTracker in ./tracker.mjs returned a Tracker without these methods: assignedFeatures, feature,'
 		);
-	}, 30_000);
+	});
+});
+
+describe('nightjar preflight', () => {
+	function ledger(root: string) {
+		return readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as Record<string, unknown>);
+	}
+
+	it('runs setup in the worktree a build would use, then one read-only Session, and changes nothing on the Tracker', () => {
+		const { root, env, nightjar, calls, sessions } = world(true, {
+			setup: 'echo ready > setup.txt'
+		});
+		const run = nightjar(['preflight', '1']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: #1 One escape: buildable.');
+		expect(readFileSync(join(tree(env), 'setup.txt'), 'utf8')).toBe('ready\n');
+		// nothing built: the Session read, and wrote nothing
+		expect(existsSync(join(tree(env), 'built.txt'))).toBe(false);
+		const asked = sessions();
+		expect(asked.match(/--session-id/g)).toHaveLength(1);
+		expect(asked).toContain('--tools Read,Glob,Grep');
+		// no Signal, no comment, no Status note
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE|PUT)/);
+		expect(ledger(root).at(-1)).toMatchObject({
+			step: 'preflight',
+			feature: '1',
+			branch: 'factory/1-one-escape',
+			answer: 'buildable'
+		});
+	});
+
+	it('exits 1 on out of reach, saying the reason and where a fix usually goes', () => {
+		const { nightjar, calls } = world();
+		const run = nightjar(['preflight', '1'], { FAKE_CLAUDE_OUT_OF_REACH: '1' });
+		expect(run.status).toBe(1);
+		expect(run.stderr).toContain(
+			'nightjar: #1 One escape: out of reach. left-pad is not installed.'
+		);
+		expect(run.stderr).toContain('`setup`');
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE|PUT)/);
+	});
 });

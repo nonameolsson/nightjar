@@ -17,6 +17,59 @@ const file = (path: string, now = () => at) =>
 	new StatusFile({ path, spend, now, pid: 42, dailyUsd: 60 });
 
 describe('StatusFile', () => {
+	it('writes its format and its number of Slots, and keeps both on every rewrite', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, slots: 3 });
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)).toMatchObject({ format: 2, slots: 3 });
+		status.happened({ kind: 'built', feature: '1', ticket: '2' });
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)).toMatchObject({ format: 2, slots: 3 });
+	});
+
+	it('writes no slots when it is not told its number, and still writes its format', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'off' });
+		const written = readStatus(path);
+		expect(written?.format).toBe(2);
+		expect(written).not.toHaveProperty('slots');
+	});
+
+	it('writes the Tracker account the run is signed in as, and keeps it on every rewrite and when the run stops', () => {
+		const path = join(dir, 'status.json');
+		const trackerAccount = { name: 'ann', id: '1234567' };
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			trackerAccount
+		});
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
+		status.happened({ kind: 'built', feature: '1', ticket: '2' });
+		status.refreshed([], { items: [], trackerCannotList: false });
+		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
+	});
+
+	it('writes an id of null as null, so a client can compare by name', () => {
+		const path = join(dir, 'status.json');
+		const trackerAccount = { name: 'ann@contoso.com', id: null };
+		new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, trackerAccount }).doing({
+			kind: 'off'
+		});
+		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
+	});
+
+	it('writes no account when the run has none', () => {
+		const path = join(dir, 'status.json');
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('trackerAccount');
+	});
+
 	it('flags newer code in codeMoved, and keeps it on later writes', () => {
 		const path = join(dir, 'status.json');
 		const status = file(path);
@@ -60,6 +113,7 @@ describe('StatusFile', () => {
 			startedAt: at.toISOString()
 		};
 		expect(readStatus(path)).toEqual({
+			format: 2,
 			at: at.toISOString(),
 			pid: 42,
 			spentTodayUsd: 0.4,

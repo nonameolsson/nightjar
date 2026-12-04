@@ -13,6 +13,7 @@ import type {
 	DraftsListing,
 	FailedCheck,
 	Feedback,
+	MergedPull,
 	NightjarDraft,
 	OpenPull,
 	PostedReview,
@@ -59,7 +60,15 @@ const conflictOf = (mergeable: boolean | null | undefined): ConflictState => {
 const PublishedSchema = z.looseObject({ node_id: z.string(), draft: z.boolean().optional() });
 
 // a single pull request says whether it merged
+// a closed pull request as GitHub lists it: merged when it has a merge time
+const ClosedPullSchema = z.looseObject({
+	merged_at: z.string().nullish(),
+	merge_commit_sha: z.string().nullish(),
+	head: z.looseObject({ sha: z.string() })
+});
+
 const MergedSchema = z.looseObject({
+	title: z.string().nullish(),
 	merged: z.boolean().optional(),
 	merged_at: z.string().nullish()
 });
@@ -349,6 +358,21 @@ export class GitHubCodeHost implements CodeHost {
 		return first ? toPull(first) : null;
 	}
 
+	async mergedPulls(branch: string): Promise<MergedPull[]> {
+		const owner = this.repo.split('/')[0] ?? '';
+		const query = new URLSearchParams({ head: `${owner}:${branch}`, state: 'closed' });
+		const raw = await this.api.parse(
+			`find the merged pull requests of ${branch}`,
+			[`repos/${this.repo}/pulls?${query.toString()}`],
+			z.array(ClosedPullSchema)
+		);
+		return raw.flatMap((p) =>
+			p.merged_at == null || p.merge_commit_sha == null
+				? []
+				: [{ head: p.head.sha, mergeCommit: p.merge_commit_sha }]
+		);
+	}
+
 	async createDraft(request: DraftRequest): Promise<Pull> {
 		const made = await this.api.parse(
 			`open a pull request for ${request.head}`,
@@ -418,6 +442,7 @@ export class GitHubCodeHost implements CodeHost {
 		return {
 			merged: raw.merged === true || raw.merged_at != null,
 			...(raw.merged_at == null ? {} : { mergedAt: raw.merged_at }),
+			...(raw.title == null ? {} : { title: raw.title }),
 			commits: await this.commits(pull)
 		};
 	}
@@ -622,6 +647,7 @@ export class GitHubCodeHost implements CodeHost {
 			found.push({
 				pull,
 				branch: p.head.ref,
+				...(p.title == null ? {} : { title: p.title }),
 				body: p.body ?? '',
 				commits: await this.commits(pull),
 				changesRequested: await this.changesRequested(pull)

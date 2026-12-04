@@ -9,7 +9,8 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { firstLine, run, type Env } from './git.js';
+import type { MergedPull } from './code-host.js';
+import { firstLine, run, type Env, type RunOptions } from './git.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
@@ -34,6 +35,9 @@ export const REVIEW_TRAILER = 'Factory-Review';
 
 // Names the Session a commit came from, so a later round can resume it.
 export const SESSION_TRAILER = 'Factory-Session';
+
+// The trailer of the merge commit that takes a merged pull request's base in; its value is the merge's commit on the base.
+export const MERGED_TRAILER = 'Factory-Merged';
 
 // Every trailer Nightjar writes starts with it; a head commit without one is not Nightjar's.
 export const TRAILER_PREFIX = 'Factory-';
@@ -99,6 +103,14 @@ export function conflictFixCommitMessage(
 export type MergeOutcome =
 	{ readonly kind: 'clean' } | { readonly kind: 'conflicts'; readonly files: readonly string[] };
 
+// What taking in the base that holds the branch's merged pull request came to: a merge commit, nothing to do, or a clash that left the branch as it was.
+export type CatchUp = 'merged' | 'none' | 'conflicts';
+
+// The merge commit `catchUpMerged` makes; `base` is the ref it merged in.
+export function catchUpCommitMessage(base: string, merged: MergedPull): string {
+	return `Merge ${base}, which holds this branch's merged pull request\n\nWhat the branch did after ${merged.head.slice(0, 9)} stays on top of the base.\n\n${MERGED_TRAILER}: ${merged.mergeCommit}`;
+}
+
 // The commit of one Review round, the `round`th of its build.
 export function reviewCommitMessage(round: number, summary: string, session: string): string {
 	return `Answer the Review, round ${String(round)}\n\n${summary.trim()}\n\n${REVIEW_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
@@ -146,14 +158,33 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
-export type SetupStatus = 'fresh' | 'done' | 'lost';
+export type SetupStatus = 'fresh' | 'done' | 'lost' | 'stale';
+
+// The files at a worktree's root that setup installs from: each package manager's lock file, and the files that pin the Node version. When one of them changes after setup ran (a merge of the base, a pull), the installed dependencies no longer match it, so setup runs again.
+export const SETUP_INPUTS = [
+	'package-lock.json',
+	'npm-shrinkwrap.json',
+	'pnpm-lock.yaml',
+	'yarn.lock',
+	'bun.lock',
+	'bun.lockb',
+	'.nvmrc',
+	'mise.toml',
+	'Gemfile.lock',
+	'poetry.lock',
+	'uv.lock',
+	'Pipfile.lock',
+	'Cargo.lock',
+	'go.sum',
+	'composer.lock'
+] as const;
 
 // The git in a Feature's worktree, behind the seam `Deps.openWorktree` hands the build loop.
 export interface Worktree {
 	readonly at: FeatureBranch;
-	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), or run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show.
+	// Where the worktree's setup command stands: never run here (`fresh`), run and its result still there (`done`), run but a folder it left, such as `node_modules`, is gone (`lost`), which a reused worktree can show, or run and its folders there but a file it installs from (`SETUP_INPUTS`) changed since (`stale`), as a merge of the base can bring.
 	setupStatus(): Promise<SetupStatus>;
-	// A note that setup ran, with the ignored folders it left, which `setupStatus` looks for later.
+	// A note that setup ran, with the ignored folders it left and a fingerprint of the files it installs from, which `setupStatus` compares later.
 	markSetUp(): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
@@ -213,10 +244,14 @@ export interface Worktree {
 	conflictFixes(): Promise<number>;
 	// The base's commits the branch lacks, the ones since it forked or was last merged, each naming the files it writes, as a log cut at `limit` characters; the same while a merge of them is pending.
 	baseCommits(limit: number): Promise<{ text: string; truncated: boolean }>;
+	// After a person merged the branch's pull request under other hashes (a squash or a rebase merge), one merge commit of the base whose content is the base and what the branch did after the merged head, so merging the base again clashes with nothing it already holds, and the Tickets built before stay built by their trailers. None when the merged head is not on the branch, is on the base itself (a true merge), or the base was taken in since; conflicts when what the branch did since clashes with the base, the branch left as it was.
+	catchUpMerged(merged: MergedPull): Promise<CatchUp>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
 	changed(): Promise<string[]>;
+	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
+	branchFiles(): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -256,17 +291,25 @@ export type OpenWorktree = (
 	env: Env
 ) => Promise<Worktree>;
 
+// A list of the worktree's files grows with the repo: a setup that rewrote a tracked node_modules can change hundreds of thousands, past `OUTPUT_LIMIT`.
+const FILE_LIST: RunOptions = { maxBuffer: 1024 * 1024 * 1024 };
+
 export class GitWorktree implements Worktree {
 	constructor(
 		readonly at: FeatureBranch,
 		private readonly env: Env
 	) {}
 
-	async git(args: readonly string[]): Promise<string> {
-		const got = await run('git', args, this.at.folder, this.env);
+	async git(args: readonly string[], options: RunOptions = {}): Promise<string> {
+		const got = await run('git', args, this.at.folder, this.env, options);
 		if (got.missing) throw new GitFailure('git is not on the PATH.');
 		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
 		return got.out;
+	}
+
+	// Nightjar's check is the gate on what a Session left, so the repo's own commit hooks, written for people, neither refuse nor slow this commit.
+	private commit(message: string): Promise<string> {
+		return this.git(['commit', '-q', '--no-verify', '-m', message]);
 	}
 
 	// In git's own folder for the worktree, so neither `git clean` nor a commit touches it.
@@ -275,14 +318,13 @@ export class GitWorktree implements Worktree {
 		return resolve(this.at.folder, path);
 	}
 
-	// The marker holds one line for each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager. A marker with no lines, as an older run wrote it, checks nothing more than itself.
+	// The marker is JSON: `left`, each top-level folder git ignores that setup left (`node_modules`, `.venv`, `vendor`), found without naming any package manager, and `inputs`, the fingerprint of `SETUP_INPUTS` when it ran. A marker an older run wrote, one folder a line and no fingerprint, reads as stale once its folders are there, so setup runs again and writes the new one.
 	async setupStatus(): Promise<SetupStatus> {
 		const marker = await this.setupMarker();
 		if (!existsSync(marker)) return 'fresh';
-		const left = readFileSync(marker, 'utf8')
-			.split('\n')
-			.filter((l) => l !== '');
-		return left.every((dir) => existsSync(join(this.at.folder, dir))) ? 'done' : 'lost';
+		const { left, inputs } = readMarker(readFileSync(marker, 'utf8'));
+		if (!left.every((dir) => existsSync(join(this.at.folder, dir)))) return 'lost';
+		return inputs === this.setupInputs() ? 'done' : 'stale';
 	}
 
 	async markSetUp(): Promise<void> {
@@ -293,11 +335,27 @@ export class GitWorktree implements Worktree {
 			'--exclude-standard',
 			'--directory'
 		]);
-		const dirs = ignored
+		const left = ignored
 			.split('\n')
 			.filter((l) => l.endsWith('/') && !l.slice(0, -1).includes('/'))
 			.map((l) => l.slice(0, -1));
-		writeFileSync(await this.setupMarker(), dirs.map((d) => `${d}\n`).join(''));
+		const marker: SetupMarker = { left, inputs: this.setupInputs() };
+		writeFileSync(await this.setupMarker(), `${JSON.stringify(marker)}\n`);
+	}
+
+	// One hash of each `SETUP_INPUTS` file at the worktree's root, by name and content; a file added or removed changes it too.
+	private setupInputs(): string {
+		const hash = createHash('sha256');
+		for (const name of SETUP_INPUTS) {
+			let body: Buffer;
+			try {
+				body = readFileSync(join(this.at.folder, name));
+			} catch {
+				continue;
+			}
+			hash.update(`${name}\0${String(body.length)}\0`).update(body);
+		}
+		return hash.digest('hex');
 	}
 
 	head = async () => (await this.git(['rev-parse', 'HEAD'])).trim();
@@ -325,7 +383,7 @@ export class GitWorktree implements Worktree {
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', ticketCommitMessage(id, title, summary, session)]);
+		await this.commit(ticketCommitMessage(id, title, summary, session));
 		return true;
 	}
 
@@ -370,7 +428,7 @@ export class GitWorktree implements Worktree {
 	async commitStep(o: StepCommit): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', stepCommitMessage(o)]);
+		await this.commit(stepCommitMessage(o));
 		return true;
 	}
 
@@ -538,7 +596,7 @@ export class GitWorktree implements Worktree {
 	async commitPullFix(round: number, summary: string, session: string): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', pullFixCommitMessage(round, summary, session)]);
+		await this.commit(pullFixCommitMessage(round, summary, session));
 		return true;
 	}
 
@@ -560,14 +618,14 @@ export class GitWorktree implements Worktree {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return null;
 		const message = feedbackCommitMessage(answered, summary, session, asked);
-		await this.git(['commit', '-q', '-m', message]);
+		await this.commit(message);
 		return (await this.git(['rev-parse', '--short', 'HEAD'])).trim();
 	}
 
 	async commitReview(round: number, summary: string, session: string): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.git(['commit', '-q', '-m', reviewCommitMessage(round, summary, session)]);
+		await this.commit(reviewCommitMessage(round, summary, session));
 		return true;
 	}
 
@@ -590,11 +648,40 @@ export class GitWorktree implements Worktree {
 		return { kind: 'conflicts', files };
 	}
 
+	async catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+		const base = this.at.base;
+		if (!(await this.isAncestor(merged.head, 'HEAD'))) return 'none';
+		if (await this.isAncestor(merged.head, base)) return 'none';
+		if (!(await this.isAncestor(merged.mergeCommit, base))) return 'none';
+		if (await this.isAncestor(merged.mergeCommit, 'HEAD')) return 'none';
+		const before = await this.head();
+		// the replay runs off the branch, so a clash leaves the branch where it was
+		await this.git(['checkout', '-q', '--detach']);
+		const replayed = await run(
+			'git',
+			['rebase', '-q', '--onto', base, merged.head],
+			this.at.folder,
+			this.env
+		);
+		if (replayed.missing) throw new GitFailure('git is not on the PATH.');
+		if (!replayed.ok) {
+			await run('git', ['rebase', '--abort'], this.at.folder, this.env);
+			await this.git(['checkout', '-q', '-f', this.at.branch]);
+			return 'conflicts';
+		}
+		const tree = (await this.git(['rev-parse', 'HEAD^{tree}'])).trim();
+		await this.git(['checkout', '-q', this.at.branch]);
+		const message = catchUpCommitMessage(base, merged);
+		const commit = await this.git(['commit-tree', tree, '-p', before, '-p', base, '-m', message]);
+		await this.git(['reset', '-q', '--hard', commit.trim()]);
+		return 'merged';
+	}
+
 	async commitConflictFix(round: number, summary: string, session: string): Promise<boolean> {
 		if ((await this.mergeHead()) === null) return false;
 		await this.git(['add', '-A']);
 		const message = conflictFixCommitMessage(round, this.at.base, summary, session);
-		await this.git(['commit', '-q', '-m', message]);
+		await this.commit(message);
 		return true;
 	}
 
@@ -618,9 +705,16 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
 	}
 
+	// The files the branch changed against its base, committed or not, which the flake re-run reads.
+	async branchFiles(): Promise<string[]> {
+		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
+		const files = [...committed.split('\n').filter((l) => l !== ''), ...(await this.changed())];
+		return [...new Set(files)].sort();
+	}
+
 	async changed(): Promise<string[]> {
-		const tracked = await this.git(['diff', '--name-only', 'HEAD']);
-		const untracked = await this.git(['ls-files', '--others', '--exclude-standard']);
+		const tracked = await this.git(['diff', '--name-only', 'HEAD'], FILE_LIST);
+		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
 		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
 		return [...new Set(files)].sort();
 	}
@@ -643,6 +737,15 @@ function inRoot(root: string, args: readonly string[], env: Env) {
 
 const hasRef = async (root: string, ref: string, env: Env) =>
 	(await inRoot(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env)).ok;
+
+// Whether the head of the local branch `branch` is on the remote, as git last fetched or pushed it: the remote branch holds it. A branch with no local head has nothing unpushed, so it is pushed when the remote has the branch at all. Nothing is fetched.
+export async function branchPushed(root: string, branch: string, env: Env): Promise<boolean> {
+	const remote = `refs/remotes/origin/${branch}`;
+	if (!(await hasRef(root, remote, env))) return false;
+	const local = `refs/heads/${branch}`;
+	if (!(await hasRef(root, local, env))) return true;
+	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
+}
 
 // Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {
@@ -692,4 +795,29 @@ export async function signing(root: string, env: Env): Promise<'signs' | 'unsign
 	if (sign.out.trim() !== 'true') return 'unsigned';
 	const probe = ['commit-tree', '-S', '-p', 'HEAD', '-m', 'nightjar preflight', 'HEAD^{tree}'];
 	return (await inRoot(root, probe, env)).ok ? 'signs' : 'fails';
+}
+
+// What the setup marker holds; `inputs` is null for a marker an older run wrote.
+interface SetupMarker {
+	readonly left: readonly string[];
+	readonly inputs: string | null;
+}
+
+function readMarker(text: string): SetupMarker {
+	try {
+		const got: unknown = JSON.parse(text);
+		if (typeof got === 'object' && got !== null && 'left' in got && 'inputs' in got) {
+			const { left, inputs } = got;
+			if (
+				Array.isArray(left) &&
+				left.every((d) => typeof d === 'string') &&
+				typeof inputs === 'string'
+			) {
+				return { left, inputs };
+			}
+		}
+	} catch {
+		// an older marker: one folder a line
+	}
+	return { left: text.split('\n').filter((l) => l !== ''), inputs: null };
 }

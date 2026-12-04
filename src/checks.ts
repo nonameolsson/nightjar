@@ -5,8 +5,9 @@ import { accountLine, parseAccount, profileEnv } from './account.js';
 import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
-import { loadConfig, loadRules, type Config } from './config.js';
+import { checkReviewStandards, loadConfig, loadRules, type Config } from './config.js';
 import { installs } from './install-commands.js';
+import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
@@ -206,6 +207,7 @@ const factoryCheck = check({
 	unmet: 'needs a git checkout',
 	run: ({ root }) => {
 		const config = loadConfig(root);
+		checkReviewStandards(root, config);
 		return {
 			found: { loaded: { config, rules: loadRules(root, config) } },
 			detail: 'read',
@@ -342,27 +344,47 @@ export const publishCheck = check({
 	}
 });
 
-// a warning only: an install in allowedCommands cannot fetch in a sandbox, but the build still runs
+// warnings only: an install in allowedCommands cannot fetch in a sandbox, and a test runner allowed only as written cannot run one file, but the build still runs
 export const installsCheck = check({
 	name: 'allowedCommands',
 	needs: ['loaded'],
 	unmet: null,
 	run: ({ loaded }) => {
+		const top = loaded.config.allowedCommands;
 		const commandLists = [
-			{ owner: '', commands: loaded.config.allowedCommands },
+			{ owner: '', commands: top, all: top },
 			...Object.entries(loaded.config.workflows ?? {}).map(([name, w]) => ({
 				owner: `Workflow ${name}: `,
-				commands: w.allowedCommands ?? []
+				commands: w.allowedCommands ?? [],
+				// a Step may run the top-level commands too
+				all: [...top, ...(w.allowedCommands ?? [])]
 			}))
 		];
-		const lines = commandLists.flatMap(({ owner, commands }) =>
-			commands.filter(installs).map((command): Line => ({
-				name: 'allowedCommands',
-				status: 'warn',
-				detail: `${owner}"${command}" installs packages, and a Session has no network to fetch them; move it to "setup", which Nightjar runs itself.`,
-				summary: null
-			}))
-		);
+		const warn = (detail: string): Line => ({
+			name: 'allowedCommands',
+			status: 'warn',
+			detail,
+			summary: null
+		});
+		const lines = commandLists.flatMap(({ owner, commands, all }) => [
+			...commands
+				.filter(installs)
+				.map((command) =>
+					warn(
+						`${owner}"${command}" installs packages, and a Session has no network to fetch them; move it to "setup", which Nightjar runs itself.`
+					)
+				),
+			...commands.flatMap((command) => {
+				const wider = narrowRunner(command, all);
+				return wider === null
+					? []
+					: [
+							warn(
+								`${owner}"${command}" runs only as written, so a Session cannot add arguments to it, such as one test file to run; add "${wider}" beside it.`
+							)
+						];
+			})
+		]);
 		return { lines };
 	}
 });

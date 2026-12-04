@@ -228,6 +228,8 @@ export class FakeGitHub {
 	readonly resolutions: number[] = [];
 	// how many line threads GraphQL lists to a page; GitHub takes up to a hundred
 	threadsPage = 100;
+	// the numeric id GitHub gives the signed-in user
+	readonly personId = 583231;
 	private signedOut = false;
 	private labelsRefused = false;
 	// every call gh was asked, in order
@@ -505,7 +507,9 @@ export class FakeGitHub {
 		if (this.signedOut) {
 			return failed('To get started with GitHub CLI, please run:  gh auth login');
 		}
-		if (method === 'GET' && path === 'user') return ok({ login: this.person });
+		if (method === 'GET' && path === 'user') {
+			return ok({ login: this.person, id: this.personId });
+		}
 		if (method === 'POST' && path === 'graphql') return this.graphql(call);
 		if (method === 'POST' && path === `${repo}/labels`) return this.createLabel(call);
 		const named = new RegExp(`^${repo}/labels/([^/]+)$`).exec(path);

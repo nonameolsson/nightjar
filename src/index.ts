@@ -1,4 +1,5 @@
 export type {
+	Account,
 	Blocker,
 	Comment,
 	ItemId,
@@ -9,11 +10,21 @@ export type {
 	ShelfFeature,
 	SourcedFeature,
 	Standing,
+	Sweep,
+	SweepFeature,
+	SweepMaker,
 	Ticket,
 	TicketReference,
 	Tracker
 } from './tracker.js';
-export { canCreate, SHELF_MAX, STATUS_MARKER, isStatusNote, statusNoteOf } from './tracker.js';
+export {
+	canCreate,
+	canSweep,
+	SHELF_MAX,
+	STATUS_MARKER,
+	isStatusNote,
+	statusNoteOf
+} from './tracker.js';
 export { sourceMarker } from './template.js';
 export { featureWriterContract } from './contract/feature-writer.js';
 export { sourcesContract } from './contract/sources.js';
@@ -45,6 +56,7 @@ export type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review,
 	ReviewIssue
 } from './code-host.js';

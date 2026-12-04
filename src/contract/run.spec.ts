@@ -532,7 +532,7 @@ describe('runContract', () => {
 					postReview: (pull: Pull, review: Review) =>
 						post(pull, {
 							...review,
-							issues: review.issues.map(({ file, problem }) => ({ file, problem }))
+							issues: review.issues.map(({ file, problem, fix }) => ({ file, problem, fix }))
 						})
 				})
 			};

@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
+import { OUTPUT_LIMIT } from './git.js';
 import {
 	branchFor,
+	branchPushed,
 	openWorktree,
 	worktreesFor,
 	type OpenWorktree,
@@ -84,8 +86,6 @@ beforeAll(() => {
 	sh('-C', join(repo, 'app'), 'push', '-q', 'origin', 'main');
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
-
-vi.setConfig({ testTimeout: 30_000 });
 
 const inTree = (tree: Worktree, ...args: string[]) => sh('-C', tree.at.folder, ...args);
 
@@ -306,6 +306,15 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(whole.truncated).toBe(false);
 		expect(whole.text).toContain('+++ b/a.txt');
 		expect(await tree.diff(10)).toEqual({ text: whole.text.slice(0, 10), truncated: true });
+	});
+
+	it("lists the files the branch changes against its base, in its commits and not yet committed, and none of the base's own", async () => {
+		const { world, tree } = await fresh();
+		expect(await tree.branchFiles()).toEqual([]);
+		world.write(tree, 'b.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		world.write(tree, 'a.txt');
+		expect(await tree.branchFiles()).toEqual(['a.txt', 'b.txt']);
 	});
 
 	it('commits a Pull-check fix as a new commit with its round, and counts the fixes on the branch', async () => {
@@ -601,6 +610,11 @@ describe('the git worktree setup', () => {
 		const open = () => world.open('/unused', world.worktrees, `factory/${base}`, base, {});
 		return { open, tree: await open() };
 	};
+	const commitAll = (tree: Worktree) => {
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: tree.at.folder });
+		git('add', '-A');
+		git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'inputs');
+	};
 	const install = (tree: Worktree, dir: string) => {
 		mkdirSync(join(tree.at.folder, dir), { recursive: true });
 		writeFileSync(join(tree.at.folder, dir, 'pkg'), 'x\n');
@@ -620,12 +634,121 @@ describe('the git worktree setup', () => {
 		expect(await (await open()).setupStatus()).toBe('done');
 	});
 
+	it('says the setup is stale when a lock file, .nvmrc or mise.toml changed since it ran, and done once it ran again', async () => {
+		const { open, tree } = await opened();
+		// committed, as a merge or a pull brings it: opening the worktree cleans what is not
+		const put = (file: string, text: string) => {
+			writeFileSync(join(tree.at.folder, file), text);
+			commitAll(tree);
+		};
+		install(tree, 'node_modules');
+		put('package-lock.json', '{"cross-spawn":"7.0.6"}\n');
+		await tree.markSetUp();
+		expect(await (await open()).setupStatus()).toBe('done');
+
+		put('README.md', 'not something setup installs from\n');
+		expect(await (await open()).setupStatus()).toBe('done');
+
+		for (const [file, text] of [
+			['package-lock.json', '{"cross-spawn":"7.1.2"}\n'],
+			['.nvmrc', '24\n'],
+			['mise.toml', '[tools]\nnode = "24"\n']
+		] as const) {
+			put(file, text);
+			expect(await (await open()).setupStatus()).toBe('stale');
+			await tree.markSetUp();
+			expect(await (await open()).setupStatus()).toBe('done');
+		}
+
+		rmSync(join(tree.at.folder, '.nvmrc'));
+		commitAll(tree);
+		expect(await (await open()).setupStatus()).toBe('stale');
+	});
+
+	it('says lost, not stale, when a folder setup left is gone as well', async () => {
+		const { open, tree } = await opened();
+		install(tree, 'node_modules');
+		await tree.markSetUp();
+		writeFileSync(join(tree.at.folder, 'package-lock.json'), '{}\n');
+		commitAll(tree);
+		rmSync(join(tree.at.folder, 'node_modules'), { recursive: true });
+		expect(await (await open()).setupStatus()).toBe('lost');
+	});
+
+	it('says stale once for a marker an older Nightjar wrote, which named no fingerprint', async () => {
+		const { open, tree } = await opened();
+		install(tree, 'node_modules');
+		const marker = execFileSync('git', ['rev-parse', '--git-path', 'nightjar-setup'], {
+			cwd: tree.at.folder,
+			encoding: 'utf8'
+		}).trim();
+		writeFileSync(resolve(tree.at.folder, marker), 'node_modules\n');
+		expect(await (await open()).setupStatus()).toBe('stale');
+		await tree.markSetUp();
+		expect(await (await open()).setupStatus()).toBe('done');
+	});
+
 	it('is done when setup left no ignored folder, and never asks for one a person made later', async () => {
 		const { open, tree } = await opened();
 		await tree.markSetUp();
 		install(tree, 'node_modules');
 		rmSync(join(tree.at.folder, 'node_modules'), { recursive: true });
 		expect(await (await open()).setupStatus()).toBe('done');
+	});
+});
+
+// macOS refuses a path past 1024 bytes (ENAMETOOLONG); its temp folder takes up to about 120 of them
+const WITHIN_PATH_MAX = 1024 - 200;
+
+describe('the git worktree after a setup that left many files', () => {
+	it('lists more changed files than 16 MB of names', async () => {
+		const world = gitHarness();
+		world.moveBase('many-files', 'README.md', 'many\n');
+		const tree = await world.open(
+			'/unused',
+			world.worktrees,
+			'factory/many-files',
+			'many-files',
+			{}
+		);
+		// long names a few folders down, so twenty thousand files make more than 16 MB of paths and none passes PATH_MAX
+		const folders = Array.from({ length: 3 }, (_, i) => `${String(i)}${'d'.repeat(200)}`);
+		const deep = join(tree.at.folder, ...folders);
+		mkdirSync(deep, { recursive: true });
+		const names = Array.from({ length: 22_000 }, (_, i) => `${String(i)}${'f'.repeat(195)}`);
+		for (const name of names) writeFileSync(join(deep, name), '');
+		const paths = names.map((name) => join(...folders, name));
+		expect(Math.max(...paths.map((p) => Buffer.byteLength(p)))).toBeLessThanOrEqual(
+			WITHIN_PATH_MAX
+		);
+		expect(paths.reduce((sum, p) => sum + Buffer.byteLength(p) + 1, 0)).toBeGreaterThan(
+			OUTPUT_LIMIT
+		);
+		expect(await tree.changed()).toHaveLength(names.length);
+	});
+});
+
+describe('the git worktree under the repo’s own commit hook', () => {
+	it('commits what a Session left though a pre-commit hook would refuse it', async () => {
+		const world = gitHarness();
+		world.moveBase('hooked', 'README.md', 'hooked\n');
+		const tree = await world.open('/unused', world.worktrees, 'factory/hooked', 'hooked', {});
+		const hooks = join(repo, 'refusing-hooks');
+		mkdirSync(hooks, { recursive: true });
+		writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\necho refused >&2\nexit 1\n', {
+			mode: 0o755
+		});
+		inTree(tree, 'config', 'core.hooksPath', hooks);
+		try {
+			world.write(tree, 'a.txt');
+			expect(() => {
+				world.personCommit(tree, 'mine.txt');
+			}).toThrow(/refused/);
+			expect(await tree.commitTicket('2', 'Share it', 'Done.', 's1')).toBe(true);
+			expect(world.subjects(tree)).toHaveLength(1);
+		} finally {
+			inTree(tree, 'config', '--unset', 'core.hooksPath');
+		}
 	});
 });
 
@@ -674,6 +797,20 @@ describe('the git worktree against its remote', () => {
 
 	it('says so when the remote has no such branch', async () => {
 		expect(await (await open('factory/nowhere')).toRemote()).toBe(false);
+	});
+
+	// what the comment on a Stranded Feature says of its branch
+	it("says whether the branch's head is on the remote", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchPushed(app, branch, env)).toBe(true);
+		writeFileSync(join(tree.at.folder, 'b.txt'), 'work\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		expect(await branchPushed(app, branch, env)).toBe(false);
+		const local = await open(`factory/r${String((n += 1))}-local`);
+		writeFileSync(join(local.at.folder, 'a.txt'), 'work\n');
+		await local.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
 	});
 
 	it('stays where it is when it is at the remote', async () => {
@@ -868,5 +1005,90 @@ describe('the git worktree against its remote', () => {
 			expect(inTree(tree, 'rev-parse', `${branch}-attempt-push`)).toBe(mine);
 			expect(await tree.head()).toBe(theirs);
 		});
+	});
+});
+
+// A person squash-merged the Feature's draft, and the build went on from the same branch: the base holds the merged commits under another hash.
+describe('the git worktree after its pull request merged', () => {
+	let n = 0;
+	const origin = () => join(repo, 'origin.git');
+	// a branch off a base of its own, with Ticket 2 pushed; the pull request's head is that commit
+	const landed = async () => {
+		n += 1;
+		const base = `landing-${String(n)}`;
+		const branch = `factory/m${String(n)}-feature`;
+		gitHarness().moveBase(base, 'seed.txt', 'seed\n');
+		const open = () =>
+			openWorktree(join(repo, 'app'), join(repo, 'merged-worktrees'), branch, base, env);
+		const tree = await open();
+		writeFileSync(join(tree.at.folder, 'a.txt'), 'work\n');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		inTree(tree, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+		const head = await tree.head();
+		// the squash merge, one commit on the base with the branch's changes
+		const clone = join(repo, `squash-${String(n)}`);
+		sh('clone', '-q', '-b', base, origin(), clone);
+		sh('-C', clone, 'fetch', '-q', 'origin', branch);
+		sh('-C', clone, 'merge', '-q', '--squash', 'FETCH_HEAD');
+		sh('-C', clone, 'commit', '-q', '-m', 'Share it (#7)');
+		const mergeCommit = sh('-C', clone, 'rev-parse', 'HEAD');
+		sh('-C', clone, 'push', '-q', 'origin', base);
+		return { base, branch, open, tree, clone, merged: { head, mergeCommit } };
+	};
+	const moveOn = (clone: string, base: string, file: string, text: string) => {
+		writeFileSync(join(clone, file), text);
+		sh('-C', clone, 'add', '-A');
+		sh('-C', clone, 'commit', '-q', '-m', `The base writes ${file}`);
+		sh('-C', clone, 'push', '-q', 'origin', base);
+	};
+
+	it('merges the base in with only what the branch did since, so the merged Tickets stay built', async () => {
+		const { base, open, tree, clone, merged } = await landed();
+		moveOn(clone, base, 'c.txt', 'from the base\n');
+		writeFileSync(join(tree.at.folder, 'b.txt'), 'work\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		const ticket = await tree.head();
+
+		const again = await open();
+		expect(await again.catchUpMerged(merged)).toBe('merged');
+
+		expect(inTree(again, 'rev-parse', 'HEAD^1')).toBe(ticket);
+		expect(inTree(again, 'rev-parse', 'HEAD^2')).toBe(inTree(again, 'rev-parse', again.at.base));
+		expect(lines(inTree(again, 'diff', '--name-only', again.at.base, 'HEAD'))).toEqual(['b.txt']);
+		expect(inTree(again, 'status', '--porcelain')).toBe('');
+		expect(await again.built()).toEqual(new Set(['2', '3']));
+		expect(await again.behindBase()).toBe(false);
+		// once merged, the branch holds the merge commit, and a second open does nothing
+		expect(await again.catchUpMerged(merged)).toBe('none');
+	});
+
+	it('merges the base in when the branch has done nothing since, so its content is the base', async () => {
+		const { open, merged } = await landed();
+		const again = await open();
+		expect(await again.catchUpMerged(merged)).toBe('merged');
+		expect(inTree(again, 'diff', '--name-only', again.at.base, 'HEAD')).toBe('');
+		expect(await again.built()).toEqual(new Set(['2']));
+	});
+
+	it('leaves the branch as it was when what it did since clashes with the base', async () => {
+		const { base, open, tree, clone, merged } = await landed();
+		moveOn(clone, base, 'a.txt', 'the base changed it\n');
+		writeFileSync(join(tree.at.folder, 'a.txt'), 'the branch changed it\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		const ticket = await tree.head();
+
+		const again = await open();
+		expect(await again.catchUpMerged(merged)).toBe('conflicts');
+		expect(await again.head()).toBe(ticket);
+		expect(inTree(again, 'status', '--porcelain')).toBe('');
+		expect(inTree(again, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(again.at.branch);
+	});
+
+	it('does nothing when the merged head is not on the branch', async () => {
+		const { open, merged } = await landed();
+		const again = await open();
+		const head = await again.head();
+		expect(await again.catchUpMerged({ ...merged, head: merged.mergeCommit })).toBe('none');
+		expect(await again.head()).toBe(head);
 	});
 });

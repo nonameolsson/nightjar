@@ -6,11 +6,13 @@ import {
 	againSentence,
 	buildingSentence,
 	excerptOf,
+	feedbackAnsweredSentence,
 	headline,
 	logbookLine,
 	readAgain,
 	readStatusNote,
 	statusNoteText,
+	strandedSentence,
 	withEarlier,
 	untilText,
 	waitingCommentText,
@@ -46,6 +48,45 @@ describe('waitingOfNote', () => {
 			why: 'The Review still asks for changes.',
 			next: ['Fix the issues on the branch.', 'Then hand it back: add `go`.']
 		});
+	});
+
+	it('gives the sentence that names the cause whole, with its Ticket, backticks and colons', () => {
+		for (const sentence of [
+			'Stopped after #435: the check fails, and 3 fix rounds did not mend it.',
+			'Stopped: Tickets keep failing: 3 Tickets in a row failed with the same reason, #2, #4: the login is rejected.',
+			'Review round 2 was thrown away: it reports itself blocked: The Review is wrong.',
+			'The Workflow `exploration` wrote a note under `docs/research/` in this pull request, and it waits for a person to read it.'
+		]) {
+			const body = text({ state: 'waiting', sentence, next: ['Fix it.'] });
+			expect(waitingOfNote(body, '2026-02-01T00:00:00Z')).toEqual({
+				why: sentence,
+				next: ['Fix it.']
+			});
+		}
+	});
+
+	it('reads a note whose Earlier runs hold the old fixed sentences, with their states and sentences', () => {
+		const old = [
+			'Nightjar opened a draft pull request, and this Feature still needs a person.',
+			'Nightjar opened a draft pull request, and its Review still asks for changes.',
+			'Nightjar wrote a note for this Feature, and it waits for a person to read it.'
+		];
+		const body = text({
+			state: 'waiting',
+			sentence: 'Stopped after #435: the check fails, and 3 fix rounds did not mend it.',
+			next: ['Fix it.'],
+			earlier: old.map((sentence, i) => ({
+				at: `2026-01-0${String(i + 1)}T00:00:00Z`,
+				state: 'waiting' as const,
+				sentence
+			}))
+		});
+		expect(waitingOfNote(body, '2026-02-01T00:00:00Z')?.why).toBe(
+			'Stopped after #435: the check fails, and 3 fix rounds did not mend it.'
+		);
+		expect(readStatusNote(body, '2026-02-01T00:00:00Z').earlier).toEqual(
+			old.map((sentence, i) => ({ at: `2026-01-0${String(i + 1)}`, state: 'waiting', sentence }))
+		);
 	});
 
 	it('gives no Next step for a note that has none', () => {
@@ -119,6 +160,43 @@ describe('buildingSentence', () => {
 		expect(buildingSentence({ ticket: null })).toBe('Nightjar is building this issue.');
 		expect(buildingSentence({ ticket: null, retry: { attempt: 3, of: 3 } })).toBe(
 			'Nightjar is building this issue, retrying after a fault (try 3 of 3).'
+		);
+	});
+
+	it('names the pull request and the replies of a Feedback round, in the plural', () => {
+		expect(buildingSentence({ ticket: null, feedbackRound: { pull: 12, replies: 3 } })).toBe(
+			'Feedback round on #12, answering 3 replies.'
+		);
+	});
+
+	it('says 1 reply of a Feedback round in the singular', () => {
+		expect(buildingSentence({ ticket: null, feedbackRound: { pull: 12, replies: 1 } })).toBe(
+			'Feedback round on #12, answering 1 reply.'
+		);
+	});
+});
+
+describe('feedbackAnsweredSentence', () => {
+	it('says what the round answered when it answered every reply', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 2, left: 0 })).toBe(
+			'Feedback round on #12 answered 2 replies.'
+		);
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, left: 0 })).toBe(
+			'Feedback round on #12 answered 1 reply.'
+		);
+	});
+
+	it('says how many it left unanswered, which the pull request lists', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, left: 2 })).toBe(
+			'Feedback round on #12 answered 1 of 3 replies; 2 left unanswered, listed in the pull request.'
+		);
+	});
+});
+
+describe('strandedSentence', () => {
+	it('says when the run that took the Feature began, in UTC, and that it ended without an outcome', () => {
+		expect(headline('waiting', strandedSentence('2026-12-03T14:14:59.000Z'))).toBe(
+			'**Waiting on you**: the run that took this Feature at 14:14 UTC ended without an outcome.'
 		);
 	});
 });

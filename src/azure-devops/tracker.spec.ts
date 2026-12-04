@@ -20,6 +20,16 @@ function setUp(trusted?: readonly string[]) {
 }
 
 describe('AzureBoardsTracker', () => {
+	it("gives the name and identity id its trust check reads as the signed-in person's account", async () => {
+		const { tracker } = setUp();
+		// the fake gives the person it was made for the first identity it makes
+		expect(await tracker.account()).toEqual({
+			name: ANN,
+			id: '00000000-0000-0000-0000-000000000001'
+		});
+		expect((await tracker.account()).name).toBe(await tracker.me());
+	});
+
 	it("never reads or sets a work item's state: a closed item is one Azure DevOps has stamped closed", async () => {
 		const { ado, tracker } = setUp();
 		const feature = ado.workItem({
@@ -195,4 +205,24 @@ describe('AzureBoardsTracker', () => {
 			]);
 		}
 	);
+
+	it('lists the open Sweeps for the Fleet: items one level above the Feature type that carry a Repos line', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', ANN);
+		const tracker = new AzureBoardsTracker(
+			new AzureDevOpsApi('contoso', ado.signIn(), ado.request),
+			{ project: 'Fabrikam', featureType: 'Feature' },
+			DEFAULT_SIGNAL_NAMES
+		);
+		const first = ado.workItem({ type: 'Epic', title: 'One', description: '**Repos:** app, api' });
+		const second = ado.workItem({
+			type: 'Epic',
+			title: 'Two',
+			description: 'Rename.\n\n**Repos:** web'
+		});
+		// the word alone is no Repos line, a closed Sweep is not shown, and a Feature is not one level above itself
+		ado.workItem({ type: 'Epic', title: 'No line', description: 'The Repos are many.' });
+		ado.workItem({ type: 'Epic', title: 'Done', description: '**Repos:** app', closed: true });
+		ado.workItem({ type: 'Feature', title: 'A Feature', description: '**Repos:** app' });
+		expect(await tracker.sweeps()).toEqual([String(first), String(second)]);
+	});
 });

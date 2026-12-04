@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { LIMITS } from '../src/build.js';
+import { DEFAULT_PREFLIGHT } from '../src/config.js';
+import {
+	DEFAULT_DAILY_USD,
+	DEFAULT_PARALLEL,
+	DEFAULT_POLL_SECONDS,
+	MAX_PARALLEL
+} from '../src/person-config.js';
+import { RETRO_DAYS } from '../src/retro.js';
+import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
+import { UI_PORT } from '../src/ui.js';
+
+const GUIDE = 'docs/guide';
+
+// Runs of spaces and tabs read as one, so prettier re-padding a table row changes nothing.
+const squeeze = (text: string) => text.replace(/[ \t]+/g, ' ');
+
+const daily = String(DEFAULT_DAILY_USD);
+const poll = String(DEFAULT_POLL_SECONDS);
+const maxParallel = String(MAX_PARALLEL);
+const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)} minutes`;
+const label = (signal: Signal) => `\`${DEFAULT_SIGNAL_NAMES[signal]}\``;
+const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('human')}`;
+
+// Each default a guide page quotes: the page, the constant, and the words the page quotes it in.
+const QUOTED: readonly (readonly [string, string, string])[] = [
+	['words.md', 'DEFAULT_DAILY_USD', `$${daily} unless`],
+	['joining.md', 'DEFAULT_DAILY_USD', `$${daily} a day`],
+	['run.md', 'DEFAULT_DAILY_USD', `capped at $${daily}`],
+	['configure.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
+	['configure.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
+	['configure.md', 'MAX_PARALLEL', `from 1 to ${maxParallel}`],
+	['going-further.md', 'MAX_PARALLEL', `up to ${maxParallel} Features`],
+	['configure.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
+	['run.md', 'DEFAULT_POLL_SECONDS', `every ${String(DEFAULT_POLL_SECONDS / 60)} minutes`],
+	['run.md', 'LIMITS.ticketUsd, LIMITS.ticketMinutes', `up to ${ticket}`],
+	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
+	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
+	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
+	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
+	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
+	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],
+	['words.md', 'DEFAULT_SIGNAL_NAMES.working', `| ${label('working')} |`],
+	['words.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `| ${label('needsInfo')} |`],
+	['words.md', 'DEFAULT_SIGNAL_NAMES.human', `| ${label('human')} |`],
+	['README.md', 'DEFAULT_SIGNAL_NAMES.go', `add the ${label('go')} label`],
+	['first-feature.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
+	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.go', `the Go, ${label('go')}`],
+	['write-a-feature.md', 'DEFAULT_SIGNAL_NAMES.ready', `the label ${label('ready')} on each`],
+	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.ready', `carry ${label('ready')}`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `Put ${label('ready')} back`],
+	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `came back with ${label('needsInfo')}`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
+	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`]
+];
+
+describe('docs/guide', () => {
+	it.each(QUOTED)('%s quotes %s as the code has it', (page, _constant, text) => {
+		expect(squeeze(readFileSync(join(GUIDE, page), 'utf8'))).toContain(squeeze(text));
+	});
+});

@@ -36,6 +36,24 @@ export default defineConfig(
 		}
 	},
 	{
+		// a client's entry point, @nonameolsson/nightjar/run, loads no Adapter (docs/adr/0015); src/run.spec.ts follows its imports all the way down
+		files: ['src/run.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '(^|/)(github|azure-devops)/|^\\./(index|adapters)\\.js$',
+							message:
+								'@nonameolsson/nightjar/run loads no Tracker or Code host Adapter (docs/adr/0015).'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
 		files: ['**/*.js'],
 		...ts.configs.disableTypeChecked
 	}

@@ -1,10 +1,11 @@
 // The Spend module: records each Session's cost and answers whether the day is over and whether work may spend more.
 
-import type { PreflightAnswer } from './prompt.js';
+import type { PreflightAnswer, ReviewAxis } from './prompt.js';
 
-// The kinds of a build's work: 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket.
+// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket.
 type BuildStep =
 	| 'build'
+	| 'quick'
 	| 'fix'
 	| 'review'
 	| 'step'
@@ -50,6 +51,8 @@ export interface Entry {
 	readonly models?: readonly ModelUsage[];
 	// what a Preflight answered, when it gave an answer; absent for one that gave none and for every other kind
 	readonly answer?: PreflightAnswer['answer'];
+	// the Review's axis, on a Review's line; older lines lack it
+	readonly axis?: ReviewAxis;
 }
 
 // A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro is never part of a build.

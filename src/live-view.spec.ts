@@ -89,7 +89,7 @@ describe('renderBlock', () => {
 			'nightjar  o/app  ·  watching',
 			'',
 			'● #272 Custom views                                              12m 04s   $1.18',
-			'  Ticket 3/5  build, round 1/3',
+			'  Ticket #3 (3/5)  build, round 1/3',
 			'  ████████████████░░░░░░░░░░░░░░░░░░░░░░░░',
 			'  ▸ run npm run check',
 			'',
@@ -242,7 +242,7 @@ describe('renderBlock', () => {
 	it('says a Session is tried again after a passing fault', () => {
 		const again = render(view(status(building({ retry: { attempt: 2, of: 3 } }))));
 		expect(again).toContain(
-			'  Ticket 3/5  build, round 1/3, retrying after a passing fault, try 2 of 3'
+			'  Ticket #3 (3/5)  build, round 1/3, retrying after a passing fault, try 2 of 3'
 		);
 	});
 

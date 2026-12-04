@@ -135,6 +135,24 @@ describe('fileSpend', () => {
 		expect(unknown?.step).toBe('preflight');
 	});
 
+	it("reads back a Review line's axis, and counts an older line without one and one with an axis it does not know", () => {
+		const path = join(dir, 'runs.jsonl');
+		const base: Entry = {
+			...entry(new Date(2026, 9, 30, 8, 0), 0.5),
+			ticket: null,
+			step: 'review',
+			outcome: 'approve'
+		};
+		record(path, { ...base, axis: 'standards' });
+		record(path, base);
+		appendFileSync(path, `${JSON.stringify({ ...base, axis: 'style' })}\n`);
+		const [standards, older, unknown] = spends(path);
+		expect(standards?.axis).toBe('standards');
+		expect(older).not.toHaveProperty('axis');
+		expect(unknown?.axis).toBeUndefined();
+		expect(unknown?.costUsd).toBe(0.5);
+	});
+
 	it('still counts a line whose models are not in the shape', () => {
 		const path = join(dir, 'runs.jsonl');
 		const morning = new Date(2026, 9, 30, 8, 0);

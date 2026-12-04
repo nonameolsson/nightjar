@@ -14,6 +14,7 @@ import type {
 	Queued,
 	RunState,
 	Status,
+	TrackerAccount,
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
@@ -30,6 +31,7 @@ export type {
 	Status,
 	TicketCounts,
 	TicketProgress,
+	TrackerAccount,
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
@@ -54,6 +56,16 @@ export const featureStart = (doing: Building) => doing.featureStartedAt ?? doing
 export const buildsOf = (status: Pick<Status, 'doing' | 'builds'>): readonly Building[] =>
 	status.builds ?? (status.doing.kind === 'building' ? [status.doing] : []);
 
+// The build whose step runs Session `id`, read from a status file that may say nothing of its builds.
+export function buildOfSession(status: Status | null, id: string): Building | undefined {
+	if (status === null) return undefined;
+	try {
+		return buildsOf(status).find((b) => b.session === id);
+	} catch {
+		return undefined;
+	}
+}
+
 export const statusPath = (root: string) => join(root, '.factory', 'status.json');
 
 // What the build loop tells the status file; a spec records it instead.
@@ -68,6 +80,9 @@ export interface StatusReport {
 	// the Queue and Waiting on you, which the loop refreshes between Features and on each idle poll
 	readonly refreshed: (queue: Queued[], waitingOnYou: WaitingOnYou) => void;
 }
+
+// The format of .factory/ a run writes (docs/adr/0015). It rises only on a breaking change, never when a field is added. 2: the exported reader's view holds the repo's Builds (src/builds.ts), so a client that knows only format 1 reads this file as unsupported rather than as a view without them.
+export const STATUS_FORMAT = 2;
 
 const KEEP = 10;
 // hand-backs outlive `recent`, one per Feature and Ticket, so a view can say why long after
@@ -108,6 +123,10 @@ export class StatusFile implements StatusReport {
 			readonly now: () => Date;
 			readonly pid: number;
 			readonly dailyUsd: number;
+			// the run's number of Slots, from `parallel`
+			readonly slots?: number;
+			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
+			readonly trackerAccount?: TrackerAccount;
 			// under --watch
 			readonly watching?: boolean;
 		}
@@ -215,10 +234,13 @@ export class StatusFile implements StatusReport {
 		const doing: Doing =
 			oldest ?? (this.paused === null ? this.rest : { kind: 'paused', ...this.paused });
 		const status: Status = {
+			format: STATUS_FORMAT,
 			at: now.toISOString(),
 			pid: this.o.pid,
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
+			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
+			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,
 			run,
 			builds,

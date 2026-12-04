@@ -30,7 +30,8 @@ const LONE_METHODS = [
 	'trusts',
 	'ticketCounts',
 	'shelf',
-	'statusNote'
+	'statusNote',
+	'account'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.
@@ -62,7 +63,9 @@ const CODE_HOST_METHODS: Record<
 		| 'conflicts'
 		| 'botPulls'
 		| 'pullState'
+		| 'releaseState'
 		| 'postReview'
+		| 'mergedPulls'
 	>,
 	true
 > = {
@@ -107,7 +110,15 @@ const CODE_HOST: Kind = {
 	noun: 'Code host',
 	factory: 'createCodeHost',
 	methods: Object.keys(CODE_HOST_METHODS),
-	lone: ['nightjarDrafts', 'openPulls', 'publish', 'conflicts', 'pullState', 'postReview']
+	lone: [
+		'nightjarDrafts',
+		'openPulls',
+		'publish',
+		'conflicts',
+		'pullState',
+		'releaseState',
+		'postReview'
+	]
 };
 
 export async function importModule(path: string, base: string): Promise<Record<string, unknown>> {

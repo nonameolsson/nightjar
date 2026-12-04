@@ -1,5 +1,6 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
 import { describe, expect, it } from 'vitest';
+import type { BaseReader } from './base-rules.js';
 import {
 	codingAgent,
 	type AgentSetup,
@@ -20,7 +21,7 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
-import { RETRO_SCHEMA } from './prompt.js';
+import { AXIS_NAMES, RETRO_SCHEMA, REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import {
 	BUILD_TOOLS,
 	REVIEW_TOOLS,
@@ -348,6 +349,22 @@ describe('a fix round', () => {
 			expect(got).toEqual({ kind: 'fixed', summary: 'Set TZ', sessionId: 'new-1', costUsd: 2.5 });
 		});
 
+		it('names the quickCheck command, resumed or new, only when one is set', async () => {
+			const quick = { ...SETUP, quickCheck: 'npm run typecheck' };
+			const prompts = async (setup: typeof SETUP, ...reqs: FixRequest[]) => {
+				const { sent, session } = fakeSession(answer);
+				for (const req of reqs) await codingAgent(setup, session).fix(req);
+				return sent.map((s) => s.prompt);
+			};
+			const named = 'the quick command, `npm run typecheck`';
+			for (const prompt of await prompts(quick, pullChecks(), freshRequest())) {
+				expect(prompt).toContain(named);
+			}
+			for (const prompt of await prompts(SETUP, pullChecks(), freshRequest())) {
+				expect(prompt).not.toContain('quick command');
+			}
+		});
+
 		it('keeps the deny rules and the build tools in a new Session', async () => {
 			const { sent, session } = fakeSession(answer);
 			await codingAgent({ ...SETUP, allowedCommands: ['make test', 'git push *'] }, session).fix(
@@ -544,8 +561,9 @@ describe('a Step round', () => {
 	});
 });
 
-const reviewRequest = (): ReviewRequest => ({
+const reviewRequest = (axis: ReviewAxis = 'spec'): ReviewRequest => ({
 	kind: 'review',
+	axis,
 	at,
 	sessionId: 's-9',
 	feature,
@@ -554,30 +572,181 @@ const reviewRequest = (): ReviewRequest => ({
 	budgetUsd: 3
 });
 
+const STANDARDS = 'CODING_STANDARDS.md';
+
+// A base branch that holds exactly these files.
+const baseWith =
+	(files: Readonly<Record<string, string>>): BaseReader =>
+	(_folder, _ref, path) =>
+		Promise.resolve(files[path] ?? null);
+
+// the Review's answer: its issues, with no verdict, which Nightjar decides
 const verdict = {
-	verdict: 'changes',
 	summary: 'One bug.',
-	issues: [{ file: 'a.ts', line: 2, problem: 'off by one' }],
-	criteria: []
+	issues: [{ file: 'a.ts', line: 2, problem: 'off by one', fix: 'agent' }]
 };
 
 describe('the review', () => {
-	it('starts a reading Session on the Feature, its Tickets and the diff against the base', async () => {
+	it.each(REVIEW_AXES)(
+		'starts a reading Session for the %s axis on the diff against the base, on the Review cap',
+		async (axis) => {
+			const { sent, session } = fakeSession(done(verdict));
+			await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
+				reviewRequest(axis)
+			);
+			const req = sent[0];
+			expect(req?.prompt).toContain(`on the Review's ${AXIS_NAMES[axis]} axis`);
+			expect(req?.prompt).toContain('Review `git diff origin/main...HEAD` against');
+			expect(req?.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
+			expect(req?.schema).toHaveProperty('properties.issues.items.required', [
+				'file',
+				'problem',
+				'fix'
+			]);
+			expect([req?.budgetUsd, req?.minutes]).toEqual([3, 10]);
+		}
+	);
+
+	it('gives the Spec axis the Feature and its Tickets, and none of the rules', async () => {
 		const { sent, session } = fakeSession(done(verdict));
-		await codingAgent({ ...SETUP, rules: 'Tabs.' }, session).review(reviewRequest());
+		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
+			reviewRequest('spec')
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# The Feature: #1 One escape');
+		expect(prompt).toContain('- #2 Share the function\n\nMove it.');
+		expect(prompt).toContain('- #3 Share the function\n\nUse it.');
+		expect(prompt).toContain('is the behaviour they ask for tested?');
+		expect(prompt).not.toContain('# Rules of this repo');
+		expect(prompt).not.toContain('Tabs.');
+	});
+
+	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(
+			reviewRequest('standards')
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# Rules of this repo\n\n## CLAUDE.md\n\nTabs.');
+		expect(prompt).not.toContain('One escape');
+		expect(prompt).not.toContain('Share the function');
+		expect(prompt).not.toContain('Move it.');
+	});
+
+	it('starts a reading Session in the worktree, on the review schema', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review(reviewRequest());
 		const req = sent[0];
 		expect(req?.cwd).toBe('/w/1-one-escape');
 		expect(req?.sessionId).toBe('s-9');
 		expect(req?.resume).toBeUndefined();
-		expect(req?.prompt).toContain('Review `git diff origin/main...HEAD` against:');
-		expect(req?.prompt).toContain('- #2 Share the function\n\nMove it.');
-		expect(req?.prompt).toContain('- #3 Share the function\n\nUse it.');
-		expect(req?.prompt).toContain('# Rules of this repo\n\nTabs.');
 		expect(req?.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
 		expect(JSON.stringify(req?.settings)).not.toContain('make test');
-		expect(req?.schema).toHaveProperty('properties.verdict');
+		expect(req?.schema).not.toHaveProperty('properties.verdict');
+		expect(req?.schema).toHaveProperty('properties.issues.items.properties.fix.enum', [
+			'agent',
+			'person'
+		]);
+		expect(req?.schema).toHaveProperty('properties.issues.items.required', [
+			'file',
+			'problem',
+			'fix'
+		]);
 		expect([req?.budgetUsd, req?.minutes]).toEqual([3, 10]);
 		expect(req?.log).toBe('/repo/.factory/logs/s-9.jsonl');
+	});
+
+	it("carries the base branch's rules, so a Feature that rewrites CLAUDE.md is reviewed against the text it started from", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const reads: string[] = [];
+		// the checkout holds the Feature's rewrite of CLAUDE.md; only the base branch's copy may be read
+		const baseBranch = baseWith({ 'CLAUDE.md': 'Tabs.', [STANDARDS]: 'Name things well.' });
+		const readBase: BaseReader = (folder, ref, path) => {
+			reads.push(`${folder} ${ref}:${path}`);
+			return baseBranch(folder, ref, path);
+		};
+		await codingAgent({ ...SETUP, rules: 'Spaces, said the Feature.', readBase }, session).review(
+			reviewRequest('standards')
+		);
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'# Rules of this repo\n\n## CODING_STANDARDS.md\n\nName things well.\n\n## CLAUDE.md\n\nTabs.'
+		);
+		expect(prompt).not.toContain('Spaces');
+		expect(reads).toContain('/w/1-one-escape origin/main:CLAUDE.md');
+	});
+
+	it('carries the standards file review.standards names and the rules file, each from the base branch', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const readBase = baseWith({
+			'docs/standards.md': 'Small functions.',
+			[STANDARDS]: 'The default one.',
+			'AGENTS.md': 'Be brief.',
+			'docs/rules.md': 'Prefer fakes.'
+		});
+		await codingAgent(
+			{
+				...SETUP,
+				readBase,
+				reviewFiles: { standards: 'docs/standards.md', rules: 'docs/rules.md' }
+			},
+			session
+		).review(reviewRequest('standards'));
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'## docs/standards.md\n\nSmall functions.\n\n## AGENTS.md\n\nBe brief.\n\n## docs/rules.md\n\nPrefer fakes.'
+		);
+		expect(prompt).not.toContain('The default one.');
+	});
+
+	it('skips the Standards axis, starting no Session, when the base branch has none of the files', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const got = await codingAgent({ ...SETUP, readBase: baseWith({}) }, session).review(
+			reviewRequest('standards')
+		);
+		expect(sent).toEqual([]);
+		expect(got).toEqual({ kind: 'skipped', sessionId: 's-9', costUsd: 0 });
+	});
+
+	it('reads no rules for the Spec axis, so it runs whatever the base branch holds', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const reads: string[] = [];
+		const readBase: BaseReader = (_folder, _ref, path) => {
+			reads.push(path);
+			return Promise.resolve(null);
+		};
+		await codingAgent(
+			{ ...SETUP, readBase, reviewFiles: { standards: 'docs/standards.md' } },
+			session
+		).review(reviewRequest('spec'));
+		expect(reads).toEqual([]);
+		expect(sent).toHaveLength(1);
+	});
+
+	it('does not start a Session when review.standards names a file the base branch lacks, and says which', async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		const got = await codingAgent(
+			{ ...SETUP, readBase: baseWith({}), reviewFiles: { standards: 'docs/standards.md' } },
+			session
+		).review(reviewRequest('standards'));
+		expect(sent).toEqual([]);
+		expect(got).toEqual({
+			kind: 'failed',
+			why: 'factory.json: review.standards: cannot read docs/standards.md on origin/main',
+			failure: 'lasting',
+			sessionId: 's-9',
+			costUsd: 0
+		});
+	});
+
+	it("leaves the rules of every other Session as they were: the checkout's", async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Done' }));
+		await codingAgent(
+			{ ...SETUP, rules: 'Tabs.', readBase: baseWith({ 'CLAUDE.md': 'Base.' }) },
+			session
+		).build(buildRequest());
+		expect(sent[0]?.prompt).toContain('# Rules of this repo\n\nTabs.');
+		expect(sent[0]?.prompt).not.toContain('Base.');
 	});
 
 	it('tells the Review which issues were declined before, with their reasons, so it does not raise them blindly', async () => {
@@ -588,6 +757,7 @@ describe('the review', () => {
 				{
 					file: 'README.md',
 					problem: 'The flag is not described.',
+					fix: 'agent',
 					reason: 'The flag is internal.'
 				}
 			]
@@ -603,18 +773,18 @@ describe('the review', () => {
 		expect(sent[0]?.prompt).not.toContain('Issues declined earlier');
 	});
 
-	it('reads the review', async () => {
+	it('reads the review, with the verdict Nightjar decides from its issues', async () => {
 		const { session } = fakeSession(done(verdict));
 		expect(await codingAgent(SETUP, session).review(reviewRequest())).toEqual({
 			kind: 'reviewed',
-			review: verdict,
+			review: { ...verdict, verdict: 'changes' },
 			sessionId: 's-9',
 			costUsd: 2.5
 		});
 	});
 
 	it('fails on an answer in a shape not known', async () => {
-		const { session } = fakeSession(done({ verdict: 'maybe', summary: '', issues: [] }));
+		const { session } = fakeSession(done({ summary: '', issues: 'none' }));
 		expect(await codingAgent(SETUP, session).review(reviewRequest())).toEqual({
 			kind: 'failed',
 			why: 'it answered in a shape not known',
@@ -866,8 +1036,8 @@ const reviewRoundRequest = (over: Partial<ReviewRoundRequest> = {}): ReviewRound
 	sessionId: 's-11',
 	feature,
 	issues: [
-		{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' },
-		{ file: 'README.md', problem: 'The new flag is not described.' }
+		{ file: 'src/marks.ts', line: 3, problem: 'It escapes twice.', fix: 'agent' },
+		{ file: 'README.md', problem: 'The new flag is not described.', fix: 'agent' }
 	],
 	declined: [],
 	diff: { text: '+++ b/src/marks.ts', truncated: true },
@@ -904,7 +1074,12 @@ describe('a Review round', () => {
 		await codingAgent(SETUP, session).reviewRound(
 			reviewRoundRequest({
 				declined: [
-					{ file: 'src/flag.ts', problem: 'The flag is unused.', reason: 'Tests read it.' }
+					{
+						file: 'src/flag.ts',
+						problem: 'The flag is unused.',
+						fix: 'agent',
+						reason: 'Tests read it.'
+					}
 				]
 			})
 		);
@@ -1065,7 +1240,7 @@ describe('the Retro', () => {
 		expect(req?.log).toBe('/repo/.factory/logs/s-13.jsonl');
 	});
 
-	it('hands it each failure with its transcript, fenced so the transcript cannot close the fence', async () => {
+	it('hands it each failure with its Transcript, fenced so the Transcript cannot close the fence', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).retro(retroRequest());
 		const prompt = sent[0]?.prompt ?? '';

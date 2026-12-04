@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { RunStatus } from './run-status.js';
+import type { Building, StatusReport } from './status.js';
+
+// Each repo's status as the calls it was told, by root.
+function world() {
+	const told = new Map<string, string[]>();
+	const open = (root: string): StatusReport => {
+		const calls: string[] = [];
+		told.set(root, calls);
+		return {
+			doing: (d) => calls.push(d.kind === 'building' ? `building ${d.feature}` : d.kind),
+			finished: (f) => calls.push(`finished ${f}`),
+			happened: (e) => calls.push(`${e.kind} ${'feature' in e ? e.feature : ''}`.trim()),
+			codeMoved: (n) => calls.push(`moved ${n}`),
+			refreshed: () => calls.push('refreshed')
+		};
+	};
+	return { status: new RunStatus('/home', open), told };
+}
+
+const building = (feature: string) => ({ kind: 'building', feature }) as Building;
+
+describe('a run’s status across its repos', () => {
+	it('tells a Feature’s work to the repo it was placed in, and an unplaced one to the Home repo', () => {
+		const { status, told } = world();
+		status.place('1', '/other');
+		status.doing(building('1'));
+		status.doing(building('2'));
+		status.happened({ kind: 'built', feature: '1', ticket: '3' });
+		status.finished('1');
+		status.finished('2');
+		expect(told.get('/other')).toEqual(['building 1', 'built 1', 'finished 1']);
+		expect(told.get('/home')).toEqual(['building 2', 'finished 2']);
+	});
+
+	it('tells every repo the run’s own state, and a repo opened later starts with the last one', () => {
+		const { status, told } = world();
+		status.doing({ kind: 'idle', nextPollAt: 'soon' });
+		status.codeMoved('abc');
+		status.place('1', '/other');
+		status.doing({ kind: 'off' });
+		expect(told.get('/home')).toEqual(['idle', 'moved abc', 'off']);
+		expect(told.get('/other')).toEqual(['idle', 'moved abc', 'off']);
+	});
+
+	it('keeps the Queue and Waiting on you in the Home repo’s status, and an event with no Feature too', () => {
+		const { status, told } = world();
+		status.place('1', '/other');
+		status.refreshed([], { items: [], trackerCannotList: false });
+		status.happened({ kind: 'stale', commit: 'abc' });
+		expect(told.get('/home')).toEqual(['refreshed', 'stale']);
+		expect(told.get('/other')).toEqual([]);
+	});
+});

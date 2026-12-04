@@ -93,11 +93,19 @@ export interface SourcedFeature {
 	readonly at: string;
 }
 
+// The Tracker account the run is signed in as, which a client compares with the person it shows (docs/adr/0015); `id` is null where the Tracker gives only a name.
+export interface Account {
+	readonly name: string;
+	readonly id: string | null;
+}
+
 export interface Tracker {
 	// true when the Tracker can tell whether an issue has sub-issues, so an issue with none and no parent is a lone issue, a Feature of one Ticket; left out, it lists no such issue and builds nothing for one
 	readonly loneIssues?: boolean;
 	// the signed-in person
 	me(): Promise<string>;
+	// optional, so a Tracker module written before it still loads: the signed-in account, with the name `me` gives and the Tracker's own id for it; left out, the run records `me`'s name with no id
+	account?(): Promise<Account>;
 	// the open Features assigned to `person` that carry the Go, oldest first
 	assignedFeatures(person: string): Promise<Feature[]>;
 	feature(id: ItemId): Promise<Feature>;
@@ -197,4 +205,45 @@ export const FEATURE_WRITER_METHODS = Object.keys(
 export function canCreate(tracker: Tracker): tracker is Tracker & FeatureWriter {
 	const methods = tracker as unknown as Record<string, unknown>;
 	return FEATURE_WRITER_METHODS.every((name) => typeof methods[name] === 'function');
+}
+
+// A Feature that already stands under a Sweep.
+export interface SweepFeature {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+}
+
+// A Sweep as `nightjar sweep` reads it (docs/adr/0023): the item one level above the Feature's type, with the Tickets every repo gets and the Features already made under it.
+export interface Sweep {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// its Tickets in Build order, each with its blockers; the Features under it are not among them
+	readonly tickets: readonly Ticket[];
+	// the Features under it, open or closed
+	readonly features: readonly SweepFeature[];
+}
+
+// The optional half that reads a Sweep and makes a Feature under it, for `nightjar sweep`; apart, so a Tracker module written before it still loads.
+export interface SweepMaker {
+	// `id` read as a Sweep, or the reason it is none: an item that is not one level above the Feature's type
+	sweep(id: ItemId): Promise<Sweep | string>;
+	// a Feature made a child of the Sweep, carrying no Signal and assigned to no one, as `createFeature` makes one; gives its id
+	createFeatureUnder(sweep: ItemId, feature: ItemText): Promise<ItemId>;
+	// the open Sweeps the Fleet shows as grids: the open items one level above the Feature's type that carry a `**Repos:**` line, oldest first
+	sweeps(): Promise<ItemId[]>;
+}
+
+const SWEEP_METHODS: Record<keyof SweepMaker, true> = {
+	sweep: true,
+	createFeatureUnder: true,
+	sweeps: true
+};
+
+export function canSweep(tracker: Tracker): tracker is Tracker & SweepMaker {
+	const methods = tracker as unknown as Record<string, unknown>;
+	return (Object.keys(SWEEP_METHODS) as (keyof SweepMaker)[]).every(
+		(name) => typeof methods[name] === 'function'
+	);
 }
