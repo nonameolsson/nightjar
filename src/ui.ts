@@ -94,6 +94,13 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
+import {
+	CAUSE_SCRIPT,
+	CAUSE_STYLE,
+	causeOf,
+	PROTOTYPE_CAUSE,
+	type Cause
+} from './ui-cause.prototype.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import {
@@ -1445,11 +1452,30 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 			earlierHtml(card),
 		actionLink(u, links) + runClock(card.done),
 		helpHtml(card, u, links, place) + runFold(card.id, card.done),
-		`<p class="plain">${remedyText(card, u)}</p>` +
-			why +
+		protoUnder(waitingCause(card), raw, `<p class="plain">${remedyText(card, u)}</p>` + why) +
 			waitingTicketsHtml(card, links) +
 			nextStepHtml(back, card.id, raw !== '')
 	);
+}
+
+// PROTOTYPE (cause labels): which variant the card is drawn for, while Today's Your move draws it
+let protoVariant: 'A' | 'B' | null = null;
+const waitingCause = (card: WaitingCard): Cause =>
+	causeOf({
+		raw: [card.handBack?.why ?? '', ...card.waitingTickets.map((t) => t.handBack?.why ?? '')].join(
+			' '
+		),
+		signal: card.why,
+		stranded: card.answer?.stranded !== undefined
+	});
+const pullCause = (card: PullCard): Cause =>
+	causeOf({ raw: '', signal: '', pull: card.open ?? {} });
+function protoUnder(cause: Cause, raw: string, plain: string): string {
+	if (protoVariant === 'A')
+		return `<p class="plain"><span class="cause-chip ${cause.who}">${escape(cause.label)}</span>${escape(cause.sentence)}</p>${raw === '' ? '' : `<details class="raw"><summary>Details</summary><p>${escape(raw)}</p></details>`}`;
+	if (protoVariant === 'B')
+		return `<div class="cause-head"><b>${escape(cause.label)}</b><span class="whose ${cause.who}">${cause.who === 'you' ? 'Your move' : "Nightjar's to retry: nothing to fix in the Feature"}</span></div><p class="plain">${escape(cause.sentence)}</p>${raw === '' ? '' : `<p class="cause-raw">${escape(raw)}</p>`}`;
+	return plain;
 }
 
 // Where the Feature's last build stopped, as a line under its reason
@@ -1704,7 +1730,8 @@ function pullRequestCard(card: PullCard, links: Links): string {
 		run === undefined ? '' : progressHtml(card.progress),
 		now + notesHtml(card) + runs,
 		pullLinkHtml(card.url, 'Open pull request') + (took === '' ? '' : `<span>${took}</span>`),
-		runFold(card.id, run)
+		runFold(card.id, run),
+		protoVariant === null ? '' : protoUnder(pullCause(card), '', '')
 	);
 }
 
@@ -1973,7 +2000,54 @@ function todayYours(all: Features, lists: Lists, links: Links): string {
 	else if (!all.waitingRead) note = '<p class="empty">not read yet</p>';
 	else if (cards === '') note = '<p class="empty">Nothing needs you.</p>';
 	const count = lists.known && all.waitingRead ? all.waiting.length + asks.length : null;
+	if (PROTOTYPE_CAUSE() && note === '') return protoYours(all.waiting, asks, links, count);
 	return `<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${note}${cards}</div></section>`;
+}
+
+// PROTOTYPE (cause labels): the band three ways; the page shows the one `?variant=` picks
+function protoYours(
+	waiting: readonly WaitingCard[],
+	asks: readonly PullCard[],
+	links: Links,
+	count: number | null
+): string {
+	const band = (v: string, body: string) =>
+		`<section class="band" data-proto="${v}" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${body}</div></section>`;
+	const drawn = (v: 'A' | 'B') => {
+		protoVariant = v;
+		const html =
+			waiting.map((c) => waitingCard(c, links, `today-${v}-`)).join('') +
+			asks.map((c) => pullRequestCard(c, links)).join('');
+		protoVariant = null;
+		return html;
+	};
+	const rows: { cause: Cause; html: string }[] = [
+		...waiting.map((c) => {
+			const cause = waitingCause(c);
+			return {
+				cause,
+				html: `<div class="cause-row">${feature(c, links)}<span>${actionLink(unblock(c, links), links)}</span><p>${escape(cause.sentence)}</p></div>`
+			};
+		}),
+		...asks.map((c) => {
+			const cause = pullCause(c);
+			return {
+				cause,
+				html: `<div class="cause-row">${feature(c, links)}<span>${pullLinkHtml(c.url, 'Open pull request')}</span><p>${escape(cause.sentence)}</p></div>`
+			};
+		})
+	];
+	// the person's own causes first, then what Nightjar retries
+	rows.sort((a, b) => (a.cause.who === b.cause.who ? 0 : a.cause.who === 'you' ? -1 : 1));
+	const order = [...new Set(rows.map((r) => r.cause.label))];
+	const grouped = order
+		.map((label) => {
+			const of = rows.filter((r) => r.cause.label === label);
+			const who = of[0]?.cause.who ?? 'you';
+			return `<div class="cause-group"><h3 class="${who}">${escape(label)} <small>${String(of.length)}</small></h3>${of.map((r) => r.html).join('')}</div>`;
+		})
+		.join('');
+	return band('A', drawn('A')) + band('B', drawn('B')) + band('C', grouped);
 }
 
 // One Feature in Done, with when it finished, which the page script holds against the window
@@ -2535,6 +2609,7 @@ ${FEATURE_DIALOG}
 <script>${FEATURE_SCRIPT}</script>
 <script>${GLANCE_SCRIPT}</script>
 <script>${KEY_SCRIPT}</script>
+${PROTOTYPE_CAUSE() ? `<style>${CAUSE_STYLE}</style><script>${CAUSE_SCRIPT}</script>` : ''}
 </body>
 </html>
 `;
@@ -3073,6 +3148,7 @@ document.addEventListener('click', (e) => {
 });
 </script>
 ${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}<script>${KEY_SCRIPT}</script>
+${PROTOTYPE_CAUSE() ? `<style>${CAUSE_STYLE}</style><script>${CAUSE_SCRIPT}</script>` : ''}
 </body>
 </html>
 `;
@@ -3877,7 +3953,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				});
 				res.end(req.method === 'HEAD' ? undefined : body);
 			});
-		} else if (req.url === '/') {
+		} else if (req.url === '/' || (PROTOTYPE_CAUSE() && pathOf(req.url) === '/')) {
 			html(res, 200, true);
 			res.end(req.method === 'HEAD' ? undefined : PAGE(panelsNow(), linksFor(o.root, origin)));
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {

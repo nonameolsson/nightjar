@@ -36,7 +36,9 @@ const SCENARIOS = [
 	'stopped',
 	'off',
 	'shelf',
-	'preflight-stopped'
+	'preflight-stopped',
+	// PROTOTYPE (cause labels on Your move): one card per cause, with the variant bar
+	'causes'
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -239,7 +241,7 @@ if (scenario === 'conflict-fix') {
 	});
 }
 
-if (scenario === 'preflight-stopped') {
+if (scenario === 'preflight-stopped' || scenario === 'causes') {
 	// two Features the Preflight stopped before any Ticket was built, one with questions and one out of reach, and a third whose Preflight gave no answer, so its build went on; #286's line is one from before the ledger kept `answer`, which the page reads from its outcome
 	const preflight = (
 		feature: string,
@@ -800,7 +802,7 @@ await tracker.statusNote(
 		'To have Nightjar build the Feature on its branch again, remove `ready-for-human` and add `factory-go` on this Feature (keep it assigned to you). A new build gets its Review rounds again.'
 	])
 );
-if (scenario === 'preflight-stopped') {
+if (scenario === 'preflight-stopped' || scenario === 'causes') {
 	// the Preflight's Status notes and Tracker Signals: questions give needs info, out of reach gives needs a person
 	tracker
 		.add({ id: '285', title: 'Sync with the CRM', assignees: ['ann'], signals: ['needsInfo'] })
@@ -845,7 +847,7 @@ tracker
 	// open, with no Signal, while their drafts wait for review on the Code host stand-in: the page puts them in Pull request
 	.add({ id: '271', title: 'Bulk edit', assignees: ['ann'] })
 	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
-if (scenario === 'preflight-stopped')
+if (scenario === 'preflight-stopped' || scenario === 'causes')
 	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
 // the Feature a run is building carries the working Signal. In `stopped` its run is gone and nothing took the Signal off, so the page finds it Stranded and shows it in Waiting on you.
 if (
@@ -980,7 +982,7 @@ if (
 			]
 		});
 	}
-} else if (scenario === 'idle' || scenario === 'preflight-stopped') {
+} else if (scenario === 'idle' || scenario === 'preflight-stopped' || scenario === 'causes') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
 	file.doing({ kind: 'paused', why: 'the day is over $8.00', until: ago(-180) });
@@ -1147,7 +1149,8 @@ await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
 await pull('260', 'Rate limits', 290, 3 * DAY, { mergedMinutes: 2 * DAY });
-if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+if (scenario === 'preflight-stopped' || scenario === 'causes')
+	await pull('287', 'Export to CSV', 310, 60);
 
 // `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
 let sweeps: Parameters<typeof startUi>[0]['sweeps'];
@@ -1247,6 +1250,45 @@ if (scenario === 'sweep') {
 		},
 		rootOf: (repo) => repos.find((r) => sameRepo(r.name, repo))?.root ?? null
 	});
+}
+
+// PROTOTYPE (cause labels on Your move): the causes a Your move card can have that the other scenarios lack
+if (scenario === 'causes') {
+	process.env.NIGHTJAR_PROTOTYPE_CAUSE = '1';
+	// #270's last build failed on the repo's check
+	tracker.add({ id: '270', title: 'Saved filters', assignees: ['ann'] });
+	// #289 was handed back as GitHub could not be reached
+	tracker.add({ id: '289', title: 'Webhook settings', assignees: ['ann'], signals: ['needsInfo'] });
+	await tracker.statusNote(
+		'289',
+		waitingNote(
+			'289',
+			'could not reach GitHub: gh: error connecting to api.github.com (dial tcp: i/o timeout)',
+			['Give the Go again once GitHub answers.']
+		)
+	);
+	file.happened({
+		kind: 'needs-info',
+		feature: '289',
+		ticket: null,
+		why: 'could not reach GitHub: gh: error connecting to api.github.com (dial tcp: i/o timeout)'
+	});
+	// #271's Pull checks went red, and a person asked for changes on #275's
+	for (const p of codeHost.pulls) {
+		if (p.id === 298)
+			codeHost.setChecks(p, {
+				pending: false,
+				failed: [
+					{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 12 rows, got 10' }
+				]
+			});
+		if (p.head === 'factory/275-saved-filters-v2')
+			codeHost.give(
+				p,
+				{ kind: 'review', author: 'ann', body: 'Name the filter on save.', trusted: true },
+				true
+			);
+	}
 }
 
 const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
