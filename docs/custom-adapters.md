@@ -158,7 +158,7 @@ To let an Exploration read the issues its subject refers to (the agent has no ne
 		referenced: todo('referenced'),
 ```
 
-Its suite writes references into a world by `reference(id).text`, so it makes each world twice, once to learn the ids: a harness must give an item the same id each time it makes the same world.
+Its suite writes references into a world by `reference(id).text`, so it makes each world twice, once to learn the ids: a harness must give an item the same id each time it makes the same world. The built-in Trackers also read what your Tracker links items by (Azure DevOps: the links of a work item, but not its children), ahead of the references in the texts; the suite does not ask for that.
 
 To let `--watch` run Explorations and `nightjar doctor` list them, give the Tracker one more optional method. A Tracker without it is said by `doctor` to have no explore support (`explore: not supported`), and `--watch` goes on with Features there.
 

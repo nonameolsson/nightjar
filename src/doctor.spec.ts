@@ -391,7 +391,8 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 			expect(warned[0], command).toContain('move it to "setup"');
 			m.remove();
 		}
-	});
+		// one machine and one doctor run for each of 17 commands: slow when the specs run side by side
+	}, 300_000);
 
 	it('does not warn on commands that only look alike', async () => {
 		const code = await over([
