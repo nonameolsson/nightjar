@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Env } from './git.js';
+import { call } from './session-render.js';
 import type { Spend } from './spend.js';
 import type { ModelUsage } from './spend.js';
 
@@ -36,17 +37,20 @@ export interface SessionRequest {
 export type Failure = 'passing' | 'budget' | 'lasting';
 
 // `models`: what each model did, when the `result` line said; absent otherwise
+// `refused`: each tool call the Session's settings refused, as one line (`Bash: npm test`), in order; absent when none was
 export type Settled =
 	| {
 			readonly kind: 'done';
 			readonly costUsd: number;
 			readonly models?: readonly ModelUsage[];
+			readonly refused?: readonly string[];
 			readonly output: unknown;
 	  }
 	| {
 			readonly kind: 'stopped';
 			readonly costUsd: number;
 			readonly models?: readonly ModelUsage[];
+			readonly refused?: readonly string[];
 			readonly why: string;
 			readonly failure: Failure;
 	  }
@@ -163,6 +167,18 @@ function usageOf(line: Record<string, unknown>): { readonly models?: readonly Mo
 	return models.length === 0 ? {} : { models };
 }
 
+// The tool calls a `result` line's `permission_denials` lists, one line each; none when the field is missing, not a list or empty.
+function refusedOf(line: Record<string, unknown>): { readonly refused?: readonly string[] } {
+	const denials = line.permission_denials;
+	if (!Array.isArray(denials)) return {};
+	const refused = denials.flatMap((denial: unknown) =>
+		isObject(denial) && typeof denial.tool_name === 'string'
+			? [call(denial.tool_name, isObject(denial.tool_input) ? denial.tool_input : undefined)]
+			: []
+	);
+	return refused.length === 0 ? {} : { refused };
+}
+
 // What one stream-json line settles, or null while the session goes on.
 export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 	if (!isObject(line)) return null;
@@ -180,15 +196,15 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 	}
 	if (line.type !== 'result') return null;
 	const costUsd = typeof line.total_cost_usd === 'number' ? line.total_cost_usd : 0;
-	const models = usageOf(line);
+	const facts = { ...usageOf(line), ...refusedOf(line) };
 	if (line.subtype === 'error_max_budget_usd') {
-		return { kind: 'stopped', costUsd, ...models, why: 'it reached its budget', failure: 'budget' };
+		return { kind: 'stopped', costUsd, ...facts, why: 'it reached its budget', failure: 'budget' };
 	}
 	if (line.is_error === true) {
 		return {
 			kind: 'stopped',
 			costUsd,
-			...models,
+			...facts,
 			why: `it ended with ${String(line.subtype)}`,
 			failure: 'lasting'
 		};
@@ -197,12 +213,12 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		return {
 			kind: 'stopped',
 			costUsd,
-			...models,
+			...facts,
 			why: 'it gave no structured answer',
 			failure: 'lasting'
 		};
 	}
-	return { kind: 'done', costUsd, ...models, output: line.structured_output };
+	return { kind: 'done', costUsd, ...facts, output: line.structured_output };
 }
 
 const TAIL = 2000;

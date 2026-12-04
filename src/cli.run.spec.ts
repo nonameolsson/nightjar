@@ -81,6 +81,18 @@ const tree = (env: Record<string, string>) => {
 };
 
 describe('nightjar FEATURE', () => {
+	it("writes the tool calls a Session's settings refused on its ledger line", () => {
+		const { root, nightjar } = world();
+		const run = nightjar(['1'], { FAKE_CLAUDE_REFUSED: 'npm test -- src/a.spec.ts' });
+		expect(run.status).toBe(0);
+		const ledger = readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as { step: string; refused?: string[] });
+		expect(ledger.find((l) => l.step === 'build')?.refused).toEqual([
+			'Bash: npm test -- src/a.spec.ts'
+		]);
+	});
 	it('takes a Feature from the Go to a draft pull request', () => {
 		const { root, env, git, origin, nightjar, calls } = world();
 		const run = nightjar(['1']);
@@ -107,6 +119,8 @@ describe('nightjar FEATURE', () => {
 		expect(ledger).toHaveLength(2);
 		const session = (JSON.parse(ledger[0] ?? '{}') as { session: string }).session;
 		expect(existsSync(join(root, '.factory', 'logs', `${session}.jsonl`))).toBe(true);
+		// no call was refused, so no line names any
+		for (const line of ledger) expect(JSON.parse(line)).not.toHaveProperty('refused');
 
 		// the Logbook is written with no terminal attached, as the ledger is
 		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')

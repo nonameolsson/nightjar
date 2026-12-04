@@ -12,7 +12,7 @@ import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
 import type { FixStop } from './fix-stop.js';
 import type { Env } from './git.js';
 import { retryPassing, TRIES } from './retry.js';
-import { modelsOf, type Allowance, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
 import type { Serve, Served } from './serve.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import type { Worktree } from './worktree.js';
@@ -406,7 +406,7 @@ export class WorkflowRun {
 						step: 'step',
 						session: failed.sessionId,
 						costUsd: failed.costUsd,
-						...modelsOf(failed),
+						...sessionFactsOf(failed),
 						outcome: `${label}: failed: ${failed.why}`,
 						failure: 'passing'
 					}),
@@ -423,7 +423,7 @@ export class WorkflowRun {
 				step: 'step' as const,
 				session: sessionId,
 				costUsd: got.costUsd,
-				...modelsOf(got)
+				...sessionFactsOf(got)
 			};
 			switch (got.kind) {
 				case 'aborted':

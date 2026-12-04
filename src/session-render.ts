@@ -45,7 +45,8 @@ const cut = (text: string, max: number) => {
 	return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`;
 };
 
-function call(name: string, input: Record<string, unknown> | undefined): string {
+// A tool call as one line: its name and its main argument, as the transcript and a ledger line's `refused` both show it.
+export function call(name: string, input: Record<string, unknown> | undefined): string {
 	for (const key of MAIN_ARGUMENTS) {
 		const value = input?.[key];
 		if (typeof value === 'string' && oneLine(value) !== '') {

@@ -48,6 +48,8 @@ const EntrySchema = z.looseObject({
 		)
 		.optional()
 		.catch(undefined),
+	// the tool calls the session's settings refused; absent when none was and in older lines, and one not in this shape is read as absent, so the line still counts
+	refused: z.array(z.string()).optional().catch(undefined),
 	// a Preflight's answer; a word not known is read as absent, so the line still counts
 	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined),
 	// a Review's axis; older lines lack it, and an axis not known is read as absent, so the line still counts
