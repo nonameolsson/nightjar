@@ -232,6 +232,7 @@ export class FakeGitHub {
 	readonly personId = 583231;
 	private signedOut = false;
 	private labelsRefused = false;
+	private glanceRefused = false;
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
 
@@ -502,6 +503,11 @@ export class FakeGitHub {
 		this.labelsRefused = true;
 	}
 
+	// GitHub refuses the GraphQL glance at the open pull requests, as a token without GraphQL would.
+	refuseGlance(): void {
+		this.glanceRefused = true;
+	}
+
 	readonly gh: GhRunner = (args) => {
 		const call = readCall(args);
 		this.calls.push(call);
@@ -673,12 +679,19 @@ export class FakeGitHub {
 				(head === null || head === `${owner}:${i.pull.head}`)
 		);
 		if (query.get('direction') !== 'asc') found.reverse();
-		return page(found, query).map((i) => this.renderPull(i));
+		// as GitHub has it, the list leaves `mergeable` out; only a single pull request says it
+		return page(found, query).map((i) => {
+			const { mergeable: _single, ...listed } = this.renderPull(i);
+			return listed;
+		});
 	}
 
 	// GraphQL as far as Nightjar asks: marking a draft pull request ready for review by its node id, listing a pull request's line threads, and resolving one.
 	private graphql(call: GhCall): Run {
 		const query = call.fields.query;
+		if (typeof query === 'string' && query.includes('statusCheckRollup')) {
+			return this.glance();
+		}
 		if (typeof query === 'string' && query.includes('resolveReviewThread')) {
 			return this.resolveThread(call);
 		}
@@ -795,6 +808,53 @@ export class FakeGitHub {
 				return { sha: c.sha, commit: { message: c.message, author: who, committer: who } };
 			})
 		);
+	}
+
+	// The glance: each open pull request's mergeable and the roll-up of its head commit's check runs and commit statuses.
+	private glance(): Run {
+		if (this.glanceRefused) return failed('gh: Resource not accessible by integration (HTTP 403)');
+		const mergeable = (n: number) => {
+			const known = this.mergeable.has(n) ? this.mergeable.get(n) : true;
+			if (known === null || known === undefined) return 'UNKNOWN';
+			return known ? 'MERGEABLE' : 'CONFLICTING';
+		};
+		const counts = (states: readonly string[]) =>
+			[...new Set(states)].map((state) => ({
+				state,
+				count: states.filter((s) => s === state).length
+			}));
+		const rollup = (oid: string) => {
+			const runs = this.checkRuns
+				.filter((r) => r.commit === oid)
+				.map((r) => {
+					const status = r.status ?? 'completed';
+					return (status === 'completed' ? (r.conclusion ?? 'neutral') : status).toUpperCase();
+				});
+			const statuses = (this.statuses.get(oid) ?? []).map((st) => st.state.toUpperCase());
+			if (runs.length + statuses.length === 0) return null;
+			const all = [...runs, ...statuses];
+			const red = all.some((x) => ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED'].includes(x));
+			const going = all.some((x) => ['QUEUED', 'IN_PROGRESS', 'PENDING'].includes(x));
+			return {
+				state: red ? 'FAILURE' : going ? 'PENDING' : 'SUCCESS',
+				contexts: {
+					totalCount: all.length,
+					checkRunCountsByState: counts(runs),
+					statusContextCountsByState: counts(statuses)
+				}
+			};
+		};
+		const nodes = [...this.issues.values()]
+			.filter((i) => i.pull !== undefined && i.state === 'open')
+			.map((i) => {
+				const oid = this.shaOf(i.number);
+				return {
+					number: i.number,
+					mergeable: mergeable(i.number),
+					commits: { nodes: [{ commit: { oid, statusCheckRollup: rollup(oid) } }] }
+				};
+			});
+		return ok({ data: { repository: { pullRequests: { nodes } } } });
 	}
 
 	// The check runs on a commit, or its combined status: the latest status of each context.

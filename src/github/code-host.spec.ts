@@ -463,14 +463,14 @@ function keptWorld() {
 		github.pushed(branch, commit);
 		return host.createDraft({ title: branch, head: branch, base: 'main', body: 'b' });
 	};
-	// the paths a call made, less the list of pull requests
+	// the paths a call made, less the list of pull requests and the glance at them
 	const asked = async <T>(call: () => Promise<T>) => {
 		const from = github.calls.length;
 		const got = await call();
 		const paths = github.calls
 			.slice(from)
 			.map((c) => c.path)
-			.filter((p) => p !== 'repos/o/r/pulls');
+			.filter((p) => p !== 'repos/o/r/pulls' && p !== 'graphql');
 		return { got, paths };
 	};
 	const later = (ms: number) => {
@@ -479,22 +479,29 @@ function keptWorld() {
 	return { github, host, open, asked, later };
 }
 
+const PASSED = { name: 'test', status: 'completed', conclusion: 'success', app: 'x' };
+
+const checkReads = (paths: readonly string[]) => paths.filter((p) => p.includes('/check-runs'));
+
 describe('GitHubCodeHost keeps what it read of a pull request that has not changed', () => {
-	it('lists unchanged drafts again with no call past the list', async () => {
+	it('lists unchanged drafts again with no call past the list and the glance', async () => {
 		const { github, host, open, asked } = keptWorld();
 		await open('factory/1-a', 'c1');
 		await open('factory/2-b', 'c2');
-		for (const commit of ['c1', 'c2']) {
-			github.checkRun(commit, {
-				name: 'test',
-				status: 'completed',
-				conclusion: 'success',
-				app: 'x'
-			});
-		}
+		github.checkRun('c1', PASSED);
+		github.checkRun('c2', { ...PASSED, conclusion: 'failure' });
 		await host.nightjarDrafts({ commits: true });
 		const { paths } = await asked(() => host.nightjarDrafts({ commits: true }));
 		expect(paths).toEqual([]);
+	});
+
+	it('glances at the open pull requests once a listing', async () => {
+		const { github, host, open } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await open('factory/2-b', 'c2');
+		const from = github.calls.length;
+		await host.nightjarDrafts();
+		expect(github.calls.slice(from).filter((c) => c.path === 'graphql')).toHaveLength(1);
 	});
 
 	it('reads a draft again once someone comments on it', async () => {
@@ -507,39 +514,103 @@ describe('GitHubCodeHost keeps what it read of a pull request that has not chang
 		expect(paths).toContain(`repos/o/r/issues/${String(pull.id)}/comments`);
 	});
 
-	it('reads the checks again on each listing while one is pending', async () => {
-		const { github, host, open, asked } = keptWorld();
+	it('reads the checks again on the next listing once a pending one finishes', async () => {
+		const { github, host, open } = keptWorld();
 		await open('factory/1-a', 'c1');
-		github.checkRun('c1', { name: 'test', status: 'in_progress', conclusion: null, app: 'x' });
-		await host.nightjarDrafts();
-		const { paths } = await asked(() => host.nightjarDrafts());
-		expect(paths.filter((p) => p.includes('/check-runs'))).toHaveLength(1);
+		github.checkRun('c1', { ...PASSED, status: 'in_progress', conclusion: null });
+		expect((await host.nightjarDrafts())[0]?.checks.pending).toBe(true);
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, conclusion: 'failure' });
+		expect((await host.nightjarDrafts())[0]?.checks).toMatchObject({ pending: false });
+		expect((await host.nightjarDrafts())[0]?.checks.failed).toHaveLength(1);
 	});
 
-	it('keeps green checks a while, then reads them again for a re-run', async () => {
-		const { github, host, open, later } = keptWorld();
+	it('sees a re-run of green checks on the next listing, with no wait', async () => {
+		const { github, host, open } = keptWorld();
 		await open('factory/1-a', 'c1');
-		const passed = { name: 'test', status: 'completed', conclusion: 'success', app: 'x' };
-		github.checkRun('c1', passed);
+		github.checkRun('c1', PASSED);
 		await host.nightjarDrafts();
 		github.clearChecks('c1');
-		github.checkRun('c1', { ...passed, conclusion: 'failure' });
+		github.checkRun('c1', { ...PASSED, status: 'queued', conclusion: null });
+		expect((await host.nightjarDrafts())[0]?.checks.pending).toBe(true);
+	});
+
+	it('sees a check that registers after the others went green on the next listing', async () => {
+		const { github, host, open } = keptWorld();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', PASSED);
+		await host.nightjarDrafts();
+		github.checkRun('c1', { ...PASSED, name: 'CodeQL', status: 'in_progress', conclusion: null });
+		expect((await host.nightjarDrafts())[0]).toMatchObject({
+			checks: { pending: true },
+			checkCount: 2
+		});
+	});
+
+	it('says a conflict from the glance, with no read of the pull request', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		await host.nightjarDrafts();
+		github.setMergeable(pull.id, false);
+		const { got, paths } = await asked(() => host.nightjarDrafts());
+		expect(got[0]?.conflicts).toBe('yes');
+		expect(paths).not.toContain(`repos/o/r/pulls/${String(pull.id)}`);
+	});
+
+	it('reads the pull request while GitHub has not worked out whether it conflicts', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		github.setMergeable(pull.id, null);
+		const { got, paths } = await asked(() => host.nightjarDrafts());
+		expect(got[0]?.conflicts).toBe('unknown');
+		expect(paths).toContain(`repos/o/r/pulls/${String(pull.id)}`);
+	});
+});
+
+describe('GitHubCodeHost without the glance', () => {
+	it('keeps green checks a while, then reads them again for a re-run', async () => {
+		const { github, host, open, later } = keptWorld();
+		github.refuseGlance();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', PASSED);
+		await host.nightjarDrafts();
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, conclusion: 'failure' });
 		expect((await host.nightjarDrafts())[0]?.checks.failed).toEqual([]);
 		later(RECHECK_MS);
 		expect((await host.nightjarDrafts())[0]?.checks.failed).toHaveLength(1);
 	});
 
-	it('reads red checks, and a commit with none yet, on each listing', async () => {
+	it('reads pending and red checks, and a commit with none yet, on each listing', async () => {
 		const { github, host, open, asked } = keptWorld();
+		github.refuseGlance();
 		await open('factory/1-a', 'c1');
 		await host.nightjarDrafts();
-		const runs = (paths: string[]) => paths.filter((p) => p.includes('/check-runs'));
-		expect(runs((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
-		github.checkRun('c1', { name: 'test', status: 'completed', conclusion: 'failure', app: 'x' });
+		expect(checkReads((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+		github.checkRun('c1', { ...PASSED, status: 'in_progress', conclusion: null });
 		await host.nightjarDrafts();
-		expect(runs((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+		expect(checkReads((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, conclusion: 'failure' });
+		await host.nightjarDrafts();
+		expect(checkReads((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
 	});
 
+	it('reads whether a draft conflicts from the pull request, and keeps a known answer a while', async () => {
+		const { github, host, open, asked, later } = keptWorld();
+		github.refuseGlance();
+		const pull = await open('factory/1-a', 'c1');
+		expect((await host.nightjarDrafts())[0]?.conflicts).toBe('no');
+		github.setMergeable(pull.id, false);
+		const kept = await asked(() => host.nightjarDrafts());
+		expect(kept.got[0]?.conflicts).toBe('no');
+		expect(kept.paths).toEqual([`repos/o/r/commits/c1/check-runs`, `repos/o/r/commits/c1/status`]);
+		later(RECHECK_MS);
+		expect((await host.nightjarDrafts())[0]?.conflicts).toBe('yes');
+	});
+});
+
+describe('GitHubCodeHost follows a pull request that changed', () => {
 	it('follows a push to the draft at once', async () => {
 		const { github, host, open, asked } = keptWorld();
 		await open('factory/1-a', 'c1');

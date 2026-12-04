@@ -46,8 +46,88 @@ export interface GitHubCodeHostOptions {
 	readonly now?: () => number;
 }
 
-// How long a kept answer about something that changes without touching the pull request lasts: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
+// How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
 export const RECHECK_MS = 5 * 60_000;
+
+// One GraphQL read of every open pull request's conflict state and the roll-up of its head commit's Pull checks, check runs and commit statuses alike. The REST list says neither, and neither moves updated_at.
+export const GLANCE = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 100) {
+      nodes {
+        number
+        mergeable
+        commits(last: 1) {
+          nodes {
+            commit {
+              oid
+              statusCheckRollup {
+                state
+                contexts(first: 1) {
+                  totalCount
+                  checkRunCountsByState { state count }
+                  statusContextCountsByState { state count }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+const CountsSchema = z.array(z.looseObject({ state: z.string(), count: z.int() })).nullish();
+
+const GlanceSchema = z.looseObject({
+	data: z.looseObject({
+		repository: z
+			.looseObject({
+				pullRequests: z.looseObject({
+					nodes: z.array(
+						z.looseObject({
+							number: z.int(),
+							// MERGEABLE, CONFLICTING, or UNKNOWN while GitHub works it out
+							mergeable: z.string(),
+							commits: z.looseObject({
+								nodes: z.array(
+									z.looseObject({
+										commit: z.looseObject({
+											oid: z.string(),
+											// null for a commit nothing reported a check on yet
+											statusCheckRollup: z
+												.looseObject({
+													state: z.string(),
+													contexts: z.looseObject({
+														totalCount: z.int(),
+														checkRunCountsByState: CountsSchema,
+														statusContextCountsByState: CountsSchema
+													})
+												})
+												.nullable()
+										})
+									})
+								)
+							})
+						})
+					)
+				})
+			})
+			.nullable()
+	})
+});
+
+// What the glance says of one open pull request: its head commit, whether it conflicts, and a stamp of its Pull checks that a re-run, a finish and a check that registers late each change.
+interface Glanced {
+	readonly sha: string;
+	readonly mergeable: string;
+	readonly checks: string;
+}
+
+const counted = (counts: z.infer<typeof CountsSchema>) =>
+	(counts ?? [])
+		.map((c) => `${c.state}=${String(c.count)}`)
+		.sort()
+		.join(',');
 
 const PullSchema = z.looseObject({
 	number: z.int(),
@@ -629,12 +709,18 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
 		const drafts: NightjarDraft[] = [];
-		for (const p of raw) {
-			// a draft, or a pull request Nightjar published itself, which its body's mark says
-			if (p.draft !== true && !publishedByNightjar(p.body ?? '')) continue;
-			if (!p.head.ref.startsWith(BRANCH_PREFIX) || !own(p.head.repo?.full_name)) continue;
+		const ours = raw.filter(
+			(p) =>
+				// a draft, or a pull request Nightjar published itself, which its body's mark says
+				(p.draft === true || publishedByNightjar(p.body ?? '')) &&
+				p.head.ref.startsWith(BRANCH_PREFIX) &&
+				own(p.head.repo?.full_name)
+		);
+		const glanceAt = ours.length === 0 ? () => undefined : await this.glance();
+		for (const p of ours) {
 			const pull = toPull(p);
-			const { checks, count } = await this.pullChecks(p.head.sha);
+			const glanced = glanceAt(p);
+			const { checks, count } = await this.pullChecks(p.head.sha, glanced);
 			drafts.push({
 				pull,
 				branch: p.head.ref,
@@ -644,14 +730,8 @@ export class GitHubCodeHost implements CodeHost {
 				personEngaged: await this.ofPull('engaged', p, () => this.personEngaged(pull)),
 				...(p.created_at == null ? {} : { openedAt: p.created_at }),
 				checkCount: count,
-				// GitHub's list leaves `mergeable` out; one read of the pull request then says it
-				conflicts:
-					p.mergeable === undefined
-						? await this.ofPull('conflicts', p, () => this.conflicts(pull), {
-								lasts: RECHECK_MS,
-								keep: (c) => c !== 'unknown'
-							})
-						: conflictOf(p.mergeable),
+				// GitHub's list leaves `mergeable` out
+				conflicts: await this.listedConflicts(p, glanced),
 				...(listing.commits === true
 					? { commits: await this.ofPull('commits', p, () => this.commits(pull)) }
 					: {})
@@ -697,15 +777,17 @@ export class GitHubCodeHost implements CodeHost {
 		);
 		const own = (full: string | undefined) => full?.toLowerCase() === this.repo.toLowerCase();
 		const found: BotPull[] = [];
-		for (const p of raw) {
-			if (!prefixes.some((prefix) => p.head.ref.startsWith(prefix))) continue;
-			if (!own(p.head.repo?.full_name)) continue;
+		const theirs = raw.filter(
+			(p) => prefixes.some((prefix) => p.head.ref.startsWith(prefix)) && own(p.head.repo?.full_name)
+		);
+		const glanceAt = theirs.length === 0 ? () => undefined : await this.glance();
+		for (const p of theirs) {
 			found.push({
 				pull: toPull(p),
 				title: p.title ?? '',
 				branch: p.head.ref,
 				headCommit: p.head.sha,
-				checks: (await this.pullChecks(p.head.sha)).checks
+				checks: (await this.pullChecks(p.head.sha, glanceAt(p))).checks
 			});
 		}
 		return found;
@@ -742,11 +824,78 @@ export class GitHubCodeHost implements CodeHost {
 		return found;
 	}
 
-	// The check runs and commit statuses on `sha`, and how many there are. Green ones are kept a while; pending or red ones, which a person may re-run, and none yet, before GitHub registers the first, are read each time.
-	private pullChecks(sha: string): Promise<{ checks: PullChecks; count: number }> {
-		return this.kept.get(`checks ${sha}`, sha, () => this.readChecks(sha), {
+	// The check runs and commit statuses on `sha`, and how many there are. With the glance's stamp they are kept until it changes. Without it, green ones are kept a while; pending or red ones, which a person may re-run, and none yet, before GitHub registers the first, are read each time.
+	private pullChecks(
+		sha: string,
+		glanced?: Glanced
+	): Promise<{ checks: PullChecks; count: number }> {
+		const read = () => this.readChecks(sha);
+		if (glanced !== undefined) return this.kept.get(`checks ${sha}`, glanced.checks, read);
+		return this.kept.get(`checks ${sha}`, sha, read, {
 			lasts: RECHECK_MS,
 			keep: ({ checks, count }) => count > 0 && !checks.pending && checks.failed.length === 0
+		});
+	}
+
+	// The glance at every open pull request, by number, each only while its head commit is the one the REST list gave; empty when GitHub could not answer it, so each pull request is read as without it. A Rate limit is thrown.
+	private async glance(): Promise<(p: z.infer<typeof ListedPullSchema>) => Glanced | undefined> {
+		const [owner = '', name = ''] = this.repo.split('/');
+		let got: z.infer<typeof GlanceSchema>;
+		try {
+			got = await this.api.parse(
+				'glance at the open pull requests',
+				[
+					'-X',
+					'POST',
+					'graphql',
+					'-f',
+					`query=${GLANCE}`,
+					'-f',
+					`owner=${owner}`,
+					'-f',
+					`name=${name}`
+				],
+				GlanceSchema
+			);
+		} catch (fault) {
+			if (fault instanceof GitHubFailure) return () => undefined;
+			throw fault;
+		}
+		const byNumber = new Map<number, Glanced>();
+		for (const node of got.data.repository?.pullRequests.nodes ?? []) {
+			const commit = node.commits.nodes[0]?.commit;
+			if (commit === undefined) continue;
+			const rollup = commit.statusCheckRollup;
+			const checks =
+				rollup === null
+					? `${commit.oid} none`
+					: [
+							commit.oid,
+							rollup.state,
+							String(rollup.contexts.totalCount),
+							counted(rollup.contexts.checkRunCountsByState),
+							counted(rollup.contexts.statusContextCountsByState)
+						].join(' ');
+			byNumber.set(node.number, { sha: commit.oid, mergeable: node.mergeable, checks });
+		}
+		return (p) => {
+			const found = byNumber.get(p.number);
+			return found?.sha === p.head.sha ? found : undefined;
+		};
+	}
+
+	// Whether listed pull request `p` conflicts: from the list when it says, else from the glance, else from a read of the pull request, which also has GitHub work it out.
+	private async listedConflicts(
+		p: z.infer<typeof ListedPullSchema>,
+		glanced: Glanced | undefined
+	): Promise<ConflictState> {
+		if (p.mergeable !== undefined) return conflictOf(p.mergeable);
+		if (glanced?.mergeable === 'CONFLICTING') return 'yes';
+		if (glanced?.mergeable === 'MERGEABLE') return 'no';
+		const pull = toPull(p);
+		return this.ofPull('conflicts', p, () => this.conflicts(pull), {
+			lasts: RECHECK_MS,
+			keep: (c) => c !== 'unknown'
 		});
 	}
 
