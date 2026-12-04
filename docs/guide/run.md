@@ -12,7 +12,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    | Command           | What it does                                                     |
    | ----------------- | ---------------------------------------------------------------- |
-   | `nightjar 42`     | Builds Feature 42 now.                                           |
+   | `nightjar build 42` | Builds Feature 42 now.                                           |
    | `nightjar --once` | Builds the oldest Feature in your Queue, then stops.             |
    | `nightjar --watch`| Builds your Queue, oldest first, and keeps looking every 2 minutes. Leave it running overnight. |
 
@@ -78,7 +78,7 @@ Each Ticket may spend up to $15 and 60 minutes. A whole day in one repo is cappe
 nightjar logbook 42
 ```
 
-prints every Session and decision on Feature 42. `nightjar ui` shows the same at `/features/42`.
+prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
 
 More detail: [README: Run](../../README.md#run), [README: What you get](../../README.md#what-you-get) and [README: Limits](../../README.md#limits).
 

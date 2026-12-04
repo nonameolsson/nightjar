@@ -183,8 +183,8 @@ export const strandedStep = (n: SignalNames): NextStep => [
 // Where Nightjar's comment on the Tracker holds what a line points "above" or "here" at
 const IN_COMMENT = "in Nightjar's comment on the Tracker";
 
-// How a page that shows a Next step without its comment words each line that points at the comment's own layout: at what the page shows (the reason folded under Details, when `details`; the waiting Tickets and a Ticket's reason sit above its Next step on a card too, so those lines stay), else at the comment on the Tracker or the pull request that holds it. Keyed by the comment's own words, so a status file written before this reads the same.
-const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
+// How a page that shows a Next step without its comment words each line that points at the comment's own layout: at what the page shows (the reason it shows over the step, when `shown`; the waiting Tickets and a Ticket's reason sit above its Next step on a card too, so those lines stay), else at the comment on the Tracker or the pull request that holds it. Keyed by the comment's own words, so a status file written before this reads the same.
+const ON_PAGE: ReadonlyMap<string, (shown: boolean) => string> = new Map([
 	[ANSWER_HERE, () => "Reply on the Tracker to the questions in Nightjar's comment."],
 	[
 		BUILD_IT,
@@ -192,8 +192,8 @@ const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
 	],
 	[
 		FIX_THE_CAUSE,
-		(details: boolean) =>
-			details ? 'Fix the cause under Details.' : `Fix the cause named ${IN_COMMENT}.`
+		(shown: boolean) =>
+			shown ? 'Fix the cause it stopped on.' : `Fix the cause named ${IN_COMMENT}.`
 	],
 	[
 		OUT_OF_REACH,
@@ -210,27 +210,21 @@ const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
 	],
 	[
 		FEEDBACK_WHY,
-		(details: boolean) =>
-			FEEDBACK_WHY.replace('why above', details ? 'why under Details' : `why ${IN_COMMENT}`)
+		(shown: boolean) =>
+			FEEDBACK_WHY.replace('Read why above', shown ? 'Read why' : `Read why ${IN_COMMENT}`)
 	],
 	[
 		FIX_THE_FAULT,
-		(details: boolean) =>
-			FIX_THE_FAULT.replace(
-				'the fault above',
-				details ? 'the fault under Details' : `the fault ${IN_COMMENT}`
-			)
+		(shown: boolean) =>
+			FIX_THE_FAULT.replace('the fault above', shown ? 'the fault' : `the fault ${IN_COMMENT}`)
 	],
 	[
 		STRANDED_WHY,
-		(details: boolean) =>
-			STRANDED_WHY.replace(
-				'recorded above',
-				details ? 'recorded, under Details' : `recorded, ${IN_COMMENT}`
-			)
+		(shown: boolean) =>
+			STRANDED_WHY.replace('recorded above', shown ? 'recorded' : `recorded, ${IN_COMMENT}`)
 	]
 ]);
 
-// A Next step's line as a page words it; `details` when the page folds the recorded reason under Details.
-export const pageStepLine = (line: string, o: { readonly details: boolean }): string =>
-	ON_PAGE.get(line)?.(o.details) ?? line;
+// A Next step's line as a page words it; `shown` when the page shows the recorded reason over the step.
+export const pageStepLine = (line: string, o: { readonly shown: boolean }): string =>
+	ON_PAGE.get(line)?.(o.shown) ?? line;

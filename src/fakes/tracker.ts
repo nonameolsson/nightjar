@@ -1,6 +1,6 @@
 // A Tracker kept in memory, for the build loop's specs and for anyone testing against the seam.
 import { repoOf, reposOf } from '../repo-line.js';
-import type { Signal } from '../signals.js';
+import { featureSignals, type Signal } from '../signals.js';
 import type {
 	Comment,
 	Feature,
@@ -200,7 +200,7 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 					i.open &&
 					this.parentOf(i.id) === undefined &&
 					i.assignees.includes(person) &&
-					i.signals.length === 0
+					featureSignals(i.signals).length === 0
 			)
 			.map((i) => ({ item: i, updated: i.updated ?? '' }))
 			.sort(

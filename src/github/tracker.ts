@@ -1,7 +1,7 @@
 // GitHub Issues as a Tracker: a Feature is an issue with sub-issues; blocking links are issue dependencies.
 import { z } from 'zod';
 import { firstLine } from '../git.js';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, SIGNALS, type Signal, type SignalNames } from '../signals.js';
 import type {
 	Account,
 	Comment,
@@ -213,7 +213,10 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			(page) => page
 		);
 		const shelved = raw.filter(
-			(i) => i.pull_request === undefined && !i.parent_issue_url && this.signalsOf(i).length === 0
+			(i) =>
+				i.pull_request === undefined &&
+				!i.parent_issue_url &&
+				featureSignals(this.signalsOf(i)).length === 0
 		);
 		for (const i of shelved) this.remember(i);
 		return {

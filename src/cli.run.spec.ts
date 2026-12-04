@@ -418,7 +418,7 @@ describe('nightjar --profile', () => {
 });
 
 describe('nightjar retro', () => {
-	// a ledger whose one line is a build of yesterday that failed, with its transcript, and the file the Retro writes today
+	// a ledger whose one line is a build of yesterday that failed, with its Transcript, and the file the Retro writes today
 	function failedYesterday(root: string) {
 		const factory = join(root, '.factory');
 		mkdirSync(join(factory, 'logs'), { recursive: true });
@@ -462,7 +462,7 @@ describe('nightjar retro', () => {
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
 
-		// the one Session got the failure and its transcript's end, on the review's tools and settings, at $3
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');

@@ -122,10 +122,10 @@ To let a Source with `"go": true` give its Features the Go ([ADR 0003](adr/0003-
 		trusts: todo('trusts'),
 ```
 
-To let `nightjar ui` show a person's Shelf, the open Features assigned to them that carry no Signal ([ADR 0009](adr/0009-the-page-reads-the-tracker.md)), give the Tracker one more optional method. A Tracker without it builds as before, and the page says the Tracker cannot list the Shelf.
+To let `nightjar ui` show a person's Shelf, the open Features assigned to them that carry no Signal, a stray ready counting as none (`featureSignals` in `src/signals.ts`) ([ADR 0009](adr/0009-the-page-reads-the-tracker.md)), give the Tracker one more optional method. A Tracker without it builds as before, and the page says the Tracker cannot list the Shelf.
 
 ```js
-		// the open Features assigned to `person` that carry no Signal at all (read the names from
+		// the open Features assigned to `person` that carry no Signal, a stray ready counting as none (read the names from
 		// `signals`), most recently updated first, at most `max` of them (the page asks for 50), as
 		// { features: [{ id, title, body, hasTickets, updated }], total }: `hasTickets` says whether
 		// the Feature has Tickets, open or closed; `updated` is when it last changed, as an ISO time;

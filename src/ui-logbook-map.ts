@@ -544,7 +544,7 @@ function legendHtml(): string {
 			'<ul class="wf-legend" aria-label="Legend">' +
 				item('live', 'Building now') +
 				item('done', 'Done') +
-				item('handed', 'Handed to a person') +
+				item('handed', 'Handed back') +
 				item('failed', 'Did not pass') +
 				item('neutral', 'Started or in between') +
 				'<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>' +

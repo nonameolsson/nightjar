@@ -204,14 +204,11 @@ const openFeature = async (button) => {
 		if (n === reading) unreachable(id, href);
 	}
 };
-// a title in the panels, or in the run header's Your move line, opens its drawer
-const opens = (e) => {
+// a title in the panels opens its drawer
+document.getElementById('panels').addEventListener('click', (e) => {
 	const button = e.target && e.target.closest ? e.target.closest('button[data-feature]') : null;
 	if (button) openFeature(button);
-};
-document.getElementById('panels').addEventListener('click', opens);
-const runHeader = document.getElementById('top');
-if (runHeader) runHeader.addEventListener('click', opens);
+});
 dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
 // a click on the backdrop, beside the panel, closes it as Escape does
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });

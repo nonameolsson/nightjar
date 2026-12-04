@@ -508,8 +508,8 @@ describe('the run card', () => {
 			decision({ kind: 'ticketStarted', ticket: '1' }),
 			decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' })
 		);
-		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed to a person');
-		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed to a person');
+		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed back');
+		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed back');
 		expect(line).not.toContain('Waiting on a person');
 	});
 
@@ -519,9 +519,9 @@ describe('the run card', () => {
 			decision({ kind: 'ticketStarted', ticket: '1' }),
 			decision({ kind: 'handed', to: 'needsInfo', why: 'asked', ticket: '1' })
 		);
-		const said = () => 'Handed to a person';
+		const said = () => 'Handed back';
 		const line = standingLine(partsOf(handed, null), handed, null, said, '', answer);
-		expect(line).toMatch(/Handed to a person<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
+		expect(line).toMatch(/Handed back<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
 		// a build still going, or one whose pull request opened, has no Answer to give
 		expect(standingLine(partsOf(whole(), null), whole(), null, said, '', answer)).not.toContain(
 			'Answer'
