@@ -9057,6 +9057,39 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			expect(world.tracker.said('2')).toEqual([]);
 		});
 
+		it("says the limit's reset time, three hours ahead, as the time the pause lasts until", async () => {
+			const world = makeWorld();
+			const resetsAt = (NOW.getTime() + 3 * 60 * 60_000) / 1000;
+			world.settle = (req) =>
+				req.kind === 'build' ? { ...paused(LIMIT_WHY), resetsAt } : undefined;
+			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world), '1');
+
+			const until = untilText(new Date(resetsAt * 1000).toISOString());
+			expect(headlineOf(world.tracker.note('1'))).toMatch(
+				new RegExp(`^\\*\\*Paused\\*\\* until ${until}:`)
+			);
+			expect(until).not.toBe(untilText(new Date(NOW.getTime() + HALF_HOUR).toISOString()));
+			// the run's status carries the same time, not null
+			expect(world.doing.at(-1)).toEqual({
+				kind: 'paused',
+				why: LIMIT_WHY,
+				until: new Date(resetsAt * 1000).toISOString()
+			});
+		});
+
+		it('says now + 30 minutes when the reset time the limit gave is already past', async () => {
+			const world = makeWorld();
+			const resetsAt = (NOW.getTime() - 60_000) / 1000;
+			world.settle = (req) =>
+				req.kind === 'build' ? { ...paused(LIMIT_WHY), resetsAt } : undefined;
+			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world), '1');
+
+			const until = untilText(new Date(NOW.getTime() + HALF_HOUR).toISOString());
+			expect(headlineOf(world.tracker.note('1'))).toMatch(
+				new RegExp(`^\\*\\*Paused\\*\\* until ${until}:`)
+			);
+		});
+
 		it("says the day's spend when the daily limit pauses the run before its first Ticket", async () => {
 			const world = makeWorld();
 			const limits = { ...LIMITS, dailyUsd: 0 };

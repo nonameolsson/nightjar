@@ -1,8 +1,11 @@
 // @nonameolsson/nightjar/run: a client's read of a repo's run state (docs/adr/0015), projected from the reader the page uses. It loads no Adapter.
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
+import { readBuilds, type BuildKind, type BuildState } from './builds.js';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
+import { recordedRepos, type RecordedRepo } from './repo-record.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
@@ -10,9 +13,13 @@ import { readStatus, statusPath, type Building } from './status.js';
 import { buildViews, pauseOf, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
+export type { RecordedRepo } from './repo-record.js';
+// the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, `draftOpened` with the draft pull request pushed or updated. Whether the draft merged is the Feature's Standing, which no file here holds.
+export type { BuildKind, BuildState } from './builds.js';
 
-// The one format of .factory/ this reader knows; a status.json that names none is in it.
-const FORMAT = 1;
+// The formats of .factory/ this reader knows. A status.json that names none is format 1, the first. Format 2 is the first a run writes with the Builds in this view; a reader that knows only format 1 reads it as unsupported.
+const FIRST_FORMAT = 1;
+const FORMATS: readonly number[] = [1, 2];
 
 // A Feature or Ticket by its id, and its title where the run wrote one.
 export interface RunItem {
@@ -124,6 +131,29 @@ export interface TrackerAccount {
 	readonly id: string | null;
 }
 
+// One piece of the run's work on a Feature in this repo (GLOSSARY.md: Build), read from the Feature's Logbook, the ledger and the run's Slots and Queue.
+export interface RepoBuild {
+	readonly feature: RunItem;
+	readonly kind: BuildKind;
+	readonly state: BuildState;
+	// which Build of the Feature in this repo, from 1 in the order they began; a Queued Build is the next
+	readonly nth: number;
+	// null while Queued
+	readonly startedAt: string | null;
+	// how long it ran, so far while Building; null while Queued and where no file says
+	readonly durationMs: number | null;
+	readonly costUsd: number;
+	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
+	readonly base: string | null;
+	readonly branch: string | null;
+	// while Building: the running Session's latest tool call, else the Feature's latest Logbook entry
+	readonly lastStep: string | null;
+	// why it Failed, was Handed back or was Stopped, in one line
+	readonly reason: string | null;
+	// the draft pull request its Feature has by then
+	readonly pullUrl: string | null;
+}
+
 // A repo's run state, read from a .factory/ in a format this reader knows.
 export interface RunView {
 	readonly supported: true;
@@ -136,6 +166,8 @@ export interface RunView {
 	readonly spend: RunSpend;
 	// the builds that ended among the last ten events the run keeps, oldest first
 	readonly completed: readonly CompletedBuild[];
+	// the repo's Builds: those that ended or are Building, each Feature's in the order they began, then the Queued ones; read from the Logbooks and the ledger, so they reach back past `completed`
+	readonly builds: readonly RepoBuild[];
 	readonly configuration: RunConfiguration;
 	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
@@ -162,14 +194,21 @@ export interface RunReadOptions {
 export function readRun(root: string, options: RunReadOptions = {}): RunRead {
 	const configuration = configurationOf(root);
 	const { format, trackerAccount } = headerOf(root);
-	if (format !== FORMAT) return { supported: false, format, configuration, trackerAccount };
+	if (!FORMATS.includes(format)) return { supported: false, format, configuration, trackerAccount };
+	const view = factoryOf(root, options);
 	return {
 		supported: true,
 		format,
-		...project(factoryOf(root, options)),
+		...project(view),
+		builds: buildsOf(root, view, configuration),
 		configuration,
 		trackerAccount
 	};
+}
+
+// The repos the person's runs build in (docs/adr/0022), as ~/.nightjar/repos.json records them under `home`, the person's home folder; pass each `root` to readRun or watchRun. None when nothing is recorded.
+export function readRepos(home: string = homedir()): RecordedRepo[] {
+	return recordedRepos(home);
 }
 
 // What a client holds to stop watching.
@@ -214,10 +253,12 @@ function headerOf(root: string): { format: number; trackerAccount: TrackerAccoun
 	try {
 		value = JSON.parse(readFileSync(statusPath(root), 'utf8'));
 	} catch {
-		return { format: FORMAT, trackerAccount: null };
+		return { format: FIRST_FORMAT, trackerAccount: null };
 	}
-	if (typeof value !== 'object' || value === null) return { format: FORMAT, trackerAccount: null };
-	const format = 'format' in value ? (typeof value.format === 'number' ? value.format : 0) : FORMAT;
+	if (typeof value !== 'object' || value === null)
+		return { format: FIRST_FORMAT, trackerAccount: null };
+	const format =
+		'format' in value ? (typeof value.format === 'number' ? value.format : 0) : FIRST_FORMAT;
 	return {
 		format,
 		trackerAccount: 'trackerAccount' in value ? accountOf(value.trackerAccount) : null
@@ -298,9 +339,32 @@ function slotOf({ build, tail, costUsd }: BuildView): BusySlot {
 	};
 }
 
+// The repo's Builds as a client reads them; none when the files cannot be read.
+function buildsOf(root: string, view: FactoryView, configuration: RunConfiguration): RepoBuild[] {
+	try {
+		const read = readBuilds(root, view, configuration.ok ? { signals: configuration.signals } : {});
+		return read.map((b) => ({
+			feature: { id: b.feature, title: b.title },
+			kind: b.kind,
+			state: b.state,
+			nth: b.nth,
+			startedAt: b.startedAt,
+			durationMs: b.durationMs,
+			costUsd: b.costUsd,
+			base: b.base,
+			branch: b.branch,
+			lastStep: b.lastStep,
+			reason: b.reason,
+			pullUrl: b.pullUrl
+		}));
+	} catch {
+		return [];
+	}
+}
+
 function project(
 	view: FactoryView
-): Omit<RunView, 'supported' | 'format' | 'configuration' | 'trackerAccount'> {
+): Omit<RunView, 'supported' | 'format' | 'builds' | 'configuration' | 'trackerAccount'> {
 	const { status } = view;
 	return {
 		run: lifeOf(view),

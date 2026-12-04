@@ -1,0 +1,2 @@
+{"at":"2026-11-30T11:00:00.000Z","feature":"9","kind":"buildStarted","by":"go","branch":"factory/9-export-to-csv","base":"main","workflow":null}
+{"at":"2026-11-30T11:12:00.000Z","feature":"9","kind":"fault","place":"while building Ticket #91","why":"the check failed after 3 fix rounds","passing":false}

@@ -20,6 +20,10 @@ afterEach(() => {
 
 const GOOD = '### Acceptance criteria\n\n- [ ] it works\n';
 
+// what it says first of a Feature with no `**Repo:**` line
+const NONE =
+	'nightjar: #1: names no repo (no `**Repo:**` line), so a run builds it in whichever repo it holds';
+
 // Feature #1 with a Ticket per body, in order, and a closed Ticket that has no criteria.
 function feature(bodies: readonly string[], featureBody = ''): FakeGitHub {
 	const github = new FakeGitHub('o/r', 'ann');
@@ -76,7 +80,7 @@ describe('nightjar doctor FEATURE', () => {
 	it('says ok for each open Ticket and exits 0 when every one passes', async () => {
 		const github = feature([GOOD, `${GOOD}\n**Model:** opus\n`]);
 		expect(await doctor(github, ['doctor', '1'])).toBe(0);
-		expect(out).toEqual(['nightjar: #2: ok', 'nightjar: #3: ok']);
+		expect(out).toEqual([NONE, 'nightjar: #2: ok', 'nightjar: #3: ok']);
 		expect(err).toEqual([]);
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
@@ -84,11 +88,11 @@ describe('nightjar doctor FEATURE', () => {
 	it('says each fault of a Ticket that fails, exits 1, and writes nothing', async () => {
 		const github = feature([GOOD, 'no criteria here\n\n**Effort:**\n']);
 		expect(await doctor(github, ['1', '--dry-run'])).toBe(1);
-		expect(out[0]).toBe('nightjar: #2: ok');
-		expect(out[1]).toMatch(
+		expect(out[1]).toBe('nightjar: #2: ok');
+		expect(out[2]).toMatch(
 			/^nightjar: #3: .*Acceptance criteria.* Its \*\*Effort:\*\* line has no value/
 		);
-		expect(out).toHaveLength(2);
+		expect(out).toHaveLength(3);
 		expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
 	});
 
@@ -107,12 +111,12 @@ describe('nightjar doctor FEATURE', () => {
 			});
 			github.block(3, outside);
 			expect(await doctor(github, ['doctor', '1'])).toBe(1);
-			expect(out[0]).toBe('nightjar: #2: ok');
-			expect(out[1]).toMatch(/^nightjar: #3: It is blocked by #5, which is open and not a Ticket/);
-			expect(out[1]).toContain(
+			expect(out[1]).toBe('nightjar: #2: ok');
+			expect(out[2]).toMatch(/^nightjar: #3: It is blocked by #5, which is open and not a Ticket/);
+			expect(out[2]).toContain(
 				"it waits until that Ticket closes, when its Feature's pull request merges; merge that, then give the Go again."
 			);
-			expect(out).toHaveLength(2);
+			expect(out).toHaveLength(3);
 			noWrites(github);
 		});
 
@@ -130,7 +134,7 @@ describe('nightjar doctor FEATURE', () => {
 			});
 			github.block(2, done);
 			expect(await doctor(github, ['doctor', '1'])).toBe(0);
-			expect(out).toEqual(['nightjar: #2: ok', 'nightjar: #3: ok']);
+			expect(out).toEqual([NONE, 'nightjar: #2: ok', 'nightjar: #3: ok']);
 		});
 
 		it('fails a blocking loop, naming each Ticket', async () => {
@@ -139,6 +143,7 @@ describe('nightjar doctor FEATURE', () => {
 			github.block(3, 2);
 			expect(await doctor(github, ['doctor', '1'])).toBe(1);
 			expect(out).toEqual([
+				NONE,
 				'nightjar: #2: ok',
 				'nightjar: #3: ok',
 				'nightjar: #4: ok',
@@ -155,7 +160,7 @@ describe('nightjar doctor FEATURE', () => {
 			expect(out.at(-1)).toBe(
 				'nightjar: #1: The Tickets #2 block each other in a loop, so none of them is built.'
 			);
-			expect(out).toHaveLength(3);
+			expect(out).toHaveLength(4);
 		});
 
 		it('fails an open Ticket without the ready Signal', async () => {
@@ -177,6 +182,7 @@ describe('nightjar doctor FEATURE', () => {
 			github.addSubIssue(parent, child);
 			expect(await doctor(github, ['doctor', '1'])).toBe(1);
 			expect(out).toEqual([
+				NONE,
 				'nightjar: #2: It does not carry the ready Signal, so a build skips it; give it the Signal or close it.'
 			]);
 			noWrites(github);
@@ -185,7 +191,10 @@ describe('nightjar doctor FEATURE', () => {
 		it('fails a Feature with no open Tickets', async () => {
 			const github = feature([]);
 			expect(await doctor(github, ['doctor', '1'])).toBe(1);
-			expect(out).toEqual(['nightjar: #1: It has no open Ticket, so a build has nothing to do.']);
+			expect(out).toEqual([
+				NONE,
+				'nightjar: #1: It has no open Ticket, so a build has nothing to do.'
+			]);
 			noWrites(github);
 		});
 
@@ -193,6 +202,7 @@ describe('nightjar doctor FEATURE', () => {
 			const github = feature([GOOD], '**Workflow:** design-review\n');
 			expect(await doctor(github, ['doctor', '1'], { workflows: { review: REVIEW } })).toBe(1);
 			expect(out).toEqual([
+				NONE,
 				'nightjar: #2: ok',
 				'nightjar: #1: Its **Workflow:** line names `design-review`, which factory.json does not have. The Workflows known: review.'
 			]);
@@ -202,7 +212,32 @@ describe('nightjar doctor FEATURE', () => {
 		it('passes a Workflow line naming a Workflow factory.json has', async () => {
 			const github = feature([GOOD], '**Workflow:** Review\n');
 			expect(await doctor(github, ['doctor', '1'], { workflows: { review: REVIEW } })).toBe(0);
-			expect(out).toEqual(['nightjar: #2: ok']);
+			expect(out).toEqual([NONE, 'nightjar: #2: ok']);
+		});
+	});
+
+	describe('the Repo line', () => {
+		it('says which repo the Feature names, in any case, with or without the bold', async () => {
+			for (const line of ['**Repo:** o/r', 'repo: o/r', '**REPO:**  `o/r`']) {
+				out.length = 0;
+				const github = feature([GOOD], `${line}\n`);
+				expect(await doctor(github, ['doctor', '1'])).toBe(0);
+				expect(out).toEqual(['nightjar: #1: names the repo o/r', 'nightjar: #2: ok']);
+				m.remove();
+			}
+		});
+
+		it('says a run in this repo would skip a Feature that names another', async () => {
+			const github = feature([GOOD], '**Repo:** o/other\n');
+			expect(await doctor(github, ['doctor', '1'])).toBe(0);
+			expect(out[0]).toBe('nightjar: #1: names the repo o/other, so a run in o/r skips it');
+			expect(github.calls.filter((c) => c.method !== 'GET')).toEqual([]);
+		});
+
+		it('fails a line that names no repo, and says why', async () => {
+			const github = feature([GOOD], '**Repo:**\n');
+			expect(await doctor(github, ['doctor', '1'])).toBe(1);
+			expect(out[0]).toBe('nightjar: #1: its `**Repo:**` line names no repo');
 		});
 	});
 

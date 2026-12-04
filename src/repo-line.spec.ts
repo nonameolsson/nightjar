@@ -1,0 +1,159 @@
+import { describe, expect, it } from 'vitest';
+import {
+	inProject,
+	manyRepos,
+	namesRepo,
+	oneRepo,
+	otherRepo,
+	repoLine,
+	repoOf,
+	reposOf,
+	skipWhy,
+	withoutReposLine,
+	type RepoReach
+} from './repo-line.js';
+
+describe('the **Repo:** line', () => {
+	it('reads back the repo it writes', () => {
+		expect(repoOf(`A Feature.\n\n${repoLine('contoso/Fabrikam/app')}\n`)).toEqual({
+			repo: 'contoso/Fabrikam/app'
+		});
+	});
+
+	it('takes the line in any case, with or without the bold or backticks', () => {
+		for (const line of ['**Repo:** o/app', 'repo: o/app', '**REPO:**   o/app  ', 'Repo: `o/app`']) {
+			expect(repoOf(line), line).toEqual({ repo: 'o/app' });
+		}
+	});
+
+	it('is null when the body has no such line, and never reads the Sweep’s **Repos:** line', () => {
+		expect(repoOf('A Feature for no repo.\n\nA report on the repo: none.')).toBeNull();
+		expect(repoOf('**Repos:** o/a, o/b')).toBeNull();
+	});
+
+	it('is a fault when the line names no repo or something that is no repo name', () => {
+		expect(repoOf('**Repo:**')).toEqual({ fault: 'its `**Repo:**` line names no repo' });
+		for (const bad of ['a b', 'a/b/c/d', 'a//b', '/a', 'a/']) {
+			expect(repoOf(`**Repo:** ${bad}`), bad).toHaveProperty('fault');
+		}
+	});
+});
+
+describe('the **Repos:** line of a Sweep', () => {
+	it('lists the repos, separated by commas or spaces, each once, in the order written', () => {
+		const body = 'The spec.\n\n**Repos:** o/a, `o/b`  O/A\tc,\nnot-a-repo-line';
+		expect(reposOf(body)).toEqual({ repos: ['o/a', 'o/b', 'c'] });
+	});
+
+	it('takes the line in any case, with or without the bold', () => {
+		for (const line of ['**Repos:** a, b', 'repos: a, b', '**REPOS:**  a,b  ']) {
+			expect(reposOf(line), line).toEqual({ repos: ['a', 'b'] });
+		}
+	});
+
+	it('is null when the body has no such line, and never reads the **Repo:** line', () => {
+		expect(reposOf('A Feature.\n\n**Repo:** o/a')).toBeNull();
+		expect(reposOf('A report on the repos: none, as prose.')).toBeNull();
+	});
+
+	it('is a fault when the line names no repo, or one that is no repo name', () => {
+		expect(reposOf('**Repos:**')).toEqual({ fault: 'its `**Repos:**` line names no repo' });
+		expect(reposOf('**Repos:** a, a/b/c/d')).toEqual({
+			fault: 'its `**Repos:**` line names `a/b/c/d`, which is no repo name'
+		});
+	});
+
+	it('is left out of the spec a Feature carries', () => {
+		expect(withoutReposLine('The spec.\n\n**Repos:** a, b\n\nMore.')).toBe('The spec.\n\nMore.');
+		expect(withoutReposLine('**Repos:** a\nThe spec.')).toBe('The spec.');
+		expect(withoutReposLine('No line.')).toBe('No line.');
+	});
+});
+
+describe('which repo a name is', () => {
+	it('is the whole name or its last parts, whatever the case', () => {
+		expect(namesRepo('contoso/Fabrikam/app', 'contoso/fabrikam/App')).toBe(true);
+		expect(namesRepo('fabrikam/app', 'contoso/fabrikam/app')).toBe(true);
+		expect(namesRepo('app', 'contoso/fabrikam/app')).toBe(true);
+		expect(namesRepo('o/app', 'o/app')).toBe(true);
+	});
+
+	it('is not another repo, nor a name that ends part-way through a part', () => {
+		expect(namesRepo('other', 'contoso/fabrikam/app')).toBe(false);
+		expect(namesRepo('pp', 'contoso/fabrikam/app')).toBe(false);
+		expect(namesRepo('o/other', 'o/app')).toBe(false);
+		expect(namesRepo('x/contoso/fabrikam/app', 'contoso/fabrikam/app')).toBe(false);
+	});
+});
+
+describe('which repo of the project a name is', () => {
+	const own = 'contoso/Fabrikam/app';
+
+	it('is the repo of that name beside the Home repo, named whole or by its last parts', () => {
+		expect(inProject('other', own)).toBe('contoso/Fabrikam/other');
+		expect(inProject('fabrikam/other', own)).toBe('contoso/Fabrikam/other');
+		expect(inProject('CONTOSO/Fabrikam/other', own)).toBe('contoso/Fabrikam/other');
+	});
+
+	it('is none for a repo of another project or organization', () => {
+		expect(inProject('Tailspin/other', own)).toBeNull();
+		expect(inProject('adatum/Fabrikam/other', own)).toBeNull();
+		expect(inProject('x/contoso/Fabrikam/other', own)).toBeNull();
+	});
+});
+
+describe('when a run in one repo skips a Feature', () => {
+	const reach = oneRepo('o/app');
+
+	it('does not for a body with no line, a line naming the run’s repo, or a line naming no repo', () => {
+		expect(skipWhy('No line.', reach)).toBeNull();
+		expect(skipWhy('**Repo:** o/app', reach)).toBeNull();
+		// the build hands this one back with the fault
+		expect(skipWhy('**Repo:**', reach)).toBeNull();
+	});
+
+	it('does for a line naming another repo, with a reason that names both', () => {
+		expect(skipWhy('**Repo:** o/other', reach)).toBe(
+			'its `**Repo:**` line names `o/other`, and this run builds in `o/app`'
+		);
+	});
+
+	it('never skips when the run does not know its repo’s name', () => {
+		expect(skipWhy('**Repo:** o/other', null)).toBeNull();
+	});
+
+	it('never builds in more than one repo', () => {
+		expect(manyRepos({ ...reach, recorded: ['o/other'] }, ['**Repo:** o/other'])).toBe(false);
+	});
+});
+
+describe('when a run that reaches its project’s repos skips a Feature', () => {
+	const reach: RepoReach = { own: 'contoso/Fabrikam/app', others: true, recorded: [] };
+
+	it('keeps a Feature that names another repo of the project, and knows which', () => {
+		expect(skipWhy('**Repo:** other', reach)).toBeNull();
+		expect(otherRepo('**Repo:** Fabrikam/other', reach)).toBe('contoso/Fabrikam/other');
+		expect(otherRepo('**Repo:** app', reach)).toBeNull();
+	});
+
+	it('skips one that names a repo of another project, saying which project it builds in', () => {
+		expect(skipWhy('**Repo:** Tailspin/other', reach)).toBe(
+			'its `**Repo:**` line names `Tailspin/other`, which is not a repo of `contoso/Fabrikam`, the project this run builds in'
+		);
+	});
+
+	it('builds in more than one repo once another is recorded or a Feature names one', () => {
+		expect(manyRepos(reach, ['No line.', '**Repo:** app'])).toBe(false);
+		expect(manyRepos({ ...reach, recorded: ['contoso/Fabrikam/app'] }, [])).toBe(false);
+		expect(manyRepos({ ...reach, recorded: ['adatum/Other/x'] }, [])).toBe(false);
+		expect(manyRepos({ ...reach, recorded: ['contoso/Fabrikam/other'] }, [])).toBe(true);
+		expect(manyRepos(reach, ['**Repo:** other'])).toBe(true);
+	});
+
+	it('skips a Feature with no line only where it builds in more than one repo', () => {
+		expect(skipWhy('No line.', reach, false)).toBeNull();
+		expect(skipWhy('No line.', reach, true)).toBe(
+			'it has no `**Repo:**` line, and this run builds in more than one repo, so it does not guess which'
+		);
+	});
+});

@@ -63,6 +63,7 @@ const CODE_HOST_METHODS: Record<
 		| 'conflicts'
 		| 'botPulls'
 		| 'pullState'
+		| 'releaseState'
 		| 'postReview'
 		| 'mergedPulls'
 	>,
@@ -109,7 +110,15 @@ const CODE_HOST: Kind = {
 	noun: 'Code host',
 	factory: 'createCodeHost',
 	methods: Object.keys(CODE_HOST_METHODS),
-	lone: ['nightjarDrafts', 'openPulls', 'publish', 'conflicts', 'pullState', 'postReview']
+	lone: [
+		'nightjarDrafts',
+		'openPulls',
+		'publish',
+		'conflicts',
+		'pullState',
+		'releaseState',
+		'postReview'
+	]
 };
 
 export async function importModule(path: string, base: string): Promise<Record<string, unknown>> {

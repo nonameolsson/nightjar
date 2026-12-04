@@ -79,6 +79,7 @@ describe('readRun', () => {
 			busySlots: [],
 			spend: { todayUsd: 0, dailyUsd: null, ticketsBuiltToday: 0, medianTicketMs: null },
 			completed: [],
+			builds: [],
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null
 		});
@@ -108,6 +109,7 @@ describe('readRun', () => {
 					tickets: { built: 0, total: null }
 				}
 			],
+			builds: [],
 			configuration: github(),
 			trackerAccount: null
 		});
@@ -122,8 +124,72 @@ describe('readRun', () => {
 			busySlots: [],
 			spend: { todayUsd: 1.5, dailyUsd: 60, ticketsBuiltToday: 0, medianTicketMs: null },
 			completed: [],
+			builds: [],
 			configuration: github(),
 			trackerAccount: null
+		});
+	});
+
+	it("reads a format 2 status.json with the repo's Builds, from its Logbooks, its ledger and its Queue: one ended in a draft, one failed, and the Feature that failed Queued again", () => {
+		const read = supported(readRun(fixture('format-2-with-builds'), { alive: live, now }));
+		expect(read.format).toBe(2);
+		expect(read.builds).toEqual([
+			{
+				feature: { id: '7', title: null },
+				kind: 'build',
+				state: 'draftOpened',
+				nth: 1,
+				startedAt: '2026-11-30T10:00:00.000Z',
+				durationMs: 2_400_000,
+				costUsd: 3,
+				base: 'main',
+				branch: 'factory/7-dark-mode',
+				lastStep: null,
+				reason: null,
+				pullUrl: 'https://github.com/o/app/pull/12'
+			},
+			{
+				feature: { id: '9', title: 'Export to CSV' },
+				kind: 'build',
+				state: 'failed',
+				nth: 1,
+				startedAt: '2026-11-30T11:00:00.000Z',
+				durationMs: 720_000,
+				costUsd: 0.5,
+				base: 'main',
+				branch: 'factory/9-export-to-csv',
+				lastStep: null,
+				reason: 'the check failed after 3 fix rounds',
+				pullUrl: null
+			},
+			{
+				feature: { id: '9', title: 'Export to CSV' },
+				kind: 'build',
+				state: 'queued',
+				nth: 2,
+				startedAt: null,
+				durationMs: null,
+				costUsd: 0,
+				base: 'main',
+				branch: 'factory/9-export-to-csv',
+				lastStep: null,
+				reason: null,
+				pullUrl: null
+			}
+		]);
+	});
+
+	it('reads a Build in a Slot as Building, with no duration that the clock would change, so watchRun settles', () => {
+		const read = supported(readRun(fixture('busy-slots'), { alive: live, now }));
+		const building = read.builds.find((b) => b.feature.id === '103');
+		expect(building).toMatchObject({ kind: 'build', state: 'building', durationMs: null });
+		expect(read.builds.find((b) => b.feature.id === '108')).toMatchObject({
+			kind: 'pullCheckFix',
+			state: 'building'
+		});
+		expect(read.builds.find((b) => b.feature.id === '110')).toMatchObject({
+			kind: 'feedbackRound',
+			state: 'building'
 		});
 	});
 
@@ -232,10 +298,10 @@ describe('readRun', () => {
 	it('reads a format it does not know as unsupported, with the configuration', () => {
 		const root = fixture('never');
 		mkdirSync(join(root, '.factory'));
-		writeFileSync(join(root, '.factory', 'status.json'), '{ "format": 2, "runs": [] }\n');
+		writeFileSync(join(root, '.factory', 'status.json'), '{ "format": 3, "runs": [] }\n');
 		expect(readRun(root, { alive: live, now })).toEqual({
 			supported: false,
-			format: 2,
+			format: 3,
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null
 		});
