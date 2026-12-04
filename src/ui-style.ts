@@ -4,7 +4,7 @@
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 export const STYLE = `
-:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #c93a3f; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
 :root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
@@ -30,7 +30,7 @@ header { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; p
 h1 { font-size: 16px; font-weight: 600; }
 header span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
-header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 12px; font-weight: 500; padding: 1px 8px; }
 header .stale { color: var(--ask); }
 #cards, #measures .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
@@ -238,7 +238,7 @@ td.progress .cell { gap: 10px; }
 td.progress .eggs { flex: none; flex-wrap: nowrap; gap: 3px; }
 td.progress .stepsbar { flex: none; margin: 0; order: 1; }
 td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
-th button { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: 11.5px; font-weight: 500; min-height: 24px; padding: 0; }
+th button { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 500; min-height: 24px; padding: 0; }
 th button[data-on="true"] { color: var(--ink); }
 th button[data-on="true"]::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; display: inline-block; height: 0.4em; margin-left: 0.6em; transform: rotate(45deg) translateY(-0.2em); width: 0.4em; }
 th button[data-dir="asc"]::after { transform: rotate(-135deg) translate(-0.1em, -0.1em); }
@@ -366,7 +366,7 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; margin-left: 6px; }
 .run { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 10px 14px; }
 .run dl { display: grid; gap: 6px 20px; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0; }
-.run dt { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.run dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .run dd { margin: 0; overflow-wrap: anywhere; }
 .run .more { margin: 8px 0 0; padding: 0; }
 .book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 0; margin: 2px 0 0; }
@@ -413,7 +413,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .wf-row h2 a:hover { text-decoration-color: currentColor; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .wf-sum { display: grid; gap: 10px 24px; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin: 0; }
-.wf-sum dt { color: var(--muted); font-size: 11.5px; font-weight: 500; margin-bottom: 2px; }
+.wf-sum dt { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 2px; }
 .wf-sum dd { margin: 0; overflow-wrap: anywhere; }
 .wf-sum a.ext, .decision.pullOpened a.ext, .md a.ext { text-decoration: underline; }
 .wf-wide { grid-column: 1 / -1; }
@@ -472,7 +472,7 @@ header + .meta { margin: 2px 0 0; }
 .wm-cap-label { color: var(--muted); }
 .wm-cap { font-weight: 500; }
 .wf-facts { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); margin: 14px 0 0; }
-.wf-facts dt { color: var(--muted); font-size: 11.5px; font-weight: 500; margin-bottom: 2px; }
+.wf-facts dt { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 2px; }
 .wf-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .wf-facts .wf-wide { grid-column: 1 / -1; }
 .wf-facts .wf-wide dd, .wf-gets { max-width: 75ch; }
@@ -631,7 +631,7 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 #cards .stat.limit b { font-weight: 600; }
 #cards .stat.limit span { color: var(--muted); }
 .over-mark { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); display: inline-block; height: 9px; margin-right: 5px; vertical-align: -1px; width: 9px; }
-.fleet th { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.fleet th { color: var(--muted); font-size: 12px; font-weight: 500; }
 .fleet tbody tr { background: var(--bg); }
 .fleet tbody tr:hover { background: var(--surface-2); }
 .fleet tbody tr:is([data-bstate="failed"], [data-sstate="failed"]) { --pw: var(--fault); }
@@ -790,6 +790,12 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
+}
+/* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
+@media (pointer: coarse), (max-width: 760px) {
+	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
+	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
+	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
 }
 @media (max-height: 480px), (max-width: 400px) {
 	body { height: auto; overflow: visible; }
