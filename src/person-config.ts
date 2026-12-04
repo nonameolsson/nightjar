@@ -15,7 +15,7 @@ export const MIN_POLL_SECONDS = 30;
 export const DEFAULT_PARALLEL = 1;
 export const MAX_PARALLEL = 8;
 
-// How long a Building Build may write no Logbook entry and no log line before the Fleet shows it as Stuck
+// How long a Building Build may write no Logbook entry and no Transcript line before the Fleet shows it as Stuck
 export const DEFAULT_STUCK_MINUTES = 10;
 
 // What share of its cap a running Session may pass before the Fleet shows its Build as Costly
@@ -50,7 +50,7 @@ export interface PersonConfig {
 	readonly pollSeconds: number;
 	// how many Slots a run holds: Features built at once, 1 to 8
 	readonly parallel: number;
-	// the minutes a Building Build may go with no Logbook entry and no log line before the Fleet shows it as Stuck
+	// the minutes a Building Build may go with no Logbook entry and no Transcript line before the Fleet shows it as Stuck
 	readonly stuckMinutes: number;
 	// the share of its cap a running Session may pass before the Fleet shows its Build as Costly, above 0 up to 1
 	readonly costlyShare: number;
