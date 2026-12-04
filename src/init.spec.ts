@@ -1212,6 +1212,14 @@ describe('nightjar init on a terminal', () => {
 		sectionAnswer = true;
 	});
 
+	// the tour's offer of the skills, which is not one of the picks: each time it was asked with the answer offered, and the answer given (most specs decline)
+	let skillOffers: [string, unknown][];
+	let skillsAnswer: boolean | null;
+	beforeEach(() => {
+		skillOffers = [];
+		skillsAnswer = false;
+	});
+
 	// scripted picks; a pick is a value, or a list of values for a multi-select
 	function withUi(picks: Picks): Prompter {
 		const left = [...picks];
@@ -1241,6 +1249,10 @@ describe('nightjar init on a terminal', () => {
 				return Promise.resolve(left.shift() as string[]);
 			},
 			confirm: (message, initial) => {
+				if (message.startsWith('Copy the Nightjar skills')) {
+					skillOffers.push([message, initial]);
+					return Promise.resolve(skillsAnswer);
+				}
 				if (message.startsWith('Add this section to ')) {
 					sections.push([message, initial, existsSync(written())]);
 					return Promise.resolve(sectionAnswer);
@@ -1396,6 +1408,90 @@ describe('nightjar init on a terminal', () => {
 		expect(await tourUi([], argv)).toBe(0);
 		expect(sections).toEqual([]);
 		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toContain('<!-- nightjar:begin -->');
+	});
+
+	describe('offering the Nightjar skills', () => {
+		const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
+		const SKILLS_ASKED = [['Copy the Nightjar skills into .claude/skills?', true]];
+
+		beforeEach(() => {
+			github = new FakeGitHub('o/r', 'ann');
+			makefile('check');
+		});
+
+		it('asks once in the tour, and on a yes installs both skills as --skills does', async () => {
+			skillsAnswer = true;
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(skillOffers).toEqual(SKILLS_ASKED);
+			for (const name of ['nightjar-setup', 'nightjar-feature'])
+				expect(readFileSync(skillFile(name), 'utf8')).toMatch(
+					new RegExp(`^---\\nname: ${name}\\n`)
+				);
+			expect(out).toContain('nightjar: installed the skill nightjar-setup in .claude/skills');
+			expect(out).toContain('nightjar: installed the skill nightjar-feature in .claude/skills');
+			// the tour goes on to the first Feature
+			expect(issuesOpened()).toHaveLength(2);
+		});
+
+		it('keeps a skill that is there already, and says so', async () => {
+			skillsAnswer = true;
+			const kept = skillFile('nightjar-feature');
+			mkdirSync(join(m.root, '.claude', 'skills', 'nightjar-feature'), { recursive: true });
+			writeFileSync(kept, 'mine');
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(readFileSync(kept, 'utf8')).toBe('mine');
+			expect(out).toContain(
+				'nightjar: kept the skill nightjar-feature: it is in .claude/skills already'
+			);
+			expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
+		});
+
+		it('copies nothing on a no, and the tour goes on', async () => {
+			skillsAnswer = false;
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(skillOffers).toEqual(SKILLS_ASKED);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+			expect(out.join('\n')).toContain('left .claude/skills as it is');
+			expect(issuesOpened()).toHaveLength(2);
+		});
+
+		it('ends init at a cancel, naming the question', async () => {
+			skillsAnswer = null;
+			expect(await tourUi([true])).toBe(2);
+			expect(err.join('\n')).toContain(
+				'cancelled at: Copy the Nightjar skills into .claude/skills?'
+			);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+
+		it.each([
+			['under --yes', ['init', '--yes', '--check', 'make check']],
+			['under --no-tour', ['init', '--no-tour']],
+			['under --dry-run', ['init', '--dry-run']]
+		])('does not ask, %s', async (_how, argv) => {
+			skillsAnswer = true;
+			await tourUi([true], argv);
+			expect(skillOffers).toEqual([]);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+
+		it('does not ask piped answers, which copy nothing', async () => {
+			expect(await init(['github', '', 'github', '', 'make check', '', ''], {}, ['init'])).toBe(0);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+
+		it('does not ask where factory.json is there already', async () => {
+			skillsAnswer = true;
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+			expect(await tourUi([])).toBe(0);
+			expect(skillOffers).toEqual([]);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
 	});
 
 	it('shows one summary of the guesses and of what it will do, before it writes', async () => {

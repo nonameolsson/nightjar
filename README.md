@@ -500,6 +500,8 @@ Without the plugin, `nightjar init --skills` copies both skills into the repo's 
 nightjar init --skills
 ```
 
+A person at a terminal need not find that flag: when `nightjar init` sets up a new repo, its tour asks once, before the first Feature, whether to copy the same two skills, and keeps a skill that is there already. `--yes`, piped answers, `--no-tour` and `--dry-run` do not ask and copy nothing, and neither does a run that keeps an existing `factory.json`.
+
 ## Make Features from Sources
 
 Some work starts outside a person's head: an alert, a message from a script or from a tool such as Zapier or n8n. A **Source** makes a Feature from such an event with nobody writing it, from a template. Sources live under `sources` in `factory.json`:

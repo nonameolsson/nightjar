@@ -1,4 +1,4 @@
-// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour. --skills only copies the nightjar plugin's skills into .claude/skills.
+// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. --skills only copies the nightjar plugin's skills into .claude/skills.
 import {
 	appendFileSync,
 	cpSync,
@@ -1149,6 +1149,17 @@ async function showDryRun(
 	return 0;
 }
 
+const SKILLS_QUESTION = 'Copy the Nightjar skills into .claude/skills?';
+
+// The tour's offer of the skills that let an agent write Features: asked once of a person at a terminal, and on a yes copied as `--skills` copies them; a no changes nothing.
+async function offerSkills(root: string, prompter: Prompter): Promise<void> {
+	prompter.note(
+		'The skills nightjar-setup and nightjar-feature teach your Coding agent to set up Nightjar and to write Features. A skill already in .claude/skills is kept as it is.'
+	);
+	if (orCancel(await prompter.confirm(SKILLS_QUESTION, true), SKILLS_QUESTION)) copySkills(root);
+	else say('left .claude/skills as it is; `nightjar init --skills` copies the skills later');
+}
+
 const SENTENCE_QUESTION = 'What should your first Feature do, in one sentence?';
 const MAKE_QUESTION = 'Make this Feature and its Ticket on the Tracker?';
 
@@ -1419,6 +1430,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 	const recapOf = (pullRequest?: string) =>
 		recap({ go: signals.go, bold, ...(pullRequest === undefined ? {} : { pullRequest }) });
 	// the tour: a person at a terminal, in a repo this run set up
+	if (wrote && terminal !== undefined && !o.noTour) await offerSkills(o.root, terminal);
 	if (wrote && terminal !== undefined && !o.noTour && checked.adapters !== null) {
 		const made = await makeFirstFeature(o, terminal, checked.adapters.writer);
 		if (made === 1) {
@@ -1535,17 +1547,9 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
 const SKILLS = ['setup', 'feature'];
 
-// Copies the nightjar plugin's skills into the checkout's .claude/skills, for a person who does not install the plugin; one that is there is kept as it is.
-async function installSkills(cwd: string, env: Env): Promise<number> {
-	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
-		...env,
-		GIT_TERMINAL_PROMPT: '0'
-	});
-	if (!top.ok) {
-		console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
-		return 2;
-	}
-	const target = join(top.out.trim(), '.claude', 'skills');
+// Copies the nightjar plugin's skills into the root's .claude/skills, saying what became of each; one that is there is kept as it is.
+function copySkills(root: string): void {
+	const target = join(root, '.claude', 'skills');
 	mkdirSync(target, { recursive: true });
 	for (const folder of SKILLS) {
 		const name = `nightjar-${folder}`;
@@ -1559,6 +1563,19 @@ async function installSkills(cwd: string, env: Env): Promise<number> {
 		writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^(---\nname: )\S+/, `$1${name}`));
 		say(`installed the skill ${name} in .claude/skills`);
 	}
+}
+
+// `init --skills`: copies the nightjar plugin's skills into the checkout's .claude/skills, for a person who does not install the plugin, and stops.
+async function installSkills(cwd: string, env: Env): Promise<number> {
+	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
+		...env,
+		GIT_TERMINAL_PROMPT: '0'
+	});
+	if (!top.ok) {
+		console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
+		return 2;
+	}
+	copySkills(top.out.trim());
 	say('next: ask Claude Code to set up Nightjar, or run `nightjar init`');
 	return 0;
 }
