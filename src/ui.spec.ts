@@ -3261,7 +3261,7 @@ describe('nightjar ui Session page', () => {
 		return sessionPage(found);
 	};
 
-	it('shows the whole transcript: the text, a line per tool call and each result folded', () => {
+	it('shows the whole transcript as moves: the text, then the tool calls it made folded under a count, each result folded again', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Reading <the> spec' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3269,17 +3269,20 @@ describe('nightjar ui Session page', () => {
 			assistant({ type: 'tool_use', name: 'Edit', input: { file_path: 'src/x.ts' } })
 		]);
 		const page = rendered('sess-1');
-		expect(page).toContain('<li class="text"><p>Reading &#60;the&#62; spec</p></li>');
-		expect(page).toContain('<li class="tool">Bash: npm test</li>');
-		expect(page).toContain('<li class="tool">Edit: src/x.ts</li>');
-		// the result is a closed <details> the keyboard opens: nothing says `open`
 		expect(page).toContain(
-			'<details><summary>Result <small>2 lines</small></summary><pre>3 passed\n1 failed</pre></details>'
+			'<li class="say"><p>Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
 		);
+		expect(page).toContain('<li class="call" data-tool="Bash"><b>Bash</b> npm test</li>');
+		expect(page).toContain('<li class="call" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
+		// the folds are closed <details> the keyboard opens: nothing says `open`
+		expect(page).toContain(
+			'<li class="out"><details><summary>Output <small>2 lines</small></summary><pre>3 passed\n1 failed</pre></details></li>'
+		);
+		expect(page).toContain('<h2 class="part">What the Coding agent did</h2>');
 		const where = (s: string) => page.indexOf(s);
-		expect(where('Reading')).toBeLessThan(where('Bash: npm test'));
-		expect(where('Bash: npm test')).toBeLessThan(where('3 passed'));
-		expect(where('3 passed')).toBeLessThan(where('Edit: src/x.ts'));
+		expect(where('Reading')).toBeLessThan(where('</b> npm test'));
+		expect(where('</b> npm test')).toBeLessThan(where('3 passed'));
+		expect(where('3 passed')).toBeLessThan(where('</b> src/x.ts'));
 	});
 
 	it('says what the ledger has of the Session: Feature, Ticket, kind, outcome, cost and duration', () => {
@@ -3542,7 +3545,7 @@ describe('nightjar ui Session page', () => {
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('The ledger has no line for this Session yet.');
-			expect(page).toContain('<li class="text"><p>hello</p></li>');
+			expect(page).toContain('<li class="say"><p>hello</p></li>');
 			expect(page).toContain('new EventSource(panels.dataset.events');
 		});
 
@@ -3563,8 +3566,10 @@ describe('nightjar ui Session page', () => {
 			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }));
 			grow(result('3 passed\n1 failed'));
 			const more = await next(reader);
-			expect(more?.items).toContain('<li class="tool">Bash: npm test</li>');
-			expect(more?.items).toContain('<summary>Result <small>2 lines</small></summary>');
+			// calls before the Coding agent next speaks are a move with no words, which the page joins to the one it has
+			expect(more?.items).toContain('<li class="say cont"><details class="calls">');
+			expect(more?.items).toContain('<b>Bash</b> npm test</li>');
+			expect(more?.items).toContain('<summary>Output <small>2 lines</small></summary>');
 			expect(more?.items).not.toContain('hello');
 			expect(more?.from).toBe(1);
 			expect(more?.next).toBe(3);
@@ -3573,7 +3578,7 @@ describe('nightjar ui Session page', () => {
 			// only what was added since the last send
 			grow(assistant({ type: 'text', text: 'all green' }));
 			const last = await next(reader);
-			expect(last?.items).toBe('<li class="text"><p>all green</p></li>');
+			expect(last?.items).toBe('<li class="say"><p>all green</p></li>');
 			expect(last?.from).toBe(3);
 
 			logged({ step: 'build', outcome: 'built' });
@@ -3602,10 +3607,11 @@ describe('nightjar ui Session page', () => {
 				items += ended.items;
 				ended = await next(reader);
 			}
-			// whichever event says it is done holds the lines the ones before it did not
-			expect(items + (ended?.items ?? '')).toBe(
-				'<li class="text"><p>last words</p></li><li class="tool">Bash: git status</li>'
-			);
+			// whichever event says it is done holds the lines the ones before it did not, each once
+			const all = items + (ended?.items ?? '');
+			expect(all.split('last words')).toHaveLength(2);
+			expect(all.split('<b>Bash</b> git status</li>')).toHaveLength(2);
+			expect(all.indexOf('<p>last words</p>')).toBeLessThan(all.indexOf('<b>Bash</b> git status'));
 			expect(ended?.done).toBe(true);
 			expect(ended?.next).toBe(3);
 			expect(await next(reader)).toBeNull();
@@ -3910,7 +3916,7 @@ describe('nightjar ui Logbook page', () => {
 		for (const field of fields) expect(build).toContain(field);
 		// the summary rendering: the text and a line per tool call, no result, and closed until opened
 		expect(build).toContain(
-			'<details data-key="i2"><summary>Summary <small>2 lines</small></summary><ol class="log" aria-label="Transcript"><li class="text"><p>Reading the spec</p></li><li class="tool">Bash: npm test</li></ol></details>'
+			'<details data-key="i2"><summary>Summary <small>2 lines</small></summary><ol class="log" aria-label="Transcript"><li class="say"><p>Reading the spec</p><details class="calls"><summary>1 tool call <small>Bash</small></summary><ol><li class="call" data-tool="Bash"><b>Bash</b> npm test</li></ol></details></li></ol></details>'
 		);
 		expect(build).not.toContain('3 passed');
 		expect(page).not.toMatch(/<details[^>]*\sopen/);
@@ -4500,7 +4506,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			session: (await get('/sessions/sess-1')).text,
 			logbook: (await get('/features/261')).text
 		};
-		expect(found.session).toContain('<li class="result"><details>');
+		expect(found.session).toContain('<li class="out"><details>');
 		expect(found.logbook).toContain('<li class="decision handed">');
 		expect(found.logbook).toContain('<li class="live">');
 		for (const page of Object.values(found)) {
@@ -4515,8 +4521,8 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 
 	it('has a rule for each class the pages draw, but those their list or parent draws', () => {
 		const { found } = pages();
-		// a transcript's text and a decision are drawn by their list's rules, and of a decision's kinds only a hand-over has a mark of its own
-		const byParent = ['text', 'decision'];
+		// a decision is drawn by its list's rules, and of a decision's kinds only a hand-over has a mark of its own
+		const byParent = ['decision'];
 		for (const page of Object.values(found)) {
 			const body = page.split('<body>')[1] ?? '';
 			const classes = new Set(
@@ -4525,7 +4531,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 					return names[0] === 'decision' ? names.filter((n) => n === 'handed') : names;
 				})
 			);
-			expect(classes).toContain(page === found.logbook ? 'handed' : 'result');
+			expect(classes).toContain(page === found.logbook ? 'handed' : 'out');
 			for (const c of classes) {
 				if (byParent.includes(c)) continue;
 				expect(styleOf(page), c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));

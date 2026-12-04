@@ -374,14 +374,27 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .book .run dl > div:first-child + div::before { content: none; }
 .book .run dl > div { display: flex; }
 .book .run dt, .book .run dl > div:first-child { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
-.log { margin: 8px 0 0; }
-.log li { overflow-wrap: anywhere; padding: 4px 0; }
-.log p { margin: 0; }
-.log .tool { background: var(--surface-2); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); padding: 3px 10px; }
-.log .result { padding-left: 10px; }
-.log summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
+.log { margin: 4px 0 0; }
+.log li { overflow-wrap: anywhere; }
+.log > li { padding: 10px 0; }
+.log > li + li { border-top: 1px solid var(--line); }
+.log .say > p { line-height: 1.5; margin: 0; max-width: 72ch; text-wrap: pretty; }
+.log .calls { margin-top: 2px; }
+.log .say.cont > .calls { margin-top: 0; }
+.log summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 12px; gap: 6px; list-style: none; min-height: 24px; }
+.log summary::-webkit-details-marker { display: none; }
+.log summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: rotate(-45deg); width: 5px; }
+.log details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.log summary:hover { color: var(--ink); }
+.log summary small { font-size: inherit; }
+.log summary small::before { content: "·"; margin-right: 6px; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.log pre { max-height: 24rem; }
+.log .calls > ol { margin: 2px 0 4px; padding-left: 13px; }
+.log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
+.log .call b { color: var(--ink); font-weight: 600; }
+.log .out { padding-left: 13px; }
+.log .out summary { font-size: 11.5px; min-height: 20px; }
+.log pre { margin: 2px 0 6px; max-height: 24rem; }
 .book { margin: 12px 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }

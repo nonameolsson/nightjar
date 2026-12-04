@@ -3000,13 +3000,37 @@ const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : do
 const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
 const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
 if (next > 0) toEnd();
+// a fold's count of its calls, as the server's tallyHtml writes it
+const tally = (fold) => {
+	const counts = new Map();
+	for (const call of fold.querySelectorAll('li.call')) counts.set(call.dataset.tool, (counts.get(call.dataset.tool) || 0) + 1);
+	let n = 0;
+	const each = [];
+	for (const [name, c] of counts) { n += c; each.push(c === 1 ? name : name + ' ×' + c); }
+	const summary = fold.querySelector('summary');
+	if (n === 0) { summary.textContent = 'Output'; return; }
+	summary.textContent = n + ' tool ' + (n === 1 ? 'call' : 'calls') + ' ';
+	const small = document.createElement('small');
+	small.textContent = each.join(', ');
+	summary.append(small);
+};
+// calls that came before the Coding agent next spoke belong to the move already on the page
+const join = (before) => {
+	const cont = before ? before.nextElementSibling : null;
+	if (!cont || !cont.classList.contains('cont')) return;
+	const work = cont.querySelector('details.calls');
+	const into = before.querySelector('details.calls');
+	if (into) { into.querySelector('ol').append(...work.querySelector('ol').children); tally(into); }
+	else before.append(work);
+	cont.remove();
+};
 const follow = () => {
 	const source = new EventSource(panels.dataset.events + '?from=' + next);
 	source.onmessage = (e) => {
 		const got = JSON.parse(e.data);
 		const stay = atEnd();
 		if (got.head !== shown) { head.innerHTML = got.head; shown = got.head; }
-		if (got.items !== '') log.insertAdjacentHTML('beforeend', got.items);
+		if (got.items !== '') { const before = log.lastElementChild; log.insertAdjacentHTML('beforeend', got.items); join(before); }
 		next = got.next;
 		none.hidden = log.children.length > 0;
 		if (stay) toEnd();
@@ -3106,15 +3130,55 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+// A tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
+function toolName(text: string): string {
+	const at = text.indexOf(': ');
+	return at === -1 ? text : text.slice(0, at);
+}
+
+// What a fold of tool calls says while closed: how many, then each tool and its count in the order first used ("3 tool calls · Bash ×2, Edit"; the dot is the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
+function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
+	const counts = new Map<string, number>();
+	for (const call of calls) {
+		if (call.kind !== 'tool') continue;
+		const name = toolName(call.text);
+		counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	const n = [...counts.values()].reduce((a, b) => a + b, 0);
+	if (n === 0) return 'Output';
+	const each = [...counts]
+		.map(([name, c]) => escape(c === 1 ? name : `${name} ×${String(c)}`))
+		.join(', ');
+	return `${String(n)} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>`;
+}
+
+function callItem(line: SessionView['lines'][number]): string {
+	if (line.kind === 'tool') {
+		const name = toolName(line.text);
+		const rest = line.text.slice(name.length + 2);
+		return `<li class="call" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
+	}
+	const count = line.text.split('\n').length;
+	return `<li class="out"><details><summary>Output <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${escape(line.text)}</pre></details></li>`;
+}
+
+// The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
 function transcriptItems(lines: SessionView['lines']): string {
-	return lines
-		.map((line) => {
-			const text = escape(line.text);
-			if (line.kind === 'text') return `<li class="text"><p>${text}</p></li>`;
-			if (line.kind === 'tool') return `<li class="tool">${text}</li>`;
-			const count = line.text.split('\n').length;
-			return `<li class="result"><details><summary>Result <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${text}</pre></details></li>`;
+	const moves: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	for (const line of lines) {
+		const last = moves.at(-1);
+		if (line.kind === 'text') moves.push({ text: line.text, calls: [] });
+		else if (last === undefined) moves.push({ text: null, calls: [line] });
+		else last.calls.push(line);
+	}
+	return moves
+		.map(({ text, calls }) => {
+			const said = text === null ? '' : `<p>${escape(text)}</p>`;
+			const work =
+				calls.length === 0
+					? ''
+					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
+			return `<li class="${text === null ? 'say cont' : 'say'}">${said}${work}</li>`;
 		})
 		.join('');
 }
@@ -3150,7 +3214,7 @@ export function sessionPage(
 	if (!live) {
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
-			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
+			`${head}${open}<h2 class="part">What the Coding agent did</h2>${transcriptHtml(session.lines)}`,
 			links
 		);
 	}
@@ -3158,7 +3222,7 @@ export function sessionPage(
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div>${open}<h2 class="part">Transcript</h2>${log}`,
+		`<div id="session-head">${head}</div>${open}<h2 class="part">What the Coding agent did</h2>${log}`,
 		links,
 		{
 			events: `/sessions/${session.id}/events`,

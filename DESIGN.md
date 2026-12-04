@@ -338,7 +338,7 @@ The Overview opens with one wrapping row of four counts: Features completed, fai
 
 ### Session Page
 
-`/sessions/<id>`: one hairline-bordered `.run` block per ledger line, 6px radius, holds its Feature, Ticket, kind, outcome, cost and duration as a wrapping grid of 11.5px Muted labels over values. The transcript below is a list: the Coding agent's text in the sans, each tool call a 12px mono line on Paper Wash, and each tool result a native `<details>` folded under a 12px Muted summary (44px on touch), opening a code block 24rem tall. It links back to its Feature's Logbook.
+`/sessions/<id>`: one hairline-bordered `.run` block per ledger line, 6px radius, holds its Feature, Ticket, kind, outcome, cost and duration as a wrapping grid of 11.5px Muted labels over values. The transcript below, under "What the Coding agent did", is a Hairline-ruled list of moves: the Coding agent's own words in the sans at a 72ch measure, which say what the Session was doing, then the tool calls it made before it next spoke, folded under one 12px Muted summary with a chevron ("3 tool calls · Bash ×2, Edit"; 44px on touch). Opened, each call is a 12px mono line with the tool's name in Ink and weight 600, and each result is folded again ("Output · 4 lines"), opening a code block 24rem tall. A followed Session joins calls that arrive in a later event to the move already on the page and counts them again. It links back to its Feature's Logbook.
 
 ### Logbook Page
 
