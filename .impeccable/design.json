@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-11-30T12:18:58Z",
+	"generatedAt": "2026-12-04T06:21:14Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -245,7 +245,7 @@
 			},
 			"label": {
 				"displayName": "Label",
-				"purpose": "Mat names and sentences, the next mover's word, section heads, meter captions; sentence case."
+				"purpose": "Mat names, section heads, column heads and meter captions (11.5px), the next mover's word; sentence case, never uppercase or tracked."
 			},
 			"code": {
 				"displayName": "Code",
@@ -254,43 +254,108 @@
 		},
 		"shadows": [
 			{
-				"name": "drawer",
-				"value": "0 0 0 1px rgba(15,15,15,0.05), 0 3px 6px rgba(15,15,15,0.1), 0 9px 24px rgba(15,15,15,0.2)",
-				"purpose": "Only the modal Feature drawer is lifted (dark scheme uses white 7% and black 30/45%)."
+				"name": "shadow-pop",
+				"value": "0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)",
+				"purpose": "--shadow-pop: only the modal Feature drawer is lifted. Dark scheme: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45)."
 			},
 			{
 				"name": "mark-gap",
 				"value": "inset 0 0 0 1.5px var(--bg)",
 				"purpose": "Not elevation: parts a building mark's half-fill from its rim."
+			},
+			{
+				"name": "sticky-rule",
+				"value": "inset 1px 0 0 var(--line)",
+				"purpose": "Not elevation: the Hairline that rules the Fleet's sticky Actions column off from the row it scrolls over."
+			},
+			{
+				"name": "blip",
+				"value": "0 0 0 0 → 0 0 0 7px, Building Blue at 50% to transparent",
+				"purpose": "Not elevation: the live dot's expanding ring."
 			}
 		],
 		"motion": [
 			{
+				"name": "ease-arrive",
+				"value": "cubic-bezier(0.16, 1, 0.3, 1)",
+				"purpose": "The one curve for every arrival: a card landing, a count pulse, the ring sweep, the drawer, a map detail, a fold, a chevron."
+			},
+			{
+				"name": "hover",
+				"value": "120ms ease-out",
+				"purpose": "Background, border and text colour of controls, chips, tabs and cards."
+			},
+			{
+				"name": "land",
+				"value": "480ms ease-arrive",
+				"purpose": "A card a live event moves into Pull request or Waiting on you drops 8px into place and fades in, once."
+			},
+			{
+				"name": "pulse",
+				"value": "900ms ease-arrive",
+				"purpose": "That Mat's count pill: a 2px ring of the Mat's hue widens 6px and fades, once."
+			},
+			{
+				"name": "sweep",
+				"value": "700ms ease-arrive (Web Animations, in the page script)",
+				"purpose": "A building card's progress ring sweeps from the share it had to the share it has when a Ticket is built."
+			},
+			{
+				"name": "drawer-in",
+				"value": "260ms ease-arrive",
+				"purpose": "The drawer slides 32px in from the right, opaque by 35%; its Scrim fades in over 200ms ease-out."
+			},
+			{
+				"name": "panel-in",
+				"value": "220ms ease-arrive",
+				"purpose": "A picked map box's detail comes in from 35% opacity and 4px below; the box's fill and stroke ease 150ms."
+			},
+			{
+				"name": "details",
+				"value": "220ms ease-arrive (::details-content, interpolate-size)",
+				"purpose": "The Key, a Next step, a waiting card's Details and Every entry ease their height open; their chevrons turn in 150ms."
+			},
+			{
 				"name": "blip",
 				"value": "2s ease-out infinite",
-				"purpose": "The live dot's expanding ring; off under prefers-reduced-motion."
+				"purpose": "The live dot's expanding ring in Building now."
 			},
 			{
 				"name": "turn",
 				"value": "1.6s linear infinite",
-				"purpose": "The progress ring's running arc on a building card: the one loop per building Feature; the Logbook's Building now line hides it; off (and hidden) under prefers-reduced-motion."
+				"purpose": "The progress ring's running arc on a building card: the one loop per building Feature; the Logbook's Building now line hides it."
 			},
 			{
 				"name": "march",
 				"value": "1.2s linear infinite",
-				"purpose": "The dashed ring round a Logbook map's part in flight, running round its box: the Logbook page's one loop; off under prefers-reduced-motion."
+				"purpose": "The dashed ring round a Logbook map's part in flight: the Logbook page's one loop."
 			},
 			{
 				"name": "shuttle",
 				"value": "1.1s ease-in-out infinite alternate",
-				"purpose": "The running Steps bar segment sliding its half-fill side to side, only where a building Feature has no ring: a building card with no Tickets counted, and a building Table row; off under prefers-reduced-motion."
+				"purpose": "The running Steps-bar segment's half-fill sliding side to side, only where a building Feature has no ring: a building card with no Tickets counted, and a building Table row."
+			},
+			{
+				"name": "reduced-motion",
+				"value": "@media (prefers-reduced-motion: reduce), the stylesheet's last rule",
+				"purpose": "Every animation and transition above stops (the running arc is hidden); colour changes stay."
 			}
 		],
 		"breakpoints": [
 			{
 				"name": "board-columns",
 				"value": "@container board (min-width: 1200px)",
-				"purpose": "The six Mats stand side by side; below it they stack, Waiting on you first."
+				"purpose": "The six Mats stand side by side, 12px apart, a folded one 44px wide; below it they stack 20px apart, Waiting on you first, their cards in a grid of at least 280px (420px in Waiting on you)."
+			},
+			{
+				"name": "two-columns",
+				"value": "1100px",
+				"purpose": "A Workflow page and a Logbook page split into the main card and a side column of clamp(20rem, 22vw, 28rem)."
+			},
+			{
+				"name": "workflow-ledger",
+				"value": "900px",
+				"purpose": "A Workflows ledger line puts what sets the Workflow apart beside its name, not under it."
 			},
 			{
 				"name": "wide",
@@ -300,7 +365,7 @@
 			{
 				"name": "phone",
 				"value": "760px",
-				"purpose": "12px gutters, the mark leaves the bar, the bar wraps, the Table scrolls sideways under 36rem."
+				"purpose": "12px gutters, the mark 12px from the nav, the bar wraps, the run numbers pack tighter, a table keeps a 36rem minimum and scrolls sideways."
 			},
 			{
 				"name": "flat-bar",
@@ -310,7 +375,39 @@
 			{
 				"name": "coarse-pointer",
 				"value": "(pointer: coarse)",
-				"purpose": "Controls, the fold button included, grow to 44px."
+				"purpose": "Controls, the fold button and a Mat head included, grow to 44px."
+			}
+		],
+		"mixes": [
+			{
+				"name": "tint",
+				"value": "--tint: 8% light, 12% dark",
+				"purpose": "Needs-Person Amber's share in --ask-bg, the help box behind a waiting card's what to do toggle."
+			},
+			{
+				"name": "wash",
+				"value": "--wash: 9% light, 14% dark",
+				"purpose": "A Standing's hue mixed into Paper (color-mix(in oklab, var(--h) var(--wash), var(--bg))): a Mat, a Table row, an Overview section, a map box, a troubled Fleet line."
+			},
+			{
+				"name": "wash-strong",
+				"value": "--wash-strong: 13% light, 20% dark",
+				"purpose": "The heavier wash: Waiting on you's Mat and Today's Your move band while they hold a card, a hovered Table row, a pressed Standing chip, a Workflow's own Step, a Logbook part in flight or that ended the build, a Fleet group heading."
+			},
+			{
+				"name": "edge",
+				"value": "--edge: 40% light, 50% dark",
+				"purpose": "A Standing's hue mixed into the Hairline for a Mat's, a card's, a chip's and a map box's 1px edge; also the progress ring's track mixed into Paper."
+			},
+			{
+				"name": "accent-bg",
+				"value": "color-mix(in oklab, var(--accent) 20%, transparent)",
+				"purpose": "Text selection, the active view tab and the open Workflow link."
+			},
+			{
+				"name": "count-pill",
+				"value": "color-mix(in oklab, var(--h) 80%, var(--ink))",
+				"purpose": "A count pill, its On Fill figure at 4.5:1 in both schemes."
 			}
 		]
 	},
@@ -319,33 +416,33 @@
 			"name": "View Tab",
 			"kind": "nav",
 			"refersTo": "view-tab",
-			"description": "28px text button on the bar; the active view sits on Paper Shade.",
-			"html": "<button class=\"ds-tab\">Table</button> <button class=\"ds-tab\" data-on=\"true\">Board</button>",
-			"css": ".ds-tab{background:none;border:0;border-radius:6px;color:#66655f;cursor:pointer;font:inherit;height:28px;padding:0 10px}.ds-tab:hover{background:#f7f7f5;color:#37352f}.ds-tab[data-on=true]{background:#efeeec;color:#37352f;font-weight:500}.ds-tab:focus-visible{outline:2px solid #1d76cf;outline-offset:1px}"
+			"description": "28px text link on the bar; hover steps to Paper Wash, and the active view sits on Focus Blue's 20% wash in Ink at 500.",
+			"html": "<nav class=\"ds-views\"><a class=\"ds-tab\" href=\"#\">Today</a><a class=\"ds-tab\" href=\"#\" data-on=\"true\" aria-current=\"page\">Board</a><a class=\"ds-tab\" href=\"#\">Table</a><a class=\"ds-tab\" href=\"#\">Fleet</a></nav>",
+			"css": ".ds-views{display:flex;gap:2px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-tab{align-items:center;border-radius:6px;color:var(--muted);display:inline-flex;height:28px;padding:0 10px;text-decoration:none;transition:background-color 120ms ease-out,color 120ms ease-out}.ds-tab:hover{background:var(--surface-2);color:var(--ink)}.ds-tab[data-on=true]{background:color-mix(in oklab,var(--accent) 20%,transparent);color:var(--ink);font-weight:500}.ds-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{
 			"name": "Filter Chip",
 			"kind": "chip",
 			"refersTo": "chip",
-			"description": "Pill filter; the pressed chip is on Paper Shade.",
-			"html": "<button class=\"ds-chip\">Building</button> <button class=\"ds-chip\" data-on=\"true\">Waiting on you</button>",
-			"css": ".ds-chip{background:none;border:1px solid #e9e9e7;border-radius:9999px;color:#66655f;cursor:pointer;font:inherit;font-size:12.5px;padding:2px 12px}.ds-chip:hover{background:#f7f7f5}.ds-chip[data-on=true]{background:#efeeec;border-color:#efeeec;color:#37352f;font-weight:500}.ds-chip:focus-visible{outline:2px solid #1d76cf;outline-offset:1px}"
+			"description": "Pill filter. A plain chip pressed sits on Paper Shade; a Standing's chip is edged in its hue and, pressed, takes its strong wash and full hue.",
+			"html": "<div class=\"ds-chips\"><button class=\"ds-chip ds-st\" style=\"--h:var(--ask)\" data-on=\"true\">Waiting on you</button><button class=\"ds-chip ds-st\" style=\"--h:var(--blue)\">Building</button><button class=\"ds-chip\">Failed</button><button class=\"ds-chip\" data-on=\"true\">Completed</button></div>",
+			"css": ".ds-chips{display:flex;flex-wrap:wrap;gap:6px;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;}.ds-chip{background:none;border:1px solid var(--line);border-radius:9999px;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;min-height:24px;padding:2px 12px;transition:background-color 120ms ease-out,border-color 120ms ease-out}.ds-chip:hover{background:var(--surface-2)}.ds-chip[data-on=true]{background:var(--surface-3);border-color:var(--surface-3);color:var(--ink);font-weight:500}.ds-st{border-color:color-mix(in oklab,var(--h) var(--edge),var(--line));color:var(--ink)}.ds-st:hover{background:color-mix(in oklab,var(--h) var(--wash),var(--bg))}.ds-st[data-on=true]{background:color-mix(in oklab,var(--h) var(--wash-strong),var(--bg));border-color:var(--h)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{
 			"name": "Action Link",
 			"kind": "button",
 			"refersTo": "action-link",
-			"description": "Bordered link out to the Tracker or a pull request.",
+			"description": "Bordered link out to the Tracker or a pull request, with a Muted external-link mask icon.",
 			"html": "<a class=\"ds-act\" href=\"#\">Open pull request</a>",
-			"css": ".ds-act{align-items:center;border:1px solid #e9e9e7;border-radius:6px;color:#37352f;display:inline-flex;font:12.5px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;height:28px;padding:0 10px;text-decoration:none}.ds-act:hover{background:#f7f7f5}.ds-act:focus-visible{outline:2px solid #1d76cf;outline-offset:1px}"
+			"css": ".ds-act{align-items:center;border:1px solid var(--line);border-radius:6px;color:var(--ink);display:inline-flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12.5px;gap:6px;height:28px;padding:0 10px;text-decoration:none;white-space:nowrap;transition:background-color 120ms ease-out}.ds-act:hover{background:var(--surface-2)}.ds-act:after{background:var(--muted);content:'';height:12px;width:12px;mask:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M6 3H3v10h10v-3M9 2h5v5M14 2 7 9'/%3E%3C/svg%3E\") center/contain no-repeat}.ds-act:focus-visible{outline:2px solid var(--accent);outline-offset:1px}"
 		},
 		{
-			"name": "Mat Head and Fold",
+			"name": "Mat",
 			"kind": "custom",
 			"refersTo": "fold-button",
-			"description": "A Mat's head: its mark, name, count and fold button over one sentence; folded, only the head stays.",
-			"html": "<div class=\"ds-mat\"><div class=\"ds-head\"><i class=\"ds-dot\"></i><h2>Queue</h2><i class=\"ds-n\">3</i><button class=\"ds-fold\" aria-expanded=\"true\" aria-label=\"Queue Features\"></button></div><p class=\"ds-sen\">Has the Go. Waits for a free Slot.</p></div><div class=\"ds-mat\"><div class=\"ds-head\"><i class=\"ds-dot ds-merged\"></i><h2>Merged</h2><i class=\"ds-n\">5</i><button class=\"ds-fold\" aria-expanded=\"false\" aria-label=\"Merged Features\"></button></div></div>",
-			"css": ".ds-mat{color:#37352f;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;width:300px;margin-bottom:8px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:#9065b0;border-radius:2px;flex:none;height:10px;width:10px}.ds-merged{background:#37352f;border-radius:50%}.ds-n{color:#66655f;font-size:12px;font-style:normal;font-weight:500}.ds-sen{color:#66655f;font-size:12px;margin:0;padding:0 2px 4px}.ds-fold{align-items:center;background:none;border:1px solid #e9e9e7;border-radius:6px;color:#66655f;cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px}.ds-fold:hover{background:#f7f7f5;color:#37352f}.ds-fold:focus-visible{outline:2px solid #1d76cf;outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}"
+			"description": "A Mat washed in its Standing's hue and edged in it: its mark, name, count pill and fold button over its cards; folded, only the head stays.",
+			"html": "<section class=\"ds-mat\" style=\"--h:var(--purple)\"><div class=\"ds-head\"><i class=\"ds-dot ds-q\"></i><h2>Queue</h2><i class=\"ds-n\">3</i><button class=\"ds-fold\" aria-expanded=\"true\" aria-label=\"Queue Features\"></button></div><article class=\"ds-card\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-say\">1st in line</p></article></section><section class=\"ds-mat\" style=\"--h:var(--ink)\"><div class=\"ds-head\"><i class=\"ds-dot\"></i><h2>Merged</h2><i class=\"ds-n\">5</i><button class=\"ds-fold\" aria-expanded=\"false\" aria-label=\"Merged Features\"></button></div></section>",
+			"css": ".ds-mat{background:color-mix(in oklab,var(--h) var(--wash),var(--bg));border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:12px;padding:8px 10px 10px;width:300px}.ds-head{align-items:center;display:flex;gap:8px;min-height:28px;padding:0 2px}.ds-head h2{font-size:13px;font-weight:600;margin:0}.ds-dot{background:var(--h);border-radius:50%;flex:none;height:10px;width:10px}.ds-q{border-radius:2px}.ds-n{background:color-mix(in oklab,var(--h) 80%,var(--ink));border-radius:9999px;color:var(--on-fill);font-size:12px;font-style:normal;font-weight:600;min-width:20px;padding:1px 7px;text-align:center}.ds-fold{align-items:center;background:var(--bg);border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:6px;color:var(--muted);cursor:pointer;display:inline-flex;height:24px;justify-content:center;margin-left:auto;padding:0;width:24px;transition:border-color 120ms ease-out,color 120ms ease-out}.ds-fold:hover{border-color:var(--h);color:var(--ink)}.ds-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-fold:before{border:solid currentColor;border-width:0 1.5px 1.5px 0;content:'';height:6px;margin-top:-3px;transform:rotate(45deg);width:6px}.ds-fold[aria-expanded=false]:before{margin-top:0;transform:rotate(-45deg)}.ds-card{background:var(--bg);border:1px solid color-mix(in oklab,var(--h) var(--edge),var(--line));border-radius:8px;margin-top:6px;padding:12px 14px}.ds-card:hover{border-color:var(--h)}.ds-card p{margin:0}.ds-who{font-size:14px;font-weight:600}.ds-who b{color:var(--muted);display:block;font-size:12px;font-weight:400;margin-bottom:2px}.ds-say{color:var(--muted);font-size:12px;margin-top:8px!important}"
 		},
 		{
 			"name": "Mat Marks",
@@ -353,60 +450,60 @@
 			"refersTo": "status-mark",
 			"description": "The six Standings' 10px marks, each its own shape: hollow ring, rounded square, half-filled ring, diamond, triangle, disc.",
 			"html": "<span class=\"ds-sm\"><i class=\"ds-k ds-shelf\"></i>Shelf</span><span class=\"ds-sm\"><i class=\"ds-k ds-queue\"></i>Queue</span><span class=\"ds-sm\"><i class=\"ds-k ds-bld\"></i>Building</span><span class=\"ds-sm\"><i class=\"ds-k ds-wait\"></i>Waiting on you</span><span class=\"ds-sm\"><i class=\"ds-k ds-pull\"></i>Pull request</span><span class=\"ds-sm\"><i class=\"ds-k ds-mrg\"></i>Merged</span>",
-			"css": ".ds-sm{align-items:center;color:#37352f;display:inline-flex;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;font-weight:600;gap:8px;margin-right:16px}.ds-k{box-sizing:border-box;display:inline-block;flex:none;height:10px;width:10px}.ds-shelf{border:1.5px solid #787774;border-radius:50%}.ds-queue{background:#9065b0;border-radius:2px}.ds-bld{background:conic-gradient(#337ea9 0 50%,transparent 0);border:1.5px solid #337ea9;border-radius:50%}.ds-wait{background:#956a0a;border-radius:1px;height:8px;transform:rotate(45deg);width:8px}.ds-pull{background:#1d7f52;clip-path:polygon(50% 0,100% 100%,0 100%)}.ds-mrg{background:#37352f;border-radius:50%}"
+			"css": ".ds-sm{align-items:center;color:var(--ink);display:inline-flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-weight:600;gap:8px;margin-right:16px}.ds-k{box-sizing:border-box;display:inline-block;flex:none;height:10px;width:10px}.ds-shelf{border:1.5px solid var(--gray);border-radius:50%}.ds-queue{background:var(--purple);border-radius:2px}.ds-bld{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);border-radius:50%}.ds-wait{background:var(--ask);border-radius:1px;height:8px;transform:rotate(45deg);width:8px}.ds-pull{background:var(--built);clip-path:polygon(50% 0,100% 100%,0 100%)}.ds-mrg{background:var(--ink);border-radius:50%}"
 		},
 		{
-			"name": "Next-Mover Mark",
-			"kind": "custom",
-			"refersTo": "mover-mark",
-			"description": "Who moves next: an Ink disc for the person, a Building Blue hexagon for Nightjar.",
-			"html": "<p class=\"ds-mv ds-you\"><i></i>You</p><p class=\"ds-mv ds-nj\"><i></i>Nightjar</p>",
-			"css": ".ds-mv{align-items:center;color:#37352f;display:flex;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;font-size:12px;font-weight:500;gap:6px;margin:0 0 6px}.ds-mv i{display:inline-block;flex:none;height:10px;width:10px}.ds-you i{background:#37352f;border-radius:50%}.ds-nj i{background:#337ea9;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}"
+			"name": "Building Card",
+			"kind": "card",
+			"refersTo": "card",
+			"description": "A building Feature's card: id over title, the next mover top right, the progress ring leading its step, the Ticket it is on by title, then its Tickets and Steps bar past a Hairline.",
+			"html": "<article class=\"ds-card\" style=\"--h:var(--blue)\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-mvr\"><i></i><span>Nightjar</span></p><p class=\"ds-step\"><svg class=\"ds-ring\" viewBox=\"0 0 14 14\" width=\"14\" height=\"14\" role=\"img\" aria-label=\"2 of 3 Tickets built\"><circle class=\"ds-track\" cx=\"7\" cy=\"7\" r=\"5\"/><circle class=\"ds-done\" cx=\"7\" cy=\"7\" r=\"5\" pathLength=\"100\" stroke-dasharray=\"66.7 100\" transform=\"rotate(-90 7 7)\"/></svg>Ticket #45 (3 of 3), build, round 1 of 3</p><p class=\"ds-tt\">Store the passkey on the account</p><div class=\"ds-eggs\"><i class=\"ds-e\"></i><i class=\"ds-e\"></i><i class=\"ds-e ds-eb\"></i><span class=\"ds-cap\">Tickets, running</span></div></article><article class=\"ds-card\"><p class=\"ds-who\"><b>#51</b><span class=\"ds-untitled\">title not read yet</span></p></article>",
+			"css": ".ds-card{background:var(--bg);border:1px solid color-mix(in oklab,var(--h,var(--ink)) var(--edge),var(--line));border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;margin-bottom:8px;padding:12px 14px;position:relative;width:300px;transition:border-color 120ms ease-out}.ds-card:hover{border-color:var(--h,var(--pending))}.ds-card p{margin:0}.ds-who{font-size:14px;font-weight:600}.ds-who b{color:var(--muted);display:block;font-size:12px;font-weight:400;margin-bottom:2px;padding-right:70px}.ds-untitled{color:var(--muted);font-weight:400}.ds-mvr{align-items:center;display:inline-flex;font-size:12px;gap:5px;position:absolute;right:14px;top:13px}.ds-mvr i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-mvr span{color:var(--muted)}.ds-step{align-items:center;color:var(--muted);display:flex;font-size:12px;gap:6px;margin-top:8px!important}.ds-ring{flex:none}.ds-track{fill:none;stroke:color-mix(in oklab,var(--blue) var(--edge),var(--bg));stroke-width:2}.ds-done{fill:none;stroke:var(--blue);stroke-linecap:round;stroke-width:2}.ds-tt{color:var(--ink);font-size:12.5px;margin-top:2px!important;padding-left:20px}.ds-eggs{align-items:center;border-top:1px solid var(--line);display:flex;gap:4px;margin-top:8px;padding-top:8px}.ds-e{background:var(--built);border-radius:50%;box-sizing:border-box;height:14px;width:14px}.ds-eb{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);box-shadow:inset 0 0 0 1.5px var(--bg)}.ds-cap{color:var(--muted);font-size:12px;margin-left:6px}"
 		},
 		{
 			"name": "Status Marks",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "The four Ticket marks: built, building, needs a person, waiting; shape plus hue.",
+			"description": "The four 14px Ticket marks: built, building, needs a person, waiting; shape plus hue.",
 			"html": "<span class=\"ds-m ds-built\"></span> <span class=\"ds-m ds-building\"></span> <span class=\"ds-m ds-need\"></span> <span class=\"ds-m ds-wt\"></span>",
-			"css": ".ds-m{border-radius:50%;box-sizing:border-box;display:inline-block;height:14px;position:relative;vertical-align:middle;width:14px;margin-right:6px}.ds-built{background:#1d7f52}.ds-built:after{border:solid #fff;border-width:0 1.5px 1.5px 0;content:'';height:6px;left:5px;position:absolute;top:2.5px;transform:rotate(45deg);width:3px}.ds-building{background:conic-gradient(#337ea9 0 50%,transparent 0);border:1.5px solid #337ea9;box-shadow:inset 0 0 0 1.5px #fff}.ds-need{background:#956a0a}.ds-need:before,.ds-need:after{background:#fff;content:'';left:6px;position:absolute;width:2px}.ds-need:before{height:5px;top:3px}.ds-need:after{height:2px;top:9px}.ds-wt{border:1.5px dashed #a3a29e}"
+			"css": ".ds-m{border-radius:50%;box-sizing:border-box;display:inline-block;height:14px;margin-right:6px;position:relative;vertical-align:middle;width:14px}.ds-built{background:var(--built)}.ds-built:after{border:solid var(--on-fill);border-width:0 1.5px 1.5px 0;content:'';height:6px;left:5px;position:absolute;top:2.5px;transform:rotate(45deg);width:3px}.ds-building{background:conic-gradient(var(--blue) 0 50%,transparent 0);border:1.5px solid var(--blue);box-shadow:inset 0 0 0 1.5px var(--bg)}.ds-need{background:var(--ask)}.ds-need:before,.ds-need:after{background:var(--on-fill);content:'';left:6px;position:absolute;width:2px}.ds-need:before{height:5px;top:3px}.ds-need:after{height:2px;top:9px}.ds-wt{border:1.5px dashed var(--pending)}"
 		},
 		{
-			"name": "Feature Card",
-			"kind": "card",
-			"refersTo": "card",
-			"description": "One Feature in a Mat: id over title, the next-mover mark, its Standing in words, then what it says.",
-			"html": "<div class=\"ds-card\"><p class=\"ds-who\"><b>#42</b>Sign in with a passkey</p><p class=\"ds-mvr\"><i></i>You</p><p class=\"ds-now\">Waiting on you</p><p class=\"ds-say\">Needs a person: the Review found 2 issues.</p></div>",
-			"css": ".ds-card{background:#fff;border:1px solid #e9e9e7;border-radius:8px;color:#37352f;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;padding:12px 14px;width:280px}.ds-card:hover{border-color:#a3a29e}.ds-card p{margin:0}.ds-who{font-size:14px;font-weight:600}.ds-who b{color:#66655f;display:block;font-size:12px;font-weight:400;margin-bottom:2px}.ds-mvr{align-items:center;display:flex;font-size:12px;font-weight:500;gap:6px;margin:8px 0 4px!important}.ds-mvr i{background:#37352f;border-radius:50%;height:10px;width:10px}.ds-now{color:#956a0a;font-size:12.5px;font-weight:500}.ds-say{color:#66655f;font-size:12px}"
+			"name": "Next-Mover Mark",
+			"kind": "custom",
+			"refersTo": "mover-mark",
+			"description": "Who moves next: an Ink disc for the person, a Building Blue hexagon for Nightjar, each with a 12px Muted word.",
+			"html": "<p class=\"ds-mv ds-you\"><i></i><span>you</span></p><p class=\"ds-mv ds-nj\"><i></i><span>Nightjar</span></p>",
+			"css": ".ds-mv{align-items:center;color:var(--ink);display:flex;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;font-size:12px;gap:5px;margin:0 0 6px}.ds-mv i{display:inline-block;flex:none;height:10px;width:10px}.ds-mv span{color:var(--muted)}.ds-you i{background:var(--ink);border-radius:50%}.ds-nj i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}"
 		},
 		{
 			"name": "Steps Bar",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "One segment per build stage: passed, passed after a retry, failed, running, not reached, not needed; each form differs by shape as well as hue.",
-			"html": "<ol class=\"ds-bar\"><li class=\"ds-s ds-pass\"></li><li class=\"ds-s ds-retry\"></li><li class=\"ds-s ds-fail\"></li><li class=\"ds-s ds-run\"></li><li class=\"ds-s ds-unr\"></li><li class=\"ds-s ds-nn\"></li></ol>",
-			"css": ".ds-bar{display:flex;gap:2px;list-style:none;margin:0;padding:0}.ds-s{border-radius:2px;box-sizing:border-box;display:inline-block;height:8px;width:18px}.ds-pass{background:#1d7f52}.ds-retry{background:repeating-linear-gradient(135deg,#1d7f52 0 2px,transparent 2px 4px);border:1px solid #1d7f52}.ds-fail{background:linear-gradient(90deg,#c93a3f 0 40%,transparent 40% 60%,#c93a3f 60%)}.ds-run{background:linear-gradient(90deg,#337ea9 0 50%,transparent 50%);border:1px solid #337ea9}.ds-unr{border:1px dashed #a3a29e}.ds-nn{background:linear-gradient(#a3a29e,#a3a29e) center/100% 2px no-repeat}"
+			"description": "One 18 by 8px segment per build stage: passed, passed after a retry, failed, running, stopped by the Preflight, not reached, not needed; each differs by shape as well as hue.",
+			"html": "<ol class=\"ds-bar\"><li class=\"ds-s ds-pass\"></li><li class=\"ds-s ds-retry\"></li><li class=\"ds-s ds-fail\"></li><li class=\"ds-s ds-run\"></li><li class=\"ds-s ds-stop\"></li><li class=\"ds-s ds-unr\"></li><li class=\"ds-s ds-nn\"></li></ol>",
+			"css": ".ds-bar{display:flex;gap:2px;list-style:none;margin:0;padding:0}.ds-s{border-radius:2px;box-sizing:border-box;display:inline-block;height:8px;width:18px}.ds-pass{background:var(--built)}.ds-retry{background:repeating-linear-gradient(135deg,var(--built) 0 2px,transparent 2px 4px);border:1px solid var(--built)}.ds-fail{background:linear-gradient(90deg,var(--fault) 0 40%,transparent 40% 60%,var(--fault) 60%)}.ds-run{background:linear-gradient(var(--blue),var(--blue)) 0 0/50% 100% no-repeat;border:1px solid var(--blue)}.ds-stop{background:linear-gradient(var(--ask),var(--ask)) center/4px 100% no-repeat;border:2px solid var(--ask)}.ds-unr{border:1px dashed var(--pending)}.ds-nn{background:linear-gradient(var(--pending),var(--pending)) center/100% 2px no-repeat}"
 		},
 		{
 			"name": "Drawer Move Box and Track",
 			"kind": "custom",
 			"refersTo": "move-box",
 			"description": "In the drawer: whose move it is on Paper Wash, then where the Feature is among the six Standings.",
-			"html": "<div class=\"ds-move\"><p class=\"ds-who2\"><i></i>Nightjar's move</p><p>Builds it when a Slot is free.</p></div><ol class=\"ds-track\"><li class=\"ds-p\"><i></i>Shelf</li><li class=\"ds-here\"><i></i>Queue</li><li class=\"ds-a\"><i></i>Building</li><li class=\"ds-a\"><i></i>Waiting on you</li><li class=\"ds-a\"><i></i>Pull request</li><li class=\"ds-a\"><i></i>Merged</li></ol>",
-			"css": ".ds-move{background:#f7f7f5;border:1px solid #e9e9e7;border-radius:8px;color:#37352f;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;padding:10px 14px;width:420px}.ds-move p{margin:4px 0}.ds-who2{align-items:center;display:flex;font-size:13.5px;font-weight:600;gap:6px;margin:0 0 2px!important}.ds-who2 i{background:#337ea9;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-track{display:flex;flex-wrap:wrap;font:13px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;gap:6px 16px;list-style:none;margin:10px 0 0;padding:0;width:420px}.ds-track li{align-items:center;color:#66655f;display:inline-flex;gap:6px}.ds-track i{box-sizing:border-box;display:inline-block;height:12px;width:12px}.ds-p i{background:#1d7f52;border-radius:50%}.ds-here{color:#37352f!important;font-weight:600}.ds-here i{background:#1d76cf;border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed #66655f;border-radius:50%}"
+			"html": "<div class=\"ds-move\"><p class=\"ds-who2\"><i></i>Nightjar's move</p><p>Builds it when a Slot is free.</p></div><ol class=\"ds-track\"><li class=\"ds-p\"><i></i>Shelf</li><li class=\"ds-here\" aria-current=\"step\"><i></i>Queue</li><li class=\"ds-a\"><i></i>Building</li><li class=\"ds-a\"><i></i>Waiting on you</li><li class=\"ds-a\"><i></i>Pull request</li><li class=\"ds-a\"><i></i>Merged</li></ol>",
+			"css": ".ds-move{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;padding:10px 14px;width:420px}.ds-move p{margin:4px 0}.ds-who2{align-items:center;display:flex;font-size:13.5px;font-weight:600;gap:6px;margin:0 0 2px!important}.ds-who2 i{background:var(--blue);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);height:10px;width:10px}.ds-track{display:flex;flex-wrap:wrap;font:13px/1.4 var(--sans);font-feature-settings:'tnum' 1;gap:6px 16px;list-style:none;margin:10px 0 0;padding:0;width:420px}.ds-track li{align-items:center;color:var(--muted);display:inline-flex;gap:6px}.ds-track i{box-sizing:border-box;display:inline-block;height:12px;width:12px}.ds-p i{background:var(--built);border-radius:50%}.ds-here{color:var(--ink)!important;font-weight:600}.ds-here i{background:var(--accent);border-radius:2px;transform:rotate(45deg) scale(.85)}.ds-a i{border:1.5px dashed var(--muted);border-radius:50%}"
 		},
 		{
 			"name": "Logbook Entry",
 			"kind": "custom",
 			"refersTo": "status-mark",
-			"description": "A Logbook list entry on hairlines; a dot marks a decision, a ring a Session, an amber disc with a bang a hand-over.",
-			"html": "<ul class=\"ds-book\"><li><time>09:02</time>Go</li><li class=\"ds-ses\"><time>09:14</time><a href=\"#\">Session 57c06cd5</a></li><li class=\"ds-hand\"><time>09:33</time>Handed to a person</li></ul>",
-			"css": ".ds-book{color:#37352f;font:12.5px/1.4 ui-sans-serif,-apple-system,'Segoe UI',sans-serif;list-style:none;margin:0;padding:0}.ds-book li{border-top:1px solid #e9e9e7;padding:8px 0 8px 24px;position:relative}.ds-book li:first-child{border-top:0}.ds-book li:before{background:#787774;border-radius:50%;box-sizing:border-box;content:'';height:6px;left:4px;position:absolute;top:14px;width:6px}.ds-book time{color:#66655f;font-size:12px;margin-right:8px}.ds-book a{color:inherit;text-underline-offset:2px}.ds-book a:focus-visible{outline:2px solid #1d76cf;outline-offset:1px}.ds-ses:before{background:none!important;border:1.5px solid #787774;height:10px!important;left:2px!important;top:12px!important;width:10px!important}.ds-hand:before{background:linear-gradient(#fff,#fff) 6px 3px/2px 5px no-repeat,linear-gradient(#fff,#fff) 6px 9px/2px 2px no-repeat,#956a0a!important;height:14px!important;left:0!important;top:10px!important;width:14px!important}"
+			"description": "A Logbook list entry on hairlines; a dot marks a decision, a ring a Session, an amber disc with a bang a hand-over, a red ring with a cross a decision that did not pass.",
+			"html": "<ul class=\"ds-book\"><li><time>09:02</time>Go</li><li class=\"ds-ses\"><time>09:14</time><a href=\"#\">Session 57c06cd5</a></li><li class=\"ds-hand\"><time>09:33</time>Handed to a person</li><li class=\"ds-fl\"><time>09:41</time>Setup failed</li></ul>",
+			"css": ".ds-book{color:var(--ink);font:12.5px/1.4 var(--sans);list-style:none;margin:0;padding:0}.ds-book li{border-top:1px solid var(--line);padding:8px 0 8px 24px;position:relative}.ds-book li:first-child{border-top:0}.ds-book li:before{background:var(--gray);border-radius:50%;box-sizing:border-box;content:'';height:6px;left:4px;position:absolute;top:14px;width:6px}.ds-book time{color:var(--muted);font-size:12px;margin-right:8px}.ds-book a{color:inherit;text-underline-offset:2px}.ds-book a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.ds-ses:before{background:none!important;border:1.5px solid var(--gray);height:10px!important;left:2px!important;top:15px!important;width:10px!important}.ds-hand:before{background:linear-gradient(var(--on-fill),var(--on-fill)) 6px 3px/2px 5px no-repeat,linear-gradient(var(--on-fill),var(--on-fill)) 6px 9px/2px 2px no-repeat,var(--ask)!important;height:14px!important;left:0!important;top:10px!important;width:14px!important}.ds-fl:before{background:linear-gradient(45deg,transparent 44%,var(--fault) 44% 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--fault) 44% 56%,transparent 56%)!important;border:1.5px solid var(--fault);height:14px!important;left:0!important;top:10px!important;width:14px!important}"
 		}
 	],
 	"narrative": {
 		"northStar": "The Colourful Ledger",
-		"overview": "The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the bar. It reads like a ledger: one card or one line per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from the colour of the region it sits in, its marks and a Standing's words, then reads the text to confirm.\n\nEach Standing owns its hue across a region: a Mat is washed in it, its cards are edged in it, its count is a pill filled with it. A Workflow map's box is washed in the hue of who runs it, and a Logbook part's box in the hue of how it stands. The five state hues and Focus Blue are still the only hues; they are used broadly, not sparingly. Blue for focus and selection stays. The page is dense and glanceable, colourful by Standing and far from a dashboard's chrome: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.\n\nThe same stylesheet draws every page: the Board, the Table and the Overview, the Feature drawer, the Session page and the Logbook page. A person who moves from the Board to a Logbook stays in one tool.",
+		"overview": "The page is one design, drawn on warm paper greys and light or dark by the machine's own scheme: there is no theme to pick and no switch in the bar. It reads like a ledger: one card or one line per Feature, a hairline for every rule, the platform sans at 13px with tabular figures so clocks and tallies hold still on a live update. A person glancing at it learns where each Feature stands, and whose move it is, from the colour of the region it sits in, its marks and a Standing's words, then reads the text to confirm.\n\nEach Standing owns its hue across a region: a Mat is washed in it, its cards are edged in it, its count is a pill filled with it. A Workflow map's box is washed in the hue of who runs it, and a Logbook part's box in the hue of how it stands. The five state hues and Focus Blue are still the only hues; they are used broadly, not sparingly. Blue for focus and selection stays. The page is dense and glanceable, colourful by Standing and far from a dashboard's chrome: it rejects the removed night-shift HUD look, so no banner image, no glow, no corner brackets, no uppercase tracked labels and no coloured left edge.\n\nThe same stylesheet draws every page: Today, the Board, the Table, the Overview and the Fleet, the Feature drawer, the Session page, the Logbook page and the Workflows pages. A person who moves from the Board to a Logbook stays in one tool.",
 		"keyCharacteristics": [
 			"White ground in the light scheme and near-black (#191919) in the dark one, with warm grey surfaces, one hairline colour for every rule",
 			"Six Mats, one per Standing, side by side on a wide Board and stacked with what needs the person first on a narrow one",
@@ -418,12 +515,12 @@
 		"rules": [
 			{
 				"name": "The Hue-Plus-Shape Rule",
-				"body": "State colour never travels alone. A Mat's mark differs in form: a hollow ring (Shelf), a rounded square (Queue), a half-filled ring (Building), a diamond (Waiting on you), a triangle (Pull request), a solid disc (Merged). A Ticket's mark is a green disc with a check (built), a blue half-filled ring (building), an amber disc with a bang (needs a person) or a dashed ring (waiting). The next mover is a disc (you) or a hexagon (Nightjar). A pull request is a dashed ring (draft) or a filled square (published). A Steps-bar segment is solid (passed), hatched (passed after a retry), broken by a gap (failed), half-filled with a ring (running), dashed (not reached) or a thin line (not needed). A Standing's words always come with its mark.",
+				"body": "State colour never travels alone. A Mat's mark differs in form: a hollow ring (Shelf), a rounded square (Queue), a half-filled ring (Building), a diamond (Waiting on you), a triangle (Pull request), a solid disc (Merged). A Ticket's mark is a green disc with a check (built), a blue half-filled ring (building), an amber disc with a bang (needs a person) or a dashed ring (waiting); the card's eggs, the drawer's Tickets, the Overview's current build and the Feature panel's Tickets all draw these same marks, and only a Ticket that needs a person has amber words. The next mover is a disc (you) or a hexagon (Nightjar). A pull request is a dashed ring (draft) or a filled square (published). A Build's state on the Fleet is a rounded square (Queued), a half-filled ring (Building), a diamond (Handed back), a triangle (Draft opened), a ring with a cross (Failed) or a hollow square (Stopped). A Steps-bar segment is solid (passed), hatched (passed after a retry), broken by a gap (failed), half-filled with a ring (running), a bar inside an amber frame (the Preflight stopped the build), dashed (not reached) or a thin line (not needed). A Standing's words always come with its mark.",
 				"section": "colors"
 			},
 			{
 				"name": "The Standing Owns Its Region Rule",
-				"body": "A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row's hover, a map box. A card stays on Paper inside its washed Mat, so text keeps its contrast; text is never set in a light hue on a wash. Hue still never travels alone (Hue-Plus-Shape).",
+				"body": "A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row, a map box. A card stays on Paper inside its washed Mat, so text keeps its contrast; text is never set in a light hue on a wash. Hue still never travels alone (Hue-Plus-Shape).",
 				"section": "colors"
 			},
 			{
@@ -438,7 +535,7 @@
 			},
 			{
 				"name": "The Flat Page Rule",
-				"body": "A card, a Mat, a row, a box and a fold sit on the page with a Hairline and no shadow. Only the modal drawer is lifted.",
+				"body": "A card, a Mat, a row, a box and a fold sit on the page with a Hairline and no shadow. Only the modal drawer is lifted. A scroll-edge fade is not elevation and does not break it.",
 				"section": "elevation"
 			}
 		],
@@ -451,7 +548,7 @@
 			"Do keep every text and state mark at WCAG AA contrast in the light scheme and the dark one.",
 			"Do set sizes from the ramp (11.5, 12, 12.5, 13, 13.5, 14, 16px) and keep tabular figures.",
 			"Do make every control at least 24px tall, 44px under `pointer: coarse`, and show Focus Blue's 2px ring on keyboard focus.",
-			"Do honour `prefers-reduced-motion`: the live blip switches off."
+			"Do honour `prefers-reduced-motion`: the live blip, a card's landing, a count's pulse, the ring's sweep, the drawer's slide, the ring's running arc (hidden), a running Step's shuttle, the ring round a Logbook's part in flight, a map detail's entrance, a fold's height and a chevron's turn all stop; colour changes stay. The reduced-motion rules are the stylesheet's last line, so they outrank every rule that moves."
 		],
 		"donts": [
 			"Don't add a banner, a glow, corner brackets, a grid texture or any HUD framing; that look is removed.",
