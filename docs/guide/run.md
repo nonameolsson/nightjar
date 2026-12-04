@@ -12,7 +12,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    | Command           | What it does                                                     |
    | ----------------- | ---------------------------------------------------------------- |
-   | `nightjar 42`     | Builds Feature 42 now.                                           |
+   | `nightjar build 42` | Builds Feature 42 now.                                           |
    | `nightjar --once` | Builds the oldest Feature in your Queue, then stops.             |
    | `nightjar --watch`| Builds your Queue, oldest first, and keeps looking every 2 minutes. Leave it running overnight. |
 
