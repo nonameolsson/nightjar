@@ -3058,17 +3058,54 @@ const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : do
 const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
 const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
 if (next > 0) toEnd();
+// a fold's count of its calls, as the server's tallyHtml writes it
+const tally = (fold) => {
+	const counts = new Map();
+	for (const call of fold.querySelectorAll('li.call')) counts.set(call.dataset.tool, (counts.get(call.dataset.tool) || 0) + 1);
+	let n = 0;
+	const each = [];
+	for (const [name, c] of counts) { n += c; each.push(c === 1 ? name : name + ' ×' + c); }
+	const summary = fold.querySelector('summary');
+	const failed = fold.querySelectorAll('li.out.failed').length;
+	summary.textContent = n === 0 ? 'Output' : n + ' tool ' + (n === 1 ? 'call' : 'calls') + ' ';
+	if (n > 0) {
+		const small = document.createElement('small');
+		small.textContent = each.join(', ');
+		summary.append(small);
+	}
+	if (failed > 0) {
+		const em = document.createElement('em');
+		em.textContent = failed + ' failed';
+		summary.append(' ', em);
+	}
+};
+// a move's mark, as the server's moveMark gives it
+const mark = (move) => {
+	move.classList.toggle('failed', move.querySelector('li.out.failed') !== null);
+	move.classList.toggle('changed', !move.classList.contains('failed') && move.querySelector('li.call.change') !== null);
+};
+// calls that came before the Coding agent next spoke belong to the move already on the page
+const join = (before) => {
+	const cont = before ? before.nextElementSibling : null;
+	if (!cont || !cont.classList.contains('cont')) return;
+	const work = cont.querySelector('details.calls');
+	const into = before.querySelector('details.calls');
+	if (into) { into.querySelector('ol').append(...work.querySelector('ol').children); tally(into); }
+	else before.append(work);
+	cont.remove();
+	mark(before);
+};
 const follow = () => {
 	const source = new EventSource(panels.dataset.events + '?from=' + next);
 	source.onmessage = (e) => {
 		const got = JSON.parse(e.data);
 		const stay = atEnd();
 		if (got.head !== shown) { head.innerHTML = got.head; shown = got.head; }
-		if (got.items !== '') log.insertAdjacentHTML('beforeend', got.items);
+		if (got.items !== '') { const before = log.lastElementChild; log.insertAdjacentHTML('beforeend', got.items); join(before); }
 		next = got.next;
 		none.hidden = log.children.length > 0;
 		if (stay) toEnd();
-		if (got.done) { ended = true; source.close(); }
+		if (got.done) { ended = true; log.classList.remove('live'); source.close(); }
 	};
 	// a dropped stream is asked for again from the line the page has reached, never from the one it was drawn with
 	source.onerror = () => {
@@ -3164,15 +3201,77 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+// A tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
+function toolName(text: string): string {
+	const at = text.indexOf(': ');
+	return at === -1 ? text : text.slice(0, at);
+}
+
+// The tools whose call changes a file in the worktree: a move with one is marked as Done's green disc.
+const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+
+// How a move is marked in the log's gutter, in the Logbook's marks: a red ring with a cross where a call failed, a green disc where it changed a file, else a grey dot. The move the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
+function moveMark(calls: readonly SessionView['lines'][number][]): string {
+	if (calls.some((c) => c.failed === true)) return ' failed';
+	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
+		return ' changed';
+	return '';
+}
+
+// What a fold of tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
+function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
+	const counts = new Map<string, number>();
+	for (const call of calls) {
+		if (call.kind !== 'tool') continue;
+		const name = toolName(call.text);
+		counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	const n = [...counts.values()].reduce((a, b) => a + b, 0);
+	const failed = calls.filter((c) => c.failed === true).length;
+	const bad = failed === 0 ? '' : ` <em>${String(failed)} failed</em>`;
+	if (n === 0) return `Output${bad}`;
+	const each = [...counts]
+		.map(([name, c]) => escape(c === 1 ? name : `${name} ×${String(c)}`))
+		.join(', ');
+	return `${String(n)} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>${bad}`;
+}
+
+function callItem(line: SessionView['lines'][number]): string {
+	if (line.kind === 'tool') {
+		const name = toolName(line.text);
+		const rest = line.text.slice(name.length + 2);
+		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
+		return `<li class="call${change}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
+	}
+	// a failure that printed nothing has nothing to unfold
+	if (line.text === '')
+		return '<li class="out failed"><span>Failed <small>no output</small></span></li>';
+	const count = line.text.split('\n').length;
+	const lines = `<small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small>`;
+	if (line.failed === true) {
+		return `<li class="out failed"><details><summary>Failed ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
+	}
+	return `<li class="out"><details><summary>Output ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
+}
+
+// The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
 function transcriptItems(lines: SessionView['lines']): string {
-	return lines
-		.map((line) => {
-			const text = escape(line.text);
-			if (line.kind === 'text') return `<li class="text"><p>${text}</p></li>`;
-			if (line.kind === 'tool') return `<li class="tool">${text}</li>`;
-			const count = line.text.split('\n').length;
-			return `<li class="result"><details><summary>Result <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${text}</pre></details></li>`;
+	const moves: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	for (const line of lines) {
+		const last = moves.at(-1);
+		if (line.kind === 'text') moves.push({ text: line.text, calls: [] });
+		else if (last === undefined) moves.push({ text: null, calls: [line] });
+		else last.calls.push(line);
+	}
+	return moves
+		.map(({ text, calls }) => {
+			// the Coding agent may answer in a right-to-left language: its words take their own direction
+			const said = text === null ? '' : `<p dir="auto">${escape(text)}</p>`;
+			const work =
+				calls.length === 0
+					? ''
+					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
+			return `<li class="say${text === null ? ' cont' : ''}${moveMark(calls)}">${said}${work}</li>`;
 		})
 		.join('');
 }
@@ -3208,15 +3307,15 @@ export function sessionPage(
 	if (!live) {
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
-			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
+			`${head}${open}<h2 class="part">What the Coding agent did</h2>${transcriptHtml(session.lines)}`,
 			links
 		);
 	}
-	const log = `<ol class="log" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
+	const log = `<ol class="log live" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div>${open}<h2 class="part">Transcript</h2>${log}`,
+		`<div id="session-head">${head}</div>${open}<h2 class="part">What the Coding agent did</h2>${log}`,
 		links,
 		{
 			events: `/sessions/${session.id}/events`,

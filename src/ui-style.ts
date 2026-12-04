@@ -381,14 +381,50 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .book .run dl > div:first-child + div::before { content: none; }
 .book .run dl > div { display: flex; }
 .book .run dt, .book .run dl > div:first-child { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
-.log { margin: 8px 0 0; }
-.log li { overflow-wrap: anywhere; padding: 4px 0; }
-.log p { margin: 0; }
-.log .tool { background: var(--surface-2); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); padding: 3px 10px; }
-.log .result { padding-left: 10px; }
-.log summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
+.log { margin: 4px 0 0; }
+.log li { overflow-wrap: anywhere; }
+.log > li { padding: 10px 0; }
+.log > li + li { border-top: 1px solid var(--line); }
+.log > li.say { --mk: var(--gray); --mk-bg: var(--bg); padding-inline-start: 22px; position: relative; }
+.log > li.say.changed { --mk: var(--built); }
+.log.live > li.say:last-child { --mk: var(--blue); }
+.log > li.say.failed { --mk: var(--fault); }
+.log > li.say::before { background: var(--mk); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; inset-inline-start: 7px; position: absolute; top: 20px; translate: -50% -50%; width: 6px; }
+[dir="rtl"] .log > li.say::before { translate: 50% -50%; }
+.log > li.say.changed::before { height: 10px; width: 10px; }
+.log.live > li.say:last-child:not(.failed)::before { background: conic-gradient(var(--mk) 0 50%, transparent 0); border: 1.5px solid var(--mk); box-shadow: inset 0 0 0 1.5px var(--mk-bg); height: 11px; width: 11px; }
+.log > li.say.failed::before { background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat, linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat; border: 1.5px solid var(--mk); height: 11px; width: 11px; }
+/* in a forced palette the marks keep their shapes in the system's text colour; the fold's words still say which failed or changed a file */
+@media (forced-colors: active) {
+	.log > li.say, .log > li.say.changed, .log.live > li.say:last-child, .log > li.say.failed { --mk: CanvasText; --mk-bg: Canvas; }
+	.log > li.say::before { forced-color-adjust: none; }
+}
+.log .say > p { line-height: 1.5; margin: 0; max-width: 72ch; text-wrap: pretty; }
+/* words in a right-to-left language read in their own direction but keep to the page's side, by their mark */
+.log [dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
+.log .calls { margin-top: 2px; }
+.log .say.cont > .calls { margin-top: 0; }
+.log summary { align-items: center; color: var(--muted); column-gap: 6px; cursor: pointer; display: inline-flex; flex-wrap: wrap; font-size: 12px; list-style: none; min-height: 24px; }
+.log summary::-webkit-details-marker { display: none; }
+.log summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: rotate(-45deg); width: 5px; }
+.log details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.log summary:hover { color: var(--ink); }
+.log summary small { font-size: inherit; }
+.log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: 6px; }
+.log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.log pre { max-height: 24rem; }
+.log .calls > ol { margin: 2px 0 4px; padding-inline-start: 13px; }
+.log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
+.log .call b { color: var(--ink); font-weight: 600; }
+.log .call.change b { color: var(--built); }
+.log .out { padding-inline-start: 13px; }
+.log .out > span { align-items: center; display: inline-flex; font-size: 11.5px; gap: 6px; min-height: 20px; }
+.log .out > span small { color: var(--muted); font-size: inherit; }
+.log .out.failed > span { color: var(--fault); }
+.log .out summary { font-size: 11.5px; min-height: 20px; }
+.log pre { margin: 2px 0 6px; max-height: 24rem; }
+.log .out.failed summary { color: var(--fault); }
+.log .out.failed pre { background: color-mix(in oklab, var(--fault) var(--tint), var(--bg)); border-color: color-mix(in oklab, var(--fault) var(--edge), var(--bg)); color: var(--ink); }
 .book { margin: 12px 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }
@@ -792,7 +828,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
