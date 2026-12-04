@@ -104,7 +104,7 @@ function titleOf(feature: string, recorded: string | null, input: FleetInput): s
 	return input.titles?.get(feature) ?? idText(feature);
 }
 
-// What is wrong with a Building Build: Stuck (it has written no Logbook entry and no log line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
+// What is wrong with a Building Build: Stuck (it has written no Logbook entry and no Transcript line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
 export type Trouble = 'stuck' | 'costly';
 
 const TROUBLE_WORDS: Readonly<Record<Trouble, string>> = { stuck: 'Stuck', costly: 'Costly' };
@@ -150,8 +150,8 @@ function ordered(lines: readonly Line[]): Line[] {
 // The words of a trouble's tooltip: static between events, so the page does not change with the clock
 function troubleTitle(t: Trouble, b: Build, input: FleetInput): string {
 	if (t === 'stuck')
-		return `No Logbook entry or log line for ${elapsed(input.limits.stuckMs)} or more`;
-	return `The running work has cost about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap, the Session in flight estimated from its log: more than ${String(Math.round(input.limits.costlyShare * 100))}%`;
+		return `No Logbook entry or Transcript line for ${elapsed(input.limits.stuckMs)} or more`;
+	return `The running work has cost about ${dollars(b.sessionUsd ?? 0)} of its ${dollars(b.capUsd ?? 0)} cap, the Session in flight estimated from its Transcript: more than ${String(Math.round(input.limits.costlyShare * 100))}%`;
 }
 
 // A Build's state with its mark, and a trouble beside it with a mark of its own shape and its word, so no trouble is told by its hue alone

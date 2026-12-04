@@ -1,4 +1,4 @@
-// One headless `claude -p` session, run restricted on Nightjar's own settings; every line it prints is kept in its log.
+// One headless `claude -p` session, run restricted on Nightjar's own settings; every line it prints is kept in its Transcript.
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -282,7 +282,7 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			end({
 				kind: 'stopped',
 				costUsd: 0,
-				why: `its log could not be written: ${fault.message}`,
+				why: `its Transcript could not be written: ${fault.message}`,
 				failure: 'lasting'
 			})
 		);

@@ -255,7 +255,7 @@ export interface PreflightRequest extends Work {
 export interface RetroRequest {
 	readonly kind: 'retro';
 	readonly sessionId: string;
-	// the main checkout, whose .factory/logs/ holds the transcripts it reads
+	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;

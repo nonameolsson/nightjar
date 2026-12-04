@@ -1,7 +1,7 @@
-// `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir and a fake Tracker, to work on the page without a run.
+// `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir kept per scenario, and a fake Tracker, to work on the page without a run.
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -22,6 +22,7 @@ import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom } from '../src/ui-tracker.js';
+import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 
 const SCENARIOS = [
 	'building',
@@ -37,6 +38,7 @@ const SCENARIOS = [
 	'off',
 	'shelf',
 	'preflight-stopped',
+	'long-session',
 	// PROTOTYPE (cause labels on Your move): one card per cause, with the variant bar
 	'causes'
 ] as const;
@@ -78,8 +80,23 @@ if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
 	process.exit(code);
 }
 
-const root = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
-mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+// Serving, the mock root is one folder per scenario, kept across restarts so a file added by hand under .factory/logs/ stays: each start empties the rest and writes it again, as the ledger and the Logbook only append. `--get` reads a fresh folder of its own and removes it.
+const kept = get === undefined;
+const root = kept
+	? join(tmpdir(), 'nightjar-ui-dev', scenario)
+	: mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
+const logs = join(root, '.factory', 'logs');
+mkdirSync(logs, { recursive: true });
+// everything but the path down to .factory/logs/
+const empty = (dir: string, keep: string) => {
+	for (const name of readdirSync(dir)) {
+		if (name !== keep) rmSync(join(dir, name), { recursive: true, force: true });
+	}
+};
+if (kept) {
+	empty(root, '.factory');
+	empty(join(root, '.factory'), 'logs');
+}
 // placeholder repo names only: scripts/leak-check.ts rejects a real one
 // two Workflows for the Workflows page (/workflows): one with Steps at both points, the default, and one that writes a note
 writeFileSync(
@@ -271,11 +288,20 @@ if (scenario === 'preflight-stopped' || scenario === 'causes') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed
+// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result.
 function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
 	const lines = steps.flatMap(([text, command, output = 'ok']) => {
-		const call = { type: 'tool_use', name: 'Bash', input: { command } };
-		const result = { type: 'tool_result', tool_use_id: 't', content: `$ ${command}\n${output}` };
+		const edit = command.startsWith('edit ') ? command.slice(5) : null;
+		const call =
+			edit === null
+				? { type: 'tool_use', name: 'Bash', input: { command } }
+				: { type: 'tool_use', name: 'Edit', input: { file_path: edit } };
+		const result = {
+			type: 'tool_result',
+			tool_use_id: 't',
+			content: edit === null ? `$ ${command}\n${output}` : output,
+			is_error: /FAIL|error|fatal/.test(output)
+		};
 		return [
 			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
 			{ type: 'assistant', message: { content: [call] } },
@@ -300,9 +326,10 @@ transcript('s-271-1', [
 	],
 	[
 		'The page size cut the selection; selecting across pages.',
-		'npm test -- table',
-		' Tests  42 passed'
+		'edit src/table.ts',
+		'The file src/table.ts has been updated.'
 	],
+	['Running the table specs again.', 'npm test -- table', ' Tests  42 passed'],
 	['Committing Ticket 1.', 'git commit -m "Bulk edit: select rows"']
 ]);
 transcript('s-271-2', [
@@ -855,7 +882,8 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
-	scenario === 'conflict-fix'
+	scenario === 'conflict-fix' ||
+	scenario === 'long-session'
 )
 	tracker.add({ id: '272', title: 'Custom <views>', assignees: ['ann'], signals: ['working'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
@@ -874,7 +902,8 @@ if (
 	scenario === 'conflict-fix' ||
 	scenario === 'fleet' ||
 	scenario === 'many-repos' ||
-	scenario === 'sweep'
+	scenario === 'sweep' ||
+	scenario === 'long-session'
 ) {
 	const log = (name: string, texts: readonly string[]) =>
 		writeFileSync(
@@ -885,7 +914,7 @@ if (
 				)
 				.join('\n')
 		);
-	// the Session in flight: its text, its tool calls and what they printed
+	// the Session in flight: its text, its Tool calls and what they printed
 	transcript('dev', [
 		['Reading the views list and its spec.', 'cat src/views.ts'],
 		[
@@ -893,7 +922,12 @@ if (
 			'npm test -- views',
 			' FAIL  src/views.spec.ts > lists views by name\n  expected "Mine" before "Team"\n Tests  1 failed | 18 passed'
 		],
-		['Sorting by name, not by date.', 'npm test -- views', ' Tests  19 passed (19)'],
+		[
+			'Sorting by name, not by date.',
+			'edit src/views.ts',
+			'The file src/views.ts has been updated.'
+		],
+		['Running the views specs again.', 'npm test -- views', ' Tests  19 passed (19)'],
 		['The list renders; now the share links.', 'npm run lint', '0 problems']
 	]);
 	transcript('s-272-1', [
@@ -905,6 +939,11 @@ if (
 			'[nightjar/272 a1b2c3d] Custom views: models'
 		]
 	]);
+	// `long-session`: the same two Sessions as Claude Code writes them, the running one and Ticket 1's, ended
+	if (scenario === 'long-session') {
+		writeFileSync(join(logs, 'dev.jsonl'), streamJson('dev', RUNNING, false));
+		writeFileSync(join(logs, 's-272-1.jsonl'), streamJson('s-272-1', FINISHED, true));
+	}
 	// the build in flight writes its Logbook as it goes: open /features/272 to watch it
 	const building = (minutes: number, entry: Decision & Place) =>
 		logbook.write({ at: ago(minutes), feature: '272', ...entry });
@@ -1305,7 +1344,7 @@ const ui = await startUi({
 });
 const stop = async (code: number) => {
 	await ui.close();
-	rmSync(root, { recursive: true, force: true });
+	if (!kept) rmSync(root, { recursive: true, force: true });
 	for (const dir of siblings) rmSync(dir, { recursive: true, force: true });
 	process.exit(code);
 };

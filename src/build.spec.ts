@@ -3667,7 +3667,7 @@ describe('a comment that stands on its own when a person is needed', () => {
 			expect(comment).toContain('said it built this Ticket but changed no file');
 		});
 
-		it('with no transcript and no stack trace on the Tracker', async () => {
+		it('with no Transcript and no stack trace on the Tracker', async () => {
 			const world = makeWorld();
 			world.acts['2'] = 'fail';
 			world.acts['3'] = 'ask';
