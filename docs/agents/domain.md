@@ -20,7 +20,7 @@ An issue, a spec or a ticket cites an ADR by its path on `origin/main`, so write
 
 ## When a grilling settles
 
-A grilling that settles a decision worth an ADR writes it now, numbered one past the highest on `origin/main`, as a docs-only pull request, before `/to-spec`; the spec and its Tickets then cite it by path. Then it hands off to `/to-spec`, then `/to-tickets`. Both run only when the person types them, so name them when the frontier empties.
+A grilling that settles a decision worth an ADR writes it now, numbered one past the highest on `origin/main`, as a docs-only pull request, before `/to-spec`; the spec and its Tickets then cite it by path. A grilling that settles into a Feature then hands off to `/to-spec`, then `/to-tickets`. Both run only when the person types them, so name them when the frontier empties. One that settles into a small change ends with that change as a pull request, once the person confirms.
 
 ## File structure
 

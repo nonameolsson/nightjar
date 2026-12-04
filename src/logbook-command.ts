@@ -218,7 +218,7 @@ export function sessionPrint(
 	return lines;
 }
 
-// Transcript lines as printed, with the tool results only in full.
+// Transcript lines as printed, with the tool results only in full; a result the tool reported as an error says Failed.
 function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
 	return all
 		.filter((l) => full || l.kind !== 'result')
@@ -227,7 +227,9 @@ function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
 				? [l.text]
 				: l.kind === 'tool'
 					? [`  ${l.text}`]
-					: ['  Result:', indent(l.text, '    ')]
+					: l.failed === true
+						? ['  Failed:', ...(l.text === '' ? [] : [indent(l.text, '    ')])]
+						: ['  Result:', indent(l.text, '    ')]
 		);
 }
 
