@@ -204,22 +204,33 @@ export interface SessionView {
 	readonly lines: readonly SessionLine[];
 }
 
-// A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no transcript.
+// A Session from what was read of it: the ledger's entries (of any Session; the Session's own are kept) and its transcript's rendered lines.
+export function sessionFromReads(
+	root: string,
+	id: string,
+	entries: readonly Entry[],
+	lines: readonly SessionLine[]
+): SessionView {
+	return {
+		id,
+		runs: entries
+			.filter((e) => e.session === id)
+			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
+		lines
+	};
+}
+
+// A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no transcript. The ledger is read before the transcript, so a line written as the Session ends is not missed.
 export function readSession(root: string, id: string): SessionView | null {
 	if (!isSessionId(id)) return null;
+	const entries = readEntries(ledgerPath(root));
 	let text: string;
 	try {
 		text = readFileSync(join(logsPath(root), `${id}.jsonl`), 'utf8');
 	} catch {
 		return null;
 	}
-	return {
-		id,
-		runs: readEntries(ledgerPath(root))
-			.filter((e) => e.session === id)
-			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
-		lines: renderSession(text.split('\n'), 'full')
-	};
+	return sessionFromReads(root, id, entries, renderSession(text.split('\n'), 'full'));
 }
 
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.

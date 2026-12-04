@@ -15,7 +15,6 @@ import {
 	isSessionId,
 	listLogbooks,
 	readLogbook,
-	readSession,
 	sessionsOfItems,
 	sessionSummary,
 	type FeatureTotal,
@@ -60,12 +59,14 @@ import {
 import { copyCommandForSession } from './session-copy.js';
 import { NO_WEEK } from './last-week.js';
 import {
+	pidAlive,
 	readFactory,
 	unendedRuns,
 	type BuildView,
 	type Completed,
 	type FactoryView
 } from './status-reader.js';
+import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
 	Doing,
 	FeaturePull,
@@ -76,7 +77,7 @@ import type {
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
-import { featureStart, sessionGoing } from './status.js';
+import { featureStart } from './status.js';
 import type { Measures } from './measures.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import {
@@ -3125,19 +3126,6 @@ function transcriptHtml(lines: SessionView['lines']): string {
 
 const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
 
-// A Session is followed while the run is going, a build's step in status.json names it, and the ledger has no line for it from that step's start on: a fix round resumes a Session the ledger already has a line for, and a Session no build names (a run killed mid-Session and started again) has ended.
-export function sessionFollowing(session: SessionView | null, view: FactoryView): boolean {
-	return (
-		session !== null &&
-		running(view) &&
-		sessionGoing(
-			view.status,
-			session.id,
-			session.runs.map((r) => Date.parse(r.at))
-		)
-	);
-}
-
 // What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
@@ -3189,14 +3177,13 @@ export interface SessionUpdate {
 	readonly done: boolean;
 }
 
-// The update for a followed Session from line `from`; `session` null is a transcript that is no longer on this machine.
+// The update for a followed Session, whose lines are those added since line `from`; `followed` null is a transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
 export function sessionUpdate(
-	session: SessionView | null,
-	view: FactoryView,
+	followed: Followed | null,
 	from: number,
 	links: Links = NO_LINKS
 ): SessionUpdate {
-	if (session === null) {
+	if (followed === null) {
 		return {
 			head: '<header><h1>Session not found</h1></header><p class="empty">There is no transcript for this Session on this machine.</p>',
 			from,
@@ -3205,12 +3192,12 @@ export function sessionUpdate(
 			done: true
 		};
 	}
-	const live = sessionFollowing(session, view);
+	const live = followed.state === 'going';
 	return {
-		head: sessionHead(session, links, live),
+		head: sessionHead(followed.session, links, live),
 		from,
-		items: transcriptItems(session.lines.slice(from)),
-		next: session.lines.length,
+		items: transcriptItems(followed.lines),
+		next: followed.cursor.given,
 		done: !live
 	};
 }
@@ -3757,20 +3744,23 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 	// A followed Session's stream: the lines added since it last sent, from line `from` on, and then nothing once the ledger has its line or the run has stopped. Each stream keeps its own place, so its key is its own.
 	let followers = 0;
-	// the links and run state of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
+	// the links of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
 	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
-	const viewAt = (at: string) => (at === o.root ? factoryNow() : factoryAt(at));
-	const followSession = (res: ServerResponse, id: string, from: number, at = o.root) => {
-		let sent = from;
+	// whether the run's process is alive, which a followed Session asks; the machine's own answer unless a spec passes one
+	const pidIsAlive = o.alive ?? pidAlive;
+	const streamSession = (res: ServerResponse, id: string, from: number, at = o.root) => {
+		// the lines the page was drawn up to; the step's start is fixed by the first read that finds a build naming the Session
+		let cursor: FollowCursor = { start: null, given: from };
 		let previous = '';
 		let shown: string | null = null;
 		let done = false;
 		const render = () => {
 			if (done) return previous;
-			const update = sessionUpdate(readSession(at, id), viewAt(at), sent, linksAt(at));
+			const followed = followSession(at, id, cursor, pidIsAlive);
+			const update = sessionUpdate(followed, cursor.given, linksAt(at));
+			if (followed !== null) cursor = followed.cursor;
 			// nothing new: the line sent last again, which is not sent twice
 			if (!update.done && update.items === '' && update.head === shown) return previous;
-			sent = update.next;
 			shown = update.head;
 			done = update.done;
 			previous = JSON.stringify(update);
@@ -3976,30 +3966,37 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			// a Session of the Home repo, else of another repo the run builds in, whose Logbook links to it; a Session id is the run's own and names one Session wherever it ran
 			let at = o.root;
-			let session = readSession(o.root, id);
-			for (const r of session === null ? (o.repos?.() ?? []) : []) {
+			let followed = followSession(o.root, id, null, pidIsAlive);
+			for (const r of followed === null ? (o.repos?.() ?? []) : []) {
 				if (r.root === o.root) continue;
-				session = readSession(r.root, id);
-				if (session === null) continue;
+				followed = followSession(r.root, id, null, pidIsAlive);
+				if (followed === null) continue;
 				at = r.root;
 				break;
 			}
 			if (events !== undefined) {
-				if (session === null) {
+				if (followed === null) {
 					res.writeHead(404).end();
 				} else {
 					// the line the page was drawn up to, from which the stream goes on
 					const from = Number(searchOf(req.url).get('from'));
-					followSession(res, id, Number.isInteger(from) && from > 0 ? from : 0, at);
+					streamSession(res, id, Number.isInteger(from) && from > 0 ? from : 0, at);
 				}
 				return;
 			}
 			const links = linksAt(at);
-			const live = sessionFollowing(session, viewAt(at));
-			html(res, session === null ? 404 : 200, live);
+			const live = followed?.state === 'going';
+			html(res, followed === null ? 404 : 200, live);
 			let page: string;
-			if (session === null) page = noSessionPage(id, links);
-			else page = sessionPage(session, links, live, copyCommandForSession(at, session));
+			if (followed === null) page = noSessionPage(id, links);
+			else {
+				page = sessionPage(
+					followed.session,
+					links,
+					live,
+					copyCommandForSession(at, followed.session)
+				);
+			}
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();
