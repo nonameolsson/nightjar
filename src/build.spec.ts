@@ -101,6 +101,7 @@ import {
 	type OpenWorktree
 } from './worktree.js';
 import { baseRuns, type BaseRuns } from './base-run.js';
+import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
@@ -2304,6 +2305,36 @@ describe('buildFeature', () => {
 				expect.objectContaining({ ticket: '3', shared: true })
 			]);
 			expect(stops(world)).toEqual([]);
+		});
+
+		it('opens one report Feature for a red base, however many Tickets and Features it passes, and closes it on a green base', async () => {
+			const world = makeWorld();
+			second(world);
+			let head = BASE;
+			const report = reportBaseRuns(world.baseRuns, {
+				tracker: world.tracker,
+				codeHost: world.host,
+				repo: 'o/app',
+				branch: 'main',
+				base: { head: () => Promise.resolve(head), contains: (a, of) => Promise.resolve(a === of) },
+				say: () => undefined
+			});
+			red(world, failingTest('other', '1.0s', OTHER));
+			await buildFeature(deps(world), setup(world), '1');
+			await buildFeature(deps(world), setup(world), '4');
+			await report.settled();
+			const reports = () =>
+				[...world.tracker.items.values()].filter((i) => i.body.includes(BASE_RED_MARKER));
+			expect(reports()).toHaveLength(1);
+			expect(reports()[0]?.body).toContain(BASE);
+			expect(reports()[0]?.body).toContain(OTHER_TEST);
+			expect(reports()[0]?.signals).toEqual([]);
+
+			// the base moves on and runs green: the store records it, and the report is closed
+			head = 'origin/main@1';
+			await world.baseRuns.of(head, () => Promise.resolve({ base: head, outcome: 'green' }));
+			await report.settled();
+			expect(reports().map((i) => i.open)).toEqual([false]);
 		});
 
 		it('runs the fix rounds on tests the base passes, and tells the Session the base passes them', async () => {

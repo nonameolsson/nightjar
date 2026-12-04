@@ -32,6 +32,7 @@ const LONE_METHODS = [
 	'shelf',
 	'statusNote',
 	'closeFeature',
+	'rewriteFeature',
 	'account'
 ] as const satisfies readonly (keyof Tracker)[];
 

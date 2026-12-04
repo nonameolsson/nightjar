@@ -1583,6 +1583,8 @@ export class FakeAzureDevOps {
 			return refusal(404, `TF401232: Work item ${String(id)} does not exist.`);
 		if (!Array.isArray(body)) throw fault('a patch is a list of operations');
 		const fields = { ...item.fields };
+		let description: string | undefined;
+		let markdown = false;
 		for (const op of body as { op?: unknown; path?: unknown; value?: unknown }[]) {
 			const dependency = op.op === 'add' && op.path === '/relations/-' ? relation(op.value) : null;
 			if (dependency?.rel === PREDECESSOR) {
@@ -1626,11 +1628,38 @@ export class FakeAzureDevOps {
 				fields['System.State'] = op.value;
 				// Azure DevOps stamps the date its own rules set when an item reaches a completed state
 				fields['Microsoft.VSTS.Common.ClosedDate'] ??= this.tick();
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/fields/System.Title' &&
+				typeof op.value === 'string' &&
+				op.value.trim() !== ''
+			) {
+				fields['System.Title'] = op.value;
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/fields/System.Description' &&
+				typeof op.value === 'string'
+			) {
+				description = op.value;
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/multilineFieldsFormat/System.Description'
+			) {
+				markdown = typeof op.value === 'string' && op.value.toLowerCase() === 'markdown';
 			} else {
 				throw fault(`a patch Nightjar may not send: ${JSON.stringify(op)}`);
 			}
 		}
-		this.items.set(id, { ...this.get(id), rev: item.rev + 1, fields });
+		// a description is stored as its format says: Markdown is kept as Azure DevOps keeps it, else as it came
+		if (description !== undefined) {
+			fields['System.Description'] = markdown ? storedMarkdown(description) : description;
+		}
+		this.items.set(id, {
+			...this.get(id),
+			rev: item.rev + 1,
+			fields,
+			...(description === undefined ? {} : { markdown })
+		});
 		this.touch(id);
 		return json(200, this.render(this.get(id), undefined, false));
 	}

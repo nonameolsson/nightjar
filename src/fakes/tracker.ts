@@ -331,6 +331,12 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		return Promise.resolve();
 	};
 
+	// rewrites the title and body in place, and nothing else
+	rewriteFeature = (id: ItemId, { title, body }: ItemText): Promise<void> => {
+		this.put({ ...this.get(id), title, body });
+		return Promise.resolve();
+	};
+
 	// the Feature's Status note as it reads now, if it has one
 	note = (id: ItemId): string | undefined => statusNoteOf(this.get(id).comments, this.person)?.body;
 

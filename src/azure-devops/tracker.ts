@@ -527,6 +527,21 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		});
 	}
 
+	// The title and description only, written as Markdown as `create` writes them; the state, the tags and the assignee stay as they are.
+	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
+		const n = String(workItem(id));
+		await this.api.call(`rewrite work item ${n}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [
+				{ op: 'add', path: '/fields/System.Title', value: title },
+				{ op: 'add', path: '/fields/System.Description', value: body },
+				{ op: 'add', path: '/multilineFieldsFormat/System.Description', value: 'Markdown' }
+			],
+			contentType: 'application/json-patch+json'
+		});
+	}
+
 	reference(id: ItemId): TicketReference {
 		return { id, text: `AB#${String(workItem(id))}` };
 	}
