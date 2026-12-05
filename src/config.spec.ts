@@ -875,6 +875,77 @@ describe('workflows', () => {
 		expect(refusal()).toContain(said);
 	});
 
+	describe('capture', () => {
+		const served = (capture: unknown, more: object = {}) => ({
+			...VALID,
+			ports: { count: 1, env: ['WEB_PORT'] },
+			workflows: { ui: { steps: [step], serve: 'npm run dev', capture, ...more } }
+		});
+
+		it('loads capture with its defaults, and no changed', () => {
+			write(served({}));
+			expect(loadConfig(root).workflows?.ui?.capture).toEqual({
+				paths: [],
+				viewports: [
+					{ name: 'desktop', width: 1280, height: 800 },
+					{ name: 'phone', width: 390, height: 844 }
+				]
+			});
+		});
+
+		it('loads the paths, viewports and changed globs it names', () => {
+			const capture = {
+				paths: ['/', '/settings?tab=a'],
+				viewports: [{ name: 'tablet-2', width: 820, height: 1180 }],
+				changed: ['src/ui/**', 'src/**/*.css']
+			};
+			write(served(capture));
+			expect(loadConfig(root).workflows?.ui?.capture).toEqual(capture);
+		});
+
+		it.each([
+			[{ paths: ['settings'] }, 'paths.0: a page is a path'],
+			[{ paths: ['//evil.example'] }, 'paths.0: a page is a path'],
+			[{ paths: ['/a b'] }, 'paths.0: a page is a path'],
+			[{ paths: ['/a\tb'] }, 'paths.0: a page is a path'],
+			[{ changed: [] }, 'changed: list a glob at least'],
+			[{ changed: [' '] }, 'changed.0: a glob is empty'],
+			[{ changed: ['/src/**'] }, "changed.0: a glob is relative to the repo's root"],
+			[{ viewports: [] }, 'viewports: list a viewport at least'],
+			[{ viewports: [{ name: 'Phone', width: 390, height: 844 }] }, 'viewports.0.name: '],
+			[{ viewports: [{ name: 'p', width: 199, height: 844 }] }, 'viewports.0.width: '],
+			[{ viewports: [{ name: 'p', width: 390, height: 4001 }] }, 'viewports.0.height: '],
+			[{ viewports: [{ name: 'p', width: 390.5, height: 844 }] }, 'viewports.0.width: '],
+			[
+				{
+					viewports: [
+						{ name: 'p', width: 390, height: 844 },
+						{ name: 'p', width: 400, height: 844 }
+					]
+				},
+				'viewports: a viewport name is used twice'
+			],
+			[{ video: true }, ': Unrecognized key: "video"']
+		])('refuses capture %j, naming the field', (capture, said) => {
+			write(served(capture));
+			expect(refusal()).toContain(
+				`factory.json: workflows.ui.capture${said.startsWith(':') ? '' : '.'}${said}`
+			);
+		});
+
+		it('refuses capture without serve, naming the Workflow', () => {
+			write({ ...VALID, workflows: { ui: { steps: [step], capture: {} } } });
+			expect(refusal()).toContain('factory.json: workflows.ui.capture: capture needs serve');
+		});
+
+		it('refuses capture on a note Workflow, naming the Workflow', () => {
+			write(served({}, { steps: [], prompt: 'p', output: 'note' }));
+			expect(refusal()).toContain(
+				'factory.json: workflows.ui.capture: a Workflow with output "note" builds no app'
+			);
+		});
+	});
+
 	it('loads a Step whose prompt is an @file inside the repo', () => {
 		write({
 			...VALID,
