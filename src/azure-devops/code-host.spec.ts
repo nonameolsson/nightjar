@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { NightjarDraft, Pull } from '../code-host.js';
+import type { CodeHost, NightjarDraft, Pull } from '../code-host.js';
 import { withFooter } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
@@ -562,5 +562,17 @@ describe('AzureReposCodeHost.releaseState', () => {
 		const pull = await open('factory/1-a');
 		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
 		expect(await host.releaseState(pull)).toBe('not yet');
+	});
+});
+
+describe('AzureReposCodeHost.commitChecks', () => {
+	it('is left out, so a caller reads a commit as one it cannot tell the checks of', () => {
+		const api = new AzureDevOpsApi('contoso', tokens(), world().request);
+		const host: CodeHost = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'work items' },
+			noGit
+		);
+		expect(typeof host.commitChecks).toBe('undefined');
 	});
 });

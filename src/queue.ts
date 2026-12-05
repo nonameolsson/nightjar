@@ -3,8 +3,11 @@ import {
 	askAPerson,
 	conflictsHandedOver,
 	featureOfBody,
+	handedEnd,
 	handedOver,
+	letGo,
 	noteTickets,
+	payOwedWrites,
 	payRateLimit,
 	rateLimitPause,
 	type ConflictFixOutcome,
@@ -19,9 +22,10 @@ import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-ho
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
-import { faultStep, feedbackLimitStep } from './next-step.js';
+import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
-import { noteFor, type Logbook } from './logbook.js';
+import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
+import { owedOf } from './owed.js';
 import { markPublished, readyToPublish } from './publish.js';
 import {
 	manyRepos,
@@ -32,7 +36,10 @@ import {
 	sweepNeverBuilt,
 	type RepoReach
 } from './repo-line.js';
-import type { Signal, SignalNames } from './signals.js';
+import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } from './signals.js';
+import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
+import { pidAlive } from './status-reader.js';
+import { lastRunOf, strandedOf, type LoggedRun } from './stranded.js';
 import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
 import {
 	waitingTickets,
@@ -41,7 +48,7 @@ import {
 	type TicketCounts,
 	type WaitingItem
 } from './status.js';
-import type { ItemId, Tracker } from './tracker.js';
+import { statusNoteOf, type ItemId, type Tracker } from './tracker.js';
 import { why } from './say.js';
 import type { Newer } from './stale.js';
 import type { PortLease } from './ports.js';
@@ -69,7 +76,7 @@ export interface QueueDeps {
 	readonly person: string;
 	// the repos the run builds in, as a Feature's `**Repo:**` line names them, read afresh on each look: a Feature whose line names another repo is skipped, and so is one with no line where the run builds in more than one. Left out when the Code host names no repo, which skips none.
 	readonly reach?: () => RepoReach;
-	// where a skipped Feature's reason is written; left out, it is said alone
+	// the Logbook a skipped Feature's reason is written to, and the writes the run owes a Feature are recorded in and made again from on each tick; left out, a skip is said alone, and a write the Tracker refuses is said and not kept
 	readonly logbook?: Logbook;
 	// `say` is the Slot's own, which marks each line with the Feature's id when the run holds several Slots; `portEnv` is the block of ports the Slot claimed for this work, when the repo reserves ports
 	readonly build: (feature: Named, say: Say, portEnv?: PortEnv) => Promise<FeatureOutcome>;
@@ -96,6 +103,14 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
+	readonly alive?: (pid: number) => boolean;
+	// this run's own process id, which a Logbook start naming it cannot be a live run of: an earlier run's pid came round again; left out, no pid is taken for this run's
+	readonly pid?: number;
+	// the pid status.json named when this run began, the run's before it: it judges a run whose Logbook start names no process
+	readonly lastPid?: number | null;
+	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
+	readonly branchPushed?: (branch: string) => Promise<boolean>;
 }
 
 export interface PublishPass {
@@ -231,15 +246,18 @@ async function publishNext(
 	}
 }
 
-// Hands a Feature back to a person after a fault: the claim and the Go off, needs info on, and a new comment and the Status note naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help. The stack trace is in the Logbook, never here.
-// A paused build puts the Go back before it pushes, so a fault after that would otherwise build it again on every pass.
+// Writes a Feature's Logbook entries, or nothing where the run has no Logbook.
+const noteOf = (deps: Pick<QueueDeps, 'logbook' | 'now'>, feature: ItemId): Note | undefined =>
+	deps.logbook === undefined ? undefined : noteFor(deps.logbook, feature, deps.now);
+
+// Hands a Feature back to a person after a fault: the Status note and a new comment naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help, needs info on, and the Go and the claim off, working last. A write the Tracker refuses is owed: the Logbook says so and the run makes it on its next tick. The stack trace is in the Logbook, never here.
+// The Go comes off, so a fault on a Feature that carries it is not built again on every pass.
 export async function handBack(
 	deps: QueueDeps,
 	feature: Named,
 	fault: unknown,
 	startedAt?: string
 ): Promise<void> {
-	const { tracker } = deps;
 	const { id, title } = feature;
 	const reason = why(fault);
 	const at = fault instanceof BuildFault ? fault : null;
@@ -259,27 +277,23 @@ export async function handBack(
 		...(startedAt === undefined ? {} : { startedAt }),
 		...(next === undefined ? {} : { next })
 	});
-	try {
-		await tracker.removeSignal(id, 'working');
-		await tracker.removeSignal(id, 'go');
-		await tracker.addSignal(id, 'needsInfo');
-		await askAPerson(
-			deps,
-			{ id },
-			{
-				ask: faultAsk({
-					fault,
-					place: at?.place ?? null,
-					pull: at?.pull ?? null,
-					next: next ?? []
-				}),
-				tickets: at?.tickets ?? [],
-				session: at?.session ?? null
-			}
-		);
-	} catch {
-		// the Tracker itself may be the fault
-	}
+	// a Rate limit on the Tracker is owed as a refusal is, with every write after it: the hand-back has no pause to leave them to, and the next tick makes them
+	await letGo(
+		deps,
+		{ id },
+		handedEnd(id, 'needsInfo', {
+			ask: faultAsk({
+				fault,
+				place: at?.place ?? null,
+				pull: at?.pull ?? null,
+				next: next ?? []
+			}),
+			tickets: at?.tickets ?? [],
+			session: at?.session ?? null
+		}),
+		noteOf(deps, id),
+		{ owesRateLimit: true }
+	);
 }
 
 // What the Status note of a Feature lists when a Rate limit stopped its build before the build knew its Tickets.
@@ -384,6 +398,109 @@ export async function cannotClaim(
 	return `#${id} is skipped: ${other}. ${fix}`;
 }
 
+// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose local Logbook has a run that never ended is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
+export async function takeInStranded(deps: QueueDeps): Promise<void> {
+	const { logbook } = deps;
+	if (logbook?.features === undefined) return;
+	const live = deps.alive ?? pidAlive;
+	// this run has taken nothing yet, so a run whose start names this process is an earlier one whose pid came round again
+	const alive = (pid: number) => pid !== deps.pid && live(pid);
+	let me: string | null = null;
+	for (const id of logbook.features()) {
+		const entries = logbook.read(id) ?? [];
+		const run = lastRunOf(entries);
+		if (run === null || run.endedAt !== null) continue;
+		try {
+			me ??= await deps.tracker.me();
+			await takeIn(deps, { id, entries, run }, { alive, me, logbook });
+		} catch (fault) {
+			if (fault instanceof RateLimit) throw fault;
+			deps.say(`#${id}: could not take in the run that ended without an outcome: ${why(fault)}`);
+		}
+	}
+}
+
+// The state the Feature's Status note says, null with no note or one whose headline cannot be read.
+async function noteStateOf(
+	deps: Pick<QueueDeps, 'tracker' | 'now'>,
+	id: ItemId,
+	me: string
+): Promise<NoteState | null> {
+	if (deps.tracker.statusNote === undefined) return null;
+	const found = statusNoteOf(await deps.tracker.comments(id), me);
+	if (found === undefined) return null;
+	return readStatusNote(found.body, deps.now().toISOString()).current?.state ?? null;
+}
+
+// One Feature whose last local run never ended: repaired when `strandedOf` says it is Stranded, else left as it is.
+async function takeIn(
+	deps: QueueDeps,
+	of: { readonly id: ItemId; readonly entries: readonly LogbookEntry[]; readonly run: LoggedRun },
+	o: { readonly alive: (pid: number) => boolean; readonly me: string; readonly logbook: Logbook }
+): Promise<void> {
+	const { tracker } = deps;
+	const { id, entries, run } = of;
+	const { assignees, signals, parent } = await tracker.standing(id);
+	if (parent !== undefined || !assignees.some((a) => samePerson(a, deps.person))) return;
+	const note = signals.includes('working') ? null : await noteStateOf(deps, id, o.me);
+	const pushed =
+		run.branch === null || deps.branchPushed === undefined
+			? false
+			: await deps.branchPushed(run.branch);
+	const stranded = strandedOf({
+		lastRun: { ...run, pid: run.pid ?? deps.lastPid ?? null, pushed },
+		alive: o.alive,
+		tracker: { signals, note }
+	});
+	if (stranded === null) return;
+	const feature = await tracker.feature(id);
+	const built = new Set(
+		entries.flatMap((e) => (e.kind === 'ticketBuilt' && e.ticket !== undefined ? [e.ticket] : []))
+	);
+	const tickets = noteTickets(feature, await tracker.tickets(id), built);
+	const pull = entries.findLast((e) => e.kind === 'pullOpened');
+	const session = run.entries.findLast((e) => e.session !== undefined)?.session ?? null;
+	const next = strandedStep(deps.signals ?? DEFAULT_SIGNAL_NAMES);
+	const left =
+		run.branch === null
+			? 'Nothing was pushed.'
+			: pushed
+				? `Its branch \`${run.branch}\` was pushed as the run left it.`
+				: `Nothing it left on \`${run.branch}\` since that branch's last push was pushed: it stays on the machine that ran it, and the next build goes on from it there.`;
+	const log = noteFor(o.logbook, id, deps.now);
+	await letGo(
+		deps,
+		{ id },
+		handedEnd(id, 'needsInfo', {
+			ask: {
+				sentence: strandedSentence(stranded.startedAt),
+				cause: `It stopped before it said how the Feature stands, and the next run found it still taken. The last thing it recorded: ${stranded.reason}. ${left}`,
+				...(pull?.kind === 'pullOpened' ? { pull: { url: pull.url } } : {}),
+				next
+			},
+			tickets,
+			session
+		}),
+		log
+	);
+	deps.status.happened({
+		kind: 'needs-info',
+		feature: id,
+		ticket: null,
+		why: `the run that took it ended without an outcome: ${stranded.reason}`,
+		next
+	});
+	log({
+		kind: 'stranded',
+		started: stranded.startedAt,
+		why: stranded.reason,
+		pushed: stranded.pushed
+	});
+	deps.say(
+		`#${id}: the run that took it at ${clock(new Date(stranded.startedAt))} ended without an outcome (${stranded.reason}); handed back with needs info`
+	);
+}
+
 // The Features waiting on the person, each with the Signal it carries; the last answer when the Tracker fails, so a bad poll does not empty the panel.
 async function readWaitingFeatures(
 	deps: QueueDeps,
@@ -478,8 +595,27 @@ interface Owing {
 
 const payOwing = (deps: QueueDeps, feature: ItemId, { pause, note }: Owing, until: string) =>
 	note === null
-		? deps.tracker.removeSignal(feature, 'working')
-		: payRateLimit(deps, feature, pause, note, until);
+		? letGo(deps, { id: feature }, { signal: null, note: null }, noteOf(deps, feature))
+		: payRateLimit(deps, feature, pause, note, until, noteOf(deps, feature));
+
+// Makes the writes the Logbook says the run owes the Features in `suspects`, those not in `busy`: each in the order letting go makes them, working last. A Feature owed nothing leaves `suspects`. A Rate limit is thrown, for the run to pause on.
+async function payLogged(
+	deps: QueueDeps,
+	suspects: Set<ItemId>,
+	busy: ReadonlySet<ItemId>
+): Promise<void> {
+	const { logbook } = deps;
+	if (logbook === undefined) return;
+	for (const id of [...suspects]) {
+		if (busy.has(id)) continue;
+		const owed = owedOf(logbook.read(id) ?? []);
+		if (owed === null) {
+			suspects.delete(id);
+			continue;
+		}
+		await payOwedWrites(deps, { id }, owed, noteFor(logbook, id, deps.now));
+	}
+}
 
 // `nightjar <id>`: the Rate limit that stopped the build is waited out, then what its pause owes the Feature is written, so it is left with the Go and not with working, which only a person could clear. A Rate limit on those writes is waited out in turn. A person's stop ends the wait, and writes nothing.
 async function waitOutRateLimit(deps: QueueDeps, feature: ItemId, owing: Owing): Promise<void> {
@@ -515,7 +651,7 @@ const isRed = ({ checks, body }: NightjarDraft) =>
 const isConflicting = (draft: NightjarDraft) =>
 	draft.conflicts === 'yes' && !conflictsHandedOver(draft.body);
 
-// The oldest draft a revisit pass may take: one `wanted` picks, no person engaged, its body naming a Feature assigned to the person that holds no Signal.
+// The oldest draft a revisit pass may take: one `wanted` picks, no person engaged, its body naming a Feature assigned to the person that holds no Signal (a stray ready counts as none).
 async function nextDraft(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
 	listed: readonly NightjarDraft[],
@@ -535,7 +671,8 @@ async function nextDraft(
 		if (busy.has(feature)) continue;
 		try {
 			const { assignees, signals } = await deps.tracker.standing(feature);
-			if (!assignees.some((a) => samePerson(a, deps.person)) || signals.length > 0) continue;
+			if (!assignees.some((a) => samePerson(a, deps.person)) || featureSignals(signals).length > 0)
+				continue;
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${feature} of ${draft.pull.url}: ${why(fault)}`);
@@ -654,12 +791,17 @@ export function featureExit(got: FeatureOutcome | null): number {
 	return got !== null && FEATURE_GOOD_ENDS.includes(got.kind) ? 0 : 1;
 }
 
-// `nightjar <id>`: the Feature's red draft fixed, or null when the pass is off or that Feature has none to fix, so the Feature is built as today. `portEnv` is the block of ports the caller claimed for it.
+// `nightjar <id>`, the first thing it does: the machine's Stranded Features taken in, as every run that takes work takes them in first (a fault in that is said, and the command goes on), then the Feature's red draft fixed, or null when the pass is off or that Feature has none to fix, so the Feature is built as today. `portEnv` is the block of ports the caller claimed for it.
 export async function fixNamed(
 	deps: QueueDeps,
 	id: ItemId,
 	portEnv?: PortEnv
 ): Promise<PullFixOutcome | null> {
+	try {
+		await takeInStranded(deps);
+	} catch (fault) {
+		deps.say(`could not take in the Stranded Features: ${why(fault)}`);
+	}
 	const pass = deps.pullChecks;
 	if (pass === undefined) return null;
 	const got = await revisit(deps, pass, new Set(), id, portEnv);
@@ -1022,6 +1164,37 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	// --once: whether a Slot found no block of ports, which ends a run that took nothing
 	const blocked = { ports: false };
 
+	// the Features whose Logbook may say the run owes them a write: those with a Logbook when the run starts, which an earlier run may have left owing, and each whose work ended since
+	const suspects = new Set<ItemId>(deps.logbook?.features?.() ?? []);
+	// Makes the writes owed, before any Slot takes work. A Rate limit pauses --watch as any other does; --once says it and leaves the writes owed. Any other fault ends --once, and --watch says it and tries again on the next tick.
+	const payTick = async () => {
+		if (run.pausing !== null || run.fault !== null || stop?.aborted === true) return;
+		try {
+			await payLogged(deps, suspects, new Set(running.keys()));
+		} catch (error) {
+			if (error instanceof RateLimit && !once) pauseAll(rateLimitPause(error));
+			else if (once && !(error instanceof RateLimit)) run.fault = { error };
+			else deps.say(`could not make the writes owed: ${why(error)}`);
+		}
+	};
+
+	// whether the Stranded Features are still to be taken in: once, before any Slot takes work
+	let strandedLeft = true;
+	// Takes in the Stranded Features. A Rate limit pauses --watch, which takes them in once the pause ends; --once says it and goes on, as does a fault of any other kind.
+	const strandedTick = async () => {
+		if (!strandedLeft || run.pausing !== null || stop?.aborted === true) return;
+		try {
+			await takeInStranded(deps);
+		} catch (error) {
+			if (error instanceof RateLimit && !once) {
+				pauseAll(rateLimitPause(error));
+				return;
+			}
+			deps.say(`could not take in the Stranded Features: ${why(error)}`);
+		}
+		strandedLeft = false;
+	};
+
 	const start = (work: Work, lease: PortLease | null) => {
 		taken += 1;
 		const say = slots > 1 ? slotSay(work.feature, deps.say) : deps.say;
@@ -1031,6 +1204,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			.run(say, lease?.env)
 			.then(async (end) => {
 				running.delete(work.feature);
+				suspects.add(work.feature);
 				deps.status.finished(work.feature);
 				if (end.code === null) taken -= 1;
 				else code = Math.max(code, end.code);
@@ -1057,6 +1231,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 			})
 			.catch((error: unknown) => {
 				running.delete(work.feature);
+				suspects.add(work.feature);
 				deps.status.finished(work.feature);
 				run.fault ??= { error };
 			})
@@ -1136,6 +1311,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	};
 
 	for (;;) {
+		await strandedTick();
+		await payTick();
 		await fill();
 		const stopped = stop?.aborted === true;
 		if (running.size === 0 && (run.pausing === null || stopped)) {
@@ -1183,6 +1360,12 @@ export async function buildNamed(
 	// the daily limit and the plan's usage limit end the command at once; a Rate limit ends within the hour
 	if (outcome?.kind === 'paused' && outcome.rateLimit === true) {
 		await waitOutRateLimit(deps, id, { pause: outcome, note: outcome.owed ?? NOTHING_LISTED });
+	}
+	// the one command has no next tick: what its build left owed is made now, once
+	try {
+		await payLogged(deps, new Set([id]), new Set());
+	} catch (fault) {
+		deps.say(`#${id}: could not make the writes it is owed: ${why(fault)}`);
 	}
 	waiting.tell(rest, outcome, { id, title });
 	return outcome;

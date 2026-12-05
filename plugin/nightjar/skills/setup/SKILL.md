@@ -70,7 +70,7 @@ Done when `doctor FEATURE` exits 0 and `nightjar doctor` lists the Feature.
 
 Tell the person the build takes a few minutes, bills their Claude plan (or the API key, with `--use-api-key`), and works in a worktree of its own outside their checkout.
 
-Run `nightjar --once` as a background command, and read its output until it exits. It builds the oldest Feature assigned to the person that carries the Go. When they have another such Feature, run `nightjar FEATURE` with this one's reference instead. Report the draft pull request's link from its output.
+Run `nightjar --once` as a background command, and read its output until it exits. It builds the oldest Feature assigned to the person that carries the Go. When they have another such Feature, run `nightjar build FEATURE` with this one's reference instead. Report the draft pull request's link from its output.
 
 When it hands a Ticket back (the check stayed red, or the Ticket needs info), give the person the Next step Nightjar posted on the Feature or Ticket, word for word, and how to give the Go again. Do not run it again yourself.
 

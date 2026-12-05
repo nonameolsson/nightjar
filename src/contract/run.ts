@@ -1,6 +1,7 @@
 // Runs the contract suites with no test runner, so an installed Nightjar can check a repo's own Adapter.
 import { assignContract } from './assign.js';
 import type { ContractCase } from './case.js';
+import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness, type CodeHostSubject } from './code-host.js';
 import { feedbackContract } from './feedback.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
@@ -14,6 +15,7 @@ import { featureWriterContract } from './feature-writer.js';
 import { trackerContract, type TrackerHarness, type TrackerSubject } from './tracker.js';
 import { shelfContract } from './shelf.js';
 import { statusNoteContract } from './status-note.js';
+import { closeFeatureContract } from './close-feature.js';
 import { sourcesContract } from './sources.js';
 import { ticketCountsContract } from './ticket-counts.js';
 import { waitingOnContract } from './waiting-on.js';
@@ -78,6 +80,7 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 	counts: boolean;
 	shelves: boolean;
 	notes: boolean;
+	closes: boolean;
 }> {
 	let subject: TrackerSubject;
 	try {
@@ -90,7 +93,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			assigns: false,
 			counts: false,
 			shelves: false,
-			notes: false
+			notes: false,
+			closes: false
 		};
 	}
 	try {
@@ -101,7 +105,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			assigns: typeof subject.tracker.assign === 'function',
 			counts: typeof subject.tracker.ticketCounts === 'function',
 			shelves: typeof subject.tracker.shelf === 'function',
-			notes: typeof subject.tracker.statusNote === 'function'
+			notes: typeof subject.tracker.statusNote === 'function',
+			closes: typeof subject.tracker.closeFeature === 'function'
 		};
 	} finally {
 		await subject.close?.();
@@ -111,7 +116,7 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 // Whether the Code host has `method`; a harness that cannot build one has failed every case already.
 async function hasMethod(
 	harness: CodeHostHarness,
-	method: 'nightjarDrafts' | 'publish' | 'botPulls' | 'pullState' | 'postReview'
+	method: 'nightjarDrafts' | 'publish' | 'botPulls' | 'pullState' | 'postReview' | 'commitChecks'
 ): Promise<boolean> {
 	let subject: CodeHostSubject;
 	try {
@@ -147,7 +152,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, and the Review threads suite when it has postReview.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, and the commit checks suite when it has commitChecks.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = harnessOf(exports, 'trackerHarness');
 	const codeHost = harnessOf(exports, 'codeHostHarness');
@@ -178,6 +183,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		}
 		if (has.notes) {
 			suites.push(await runSuite('Tracker Status note', statusNoteContract, tracker as never));
+		}
+		if (has.closes) {
+			suites.push(await runSuite('Tracker close Feature', closeFeatureContract, tracker as never));
 		}
 	}
 	if (codeHost !== undefined) {
@@ -210,6 +218,11 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 		if (await hasMethod(codeHost as CodeHostHarness, 'postReview')) {
 			suites.push(
 				await runSuite('Code host Review threads', reviewThreadsContract, codeHost as never)
+			);
+		}
+		if (await hasMethod(codeHost as CodeHostHarness, 'commitChecks')) {
+			suites.push(
+				await runSuite('Code host commit checks', commitChecksContract, codeHost as never)
 			);
 		}
 	}

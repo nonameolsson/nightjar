@@ -1,7 +1,7 @@
-// One rendering of a Session's transcript (`.factory/logs/<session>.jsonl`, the Coding agent's stream-json) for every view.
+// One rendering of a Session's Transcript (`.factory/logs/<session>.jsonl`, the Coding agent's stream-json) for every view.
 import { z } from 'zod';
 
-// summary: the Coding agent's text and one line per tool call; full: each tool result as well
+// summary: the Coding agent's text and one line per Tool call; full: each tool result as well
 export type SessionMode = 'summary' | 'full';
 
 // `refused`: a tool call the Session's settings refused, as the transcript's `result` line lists it in `permission_denials`; absent otherwise, and on every line of a Session still running, which has no `result` line yet
@@ -9,14 +9,16 @@ export interface SessionLine {
 	readonly kind: 'text' | 'tool' | 'result';
 	readonly text: string;
 	readonly refused?: true;
+	// a result the tool reported as an error (a command that exited non-zero, an edit that did not apply); set only when true
+	readonly failed?: true;
 }
 
-// a tool call is cut to this many characters so it stays one line
+// a Tool call is cut to this many characters so it stays one line
 const CALL_MAX = 200;
 // a tool result is cut to this many characters
 const RESULT_MAX = 2000;
 
-// The argument that says most about a tool call, the first of these that the call has.
+// The argument that says most about a Tool call, the first of these that the call has.
 const MAIN_ARGUMENTS = [
 	'command',
 	'file_path',
@@ -39,7 +41,10 @@ const ToolUse = z.looseObject({
 	name: z.string(),
 	input: z.record(z.string(), z.unknown()).optional()
 });
-const ToolResult = z.looseObject({ content: z.unknown().optional() });
+const ToolResult = z.looseObject({
+	content: z.unknown().optional(),
+	is_error: z.boolean().optional()
+});
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -122,13 +127,16 @@ function shown(raw: string, mode: SessionMode, refused: ReadonlySet<string>): Se
 		} else if (type === 'user' && block.type === 'tool_result') {
 			const got = ToolResult.safeParse(block);
 			const text = got.success ? resultText(got.data.content).trim() : '';
-			if (text !== '') out.push({ kind: 'result', text: cut(text, RESULT_MAX) });
+			const failed = got.success && got.data.is_error === true;
+			// an empty result says nothing, but an empty failure still says the call failed
+			if (text === '' && !failed) continue;
+			out.push({ kind: 'result', text: cut(text, RESULT_MAX), ...(failed ? { failed } : {}) });
 		}
 	}
 	return out;
 }
 
-// What a view shows of a transcript, in order. A line that does not parse, or a kind this does not know, is skipped. A tool call the `result` line lists as refused is marked so.
+// What a view shows of a Transcript, in order. A line that does not parse, or a kind this does not know, is skipped. A tool call the `result` line lists as refused is marked so.
 export function renderSession(
 	lines: readonly string[],
 	mode: SessionMode = 'summary'

@@ -19,7 +19,7 @@ const transcript = [
 ];
 
 describe('renderSession', () => {
-	it('summary shows the text and one line per tool call, with its main argument', () => {
+	it('summary shows the text and one line per Tool call, with its main argument', () => {
 		expect(renderSession(transcript)).toEqual([
 			{ kind: 'text', text: 'Reading the marks module.' },
 			{ kind: 'tool', text: 'Read: src/marks.ts' },
@@ -43,7 +43,7 @@ describe('renderSession', () => {
 		]);
 	});
 
-	it('cuts a tool call to one line', () => {
+	it('cuts a Tool call to one line', () => {
 		const command = `cat <<EOF\n${'x'.repeat(500)}\nEOF`;
 		const [line] = renderSession([assistant(tool('Bash', { command }))]);
 		expect(line?.text).not.toContain('\n');
@@ -99,6 +99,26 @@ describe('renderSession', () => {
 			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } })
 		];
 		expect(renderSession(running)).toEqual([{ kind: 'tool', text: 'Bash: npm test' }]);
+	});
+
+	it('marks a result the tool reported as an error, and only that one', () => {
+		const lines = renderSession(
+			[
+				user({ ...result('exit code 1\n1 failed'), is_error: true }),
+				user({ ...result('3 passed'), is_error: false }),
+				user(result('ok')),
+				// an empty result is skipped, but an empty failure still says the call failed
+				user({ ...result(''), is_error: false }),
+				user({ ...result(''), is_error: true })
+			],
+			'full'
+		);
+		expect(lines).toEqual([
+			{ kind: 'result', text: 'exit code 1\n1 failed', failed: true },
+			{ kind: 'result', text: '3 passed' },
+			{ kind: 'result', text: 'ok' },
+			{ kind: 'result', text: '', failed: true }
+		]);
 	});
 
 	it('skips a line that does not parse, and a kind it does not know', () => {

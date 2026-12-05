@@ -1,4 +1,4 @@
-// What a running Session has cost so far, estimated from the usage its stream log reports, over temporary log files.
+// What a running Session has cost so far, estimated from the usage its Transcript reports, over temporary Transcripts.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

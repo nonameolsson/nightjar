@@ -33,16 +33,19 @@ export { waitingOnContract } from './contract/waiting-on.js';
 export { ticketCountsContract } from './contract/ticket-counts.js';
 export { shelfContract } from './contract/shelf.js';
 export { statusNoteContract } from './contract/status-note.js';
+export { closeFeatureContract } from './contract/close-feature.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';
 export { botPullsContract } from './contract/bot-pulls.js';
 export { pullStateContract } from './contract/pull-state.js';
 export { reviewThreadsContract } from './contract/review-threads.js';
+export { commitChecksContract } from './contract/commit-checks.js';
 export type {
 	BotPull,
 	ChangeRequest,
 	CodeHost,
+	CommitCheckState,
 	ConflictState,
 	DraftRequest,
 	DraftsListing,

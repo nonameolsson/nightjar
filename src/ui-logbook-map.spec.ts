@@ -98,6 +98,26 @@ describe('a Ticket that needed a Quick round', () => {
 		]);
 	});
 
+	it('keeps a Base run decision in its Ticket, which goes on to be built', () => {
+		const based = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({
+				kind: 'baseRun',
+				base: 'abc',
+				outcome: 'red',
+				tests: ['src/a.spec.ts > one'],
+				verdicts: [{ test: 'src/a.spec.ts > one', on: 'base' }],
+				shared: false,
+				ticket: '1'
+			}),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		expect(shape(based)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 4 }
+		]);
+	});
+
 	it('shows a running check re-run in its Ticket', () => {
 		const live: Building = {
 			kind: 'building',
@@ -194,6 +214,36 @@ describe('the parts of a build on its Logbook page', () => {
 		const about = aboutCard(rounds, (at) => at.slice(11, 16));
 		expect(about).toContain('Review round <span>× 2</span>');
 		expect(about).not.toContain('reviewRound');
+	});
+
+	it('keeps a Ticket’s Takes, their judge Session and the pick in the Ticket’s part', () => {
+		const take = (k: number): Decision & Place => ({
+			kind: 'take',
+			take: k,
+			of: 2,
+			model: null,
+			outcome: 'green',
+			rounds: 0,
+			lines: 1,
+			branch: `nightjar/9-take-1-${String(k)}`,
+			ticket: '1'
+		});
+		const takes = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision(take(1)),
+			session(),
+			decision(take(2)),
+			session({ kind: 'judge', outcome: 'picked take 2', costUsd: 0.5 }),
+			decision({ kind: 'picked', take: 2, rule: 'judge', reason: 'It does it all.', ticket: '1' }),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({ kind: 'ticketStarted', ticket: '2' }),
+			session({ ticket: '2' })
+		);
+		expect(shape(takes)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 8 },
+			{ name: 'Ticket #2', state: 'neutral', said: 'started', visits: 1, items: 2 }
+		]);
 	});
 
 	describe('a Review of two axes', () => {
@@ -508,8 +558,8 @@ describe('the run card', () => {
 			decision({ kind: 'ticketStarted', ticket: '1' }),
 			decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' })
 		);
-		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed to a person');
-		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed to a person');
+		const line = standingLine(partsOf(handed, null), handed, null, () => 'Handed back');
+		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed back');
 		expect(line).not.toContain('Waiting on a person');
 	});
 
@@ -519,9 +569,9 @@ describe('the run card', () => {
 			decision({ kind: 'ticketStarted', ticket: '1' }),
 			decision({ kind: 'handed', to: 'needsInfo', why: 'asked', ticket: '1' })
 		);
-		const said = () => 'Handed to a person';
+		const said = () => 'Handed back';
 		const line = standingLine(partsOf(handed, null), handed, null, said, '', answer);
-		expect(line).toMatch(/Handed to a person<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
+		expect(line).toMatch(/Handed back<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
 		// a build still going, or one whose pull request opened, has no Answer to give
 		expect(standingLine(partsOf(whole(), null), whole(), null, said, '', answer)).not.toContain(
 			'Answer'

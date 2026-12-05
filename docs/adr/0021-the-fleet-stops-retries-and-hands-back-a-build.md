@@ -12,3 +12,9 @@ So the Fleet has three actions on a Build, each the person's own press. **Stop**
 ## Consequences
 
 The page now accepts writes on localhost, so it must refuse a request from another site. Stop needs a way for the page to reach the run that holds the Slot.
+
+## Naming
+
+The buttons are labelled **Give the Go** (first written as Retry) and **Take over** (first written as Hand back), because Retry already means a Step or Session retry and Hand back reads as the person handing the work to Nightjar, when Nightjar is the one that hands back. The Build's state keeps the word Handed back. The text above keeps the names it was decided under.
+
+Give the Go and Take over are offered only on a Feature's latest Build, as they act on the Feature and not on the Build, and never on a Feature whose pull request has merged. Take over stays on a Draft opened Build: a Feature that needs a person is left alone by Nightjar, so it is how a person keeps a draft for themselves.

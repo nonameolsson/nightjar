@@ -61,6 +61,8 @@ export interface FeedbackRoundContext {
 	// writes the Feature's Logbook
 	readonly note: Note;
 	readonly building: (session: string) => void;
+	// the round has feedback to answer and is about to start its Session: the Status note says which pull request and how many replies
+	readonly started: (round: { readonly pull: number; readonly replies: number }) => Promise<void>;
 	// the id of the request for changes that started a round with no Go, which its commit names
 	readonly asked?: string;
 }
@@ -94,6 +96,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const sessionId = ctx.newId();
 	const name = `#${feature.id} Feedback round`;
 	ctx.say(`${name}: ${String(todo.length)} unanswered on ${pull.url}, session ${sessionId}`);
+	await ctx.started({ pull: pull.id, replies: todo.length });
 	ctx.building(sessionId);
 	const got = await ctx.codingAgent.feedback({
 		kind: 'feedback',
@@ -251,14 +254,14 @@ export function feedbackLine(u: Unanswered): string {
 // What a reply to answered feedback says; the Code host adds the footer.
 export const replyText = (commit: string, note: string) => `Answered in ${commit}: ${note}`;
 
-// What a Feature whose round was thrown away tells a person: why, and each piece left unanswered. The pull request's Feedback section holds the rest.
+// What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
 export function thrownAwayAsk(
 	end: Extract<FeedbackRoundEnd, { kind: 'failed' }>
 ): Pick<WaitingComment, 'sentence' | 'cause' | 'pull'> {
 	const kept = end.side === null ? '' : ` The attempt is kept on branch \`${end.side}\`.`;
 	return {
-		sentence: 'Nightjar could not answer the feedback on its pull request.',
-		cause: `Its Feedback round was thrown away: ${end.why}.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
+		sentence: `Nightjar could not answer the feedback on its pull request: ${end.why}.`,
+		cause: `Its Feedback round was thrown away.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
 		pull: { url: end.pull.url, section: 'Feedback' }
 	};
 }
