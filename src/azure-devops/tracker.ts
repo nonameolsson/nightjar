@@ -336,8 +336,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 				const found = byId.get(id) ?? others.get(id);
 				return found ? [{ id: String(id), open: found.fields[CLOSED_DATE] === undefined }] : [];
 			});
-		// the backlog's order, and the order of the links where the backlog has none
-		return rankOrder(children, rankOf).map((child) => ({
+		// the backlog's order, and the order of the links where the backlog has none; the API's reply order is not the links'
+		const linkOrder = order.flatMap((id) => byId.get(id) ?? []);
+		return rankOrder(linkOrder, rankOf).map((child) => ({
 			id: String(child.id),
 			title: text(child.fields['System.Title']),
 			body: this.body(child),
