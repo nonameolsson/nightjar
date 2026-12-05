@@ -278,6 +278,7 @@ const CHILD = 'System.LinkTypes.Hierarchy-Forward';
 const PARENT = 'System.LinkTypes.Hierarchy-Reverse';
 const SUCCESSOR = 'System.LinkTypes.Dependency-Forward';
 const PREDECESSOR = 'System.LinkTypes.Dependency-Reverse';
+const RELATED = 'System.LinkTypes.Related';
 
 const json = (status: number, body?: unknown): AzureDevOpsReply => ({
 	status,
@@ -424,6 +425,12 @@ export class FakeAzureDevOps {
 	precede(predecessor: number, successor: number): void {
 		this.link(predecessor, SUCCESSOR, successor);
 		this.link(successor, PREDECESSOR, predecessor);
+	}
+
+	// Relates two work items to each other, as a person does with a Related link.
+	relate(a: number, b: number): void {
+		this.link(a, RELATED, b);
+		this.link(b, RELATED, a);
 	}
 
 	say(id: number, author: string, text: string, { html = false } = {}): void {

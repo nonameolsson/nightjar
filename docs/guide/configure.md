@@ -65,7 +65,7 @@ If your repo already uses other label names, map them:
 "signals": { "go": "build-it", "ready": "agent-ready" }
 ```
 
-Leave out the ones you keep. The defaults are `factory-go`, `ready-for-agent`, `agent-working`, `needs-info` and `ready-for-human`.
+Leave out the ones you keep. The defaults are `factory-go`, `ready-for-agent`, `agent-working`, `needs-info`, `ready-for-human` and `factory-explore`.
 
 ### On Azure DevOps
 

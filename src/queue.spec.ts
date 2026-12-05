@@ -14,6 +14,7 @@ import {
 	type RedDraft
 } from './build.js';
 import type { ConflictState, OpenPull, PullChecks } from './code-host.js';
+import type { ExploreEnd } from './explore.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
@@ -270,6 +271,213 @@ describe('queue --watch', () => {
 			expect(said).toHaveLength(1);
 			expect(said[0]).toContain('the plan usage limit was reached');
 		});
+	});
+});
+
+describe('queue --watch with Explorations', () => {
+	const issue = (id: string, more: Partial<NewItem> = {}): NewItem => ({
+		id,
+		title: `Issue ${id}`,
+		assignees: ['ann'],
+		signals: ['explore'],
+		...more
+	});
+
+	// an Exploration that takes the explore Signal off, as a write-up does; `explored` is the ids it was asked for
+	function exploring(w: ReturnType<typeof world>, end: () => ExploreEnd = () => ({ code: 0 })) {
+		const explored: string[] = [];
+		w.deps = {
+			...w.deps,
+			explore: async (id) => {
+				explored.push(id);
+				w.trail.push(`explore ${id}`);
+				const got = end();
+				if (got.code === 0) await w.tracker.removeSignal(id, 'explore');
+				return got;
+			}
+		};
+		return explored;
+	}
+
+	const order = (w: ReturnType<typeof world>) =>
+		w.trail.filter((t) => t.startsWith('explore ') || t.startsWith('build '));
+
+	it('explores a waiting issue before it builds a Feature with the Go, the oldest first', async () => {
+		const w = world();
+		w.tracker.add(issue('10', { at: '2026-10-30T09:00:00.000Z' }));
+		w.tracker.add(issue('11', { at: '2026-10-30T08:00:00.000Z' }));
+		const explored = exploring(w);
+		expect(await queue(w.deps, false)).toBe(130);
+		expect(explored).toEqual(['11', '10']);
+		expect(order(w)).toEqual(['explore 11', 'explore 10', 'build 2', 'build 4']);
+	});
+
+	it('keeps the Features it did not build in the Queue while it explores', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		exploring(w);
+		await queue(w.deps, false);
+		const first = w.trail.findIndex((t) => t.startsWith('refresh'));
+		expect(w.trail[first]).toBe('refresh 2,4');
+		expect(w.trail.indexOf('explore 10')).toBeGreaterThan(first);
+	});
+
+	it('leaves out an issue that carries the working Signal, is assigned to someone else or is closed', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		w.tracker.add(issue('12', { signals: ['explore', 'working'] }));
+		w.tracker.add(issue('13', { assignees: ['bob'] }));
+		w.tracker.add(issue('14', { assignees: [] }));
+		w.tracker.add(issue('15', { open: false }));
+		w.tracker.add(issue('16', { signals: [] }));
+		const explored = exploring(w);
+		await queue(w.deps, false);
+		expect(explored).toEqual(['10']);
+	});
+
+	it('explores nothing under --once, which builds as it did', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w);
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(explored).toEqual([]);
+		expect(w.built).toEqual(['2']);
+	});
+
+	it('goes on with Features on a Tracker that cannot find Explorations', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w);
+		const { explorations: _gone, ...older } = w.tracker;
+		await queue({ ...w.deps, tracker: older }, false);
+		expect(explored).toEqual([]);
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('takes no Exploration when the run has no way to explore', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		await queue(w.deps, false);
+		expect(w.built).toEqual(['2', '4']);
+		expect(w.tracker.signalsOf('10')).toEqual(['explore']);
+	});
+
+	it('does not take an issue again while it carries the Signal after an Exploration that gave no write-up', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w, () => ({ code: 2 }));
+		await queue(w.deps, false);
+		expect(explored).toEqual(['10']);
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('explores an issue again when a person adds the Signal again', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored: string[] = [];
+		w.deps = {
+			...w.deps,
+			// an Exploration that gave no answer still takes the Signal off, as its comment is its answer
+			explore: async (id) => {
+				explored.push(id);
+				await w.tracker.removeSignal(id, 'explore');
+				return { code: 1 };
+			}
+		};
+		const sleep = w.deps.sleep;
+		let slept = 0;
+		w.deps = {
+			...w.deps,
+			sleep: async (ms, signal) => {
+				slept += 1;
+				if (slept === 1) await w.tracker.addSignal('10', 'explore');
+				return sleep(ms, signal);
+			}
+		};
+		await queue(w.deps, false);
+		expect(explored).toEqual(['10', '10']);
+	});
+
+	it('goes on with the other work when an Exploration stops on a fault, and does not take it again', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored: string[] = [];
+		w.deps = {
+			...w.deps,
+			explore: (id) => {
+				explored.push(id);
+				return Promise.reject(new Error('the Tracker is down'));
+			}
+		};
+		expect(await queue(w.deps, false)).toBe(130);
+		expect(explored).toEqual(['10']);
+		expect(w.built).toEqual(['2', '4']);
+		expect(w.lines).toContain('#10: the Exploration stopped on a fault: the Tracker is down');
+	});
+
+	it("waits out a pause the day's limit asks, and explores the issue after it, with no comment on the issue", async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w, () => ({ code: 1, paused: 'the daily limit was reached' }));
+		await queue(w.deps, false);
+		expect(w.sleeps).toEqual([PAUSE_MS, PAUSE_MS]);
+		expect(w.doing[0]).toMatchObject({ kind: 'paused', why: 'the daily limit was reached' });
+		expect(explored).toEqual(['10', '10']);
+		expect(w.built).toEqual([]);
+		expect(w.tracker.said('10')).toEqual([]);
+	});
+
+	it("waits until the plan's usage limit resets when an Exploration's Session met it, and explores the issue after it", async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const resetsAt = Math.floor(new Date(2026, 9, 30, 9, 45).getTime() / 1000);
+		const explored = exploring(w, () => ({
+			code: 1,
+			paused: "the plan's usage limit was reached",
+			resetsAt
+		}));
+		await queue(w.deps, false);
+		expect(w.sleeps[0]).toBe(45 * 60_000);
+		expect(w.doing[0]).toMatchObject({
+			kind: 'paused',
+			why: "the plan's usage limit was reached"
+		});
+		expect(explored).toEqual(['10', '10']);
+		expect(w.tracker.said('10')).toEqual([]);
+	});
+
+	it('says a read of the waiting issues that failed, and builds on', async () => {
+		const w = world();
+		exploring(w);
+		const { explorations: _gone, ...rest } = w.tracker;
+		w.deps = {
+			...w.deps,
+			tracker: { ...rest, explorations: () => Promise.reject(new Error('rate limited')) }
+		};
+		await queue(w.deps, false);
+		expect(w.lines).toContain('could not read what waits to be explored: rate limited');
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('gives the Exploration the block of ports its Slot claimed and says its lines under its own id', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const seen: (PortEnv | undefined)[] = [];
+		w.deps = {
+			...w.deps,
+			slots: 2,
+			claimPorts: () =>
+				Promise.resolve({ ports: '4000-4001', env: { PORT: '4000' }, release: () => undefined }),
+			explore: async (id, say, portEnv) => {
+				seen.push(portEnv);
+				say(`#${id}: exploring`);
+				await w.tracker.removeSignal(id, 'explore');
+				return { code: 0 };
+			}
+		};
+		await queue(w.deps, false);
+		expect(seen[0]).toEqual({ PORT: '4000' });
+		expect(w.lines).toContain('#10: exploring');
 	});
 });
 
@@ -2116,6 +2324,76 @@ describe('dryRun', () => {
 		await dryRun(w.deps);
 		expect(w.lines).toEqual(['would build #2 Older', 'would build #4 Later']);
 		expect(w.built).toEqual([]);
+	});
+
+	describe('with Explorations', () => {
+		const waiting = (w: ReturnType<typeof world>) => {
+			w.tracker.add({
+				id: '10',
+				title: 'Slow page',
+				assignees: ['ann'],
+				signals: ['explore'],
+				at: '2026-10-30T09:00:00.000Z'
+			});
+			w.tracker.add({
+				id: '11',
+				title: 'Flaky test',
+				assignees: ['ann'],
+				signals: ['explore'],
+				at: '2026-10-30T08:00:00.000Z'
+			});
+			// never run: carries the working Signal
+			w.tracker.add({
+				id: '12',
+				title: 'Being explored',
+				assignees: ['ann'],
+				signals: ['explore', 'working']
+			});
+			w.tracker.add({ id: '13', title: 'Not mine', assignees: ['bob'], signals: ['explore'] });
+		};
+
+		it('lists the issues it would explore, oldest first and ahead of the Features', async () => {
+			const w = world();
+			waiting(w);
+			await dryRun(w.deps);
+			expect(w.lines).toEqual([
+				'would explore #11 Flaky test',
+				'would explore #10 Slow page',
+				'would build #2 Older',
+				'would build #4 Later'
+			]);
+		});
+
+		it('says it has nothing to do only when nothing waits to be explored either', async () => {
+			const w = world();
+			await w.tracker.removeSignal('2', 'go');
+			await w.tracker.removeSignal('4', 'go');
+			await dryRun(w.deps);
+			expect(w.lines).toEqual(['no Feature with the Go is assigned to ann']);
+			w.lines.length = 0;
+			waiting(w);
+			await dryRun(w.deps);
+			expect(w.lines.some((l) => l.startsWith('no Feature'))).toBe(false);
+			expect(w.lines).toContain('would explore #11 Flaky test');
+		});
+
+		it('says explore: not supported for a Tracker that cannot find Explorations, and lists the Features', async () => {
+			const w = world();
+			waiting(w);
+			const { explorations: _gone, ...older } = w.tracker;
+			await dryRun({ ...w.deps, tracker: older });
+			expect(w.lines).toEqual([
+				'would build #2 Older',
+				'would build #4 Later',
+				'explore: not supported'
+			]);
+		});
+
+		it('does not say it of a Tracker that can', async () => {
+			const w = world();
+			await dryRun(w.deps);
+			expect(w.lines).not.toContain('explore: not supported');
+		});
 	});
 });
 

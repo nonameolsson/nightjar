@@ -67,7 +67,7 @@ _Avoid_: trigger, automation, integration, hook, feed
 ### Steering
 
 **Signal**:
-One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to steer a build: the Go, ready, working, needs info, needs a person. Each Tracker shows a Signal in its own way (a label, a tag), under a name the repo configures, and never as a tracker state. Ready belongs to a Ticket: on a Feature, a Lone issue too, it means nothing, and Nightjar treats it as absent.
+One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to steer a build: the Go, ready, working, needs info, needs a person, explore (six in all). Each Tracker shows a Signal in its own way (a label, a tag), under a name the repo configures, and never as a tracker state. Ready belongs to a Ticket: on a Feature, a Lone issue too, it means nothing, and Nightjar treats it as absent.
 _Avoid_: label, tag, status (when the generic mark is meant)
 
 **Nightjar mark**:
@@ -77,6 +77,14 @@ _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 **Go**:
 The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in one place only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
+
+**Explore**:
+The Signal by which a person tells Nightjar to investigate an open issue assigned to them, Feature or not, instead of building it. `factory-explore` by default. Its own mark, never shared with another Signal or a triage role. It starts an Exploration under the same claim as the Go: the issue is assigned to the machine's person and carries the Signal (docs/adr/0030).
+_Avoid_: investigate label, agent:explore
+
+**Exploration**:
+One sandboxed Session that investigates an issue and posts its findings as one comment: the cause, how to reproduce it, the probable fix and its side effects. Nothing is committed and no pull request opens.
+_Avoid_: investigation, spike
 
 **Hand back**:
 What a build does when it puts needs info or needs a person on a Feature and stops. The Build is then Handed back. The person's press in the Fleet that does the same is **Take over**: it puts needs a person on a Build's Feature, so it waits on the person as a Hand back does. Stop does the same once it has ended the Build's Session. The Fleet's **Give the Go** is the opposite press: it puts the Go (and takes off needs info and needs a person) so the Feature builds again.

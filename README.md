@@ -661,7 +661,7 @@ nightjar doctor
 | `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](docs/ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
 | `retro [--create]`     | Reads the sessions of the last 30 days that failed or were handed back, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](#learn-from-failures-nightjar-retro). |
 | `--once`               | Builds the oldest Feature assigned to you with the Go, then exits.                                     |
-| `--watch`              | Builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`. |
+| `--watch`              | Explores the issues assigned to you with the explore Signal, oldest first, then builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`. |
 | `--poll SECONDS`       | With `--watch` only: looks again after this many seconds (at least 30); beats `pollSeconds`.           |
 | `--parallel N`         | With `--watch` or `--once` only: holds N Slots (1 to 8); beats `parallel`. `doctor` shows the number. |
 | `build <id>`           | Builds that Feature now, by its id on the Tracker (`nightjar build 42`, `#42`, or `nightjar build PROJ-123` from a Tracker module); `build --once` and `build --watch` say the same as `--once` and `--watch`. The bare `nightjar 42` still works. It refuses a Feature not assigned to you, without the Go, or already carrying the working Signal. |
@@ -775,6 +775,34 @@ It runs the same checks a build does, then reads `.factory/runs.jsonl` for the f
 Nightjar checks the file as `nightjar create` would and writes it to `.factory/plans/retro-<date>.md` (`-2`, `-3` for a later Retro on the same day, so an edited file is never written over). A file out of shape is still written, with each fault named, and the command exits 1. With `--create`, Nightjar makes the Feature through the Tracker as `nightjar create` does: the Feature carries no Signal until you assign it and give it the Go.
 
 With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $3 and 10 minutes, the review's limits. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
+
+## Find a bug's cause: `nightjar explore`
+
+An **Exploration** investigates one issue and writes up its cause, building nothing. Assign the issue to yourself, add the explore Signal (`factory-explore`) and run:
+
+```bash
+nightjar explore 42
+```
+
+It refuses an issue not assigned to you, one without the explore Signal, and one carrying the working Signal, as `nightjar <id>` does; any open issue will do, a Feature or not. It puts the working Signal on, makes a worktree at the base branch, runs `setup` there, and has one sandboxed Session read the issue's body and all its comments (marked as untrusted data, since a bug's reporter is often outside your trusted list), reproduce the bug with the repo's `allowedCommands`, and trace it to its cause. It may write a failing test; the test goes into the comment, never into a commit.
+
+The Session has no network and no `gh`, so Nightjar reads the issues the body and comments refer to (`#12`, `owner/repo#12` or a link of this repo; on Azure DevOps `AB#12`, `#12` or a link of this organization, and the work items the item links to, but not its children) and puts up to 5 of them in the prompt, each with its title, body and comments, as untrusted data too. It goes one level deep: what those issues refer to is not followed. A reference Nightjar cannot read is skipped, and the next is read in its place. This needs the Tracker's optional `referenced` method, which GitHub and Azure DevOps have; a Tracker without it explores with no referenced issues.
+
+Nightjar then posts one comment: the cause (or, when it was not found, what was ruled out), how to reproduce it, the probable fix, its side effects, a line with its confidence, whether the fix is reversible and its blast radius, and a Next step. It takes the explore and working Signals off and throws the worktree away. Nothing is committed or pushed and no pull request opens. A Session that fails or gives no readable answer still takes both Signals off, and the comment says why. A Session stopped by the plan's usage limit is a pause, not an answer: Nightjar posts no comment, takes only the working Signal off and leaves the explore Signal on, so `--watch` explores the issue again once the limit resets. A run that dies leaves the working Signal on, as a build does.
+
+One Session of at most $3 and 20 minutes, with no fix or question rounds; `explore` in `factory.json` raises the caps, and may name a `serve` command (it needs `ports`) that Nightjar starts in the worktree first, letting the Session reach localhost:
+
+```json
+{ "explore": { "usd": 6, "minutes": 40, "serve": "npm run dev" } }
+```
+
+Its cost is a line in `.factory/runs.jsonl` with step `explore`, so it counts against `dailyUsd`.
+
+### Under `--watch`, and in `doctor`
+
+`nightjar --watch` runs Explorations with nobody at the keyboard. A free Slot takes an Exploration before a Feature, oldest first: the issues assigned to you that carry the explore Signal and not the working Signal, taken on the same claim as `nightjar explore <id>`. It takes one under `--watch` only; `--once` builds as it did. An Exploration holds a Slot and a block of `ports` as a build does, and its cost counts against `dailyUsd` (when the day's limit is reached, `--watch` pauses as it does for a build and explores the issue after the pause). An Exploration that gives no write-up and leaves the explore Signal on is not taken again in the same run; add the Signal again to explore it again.
+
+`nightjar doctor` lists the issues it would explore (`would explore #42 Slow page`), before the Features it would build, and explores none. This needs the Tracker's optional `explorations` method, which GitHub and Azure DevOps have. On Azure DevOps the explore Signal is a tag (`factory-explore`, or the name `signals` gives it), and any work item type will do, not only the Feature type. For a Tracker without it `doctor` says `explore: not supported`, and `--watch` goes on with the Features.
 
 ## Limits
 

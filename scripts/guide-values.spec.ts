@@ -23,7 +23,7 @@ const poll = String(DEFAULT_POLL_SECONDS);
 const maxParallel = String(MAX_PARALLEL);
 const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)} minutes`;
 const label = (signal: Signal) => `\`${DEFAULT_SIGNAL_NAMES[signal]}\``;
-const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('human')}`;
+const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('explore')}`;
 
 // Each default a guide page quotes: the page, the constant, and the words the page quotes it in.
 const QUOTED: readonly (readonly [string, string, string])[] = [
@@ -46,6 +46,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['words.md', 'DEFAULT_SIGNAL_NAMES.working', `| ${label('working')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `| ${label('needsInfo')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.human', `| ${label('human')} |`],
+	['words.md', 'DEFAULT_SIGNAL_NAMES.explore', `| ${label('explore')} |`],
 	['README.md', 'DEFAULT_SIGNAL_NAMES.go', `add the ${label('go')} label`],
 	['first-feature.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.go', `add the label ${label('go')}`],

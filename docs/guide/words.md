@@ -28,6 +28,7 @@ A **Signal** is a mark on a Feature or Ticket. On GitHub it is a label; on Azure
 | working       | `agent-working`   | Nightjar       | "Building this right now."                     |
 | needs info    | `needs-info`      | Nightjar       | "I have a question. Answer it, then give the Go again." |
 | needs a person | `ready-for-human` | Nightjar      | "A person must decide or finish this."         |
+| explore       | `factory-explore` | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
 
 Nightjar builds a Feature only when it is **assigned to you** and carries the **Go**. Nothing else starts a build.
 

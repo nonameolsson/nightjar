@@ -64,6 +64,7 @@ import { slotsFor } from './person-config.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
 import { runRetroCommand } from './retro.js';
+import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
@@ -236,6 +237,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
@@ -551,6 +553,23 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(pullChecks === null ? {} : { pullChecks }),
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish }),
+		// --watch only; a Tracker that cannot find Explorations leaves it nothing to take
+		...(args.mode === 'watch' && adapters.tracker.explorations !== undefined
+			? {
+					explore: (id: string, say: Say, portEnv?: PortEnv) =>
+						exploreIssue(
+							exploreDepsOf(ready, {
+								// an Exploration runs in the Home repo, the one whose Tracker listed it
+								agent: codingAgent(slotWork(repos.home, say, portEnv, stop.signal).setup, session),
+								spend,
+								portEnv: portEnv ?? {},
+								say,
+								error: say
+							}),
+							id
+						)
+				}
+			: {}),
 		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
 		slots: slotsFor(args.parallel, ready.person),
 		alive: pidAlive,
