@@ -62,7 +62,7 @@ import {
 	stepTools,
 	type StepExtras
 } from './settings.js';
-import { modelsOf, type ModelUsage } from './spend.js';
+import { sessionFactsOf, type ModelUsage } from './spend.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
 import type { StepConfig, WorkflowConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
@@ -296,11 +296,12 @@ export type Ended =
 export const resetOf = (pause: { readonly resetsAt?: number }): { readonly resetsAt?: number } =>
 	pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt };
 
-// `models`: what each model did in the Session, when it reported that
+// `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was
 type Outcome<T> = (T | Ended) & {
 	readonly sessionId: string;
 	readonly costUsd: number;
 	readonly models?: readonly ModelUsage[];
+	readonly refused?: readonly string[];
 };
 
 export type BuildOutcome = Outcome<
@@ -427,7 +428,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const ended = {
 			sessionId: result.sessionId,
 			costUsd: 'costUsd' in result ? result.costUsd : 0,
-			...('models' in result ? modelsOf(result) : {})
+			...(result.kind === 'done' || result.kind === 'stopped' ? sessionFactsOf(result) : {})
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
 		if (result.kind === 'day-over') return { kind: 'paused', why: result.why, ...ended };

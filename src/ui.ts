@@ -3208,7 +3208,14 @@ ${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}
 const sessionShell = (title: string, main: string, links: Links) =>
 	shell(title, 'Session', main, links);
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was.
+function refusedField(refused: readonly string[] | undefined): string {
+	if (refused === undefined || refused.length === 0) return '';
+	const calls = refused.map((c) => `<code>${escape(c)}</code>`).join(' ');
+	return `<div class="refused"><dt>Refused</dt><dd>${calls}${hint("Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>")}</dd></div>`;
+}
+
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused, what it cost and how long it ran.
 function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 	let about = '';
@@ -3227,6 +3234,7 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
+		refusedField(run.refused) +
 		'</dl>' +
 		book +
 		'</section>'
@@ -3273,7 +3281,10 @@ function callItem(line: SessionView['lines'][number]): string {
 		const name = toolName(line.text);
 		const rest = line.text.slice(name.length + 2);
 		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
-		return `<li class="call${change}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
+		// a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed
+		const refused = line.refused === true ? ' refused' : '';
+		const tag = line.refused === true ? ' <span class="tag">refused</span>' : '';
+		return `<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}${tag}</li>`;
 	}
 	// a failure that printed nothing has nothing to unfold
 	if (line.text === '')
@@ -3439,6 +3450,7 @@ function logbookSession(
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
+		refusedField(session.refused) +
 		`</dl>${shown}</section></li>`
 	);
 }
