@@ -29,8 +29,14 @@ export const STAGE_TEXT: Readonly<Record<Stage, string>> = {
 // What of a ledger line the split reads.
 export type CostLine = Pick<Entry, 'ticket' | 'step' | 'session' | 'costUsd' | 'models'>;
 
-const OWN: Readonly<Record<Exclude<Entry['step'], 'fix'>, Stage>> = {
+// A Quick round and a fix round resume the Session of the work they mend, so they have no stage of their own.
+export const resumes = (step: Entry['step']): step is 'quick' | 'fix' =>
+	step === 'quick' || step === 'fix';
+
+const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix'>, Stage>> = {
 	build: 'tickets',
+	// the judge picks the Ticket's commit among its Takes, so it is part of building the Ticket
+	judge: 'tickets',
 	step: 'steps',
 	review: 'review',
 	reviewRound: 'reviewRounds',
@@ -43,15 +49,16 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'fix'>, Stage>> = {
 	retro: 'tickets'
 };
 
-// The stage of each line, in order. A fix round belongs to the work whose Session it resumes; one whose Session the lines do not hold is a Ticket's, or with no Ticket a Step's after all Tickets.
+// The stage of each line, in order. A Quick round or a fix round belongs to the work whose Session it resumes; one whose Session the lines do not hold is a Ticket's, or with no Ticket a Step's after all Tickets.
 export function stagesOf(lines: readonly CostLine[]): Stage[] {
 	const bySession = new Map<string, Stage>();
 	return lines.map((line) => {
-		const stage =
-			line.step === 'fix'
-				? (bySession.get(line.session) ?? (line.ticket === null ? 'steps' : 'tickets'))
-				: OWN[line.step];
-		if (line.step !== 'fix') bySession.set(line.session, stage);
+		const { step } = line;
+		if (resumes(step)) {
+			return bySession.get(line.session) ?? (line.ticket === null ? 'steps' : 'tickets');
+		}
+		const stage = OWN[step];
+		bySession.set(line.session, stage);
 		return stage;
 	});
 }

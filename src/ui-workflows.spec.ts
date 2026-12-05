@@ -358,7 +358,7 @@ describe('nightjar ui Workflows page', () => {
 		);
 		expect(html).toContain('factory.json is not JSON');
 		expect(html).not.toContain('<section class="wm"');
-		expect(html).toContain('<a class="open" href="/">Back to the Board</a>');
+		expect(html).toContain('<a class="open" href="/#board">Back to the Board</a>');
 		write({ ...BASE, defaultWorkflow: 'missing' });
 		expect(await page()).toContain('defaultWorkflow: names no Workflow of workflows');
 	});
@@ -372,7 +372,7 @@ describe('nightjar ui Workflows page', () => {
 		const html = await page();
 		expect(html).toContain('<title>nightjar: Workflows</title>');
 		expect(html).toContain(
-			'<nav aria-label="Pages"><a class="open" href="/">Back to the Board</a></nav>'
+			'<nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a></nav>'
 		);
 		expect(html).not.toContain('data-events');
 		expect(html).not.toContain('EventSource');

@@ -1,0 +1,17 @@
+{
+	"steps": [
+		{
+			"name": "find",
+			"point": "afterAllTickets",
+			"prompt": "Find what in this repo's docs the Feature's diff has made wrong or left out. Change no file.\n\n1. Read the Feature's diff, then the repo's docs: the README, the docs folder, a glossary, a changelog, and any other Markdown the repo keeps.\n2. For each place the diff has made wrong, or should have been added to but was not, write one item to the notes folder: the doc and line (as file:line), what it says now, and what the code now does. Skip a doc the diff does not touch.\n3. Put the items in one Markdown file in the notes folder, worst first: a doc that now tells the reader to do the wrong thing before a doc that is only incomplete. Write an empty list, with a line saying nothing is out of date, when the docs are right.\n4. Change no file outside the notes folder: no docs, no code, no tests, no config. Fixing is the next Step's work."
+		},
+		{
+			"name": "update",
+			"point": "afterAllTickets",
+			"prompt": "Bring the docs in line with the Feature's diff, using the list the find Step left.\n\n1. Read the list in the notes folder. When it is missing, as on a later run on another machine, work from the Feature's diff alone: read the diff and the repo's docs, and find the places the diff made wrong yourself.\n2. Fix each item, in the doc's own style and words. Change only docs: no code, no tests, no config. Where the code and the docs disagree, the code is right.\n3. Take an item off the list once it is fixed. Leave an item that needs a person's decision, such as a choice of wording on a policy or a name, on the list, marked as needing a decision, and say why.\n4. In your final answer, say which items you fixed and which are left.",
+			"until": "the list in the notes folder is empty, or only items a person must decide remain",
+			"maxRounds": 3,
+			"budgetUsd": 5
+		}
+	]
+}

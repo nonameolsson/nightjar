@@ -3,8 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigError, configJsonSchemaText, loadConfig, loadRules } from './config.js';
+import {
+	checkReviewStandards,
+	ConfigError,
+	configJsonSchemaText,
+	loadConfig,
+	loadRules
+} from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { packageVersion } from './version.js';
 
 let root: string;
 beforeEach(() => {
@@ -274,6 +281,15 @@ describe('loadConfig', () => {
 		expect(refusal()).toContain(`factory.json: ${field}`);
 	});
 
+	it('loads a quick check, sets none by itself, and refuses an empty one', () => {
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('quickCheck');
+		write({ ...VALID, quickCheck: 'npm run typecheck && npm run lint' });
+		expect(loadConfig(root).quickCheck).toBe('npm run typecheck && npm run lint');
+		write({ ...VALID, quickCheck: ' ' });
+		expect(refusal()).toMatch(/^factory\.json: quickCheck: /m);
+	});
+
 	it('refuses an empty setup command', () => {
 		write({ ...VALID, setup: ' ' });
 		expect(refusal()).toMatch(/^factory\.json: setup: /m);
@@ -400,6 +416,22 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/no factory\.json/);
 		writeFileSync(join(root, 'factory.json'), '{"check":');
 		expect(refusal()).toMatch(/factory\.json is not JSON/);
+	});
+});
+
+describe('checkReviewStandards', () => {
+	it('passes when review.standards is left out or names a file the checkout has', () => {
+		expect(() => checkReviewStandards(root, loadValid())).not.toThrow();
+		writeFileSync(join(root, 'standards.md'), 'Small functions.\n');
+		const config = { ...loadValid(), review: { standards: 'standards.md' } };
+		expect(() => checkReviewStandards(root, config)).not.toThrow();
+	});
+
+	it('refuses a review.standards the checkout lacks, naming it, so no Review fails on it later', () => {
+		const config = { ...loadValid(), review: { standards: 'missing.md' } };
+		expect(() => checkReviewStandards(root, config)).toThrow(
+			/factory\.json: review\.standards: cannot read missing\.md/
+		);
 	});
 });
 
@@ -625,6 +657,141 @@ describe('sources', () => {
 	});
 });
 
+describe('a key this Nightjar does not know', () => {
+	const running = packageVersion();
+	const extra = (message: string): string[] =>
+		message.split('\n').filter((line) => line.includes('may need a newer Nightjar'));
+
+	it('says the key may need a newer Nightjar, naming it and the running version', () => {
+		write({ ...VALID, quickCheck2: 'npm run lint' });
+		const lines = refusal().split('\n');
+		expect(lines).toEqual([
+			'factory.json: Unrecognized key: "quickCheck2"',
+			`factory.json: "quickCheck2" may need a newer Nightjar than ${running}; upgrade it, or remove the key`
+		]);
+	});
+
+	it('names the version it is handed', () => {
+		write({ ...VALID, later: true });
+		expect(() => loadConfig(root, '1.2.3')).toThrow(/may need a newer Nightjar than 1\.2\.3;/);
+	});
+
+	it('names every unknown key in one line, nested ones too', () => {
+		write({
+			...VALID,
+			later: 1,
+			review: { enabled: true, deeper: 2 },
+			sources: { a: { type: 'webhook', template: 't', secret: 'x' } }
+		});
+		const message = refusal();
+		expect(message).toMatch(/^factory\.json: review: Unrecognized key: "deeper"$/m);
+		const lines = extra(message);
+		expect(lines).toHaveLength(1);
+		for (const key of ['later', 'deeper', 'secret']) expect(lines[0]).toContain(`"${key}"`);
+		expect(lines[0]).toContain(`may need a newer Nightjar than ${running};`);
+		expect(lines[0]).toMatch(/remove the keys$/);
+	});
+
+	it('says nothing more when another fault comes with it', () => {
+		for (const other of [{ check: 3 }, { allowedCommands: undefined }, { check: undefined }]) {
+			write({ ...VALID, ...other, later: 1 });
+			const message = refusal();
+			expect(message).toContain('Unrecognized key: "later"');
+			expect(extra(message)).toEqual([]);
+		}
+	});
+
+	it('says nothing more when the unknown key is nested and a fault is elsewhere', () => {
+		write({ ...VALID, check: 3, review: { deeper: 2 } });
+		expect(extra(refusal())).toEqual([]);
+	});
+
+	it('leaves a valid factory.json and one that is not JSON as they were', () => {
+		write(VALID);
+		expect(() => loadConfig(root, running)).not.toThrow();
+		writeFileSync(join(root, 'factory.json'), '{ nope');
+		const message = refusal();
+		expect(message).toMatch(/^factory\.json is not JSON: /);
+		expect(extra(message)).toEqual([]);
+	});
+});
+
+describe('the nightjar key, the lowest version the file needs', () => {
+	const stops = (needed: unknown, running: string, more: object = {}): string => {
+		write({ ...VALID, nightjar: needed, ...more });
+		try {
+			loadConfig(root, running);
+		} catch (fault) {
+			if (fault instanceof ConfigError) return fault.message;
+			throw fault;
+		}
+		throw new Error('loadConfig did not throw');
+	};
+
+	it('stops a Nightjar older than it with one line naming both versions and the upgrade', () => {
+		expect(stops('0.9.3', '0.9.1')).toBe(
+			'factory.json needs Nightjar 0.9.3 or newer, and this is 0.9.1: upgrade it (npm i -g @nonameolsson/nightjar@latest, or npm ci where it is a dev dependency)'
+		);
+	});
+
+	it('gives that line alone, even when the file has keys this Nightjar does not know', () => {
+		const message = stops('0.9.3', '0.9.1', { later: 1, review: { deeper: 2 } });
+		expect(message.split('\n')).toHaveLength(1);
+		expect(message).not.toContain('Unrecognized');
+		expect(message).not.toContain('may need a newer');
+	});
+
+	it('takes a version equal to or older than the running one, and leaves the key out of the Config', () => {
+		const pairs: [needed: string, running: string][] = [
+			['0.9.3', '0.9.3'],
+			['0.9.2', '0.9.3'],
+			['0.9.9', '0.10.0'],
+			['1.0.0', '1.0.0']
+		];
+		for (const [needed, running] of pairs) {
+			write({ ...VALID, nightjar: needed });
+			const config = loadConfig(root, running);
+			expect(config).not.toHaveProperty('nightjar');
+			expect(config.check).toBe(VALID.check);
+		}
+	});
+
+	it('compares X.Y.Z as numbers: 0.10.0 is newer than 0.9.9', () => {
+		expect(stops('0.10.0', '0.9.9')).toContain('needs Nightjar 0.10.0 or newer, and this is 0.9.9');
+		expect(stops('1.0.0', '0.99.99')).toContain('needs Nightjar 1.0.0');
+		expect(stops('0.9.10', '0.9.9')).toContain('needs Nightjar 0.9.10');
+	});
+
+	it('holds a running version with a prerelease suffix to its X.Y.Z alone', () => {
+		write({ ...VALID, nightjar: '0.9.3' });
+		expect(() => loadConfig(root, '0.9.3-rc.1')).not.toThrow();
+		expect(stops('0.9.4', '0.9.3-rc.1')).toContain('this is 0.9.3-rc.1');
+	});
+
+	it('reads the running version from the package when none is handed in', () => {
+		write({ ...VALID, nightjar: packageVersion() });
+		expect(() => loadConfig(root)).not.toThrow();
+		write({ ...VALID, nightjar: '999.0.0' });
+		expect(() => loadConfig(root)).toThrow(/needs Nightjar 999\.0\.0 or newer/);
+	});
+
+	it('refuses a value that is no plain X.Y.Z, naming the key', () => {
+		for (const bad of [
+			'latest',
+			'0.9',
+			'>=0.9.1',
+			'0.9.1-rc.1',
+			'v0.9.1',
+			'',
+			9,
+			null,
+			['0.9.1']
+		]) {
+			expect(stops(bad, '0.9.1')).toMatch(/^factory\.json: nightjar: /m);
+		}
+	});
+});
+
 describe('the published JSON Schema', () => {
 	it('is the schema factory.json is validated with (run npm run schema when this fails)', () => {
 		const committed = readFileSync(
@@ -788,6 +955,42 @@ describe('workflows', () => {
 		expect(prompt).toMatch(/Sources/);
 		expect(prompt).toMatch(/Recommendation/);
 		expect(prompt).toMatch(/no code change/);
+	});
+
+	it('accepts the docs Workflow Nightjar ships: find lists what the diff made wrong, update fixes it, on any machine', () => {
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { docs } });
+		const flow = loadConfig(root).workflows?.docs;
+		expect(flow).not.toHaveProperty('prompt');
+		expect(flow).not.toHaveProperty('output');
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([
+			['find', 'afterAllTickets'],
+			['update', 'afterAllTickets']
+		]);
+		const [find, update] = flow?.steps ?? [];
+		// inline prompts: a repo copies one file, and an @file prompt would need a second
+		expect(find?.prompt).not.toMatch(/^@/);
+		expect(update?.prompt).not.toMatch(/^@/);
+		// no Step names a skill, which a headless Session may not load
+		expect(`${find?.prompt ?? ''} ${update?.prompt ?? ''}`).not.toMatch(/(^|\s)\/[a-z]/);
+		expect(find?.until).toBeUndefined();
+		expect(find?.prompt).toMatch(/notes folder/);
+		expect(find?.prompt).toMatch(/file:line/);
+		expect(find?.prompt).toMatch(/worst first/);
+		expect(find?.prompt).toMatch(/Change no file/);
+		expect(update?.prompt).toMatch(/list in the notes folder/);
+		expect(update?.prompt).toMatch(/Change only docs/);
+		expect(update?.prompt).toMatch(/When it is missing/);
+		expect(update?.prompt).toMatch(/Feature's diff alone/);
+		expect(update?.until).toMatch(/empty/);
+		expect(update?.until).toMatch(/person must decide/);
+		expect(update?.maxRounds).toBe(3);
+		expect(update?.budgetUsd).toBeGreaterThan(0);
 	});
 
 	it('refuses a default that names no Workflow', () => {

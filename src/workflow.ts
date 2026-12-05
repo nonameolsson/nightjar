@@ -1,5 +1,6 @@
 // Workflows (GLOSSARY.md): which one a Feature picks, how its Steps run, and what they leave for the pull request.
-import type { CheckResult, RunCheck } from './check.js';
+import type { BaseFailures } from './base-run.js';
+import type { CheckResult } from './check.js';
 import {
 	envOf,
 	resetOf,
@@ -9,6 +10,7 @@ import {
 	type StepOutcome
 } from './coding-agent.js';
 import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
+import type { FixStop } from './fix-stop.js';
 import type { Env } from './git.js';
 import { retryPassing, TRIES } from './retry.js';
 import { modelsOf, type Allowance, type LogEntry } from './spend.js';
@@ -133,7 +135,8 @@ export interface FixWork {
 	// the most the whole piece of work may cost
 	readonly cap: number;
 	readonly spent: number;
-	readonly check: CheckResult;
+	// the check's result when it already ran on the work as it stands, as after a merge with nothing to resolve; left out after a Session, when the quick command, its Quick rounds and then the check run first
+	readonly check?: CheckResult;
 	readonly of: Fixing;
 	// when the whole piece of work must stop, in epoch milliseconds; left out, only each Session's own minutes hold
 	readonly deadline?: number;
@@ -147,14 +150,21 @@ export interface StepRound {
 	readonly round: number;
 }
 
-// How the fix rounds ended: the last check, what the work has spent, and each round's summary.
+// How the fix rounds ended: the last check, what the work has spent, and each round's summary, the Quick rounds' too, in the order they ran.
 export interface FixEnd {
+	// on a halt before the check ran, a stand-in nobody reads
 	readonly check: CheckResult;
 	readonly spent: number;
 	readonly summaries: readonly string[];
 	// how many fix rounds ran, one that gave up too; left out by a stand-in that does not count them
 	readonly rounds?: number;
 	readonly halt?: Halt;
+	// the limit that ended the rounds with the check still red; left out when a round gave up or a deadline ended them, and where the check was green or could not run
+	readonly stop?: FixStop;
+	// the failing tests the check showed that its re-run on the same commit did not: no fix round ran for them
+	readonly flaky?: readonly string[];
+	// the check passed on Base failures (docs/adr/0029): its only failing tests were ones the base fails too, and no fix round ran for them
+	readonly base?: BaseFailures;
 }
 
 // A Step's ledger line, which the build loop dates and files under the Feature.
@@ -187,7 +197,6 @@ export interface StepsSetup {
 // What the build loop lends a Workflow's Steps.
 export interface StepsRun {
 	readonly codingAgent: Pick<CodingAgent, 'step'>;
-	readonly runCheck: RunCheck;
 	readonly serve: Serve;
 	readonly newId: () => string;
 	// waits between the tries of a Step round that failed for a passing reason
@@ -439,13 +448,13 @@ export class WorkflowRun {
 			}
 			log({ ...entry, outcome: `${label}: round ${String(round)}` });
 			summaries.push(got.summary);
+			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({
 				ticket: after,
 				name: label,
 				sessionId,
 				cap,
 				spent,
-				check: await run.runCheck(setup.check, tree.at.folder, envOf(setup)),
 				of: { kind: 'step', step, extras },
 				stepRound
 			});

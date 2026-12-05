@@ -89,7 +89,7 @@ function ticketHtml(
 ): string {
 	const state = ticket.open ? 'open' : 'closed';
 	return (
-		`<li class="${state}"><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
+		`<li class="${state}"><i class="egg ${ticket.open ? 'waiting' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
 		verdictHtml(ticket, checks) +
 		signalsHtml(ticket.signals, links) +
 		blockersHtml(ticket, own, links) +
@@ -204,6 +204,7 @@ const openFeature = async (button) => {
 		if (n === reading) unreachable(id, href);
 	}
 };
+// a title in the panels opens its drawer
 document.getElementById('panels').addEventListener('click', (e) => {
 	const button = e.target && e.target.closest ? e.target.closest('button[data-feature]') : null;
 	if (button) openFeature(button);

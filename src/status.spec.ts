@@ -21,17 +21,17 @@ describe('StatusFile', () => {
 		const path = join(dir, 'status.json');
 		const status = new StatusFile({ path, spend, now: () => at, pid: 42, dailyUsd: 60, slots: 3 });
 		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
-		expect(readStatus(path)).toMatchObject({ format: 1, slots: 3 });
+		expect(readStatus(path)).toMatchObject({ format: 2, slots: 3 });
 		status.happened({ kind: 'built', feature: '1', ticket: '2' });
 		status.doing({ kind: 'off' });
-		expect(readStatus(path)).toMatchObject({ format: 1, slots: 3 });
+		expect(readStatus(path)).toMatchObject({ format: 2, slots: 3 });
 	});
 
 	it('writes no slots when it is not told its number, and still writes its format', () => {
 		const path = join(dir, 'status.json');
 		file(path).doing({ kind: 'off' });
 		const written = readStatus(path);
-		expect(written?.format).toBe(1);
+		expect(written?.format).toBe(2);
 		expect(written).not.toHaveProperty('slots');
 	});
 
@@ -113,7 +113,7 @@ describe('StatusFile', () => {
 			startedAt: at.toISOString()
 		};
 		expect(readStatus(path)).toEqual({
-			format: 1,
+			format: 2,
 			at: at.toISOString(),
 			pid: 42,
 			spentTodayUsd: 0.4,

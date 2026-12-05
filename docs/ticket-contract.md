@@ -25,9 +25,20 @@ A Ticket is one child of a Feature, built as one commit. It holds:
 
   The first word after the colon is read, in any case; the bold is optional. A Ticket without them runs on `model` and `effort` from `factory.json`; `--model` and `--effort` on the command line win over both.
 
+- Optionally, a **`**Takes:**`** line, for a hard Ticket where a wrong approach would be costly: Nightjar builds it more than once from the same commit, one Take after another, and keeps the best green one ([docs/adr/0027](adr/0027-a-judge-session-picks-among-a-tickets-green-takes.md)). It takes one of two forms:
+
+  ```markdown
+  **Takes:** 3
+  **Takes:** opus, sonnet
+  ```
+
+  A number from 2 to 4 builds that many Takes on the Ticket's own model. A comma-separated list of 2 to 4 model names, each one word, builds one Take on each, in that order. The line is read in any case; the bold is optional. The Ticket's `**Effort:**` line holds for every Take. `--model` on the command line wins over both forms, as it wins over a `**Model:**` line: a list then becomes that many Takes on the command line's model. Any other value, an empty line included, is a fault.
+
+  Each Take is a build Session and its fix rounds, with the Ticket's own cap (`limits.ticketUsd`), committed with a `Factory-Take: <k>/<n>` trailer and kept on the side branch `<branch>-take-<ticket>-<k>`; the worktree then goes back to the commit the Takes started from. A Take the day's allowance cannot cover is not started. Only a green Take can win: one green Take wins alone. Among several, one read-only judge Session picks: it runs as the Review does, on `review.model` and `review.effort` (else the defaults) with the Review's cap (`limits.reviewUsd`), and is given the Feature, the Ticket and each green Take's diff against the commit the Takes started from (each cut to an equal share of 60 KB), fix rounds and changed lines. It picks the Take that best does what the Ticket and its acceptance criteria ask, with nothing they rule out, preferring the simpler change only between Takes that do it equally well; their order and model are no reason. It sees no Take's files, only the diffs, and names the winner with a reason of at most 600 characters. A judge that fails, reaches its cap, names a Take that is not green or pauses leaves the pick to a fixed rule: the fewest fix rounds, then the fewest changed lines (`git diff --numstat`), then the earliest. A pause or a stop in the judge ends the run after that winner is committed. The judge's ledger line is the Ticket's, with `step: "judge"`, and counts under the Tickets in the build's cost. The winner's commit becomes the Ticket's on the Feature's branch, and its side branch is deleted; every other Take stays on its own. With no green Take, the earliest Take that built is committed and the run stops red, as one build would; with none built, the earliest Take's questions are handed back, else its failure. A pause or a stop during any Take ends the run as it does today, keeping the side branches already made, and the next run starts that Ticket's Takes over. The `afterEachTicket` Steps run once, on the winner. The draft's `## Takes` section lists each Take with its model, outcome, fix rounds, cost and side branch, and says why the winner won: "the judge picked it: <reason>", or the fixed rule's reason and, when a judge ran, why it left the pick to the rule. The Logbook has a `take` entry for each Take and a `picked` entry for the winner, which carries the judge's reason or why the judge did not pick.
+
 A Ticket that sets a layout says which order the page's source takes. If it asks for two visual orders (columns on a wide page, stacked on a narrow one), one of them is the source's and CSS moves the other, so the Tab and screen-reader order matches only the first; name that choice in the Ticket, and the review checks the other against [CODING_STANDARDS.md](../CODING_STANDARDS.md) ("One source order"). #388's Board did this: it kept the source in the order a Feature moves and reordered the stacked Board with CSS `order`.
 
-A **lone issue** is an issue assigned to you with the Go and no sub-issues, open or closed. Its body is both the spec and the Ticket, so it must hold what a Ticket holds: acceptance criteria, optional blocking links, and optional `**Model:**`, `**Effort:**` and `**Workflow:**` lines. It needs no ready Signal. It is never built alone while it is a sub-issue of a Feature, because that Feature owns it. A Feature whose sub-issues are all closed is not a lone issue and builds nothing.
+A **lone issue** is an issue assigned to you with the Go and no sub-issues, open or closed. Its body is both the spec and the Ticket, so it must hold what a Ticket holds: acceptance criteria, optional blocking links, and optional `**Model:**`, `**Effort:**`, `**Takes:**` and `**Workflow:**` lines. It needs no ready Signal. It is never built alone while it is a sub-issue of a Feature, because that Feature owns it. A Feature whose sub-issues are all closed is not a lone issue and builds nothing.
 
 A Ticket is built only while it carries the ready Signal (`ready-for-agent` by default). Its Feature carries no Signal until a person assigns it to themselves and gives it the Go (`factory-go` by default). The one exception is a Source with `"go": true` in `factory.json`: intake assigns each Feature it makes to the Source's trusted `owner` and gives it the Go, a standing Go from whoever committed that Source ([docs/adr/0003](adr/0003-a-source-may-give-a-standing-go.md)).
 
@@ -50,6 +61,7 @@ Which Signal each item carries, and when it changes, under the default names:
 | The run pauses (the daily limit, the plan's usage limit)         | `factory-go` back on, `agent-working` off           | `agent-working` off                                          |
 | A person stops the run                                           | `agent-working` off                                 | `agent-working` off                                          |
 | The run ends with a draft pull request                           | `agent-working` off; `needs-info` on while a Ticket waits or the check is red | no change                          |
+| The run ends with a draft pull request whose only failing tests are Base failures (the check fails them on the base commit too): the draft gets a "Red on the base too" section and is not complete | `agent-working` off; no `needs-info` | no change |
 | The run builds nothing, its Workflow is refused, its setup fails, or a fault stops it | `agent-working` off, `needs-info` on | no change                                               |
 | A Review round fails (its check stays red, the Session fails or reports itself blocked, or it changes no file): it is thrown away onto the branch's `-attempt-review` side branch, no more rounds run, and the draft opens | `agent-working` off, `ready-for-human` on, with a comment naming what the last Review left open, ending with its Next step | no change |
 | The Review rounds run out and the last Review still says `changes` | `agent-working` off, `ready-for-human` on, with the same comment | no change |
@@ -60,7 +72,7 @@ Which Signal each item carries, and when it changes, under the default names:
 
 The pass counts a pull request's rounds from the `Factory-Pull-Fix` trailers on its branch, so neither a new run nor taking `ready-for-human` off resets them. Once it hands a Feature to a person it marks the pull request's body, and leaves the pull request alone from then on; the Go runs a normal build on the branch, which writes the body afresh.
 
-Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
+Nightjar never takes `needs-info` or `ready-for-human` off: the person does, and gives the Go again. It never sets a tracker state or a GitHub Project's Status field, bar closing a Feature it made itself as done ([docs/adr/0002](adr/0002-signals-are-labels-or-tags-never-states.md)).
 
 Every comment Nightjar leaves for a person ends with a **Next step**: first the person's task, worded from what was handed back (for example "Answer the questions above"), then, as its last step, "Then hand it back: …", which names the Signal to take off and put on and the Go to give again, by the names `factory.json` sets (`src/next-step.ts`).
 
@@ -83,6 +95,16 @@ A Feature may carry a **`**Base:**`** line, on a line of its own, naming the bra
 ```
 
 A `botPulls` Source writes it, naming the dependency bot's branch, so the build has the new versions to fix against. The draft pull request still opens against the repo's base branch, and the Feature's diff, its Review and its Steps read only what Nightjar added on top of the named branch. A Conflict fix merges the repo's base branch, the one the draft opens against and conflicts with, never the named branch. Nightjar never pushes to that branch. A name git could read as something else (an option, a range such as `a..b`, a space) marks the Feature as needing info, and nothing is built. A payload value can never write the line: a Source escapes a value that opens as `Base:`.
+
+## A Feature's repo
+
+A Feature may carry a **`**Repo:**`** line, on a line of its own, in any case, with or without the bold, naming the one repo it builds in:
+
+```markdown
+**Repo:** contoso/Fabrikam/fabrikam-app
+```
+
+The name is the repo as its Code host spells it (`owner/name` on GitHub, `organization/project/repo` on Azure Repos); the whole name or its last parts (`project/repo`, `fabrikam-app`) count, whatever the case. A run builds the Feature when the line names the run's repo, and when the Feature has no such line. On Azure Repos, a run also builds a Feature whose line names another repo of its Home repo's project, fetching that repo into `~/.nightjar/repos/` and building it under that repo's own committed `factory.json` (docs/adr/0022); once it builds in more than one repo, it skips a Feature with no line, saying why, as it never guesses the repo. A line that names a repo the run does not build in makes the run skip the Feature: it says why in its output and in the Feature's Logbook, leaves the Go and every Signal as they are, and pushes and comments nothing. A line that names no repo (empty, or not a repo name) marks the Feature as needing info, and nothing is built. A Feature builds in exactly one repo. `nightjar doctor FEATURE` says which repo the Feature names, or that it names none.
 
 ## The Feature file
 
@@ -118,9 +140,9 @@ What to build.
 - The first line is `# ` and the Feature's title. Everything up to the first Ticket is the Feature's body.
 - Each Ticket starts with `## Ticket N: Title`, numbered 1, 2, 3 in the order they are to be built. A `## Ticket` line inside a fenced code block is text.
 - `**Blocked by:** 1, 2` names Tickets above it by number. It becomes blocking links on the Tracker and leaves the body; a Ticket can only wait for Tickets above it, so the links never form a loop. Leave the line out, or write `none`, for a Ticket that waits for nothing.
-- Every Ticket has acceptance criteria. `**Model:**` and `**Effort:**` lines, when there, have a value, and stay in the body as written.
+- Every Ticket has acceptance criteria. `**Model:**` and `**Effort:**` lines, when there, have a value, and stay in the body as written. A `**Takes:**` line, when there, is a number from 2 to 4 or 2 to 4 model names, and stays in the body too; `--dry-run` names it, as "3 takes" or "takes on opus, sonnet".
 
-A Ticket on the Tracker is held to the same contract before its Session. One without acceptance criteria, or with a `**Model:**` or `**Effort:**` line with no value, is handed back with no Session and no spend: the ready Signal comes off, needs info goes on, and a comment lists each fault. Nightjar never edits the issue.
+A Ticket on the Tracker is held to the same contract before its Session. One without acceptance criteria, with a `**Model:**` or `**Effort:**` line with no value, or with a `**Takes:**` line out of its two forms, is handed back with no Session and no spend: the ready Signal comes off, needs info goes on, and a comment lists each fault. Nightjar never edits the issue.
 
 `nightjar doctor FEATURE` checks a Feature's open Tickets against that contract, and also what sits across the Feature's Tickets, which the build does not check before a Session. Each is a fault, and any fault makes it exit 1:
 
@@ -153,4 +175,4 @@ The `nightjar` Claude Code plugin ships a skill, `/nightjar:feature`, that write
 /plugin install nightjar@nightjar
 ```
 
-Without the plugin, `nightjar init --skills` copies it and the `setup` skill into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`.
+Without the plugin, `nightjar init --skills` (or the yes to the skills offer in `nightjar init`'s tour) copies it and the `setup` skill into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`.

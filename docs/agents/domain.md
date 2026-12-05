@@ -14,11 +14,13 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 Write from the default branch's tip: a session's checkout can lag `main`, and another session may have added an ADR or a term since. Run `git fetch origin main` first, and number a new ADR one past the highest in `git ls-tree --name-only origin/main docs/adr/`, not in the local `docs/adr/`. `scripts/adr.spec.ts` catches a clash only once CI merges `main`.
 
+To move an ADR to another number, as when two landed on one: move the one that landed later (`git log --diff-filter=A origin/main -- docs/adr/`), and first read each open pull request whose diff touches `docs/adr/` or cites that number, since one may be making the same move or cite the old number for the ADR you move. Re-point a citation by what it says, not by its number alone: `docs/adr/0021` in a comment on a Stranded Feature means the ADR on Stranded Features, whichever number that holds.
+
 An issue, a spec or a ticket cites an ADR by its path on `origin/main`, so write the ADR first, in the same session that settles it. A number named before its file exists is taken by the next ADR another session writes, and the citation then points at the wrong decision. `scripts/adr.spec.ts` checks every `ADR NNNN` in the repo's files, but nothing checks an issue.
 
 ## When a grilling settles
 
-A `/grill-with-docs` session that settles hands off to `/to-spec`, then `/to-tickets`. Both run only when the person types them, so name them when the frontier empties.
+A grilling that settles a decision worth an ADR writes it now, numbered one past the highest on `origin/main`, as a docs-only pull request, before `/to-spec`; the spec and its Tickets then cite it by path. A grilling that settles into a Feature then hands off to `/to-spec`, then `/to-tickets`. Both run only when the person types them, so name them when the frontier empties. One that settles into a small change ends with that change as a pull request, once the person confirms.
 
 ## File structure
 

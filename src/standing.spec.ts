@@ -112,6 +112,24 @@ describe('standingOf', () => {
 		expect(standing({})).toBe('shelf');
 	});
 
+	it('puts a Stranded Feature in Waiting on you, in the Tracker lists or on none, with a draft or a failure, and behind only a Slot', () => {
+		const stranded = { startedAt: at(5), reason: 'stopped by a person' };
+		for (const over of [
+			{ listed: false },
+			{ listed: undefined },
+			{ history: draft },
+			{ history: failed },
+			{ pause: { until: null } }
+		])
+			expect(standingOf(input({ ...over, stranded }))).toMatchObject({
+				standing: 'waiting',
+				next: 'you',
+				stranded
+			});
+		// a Slot holds a live run's Feature: it is building, not Stranded
+		expect(standing({ held: at(30), stranded })).toBe('building');
+	});
+
 	it('never answers Merged while the page knows a pull request only from a Logbook', () => {
 		const answers = [draft, failed, NO_HISTORY].flatMap((history) =>
 			[true, undefined].map((listed) => standing({ history, listed }))
@@ -145,6 +163,27 @@ describe('standingOf with what the Code host says of the pull request', () => {
 		});
 		// a Feature the Tracker's lists hold on none is still on the Board while the page cannot tell where it is listed
 		expect(stands({ pull: open, listed: undefined })).toBe('pull');
+	});
+
+	it('keeps an open pull request in Pull request when the whole lists hold its Feature nowhere', () => {
+		// a Signal the Shelf leaves out, or a Feature closed while its pull request stays open: the Code host gives a Feature an open pull request only when it is the person's
+		expect(standingOf(input({ pull: open, listed: false, now }))).toEqual({
+			standing: 'pull',
+			next: 'you',
+			since: at(10),
+			pull: { url, at: at(10), state: 'open' }
+		});
+		expect(standingOf(input({ pull: open, listed: false, pullWork: true, now }))?.next).toBe(
+			'nightjar'
+		);
+		// it notes how its last build ended, as on the lists
+		expect(
+			standingOf(input({ pull: open, listed: false, history: { ...failed, pull: null }, now }))
+		).toMatchObject({ standing: 'pull', failed: 'check red' });
+		// a Slot still comes first
+		expect(stands({ pull: open, listed: false, held: at(30) })).toBe('building');
+		// a Logbook's draft alone, its state unknown, does not stand without a list
+		expect(stands({ history: draft, listed: false })).toBeNull();
 	});
 
 	it('puts a Slot, a Signal and the Go ahead of an open pull request', () => {

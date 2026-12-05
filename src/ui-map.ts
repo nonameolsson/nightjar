@@ -4,11 +4,36 @@ import { escapeHtml as escape } from './markdown.js';
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number) => String(Math.round(value * 10) / 10);
 
-// What a page's marks mean, folded shut under Key: the marks say it, and the Key is there for a first look. It keeps its fold across a live swap.
+// What a page's marks mean, under Key: open on a person's first visit, then folded unless they opened it last (KEY_SCRIPT), and kept across a live swap.
 export const keyOf = (legend: string) =>
 	`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
 
-// A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. No Tickets, no ring.
+// Every page's Key opens on a person's first visit, which notes it as seen and shut, so it no longer pushes the cards down on the next one; after that it keeps the fold they last chose, one choice for every page, in local storage. Each read and write is wrapped, so the page works without it. The Keys on a page fold together.
+export const KEY_SCRIPT = `
+(() => {
+	let keyOpen = true;
+	try {
+		const kept = localStorage.getItem('nightjar-key');
+		if (kept === 'open' || kept === 'shut') keyOpen = kept === 'open';
+		else localStorage.setItem('nightjar-key', 'shut');
+	} catch {}
+	const keys = () => Array.from(document.querySelectorAll('details.key'));
+	const applyKey = () => { for (const d of keys()) if (d.open !== keyOpen) d.open = keyOpen; };
+	if (document.addEventListener) document.addEventListener('toggle', (e) => {
+		const d = e.target;
+		if (!d || !d.matches || !d.matches('details.key') || d.open === keyOpen) return;
+		keyOpen = d.open;
+		try { localStorage.setItem('nightjar-key', keyOpen ? 'open' : 'shut'); } catch {}
+		applyKey();
+	}, true);
+	applyKey();
+	// a live swap brings the Key again as the server draws it
+	const panels = document.getElementById ? document.getElementById('panels') : null;
+	if (panels && typeof MutationObserver === 'function') new MutationObserver(applyKey).observe(panels, { childList: true });
+})();
+`;
+
+// A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. A fainter arc runs round the track to say the build is moving. No Tickets, no ring.
 export function progressRing(built: number, total: number): string {
 	if (total <= 0) return '';
 	const share = Math.min(1, Math.max(0, built / total));
@@ -19,7 +44,7 @@ export function progressRing(built: number, total: number): string {
 			: `<circle class="ring-done" cx="7" cy="7" r="5" pathLength="100" stroke-dasharray="${n(share * 100)} 100" transform="rotate(-90 7 7)"/>`;
 	return (
 		`<svg class="ring" viewBox="0 0 14 14" width="14" height="14" role="img" aria-label="${said}">` +
-		`<circle class="ring-track" cx="7" cy="7" r="5"/>${done}</svg>`
+		`<circle class="ring-track" cx="7" cy="7" r="5"/><circle class="ring-run" cx="7" cy="7" r="5" pathLength="100" stroke-dasharray="24 76"/>${done}</svg>`
 	);
 }
 
@@ -108,19 +133,23 @@ export const MAP_SCRIPT = `
 let mapChosen = null;
 let mapView = null;
 const mapLoop = () => document.querySelector('.wf-loop');
-// whether the map runs on past the region's right edge, which fades it there
+// whether the map runs on past the region's left or right edge, which fades it on that side
 function mapEdge() {
 	const region = document.querySelector('.wf-map');
-	if (region) region.classList.toggle('wf-more', region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
+	if (!region) return;
+	region.classList.toggle('wf-less', region.scrollLeft > 1);
+	region.classList.toggle('wf-more', region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
 }
-// scrolls the map sideways so the open box shows, unless it shows already
+// scrolls the map sideways so the open box shows clear of the edges' fades, in the middle of the region, unless it shows already
 function mapReveal() {
 	const region = document.querySelector('.wf-map');
 	const box = region ? region.querySelector('a.wm-on') : null;
 	if (!region || !box) return;
 	const b = box.getBoundingClientRect();
 	const r = region.getBoundingClientRect();
-	if (r.left > b.left || b.right > r.right) region.scrollLeft += b.left - r.left - 24;
+	const fade = 56;
+	const clipped = (r.left + fade > b.left && region.scrollLeft > 1) || (b.right > r.right - fade && region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
+	if (clipped) region.scrollLeft += b.left + b.width / 2 - (r.left + r.width / 2);
 	mapEdge();
 }
 function mapSelect(id, reveal = true) {

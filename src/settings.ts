@@ -31,7 +31,7 @@ const CREDENTIAL_PATHS = [
 	'~/.npmrc',
 	'~/.pypirc',
 	'~/.git-credentials',
-	// another Session's transcripts and the login; Claude Code reads its own outside the sandbox
+	// another Session's Transcripts and the login; Claude Code reads its own outside the sandbox
 	'~/.claude*'
 ];
 

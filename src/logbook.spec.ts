@@ -50,6 +50,58 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toEqual([started, red]);
 	});
 
+	it('gives back the cause that ended the fix rounds as written', () => {
+		const logbook = make();
+		const stopped: LogbookEntry = {
+			at: at(6),
+			feature: '1',
+			kind: 'fixStopped',
+			cause: 'money cap',
+			rounds: 1,
+			limit: 3,
+			spent: 14,
+			cap: 15,
+			ticket: '2',
+			session: 'session-1'
+		};
+		logbook.write(stopped);
+		expect(logbook.read('1')).toEqual([stopped]);
+	});
+
+	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
+		const logbook = make();
+		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
+		note({
+			kind: 'owed',
+			what: 'note',
+			why: 'the Tracker is down',
+			note: {
+				state: 'waiting',
+				sentence: 'Nightjar needs you.',
+				tickets: [{ id: '2', title: 'Share it', state: 'waiting', why: 'needs info' }],
+				pull: { url: 'https://example.test/pull/1' },
+				next: ['Answer here.'],
+				session: 'session-1'
+			}
+		});
+		note({ kind: 'paid', what: 'note' });
+		expect(logbook.read('1')).toMatchObject([
+			{
+				kind: 'owed',
+				what: 'note',
+				note: { tickets: [{ id: '2', state: 'waiting' }], next: ['Answer here.'] }
+			},
+			{ kind: 'paid', what: 'note' }
+		]);
+	});
+
+	it('lists the Features that have a Logbook', () => {
+		const logbook = make();
+		logbook.write(started);
+		logbook.write({ ...started, feature: 'PROJ-7' });
+		expect(logbook.features?.()).toEqual(['1', 'PROJ-7']);
+	});
+
 	it('keeps each Feature to its own Logbook', () => {
 		const logbook = make();
 		const other: LogbookEntry = { ...started, feature: 'PROJ-7', branch: 'factory/PROJ-7-other' };
@@ -141,5 +193,32 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), '\n');
 		logbook.write(red);
 		expect(logbook.read('1')).toEqual([started, red]);
+	});
+
+	it("reads a Review's entry tagged with its axis, and one written before the Review had axes", () => {
+		const root = join(dir, 'app');
+		const old = {
+			at: at(9),
+			feature: '1',
+			kind: 'review',
+			verdict: 'changes',
+			summary: 'One bug.',
+			issues: [{ file: 'a.ts', line: 2, problem: 'nit' }],
+			session: 'session-3'
+		};
+		const standards: LogbookEntry = {
+			at: at(10),
+			feature: '1',
+			kind: 'review',
+			axis: 'standards',
+			verdict: 'changes',
+			summary: 'One rule broken.',
+			issues: [{ file: 'a.ts', line: 1, problem: 'Tabs.', fix: 'agent', axis: 'standards' }],
+			session: 'session-4'
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(standards);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([standards, old]);
 	});
 });

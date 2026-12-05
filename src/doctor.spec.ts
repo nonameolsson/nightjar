@@ -1,6 +1,6 @@
 // `nightjar doctor` by its output, over a machine of stand-ins for gh, az and claude.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -408,7 +408,7 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 			'bundle exec rspec'
 		]);
 		expect(code).toBe(0);
-		expect(out.join('\n')).not.toContain('allowedCommands');
+		expect(out.join('\n')).not.toContain('installs packages');
 	});
 
 	it('warns on an install command in a Workflow too, naming the Workflow', async () => {
@@ -420,6 +420,30 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 		};
 		expect(await over(['make check'], { workflows })).toBe(0);
 		expect(out.join('\n')).toMatch(/warn {2}allowedCommands: .*Workflow quick.*"npm ci"/);
+	});
+	it('warns on a test runner allowed only as written, naming the pattern to add', async () => {
+		expect(await over(['make check', 'npm test'])).toBe(0);
+		expect(err).toEqual([]);
+		const warned = out.filter((line) => line.startsWith('  warn  allowedCommands: '));
+		expect(warned).toEqual([
+			'  warn  allowedCommands: "npm test" runs only as written, so a Session cannot add arguments to it, such as one test file to run; add "npm test -- *" beside it.'
+		]);
+	});
+
+	it('does not warn on a test runner a wider pattern beside it lets take arguments', async () => {
+		expect(await over(['make check', 'npm test', 'npm test -- *'])).toBe(0);
+		expect(out.join('\n')).not.toContain('allowedCommands');
+	});
+
+	it("takes a Workflow's test runner as widened by a top-level pattern", async () => {
+		const workflows = {
+			quick: {
+				allowedCommands: ['pytest'],
+				steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }]
+			}
+		};
+		expect(await over(['pytest *'], { workflows })).toBe(0);
+		expect(out.join('\n')).not.toContain('allowedCommands');
 	});
 });
 
@@ -759,6 +783,19 @@ describe('nightjar doctor over Workflows', () => {
 			gh: github.gh
 		});
 		expect(Object.keys(checked.ready?.workflowProblems ?? {})).toEqual(['mixed']);
+	});
+
+	it('finds nothing wrong with the docs Workflow Nightjar ships, as a repo copies it', async () => {
+		m = machine();
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		m.writeConfig({ ...GITHUB, workflows: { docs } });
+		expect(await start()).toBe(0);
+		expect(out).toContain('  ok    Workflow docs: 2 Steps');
+		expect(err.join('\n')).not.toMatch(/Workflow docs/);
+		// no skill named, so no headless claude session to list skills
+		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
 
 	it('does not start a claude session when no Step names a skill', async () => {

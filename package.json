@@ -1,6 +1,6 @@
 {
 	"name": "@nonameolsson/nightjar",
-	"version": "0.8.9",
+	"version": "0.9.9",
 	"description": "Builds a repo's Features from its Tracker with nobody at the keyboard, one draft pull request per Feature.",
 	"license": "MIT",
 	"repository": {
@@ -63,11 +63,13 @@
 		"format:check": "prettier --check .",
 		"test": "vitest run",
 		"schema": "tsx scripts/schema.ts",
-		"ui:dev": "tsx watch scripts/ui-dev.ts",
+		"ui:dev": "tsx scripts/ui-dev.ts",
+		"self": "npm run build && node dist/cli.js",
 		"leaks": "tsx scripts/leak-check.ts",
 		"pack:check": "tsx scripts/pack-install.ts",
 		"check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check",
-		"prepack": "npm run build"
+		"prepack": "npm run build",
+		"prepare": "husky"
 	},
 	"dependencies": {
 		"@clack/prompts": "^1.8.1",
@@ -78,6 +80,9 @@
 		"@types/node": "^24",
 		"eslint": "^10.14.0",
 		"eslint-config-prettier": "^10.1.8",
+		"happy-dom": "^21.0.4",
+		"husky": "^9.1.7",
+		"lint-staged": "^17.6.3",
 		"prettier": "^3.9.10",
 		"tsx": "^4.23.15",
 		"typescript": "^6.0.3",

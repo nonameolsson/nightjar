@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { NightjarDraft, Pull } from '../code-host.js';
+import type { CodeHost, NightjarDraft, Pull } from '../code-host.js';
 import { withFooter } from '../footer.js';
 import { run, type Env, type Run } from '../git.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
@@ -347,7 +347,7 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 	it("names a failed build's check, job, step and log tail, and a status's check alone", async () => {
 		const { ado, open, one } = drafting();
 		const pull = await open('factory/1-a');
-		const log = Array.from({ length: 150 }, (_, i) => stamped(`line ${String(i + 1)}`)).join('\n');
+		const log = Array.from({ length: 2050 }, (_, i) => stamped(`line ${String(i + 1)}`)).join('\n');
 		const buildId = ado.build([
 			{ name: 'Lint', result: 'succeeded', steps: [{ name: 'Lint', result: 'succeeded' }] },
 			{
@@ -371,7 +371,7 @@ describe('AzureReposCodeHost.nightjarDrafts', () => {
 		});
 		// a policy about reviewers is no Pull check
 		ado.policy(pull.id, { type: 'reviewers', status: 'rejected' });
-		const tail = Array.from({ length: 100 }, (_, i) => `line ${String(i + 51)}`).join('\n');
+		const tail = Array.from({ length: 2000 }, (_, i) => `line ${String(i + 51)}`).join('\n');
 		expect((await one(pull)).checks).toEqual({
 			pending: false,
 			failed: [
@@ -459,7 +459,7 @@ describe('AzureReposCodeHost.postReview', () => {
 		await host.postReview(pull, {
 			verdict: 'changes',
 			summary: 'One bug.',
-			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.' }]
+			issues: [{ file: 'src/f105.ts', line: 2, problem: 'Off by one.', fix: 'agent' }]
 		});
 		const threads = ado.pullThreads(pull.id).filter((t) => t.on !== null);
 		expect(threads.map((t) => [t.on, t.status])).toEqual([
@@ -481,9 +481,9 @@ describe('AzureReposCodeHost.postReview', () => {
 		const pull = await open('factory/1-a');
 		ado.diff(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 5 }] }]);
 		await host.postReview(pull, {
-			verdict: 'approve',
+			verdict: 'changes',
 			summary: 'Reads well.',
-			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.' }]
+			issues: [{ file: 'src/a.ts', problem: 'The whole file could be shorter.', fix: 'agent' }]
 		});
 		expect(asked(ado, /\/(changes|FileDiffs)$/)).toEqual([]);
 		expect(ado.conversation(pull.id)).toEqual([
@@ -506,5 +506,73 @@ describe('AzureReposCodeHost.postReview', () => {
 			'unknown',
 			'unknown'
 		]);
+	});
+});
+
+describe('AzureReposCodeHost.releaseState', () => {
+	const MERGE = 'c0ffee'.padEnd(40, '0');
+	const OTHER = 'f00d'.padEnd(40, '0');
+	// a pull request merged as the commit MERGE on main
+	async function merged() {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.complete(pull.id, MERGE);
+		return { ado, host, pull };
+	}
+
+	it('says there is no release branch while the repo has none', async () => {
+		const { ado, host, pull } = await merged();
+		ado.pushed('feature/other', 'abc'.padEnd(40, '0'));
+		expect(await host.releaseState(pull)).toBe('no release branch');
+	});
+
+	it('is in release when the merge commit is on the newest release branch, and not yet while only an older one holds it', async () => {
+		const { ado, host, pull } = await merged();
+		ado.pushed('release/2026.9', 'a9'.padEnd(40, '0'), [{ sha: MERGE, message: 'The change' }]);
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
+		// 10 is newer than 9, whatever a plain sort says
+		expect(await host.releaseState(pull)).toBe('not yet');
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+			{ sha: OTHER, message: 'Another' },
+			{ sha: MERGE, message: 'The change' }
+		]);
+		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	it('is in release when a commit on the newest release branch says it was cherry-picked from the merge commit', async () => {
+		const { ado, host, pull } = await merged();
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+			{ sha: OTHER, message: `The change\n\n(cherry picked from commit ${MERGE})` }
+		]);
+		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	it('reads the whole message of a cherry-pick whose message Azure Repos cuts short', async () => {
+		const { ado, host, pull } = await merged();
+		// a long body puts the `-x` line, last in the message, past what the commits list keeps
+		const body = 'A line of the change.\n'.repeat(40);
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [
+			{ sha: OTHER, message: `The change\n\n${body}\n(cherry picked from commit ${MERGE})` }
+		]);
+		expect(await host.releaseState(pull)).toBe('in release');
+	});
+
+	it('is not yet for a pull request that has no merge commit', async () => {
+		const { ado, host, open } = drafting();
+		const pull = await open('factory/1-a');
+		ado.pushed('release/2026.10', 'a10'.padEnd(40, '0'), [{ sha: OTHER, message: 'Another' }]);
+		expect(await host.releaseState(pull)).toBe('not yet');
+	});
+});
+
+describe('AzureReposCodeHost.commitChecks', () => {
+	it('is left out, so a caller reads a commit as one it cannot tell the checks of', () => {
+		const api = new AzureDevOpsApi('contoso', tokens(), world().request);
+		const host: CodeHost = new AzureReposCodeHost(
+			api,
+			{ project: 'Fabrikam', repo: 'app', referencesAs: 'work items' },
+			noGit
+		);
+		expect(typeof host.commitChecks).toBe('undefined');
 	});
 });

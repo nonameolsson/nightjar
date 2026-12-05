@@ -96,7 +96,17 @@ describe('readFeatureFile', () => {
 			FILE.replace('- [ ] one module exports escapeHtml', 'One module exports it.'),
 			'Ticket 1 has no acceptance criteria'
 		],
-		['an empty Model line', FILE.replace('**Model:** opus', '**Model:**'), 'Ticket 1']
+		['an empty Model line', FILE.replace('**Model:** opus', '**Model:**'), 'Ticket 1'],
+		[
+			'a Takes line out of the contract',
+			FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** opus'),
+			"line 13: Ticket 1's **Takes:** line must be a number from 2 to 4 or 2 to 4 model names"
+		],
+		[
+			'an empty Takes line',
+			FILE.replace('**Blocked by:** 1', '**Blocked by:** 1\n\nTakes:'),
+			"line 24: Ticket 2's **Takes:** line must be"
+		]
 	])('refuses a file with %s, saying where', (_what, text, said) => {
 		expect(() => readFeatureFile(text)).toThrow(FeatureFileError);
 		expect(() => readFeatureFile(text)).toThrow(said);

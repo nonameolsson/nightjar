@@ -1,12 +1,23 @@
 // The build's last Review as a Code host posts it (GLOSSARY.md, Review thread): one review whose top text is the verdict and the summary, with a Review thread for each issue on a line of the diff.
 import { endsWithFooter, FOOTER, withFooter } from './footer.js';
-import { issueLine, type Review, type ReviewIssue } from './prompt.js';
+import {
+	AXIS_NAMES,
+	axisText,
+	issueLine,
+	problemText,
+	REVIEW_AXES,
+	type Review,
+	type ReviewIssue
+} from './prompt.js';
 
 // An issue on a line of the diff's new side, which starts a Review thread of its own.
 export interface LineIssue {
 	readonly file: string;
 	readonly line: number;
 	readonly problem: string;
+	readonly fix: ReviewIssue['fix'];
+	// the Review's axis that found it, which its thread names
+	readonly axis?: ReviewIssue['axis'];
 }
 
 export interface PlacedIssues {
@@ -30,7 +41,8 @@ export function placeIssues(
 	for (const issue of issues) {
 		const { line } = issue;
 		if (isLine(line) && onDiff(issue.file, line)) {
-			threads.push({ file: issue.file, line, problem: issue.problem });
+			const { file, problem, fix, axis } = issue;
+			threads.push({ file, line, problem, fix, ...(axis === undefined ? {} : { axis }) });
 		} else {
 			apart.push(issue);
 		}
@@ -48,9 +60,24 @@ export function reviewText(
 	earlier?: string
 ): string {
 	const verdict = review.verdict === 'approve' ? 'approve' : 'changes';
-	const issues = listed.map(issueLine).join('\n');
 	const replaces = earlier === undefined ? '' : `\n\nReplaces [the earlier review](${earlier}).`;
-	return `${HEADING}${verdict}**\n\n${review.summary}${issues ? `\n\n${issues}` : ''}${replaces}${FOOTER}`;
+	return `${HEADING}${verdict}**\n\n${body(review, listed)}${replaces}${FOOTER}`;
+}
+
+// A list of issues after a blank line, or nothing for none.
+const list = (issues: readonly ReviewIssue[]) =>
+	issues.length === 0 ? '' : `\n\n${issues.map(issueLine).join('\n')}`;
+
+// The summary and the issues `listed`. A Review on its axes shows Standards and Spec side by side: each axis's summary, or why it has none, with its own issues under it.
+function body(review: Review, listed: readonly ReviewIssue[]): string {
+	const { axes } = review;
+	if (axes === undefined) return `${review.summary}${list(listed)}`;
+	const blocks = REVIEW_AXES.map(
+		(axis) => `${axisText(axis, axes[axis])}${list(listed.filter((i) => i.axis === axis))}`
+	);
+	// an issue with no axis, as only a Review built by hand has
+	const loose = listed.filter((i) => i.axis === undefined);
+	return `${blocks.join('\n\n')}${list(loose)}`;
 }
 
 // Whether a comment is a review's top text, or the plain comment a Code host without postReview gets: it starts with the verdict and ends with the footer. A Code host that keeps the top text in a comment, as Azure Repos does, finds the earlier review by it.
@@ -77,5 +104,8 @@ export const personReplied = (comments: readonly ThreadComment[], me: string): b
 export const resolvedByLaterReview = (comments: readonly ThreadComment[], me: string): boolean =>
 	isReviewThread(comments, me) && !personReplied(comments, me);
 
-// A Review thread's first comment: the issue's problem, ending with the footer, so it is never Feedback.
-export const threadText = (issue: LineIssue): string => withFooter(issue.problem);
+// A Review thread's first comment: the axis that found the issue, when it has one, then its problem, marked when it is a person's to settle, ending with the footer, so it is never Feedback.
+export const threadText = (issue: LineIssue): string =>
+	withFooter(
+		`${issue.axis === undefined ? '' : `**${AXIS_NAMES[issue.axis]}**: `}${problemText(issue)}`
+	);
