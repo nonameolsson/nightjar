@@ -18,6 +18,15 @@ export class GitFailure extends Error {}
 // Names the Ticket a commit built, so a later run on the branch knows what is done.
 export const TICKET_TRAILER = 'Factory-Ticket';
 
+// Names which Take of a Ticket with a Takes line a commit holds, as `2/3`: on each Take's side branch, and on the winner's commit on the Feature's branch.
+export const TAKE_TRAILER = 'Factory-Take';
+
+// One Take of a Ticket built more than once: the `k`th of `of`.
+export interface TakeOf {
+	readonly k: number;
+	readonly of: number;
+}
+
 // Names the Workflow Step a commit holds, so a later run knows it is done.
 export const STEP_TRAILER = 'Factory-Step';
 
@@ -77,20 +86,22 @@ export interface FeatureBranch {
 // The heading of the paragraph of a Ticket's commit message that lists its Assumptions.
 const ASSUMPTIONS_HEADING = 'Assumptions:';
 
-// What a commit says, so the real and the in-memory worktree word it alike. A Ticket's Assumptions are a paragraph of `- ` lines between the summary and the trailers, which stay the last paragraph; one Assumption is one line, so its whitespace is folded, and a blank one is left out.
+// What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too. A Ticket's Assumptions are a paragraph of `- ` lines between the summary and the trailers, which stay the last paragraph; one Assumption is one line, so its whitespace is folded, and a blank one is left out.
 export function ticketCommitMessage(
 	id: string,
 	title: string,
 	summary: string,
 	session: string,
+	take?: TakeOf,
 	assumptions: readonly string[] = []
 ): string {
+	const taken = take === undefined ? '' : `\n${TAKE_TRAILER}: ${String(take.k)}/${String(take.of)}`;
 	const lines = assumptions.map((a) => a.replace(/\s+/g, ' ').trim()).filter((a) => a !== '');
 	const listed =
 		lines.length === 0
 			? ''
 			: `${ASSUMPTIONS_HEADING}\n${lines.map((a) => `- ${a}`).join('\n')}\n\n`;
-	return `${title} (#${id})\n\n${summary.trim()}\n\n${listed}${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}`;
+	return `${title} (#${id})\n\n${summary.trim()}\n\n${listed}${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}`;
 }
 
 // The Assumptions a Ticket's commit message lists: the `- ` lines of the paragraph just before its trailers.
@@ -189,6 +200,11 @@ export function attemptBranch(branch: string, ticket: string): string {
 	return `${branch}-attempt-${refPart(ticket)}`;
 }
 
+// The side branch the `k`th Take of a Ticket is kept on, one commit on the commit the Takes started from.
+export function takeBranch(branch: string, ticket: string, k: number): string {
+	return `${branch}-take-${refPart(ticket)}-${String(k)}`;
+}
+
 // The Feature's folder under `worktrees`: its branch name without the prefix.
 export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
@@ -231,13 +247,23 @@ export interface Worktree {
 	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
 	assumptions(): Promise<TicketAssumptions[]>;
 	// One commit of everything the session left, or false when it left nothing; the Ticket's Assumptions go in its message.
+	// One commit of everything the session left, or false when it left nothing; a Take's commit names the Take in its trailers.
 	commitTicket(
 		id: string,
 		title: string,
 		summary: string,
 		session: string,
+		take?: TakeOf,
 		assumptions?: readonly string[]
 	): Promise<boolean>;
+	// A side branch `side` at the head commit, overwriting one of that name kept before; the branch itself stays where it is.
+	keep(side: string): Promise<void>;
+	// Moves the branch to the commit the side branch `side` holds, with nothing left in the folder, and deletes `side`.
+	adopt(side: string): Promise<void>;
+	// How many lines the branch's head changes against `before`, added and removed, as `git diff --numstat` counts them.
+	linesSince(before: string): Promise<number>;
+	// The diff of the branch's head against `before`, cut at `limit` characters.
+	diffSince(before: string, limit: number): Promise<{ text: string; truncated: boolean }>;
 	// The folder the Steps share, made, and kept out of the branch.
 	notes(): Promise<string>;
 	// A file of the worktree, by its path from the root, or null when there is none.
@@ -292,6 +318,8 @@ export interface Worktree {
 	catchUpMerged(merged: MergedPull): Promise<CatchUp>;
 	// Whether the base holds commits the branch lacks, as the worktree last fetched it.
 	behindBase(): Promise<boolean>;
+	// The base commit the branch holds: its merge-base with the base, where a Base run checks the base.
+	baseCommit(): Promise<string>;
 	// The files the worktree now changes against the branch's head commit, a pending merge's and those not yet added too, sorted.
 	changed(): Promise<string[]>;
 	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
@@ -436,12 +464,40 @@ export class GitWorktree implements Worktree {
 		title: string,
 		summary: string,
 		session: string,
+		take?: TakeOf,
 		assumptions: readonly string[] = []
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(ticketCommitMessage(id, title, summary, session, assumptions));
+		await this.commit(ticketCommitMessage(id, title, summary, session, take, assumptions));
 		return true;
+	}
+
+	async keep(side: string): Promise<void> {
+		await this.git(['branch', '-f', side, 'HEAD']);
+	}
+
+	async adopt(side: string): Promise<void> {
+		await this.resetTo(side);
+		await this.git(['branch', '-D', side]);
+	}
+
+	// A binary file counts no line, as numstat gives it `-`.
+	async linesSince(before: string): Promise<number> {
+		const out = await this.git(['diff', '--numstat', before, 'HEAD'], FILE_LIST);
+		let lines = 0;
+		for (const row of out.split('\n')) {
+			const [added = '', removed = ''] = row.split('\t');
+			lines += (Number.parseInt(added, 10) || 0) + (Number.parseInt(removed, 10) || 0);
+		}
+		return lines;
+	}
+
+	async diffSince(before: string, limit: number): Promise<{ text: string; truncated: boolean }> {
+		const text = await this.git(['diff', before, 'HEAD']);
+		return text.length > limit
+			? { text: text.slice(0, limit), truncated: true }
+			: { text, truncated: false };
 	}
 
 	// The folder the Steps share, made, and kept out of every `git add` and `git clean` by the checkout's exclude file.
@@ -762,6 +818,8 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['rev-list', '--count', `HEAD..${this.at.base}`])).trim() !== '0';
 	}
 
+	baseCommit = async () => (await this.git(['merge-base', 'HEAD', this.at.base])).trim();
+
 	// The files the branch changed against its base, committed or not, which the flake re-run reads.
 	async branchFiles(): Promise<string[]> {
 		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
@@ -837,6 +895,38 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	// what a person pushed to the branch since, such as a fix to its check, so the next push is not rejected;
 	// a branch with commits on both sides takes the remote's in by a merge, and one that clashes stays as it is, and its push says so
 	if (!(await tree.toRemote())) await tree.mergeRemote();
+	return tree;
+};
+
+// The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.
+export const BASE_WORKTREE = '.base';
+
+// The worktree a Base run checks a base commit in: one per repo, beside the Feature worktrees, with the setup marker a Feature worktree has.
+export type BaseWorktree = Pick<Worktree, 'setupStatus' | 'markSetUp'> & {
+	readonly at: { readonly folder: string };
+};
+
+// Opens the base worktree detached at `commit`, which the repo already holds: reused, reset and cleaned when a Base run before left it, and the ignored folders setup left are kept.
+export type OpenBaseWorktree = (
+	root: string,
+	worktrees: string,
+	commit: string,
+	env: Env
+) => Promise<BaseWorktree>;
+
+export const openBaseWorktree: OpenBaseWorktree = async (root, worktrees, commit, env) => {
+	const folder = join(worktrees, BASE_WORKTREE);
+	const tree = new GitWorktree({ branch: commit, folder, base: commit }, env);
+	if (existsSync(folder)) {
+		await tree.git(['checkout', '-q', '--force', '--detach', commit]);
+		await tree.git(['reset', '-q', '--hard']);
+		await tree.git(['clean', '-q', '-fd']);
+		return tree;
+	}
+	const pruned = await inRoot(root, ['worktree', 'prune'], env);
+	if (pruned.missing) throw new GitFailure('git is not on the PATH.');
+	const got = await inRoot(root, ['worktree', 'add', '-q', '--detach', folder, commit], env);
+	if (!got.ok) throw new GitFailure(`git worktree failed: ${firstLine(got.err)}`);
 	return tree;
 };
 

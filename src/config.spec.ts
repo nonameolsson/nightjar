@@ -957,6 +957,42 @@ describe('workflows', () => {
 		expect(prompt).toMatch(/no code change/);
 	});
 
+	it('accepts the docs Workflow Nightjar ships: find lists what the diff made wrong, update fixes it, on any machine', () => {
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { docs } });
+		const flow = loadConfig(root).workflows?.docs;
+		expect(flow).not.toHaveProperty('prompt');
+		expect(flow).not.toHaveProperty('output');
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([
+			['find', 'afterAllTickets'],
+			['update', 'afterAllTickets']
+		]);
+		const [find, update] = flow?.steps ?? [];
+		// inline prompts: a repo copies one file, and an @file prompt would need a second
+		expect(find?.prompt).not.toMatch(/^@/);
+		expect(update?.prompt).not.toMatch(/^@/);
+		// no Step names a skill, which a headless Session may not load
+		expect(`${find?.prompt ?? ''} ${update?.prompt ?? ''}`).not.toMatch(/(^|\s)\/[a-z]/);
+		expect(find?.until).toBeUndefined();
+		expect(find?.prompt).toMatch(/notes folder/);
+		expect(find?.prompt).toMatch(/file:line/);
+		expect(find?.prompt).toMatch(/worst first/);
+		expect(find?.prompt).toMatch(/Change no file/);
+		expect(update?.prompt).toMatch(/list in the notes folder/);
+		expect(update?.prompt).toMatch(/Change only docs/);
+		expect(update?.prompt).toMatch(/When it is missing/);
+		expect(update?.prompt).toMatch(/Feature's diff alone/);
+		expect(update?.until).toMatch(/empty/);
+		expect(update?.until).toMatch(/person must decide/);
+		expect(update?.maxRounds).toBe(3);
+		expect(update?.budgetUsd).toBeGreaterThan(0);
+	});
+
 	it('refuses a default that names no Workflow', () => {
 		write({ ...VALID, workflows: WORKFLOWS, defaultWorkflow: 'nope' });
 		expect(refusal()).toContain('defaultWorkflow: names no Workflow of workflows');

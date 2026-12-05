@@ -35,6 +35,8 @@ export const resumes = (step: Entry['step']): step is 'quick' | 'fix' =>
 
 const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix'>, Stage>> = {
 	build: 'tickets',
+	// the judge picks the Ticket's commit among its Takes, so it is part of building the Ticket
+	judge: 'tickets',
 	step: 'steps',
 	review: 'review',
 	reviewRound: 'reviewRounds',

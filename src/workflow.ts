@@ -1,4 +1,5 @@
 // Workflows (GLOSSARY.md): which one a Feature picks, how its Steps run, and what they leave for the pull request.
+import type { BaseFailures } from './base-run.js';
 import type { CheckResult } from './check.js';
 import {
 	envOf,
@@ -164,6 +165,8 @@ export interface FixEnd {
 	readonly stop?: FixStop;
 	// the failing tests the check showed that its re-run on the same commit did not: no fix round ran for them
 	readonly flaky?: readonly string[];
+	// the check passed on Base failures (docs/adr/0029): its only failing tests were ones the base fails too, and no fix round ran for them
+	readonly base?: BaseFailures;
 }
 
 // A Step's ledger line, which the build loop dates and files under the Feature.

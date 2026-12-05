@@ -55,9 +55,9 @@ export interface Completed {
 // One busy Slot's build as a view shows it: its own Session tail and what its sessions cost.
 export interface BuildView {
 	readonly build: Building;
-	// the last readable lines of this build's Session log, oldest first
+	// the last readable lines of this build's Session's Transcript, oldest first
 	readonly tail: readonly string[];
-	// the latest tool call in the end of that log, as the views word it; null with none, and absent in a hand-made view
+	// the latest Tool call in the end of that Transcript, as the views word it; null with none, and absent in a hand-made view
 	readonly lastCall?: string | null;
 	// what this build's sessions cost since it started
 	readonly costUsd: number;
@@ -70,7 +70,7 @@ export interface FactoryView {
 	readonly status: Status | null;
 	// status.json's pid is not alive, whatever `doing` says
 	readonly stopped: boolean;
-	// the last readable lines of the oldest build's Session log, oldest first
+	// the last readable lines of the oldest build's Session's Transcript, oldest first
 	readonly tail: readonly string[];
 	// one entry per busy Slot, oldest first; absent in a hand-made view, where `buildViews` makes one from `tail` and `featureCostUsd`
 	readonly builds?: readonly BuildView[];
@@ -104,7 +104,7 @@ export interface ReadOptions {
 }
 
 const TAIL_LINES = 20;
-// the end of a log is enough for a tail; a line cut at the start of it does not parse and is skipped
+// the end of a Transcript is enough for a tail; a line cut at the start of it does not parse and is skipped
 const TAIL_BYTES = 256 * 1024;
 
 export function pidAlive(pid: number): boolean {
@@ -135,7 +135,7 @@ function readEnd(path: string): string | null {
 	}
 }
 
-// The end of a Session's log: its last readable lines, and its latest tool call in that stretch
+// The end of a Session's Transcript: its last readable lines, and its latest Tool call in that stretch
 function sessionEnd(
 	root: string,
 	session: string | null,

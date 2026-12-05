@@ -97,10 +97,13 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 			return 'preflight';
 		case 'ticketStarted':
 		case 'ticketBuilt':
+		case 'take':
+		case 'picked':
 		case 'thrownAway':
 		case 'quickRed':
 		case 'checkRed':
 		case 'flaky':
+		case 'baseRun':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
@@ -123,9 +126,11 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	}
 }
 
-// Which part a Session works in: a Ticket's build, Quick round or fix round, else by its kind. A Review round, or a Quick or fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
+// Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round, or a Quick or fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
 function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean): string {
-	if (s.ticket !== null && (s.kind === 'build' || resumes(s.kind))) return `ticket:${s.ticket}`;
+	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'judge' || resumes(s.kind))) {
+		return `ticket:${s.ticket}`;
+	}
 	switch (s.kind) {
 		case 'quick':
 		case 'fix':
@@ -165,6 +170,13 @@ export function standingOf(e: LogbookEntry): { state: PartState; said: string } 
 			};
 		case 'flaky':
 			return { state: 'neutral', said: 'check flaky, green on re-run' };
+		case 'baseRun':
+			return {
+				state: 'neutral',
+				said: e.verdicts.some((v) => v.on === 'feature')
+					? 'check red, base run'
+					: 'check red on the base too'
+			};
 		case 'fixStopped':
 			return { state: 'neutral', said: `fix rounds ended: ${e.cause}` };
 		case 'thrownAway':

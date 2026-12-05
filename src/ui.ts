@@ -1,4 +1,4 @@
-// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0021).
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -99,9 +99,12 @@ import { strandedOf, type Stranded } from './stranded.js';
 import {
 	actionOf,
 	fromAnotherSite,
+	NOT_OFFERED,
 	performAction,
+	stillOffered,
 	stopBuild,
-	type FleetAction
+	type FleetAction,
+	type SignalAction
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
@@ -198,7 +201,7 @@ export interface UiOptions {
 	readonly repos?: () => readonly RecordedRepo[];
 	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
 	readonly limits?: FleetLimits;
-	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
+	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
@@ -480,7 +483,7 @@ function ticketItems(tickets: readonly TicketProgress[], links: Links): string {
 function current(view: FactoryView, links: Links): string {
 	const builds = running(view) ? buildViews(view) : [];
 	const paused = pauseOf(view) !== null;
-	// one block per busy Slot, oldest first, each with its own Session tail
+	// one block per busy Slot, oldest first, each with the end of its own Session's Transcript
 	const one = ({ build: doing, tail, costUsd }: BuildView) => {
 		const progress = ticketItems(doing.tickets ?? [], links);
 		const lines = tail.map(escape).join('\n');
@@ -704,7 +707,7 @@ const estimateHtml = (ms: number | null) =>
 interface BuildingCard extends FeatureCard {
 	readonly state: 'building';
 	readonly doing: Building;
-	// the build's own Session tail and cost
+	// the end of the build's own Session's Transcript, and its cost
 	readonly tail: readonly string[];
 	readonly costUsd: number;
 	readonly cost?: BuildCost;
@@ -1194,7 +1197,7 @@ function features(
 			if (found !== null) stranded.set(id, found);
 		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
-	// the Tracker's lists hold every open Feature of the person's, so one on none of them is closed or someone else's
+	// the Tracker's lists hold the person's open Features, save one that keeps a Signal other than the Go (the Shelf leaves it out); one on none of them is closed, someone else's, or such a Feature, so the rule shows it only for an open pull request of the person's or a recent merge
 	const whole =
 		found !== undefined &&
 		!found.trackerCannotList &&
@@ -2481,6 +2484,39 @@ function fleetRepos(
 	return repos;
 }
 
+// The lists and the one list of Features, each in its one Standing, which every view reads
+function placedFeatures(
+	root: string,
+	view: FactoryView,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined
+) {
+	const lists = listsOf(view, tracker, opens);
+	const all = features(view, lists, code, {
+		publishes: publishes(root),
+		totals: featureTotals(root)
+	});
+	return { lists, all };
+}
+
+// The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
+function fleetNow(
+	root: string,
+	view: FactoryView,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+): { repos: FleetRepo[]; goes: Set<string> } {
+	const { all } = placedFeatures(root, view, tracker, opens, code);
+	return {
+		repos: fleetRepos(root, view, all, links, tracker, fleet),
+		goes: new Set((all.queue ?? []).map((c) => c.id))
+	};
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
 // `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
@@ -2493,12 +2529,7 @@ export function renderPanels(
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): string {
-	const lists = listsOf(view, tracker, opens);
-	// one list of Features, each in its one Standing, which every view reads
-	const all = features(view, lists, code, {
-		publishes: publishes(root),
-		totals: featureTotals(root)
-	});
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = [
 		week(view),
 		// what needs the person first, as the stacked Board (PERSON_FIRST)
@@ -2827,10 +2858,11 @@ function tick() {
 	for (const t of document.querySelectorAll('time[data-until]')) t.textContent = countdown(Date.parse(t.dataset.until) - now);
 }
 new EventSource('/events').onmessage = (e) => {
-	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
+	// a swap drops the focused sort header, chip, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'fchip', 'fgroup', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	// a Fleet switch carries its data attribute with no value, so presence alone names it
+	const key = ['sort', 'chip', 'pick', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -3043,7 +3075,7 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+// The Session page's own script: it follows a running Session. Each event brings the head again and the Transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
 const SESSION_SCRIPT = `{
 const panels = document.getElementById('panels');
 const scroller = document.getElementById('scroll');
@@ -3079,12 +3111,12 @@ const tally = (fold) => {
 		summary.append(' ', em);
 	}
 };
-// a move's mark, as the server's moveMark gives it
-const mark = (move) => {
-	move.classList.toggle('failed', move.querySelector('li.out.failed') !== null);
-	move.classList.toggle('changed', !move.classList.contains('failed') && move.querySelector('li.call.change') !== null);
+// a Passage's mark, as the server's passageMark gives it
+const mark = (passage) => {
+	passage.classList.toggle('failed', passage.querySelector('li.out.failed') !== null);
+	passage.classList.toggle('changed', !passage.classList.contains('failed') && passage.querySelector('li.call.change') !== null);
 };
-// calls that came before the Coding agent next spoke belong to the move already on the page
+// Tool calls that came before the Coding agent next spoke belong to the Passage already on the page
 const join = (before) => {
 	const cont = before ? before.nextElementSibling : null;
 	if (!cont || !cont.classList.contains('cont')) return;
@@ -3201,24 +3233,24 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	);
 }
 
-// A tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
+// A Tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
 function toolName(text: string): string {
 	const at = text.indexOf(': ');
 	return at === -1 ? text : text.slice(0, at);
 }
 
-// The tools whose call changes a file in the worktree: a move with one is marked as Done's green disc.
+// The tools whose call changes a file in the worktree: a Passage with one is marked as Done's green disc.
 const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 
-// How a move is marked in the log's gutter, in the Logbook's marks: a red ring with a cross where a call failed, a green disc where it changed a file, else a grey dot. The move the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
-function moveMark(calls: readonly SessionView['lines'][number][]): string {
+// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a green disc where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
+function passageMark(calls: readonly SessionView['lines'][number][]): string {
 	if (calls.some((c) => c.failed === true)) return ' failed';
 	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
 		return ' changed';
 	return '';
 }
 
-// What a fold of tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
+// What a fold of Tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 Tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
 function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
 	const counts = new Map<string, number>();
 	for (const call of calls) {
@@ -3254,16 +3286,16 @@ function callItem(line: SessionView['lines'][number]): string {
 	return `<li class="out"><details><summary>Output ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
 }
 
-// The list items of transcript lines in the shared rendering, one per move: what the Coding agent said, then the tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Calls before any words are a move with none (`cont`), which a followed page joins to the move before it.
+// The list items of Transcript lines in the shared rendering, one per Passage: what the Coding agent said, then the Tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Tool calls before any words are a Passage with none (`cont`), which a followed page joins to the Passage before it.
 function transcriptItems(lines: SessionView['lines']): string {
-	const moves: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	const passages: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
 	for (const line of lines) {
-		const last = moves.at(-1);
-		if (line.kind === 'text') moves.push({ text: line.text, calls: [] });
-		else if (last === undefined) moves.push({ text: null, calls: [line] });
+		const last = passages.at(-1);
+		if (line.kind === 'text') passages.push({ text: line.text, calls: [] });
+		else if (last === undefined) passages.push({ text: null, calls: [line] });
 		else last.calls.push(line);
 	}
-	return moves
+	return passages
 		.map(({ text, calls }) => {
 			// the Coding agent may answer in a right-to-left language: its words take their own direction
 			const said = text === null ? '' : `<p dir="auto">${escape(text)}</p>`;
@@ -3271,7 +3303,7 @@ function transcriptItems(lines: SessionView['lines']): string {
 				calls.length === 0
 					? ''
 					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
-			return `<li class="say${text === null ? ' cont' : ''}${moveMark(calls)}">${said}${work}</li>`;
+			return `<li class="say${text === null ? ' cont' : ''}${passageMark(calls)}">${said}${work}</li>`;
 		})
 		.join('');
 }
@@ -3281,9 +3313,9 @@ function transcriptHtml(lines: SessionView['lines']): string {
 	return `<ol class="log" aria-label="Transcript">${transcriptItems(lines)}</ol>`;
 }
 
-const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
+const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
 	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
@@ -3293,7 +3325,7 @@ function sessionHead(session: SessionView, links: Links, live: boolean): string 
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
+// `/sessions/<id>`: the whole Transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
 export function sessionPage(
 	session: SessionView,
 	links: Links = NO_LINKS,
@@ -3307,7 +3339,7 @@ export function sessionPage(
 	if (!live) {
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
-			`${head}${open}<h2 class="part">What the Coding agent did</h2>${transcriptHtml(session.lines)}`,
+			`${head}${open}<h2 class="part">Transcript</h2>${transcriptHtml(session.lines)}`,
 			links
 		);
 	}
@@ -3315,7 +3347,7 @@ export function sessionPage(
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div>${open}<h2 class="part">What the Coding agent did</h2>${log}`,
+		`<div id="session-head">${head}</div>${open}<h2 class="part">Transcript</h2>${log}`,
 		links,
 		{
 			events: `/sessions/${session.id}/events`,
@@ -3325,7 +3357,7 @@ export function sessionPage(
 	);
 }
 
-// What one event of a followed Session brings: its head again when it changed, the transcript lines from `from` on (`next` is how many the transcript has now), and whether the Session has ended, after which nothing more is sent.
+// What one event of a followed Session brings: its head again when it changed, the Transcript lines from `from` on (`next` is how many the Transcript has now), and whether the Session has ended, after which nothing more is sent.
 export interface SessionUpdate {
 	readonly head: string;
 	readonly from: number;
@@ -3334,7 +3366,7 @@ export interface SessionUpdate {
 	readonly done: boolean;
 }
 
-// The update for a followed Session, whose lines are those added since line `from`; `followed` null is a transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
+// The update for a followed Session, whose lines are those added since line `from`; `followed` null is a Transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
 export function sessionUpdate(
 	followed: Followed | null,
 	from: number,
@@ -3342,7 +3374,7 @@ export function sessionUpdate(
 ): SessionUpdate {
 	if (followed === null) {
 		return {
-			head: '<header><h1>Session not found</h1></header><p class="empty">There is no transcript for this Session on this machine.</p>',
+			head: '<header><h1>Session not found</h1></header><p class="empty">There is no Transcript for this Session on this machine.</p>',
 			from,
 			items: '',
 			next: from,
@@ -3359,11 +3391,11 @@ export function sessionUpdate(
 	};
 }
 
-// A Session id with no transcript on this machine
+// A Session id with no Transcript on this machine
 export function noSessionPage(id: string, links: Links = NO_LINKS): string {
 	return sessionShell(
 		'nightjar: no such Session',
-		`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no transcript for this Session on this machine.</p>`,
+		`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no Transcript for this Session on this machine.</p>`,
 		links
 	);
 }
@@ -3374,7 +3406,7 @@ const fold = (key: string, label: string, body: string) =>
 
 const linesText = (n: number) => (n === 1 ? '1 line' : `${String(n)} lines`);
 
-// One Session in a Logbook: its kind, Ticket, outcome, cost and duration, a link to its page, and its summary folded. `summary` null is the Feature detail panel's entry, which holds no summary: the link to the whole transcript, in a tab of its own, is how it opens.
+// One Session in a Logbook: its kind, Ticket, outcome, cost and duration, a link to its page, and its summary folded. `summary` null is the Feature detail panel's entry, which holds no summary: the link to the whole Transcript, in a tab of its own, is how it opens.
 function logbookSession(
 	session: LoggedSession,
 	key: string,
@@ -3395,7 +3427,7 @@ function logbookSession(
 		const label = `Summary <small>${linesText(summary.length)}</small>`;
 		shown =
 			summary.length === 0
-				? '<p class="empty">No transcript of this Session on this machine.</p>'
+				? '<p class="empty">No Transcript of this Session on this machine.</p>'
 				: fold(key, label, transcriptHtml(summary));
 	}
 	return (
@@ -3411,7 +3443,7 @@ function logbookSession(
 	);
 }
 
-// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
+// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and Transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
 function logbookReview(
 	pass: ReviewPass,
 	key: string,
@@ -3819,6 +3851,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		for (const watch of otherWatches.values()) watch.stop();
 		otherWatches.clear();
 	};
+	const fleetOptions = (): FleetOptions => ({
+		repos: o.repos?.() ?? [],
+		...(sweeps === null ? {} : { sweeps: sweeps.known() }),
+		now: clockNow(),
+		actions: o.signals !== undefined,
+		linksOf,
+		...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
+		...(o.alive === undefined ? {} : { alive: o.alive }),
+		...(o.limits === undefined ? {} : { limits: o.limits })
+	});
 	const panelsNow = () =>
 		renderPanels(
 			o.root,
@@ -3828,16 +3870,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			measuresNow(),
 			pullsNow(),
-			{
-				repos: o.repos?.() ?? [],
-				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
-				now: clockNow(),
-				actions: o.signals !== undefined,
-				linksOf,
-				...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
-				...(o.alive === undefined ? {} : { alive: o.alive }),
-				...(o.limits === undefined ? {} : { limits: o.limits })
-			}
+			fleetOptions()
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(
@@ -3941,7 +3974,21 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return drawn;
 	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
+	// Whether the Fleet, read afresh as it is drawn, offers the Signal action on the Feature's line now: the page's lines are as old as the last read of the Tracker, so a press is checked again as it is posted
+	const offeredNow = (action: SignalAction, feature: string) => {
+		const { repos, goes } = fleetNow(
+			o.root,
+			factoryNow(),
+			linksFor(o.root, origin),
+			tracker?.lists(),
+			o.feature !== undefined,
+			pullsNow(),
+			fleetOptions()
+		);
+		return stillOffered(action, feature, repos, goes);
+	};
+
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -3978,6 +4025,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
 		} else if (id === null) {
 			say(400, { ok: false, why: 'not a Feature id' });
+		} else if (!offeredNow(action, id)) {
+			// the row the press was made on is out of date, or the press was made by hand
+			say(409, { ok: false, why: NOT_OFFERED });
 		} else {
 			void o
 				.signals()
@@ -4109,7 +4159,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
+			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
 			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
 			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {

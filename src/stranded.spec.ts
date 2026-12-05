@@ -207,6 +207,28 @@ describe('reasonOf', () => {
 		).toBe('the check was red while building Ticket #3, fix round 1 of 3');
 	});
 
+	it('names the last Take a run ended, or picked, with its Ticket when it has one', () => {
+		const take: Decision = {
+			kind: 'take',
+			take: 2,
+			of: 3,
+			model: null,
+			outcome: 'green',
+			rounds: 0,
+			lines: 1,
+			branch: 'b-take-7-2'
+		};
+		const picked: Decision = { kind: 'picked', take: 1, rule: 'judge', reason: 'It does it all.' };
+		expect(reason(started(), took, { ...take, ticket: '7' })).toBe(
+			'it ended Take 2 of 3 of Ticket #7'
+		);
+		expect(reason(started(), took, take)).toBe('it ended Take 2 of 3');
+		expect(reason(started(), took, { ...take, ticket: '7' }, { ...picked, ticket: '7' })).toBe(
+			'it picked Take 1 of Ticket #7'
+		);
+		expect(reason(started(), took, picked)).toBe('it picked Take 1');
+	});
+
 	it('says the run recorded nothing when it did not', () => {
 		expect(reason(took)).toBe('it recorded nothing after it took the Feature');
 		expect(reason(started(), took)).toBe('it had just started the build');

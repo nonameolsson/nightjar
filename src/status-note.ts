@@ -74,6 +74,8 @@ export function buildingSentence(at: {
 	readonly built?: boolean;
 	readonly retry?: { readonly attempt: number; readonly of: number };
 	readonly feedbackRound?: { readonly pull: number; readonly replies: number };
+	// the Take of a Ticket with a Takes line now building, the `k`th of `of`
+	readonly take?: { readonly k: number; readonly of: number };
 }): string {
 	if (at.feedbackRound !== undefined) {
 		const { pull, replies } = at.feedbackRound;
@@ -83,9 +85,13 @@ export function buildingSentence(at: {
 		at.retry === undefined
 			? ''
 			: `, retrying after a fault (try ${String(at.retry.attempt)} of ${String(at.retry.of)})`;
-	if (at.ticket === null) return `Nightjar is building this issue${retry}.`;
+	const take =
+		at.take === undefined || at.built === true
+			? ''
+			: `, take ${String(at.take.k)} of ${String(at.take.of)}`;
+	if (at.ticket === null) return `Nightjar is building this issue${take}${retry}.`;
 	const { place, of, title } = at.ticket;
-	const which = `Ticket ${String(place)} of ${String(of)}`;
+	const which = `Ticket ${String(place)} of ${String(of)}${take}`;
 	return at.built === true ? `${which} built: ${title}` : `${which}: ${title}${retry}`;
 }
 
@@ -143,6 +149,12 @@ function codeBlock(text: string): string {
 	return `${fence}\n${text}\n${fence}`;
 }
 
+// The end of some output as a code block, as a comment quotes it; empty when the output holds nothing.
+export function quotedOutput(output: string): string {
+	const excerpt = excerptOf(output);
+	return excerpt === '' ? '' : codeBlock(excerpt);
+}
+
 // What a new comment on a Feature or Ticket says when it needs a person (docs/adr/0012): it stands on its own, so the notification alone says what happened and what to do.
 export interface WaitingComment {
 	// a hidden line the comment opens with, by which Nightjar finds it again, such as the one on a Ticket's questions
@@ -168,11 +180,11 @@ export function waitingCommentText(c: WaitingComment): string {
 		parts.push(
 			c.pull.section === undefined
 				? `The pull request: ${c.pull.url}`
-				: `The full report is in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
+				: `More in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
 		);
 	} else {
-		const excerpt = c.output === undefined ? '' : excerptOf(c.output);
-		if (excerpt !== '') parts.push(codeBlock(excerpt));
+		const quoted = quotedOutput(c.output ?? '');
+		if (quoted !== '') parts.push(quoted);
 	}
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));

@@ -4,10 +4,12 @@ import type { CodeHost, NightjarDraft, PostedReview, Pull } from './code-host.js
 import {
 	envOf,
 	resetOf,
+	ticketLine,
 	type BuildOutcome,
 	type CodingAgent,
 	type Fixing,
 	type FixOutcome,
+	type JudgeOutcome,
 	type ReviewOutcome
 } from './coding-agent.js';
 import {
@@ -24,7 +26,8 @@ import {
 	type FaultPlace,
 	type FaultRun
 } from './fault.js';
-import { pullChecksReport, testFile } from './gate.js';
+import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
+import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
 	OUT_OF_REACH_FIX,
@@ -45,7 +48,7 @@ import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
 import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
 import type { Env } from './git.js';
-import { stopClause, type FixStop } from './fix-stop.js';
+import { stopSentence, type FixStop } from './fix-stop.js';
 import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
@@ -103,7 +106,15 @@ import {
 } from './next-step.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
-import { ticketFaults } from './ticket-contract.js';
+import { takesOf, ticketFaults, type Takes } from './ticket-contract.js';
+import {
+	pickTake,
+	shareDiffs,
+	takesSection,
+	type Picked,
+	type TakeRun,
+	type TicketTakes
+} from './takes.js';
 import { retryPassing, TRIES } from './retry.js';
 import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
@@ -117,6 +128,7 @@ import {
 	feedbackAnsweredSentence,
 	headline,
 	NOT_BUILT,
+	quotedOutput,
 	readStatusNote,
 	statusNoteText,
 	waitingCommentText,
@@ -139,8 +151,12 @@ import {
 	SESSION_TRAILER,
 	TRAILER_PREFIX,
 	branchFor,
+	GitFailure,
+	takeBranch,
+	type OpenBaseWorktree,
 	type OpenWorktree,
 	type TicketAssumptions,
+	type TakeOf,
 	type Worktree
 } from './worktree.js';
 import {
@@ -239,6 +255,10 @@ export interface Deps {
 	readonly logbook: Logbook;
 	// opens the Feature's worktree: real git, or in memory
 	readonly openWorktree: OpenWorktree;
+	// opens the repo's base worktree, where a Base run checks a base commit: real git, or in memory
+	readonly openBaseWorktree: OpenBaseWorktree;
+	// the run's Base runs in this repo, one per base commit, which every Slot shares (src/base-run.ts)
+	readonly baseRuns: BaseRuns;
 	readonly now: () => Date;
 	// waits between the tries of a Session that failed for a passing reason; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -343,11 +363,12 @@ const allowanceOf =
 		deps.spend.allowance(cap, spent);
 const hash = (id: ItemId) => `#${id}`;
 
-// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick'.
+// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', and the judge of its Takes 'judge'.
 type Work =
 	| 'build'
 	| 'quick'
 	| 'fix'
+	| 'judge'
 	| 'steps'
 	| 'review'
 	| 'pullChecks'
@@ -382,8 +403,58 @@ type Step =
 			// the limit that ended the fix rounds, when one did
 			readonly stop?: FixStop;
 			readonly broken?: true;
+			// the failing tests the check named, once each
+			readonly failing?: readonly string[];
 	  }
 	| { readonly kind: 'repeated'; readonly why: string; readonly tickets: readonly ItemId[] };
+
+type Failed = Extract<BuildOutcome, { readonly kind: 'failed' }>;
+
+// A Take that built: its commit's check and fix rounds, and its diff against the commit the Takes started from, cut at DIFF_CHARS, which the judge is shown.
+interface BuiltEnd {
+	readonly kind: 'built';
+	readonly session: string;
+	readonly fixed: FixEnd;
+	readonly test?: string;
+	readonly diff: { readonly text: string; readonly truncated: boolean };
+}
+
+// One Take that ran, with what the run needs to end the Ticket on it: its check and fix rounds once it built, else its questions, its failure, or its Session that changed no file.
+interface TakeEnd extends TakeRun {
+	readonly end?:
+		| BuiltEnd
+		| {
+				readonly kind: 'questions';
+				readonly session: string;
+				readonly questions: readonly Question[];
+				readonly round: number;
+		  }
+		| { readonly kind: 'failed'; readonly session: string; readonly failed: Failed }
+		| { readonly kind: 'noChange'; readonly session: string };
+}
+
+// How many Takes a Takes line asks for.
+const takesCount = (takes: Takes) => ('count' in takes ? takes.count : takes.models.length);
+
+// A Ticket's Takes line, when it has one within the contract.
+function takesOfTicket(ticket: Ticket): Takes | null {
+	const got = takesOf(ticket.body);
+	return got === null || 'fault' in got ? null : got;
+}
+
+// The Take as the pull request and the Logbook keep it, without what the run ended the Ticket on.
+const takeRun = ({ end: _end, ...take }: TakeEnd): TakeRun => take;
+
+// A Take that built and is kept on its side branch, which the pick can make the Ticket's commit.
+type KeptTake = TakeEnd & { readonly end: BuiltEnd; readonly side: string };
+
+const isKept = (t: TakeEnd | undefined): t is KeptTake =>
+	t?.end?.kind === 'built' && t.side !== null;
+
+// What the judge came to: the Take it named, with its reason, or why it left the pick to the fixed rule; `halt` when the run paused or was stopped in it, which ends the run once the fixed rule's winner is committed.
+type Judged =
+	| { readonly kind: 'picked'; readonly k: number; readonly reason: string }
+	| { readonly kind: 'unjudged'; readonly why: string; readonly halt?: Halt };
 
 // A Preflight answer that stops the build, which the run turns into a hand-back to a person.
 interface PreflightStop {
@@ -1105,6 +1176,8 @@ class FeatureRun {
 	// the failing tests a check showed that its re-run on the same commit did not, which the pull request's check section lists
 	private readonly flaky: { readonly ticket: ItemId | null; readonly tests: readonly string[] }[] =
 		[];
+	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
+	private readonly baseRed = new Map<string, Set<string>>();
 	private featureComments: Comment[] = [];
 	// the run's Feedback round that landed, whose feedback gets its replies after the push
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
@@ -1133,6 +1206,10 @@ class FeatureRun {
 	// the reason the Ticket just built failed for, when its failure is lasting
 	private lastFailure: string | null = null;
 	private streak: { readonly ticket: ItemId; readonly why: string }[] = [];
+	// the Take now building, of a Ticket with a Takes line: the Status note and each Session's ledger line name it
+	private take: (TakeOf & { readonly ticket: ItemId }) | null = null;
+	// each Ticket built more than once this run, with its Takes and the winner, for the pull request
+	private readonly takes: TicketTakes[] = [];
 	// writes the Feature's Logbook, and its Signal calls with it
 	private readonly note: Note;
 	private readonly signals: FeatureSignals;
@@ -1378,7 +1455,7 @@ class FeatureRun {
 			},
 			o
 		);
-		this.noteFlaky(o.ticket, ended);
+		this.noteCheck(o.ticket, ended);
 		return ended;
 	}
 
@@ -1439,7 +1516,13 @@ class FeatureRun {
 		return comments.filter((c) => c.trusted && !isStatusNote(c.body));
 	}
 
-	private log(entry: LogEntry, work: Work = workOf(entry.step), stepRound?: StepRound) {
+	// A Take's Sessions say which Take they ran in, as "built, take 2 of 3".
+	private log(logged: LogEntry, work: Work = workOf(logged.step), stepRound?: StepRound) {
+		const take = this.take;
+		const entry =
+			take !== null && logged.ticket === take.ticket
+				? { ...logged, outcome: `${logged.outcome}, take ${String(take.k)} of ${String(take.of)}` }
+				: logged;
 		this.costs.push({
 			ticket: entry.ticket,
 			work,
@@ -1535,9 +1618,11 @@ class FeatureRun {
 		const listed = this.listed(ticket.id);
 		const place = listed.findIndex((t) => t.id === ticket.id) + 1;
 		const listing = place > 0 ? { place, of: listed.length, title: ticket.title } : null;
+		const take =
+			this.take?.ticket === ticket.id ? { take: { k: this.take.k, of: this.take.of } } : {};
 		await writeStatusNote(this.deps, this.feature, {
 			state: 'building',
-			sentence: this.said(buildingSentence({ ticket: listing, ...at })),
+			sentence: this.said(buildingSentence({ ticket: listing, ...take, ...at })),
 			tickets: listed,
 			pull: null,
 			next: null,
@@ -1551,16 +1636,19 @@ class FeatureRun {
 		this.note({ kind: 'ticketStarted', ticket: ticket.id });
 		const before = await this.tree.head();
 		const faults = ticketFaults(ticket.body);
+		const takes = faults.length === 0 ? takesOfTicket(ticket) : null;
+		if (takes !== null) this.take = { ticket: ticket.id, k: 1, of: takesCount(takes) };
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
 		if (faults.length === 0) await this.signals.on('working', ticket.id);
 		let limited = false;
 		try {
-			return await this.buildWorking(ticket, before, faults);
+			return await this.buildWorking(ticket, before, faults, takes);
 		} catch (fault) {
 			limited = fault instanceof RateLimit;
 			throw fault;
 		} finally {
+			this.take = null;
 			// nothing is written while a Rate limit holds: the next build's claim takes working off the Ticket
 			if (faults.length === 0 && !limited) await this.signals.off('working', ticket.id);
 		}
@@ -1569,7 +1657,8 @@ class FeatureRun {
 	private async buildWorking(
 		ticket: Ticket,
 		before: string,
-		faults: readonly string[]
+		faults: readonly string[],
+		takes: Takes | null
 	): Promise<Step> {
 		if (faults.length > 0) {
 			await this.handBack(
@@ -1586,54 +1675,8 @@ class FeatureRun {
 			return NEXT;
 		}
 		const ticketComments = await this.trusted(ticket.id);
-		const prompt = this.workflow?.workflow.prompt;
-		const workflow =
-			this.workflow !== null && prompt !== undefined ? { name: this.workflow.name, prompt } : null;
-		const rounds = {
-			round: questionRounds(ticketComments) + 1,
-			rounds: this.setup.limits.questionRounds + 1
-		};
-		const { outcome: got, earlierUsd } = await retryPassing<BuildOutcome>({
-			budgetUsd: this.setup.limits.ticketUsd,
-			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
-			reset: () => this.tree.revert(before),
-			sleep: this.deps.sleep,
-			signal: this.setup.signal,
-			run: (budgetUsd, attempt) => {
-				const sessionId = this.deps.newId();
-				this.deps.say(`${hash(ticket.id)} ${ticket.title}: session ${sessionId}`);
-				this.building(ticket.id, 'build', sessionId, rounds, attempt);
-				return this.deps.codingAgent.build({
-					kind: 'build',
-					at: this.tree.at,
-					sessionId,
-					feature: this.feature,
-					ticket,
-					featureComments: this.featureComments,
-					ticketComments,
-					built: this.tickets.filter((t) => this.built.has(t.id)),
-					...(workflow === null ? {} : { workflow }),
-					...this.output,
-					budgetUsd
-				});
-			},
-			record: (failed) =>
-				this.log({
-					ticket: ticket.id,
-					step: 'build',
-					session: failed.sessionId,
-					costUsd: failed.costUsd,
-					...modelsOf(failed),
-					outcome: `failed: ${failed.why}`,
-					failure: 'passing'
-				}),
-			retrying: async (attempt, why) => {
-				this.deps.say(
-					`${hash(ticket.id)}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-				);
-				await this.noteBuilding(ticket, { retry: { attempt, of: TRIES } });
-			}
-		});
+		if (takes !== null) return this.buildTakes(ticket, before, takes, ticketComments);
+		const { outcome: got, earlierUsd } = await this.buildSession(ticket, before, ticketComments);
 		const sessionId = got.sessionId;
 		const entry = {
 			ticket: ticket.id,
@@ -1654,21 +1697,7 @@ class FeatureRun {
 				return { kind: 'paused', why: got.why, ...resetOf(got) };
 			case 'failed': {
 				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
-				if (got.failure === 'lasting') this.lastFailure = got.why;
-				// a reason of one line is the headline's; any more it printed is the output
-				const [first = '', ...more] = got.why.split('\n');
-				await this.handBack(
-					ticket,
-					before,
-					{
-						sentence: `Nightjar could not build this Ticket: ${first.trim()}.`,
-						cause: failureCause[got.failure],
-						...(more.join('\n').trim() === '' ? {} : { output: more.join('\n') })
-					},
-					'retry',
-					got.why,
-					sessionId
-				);
+				await this.handBackFailed(ticket, before, got);
 				return NEXT;
 			}
 			case 'questions': {
@@ -1689,6 +1718,389 @@ class FeatureRun {
 					got.assumptions
 				);
 		}
+	}
+
+	// The Ticket's build Session, tried again after a passing fault; `model` is a Take's, from a Takes line that lists models.
+	private buildSession(
+		ticket: Ticket,
+		before: string,
+		ticketComments: readonly Comment[],
+		model?: string
+	) {
+		const prompt = this.workflow?.workflow.prompt;
+		const workflow =
+			this.workflow !== null && prompt !== undefined ? { name: this.workflow.name, prompt } : null;
+		const rounds = {
+			round: questionRounds(ticketComments) + 1,
+			rounds: this.setup.limits.questionRounds + 1
+		};
+		return retryPassing<BuildOutcome>({
+			budgetUsd: this.setup.limits.ticketUsd,
+			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
+			reset: () => this.tree.revert(before),
+			sleep: this.deps.sleep,
+			signal: this.setup.signal,
+			run: (budgetUsd, attempt) => {
+				const sessionId = this.deps.newId();
+				this.deps.say(`${hash(ticket.id)} ${ticket.title}: session ${sessionId}`);
+				this.building(ticket.id, 'build', sessionId, rounds, attempt);
+				return this.deps.codingAgent.build({
+					kind: 'build',
+					at: this.tree.at,
+					sessionId,
+					feature: this.feature,
+					ticket,
+					featureComments: this.featureComments,
+					ticketComments,
+					built: this.tickets.filter((t) => this.built.has(t.id)),
+					...(workflow === null ? {} : { workflow }),
+					...this.output,
+					...(model === undefined ? {} : { model }),
+					budgetUsd
+				});
+			},
+			record: (failed) =>
+				this.log({
+					ticket: ticket.id,
+					step: 'build',
+					session: failed.sessionId,
+					costUsd: failed.costUsd,
+					...modelsOf(failed),
+					outcome: `failed: ${failed.why}`,
+					failure: 'passing'
+				}),
+			retrying: async (attempt, why) => {
+				this.deps.say(
+					`${hash(ticket.id)}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				);
+				await this.noteBuilding(ticket, { retry: { attempt, of: TRIES } });
+			}
+		});
+	}
+
+	// A build Session that failed, handed back with its reason; a lasting one counts toward the Tickets failing alike.
+	private async handBackFailed(ticket: Ticket, before: string, got: Failed) {
+		if (got.failure === 'lasting') this.lastFailure = got.why;
+		// a reason of one line is the headline's; any more it printed is the output
+		const [first = '', ...more] = got.why.split('\n');
+		await this.handBack(
+			ticket,
+			before,
+			{
+				sentence: `Nightjar could not build this Ticket: ${first.trim()}.`,
+				cause: failureCause[got.failure],
+				...(more.join('\n').trim() === '' ? {} : { output: more.join('\n') })
+			},
+			'retry',
+			got.why,
+			got.sessionId
+		);
+	}
+
+	// A build Session that said it built the Ticket and changed no file, handed back.
+	private async handBackUnchanged(ticket: Ticket, before: string, sessionId: string) {
+		await this.handBack(
+			ticket,
+			before,
+			{
+				sentence: "Nightjar's Session said it built this Ticket but changed no file.",
+				cause: 'Nothing was committed, so the Ticket is still unbuilt.'
+			},
+			'retry',
+			'it said it built the Ticket but changed no file',
+			sessionId
+		);
+	}
+
+	// A Ticket with a Takes line (docs/adr/0027): each Take built from `before` in turn, one after another in the Feature's worktree, and kept as one commit on its side branch; then the winner by the fixed rule becomes the Ticket's commit. A pause or a stop in any Take ends the Ticket as it ends a build, the side branches already made kept.
+	private async buildTakes(
+		ticket: Ticket,
+		before: string,
+		takes: Takes,
+		ticketComments: readonly Comment[]
+	): Promise<Step> {
+		const of = takesCount(takes);
+		const ran: TakeEnd[] = [];
+		for (let k = 1; k <= of; k += 1) {
+			const listed = 'models' in takes ? takes.models[k - 1] : undefined;
+			// what the Take runs on: --model, else the list's, else the Ticket's own line, else factory.json's
+			const model =
+				this.setup.model ??
+				listed ??
+				ticketLine(ticket.body, 'Model') ??
+				this.setup.defaults?.model ??
+				null;
+			if (k > 1 && !this.dayCovers()) {
+				const skipped = { k, model, outcome: 'notStarted' as const, why: 'the daily limit' };
+				ran.push(
+					this.noteTake(ticket, of, { ...skipped, rounds: 0, lines: 0, usd: 0, side: null })
+				);
+				continue;
+			}
+			this.take = { ticket: ticket.id, k, of };
+			if (k > 1) await this.noteBuilding(ticket);
+			const got = await this.runTake(ticket, before, { k, of }, model, listed, ticketComments);
+			if ('kind' in got) return got;
+			ran.push(this.noteTake(ticket, of, got));
+		}
+		this.take = null;
+		return this.pickTakes(ticket, before, ran);
+	}
+
+	// Whether what is left of the day's limit covers another Take at the Ticket's own cap, which a Take may spend in all.
+	private dayCovers(): boolean {
+		const { dailyUsd, ticketUsd } = this.setup.limits;
+		const left = dailyUsd - this.deps.spend.today(this.deps.now());
+		return left >= ticketUsd && allowanceOf(this.deps)(ticketUsd, 0).enough;
+	}
+
+	// One Take: the build Session, its fix rounds when it built, and one commit of what it left on its side branch; the worktree goes back to `before` after it. A pause or a stop is the Step the Ticket ends on.
+	private async runTake(
+		ticket: Ticket,
+		before: string,
+		take: TakeOf,
+		model: string | null,
+		listed: string | undefined,
+		ticketComments: readonly Comment[]
+	): Promise<TakeEnd | Halt> {
+		const spentBefore = this.costs.length;
+		const flakyBefore = this.flaky.length;
+		const usd = () => this.costs.slice(spentBefore).reduce((n, c) => n + c.usd, 0);
+		const { outcome: got, earlierUsd } = await this.buildSession(
+			ticket,
+			before,
+			ticketComments,
+			listed
+		);
+		const session = got.sessionId;
+		const entry = {
+			ticket: ticket.id,
+			step: 'build' as const,
+			session,
+			costUsd: got.costUsd,
+			...modelsOf(got)
+		};
+		const ran = { k: take.k, model, rounds: 0, lines: 0, side: null };
+		switch (got.kind) {
+			case 'aborted':
+				this.log({ ...entry, outcome: STOPPED });
+				await this.throwAway(before, ticket.id, STOPPED);
+				return { kind: 'aborted' };
+			case 'paused':
+				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
+				this.log({ ...entry, outcome: `paused: ${got.why}` });
+				return { kind: 'paused', why: got.why, ...resetOf(got) };
+			case 'failed': {
+				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+				await this.tree.revert(before);
+				const why = got.why.split('\n')[0]?.trim() ?? '';
+				const end = { kind: 'failed' as const, session, failed: got };
+				return { ...ran, outcome: 'failed', why, usd: usd(), end };
+			}
+			case 'questions': {
+				const round = questionRounds(ticketComments) + 1;
+				this.log({ ...entry, outcome: `questions, round ${String(round)}` });
+				await this.tree.revert(before);
+				const end = { kind: 'questions' as const, session, questions: got.questions, round };
+				return { ...ran, outcome: 'questions', usd: usd(), end };
+			}
+			case 'built':
+				break;
+		}
+		this.log({ ...entry, outcome: 'built' });
+		const fixed = await this.fixUntilGreen({
+			ticket: ticket.id,
+			name: hash(ticket.id),
+			sessionId: session,
+			cap: this.setup.limits.ticketUsd,
+			spent: got.costUsd + earlierUsd,
+			of: { kind: 'build' as const, ...this.output }
+		});
+		if (fixed.halt !== undefined) {
+			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
+			return fixed.halt;
+		}
+		// only the winner's flaky tests reach the pull request, which `pickTakes` notes
+		this.flaky.splice(flakyBefore);
+		const rounds = fixed.rounds ?? 0;
+		const summary = [got.summary, ...fixed.summaries].join('\n\n');
+		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
+		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
+		if (
+			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take, assumptions))
+		) {
+			await this.tree.revert(before);
+			const end = { kind: 'noChange' as const, session };
+			return { ...ran, outcome: 'noChange', rounds, usd: usd(), end };
+		}
+		const lines = await this.tree.linesSince(before);
+		const diff = await this.tree.diffSince(before, DIFF_CHARS);
+		const side = takeBranch(this.tree.at.branch, ticket.id, take.k);
+		await this.tree.keep(side);
+		await this.tree.revert(before);
+		const end = {
+			kind: 'built' as const,
+			session,
+			fixed,
+			...(got.test === undefined ? {} : { test: got.test }),
+			diff
+		};
+		const outcome = fixed.check.ok ? ('green' as const) : ('red' as const);
+		return { ...ran, outcome, rounds, lines, side, usd: usd(), end };
+	}
+
+	// The Logbook's line of one Take, as it ended.
+	private noteTake(ticket: Ticket, of: number, t: TakeEnd): TakeEnd {
+		this.note({
+			kind: 'take',
+			ticket: ticket.id,
+			take: t.k,
+			of,
+			model: t.model,
+			outcome: t.outcome,
+			...(t.why === undefined ? {} : { why: t.why }),
+			rounds: t.rounds,
+			lines: t.lines,
+			branch: t.side,
+			...(t.end === undefined ? {} : { session: t.end.session })
+		});
+		return t;
+	}
+
+	// The winner becomes the Ticket's commit, and the run goes on as after any Ticket's commit: among two or more green Takes the judge's, else the fixed rule's. With no Take built, the Ticket ends as one build would: the earliest Take's questions, else its failure, are handed back. A pause or a stop in the judge ends the run once the fixed rule's winner is committed.
+	private async pickTakes(ticket: Ticket, before: string, ran: readonly TakeEnd[]): Promise<Step> {
+		const ruled = pickTake(ran);
+		if (ruled === null || !isKept(ruled.take)) {
+			this.takes.push({ ticket: ticket.id, takes: ran.map(takeRun), picked: null });
+			return this.handBackTakes(ticket, before, ran);
+		}
+		const green = ran.filter((t): t is KeptTake => t.outcome === 'green' && isKept(t));
+		const judged = green.length > 1 ? await this.judge(ticket, before, green) : null;
+		const named = judged?.kind === 'picked' ? green.find((t) => t.k === judged.k) : undefined;
+		const take = named ?? ruled.take;
+		const picked: Picked =
+			judged?.kind === 'picked' && named !== undefined
+				? { k: take.k, rule: 'judge', reason: judged.reason }
+				: {
+						k: take.k,
+						rule: ruled.rule,
+						...(judged?.kind === 'unjudged' ? { unjudged: judged.why } : {})
+					};
+		const won = take.end;
+		await this.tree.adopt(take.side);
+		const { k, ...how } = picked;
+		this.note({ kind: 'picked', ticket: ticket.id, take: k, ...how, session: won.session });
+		this.takes.push({
+			ticket: ticket.id,
+			takes: ran.map((t) => takeRun(t.k === take.k ? { ...t, side: null } : t)),
+			picked
+		});
+		this.noteCheck(ticket.id, won.fixed);
+		const halt = judged?.kind === 'unjudged' ? judged.halt : undefined;
+		return this.committed(ticket, won.session, won.fixed, won.test, halt);
+	}
+
+	// The judge (docs/adr/0027): one reading Session among the green Takes, each shown as its diff cut to an equal share of DIFF_CHARS, on the Review's model and cap, tried again after a passing fault. Its ledger line is the Ticket's, as `judge`.
+	private async judge(ticket: Ticket, before: string, green: readonly KeptTake[]): Promise<Judged> {
+		const diffs = shareDiffs(
+			green.map((t) => t.end.diff),
+			DIFF_CHARS
+		);
+		const takes = green.map((t, i) => ({
+			k: t.k,
+			model: t.model,
+			rounds: t.rounds,
+			lines: t.lines,
+			diff: diffs[i] ?? t.end.diff
+		}));
+		const cap = this.setup.limits.reviewUsd;
+		const { outcome: got } = await retryPassing<JudgeOutcome>({
+			budgetUsd: cap,
+			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
+			reset: () => this.tree.revert(before),
+			sleep: this.deps.sleep,
+			signal: this.setup.signal,
+			run: (budgetUsd, attempt) => {
+				const sessionId = this.deps.newId();
+				this.deps.say(
+					`${hash(ticket.id)}: judge of ${plural(green.length, 'green Take')}, session ${sessionId}`
+				);
+				// shown as the Ticket's build, which it ends
+				this.building(ticket.id, 'build', sessionId, { round: null, rounds: null }, attempt);
+				return this.deps.codingAgent.judge({
+					kind: 'judge',
+					at: this.tree.at,
+					sessionId,
+					feature: this.feature,
+					ticket,
+					takes,
+					budgetUsd
+				});
+			},
+			record: (failed) =>
+				this.log({
+					ticket: ticket.id,
+					step: 'judge',
+					session: failed.sessionId,
+					costUsd: failed.costUsd,
+					...modelsOf(failed),
+					outcome: `failed: ${failed.why}`,
+					failure: 'passing'
+				}),
+			retrying: (attempt, why) => {
+				this.deps.say(
+					`${hash(ticket.id)}: judge: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				);
+			}
+		});
+		const entry = {
+			ticket: ticket.id,
+			step: 'judge' as const,
+			session: got.sessionId,
+			costUsd: got.costUsd,
+			...modelsOf(got)
+		};
+		switch (got.kind) {
+			case 'picked':
+				this.log({ ...entry, outcome: `picked take ${String(got.winner)}` });
+				return { kind: 'picked', k: got.winner, reason: got.reason };
+			case 'failed': {
+				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+				const why =
+					got.failure === 'budget'
+						? `it reached its cap of ${dollars(cap)}`
+						: `it failed: ${got.why.split('\n')[0]?.trim() ?? ''}`;
+				return { kind: 'unjudged', why };
+			}
+			case 'paused':
+				this.log({ ...entry, outcome: `paused: ${got.why}` });
+				return {
+					kind: 'unjudged',
+					why: `the run paused: ${got.why}`,
+					halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+				};
+			case 'aborted':
+				this.log({ ...entry, outcome: STOPPED });
+				return { kind: 'unjudged', why: `it was ${STOPPED}`, halt: { kind: 'aborted' } };
+		}
+	}
+
+	// No Take built: the earliest Take's questions are handed back, else the earliest failure, as one build's would be.
+	private async handBackTakes(
+		ticket: Ticket,
+		before: string,
+		ran: readonly TakeEnd[]
+	): Promise<Step> {
+		const ends = ran.flatMap((t) => (t.end === undefined ? [] : [t.end]));
+		const asked = ends.find((e) => e.kind === 'questions');
+		if (asked !== undefined) {
+			await this.askAbout(ticket, before, asked.questions, asked.round, asked.session);
+			return NEXT;
+		}
+		const failed = ends.find((e) => e.kind === 'failed' || e.kind === 'noChange');
+		if (failed?.kind === 'failed') await this.handBackFailed(ticket, before, failed.failed);
+		if (failed?.kind === 'noChange') await this.handBackUnchanged(ticket, before, failed.session);
+		return NEXT;
 	}
 
 	private async askAbout(
@@ -1749,7 +2161,6 @@ class FeatureRun {
 			spent: cost,
 			of: { kind: 'build' as const, ...this.output }
 		});
-		const { check } = fixed;
 		const summary = [built, ...fixed.summaries].join('\n\n');
 		if (fixed.halt !== undefined) {
 			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
@@ -1757,20 +2168,31 @@ class FeatureRun {
 		}
 		// the build Session's Assumptions, then each Quick and fix round's in order, an exact repeat kept once
 		const assumptions = [...new Set([...assumed, ...(fixed.assumptions ?? [])])];
-		if (!(await this.tree.commitTicket(ticket.id, ticket.title, summary, sessionId, assumptions))) {
-			await this.handBack(
-				ticket,
-				before,
-				{
-					sentence: "Nightjar's Session said it built this Ticket but changed no file.",
-					cause: 'Nothing was committed, so the Ticket is still unbuilt.'
-				},
-				'retry',
-				'it said it built the Ticket but changed no file',
-				sessionId
-			);
+		if (
+			!(await this.tree.commitTicket(
+				ticket.id,
+				ticket.title,
+				summary,
+				sessionId,
+				undefined,
+				assumptions
+			))
+		) {
+			await this.handBackUnchanged(ticket, before, sessionId);
 			return NEXT;
 		}
+		return this.committed(ticket, sessionId, fixed, test);
+	}
+
+	// The Ticket's commit is on the branch: it is built, and the run stops on a red check, else on `halt`, a pause or a stop that came after the commit, else runs the Steps after it.
+	private async committed(
+		ticket: Ticket,
+		sessionId: string,
+		fixed: FixEnd,
+		test?: string,
+		halt?: Halt
+	): Promise<Step> {
+		const { check } = fixed;
 		this.note({
 			kind: 'ticketBuilt',
 			commit: await this.tree.head(),
@@ -1799,9 +2221,13 @@ class FeatureRun {
 				tail: check.excerpt ?? check.tail,
 				rounds: fixed.rounds ?? 0,
 				...(fixed.stop === undefined ? {} : { stop: fixed.stop }),
-				...(check.broken === true ? { broken: true } : {})
+				...(check.broken === true ? { broken: true } : {}),
+				...(check.failing === undefined || check.failing.length === 0
+					? {}
+					: { failing: check.failing })
 			};
 		}
+		if (halt !== undefined) return halt;
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
 
@@ -1824,13 +2250,23 @@ class FeatureRun {
 			},
 			o
 		);
-		this.noteFlaky(o.ticket, ended);
+		this.noteCheck(o.ticket, ended);
 		return ended;
 	}
 
-	// The tests a check showed red that its re-run did not, for the pull request's check section.
-	private noteFlaky(ticket: ItemId | null, ended: FixEnd): void {
+	// The tests a check showed red that its re-run did not, for the pull request's check section, and the Base failures a check passed on, for its Red on the base too section.
+	private noteCheck(ticket: ItemId | null, ended: FixEnd): void {
 		if (ended.flaky !== undefined) this.flaky.push({ ticket, tests: ended.flaky });
+		if (ended.base !== undefined) {
+			const tests = this.baseRed.get(ended.base.commit) ?? new Set<string>();
+			for (const test of ended.base.tests) tests.add(test);
+			this.baseRed.set(ended.base.commit, tests);
+		}
+	}
+
+	// The Base failures the Feature's checks passed on, by base commit; while any remain, the Feature is not complete.
+	private baseFailures(): BaseFailures[] {
+		return [...this.baseRed].map(([commit, tests]) => ({ commit, tests: [...tests] }));
 	}
 
 	// The check run again before a fix round, shown as the work it belongs to, with no round of its own.
@@ -1902,7 +2338,8 @@ class FeatureRun {
 						tail: last.tail,
 						rounds: last.rounds,
 						...(last.stop === undefined ? {} : { stop: last.stop }),
-						...(last.broken === true ? { broken: true as const } : {})
+						...(last.broken === true ? { broken: true as const } : {}),
+						...(last.failing === undefined ? {} : { failing: last.failing })
 					}
 				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
@@ -1949,7 +2386,10 @@ class FeatureRun {
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
-		const complete = left.length === 0 && red === null && paused === null;
+		// every Ticket built and the check green, but for Base failures, which keep the Feature from complete
+		const whole = left.length === 0 && red === null && paused === null;
+		const onBase = this.baseFailures();
+		const complete = whole && onBase.length === 0;
 		const ids = done.map((t) => t.id);
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
@@ -1966,7 +2406,8 @@ class FeatureRun {
 						left,
 						red,
 						repeated: last.kind === 'repeated' ? last.why : null,
-						name: (n) => tracker.reference(n).text
+						name: (n) => tracker.reference(n).text,
+						lone: this.feature.lone === true
 					})
 				: null;
 		const handedFor =
@@ -1986,10 +2427,12 @@ class FeatureRun {
 			feature: this.feature,
 			check: this.setup.check,
 			complete,
+			whole,
 			done,
 			left,
 			red,
 			flaky: this.flaky,
+			onBase,
 			reviewSessions,
 			declined,
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
@@ -2002,7 +2445,8 @@ class FeatureRun {
 			tests: done.flatMap((t) => {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
-			})
+			}),
+			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
 		const standing = await noteConflicts(this.deps, this.setup, pull, written);
@@ -2039,10 +2483,12 @@ class FeatureRun {
 		let ask: { readonly signal: 'needsInfo' | 'human'; readonly ask: Ask } | null = null;
 		if (stopped !== null) {
 			const waits = `${String(left.length)} Ticket${left.length === 1 ? '' : 's'} wait`;
+			const branch = this.tree.at.branch;
 			const next = featureAfterRunStep(this.setup.signals, {
 				waiting: left.length > 0,
 				red: red !== null,
-				broken: red?.broken === true
+				broken: red?.broken === true,
+				check: { command: this.setup.check, branch }
 			});
 			const why = red
 				? `the check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}`
@@ -2051,14 +2497,25 @@ class FeatureRun {
 					: waits;
 			this.deps.status.happened({ kind: 'needs-info', feature: id, ticket: null, why, next });
 			this.note({ kind: 'handed', to: 'needsInfo', why });
-			const failing = red
-				? `The check ${red.broken === true ? 'could not run' : 'fails'} after ${hash(red.ticket)}.\n\n`
-				: '';
+			const failed =
+				red === null
+					? ''
+					: whatFailed({
+							check: this.setup.check,
+							branch,
+							broken: red.broken === true,
+							ticket: hash(red.ticket),
+							title: this.tickets.find((t) => t.id === red.ticket)?.title,
+							failing: red.failing ?? [],
+							output: red.tail
+						});
+			// with a red check, a list of waiting Tickets only when there are some; a stop on waiting Tickets is the list
+			const waitingPart = red === null || left.length > 0 ? waitingList(left) : '';
 			ask = {
 				signal: 'needsInfo',
 				ask: {
 					sentence: stopped,
-					cause: `${repeated}${failing}${waitingList(left)}`,
+					cause: [repeated.trim(), failed, waitingPart].filter((p) => p !== '').join('\n\n'),
 					// the pull request body holds the check's output, or the list of waiting Tickets
 					pull: {
 						url: pull.url,
@@ -2177,10 +2634,12 @@ class FeatureRun {
 				left: this.answered.left.length
 			});
 		}
-		if (this.feature.lone === true) return 'Nightjar built this issue into a draft pull request.';
+		const redOnBase = this.baseRed.size === 0 ? '' : ', and the check is red on the base too';
+		if (this.feature.lone === true)
+			return `Nightjar built this issue into a draft pull request${redOnBase}.`;
 		const total = this.tickets.length;
 		const builtHere = this.tickets.filter((t) => this.built.has(t.id)).length;
-		return `Nightjar built ${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'} into a draft pull request.`;
+		return `Nightjar built ${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'} into a draft pull request${redOnBase}.`;
 	}
 
 	// The line the pull request body opens with: the one the Status note opens with when this run ends, from the same wording function. It follows the order `finish` chooses what the run ends in.
@@ -2343,7 +2802,7 @@ class FeatureRun {
 			},
 			o
 		);
-		this.noteFlaky(o.ticket, ended);
+		this.noteCheck(o.ticket, ended);
 		return ended;
 	}
 
@@ -2475,19 +2934,20 @@ const inChange = (test: string, changed: ReadonlySet<string>): boolean => {
 	return file === undefined || changed.has(file);
 };
 
-// The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, and it never runs on the base. `outside` is those tests when the re-run stays red, which the fix rounds tell the Session; `flaky` when it is green.
+// The check run once more on the same commit when it is red on failing tests, none in a file the Feature changed: a failure the Feature cannot have caused may be a flake. Nightjar has only the check command, so it is the whole check, on the Feature's commit. `failing` are the tests it asks about, the check's own but for the Base failures already known. `outside` is the re-run's failing tests outside the change when it stays red, which the fix rounds tell the Session, and `all` says every one of them is; `flaky` when it is green.
 async function rerunBeforeFixing(
 	ctx: FixContext,
 	o: FixWork,
-	check: CheckResult
+	check: CheckResult,
+	failing: readonly string[]
 ): Promise<{
 	readonly check: CheckResult;
 	readonly outside: readonly string[];
+	readonly all?: true;
 	readonly flaky?: readonly string[];
 	readonly halt?: Halt;
 }> {
 	const { deps, setup, tree } = ctx;
-	const failing = check.failing ?? [];
 	if (check.ok || check.broken === true || failing.length === 0) return { check, outside: [] };
 	const changed = new Set(await tree.branchFiles());
 	if (failing.some((test) => inChange(test, changed))) return { check, outside: [] };
@@ -2506,11 +2966,148 @@ async function rerunBeforeFixing(
 		return { check: again, outside: [], flaky: failing };
 	}
 	// the tests the fix rounds were handed as outside the change: the re-run's own, which is the report they get
+	const tests = again.failing ?? [];
+	const outside = tests.filter((test) => !inChange(test, changed));
+	const all = again.broken !== true && tests.length > 0 && outside.length === tests.length;
+	return { check: again, outside, ...(all ? { all: true as const } : {}) };
+}
+
+// What a check red only on Base failures ends as: passed, with no fix round.
+const GREEN: CheckResult = { ok: true, tail: '' };
+
+// The failing tests split by a Base run: `red`, the ones it failed too, the Base failures; `own`, the rest, the Feature's. A test's timings do not tell two runs of it apart.
+function byBase(failing: readonly string[], run: BaseRun | null): { red: string[]; own: string[] } {
+	const base = new Set(run?.outcome === 'red' ? run.tests.map(untimed) : []);
 	return {
-		check: again,
-		outside: (again.failing ?? []).filter((test) => !inChange(test, changed))
+		red: failing.filter((test) => base.has(untimed(test))),
+		own: failing.filter((test) => !base.has(untimed(test)))
 	};
 }
+
+// The check once on `commit`, in the base worktree, outside the sandbox (ADR 0005): setup first when the worktree is fresh or a file setup installs from changed. It gets no re-run, so a test the base fails once is the base's.
+async function checkBase(
+	deps: Pick<Deps, 'openBaseWorktree' | 'runSetup' | 'runCheck' | 'say'>,
+	setup: Setup,
+	commit: string
+): Promise<BaseRun> {
+	const none = (reason: 'setup' | 'broken' | 'unnamed'): BaseRun => ({
+		base: commit,
+		outcome: 'none',
+		reason
+	});
+	const short = commit.slice(0, 9);
+	let tree;
+	try {
+		tree = await deps.openBaseWorktree(setup.root, setup.worktrees, commit, setup.env);
+	} catch (fault) {
+		if (!(fault instanceof GitFailure)) throw fault;
+		deps.say(`base ${short}: the base worktree could not open: ${fault.message}`);
+		return none('broken');
+	}
+	const command = setup.setupCommand;
+	if (command !== undefined && (await tree.setupStatus()) !== 'done') {
+		deps.say(`base ${short}: setup: ${command}`);
+		const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+		if (!got.ok) return none('setup');
+		await tree.markSetUp();
+	}
+	deps.say(`base ${short}: running the check on the base`);
+	const check = await deps.runCheck(setup.check, tree.at.folder, envOf(setup));
+	if (check.ok) return { base: commit, outcome: 'green' };
+	if (check.broken === true) return none('broken');
+	const failing = check.failing ?? [];
+	return failing.length === 0 ? none('unnamed') : { base: commit, outcome: 'red', tests: failing };
+}
+
+// A piece of work's checks judged by the Base run of the base commit its branch holds (docs/adr/0029): a check red only on Base failures passes, and the Logbook records the first answer the work gets.
+class BaseJudge {
+	private commit: string | null = null;
+	// the Base run the work's checks are judged by, once it has one
+	run: BaseRun | null = null;
+
+	constructor(
+		private readonly ctx: FixContext,
+		private readonly o: FixWork
+	) {}
+
+	private async baseCommit(): Promise<string> {
+		this.commit ??= await this.ctx.tree.baseCommit();
+		return this.commit;
+	}
+
+	// Takes up a Base run another Ticket or Feature recorded with Base failures for the branch's base commit, once a check names failing tests.
+	async known(check: CheckResult): Promise<void> {
+		if (this.run !== null || !named(check)) return;
+		const got = this.ctx.deps.baseRuns.recorded(await this.baseCommit());
+		if (got?.outcome !== 'red') return;
+		this.run = got;
+		this.note(check, true);
+	}
+
+	// The Base run of the branch's base commit: the one recorded or in flight, else one run now.
+	async ask(check: CheckResult): Promise<void> {
+		const { deps, setup } = this.ctx;
+		const commit = await this.baseCommit();
+		const got = await deps.baseRuns.of(commit, () => checkBase(deps, setup, commit));
+		this.run = got.run;
+		this.note(check, got.shared);
+	}
+
+	split(check: CheckResult): { red: string[]; own: string[] } {
+		return byBase(check.failing ?? [], this.run);
+	}
+
+	// Red only on Base failures, which passes the check.
+	passes(check: CheckResult): boolean {
+		return named(check) && this.run?.outcome === 'red' && this.split(check).own.length === 0;
+	}
+
+	// Whether the base answered: it passes or fails each test.
+	get answered(): boolean {
+		return this.run !== null && this.run.outcome !== 'none';
+	}
+
+	// The check passed on Base failures: what the work's end carries.
+	failures(check: CheckResult): BaseFailures {
+		return { commit: this.run?.base ?? '', tests: this.split(check).red };
+	}
+
+	// Whether two red checks fail the Feature's own tests alike, the Base failures aside.
+	sameOwn(a: CheckResult, b: CheckResult): boolean {
+		const key = (c: CheckResult) => this.split(c).own.map(untimed).sort().join('\n');
+		return named(a) && named(b) && key(a) === key(b);
+	}
+
+	private noted = false;
+
+	private note(check: CheckResult, shared: boolean): void {
+		const run = this.run;
+		if (this.noted || run === null) return;
+		this.noted = true;
+		const { red } = this.split(check);
+		this.ctx.note({
+			kind: 'baseRun',
+			base: run.base,
+			outcome: run.outcome,
+			...(run.outcome === 'none' ? { reason: run.reason } : {}),
+			tests: run.outcome === 'red' ? [...run.tests] : [],
+			verdicts:
+				run.outcome === 'none'
+					? []
+					: (check.failing ?? []).map((test) => ({
+							test,
+							on: red.includes(test) ? ('base' as const) : ('feature' as const)
+						})),
+			shared,
+			...(this.o.ticket === null ? {} : { ticket: this.o.ticket }),
+			session: this.o.sessionId
+		});
+	}
+}
+
+// A red check that ran and names its failing tests.
+const named = (check: CheckResult): boolean =>
+	!check.ok && check.broken !== true && (check.failing ?? []).length > 0;
 
 // The check's result on a piece of work that was halted before the check ran; no caller reads it, as each looks at the halt first.
 const NOT_RUN: CheckResult = { ok: false, tail: 'the check did not run' };
@@ -2553,8 +3150,19 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	let rounds = 0;
 	// the limit that ended them with the check red, when one did
 	let cause: FixStop['cause'] | undefined;
+	// the Base failures of the branch's base commit, once known, pass a check red only on them
+	const judge = new BaseJudge(ctx, o);
+	const passed = (on: CheckResult): FixEnd => ({
+		check: GREEN,
+		spent,
+		summaries,
+		rounds,
+		base: judge.failures(on)
+	});
+	await judge.known(check);
+	if (judge.passes(check)) return passed(check);
 	// a failure outside the Feature's change may be a flake: the check runs once more before any round is spent
-	const reran = await rerunBeforeFixing(ctx, o, check);
+	const reran = await rerunBeforeFixing(ctx, o, check, judge.split(check).own);
 	if (reran.halt !== undefined) {
 		return { check: reran.check, spent, summaries, assumptions, rounds, halt: reran.halt };
 	}
@@ -2562,8 +3170,17 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		return { check: reran.check, spent, summaries, assumptions, rounds, flaky: reran.flaky };
 	}
 	check = reran.check;
-	// the failing tests outside the Feature's change that stayed red on the re-run, for the Session to fix only if its change caused them
-	const { outside } = reran;
+	await judge.known(check);
+	// a re-run still red only outside the change is checked on the base, which tells whose each failing test is
+	if (reran.all === true && judge.run === null) {
+		await judge.ask(check);
+		if (setup.signal?.aborted === true)
+			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+	}
+	if (judge.passes(check)) return passed(check);
+	// the failing tests outside the Feature's change that stayed red on the re-run: with the base's answer, only the ones it passes, which the Session's change caused; without one, for the Session to fix only if its change caused them
+	const own = new Set(judge.split(check).own);
+	const outside = judge.answered ? reran.outside.filter((test) => own.has(test)) : reran.outside;
 	// a check that could not run gets no fix round: no Session can mend the machine
 	for (let round = 1; !check.ok && check.broken !== true; round += 1) {
 		if (round > limits.fixRounds) {
@@ -2607,6 +3224,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 					round,
 					tail: report,
 					...(outside.length === 0 ? {} : { outside }),
+					...(judge.answered ? { onBase: { red: judge.split(check).red } } : {}),
 					budgetUsd: usd,
 					...(minutes === undefined ? {} : { minutes })
 				});
@@ -2671,8 +3289,9 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			return { check, spent, summaries, assumptions, rounds, halt: after.halt };
 		}
 		check = after.check;
-		// a round that leaves the failure the round before left changed nothing a further round could build on
-		if (sameFailure(before, check)) {
+		if (judge.passes(check)) return passed(check);
+		// a round that leaves the failure the round before left changed nothing a further round could build on; with Base failures, only the Feature's own tests count
+		if (judge.run?.outcome === 'red' ? judge.sameOwn(before, check) : sameFailure(before, check)) {
 			cause = 'same failure';
 			break;
 		}
@@ -2840,7 +3459,7 @@ const sameFailure = (a: CheckResult, b: CheckResult): boolean =>
 const minutesLeft = (now: () => Date, deadline: number | undefined) =>
 	deadline === undefined ? undefined : (deadline - now().getTime()) / 60_000;
 
-// A draft pull request a revisit pass takes: unengaged, and on a Feature of the person's that holds no Signal.
+// A draft pull request a revisit pass takes: unengaged, and on a Feature of the person's that holds no Signal (a stray ready counts as none).
 export interface RevisitedDraft {
 	readonly draft: NightjarDraft;
 	// the Feature its body's marker names
@@ -3996,17 +4615,17 @@ function stoppedSentence(o: {
 	readonly repeated: string | null;
 	// how a Ticket is named
 	readonly name: (id: ItemId) => string;
+	// a Lone issue is its own Ticket, so the sentence names none
+	readonly lone?: boolean;
 }): string {
 	if (o.red !== null) {
-		const after = `Stopped after ${o.name(o.red.ticket)}:`;
-		if (o.red.broken === true) return `${after} the check could not run.`;
+		const after = o.lone === true ? '' : ` after Ticket ${o.name(o.red.ticket)}`;
+		if (o.red.broken === true) return `The check could not run${after}.`;
 		// a limit that ended the rounds is named, as the person must know which one to change
-		if (o.red.stop !== undefined) return `${after} the check fails; ${stopClause(o.red.stop)}.`;
-		const ran =
-			o.red.rounds === 0
-				? 'no fix round ran'
-				: `${plural(o.red.rounds, 'fix round')} did not mend it`;
-		return `${after} the check fails, and ${ran}.`;
+		if (o.red.stop !== undefined)
+			return `The check still fails${after}. ${stopSentence(o.red.stop)}`;
+		if (o.red.rounds === 0) return `The check fails${after}, and no fix round ran.`;
+		return `The check still fails${after}, and ${plural(o.red.rounds, 'fix round')} did not mend it.`;
 	}
 	if (o.repeated !== null) return `Stopped: Tickets keep failing: ${clause(o.repeated)}.`;
 	const named = o.left.map((w) => o.name(w.id)).join(', ');
@@ -4034,6 +4653,38 @@ const pausedSentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.sli
 
 const BLOCKED_FROM_OUTSIDE =
 	", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";
+
+// The most failing tests the comment names; more are counted, and the pull request lists them.
+const MOST_FAILING = 5;
+
+// A name as inline code, whatever backticks it holds.
+const inlineCode = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
+
+// What failed, for the comment that hands a red check to a person: the command, the branch and the Ticket it failed after, so they can run it themselves; the failing tests the check named; and the end of its output, so the notification alone shows the failure, though the pull request holds more.
+function whatFailed(o: {
+	readonly check: string;
+	readonly branch: string;
+	readonly broken: boolean;
+	readonly ticket: string;
+	readonly title: string | undefined;
+	readonly failing: readonly string[];
+	readonly output: string;
+}): string {
+	const ticket = o.title === undefined ? o.ticket : `${o.ticket}, “${o.title}”`;
+	const lines = [
+		`**What failed**\n\n${inlineCode(o.check)} ${o.broken ? 'could not run' : 'fails'} on the branch ${inlineCode(o.branch)} after Nightjar built ${ticket}.`
+	];
+	if (o.failing.length > 0) {
+		const more = o.failing.length - MOST_FAILING;
+		const named = o.failing.slice(0, MOST_FAILING).map((t) => `- ${inlineCode(t)}`);
+		if (more > 0) named.push(`- and ${String(more)} more, listed in the pull request`);
+		lines.push(`Failing tests (${String(o.failing.length)}):\n\n${named.join('\n')}`);
+	}
+	// the failing tests are listed above, so only the end of the output is quoted
+	const quoted = quotedOutput(outputEndOf(o.output));
+	if (quoted !== '') lines.push(quoted);
+	return lines.join('\n\n');
+}
 
 // `name` is how the place the list goes names a Ticket: #N on the Tracker, its reference on the Code host.
 function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = hash): string {
@@ -4067,7 +4718,12 @@ function pullBody(p: {
 	tracker: Tracker;
 	feature: Feature;
 	check: string;
+	// every Ticket built, the check green and no Base failure left: the publish mark's complete
 	complete: boolean;
+	// every Ticket built and the check green, Base failures aside
+	whole: boolean;
+	// the Base failures the checks passed on, by base commit; while any remain the Feature is not complete
+	onBase: readonly BaseFailures[];
 	// in the order they were built, which is the order of the branch's commits
 	done: readonly Ticket[];
 	left: readonly Waiting[];
@@ -4088,13 +4744,15 @@ function pullBody(p: {
 	feedback: string | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
+	// each Ticket built more than once, with its Takes and the winner
+	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
 	note: string | null;
 }): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
 	const parts = [
 		p.headline,
-		`Nightjar built ${p.complete ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
+		`Nightjar built ${p.whole ? 'all of' : 'part of'} ${ref(p.feature.id)} ${p.feature.title}.`,
 		`## Built\n\n${p.done.map((t) => `- ${ref(t.id)} ${t.title}`).join('\n')}`
 	];
 	if (p.note !== null) {
@@ -4111,10 +4769,10 @@ function pullBody(p: {
 	} else if (p.red) {
 		const still =
 			p.red.stop === undefined
-				? 'still fails after the fix rounds'
-				: `still fails: ${stopClause(p.red.stop)}`;
+				? 'still fails after the fix rounds:'
+				: `still fails. ${stopSentence(p.red.stop)}`;
 		parts.push(
-			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` ${still}:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
+			`## The check fails\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\``
 		);
 	}
 	if (p.flaky.length > 0) {
@@ -4126,6 +4784,7 @@ function pullBody(p: {
 			`## The check had a flake\n\n\`${p.check}\` was red on failing tests in files this Feature did not change, and green when it ran again on the same commit, so no fix round was spent on them:\n\n${lines.join('\n')}`
 		);
 	}
+	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
 	if (p.left.length > 0) parts.push(`## ${waitingList(p.left, ref)}`);
 	if (p.paused)
 		parts.push(
@@ -4136,6 +4795,7 @@ function pullBody(p: {
 		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
 		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
 	}
+	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);
 	if (p.reviewSessions !== 'off') parts.push(reviewSection(p.reviewSessions, p.declined));
@@ -4147,6 +4807,15 @@ function pullBody(p: {
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
 	parts.push(publishMark({ complete: p.complete, approved }));
 	return `${parts.join('\n\n')}${FOOTER}`;
+}
+
+// The draft's list of Base failures (docs/adr/0029): why it is not complete though every Ticket is built.
+function redOnBaseSection(check: string, onBase: readonly BaseFailures[]): string {
+	const lists = onBase.map(
+		(b) =>
+			`On the base commit \`${b.commit}\`, ${plural(b.tests.length, 'test')}:\n\n${b.tests.map((t) => `- ${t}`).join('\n')}`
+	);
+	return `## Red on the base too\n\n\`${check}\` fails these tests on the base commit this branch holds as well as on the branch, so no fix round was spent on them. The draft is not complete while they fail: it waits for a base that runs green.\n\n${lists.join('\n\n')}`;
 }
 
 const MARKER = /<!-- nightjar-feature: (\S+) -->/;
@@ -4209,6 +4878,7 @@ function costSection(
 			['build', 'build'],
 			['Quick rounds', 'quick'],
 			['fix', 'fix'],
+			['judge', 'judge'],
 			['Steps', 'steps']
 		];
 		const parts = kinds

@@ -1,4 +1,4 @@
-// Following a Session live, for `nightjar logbook --session ID --follow` and the page's `/sessions/<id>` events: which of its transcript lines are new since the last look, and whether it is still going. One rule for both, so the terminal and the page cannot disagree.
+// Following a Session live, for `nightjar logbook --session ID --follow` and the page's `/sessions/<id>` events: which of its Transcript lines are new since the last look, and whether it is still going. One rule for both, so the terminal and the page cannot disagree.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
@@ -11,7 +11,7 @@ import { buildOfSession, readStatus, statusPath } from './status.js';
 export interface FollowCursor {
 	// When the step that runs the Session began (ms), fixed by the first call that finds a build naming it, so a newer step resuming the Session does not move it; null until then
 	readonly start: number | null;
-	// How many of the transcript's rendered lines the follower has been given
+	// How many of the Transcript's rendered lines the follower has been given
 	readonly given: number;
 }
 
@@ -26,7 +26,7 @@ export interface Followed {
 	readonly state: 'going' | 'ended' | 'stopped';
 }
 
-// The Session `id` as of now, with the lines it gained since `cursor` (null: a first look, which gives every line); null when this machine has no transcript for the id. The ledger is read first, then status.json, then the transcript, so a line written as the Session ends is in the lines of the read that says it ended. A fix round resumes a Session the ledger already has a line for, so only a ledger line from the step's start on says this run of it ended.
+// The Session `id` as of now, with the lines it gained since `cursor` (null: a first look, which gives every line); null when this machine has no Transcript for the id. The ledger is read first, then status.json, then the Transcript, so a line written as the Session ends is in the lines of the read that says it ended. A fix round resumes a Session the ledger already has a line for, so only a ledger line from the step's start on says this run of it ended.
 export function followSession(
 	root: string,
 	id: string,

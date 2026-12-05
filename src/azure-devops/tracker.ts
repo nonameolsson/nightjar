@@ -1,6 +1,6 @@
-// Azure DevOps Boards as a Tracker: a work item's state is never read or set (docs/adr/0002).
+// Azure DevOps Boards as a Tracker: a work item's state is read and set only to close a Feature Nightjar made (`closeFeature`); no Signal is ever a state (docs/adr/0002).
 import { z } from 'zod';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, SIGNALS, type Signal, type SignalNames } from '../signals.js';
 import type {
 	Account,
 	Blocker,
@@ -78,6 +78,11 @@ const BacklogConfigurationSchema = z.looseObject({
 	portfolioBacklogs: z.array(BacklogLevelSchema),
 	requirementBacklog: BacklogLevelSchema,
 	taskBacklog: BacklogLevelSchema
+});
+
+// The states of a work item type, each in the category Azure DevOps files it under.
+const StatesSchema = z.looseObject({
+	value: z.array(z.looseObject({ name: z.string(), category: z.string().nullish() }))
 });
 
 const CommentsSchema = z.looseObject({
@@ -227,7 +232,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	async shelf(person: string, max: number): Promise<Shelf> {
 		const items = await this.assignedItems(person, `find the Features assigned to ${person}`, '');
 		const shelved = items
-			.filter((i) => i.fields[CLOSED_DATE] === undefined && this.signalsOf(i).length === 0)
+			.filter(
+				(i) => i.fields[CLOSED_DATE] === undefined && featureSignals(this.signalsOf(i)).length === 0
+			)
 			.map((i) => ({ item: i, updated: text(i.fields[CHANGED_DATE]) }))
 			.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || b.item.id - a.item.id);
 		return {
@@ -487,6 +494,51 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 				`${this.project}/_apis/wit/workItems/${n}/comments/${String(found.id)}?format=markdown&${COMMENTS_API}`
 			),
 			body: { text: body }
+		});
+	}
+
+	// Moves the work item to the first state of its own type that Azure DevOps files under Completed, as Closed on Agile and Done on Scrum; Azure DevOps then stamps its Closed Date. One already closed is left as it is, so a person's Removed stays so. Never Removed, which rules an item out.
+	async closeFeature(id: ItemId): Promise<void> {
+		const n = String(workItem(id));
+		const item = await this.item(Number(n));
+		if (item.fields[CLOSED_DATE] !== undefined) return;
+		const type = text(item.fields['System.WorkItemType']);
+		const { value } = await this.api.parse(
+			`read the states of ${type}`,
+			{
+				method: 'GET',
+				url: this.api.at(
+					`${this.project}/_apis/wit/workitemtypes/${encodeURIComponent(type)}/states?${API}`
+				)
+			},
+			StatesSchema
+		);
+		const completed = value.find((s) => s.category === 'Completed');
+		if (completed === undefined) {
+			throw new AzureDevOpsFailure(
+				`The work item type ${type} has no completed state, so work item ${n} is left open.`
+			);
+		}
+		await this.api.call(`set work item ${n} to ${completed.name}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [{ op: 'add', path: '/fields/System.State', value: completed.name }],
+			contentType: 'application/json-patch+json'
+		});
+	}
+
+	// The title and description only, written as Markdown as `create` writes them; the state, the tags and the assignee stay as they are.
+	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
+		const n = String(workItem(id));
+		await this.api.call(`rewrite work item ${n}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [
+				{ op: 'add', path: '/fields/System.Title', value: title },
+				{ op: 'add', path: '/fields/System.Description', value: body },
+				{ op: 'add', path: '/multilineFieldsFormat/System.Description', value: 'Markdown' }
+			],
+			contentType: 'application/json-patch+json'
 		});
 	}
 

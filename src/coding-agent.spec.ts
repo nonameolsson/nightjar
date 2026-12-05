@@ -8,6 +8,7 @@ import {
 	type ConflictsRequest,
 	type FeedbackRequest,
 	type FixRequest,
+	type JudgeRequest,
 	type PreflightRequest,
 	type RetroRequest,
 	type ReviewRequest,
@@ -21,7 +22,7 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
-import { AXIS_NAMES, RETRO_SCHEMA, REVIEW_AXES, type ReviewAxis } from './prompt.js';
+import { AXIS_NAMES, JUDGE_SCHEMA, RETRO_SCHEMA, REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import {
 	BUILD_TOOLS,
 	REVIEW_TOOLS,
@@ -80,7 +81,7 @@ const SEALED = {
 const permissions = (req: SessionRequest | undefined) =>
 	(req?.settings as { permissions: Record<string, string[]> }).permissions;
 
-const buildRequest = (over: Partial<{ ticket: Ticket }> = {}) => ({
+const buildRequest = (over: Partial<{ ticket: Ticket; model: string }> = {}) => ({
 	kind: 'build' as const,
 	at,
 	sessionId: 's-1',
@@ -89,6 +90,7 @@ const buildRequest = (over: Partial<{ ticket: Ticket }> = {}) => ({
 	featureComments: [],
 	ticketComments: [],
 	built: [],
+	...(over.model === undefined ? {} : { model: over.model }),
 	budgetUsd: 15
 });
 
@@ -1295,7 +1297,7 @@ describe('the Retro', () => {
 		expect(req?.log).toBe('/repo/.factory/logs/s-13.jsonl');
 	});
 
-	it('hands it each failure with its transcript, fenced so the transcript cannot close the fence', async () => {
+	it('hands it each failure with its Transcript, fenced so the Transcript cannot close the fence', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).retro(retroRequest());
 		const prompt = sent[0]?.prompt ?? '';
@@ -1692,6 +1694,21 @@ const owners: [
 		})
 	],
 	[
+		"a Take of a build, by the model its Takes line lists and its Ticket's Effort line",
+		(own) => ({
+			call: (agent) =>
+				agent.build(
+					buildRequest({
+						ticket: {
+							...plain,
+							body: ticketBody({ ...(own.effort ? { effort: own.effort } : {}) })
+						},
+						...(own.model === undefined ? {} : { model: own.model })
+					})
+				)
+		})
+	],
+	[
 		"a Step round, by the Step's config",
 		(own) => ({ call: (agent) => agent.step(stepRequest({ step: { ...looks, ...own } })) })
 	],
@@ -1749,6 +1766,15 @@ describe.each(owners)('the model and effort of %s', (_name, work) => {
 	});
 });
 
+describe('the model of a Take', () => {
+	it("is the Takes line's over the Ticket's Model line", async () => {
+		const { sent, session } = fakeSession(done({}));
+		const ticket = { ...plain, body: ticketBody({ model: 'opus' }) };
+		await codingAgent(SETUP, session).build(buildRequest({ ticket, model: 'sonnet' }));
+		expect(sent[0]?.model).toBe('sonnet');
+	});
+});
+
 describe("the model and effort of a build's fix round", () => {
 	it('is not named, so the resumed Session keeps its own', async () => {
 		const { sent, session } = fakeSession(done({}));
@@ -1760,5 +1786,116 @@ describe("the model and effort of a build's fix round", () => {
 		};
 		await codingAgent(setup, session).fix(fixRequest());
 		expect([sent[0]?.model, sent[0]?.effort]).toEqual([undefined, undefined]);
+	});
+});
+
+const judgeRequest = (): JudgeRequest => ({
+	kind: 'judge',
+	at,
+	sessionId: 's-12',
+	feature,
+	ticket,
+	takes: [
+		{
+			k: 1,
+			model: 'opus',
+			rounds: 1,
+			lines: 12,
+			diff: { text: '+++ b/one.ts\n+first', truncated: false }
+		},
+		{
+			k: 3,
+			model: null,
+			rounds: 0,
+			lines: 40,
+			diff: { text: '+++ b/three.ts\n+third', truncated: true }
+		}
+	],
+	budgetUsd: 3
+});
+
+describe('the judge of the Takes', () => {
+	it('starts one reading Session in the worktree, on the Review’s tools, settings, minutes and cap', async () => {
+		const { sent, session } = fakeSession(done({ winner: 3, reason: 'It tests it.' }));
+		await codingAgent(SETUP, session).judge(judgeRequest());
+		const req = sent[0];
+		expect(req?.cwd).toBe(at.folder);
+		expect(req?.tools).toEqual(REVIEW_TOOLS);
+		expect(req?.settings).toEqual(reviewSettings());
+		expect([req?.budgetUsd, req?.minutes]).toEqual([3, 10]);
+		expect(req?.schema).toBe(JUDGE_SCHEMA);
+		expect(req?.resume).toBeUndefined();
+	});
+
+	it('runs on the Review’s model and effort, else the defaults, and never the Ticket’s own', async () => {
+		const run = async (over: Partial<AgentSetup>) => {
+			const { sent, session } = fakeSession(done({ winner: 1, reason: 'Fine.' }));
+			await codingAgent({ ...SETUP, ...over }, session).judge(judgeRequest());
+			return [sent[0]?.model, sent[0]?.effort];
+		};
+		const defaults = { model: 'sonnet', effort: 'medium' };
+		expect(await run({ defaults, review: { model: 'opus', effort: 'high' } })).toEqual([
+			'opus',
+			'high'
+		]);
+		expect(await run({ defaults })).toEqual(['sonnet', 'medium']);
+	});
+
+	it('gives it the Feature, the Ticket and each green Take’s diff, fix rounds and changed lines', async () => {
+		const { sent, session } = fakeSession(done({ winner: 1, reason: 'Fine.' }));
+		await codingAgent(SETUP, session).judge(judgeRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# The Feature: #1 One escape\n\nEscape once.');
+		expect(prompt).toContain('# The Ticket: #2 Share the function\n\nMove it.');
+		expect(prompt).toContain(
+			'## Take 1\n\nOn opus; 1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
+		);
+		expect(prompt).toContain(
+			'## Take 3\n\nOn the default model; 0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
+		);
+		expect(prompt).toContain('"winner", the number of the Take you pick (one of 1, 3)');
+	});
+
+	it('tells it to judge by the Ticket alone, never by order or model, and that it sees only the diffs', async () => {
+		const { sent, session } = fakeSession(done({ winner: 1, reason: 'Fine.' }));
+		await codingAgent(SETUP, session).judge(judgeRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'Pick the Take that best does what the Ticket and its acceptance criteria ask, with nothing they rule out'
+		);
+		expect(prompt).toContain(
+			'Prefer the simpler change only between Takes that do what the Ticket asks equally well.'
+		);
+		expect(prompt).toContain(
+			"The Takes' order and the model each ran on are no reason to pick one: judge the change alone."
+		);
+		expect(prompt).toContain('You see each Take only as its diff below.');
+		expect(prompt).toContain("no Take's files are there to read or run");
+		expect(prompt).toContain('You only read: change no file');
+	});
+
+	it('reads the Take it names, with its reason', async () => {
+		const { session } = fakeSession(done({ winner: 3, reason: '  It tests it.  ' }));
+		expect(await codingAgent(SETUP, session).judge(judgeRequest())).toEqual({
+			kind: 'picked',
+			winner: 3,
+			reason: 'It tests it.',
+			sessionId: 's-12',
+			costUsd: 2.5
+		});
+	});
+
+	it.each([
+		['a Take it was not shown', { winner: 2, reason: 'Take 2 is best.' }],
+		['no Take', { reason: 'None.' }],
+		['no reason', { winner: 1, reason: ' ' }],
+		['a number as text', { winner: '1', reason: 'It is best.' }]
+	])('fails, out of shape, on an answer that names %s', async (_what, output) => {
+		const { session } = fakeSession(done(output));
+		expect(await codingAgent(SETUP, session).judge(judgeRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known',
+			failure: 'lasting'
+		});
 	});
 });

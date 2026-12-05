@@ -486,6 +486,35 @@ describe('fixPrompt with failing tests outside the Feature’s change', () => {
 	});
 });
 
+describe('fixPrompt after a Base run', () => {
+	const OTHER = 'src/other.spec.ts > other > works';
+	const BASE = 'src/base.spec.ts > base > works';
+
+	it('says the base passes the tests outside the change, so the change caused them', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [OTHER], { red: [] });
+		expect(fix).toContain('passes them on the base commit your branch holds');
+		expect(fix).toContain(`  - ${OTHER}`);
+		expect(fix).toContain('So your change caused them: fix them');
+		expect(fix).not.toContain('Fix them only if your change caused them');
+		expect(fix).not.toContain('already red');
+	});
+
+	it('names the Base failures as already red, for the Session to leave alone', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [OTHER], { red: [BASE] });
+		expect(fix).toContain(
+			'These failing tests fail on the base commit your branch holds too, before your change: they are already red'
+		);
+		expect(fix).toContain(`  - ${BASE}`);
+		expect(fix).toContain('Leave them alone');
+	});
+
+	it('names the Base failures when no failing test is outside the change', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [], { red: [BASE] });
+		expect(fix).toContain('already red');
+		expect(fix).not.toContain('passes them on the base');
+	});
+});
+
 describe('fixPrompt with a quick command', () => {
 	it('asks for the quick command to be run before the answer', () => {
 		const fix = fixPrompt(1, 3, 'make check', 'lint: 1 problem', 'npm run typecheck');
@@ -530,9 +559,9 @@ describe('Assumptions in the prompts', () => {
 	});
 
 	it('leaves it out of the rounds of work that answers in another shape', () => {
-		expect(fixPrompt(1, 3, 'make check', 'red', undefined, undefined, false)).not.toContain(
-			'Assumption'
-		);
+		expect(
+			fixPrompt(1, 3, 'make check', 'red', undefined, undefined, undefined, false)
+		).not.toContain('Assumption');
 		expect(quickPrompt(1, 2, 'q', 'make check', 'red', false)).not.toContain('Assumption');
 	});
 });

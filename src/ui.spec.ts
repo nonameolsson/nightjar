@@ -1209,12 +1209,12 @@ describe('nightjar ui reads the Tracker', () => {
 					expect(build).toContain(field);
 				expect(build).toMatch(/<dt>Ticket<\/dt><dd>(<a[^>]*>)?#3/);
 				expect(html).toContain('<dt>Ticket</dt><dd>the whole Feature</dd>');
-				// no transcript text in the panel itself, and a link to the Logbook's own page
+				// no Transcript text in the panel itself, and a link to the Logbook's own page
 				expect(html).not.toContain('Reading');
 				expect(html).toContain('href="/features/1"');
 			});
 
-			it("opens a Session's transcript from its entry in a tab of its own, escaped, and serves only that Session's log", async () => {
+			it("opens a Session's Transcript from its entry in a tab of its own, escaped, and serves only that Session's Transcript", async () => {
 				seed();
 				const html = (await panel()).text;
 				expect(html).toContain(
@@ -1224,7 +1224,7 @@ describe('nightjar ui reads the Tracker', () => {
 				expect(session.status).toBe(200);
 				expect(session.text).toContain('Reading &#60;script&#62;alert(1)&#60;/script&#62;');
 				expect(session.text).not.toContain('<script>alert(1)');
-				// the review Session has no transcript on this machine: not found, and no other file read in its place
+				// the review Session has no Transcript on this machine: not found, and no other file read in its place
 				expect((await get('/sessions/sess-2')).status).toBe(404);
 				expect((await get('/sessions/..%2Fruns')).status).toBe(400);
 			});
@@ -3097,6 +3097,47 @@ describe('nightjar ui audit fixes', () => {
 		expect(link.focus).toHaveBeenCalledOnce();
 	});
 
+	it('puts focus back on a Fleet line’s open button or a Fleet switch after a live swap', async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const button = (dataset: Record<string, string>) => ({
+			dataset,
+			focus: vi.fn(),
+			getAttribute: () => null
+		});
+		const opener = button({ fopen: 'o/app 1' });
+		const all = button({ fall: '' });
+		const need = button({ fneed: '' });
+		for (const [was, sel] of [
+			[opener, '[data-fopen]'],
+			[all, '[data-fall]'],
+			[need, '[data-fneed]']
+		] as const) {
+			const doc = {
+				activeElement: was,
+				getElementById: () => ({ dataset: {}, innerHTML: '', textContent: '' }),
+				querySelectorAll: (s: string) => (s === sel ? [was] : [])
+			};
+			let message: ((e: { data: string }) => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				requestAnimationFrame: (f: () => void) => f(),
+				document: doc,
+				localStorage: { getItem: () => null, setItem: () => {} },
+				EventSource: function EventSource() {
+					return {
+						set onmessage(f: (e: { data: string }) => void) {
+							message = f;
+						}
+					};
+				},
+				setInterval: () => 0
+			});
+			message?.({ data: JSON.stringify('') });
+		}
+		for (const b of [opener, all, need]) expect(b.focus).toHaveBeenCalledOnce();
+	});
+
 	it('takes the page region out of the tab order when the whole page scrolls', async () => {
 		await open();
 		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
@@ -3323,7 +3364,7 @@ describe('nightjar ui Session page', () => {
 		return sessionPage(found);
 	};
 
-	it('shows the whole transcript as moves: the text, then the tool calls it made folded under a count, each result folded again', () => {
+	it('shows the whole Transcript as Passages: the text, then the Tool calls it made folded under a count, each result folded again', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Reading <the> spec' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3335,20 +3376,20 @@ describe('nightjar ui Session page', () => {
 			'<li class="say changed"><p dir="auto">Reading &#60;the&#62; spec</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small></summary><ol>'
 		);
 		expect(page).toContain('<li class="call" data-tool="Bash"><b>Bash</b> npm test</li>');
-		// a call that changes a file is marked so: its move gets Done's green disc
+		// a call that changes a file is marked so: its Passage gets Done's green disc
 		expect(page).toContain('<li class="call change" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
 		// the folds are closed <details> the keyboard opens: nothing says `open`
 		expect(page).toContain(
 			'<li class="out"><details><summary>Output <small>2 lines</small></summary><pre dir="auto">3 passed\n1 failed</pre></details></li>'
 		);
-		expect(page).toContain('<h2 class="part">What the Coding agent did</h2>');
+		expect(page).toContain('<h2 class="part">Transcript</h2>');
 		const where = (s: string) => page.indexOf(s);
 		expect(where('Reading')).toBeLessThan(where('</b> npm test'));
 		expect(where('</b> npm test')).toBeLessThan(where('3 passed'));
 		expect(where('3 passed')).toBeLessThan(where('</b> src/x.ts'));
 	});
 
-	it('marks a move whose call failed, says how many failed, and folds the output as failed', () => {
+	it('marks a Passage whose call failed, says how many failed, and folds the output as failed', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Running the specs' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3363,20 +3404,20 @@ describe('nightjar ui Session page', () => {
 			assistant({ type: 'tool_use', name: 'Read', input: { file_path: 'src/x.ts' } })
 		]);
 		const page = rendered('sess-1');
-		// a failure outweighs a change: the move is marked failed, not changed
+		// a failure outweighs a change: the Passage is marked failed, not changed
 		expect(page).toContain(
 			'<li class="say failed"><p dir="auto">Running the specs</p><details class="calls"><summary>2 tool calls <small>Bash, Edit</small> <em>1 failed</em></summary>'
 		);
 		expect(page).toContain(
 			'<li class="out failed"><details><summary>Failed <small>1 line</small></summary><pre dir="auto">1 failed</pre></details></li>'
 		);
-		// a move that only read is left unmarked: the grey dot
+		// a Passage that only read is left unmarked: the grey dot
 		expect(page).toContain('<li class="say"><p dir="auto">Reading</p>');
-		// a page that is not followed marks no move as the one being worked on
+		// a page that is not followed marks no Passage as the one being worked on
 		expect(page).not.toContain('class="log live"');
 	});
 
-	it('marks a move failed when its failed call printed nothing, with nothing to unfold', () => {
+	it('marks a Passage failed when its failed call printed nothing, with nothing to unfold', () => {
 		transcript('sess-1', [
 			assistant({ type: 'text', text: 'Running the specs' }),
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
@@ -3454,16 +3495,16 @@ describe('nightjar ui Session page', () => {
 		expect(page).not.toContain('<dt>Duration</dt>');
 	});
 
-	it('shows the transcript with a note when the ledger has no line for the Session', () => {
+	it('shows the Transcript with a note when the ledger has no line for the Session', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		const page = rendered('sess-1');
 		expect(page).toContain('No outcome or cost was recorded for this Session.');
 		expect(page).toContain('hello');
 	});
 
-	it('says plainly when a transcript has nothing to show', () => {
+	it('says plainly when a Transcript has nothing to show', () => {
 		transcript('sess-1', [{ type: 'system' }]);
-		expect(rendered('sess-1')).toContain('The transcript has nothing to show yet.');
+		expect(rendered('sess-1')).toContain('The Transcript has nothing to show yet.');
 	});
 
 	it('links a Feature and a Ticket to the Tracker when the page knows it', () => {
@@ -3479,13 +3520,13 @@ describe('nightjar ui Session page', () => {
 		expect(page).toContain('href="https://github.com/o/app/issues/266"');
 	});
 
-	it('gives an id with no transcript a plain not-found page, even when the ledger knows it', async () => {
+	it('gives an id with no Transcript a plain not-found page, even when the ledger knows it', async () => {
 		logged();
 		await open();
 		const got = await get('/sessions/sess-1');
 		expect(got.status).toBe(404);
 		expect(got.text).toContain('Session not found');
-		expect(got.text).toContain('There is no transcript for this Session on this machine.');
+		expect(got.text).toContain('There is no Transcript for this Session on this machine.');
 		expect(got.text).toContain('href="/#board"');
 	});
 
@@ -3669,7 +3710,7 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain('new EventSource(panels.dataset.events');
 		});
 
-		it('sends the lines written to its log, and ends when the ledger has its line', async () => {
+		it('sends the lines written to its Transcript, and ends when the ledger has its line', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
@@ -3686,7 +3727,7 @@ describe('nightjar ui Session page', () => {
 			grow(assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }));
 			grow(result('3 passed\n1 failed'));
 			const more = await next(reader);
-			// calls before the Coding agent next speaks are a move with no words, which the page joins to the one it has
+			// calls before the Coding agent next speaks are a Passage with no words, which the page joins to the one it has
 			expect(more?.items).toContain('<li class="say cont"><details class="calls">');
 			expect(more?.items).toContain('<b>Bash</b> npm test</li>');
 			expect(more?.items).toContain('<summary>Output <small>2 lines</small></summary>');
@@ -3739,7 +3780,7 @@ describe('nightjar ui Session page', () => {
 			expect(await next(reader)).toBeNull();
 		});
 
-		it('sends the whole transcript when the page says none of it is drawn', async () => {
+		it('sends the whole Transcript when the page says none of it is drawn', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'one' })]);
 			building();
 			await open();
@@ -3822,7 +3863,7 @@ describe('nightjar ui Session page', () => {
 			expect(await next(reader)).toBeNull();
 		});
 
-		it('answers 404 for the events of a Session with no transcript, and for a path that is no events', async () => {
+		it('answers 404 for the events of a Session with no Transcript, and for a path that is no events', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
@@ -3924,7 +3965,7 @@ describe('nightjar ui Session page', () => {
 			timers[0]?.();
 			expect(urls[1]).toBe('/sessions/sess-1/events?from=3');
 			// the last event closes the stream, and a close after it is not asked for again
-			// while it runs, the newest move is marked as the one being worked on
+			// while it runs, the newest Passage is marked as the one being worked on
 			expect(marks.has('live')).toBe(true);
 			send({ items: '', next: 3, done: true });
 			expect(closed).toBe(2);
@@ -4041,15 +4082,15 @@ describe('nightjar ui Logbook page', () => {
 			'<dt>Duration</dt><dd>2m 05s</dd>'
 		];
 		for (const field of fields) expect(build).toContain(field);
-		// the summary rendering: the text and a line per tool call, no result, and closed until opened
+		// the summary rendering: the text and a line per Tool call, no result, and closed until opened
 		expect(build).toContain(
 			'<details data-key="i2"><summary>Summary <small>2 lines</small></summary><ol class="log" aria-label="Transcript"><li class="say"><p dir="auto">Reading the spec</p><details class="calls"><summary>1 tool call <small>Bash</small></summary><ol><li class="call" data-tool="Bash"><b>Bash</b> npm test</li></ol></details></li></ol></details>'
 		);
 		expect(build).not.toContain('3 passed');
 		expect(page).not.toMatch(/<details[^>]*\sopen/);
-		// a Session over the whole Feature has no Ticket, and one with no transcript here says so
+		// a Session over the whole Feature has no Ticket, and one with no Transcript here says so
 		expect(page).toContain('<dt>Ticket</dt><dd>the whole Feature</dd>');
-		expect(page).toContain('No transcript of this Session on this machine.');
+		expect(page).toContain('No Transcript of this Session on this machine.');
 	});
 
 	it('opens on where the build stands and the map of its parts, beside what it cost, above the whole Logbook', () => {
@@ -4085,7 +4126,7 @@ describe('nightjar ui Logbook page', () => {
 		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
 	});
 
-	it("draws the Feature detail panel's section from the same items, with no summary, and each transcript opening in a tab of its own", () => {
+	it("draws the Feature detail panel's section from the same items, with no summary, and each Transcript opening in a tab of its own", () => {
 		seed();
 		const section = logbookSection(readLogbook(root, '261'));
 		expect(section.startsWith('<section class="logbook"><h3>Logbook</h3>')).toBe(true);
@@ -4115,7 +4156,7 @@ describe('nightjar ui Logbook page', () => {
 		);
 		expect(section).toContain('<dt>Outcome</dt><dd>built</dd>');
 		expect(section).toContain('<dt>Cost</dt><dd>$1.50</dd>');
-		// the transcript's text is the Session page's to show, escaped there
+		// the Transcript's text is the Session page's to show, escaped there
 		expect(section).not.toContain('Reading the spec');
 		expect(section).not.toContain('<summary>Summary');
 		expect(section).toContain('<a class="open" href="/features/261" target="_blank"');
@@ -4243,7 +4284,7 @@ describe('nightjar ui Logbook page', () => {
 			expect(review).toContain('<p>Spec: approved <small>$0.30</small></p>');
 		});
 
-		it("draws in the Feature detail panel's section as one Review too, its transcripts in a tab of their own", () => {
+		it("draws in the Feature detail panel's section as one Review too, its Transcripts in a tab of their own", () => {
 			changes();
 			const section = logbookSection(readLogbook(root, '261'));
 			expect(section.match(/<li class="review /g)).toHaveLength(1);
@@ -4684,8 +4725,66 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			const coarse = style.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 			expect(coarse).toContain('min-height: 44px');
 			for (const s of TARGETS) expect(coarse, s).toContain(s);
+			expect(outranking(style), 'list these in the coarse block').toEqual([]);
 		}
 	});
+
+	// a selector split on its top-level commas, so :is(a, b) stays whole
+	const parts = (selector: string) => {
+		const out: string[] = [];
+		let depth = 0;
+		let part = '';
+		for (const ch of selector) {
+			if (ch === '(') depth++;
+			if (ch === ')') depth--;
+			if (ch === ',' && depth === 0) {
+				out.push(part);
+				part = '';
+			} else part += ch;
+		}
+		return [...out, part].map((s) => s.trim()).filter(Boolean);
+	};
+	// a selector as its last compound's simple selectors and the simple selectors of the compounds before it
+	const tokens = (s: string): string[] =>
+		s.match(/[.#]?[\w-]+|:[\w-]+(?:\([^)]*\))?|\[[^\]]*\]/g) ?? [];
+	const split = (selector: string) => {
+		const compounds = selector.split(/\s*[\s>+~]\s*/).filter(Boolean);
+		return {
+			last: tokens(compounds.at(-1) ?? ''),
+			before: tokens(compounds.slice(0, -1).join(' '))
+		};
+	};
+	// rules outside the coarse block that sharpen a selector the coarse block lists (the same element, with all its
+	// context and more) and set a min-height under 44px: they win on specificity, so the target stays small on touch
+	const outranking = (style: string) => {
+		const [head = '', tail = ''] = style
+			.replace(/\/\*[\s\S]*?\*\//g, '')
+			.split('@media (pointer: coarse) {');
+		const end = tail.indexOf('\n}');
+		const [coarse, after] = [tail.slice(0, end), tail.slice(end + 2)];
+		const listed = [...coarse.matchAll(/^\s*([^{]*) \{ min-height: 44px; \}/gm)].flatMap((l) =>
+			parts(l[1] ?? '')
+		);
+		const found: string[] = [];
+		for (const m of `${head}\n${after}`.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+			const px = /(?:^|;)\s*min-height:\s*(\d*\.?\d+)px/.exec(m[2] ?? '')?.[1];
+			if (px === undefined || Number(px) >= 44) continue;
+			for (const s of parts(m[1] ?? '')) {
+				if (listed.includes(s)) continue;
+				const { last, before } = split(s);
+				const sharpens = listed.some((c) => {
+					const target = split(c);
+					return (
+						target.last.every((t) => last.includes(t)) &&
+						target.before.every((t) => before.includes(t)) &&
+						last.length + before.length > target.last.length + target.before.length
+					);
+				});
+				if (sharpens) found.push(s);
+			}
+		}
+		return found;
+	};
 
 	it('draws colours from tokens and keeps font sizes on the 11.5px to 16px ramp', () => {
 		const { found } = pages();
