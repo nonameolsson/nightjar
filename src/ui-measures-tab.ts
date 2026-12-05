@@ -444,17 +444,18 @@ function moneyHtml(w: WindowMeasures): string {
 	return `<section class="money"><h3>Where the money went <small>${dollars(w.now.spentUsd)} over ${plural(w.now.sessions, 'Session')}</small></h3><div class="mspend">${steps}${models}</div>${from}${dailyHtml(m)}</section>`;
 }
 
-const stage = (shape: string, n: number | string, words: string) =>
-	`<li class="stage" data-shape="${shape}"><i class="shape" aria-hidden="true"></i><b>${typeof n === 'number' ? String(n) : n}</b> ${words}</li>`;
+// A stage after the first leads with its chevron, so a narrow window never strands the chevron at the end of a line or the start of the next one.
+const stage = (shape: string, n: number | string, words: string, then = false) =>
+	`<li class="stage" data-shape="${shape}">${then ? '<i class="then" aria-hidden="true"></i>' : ''}<i class="shape" aria-hidden="true"></i><b>${typeof n === 'number' ? String(n) : n}</b> ${words}</li>`;
 
 function flowHtml(f: Flow, days: number): string {
 	if (f.began === 0)
 		return `<section class="flow"><h3>Flow</h3><p class="empty">No Build began from the Go in the last ${String(days)} days.</p></section>`;
 	const main = [
 		stage('began', f.began, f.began === 1 ? 'Build began from the Go' : 'Builds began from the Go'),
-		stage('pull', f.drafted, 'opened a draft'),
-		...(f.merged === null ? [] : [stage('merged', f.merged, 'merged')])
-	].join('<li class="then" aria-hidden="true"></li>');
+		stage('pull', f.drafted, 'opened a draft', true),
+		...(f.merged === null ? [] : [stage('merged', f.merged, 'merged', true)])
+	].join('');
 	const off = [
 		f.handedBack > 0 ? stage('waiting', f.handedBack, 'handed back') : '',
 		f.failed > 0 ? stage('failed', f.failed, 'failed') : '',

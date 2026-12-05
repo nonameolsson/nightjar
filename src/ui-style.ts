@@ -208,7 +208,8 @@ td.col-state .mover { margin-left: 10px; }
 .week b { color: var(--ink); font-size: 16px; font-weight: 600; margin-right: 4px; }
 a.count { align-items: center; color: var(--ink); display: inline-flex; min-height: 24px; text-decoration: none; }
 a.count:hover { text-decoration: underline; }
-.scroll { overflow-x: auto; }
+/* positioned, so a visually hidden span in a wide table is clipped with it rather than widening the page */
+.scroll { overflow-x: auto; position: relative; }
 .sr, .skip:not(:focus) { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .skip { background: var(--bg); color: var(--blue-ink); left: 8px; padding: 8px 12px; top: 8px; z-index: 4; }
 .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -317,7 +318,7 @@ tr[hidden] { display: none; }
 .lost .items li > b { font-weight: 500; margin-left: auto; }
 .lost .items .said { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
 .lost .items code { overflow-wrap: anywhere; }
-.mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
+.mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
 .ranked li { align-items: center; display: grid; gap: 2px 12px; grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
 .ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ranked .name code { background: none; padding: 0; }
@@ -340,7 +341,8 @@ tr[hidden] { display: none; }
 .stage b { font-size: 16px; font-weight: 600; }
 .stages.off { color: var(--muted); font-size: 12.5px; }
 .stages.off .stage b { color: var(--ink); font-size: 13px; font-weight: 500; }
-.then { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; height: 6px; transform: rotate(-45deg); width: 6px; }
+/* the chevron leads the stage it points at, 14px from the stage before it as the gap is */
+.then { align-self: center; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; flex: none; height: 6px; margin-right: 8px; transform: rotate(-45deg); width: 6px; }
 .shape { align-self: center; background: var(--h); flex: none; height: 10px; width: 10px; }
 .stage[data-shape="began"] { --h: var(--purple); }
 .stage[data-shape="began"] .shape { border-radius: 2px; }
@@ -351,7 +353,8 @@ tr[hidden] { display: none; }
 .stage[data-shape="merged"] { --h: var(--ink); }
 .stage[data-shape="merged"] .shape { border-radius: 50%; }
 .stage[data-shape="waiting"] { --h: var(--ask); }
-.stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+/* turned, the 8px diamond spans 11.3px: its margin keeps its points inside the column */
+.stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
 .stage[data-shape="failed"] { --h: var(--fault); }
 .stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
 .stage[data-shape="stopped"] { --h: var(--gray); }
@@ -988,6 +991,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	#cards, #measures-line .stats { gap: 2px 14px; }
 	.mark { margin-right: 12px; }
 	.bar { flex-wrap: wrap; }
+	/* six tabs fit one line at 390px; narrower, they wrap within the nav rather than push the page sideways */
+	#views { flex-wrap: wrap; min-width: 0; }
+	#views a { padding-inline: 8px; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
@@ -995,7 +1001,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lost .share, .lost summary .delta { grid-column: 2 / -1; text-align: left; }
 	.lostbar { grid-row: auto; }
 	.lost .body { padding-left: 0; }
+	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.figure, .figure + .figure { padding-inline: 0 12px; }
+	.figure:nth-child(even) { padding-inline: 12px 0; }
+	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
+	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
 	.ranked li { grid-template-columns: minmax(0, 8rem) minmax(2rem, 1fr) auto; }
 	.ranked .val small { display: block; }
 }

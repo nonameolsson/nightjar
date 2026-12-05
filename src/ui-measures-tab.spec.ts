@@ -161,6 +161,15 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('draftOpened');
 	});
 
+	it('leads each Flow stage after the first with its chevron, so a narrow window wraps the two together', () => {
+		const html = measuresTab(view());
+		expect(html).toContain('<li class="stage" data-shape="began"><i class="shape"');
+		expect(html).toContain(
+			'<li class="stage" data-shape="pull"><i class="then" aria-hidden="true"></i><i class="shape"'
+		);
+		expect(html).not.toContain('<li class="then"');
+	});
+
 	it('says Draft pull requests, and leaves Autonomy out, when the Code host cannot say what merged', () => {
 		const html = measuresTab(view({ pullStates: null, readAt: null }));
 		expect(html).toContain('Draft pull requests');
