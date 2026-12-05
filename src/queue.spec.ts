@@ -251,6 +251,44 @@ describe('queue --watch', () => {
 			expect(w.sleeps).toEqual([120_000, 120_000]);
 		});
 
+		it('polls at once on a wake taken between polls, after that poll read the Tracker, and only once', async () => {
+			const w = world();
+			await w.tracker.removeSignal('2', 'go');
+			await w.tracker.removeSignal('4', 'go');
+			const wake = wakeSource();
+			let looks = 0;
+			await queue(
+				{
+					...w.deps,
+					wake,
+					// the Go given on the page while the run checks for newer code, after its poll found no work: the wake comes with no sleep to end
+					newer: async () => {
+						looks += 1;
+						if (looks === 1) {
+							await w.tracker.addSignal('4', 'go');
+							wake.fire();
+							wake.fire();
+						}
+						return null;
+					},
+					sleep: (ms) => {
+						w.sleeps.push(ms);
+						w.trail.push('sleep');
+						if (w.sleeps.length >= 2) w.stop.abort();
+						return Promise.resolve();
+					}
+				},
+				false
+			);
+			// the Feature is built before any sleep, and the next idle wait sleeps its full length
+			expect(w.trail.filter((t) => !t.startsWith('refresh'))).toEqual([
+				'build 4',
+				'sleep',
+				'sleep'
+			]);
+			expect(w.sleeps).toEqual([120_000, 120_000]);
+		});
+
 		it.each(['the daily limit was reached', 'the plan usage limit was reached'])(
 			'leaves a pause at its full length: %s',
 			async (why) => {

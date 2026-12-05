@@ -70,20 +70,30 @@ export type Say = (line: string) => void;
 // The variables that hand a piece of work its block of ports.
 export type PortEnv = Readonly<Record<string, string>>;
 
-// What tells a --watch run to look for work now (docs/adr/0021): the page's Give the Go, through a wake request the run finds. `on` registers a listener for as long as the Queue sleeps, and returns the call that removes it.
+// What tells a --watch run to look for work now (docs/adr/0021): the page's Give the Go, through a wake request the run finds. `on` registers a listener for as long as the Queue sleeps, and returns the call that removes it; a wake that came while none listened is heard at once. `clear` forgets such a wake, as each poll does at its start, since that poll reads the Go.
 export interface Wake {
 	readonly on: (listener: () => void) => () => void;
+	readonly clear: () => void;
 }
 
-// A Wake and the call that fires it, which every listener registered at that moment hears
+// A Wake and the call that fires it: every listener registered at that moment hears it, or, with none, the next one registered before a `clear`
 export function wakeSource(): Wake & { readonly fire: () => void } {
 	const listeners = new Set<() => void>();
+	let pending = false;
 	return {
 		on: (listener) => {
 			listeners.add(listener);
+			if (pending) {
+				pending = false;
+				listener();
+			}
 			return () => listeners.delete(listener);
 		},
+		clear: () => {
+			pending = false;
+		},
 		fire: () => {
+			if (listeners.size === 0) pending = true;
 			for (const listener of [...listeners]) listener();
 		}
 	};
@@ -1027,7 +1037,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.happened({ kind: 'stale', commit: newer });
 		deps.status.codeMoved(newer);
 	};
-	// a signal that ends with `signal`, `also` or a wake, and the call that stops listening; any number of wakes end one sleep, and so cause one poll. Only a sleep for the next poll holds one: a pause does not, so a wake never shortens it.
+	// a signal that ends with `signal`, `also` or a wake, and the call that stops listening; any number of wakes end one sleep, and so cause one poll. Only a sleep for the next poll holds one: a pause does not, so a wake never shortens it. A wake taken between polls ends the next sleep at once, as the poll before may have read the Tracker before the Go: the signal is then already aborted, and the caller skips the sleep.
 	const wakeable = (signal: AbortSignal | undefined, also?: AbortSignal) => {
 		const woken = new AbortController();
 		const off = deps.wake?.on(() => woken.abort()) ?? (() => undefined);
@@ -1041,7 +1051,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.doing({ kind: 'idle', nextPollAt });
 		const woken = wakeable(stop);
 		try {
-			await deps.sleep(pollMs, woken.signal);
+			if (!woken.signal.aborted) await deps.sleep(pollMs, woken.signal);
 		} finally {
 			woken.off();
 		}
@@ -1346,6 +1356,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	for (;;) {
 		await strandedTick();
 		await payTick();
+		// this poll reads the Tracker afresh, so a wake that came before it is spent; one taken during it still ends the next sleep
+		deps.wake?.clear();
 		await fill();
 		const stopped = stop?.aborted === true;
 		if (running.size === 0 && (run.pausing === null || stopped)) {
@@ -1361,7 +1373,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (!once && mayTake()) {
 			const woken = wakeable(stop, tick.signal);
 			off = woken.off;
-			waits.push(deps.sleep(pollMs, woken.signal));
+			waits.push(woken.signal.aborted ? Promise.resolve() : deps.sleep(pollMs, woken.signal));
 		}
 		await Promise.race(waits);
 		tick.abort();
