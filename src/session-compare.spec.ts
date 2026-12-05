@@ -40,16 +40,25 @@ describe('the other tries of a Session', () => {
 		expect(triesOf(alone, viewOf('sess-9', alone))).toEqual([]);
 	});
 
-	it('count a Session resumed into another kind once, by its line for this kind', () => {
+	it('take a Session resumed by a fix round as the kind it began as, either way round, once by its latest line', () => {
 		const entries = [
-			entry({ session: 'sess-1', at: '2026-10-30T09:00:00.000Z', step: 'fix' }),
 			entry({ session: 'sess-0', at: '2026-10-30T07:00:00.000Z', step: 'build' }),
-			entry({ session: 'sess-0', at: '2026-10-30T07:30:00.000Z', step: 'fix' })
+			entry({ session: 'sess-0', at: '2026-10-30T07:30:00.000Z', step: 'fix' }),
+			entry({ session: 'sess-1', at: '2026-10-30T09:00:00.000Z', step: 'build' }),
+			entry({ session: 'fix-only', at: '2026-10-30T10:00:00.000Z', step: 'fix' })
 		];
-		const tries = triesOf(entries, viewOf('sess-1', entries));
-		expect(tries.map((e) => [e.session, e.step, e.at])).toEqual([
-			['sess-0', 'fix', '2026-10-30T07:30:00.000Z']
-		]);
+		expect(
+			triesOf(entries, viewOf('sess-1', entries)).map((e) => [e.session, e.step, e.at])
+		).toEqual([['sess-0', 'fix', '2026-10-30T07:30:00.000Z']]);
+		expect(triesOf(entries, viewOf('sess-0', entries)).map((e) => e.session)).toEqual(['sess-1']);
+		expect(compareWith(entries, viewOf('sess-1', entries), ['sess-0'])).toEqual({
+			ok: true,
+			other: 'sess-0'
+		});
+		expect(compareWith(entries, viewOf('sess-0', entries), ['sess-1'])).toEqual({
+			ok: true,
+			other: 'sess-1'
+		});
 	});
 
 	it('keep the axes of a Review apart, and give a Feature-wide Ticket its own', () => {
