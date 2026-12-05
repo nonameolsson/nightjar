@@ -1,6 +1,7 @@
 // The Status note's words (docs/adr/0012, GLOSSARY.md): one pure function from a Feature's state to the Markdown Nightjar keeps on it.
 import { FOOTER } from './footer.js';
 import { plain } from './gate.js';
+import { localStamp } from './limit.js';
 import { nextStepText, type NextStep } from './next-step.js';
 import type { TicketProgress } from './status-shape.js';
 import { STATUS_MARKER, type ItemId } from './tracker.js';
@@ -60,8 +61,8 @@ export interface StatusNote {
 	readonly at?: string;
 }
 
-// A time as a teammate anywhere reads it: the date, the hour and minute, in UTC.
-export const untilText = (at: string): string => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
+// When a paused run goes on, in the person's local time with its weekday and date ("Tue 1 Dec 00:00"), as every Pause says it; the date is always there, as the note is read later than it was written. `zone` is an IANA name, the machine's by default.
+export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
 // The state word and the sentence, the line the note opens with and the pull request body will too; a pause says until when, as "**Paused** until <time>: <why>".
 export const headline = (state: NoteState, sentence: string, until?: string): string =>
@@ -193,7 +194,9 @@ export interface NoteRead {
 const WORDS = Object.entries(STATE_WORDS) as [NoteState, string][];
 const stateOf = (word: string): NoteState | undefined => WORDS.find(([, w]) => w === word)?.[0];
 
-const HEADLINE = /^\*\*([^*]+)\*\*(?: until \d{4}-\d\d-\d\d \d\d:\d\d UTC)?: (.*)$/;
+// a paused headline's time is local ("Tue 1 Dec 00:00"); a note written before said it in UTC ("2026-12-01 00:00 UTC"), and still reads
+const HEADLINE =
+	/^\*\*([^*]+)\*\*(?: until (?:\d{4}-\d\d-\d\d \d\d:\d\d UTC|\p{L}+ \d{1,2} \p{L}+ \d\d:\d\d))?: (.*)$/u;
 const EARLIER_LINE = /^- (\d{4}-\d\d-\d\d) · (?:\*\*([^*]+)\*\*: )?(.*)$/;
 const EARLIER_SECTION = /\*\*Earlier runs\*\*\n\n- [^\n]*(?:\n- [^\n]*)*/;
 

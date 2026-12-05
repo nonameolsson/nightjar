@@ -201,6 +201,7 @@ describe('limitEvent', () => {
 			status: 'allowed_warning',
 			limit: 'usage',
 			intoOverage: false,
+			windows: [],
 			reading: { window: 'weekly', fill: 90, resetsAt: 1796374800 }
 		});
 	});
@@ -247,6 +248,7 @@ describe('limitEvent', () => {
 			status: 'rejected',
 			limit: 'usage',
 			intoOverage: false,
+			windows: [],
 			reading: { window: null, fill: null, resetsAt: null }
 		});
 	});
@@ -281,8 +283,9 @@ describe('overageWords and overageStands', () => {
 			NOW
 		);
 		expect(words).toBe(
-			'Spending past your plan into paid overage, as useOverage in your own config allows. Read just now.'
+			"Spending past your plan into paid overage, as useOverage in your own config allows. Claude did not say when Claude's usage limit resets. Read just now."
 		);
+		expect(words).not.toMatch(/null|undefined|NaN/);
 	});
 
 	it('stands until the window resets, or for five hours after a reading that named no reset', () => {
@@ -311,6 +314,9 @@ describe('warningWords', () => {
 			{ window: null, fill: null, resetsAt: null, readAt: NOW.toISOString() },
 			NOW
 		);
-		expect(words).toBe("Claude's usage limit is nearly full; read just now.");
+		expect(words).toBe(
+			"Claude's usage limit is nearly full, and Claude did not say when it resets; read just now."
+		);
+		expect(words).not.toMatch(/null|undefined|NaN/);
 	});
 });

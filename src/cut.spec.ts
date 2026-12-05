@@ -46,6 +46,15 @@ describe('which halts keep a piece of work for its Session to go on', () => {
 		expect(keepsWork(daily, true)).toBe(true);
 	});
 
+	it('keeps it when the Usage reserve refuses a later Session of work whose own Session ran, never before it ran', () => {
+		const reserve = { ...usage, limit: { ...usage.limit, limit: 'reserve' } } as const;
+		expect(keepsWork(reserve, false)).toBe(false);
+		expect(keepsWork(reserve, false, true)).toBe(true);
+		expect(keepsWork({ kind: 'paused', why: 'the day', limit: DAILY_LIMIT }, false, true)).toBe(
+			false
+		);
+	});
+
 	it('never keeps it through a person’s stop', () => {
 		expect(keepsWork({ kind: 'aborted' }, true)).toBe(false);
 	});

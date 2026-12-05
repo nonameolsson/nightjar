@@ -8439,7 +8439,9 @@ describe('the Status note', () => {
 				req.kind === 'review' ? { kind: 'paused', why, sessionId: 's', costUsd: 0 } : undefined;
 			await buildFeature({ ...deps(world), pauseMs: 30 * 60_000 }, setup(world), '1');
 			const body = world.host.pulls[0]?.body;
-			expect(firstLine(body)).toMatch(/^\*\*Paused\*\* until \S+ \d\d:\d\d UTC: The usage limit/);
+			expect(firstLine(body)).toMatch(
+				/^\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: The usage limit/
+			);
 			expect(firstLine(body)).toBe(noteHeadline(world, '1'));
 		});
 	});
@@ -8781,10 +8783,11 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 					limit,
 					work
 				});
-				// the note's until is the local midnight, not half an hour on; read in UTC like every until
+				// the note's until is the local midnight, not half an hour on, said in local time
 				expect(headlineOf(world.tracker.note('1'))).toBe(
 					`**Paused** until ${untilText(reset)}: ${words}`
 				);
+				expect(untilText(reset)).toBe('Sat 31 Oct 00:00');
 				expect(midnight.getHours()).toBe(0);
 				expect(world.doing.at(-1)).toEqual({
 					kind: 'paused',
@@ -9413,6 +9416,33 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 			['a-1', 3]
 		]);
 		expect(world.tries).toEqual({});
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it("keeps a Ticket's built work when the Usage reserve refuses its fix round, and resumes its Session after the reset", async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		// the reserve refuses the fix round before its Session starts: nothing spent
+		world.settle = (req) =>
+			req.kind === 'fix' && req.round === 1
+				? {
+						...usageCut(req.resume),
+						limit: { limit: 'reserve', window: 'weekly', fill: 80, reserve: 20 },
+						costUsd: 0
+					}
+				: undefined;
+		const got = await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(got).toMatchObject({ kind: 'paused', work: { feature: '1', ticket: '2', kept: true } });
+		expect(left(world)).toEqual(['ticket-2.txt']);
+		expect(world.trees.sides.size).toBe(0);
+		expect(loggedOf(world, 'thrownAway')).toEqual([]);
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(askedOf(world, 'build')[0]).toMatchObject({ sessionId: 'a-1', cut: 'a-1' });
+		expect(world.trees.sides.size).toBe(0);
 		expect(ticketCommitted(world, '2')).toBe(true);
 	});
 

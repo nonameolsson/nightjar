@@ -9,9 +9,9 @@ import {
 	runSession,
 	sessionArgs,
 	sessionExists,
-	readingOf,
+	readingsOf,
 	settle,
-	warningOf,
+	warningsOf,
 	type SessionRequest,
 	type SessionResult
 } from './session.js';
@@ -188,7 +188,7 @@ describe('settle', () => {
 		).toMatchObject({ window: null });
 	});
 
-	it('does not stop on a warning, which warningOf reads as the latest reading of its window', () => {
+	it('does not stop on a warning, which warningsOf reads as the latest reading of its window', () => {
 		const warning = limitLine({
 			status: 'allowed_warning',
 			resetsAt: 1793390400,
@@ -196,35 +196,70 @@ describe('settle', () => {
 			utilization: 0.91
 		});
 		expect(settle(warning, false)).toBeNull();
-		expect(warningOf(warning)).toEqual({ window: 'weekly', fill: 91, resetsAt: 1793390400 });
-		expect(warningOf(limitLine({ status: 'allowed' }))).toBeNull();
-		expect(warningOf(limitLine({ status: 'rejected', rateLimitType: 'five_hour' }))).toBeNull();
-		expect(warningOf({ type: 'result' })).toBeNull();
+		expect(warningsOf(warning)).toEqual([{ window: 'weekly', fill: 91, resetsAt: 1793390400 }]);
+		expect(warningsOf(limitLine({ status: 'allowed' }))).toEqual([]);
+		expect(warningsOf(limitLine({ status: 'rejected', rateLimitType: 'five_hour' }))).toEqual([]);
+		expect(warningsOf({ type: 'result' })).toEqual([]);
+	});
+
+	it('reads the warning of another window that unifiedWindows marks, while the event names the five-hour one', () => {
+		const line = limitLine({
+			status: 'allowed',
+			rateLimitType: 'five_hour',
+			utilization: 0.3,
+			unifiedWindows: {
+				five_hour: { utilization: 0.3, resetsAt: 1793390400, status: 'allowed' },
+				seven_day: { utilization: 0.88, resetsAt: 1793800000, status: 'allowed_warning' }
+			}
+		});
+		expect(warningsOf(line)).toEqual([{ window: 'weekly', fill: 88, resetsAt: 1793800000 }]);
 	});
 
 	it("reads a window's fill from any limit event that is no rejection, for the Usage reserve", () => {
 		const reading = { window: 'fiveHour', fill: 62, resetsAt: 1793390400 };
 		const info = { resetsAt: 1793390400, rateLimitType: 'five_hour', utilization: 0.62 };
-		expect(readingOf(limitLine({ status: 'allowed', ...info }))).toEqual(reading);
-		expect(readingOf(limitLine({ status: 'allowed_warning', ...info }))).toEqual(reading);
+		expect(readingsOf(limitLine({ status: 'allowed', ...info }))).toEqual([reading]);
+		expect(readingsOf(limitLine({ status: 'allowed_warning', ...info }))).toEqual([reading]);
 		// a window of an `allowed` event is read from `unifiedWindows` when the event gives no fill of its own
 		expect(
-			readingOf(
+			readingsOf(
 				limitLine({
 					status: 'allowed',
 					rateLimitType: 'seven_day',
 					unifiedWindows: { seven_day: { utilization: 0.4, resetsAt: 1793390400 } }
 				})
 			)
-		).toEqual({ window: 'weekly', fill: 40, resetsAt: 1793390400 });
+		).toEqual([{ window: 'weekly', fill: 40, resetsAt: 1793390400 }]);
 		// a rejection stops the Session as it is, and an event with no window or no fill gives nothing to hold a reserve to
-		expect(readingOf(limitLine({ status: 'rejected', ...info }))).toBeNull();
-		expect(readingOf(limitLine({ status: 'allowed' }))).toBeNull();
-		expect(readingOf(limitLine({ status: 'allowed', rateLimitType: 'five_hour' }))).toBeNull();
+		expect(readingsOf(limitLine({ status: 'rejected', ...info }))).toEqual([]);
+		expect(readingsOf(limitLine({ status: 'allowed' }))).toEqual([]);
+		expect(readingsOf(limitLine({ status: 'allowed', rateLimitType: 'five_hour' }))).toEqual([]);
 		expect(
-			readingOf(limitLine({ status: 'allowed', rateLimitType: 'overage', utilization: 0.9 }))
-		).toBeNull();
-		expect(readingOf({ type: 'result' })).toBeNull();
+			readingsOf(limitLine({ status: 'allowed', rateLimitType: 'overage', utilization: 0.9 }))
+		).toEqual([]);
+		expect(readingsOf({ type: 'result' })).toEqual([]);
+	});
+
+	it('reads every other window unifiedWindows gives a fill of, so a weekly window past the reserve is seen while the events name the five-hour one', () => {
+		const line = limitLine({
+			status: 'allowed',
+			rateLimitType: 'five_hour',
+			utilization: 0.3,
+			resetsAt: 1793390400,
+			unifiedWindows: [
+				{ rateLimitType: 'five_hour', utilization: 0.3, resetsAt: 1793390400 },
+				{ rateLimitType: 'seven_day', utilization: 0.85, resetsAt: 1793800000 },
+				// the fullest weekly window counts
+				{ rateLimitType: 'seven_day_opus', utilization: 0.6, resetsAt: 1793800000 },
+				// an entry with no fill, or a window not known, gives nothing
+				{ rateLimitType: 'seven_day_sonnet' },
+				{ rateLimitType: 'something_new', utilization: 0.99 }
+			]
+		});
+		expect(readingsOf(line)).toEqual([
+			{ window: 'fiveHour', fill: 30, resetsAt: 1793390400 },
+			{ window: 'weekly', fill: 85, resetsAt: 1793800000 }
+		]);
 	});
 
 	it('stops on a limit event that moves the login into paid overage, as the overage limit, unless the person allows overage', () => {

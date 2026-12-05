@@ -53,6 +53,15 @@ export interface LimitEvent {
 	// whether the event says the login moves into paid overage, past the plan: `isUsingOverage`, an overage `rateLimitType`, or a refused window whose `overageStatus` lets it go on. A refusal of paid overage itself (`rateLimitType` `overage`, rejected) is no move into it: nothing is left to go on with.
 	readonly intoOverage: boolean;
 	readonly reading: LimitReading;
+	// the other usage windows `unifiedWindows` gives a fill of, beside the event's own: the fullest reading of each window the event is not about, so a weekly window past the reserve is seen while the events name the five-hour one
+	readonly windows: readonly WindowReading[];
+}
+
+// One usage window's reading from an entry of `unifiedWindows`, with the entry's own status where it gives one.
+export interface WindowReading extends LimitReading {
+	readonly window: PauseWindow;
+	readonly fill: number;
+	readonly status: LimitStatus | null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -92,7 +101,39 @@ function windowEntry(unified: unknown, type: string | null): Record<string, unkn
 	return null;
 }
 
-// What a `rate_limit_info` says: its status, the window it is about, how full that window is and when it resets. The top level's own fill and reset win, the window's entry in `unifiedWindows` fills in what it leaves out. Null for anything with no known status.
+// Every entry of `unifiedWindows` by the name of its window, from a record or a list.
+function windowEntries(unified: unknown): [string, Record<string, unknown>][] {
+	if (Array.isArray(unified)) {
+		return unified.flatMap((e: unknown): [string, Record<string, unknown>][] => {
+			if (!isObject(e)) return [];
+			const name = [e.rateLimitType, e.type, e.window].find((n) => typeof n === 'string');
+			return typeof name === 'string' ? [[name, e]] : [];
+		});
+	}
+	if (!isObject(unified)) return [];
+	return Object.entries(unified).flatMap(([name, e]): [string, Record<string, unknown>][] =>
+		isObject(e) ? [[name, e]] : []
+	);
+}
+
+const statusOf = (value: unknown): LimitStatus | null =>
+	value === 'allowed' || value === 'allowed_warning' || value === 'rejected' ? value : null;
+
+// The readings of the usage windows in `unifiedWindows` other than `own`, the window the event is about: the fullest of each, and only those that give a fill.
+function otherWindows(unified: unknown, own: PauseWindow | null): WindowReading[] {
+	const fullest = new Map<PauseWindow, WindowReading>();
+	for (const [name, e] of windowEntries(unified)) {
+		const window = WINDOWS[name];
+		const fill = percent(e.utilization);
+		if (window === undefined || window === own || fill === null) continue;
+		const was = fullest.get(window);
+		if (was !== undefined && was.fill >= fill) continue;
+		fullest.set(window, { window, fill, resetsAt: epoch(e.resetsAt), status: statusOf(e.status) });
+	}
+	return [...fullest.values()];
+}
+
+// What a `rate_limit_info` says: its status, the window it is about, how full that window is and when it resets. The top level's own fill and reset win, the window's entry in `unifiedWindows` fills in what it leaves out. The other windows `unifiedWindows` gives are read too. Null for anything with no known status.
 export function limitEvent(info: unknown): LimitEvent | null {
 	if (!isObject(info)) return null;
 	const { status } = info;
@@ -106,12 +147,14 @@ export function limitEvent(info: unknown): LimitEvent | null {
 		!(refused && type === 'overage') &&
 		(info.isUsingOverage === true ||
 			(refused ? overageAllowed : type === 'overage' || type === 'seven_day_overage_included'));
+	const window = type === null ? null : (WINDOWS[type] ?? null);
 	return {
 		status,
 		limit: type === 'overage' ? 'overage' : 'usage',
 		intoOverage,
+		windows: otherWindows(info.unifiedWindows, window),
 		reading: {
-			window: type === null ? null : (WINDOWS[type] ?? null),
+			window,
 			fill: percent(info.utilization) ?? percent(entry?.utilization),
 			resetsAt:
 				epoch(info.resetsAt) ??
@@ -167,21 +210,29 @@ export function fromNow(ms: number): string {
 	return length === null ? 'now' : `in ${length}`;
 }
 
-// A time in the person's local time: the clock alone when it falls on the same local day as `now`, else the weekday and date as well. `zone` is an IANA name, the machine's by default.
-export function localTime(at: Date, now: Date, zone?: string): string {
-	const zoned = (options: Intl.DateTimeFormatOptions) =>
-		new Intl.DateTimeFormat('en-GB', {
-			...options,
-			...(zone === undefined ? {} : { timeZone: zone })
-		});
-	const day = zoned({ year: 'numeric', month: 'numeric', day: 'numeric' });
-	const clock = zoned({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
-	if (day.format(at) === day.format(now)) return clock;
+const zoned = (options: Intl.DateTimeFormatOptions, zone?: string) =>
+	new Intl.DateTimeFormat('en-GB', {
+		...options,
+		...(zone === undefined ? {} : { timeZone: zone })
+	});
+
+const clockOf = (at: Date, zone?: string): string =>
+	zoned({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, zone).format(at);
+
+// A time in the person's local time with its weekday and date, as "Tue 1 Dec 00:00": for words read later than they were written, such as the Status note's "Paused until". `zone` is an IANA name, the machine's by default.
+export function localStamp(at: Date, zone?: string): string {
 	// the date's parts put together here, so no locale's punctuation changes the words
-	const date = zoned({ weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(at);
+	const date = zoned({ weekday: 'short', day: 'numeric', month: 'short' }, zone).formatToParts(at);
 	const part = (type: Intl.DateTimeFormatPartTypes) =>
 		date.find((p) => p.type === type)?.value ?? '';
-	return `${part('weekday')} ${part('day')} ${part('month')} ${clock}`;
+	return `${part('weekday')} ${part('day')} ${part('month')} ${clockOf(at, zone)}`;
+}
+
+// A time in the person's local time: the clock alone when it falls on the same local day as `now`, else the weekday and date as well. `zone` is an IANA name, the machine's by default.
+export function localTime(at: Date, now: Date, zone?: string): string {
+	const day = zoned({ year: 'numeric', month: 'numeric', day: 'numeric' }, zone);
+	if (day.format(at) === day.format(now)) return clockOf(at, zone);
+	return localStamp(at, zone);
 }
 
 // What a Pause says of when the run goes on.
@@ -261,7 +312,7 @@ export function warningWords(warning: LimitWarning, now: Date, zone?: string): s
 	const fill = warning.fill === null ? 'nearly full' : `${String(warning.fill)}% used`;
 	const reset =
 		warning.resetsAt === null
-			? ''
+			? ', and Claude did not say when it resets'
 			: `, resets at ${localTime(new Date(warning.resetsAt * 1000), now, zone)}`;
 	const age = span(now.getTime() - Date.parse(warning.readAt));
 	return `${name} is ${fill}${reset}; read ${age === null ? 'just now' : `${age} ago`}.`;
@@ -281,7 +332,7 @@ export function overageWords(reading: LimitWarning, now: Date, zone?: string): s
 	const name = reading.window === null ? "Claude's usage limit" : NAMES[reading.window];
 	const reset =
 		reading.resetsAt === null
-			? ''
+			? ` Claude did not say when ${name} resets.`
 			: ` ${name} resets at ${localTime(new Date(reading.resetsAt * 1000), now, zone)}.`;
 	const age = span(now.getTime() - Date.parse(reading.readAt));
 	return `Spending past your plan into paid overage, as useOverage in your own config allows.${reset} Read ${age === null ? 'just now' : `${age} ago`}.`;

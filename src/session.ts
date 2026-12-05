@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Env } from './git.js';
-import { limitEvent, type LimitReading, type PauseWindow } from './limit.js';
+import { limitEvent, type LimitReading, type PauseWindow, type WindowReading } from './limit.js';
 import type { Spend } from './spend.js';
 import type { ModelUsage } from './spend.js';
 
@@ -235,19 +235,30 @@ export function settle(line: unknown, allowApiKey: boolean, useOverage = false):
 	return { kind: 'done', costUsd, ...models, output: line.structured_output };
 }
 
-// The reading of an `allowed_warning` limit event: how full a window is before it rejects; null for any other line.
-export function warningOf(line: unknown): LimitReading | null {
-	if (!isObject(line) || line.type !== 'rate_limit_event') return null;
+// A window's reading from `unifiedWindows` without the entry's own status, as the event's own reading is.
+const bare = ({ window, fill, resetsAt }: WindowReading): LimitReading => ({
+	window,
+	fill,
+	resetsAt
+});
+
+// The readings of the usage windows a limit event warns of, how full each is before it rejects: the event's own when it is an `allowed_warning`, and each other window `unifiedWindows` marks `allowed_warning`. None for any other line.
+export function warningsOf(line: unknown): LimitReading[] {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return [];
 	const event = limitEvent(line.rate_limit_info);
-	return event?.status === 'allowed_warning' && event.limit === 'usage' ? event.reading : null;
+	if (event === null) return [];
+	const own = event.status === 'allowed_warning' && event.limit === 'usage' ? [event.reading] : [];
+	return [...own, ...event.windows.filter((w) => w.status === 'allowed_warning').map(bare)];
 }
 
-// The reading of a usage window in any limit event but a rejection, which already stops the Session: the window and its fill; null for any other line, or an event that names no window or no fill.
-export function readingOf(line: unknown): LimitReading | null {
-	if (!isObject(line) || line.type !== 'rate_limit_event') return null;
+// The readings of the usage windows in any limit event but a rejection, which already stops the Session: the window the event is about, and every other window `unifiedWindows` gives a fill of, so the Usage reserve is held to each. None for any other line; a window with no name or no fill gives nothing.
+export function readingsOf(line: unknown): LimitReading[] {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return [];
 	const event = limitEvent(line.rate_limit_info);
-	if (event === null || event.status === 'rejected' || event.limit !== 'usage') return null;
-	return event.reading.window === null || event.reading.fill === null ? null : event.reading;
+	if (event === null || event.status === 'rejected') return [];
+	const { window, fill } = event.reading;
+	const own = event.limit === 'usage' && window !== null && fill !== null ? [event.reading] : [];
+	return [...own, ...event.windows.map(bare)];
 }
 
 // The reading of a limit event that says the login moves into paid overage, past the plan; null for any other line.
@@ -323,10 +334,8 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			} catch {
 				return;
 			}
-			const warned = warningOf(line);
-			if (warned !== null) req.onLimit?.(warned);
-			const read = readingOf(line);
-			if (read !== null) req.onReading?.(read);
+			for (const warned of warningsOf(line)) req.onLimit?.(warned);
+			for (const read of readingsOf(line)) req.onReading?.(read);
 			if (req.useOverage === true) {
 				const over = overageOf(line);
 				if (over !== null) req.onOverage?.(over);

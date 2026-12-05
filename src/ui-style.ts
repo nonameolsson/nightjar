@@ -604,9 +604,9 @@ header + .meta { margin: 2px 0 0; }
 .notice[data-notice="warning"] { color: var(--muted); font-size: 12.5px; }
 .notice p { margin: 0; text-wrap: pretty; }
 .notice b { font-weight: 600; }
-.notice .mark { flex: none; margin-top: 4px; }
-.notice[data-notice="pause"] .mark { border-inline: 2px solid var(--ink); height: 9px; margin-inline: 3px; width: 7px; }
-.notice[data-notice="warning"] .mark { background: var(--muted); border-radius: 1px; height: 3px; margin-top: 7px; width: 10px; }
+.notice-bar { flex: none; margin-top: 4px; }
+.notice[data-notice="pause"] .notice-bar { border-inline: 2px solid var(--ink); height: 9px; margin-inline: 3px; width: 7px; }
+.notice[data-notice="warning"] .notice-bar { background: var(--muted); border-radius: 1px; height: 3px; margin-top: 7px; width: 10px; }
 .band .said { color: var(--muted); font-size: 12.5px; margin: 0 2px 4px; text-wrap: pretty; }
 .band .said:empty { display: none; }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 4px 8px; margin: 10px 2px 0; }

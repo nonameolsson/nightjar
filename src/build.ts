@@ -1636,7 +1636,8 @@ class FeatureRun {
 		const summaries = [...o.summaries, ...fixed.summaries];
 		const summary = summaries.join('\n\n');
 		if (fixed.halt !== undefined) {
-			if (keepsWork(fixed.halt, o.resumed !== undefined)) {
+			// the build's Session ran, so a Usage reserve that refuses its Quick or fix round keeps its work too
+			if (keepsWork(fixed.halt, o.resumed !== undefined, true)) {
 				await this.keepCut({
 					work: 'ticket',
 					ticket: ticket.id,

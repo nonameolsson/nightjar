@@ -157,10 +157,10 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		record('thrownAway', { left, why });
 		return { kind: 'failed', pull, why, left, side };
 	};
-	// `state` is what the round keeps when the usage limit cut its Session off: the work stays for the next build to resume, work a cut kept through any Pause
-	const halted = async (halt: Halt, state?: CutState): Promise<FeedbackRoundEnd> => {
+	// `state` is what the round keeps when the usage limit cut its Session off: the work stays for the next build to resume, work a cut kept through any Pause. `ran` is true once the round's Session ran, so a Usage reserve that refuses its fix round keeps its work too.
+	const halted = async (halt: Halt, state?: CutState, ran = false): Promise<FeedbackRoundEnd> => {
 		const why = halt.kind === 'paused' ? `paused: ${halt.why}` : 'stopped by a person';
-		if (state !== undefined && ctx.keep !== undefined && keepsWork(halt, resumed !== null)) {
+		if (state !== undefined && ctx.keep !== undefined && keepsWork(halt, resumed !== null, ran)) {
 			await ctx.keep(state);
 		} else {
 			const side = await tree.discard(before, 'feedback');
@@ -214,13 +214,17 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	});
 	const summaries = [...earlier, got.summary, ...fixed.summaries];
 	if (fixed.halt !== undefined) {
-		return halted(fixed.halt, {
-			session: got.sessionId,
-			spent: fixed.spent,
-			rounds: fixed.rounds ?? 0,
-			quickRounds: fixed.quickRounds ?? 0,
-			summaries
-		});
+		return halted(
+			fixed.halt,
+			{
+				session: got.sessionId,
+				spent: fixed.spent,
+				rounds: fixed.rounds ?? 0,
+				quickRounds: fixed.quickRounds ?? 0,
+				summaries
+			},
+			true
+		);
 	}
 	if (!fixed.check.ok) {
 		return failed(

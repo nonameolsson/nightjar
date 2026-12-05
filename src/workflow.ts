@@ -391,8 +391,9 @@ export class WorkflowRun {
 			if (round > first && !enough) break;
 			// the round the usage limit cut off goes on in its own Session, spending no round of the Step
 			const cut = resumed !== null && round === resumed.round ? resumed : null;
-			const keep = async (halt: Halt, state: CutState): Promise<boolean> => {
-				if (run.keep === undefined || !keepsWork(halt, cut !== null)) return false;
+			// `ran` is true once the round's Session ran, so a Usage reserve that refuses its fix round keeps its work too
+			const keep = async (halt: Halt, state: CutState, ran = false): Promise<boolean> => {
+				if (run.keep === undefined || !keepsWork(halt, cut !== null, ran)) return false;
 				await run.keep(key, after, { ...state, round });
 				return true;
 			};
@@ -498,13 +499,17 @@ export class WorkflowRun {
 			spent = checked.spent;
 			summaries.push(...checked.summaries);
 			if (checked.halt !== undefined) {
-				const kept = await keep(checked.halt, {
-					session: sessionId,
-					spent,
-					rounds: checked.rounds ?? 0,
-					quickRounds: checked.quickRounds ?? 0,
-					summaries
-				});
+				const kept = await keep(
+					checked.halt,
+					{
+						session: sessionId,
+						spent,
+						rounds: checked.rounds ?? 0,
+						quickRounds: checked.quickRounds ?? 0,
+						summaries
+					},
+					true
+				);
 				if (!kept) await tree.revert(before);
 				return checked.halt;
 			}

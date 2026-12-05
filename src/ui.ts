@@ -1920,7 +1920,7 @@ function todayBanners(banners: readonly RunBanner[]): string {
 	return banners
 		.map((b) => {
 			const name = noticeName(b);
-			return `<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="mark"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
+			return `<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
 		})
 		.join('');
 }
