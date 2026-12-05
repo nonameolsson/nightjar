@@ -286,7 +286,7 @@ function aboutOf(move: Move, session: string, runs: SessionView['runs']): MoveAb
 // The timeline and the pane, or a plain line when the transcript has no Move yet.
 export function movesHtml(found: SessionMoves, runs: SessionView['runs'], session: string): string {
 	if (found.moves.length === 0)
-		return '<h2 class="part">Moves</h2><p class="empty">The transcript has nothing to show yet.</p>';
+		return '<h2 class="part">Moves</h2><p class="empty">The Transcript has nothing to show yet.</p>';
 	const loops = inLoops(found.loops);
 	return (
 		'<div class="mv-view">' +

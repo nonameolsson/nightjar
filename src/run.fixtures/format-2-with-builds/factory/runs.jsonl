@@ -1,0 +1,2 @@
+{"at":"2026-11-30T10:30:00.000Z","repo":"o/app","feature":"7","ticket":null,"branch":"factory/7-dark-mode","step":"build","session":"s7","costUsd":3,"outcome":"built","durationMs":1500000}
+{"at":"2026-11-30T11:10:00.000Z","repo":"o/app","feature":"9","ticket":"91","branch":"factory/9-export-to-csv","step":"build","session":"s9","costUsd":0.5,"outcome":"failed","durationMs":600000}

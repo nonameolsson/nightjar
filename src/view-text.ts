@@ -37,6 +37,7 @@ export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	build: 'build',
 	quick: 'Quick round',
 	fix: 'fix round',
+	judge: 'judge of the Takes',
 	step: 'Step round',
 	review: 'Review',
 	pullChecks: 'Pull-check fix',
@@ -52,6 +53,22 @@ export const retryText = (retry: { readonly attempt: number; readonly of: number
 	`retrying after a passing fault, try ${String(retry.attempt)} of ${String(retry.of)}`;
 
 export const dollars = (usd: number) => `$${usd.toFixed(2)}`;
+
+// 1st, 2nd, 3rd, 4th, 11th, 22nd
+export function ordinal(n: number): string {
+	const rest = n % 100;
+	if (rest >= 11 && rest <= 13) return `${String(n)}th`;
+	switch (n % 10) {
+		case 1:
+			return `${String(n)}st`;
+		case 2:
+			return `${String(n)}nd`;
+		case 3:
+			return `${String(n)}rd`;
+		default:
+			return `${String(n)}th`;
+	}
+}
 
 // 940, 12.3k or 1.2M tokens, with no `.0`
 export const tokens = (n: number) => {
@@ -114,6 +131,40 @@ export function runState(view: FactoryView): RunState {
 		case 'paused':
 			return 'paused';
 	}
+}
+
+// What titlesOf reads of the Tracker's last read: the Features it listed, each by its id and title.
+interface Listed {
+	readonly shelf?: { readonly features: readonly Titled[] } | null;
+	readonly waiting?: readonly Titled[];
+	readonly queue?: readonly Titled[];
+}
+interface Titled {
+	readonly id: string;
+	readonly title?: string;
+}
+
+// The titles the view knows, by Feature: from the build in flight, the Queue, Waiting on you and the recent events; then, for a Feature none of them names, the Tracker's last read (`listed`), as the Board names it.
+export function titlesOf(
+	view: FactoryView,
+	listed: Listed | null = null
+): ReadonlyMap<string, string> {
+	const titles = new Map<string, string>();
+	const put = (id: string, title: string | undefined) => {
+		if (title !== undefined && title !== '') titles.set(id, title);
+	};
+	for (const f of [
+		...(listed?.shelf?.features ?? []),
+		...(listed?.waiting ?? []),
+		...(listed?.queue ?? [])
+	])
+		put(f.id, f.title);
+	for (const done of view.completed) put(done.event.feature, done.event.title);
+	for (const item of view.status?.waitingOnYou?.items ?? [])
+		if (item.kind === 'feature') put(item.id, item.title);
+	for (const q of view.status?.queue ?? []) put(q.id, q.title);
+	for (const b of buildViews(view)) put(b.build.feature, b.build.title);
+	return titles;
 }
 
 // With no run going, .factory/ holds no Queue, only history; the page's own read of the Tracker still has one.

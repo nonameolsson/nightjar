@@ -17,6 +17,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -65,6 +66,7 @@ const CUT = '\n\n(Cut short: Azure Repos keeps 4000 characters of a description.
 
 const PullSchema = z.looseObject({
 	pullRequestId: z.int(),
+	title: z.string().nullish(),
 	description: z.string().nullish(),
 	artifactId: z.string().nullish(),
 	// notSet, queued, conflicts, succeeded, rejectedByPolicy or failure
@@ -73,11 +75,18 @@ const PullSchema = z.looseObject({
 	status: z.string().nullish(),
 	// when a completed or abandoned pull request was closed
 	closedDate: z.string().nullish(),
+	// the commit a completed pull request left on its target branch
+	lastMergeCommit: z.looseObject({ commitId: z.string() }).nullish(),
 	repository: z.looseObject({
 		id: z.string(),
 		project: z.looseObject({ id: z.string() }).nullish()
 	})
 });
+
+const RefsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
+
+// `aheadCount` is how many commits the target has that the base lacks
+const DiffSchema = z.looseObject({ aheadCount: z.int() });
 
 const PullsSchema = z.looseObject({ value: z.array(PullSchema) });
 
@@ -609,13 +618,63 @@ export class AzureReposCodeHost implements CodeHost {
 
 	// Azure Repos calls a merged pull request completed; an abandoned one was closed without merging.
 	async pullState(pull: Pull): Promise<PullState> {
-		const { status, closedDate } = await this.read(pull);
+		const { status, closedDate, title } = await this.read(pull);
 		const merged = status === 'completed';
 		return {
 			merged,
 			...(merged && closedDate != null ? { mergedAt: closedDate } : {}),
+			...(title == null ? {} : { title }),
 			commits: await this.commits(pull)
 		};
+	}
+
+	// The repo's newest `release/` branch: the one whose name sorts last with its numbers read as numbers (`release/2026.10` after `release/2026.9`), or null when it has none.
+	private async newestRelease(): Promise<string | null> {
+		const got = await this.api.parse(
+			`list the release branches of ${this.settings.repo}`,
+			{ method: 'GET', url: this.at(`refs?filter=${encodeURIComponent('heads/release/')}&${API}`) },
+			RefsSchema
+		);
+		const names = got.value
+			.map((r) => r.name.replace(/^refs\/heads\//, ''))
+			.filter((name) => name.startsWith('release/'));
+		return names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1) ?? null;
+	}
+
+	// Whether the merged pull request's change is on the newest release branch (docs/adr/0023): its merge commit is reachable from the branch, or a commit on the branch's last page names it, as `git cherry-pick -x` does with `(cherry picked from commit <id>)`, read whole where the list cut its message short. A pull request with no merge commit is not yet. Read-only: the cherry-pick is the person's.
+	async releaseState(pull: Pull): Promise<ReleaseState> {
+		const branch = await this.newestRelease();
+		if (branch === null) return 'no release branch';
+		const merge = (await this.read(pull)).lastMergeCommit?.commitId;
+		if (merge === undefined) return 'not yet';
+		const diff = await this.api.parse(
+			`compare ${merge.slice(0, 7)} with ${branch}`,
+			{
+				method: 'GET',
+				url: this.at(
+					`diffs/commits?baseVersion=${encodeURIComponent(branch)}&baseVersionType=branch&targetVersion=${encodeURIComponent(merge)}&targetVersionType=commit&${API}`
+				)
+			},
+			DiffSchema
+		);
+		if (diff.aheadCount === 0) return 'in release';
+		const onBranch = await this.api.parse(
+			`list the newest commits of ${branch}`,
+			{
+				method: 'GET',
+				url: this.at(
+					`commits?searchCriteria.itemVersion.version=${encodeURIComponent(branch)}&searchCriteria.itemVersion.versionType=branch&searchCriteria.$top=${String(COMMITS_PAGE)}&${API}`
+				)
+			},
+			CommitsSchema
+		);
+		for (const c of onBranch.value) {
+			// the list cuts a long message short, and `-x` puts its line last: such a commit is read whole
+			const message =
+				c.commentTruncated === true ? await this.wholeMessage(c.commitId) : (c.comment ?? '');
+			if (message.includes(merge)) return 'in release';
+		}
+		return 'not yet';
 	}
 
 	async placeReferences(pull: Pull, references: readonly TicketReference[]): Promise<void> {
@@ -726,11 +785,13 @@ export class AzureReposCodeHost implements CodeHost {
 		for (const { id, branch } of listed) {
 			if (!branch.startsWith(prefix)) continue;
 			const pull: Pull = { id, url: this.pullUrl(id) };
+			// the list cuts a description short
+			const { title, description } = await this.read(pull);
 			found.push({
 				pull,
 				branch,
-				// the list cuts a description short
-				body: (await this.read(pull)).description ?? '',
+				...(title == null ? {} : { title }),
+				body: description ?? '',
 				commits: await this.commits(pull),
 				changesRequested: await this.changesRequested(pull)
 			});

@@ -66,14 +66,6 @@ export function buildOfSession(status: Status | null, id: string): Building | un
 	}
 }
 
-// Whether Session `id` is still being written, by what status.json and the ledger say; whether the run's process is alive is the caller's to ask. A build's step must name it, and the ledger must have no line for it from that step's start on (`ended` holds the times its lines were written). A fix round resumes a Session the ledger already has a line for, so only a newer line says this run of it ended; a Session no build names any more, as after a run killed mid-Session and started again, has ended whatever the ledger says.
-export function sessionGoing(status: Status | null, id: string, ended: readonly number[]): boolean {
-	const build = buildOfSession(status, id);
-	if (build === undefined) return false;
-	const start = Date.parse(build.startedAt);
-	return !ended.some((at) => at >= start);
-}
-
 export const statusPath = (root: string) => join(root, '.factory', 'status.json');
 
 // What the build loop tells the status file; a spec records it instead.
@@ -89,8 +81,8 @@ export interface StatusReport {
 	readonly refreshed: (queue: Queued[], waitingOnYou: WaitingOnYou) => void;
 }
 
-// The format of .factory/ a run writes (docs/adr/0015). It rises only on a breaking change, never when a field is added.
-export const STATUS_FORMAT = 1;
+// The format of .factory/ a run writes (docs/adr/0015). It rises only on a breaking change, never when a field is added. 2: the exported reader's view holds the repo's Builds (src/builds.ts), so a client that knows only format 1 reads this file as unsupported rather than as a view without them.
+export const STATUS_FORMAT = 2;
 
 const KEEP = 10;
 // hand-backs outlive `recent`, one per Feature and Ticket, so a view can say why long after

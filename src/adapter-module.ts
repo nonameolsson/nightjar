@@ -31,6 +31,8 @@ const LONE_METHODS = [
 	'ticketCounts',
 	'shelf',
 	'statusNote',
+	'closeFeature',
+	'rewriteFeature',
 	'account'
 ] as const satisfies readonly (keyof Tracker)[];
 
@@ -63,8 +65,10 @@ const CODE_HOST_METHODS: Record<
 		| 'conflicts'
 		| 'botPulls'
 		| 'pullState'
+		| 'releaseState'
 		| 'postReview'
 		| 'mergedPulls'
+		| 'commitChecks'
 	>,
 	true
 > = {
@@ -109,7 +113,16 @@ const CODE_HOST: Kind = {
 	noun: 'Code host',
 	factory: 'createCodeHost',
 	methods: Object.keys(CODE_HOST_METHODS),
-	lone: ['nightjarDrafts', 'openPulls', 'publish', 'conflicts', 'pullState', 'postReview']
+	lone: [
+		'nightjarDrafts',
+		'openPulls',
+		'publish',
+		'conflicts',
+		'pullState',
+		'releaseState',
+		'postReview',
+		'commitChecks'
+	]
 };
 
 export async function importModule(path: string, base: string): Promise<Record<string, unknown>> {

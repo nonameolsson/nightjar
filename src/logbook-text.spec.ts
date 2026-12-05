@@ -32,6 +32,50 @@ describe('decisionText', () => {
 			[{ kind: 'ticketStarted' }, 'Ticket started'],
 			[{ kind: 'ticketBuilt', commit: 'abc1234' }, 'Ticket built in commit abc1234'],
 			[
+				{
+					kind: 'take',
+					take: 2,
+					of: 3,
+					model: 'sonnet',
+					outcome: 'green',
+					rounds: 1,
+					lines: 12,
+					branch: 'factory/1-x-take-2-2'
+				},
+				'Take 2 of 3 on sonnet: green, 1 fix round, 12 changed lines, kept on factory/1-x-take-2-2'
+			],
+			[
+				{
+					kind: 'take',
+					take: 3,
+					of: 3,
+					model: null,
+					outcome: 'notStarted',
+					why: 'the daily limit',
+					rounds: 0,
+					lines: 0,
+					branch: null
+				},
+				'Take 3 of 3 on the default model: not started: the daily limit'
+			],
+			[
+				{ kind: 'picked', take: 2, rule: 'fixRounds' },
+				'Take 2 picked: of the green Takes, it needed the fewest fix rounds'
+			],
+			[
+				{ kind: 'picked', take: 3, rule: 'judge', reason: 'It tests the escape.' },
+				'Take 3 picked: the judge picked it: It tests the escape'
+			],
+			[
+				{
+					kind: 'picked',
+					take: 1,
+					rule: 'fixRounds',
+					unjudged: 'it failed: it answered in a shape not known'
+				},
+				'Take 1 picked: of the green Takes, it needed the fewest fix rounds. The judge left the pick to the fixed rule: it failed: it answered in a shape not known'
+			],
+			[
 				{ kind: 'checkRed', report: 'lint: 1 problem', round: 2, rounds: 3 },
 				'Check red, so fix round 2 of 3',
 				'Gate report: lint: 1 problem'
@@ -53,16 +97,67 @@ describe('decisionText', () => {
 				'Flaky tests: src/a.spec.ts > one\nsrc/b.spec.ts > two'
 			],
 			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'red',
+					tests: ['src/a.spec.ts > one', 'src/c.spec.ts > three'],
+					verdicts: [
+						{ test: 'src/a.spec.ts > one', on: 'base' },
+						{ test: 'src/b.spec.ts > two', on: 'feature' }
+					],
+					shared: false
+				},
+				"Base run on abc1234: 1 test red on the base too, 1 test the Feature's own",
+				"Verdicts: src/a.spec.ts > one: red on the base too\nsrc/b.spec.ts > two: the Feature's own, as the base passes it"
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'green',
+					tests: [],
+					verdicts: [{ test: 'src/b.spec.ts > two', on: 'feature' }],
+					shared: true
+				},
+				"Base run on abc1234, shared: green, so 1 test the Feature's own",
+				"Verdicts: src/b.spec.ts > two: the Feature's own, as the base passes it"
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'none',
+					reason: 'setup',
+					tests: [],
+					verdicts: [],
+					shared: false
+				},
+				'Base run on abc1234 gave no answer: its setup failed, so the fix rounds go on'
+			],
+			[
+				{
+					kind: 'baseRun',
+					base: 'abc1234def',
+					outcome: 'none',
+					reason: 'unnamed',
+					tests: [],
+					verdicts: [],
+					shared: true
+				},
+				'Base run on abc1234, shared, gave no answer: it named no failing test, so the fix rounds go on'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
-				'The money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3'
+				'The money cap ($14.00 of $15.00) was reached after 1 of 3 fix rounds'
 			],
 			[
 				{ kind: 'fixStopped', cause: 'round count', rounds: 3, limit: 3, spent: 6, cap: 15 },
-				'The round count ended the fix rounds after 3 of 3'
+				'Nightjar ran all 3 fix rounds'
 			],
 			[
 				{ kind: 'fixStopped', cause: 'same failure', rounds: 2, limit: 3, spent: 6, cap: 15 },
-				'The same failure twice in a row ended the fix rounds after 2 of 3'
+				'A fix round left the same failure as before, so Nightjar stopped after 2 of 3 fix rounds'
 			],
 			[
 				{ kind: 'thrownAway', branch: 'factory/1-a-attempt-1', why: 'still red' },
@@ -130,10 +225,23 @@ describe('decisionText', () => {
 			[{ kind: 'reviewSkipped', axis: 'standards' }, `Review Standards axis ${SKIPPED_TEXT}`],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
+				{
+					kind: 'stranded',
+					started: '2026-12-03T14:14:00.000Z',
+					why: 'stopped by a person during the Feedback round',
+					pushed: false
+				},
+				'Stranded: the run that took this Feature at 2026-12-03 14:14 UTC ended without an outcome: stopped by a person during the Feedback round. Handed back with `needs-info`; nothing was pushed'
+			],
+			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
 				'Draft pull request updated: https://example.test/pull/1'
 			],
 			[{ kind: 'paused', why: 'the day is over' }, 'Paused: the day is over'],
+			[
+				{ kind: 'paused', why: "GitHub's rate limit", until: '2026-10-30T09:45:00.000Z' },
+				"Paused until 2026-10-30 09:45 UTC: GitHub's rate limit"
+			],
 			[
 				{
 					kind: 'feedbackRound',
@@ -217,7 +325,7 @@ describe('decisionText', () => {
 			],
 			[
 				{ kind: 'handed', to: 'human', why: 'needs a login' },
-				'Handed to a person with `ready-for-human`: needs a login'
+				'Handed back with `ready-for-human`: needs a login'
 			],
 			[
 				{
@@ -246,6 +354,18 @@ describe('decisionText', () => {
 			const folded = text.more === undefined ? undefined : `${text.more.label}: ${text.more.text}`;
 			expect(folded).toBe(more);
 		}
+	});
+});
+
+describe('decisionText of a write the run owes', () => {
+	it('says the Tracker refused it and the run owes it, then that the run made it', () => {
+		expect(said({ kind: 'owed', what: 'signal', why: 'the Tracker is down' }).line).toBe(
+			'The Tracker refused the Signal write, so the run owes it: the Tracker is down'
+		);
+		expect(said({ kind: 'owed', what: 'working', why: 'a 502' }).line).toBe(
+			'The Tracker refused the removal of the working Signal, so the run owes it: a 502'
+		);
+		expect(said({ kind: 'paid', what: 'comment' }).line).toBe('The run made the comment it owed');
 	});
 });
 

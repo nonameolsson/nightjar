@@ -1,9 +1,13 @@
 // `nightjar ui`: the argument, the repo root, the Tracker the page reads, and keeping the page up until it is told to stop.
+import { homedir } from 'node:os';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { loadPersonConfig } from './person-config.js';
+import { recordedRepos } from './repo-record.js';
 import type { GhRunner } from './github/api.js';
 import { run, type Env } from './git.js';
 import { say, why } from './say.js';
 import { startUi, UI_PORT } from './ui.js';
+import { sweepsFrom } from './ui-sweeps.js';
 import { detailFrom, listsFrom, openOnce, openPageTracker } from './ui-tracker.js';
 
 export const UI_USAGE = 'usage: nightjar ui [--port PORT]';
@@ -56,14 +60,31 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 	// one Tracker for the lists and the Feature detail panel, opened on the first read
 	const page = openOnce(() => openPageTracker(root, env, seams));
 	try {
+		// the person's own limits for Stuck and Costly; a wrong value is a fault they can read, not a silent default
+		const person = loadPersonConfig(host.env);
 		const ui = await startUi({
 			root,
 			port,
-			// read-only: the page never writes to the Tracker (docs/adr/0009)
+			limits: { stuckMs: person.stuckMinutes * 60_000, costlyShare: person.costlyShare },
+			// the lists are read only; the one write is a Signal the person presses on the Fleet (docs/adr/0021), which never assigns, comments or moves a Tracker state
 			tracker: listsFrom(page),
+			signals: async () => {
+				const { writer } = await page();
+				if (writer === undefined) throw new Error('the Tracker cannot take a Signal from the page');
+				return writer;
+			},
 			feature: detailFrom(page),
+			// the repos the person's runs build in, read afresh for each drawing of the Fleet
+			repos: () => recordedRepos(host.env.HOME ?? homedir()),
+			// the Sweeps and their Features' pull requests, read with the Tracker and shown as grids on the Fleet (docs/adr/0023)
+			sweeps: sweepsFrom(page, {
+				root,
+				repos: () => recordedRepos(host.env.HOME ?? homedir())
+			}),
 			// read-only (docs/adr/0014): the open pull requests every minute, and whether one that left them merged; the Measures ask for the rest an hour apart at the most
 			codeHost: async () => (await page()).codeHost,
+			// the same, for each other repo the person's runs build in, so its Features read Pull request and Merged on the Fleet
+			codeHostOf: async (repo) => (await page()).codeHostOf?.(repo),
 			// the Session page hides the values of its secret-named variables
 			env: host.env
 		});

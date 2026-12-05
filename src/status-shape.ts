@@ -27,10 +27,11 @@ export interface FeaturePull {
 	readonly built: readonly string[];
 }
 
-// A Feature in the Queue. `ticketCounts` is null when the Tracker could not read them, and absent when it cannot count or the file is older. `pull` is set only by `nightjar ui`'s own read, when the Feature has an open pull request.
+// A Feature in the Queue. `ticketCounts` is null when the Tracker could not read them, and absent when it cannot count or the file is older. `pull` and `repo` are set only by `nightjar ui`'s own read: `pull` when the Feature has an open pull request, `repo` when its `**Repo:**` line names one, as written there.
 export interface Queued extends Named {
 	readonly ticketCounts?: TicketCounts | null;
 	readonly pull?: FeaturePull;
+	readonly repo?: string;
 }
 
 // A Feature or Ticket that carries needs info or needs a person; counts only on a Feature.

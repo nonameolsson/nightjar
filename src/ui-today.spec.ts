@@ -120,13 +120,15 @@ describe('Today', () => {
 		const html = await page();
 		const bands = [...todayOf(html).matchAll(/<section class="band" data-band="(\w+)"/g)];
 		expect(bands.map((m) => m[1])).toEqual(['yours', 'done', 'running']);
-		// it comes before the other views, and the run header's Your move line is left out while it shows, as its first band says it
+		// it comes before the other views, and no other view repeats its first band as a line of its own
 		expect(html.indexOf('<div class="today">')).toBeLessThan(html.indexOf('<div class="board">'));
-		expect(STYLE).toContain('body:has(#panels[data-view="today"]) #yours { display: none; }');
+		expect(html).not.toContain('id="yours"');
+		expect(STYLE).not.toContain('#yours');
 	});
 
 	it('puts in Your move what waits on the person, and a pull request that asks more of them than a review', async () => {
-		const yours = bandOf(await page(), 'yours');
+		const html = await page();
+		const yours = bandOf(html, 'yours');
 		expect(yours).toContain('<h2 id="band-yours">Your move</h2><i class="tally">2</i>');
 		// the needs info Feature as its Board card, its help box apart from the Board's
 		expect(yours).toContain('class="entry waiting"');
@@ -136,6 +138,8 @@ describe('Today', () => {
 		expect(yours).toContain('id="help-today-4"');
 		// the draft with a conflict asks the person; the plain draft only waits for review, so it is in Done alone
 		expect(ids(yours)).toEqual(['4', '2']);
+		// the run header and the tab's title count the same two, so every count of the person's move agrees
+		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
 	});
 
 	it('lists in Done every pull request opened and merged, newest first, with when for the window', async () => {
@@ -171,9 +175,12 @@ describe('Today', () => {
 	});
 
 	it('says in Running what the run is doing where no card does, then the Queue in a line', async () => {
-		const off = bandOf(await page(), 'running');
+		const html = await page();
+		const off = bandOf(html, 'running');
 		expect(off).toContain('Nightjar is off, so nothing is being built.');
-		expect(off).toContain('data-copy="nightjar --watch"');
+		// how to start it is the run header's to say, once, on every view
+		expect(off).not.toContain('data-copy="nightjar --watch"');
+		expect(html).toMatch(/<\/header><p class="held">.*data-copy="nightjar --watch"/);
 		expect(off).toMatch(/1 Feature in the Queue; next .*Saved filters/);
 		expect(off).toContain('<a class="open" href="#board">Board</a>');
 

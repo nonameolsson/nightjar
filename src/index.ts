@@ -10,11 +10,21 @@ export type {
 	ShelfFeature,
 	SourcedFeature,
 	Standing,
+	Sweep,
+	SweepFeature,
+	SweepMaker,
 	Ticket,
 	TicketReference,
 	Tracker
 } from './tracker.js';
-export { canCreate, SHELF_MAX, STATUS_MARKER, isStatusNote, statusNoteOf } from './tracker.js';
+export {
+	canCreate,
+	canSweep,
+	SHELF_MAX,
+	STATUS_MARKER,
+	isStatusNote,
+	statusNoteOf
+} from './tracker.js';
 export { sourceMarker } from './template.js';
 export { featureWriterContract } from './contract/feature-writer.js';
 export { sourcesContract } from './contract/sources.js';
@@ -23,16 +33,19 @@ export { waitingOnContract } from './contract/waiting-on.js';
 export { ticketCountsContract } from './contract/ticket-counts.js';
 export { shelfContract } from './contract/shelf.js';
 export { statusNoteContract } from './contract/status-note.js';
+export { closeFeatureContract } from './contract/close-feature.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';
 export { botPullsContract } from './contract/bot-pulls.js';
 export { pullStateContract } from './contract/pull-state.js';
 export { reviewThreadsContract } from './contract/review-threads.js';
+export { commitChecksContract } from './contract/commit-checks.js';
 export type {
 	BotPull,
 	ChangeRequest,
 	CodeHost,
+	CommitCheckState,
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
@@ -46,6 +59,7 @@ export type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review,
 	ReviewIssue
 } from './code-host.js';

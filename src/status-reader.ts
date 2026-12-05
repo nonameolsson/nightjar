@@ -27,6 +27,7 @@ import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { everyLogbook } from './logbook-reader.js';
 import { renderSession } from './session-render.js';
 import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
+import { lastRunOf, type LastRun } from './stranded.js';
 import {
 	buildsOf,
 	featureStart,
@@ -54,8 +55,10 @@ export interface Completed {
 // One busy Slot's build as a view shows it: its own Session tail and what its sessions cost.
 export interface BuildView {
 	readonly build: Building;
-	// the last readable lines of this build's Session log, oldest first
+	// the last readable lines of this build's Session's Transcript, oldest first
 	readonly tail: readonly string[];
+	// the latest Tool call in the end of that Transcript, as the views word it; null with none, and absent in a hand-made view
+	readonly lastCall?: string | null;
 	// what this build's sessions cost since it started
 	readonly costUsd: number;
 	// the same cost by stage and by model, and how each stage is going; absent in a hand-made view
@@ -67,7 +70,7 @@ export interface FactoryView {
 	readonly status: Status | null;
 	// status.json's pid is not alive, whatever `doing` says
 	readonly stopped: boolean;
-	// the last readable lines of the oldest build's Session log, oldest first
+	// the last readable lines of the oldest build's Session's Transcript, oldest first
 	readonly tail: readonly string[];
 	// one entry per busy Slot, oldest first; absent in a hand-made view, where `buildViews` makes one from `tail` and `featureCostUsd`
 	readonly builds?: readonly BuildView[];
@@ -75,6 +78,8 @@ export interface FactoryView {
 	readonly completed: readonly Completed[];
 	// each Feature's marks from its Logbook and the ledger, which with `completed` give its History; absent in a hand-made view
 	readonly marks?: ReadonlyMap<ItemId, readonly Mark[]>;
+	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0024): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
+	readonly unended?: ReadonlyMap<ItemId, LastRun>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
 	readonly featureCostUsd: number;
 	// how each stage went on the latest run of a Feature the Preflight stopped, which ends in no pull request and no failure and so is in no `completed` run; a Feature stands here until a later Session of it is recorded; absent when none is, and in a hand-made view
@@ -99,7 +104,7 @@ export interface ReadOptions {
 }
 
 const TAIL_LINES = 20;
-// the end of a log is enough for a tail; a line cut at the start of it does not parse and is skipped
+// the end of a Transcript is enough for a tail; a line cut at the start of it does not parse and is skipped
 const TAIL_BYTES = 256 * 1024;
 
 export function pidAlive(pid: number): boolean {
@@ -130,13 +135,20 @@ function readEnd(path: string): string | null {
 	}
 }
 
-function sessionTail(root: string, session: string | null, keep: number): string[] {
-	if (session === null) return [];
+// The end of a Session's Transcript: its last readable lines, and its latest Tool call in that stretch
+function sessionEnd(
+	root: string,
+	session: string | null,
+	keep: number
+): { tail: string[]; lastCall: string | null } {
+	if (session === null) return { tail: [], lastCall: null };
 	const text = readEnd(join(logsPath(root), `${session}.jsonl`));
-	if (text === null) return [];
-	return renderSession(text.split('\n'))
-		.map((line) => line.text)
-		.slice(-keep);
+	if (text === null) return { tail: [], lastCall: null };
+	const lines = renderSession(text.split('\n'));
+	return {
+		tail: lines.map((line) => line.text).slice(-keep),
+		lastCall: lines.findLast((line) => line.kind === 'tool')?.text ?? null
+	};
 }
 
 const isDone = (event: Event): event is Done => event.kind === 'pull' || event.kind === 'failed';
@@ -181,6 +193,31 @@ function marksOf(
 	return marks;
 }
 
+// The runs that began and never ended: each Feature's last Logbook run with no end, whose process is gone. The process is the one its start names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
+function unendedIn(
+	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
+	status: Status | null,
+	alive: (pid: number) => boolean
+): Map<ItemId, LastRun> {
+	const runs = new Map<ItemId, LastRun>();
+	for (const [feature, entries] of books) {
+		const run = lastRunOf(entries);
+		if (run === null || run.endedAt !== null) continue;
+		const pid = run.pid ?? status?.pid ?? null;
+		if (pid !== null && alive(pid)) continue;
+		runs.set(feature, { ...run, pid, pushed: false });
+	}
+	return runs;
+}
+
+// The Features with a run that began here and never ended, and that no live process holds, read from the repo root's .factory/: the ones the page asks the Tracker about.
+export function unendedRuns(
+	root: string,
+	alive: (pid: number) => boolean = pidAlive
+): Map<ItemId, LastRun> {
+	return unendedIn(everyLogbook(root), readStatus(statusPath(root)), alive);
+}
+
 // What a view shows, read from the repo root's .factory/ and nothing else.
 export function readFactory(root: string, options: ReadOptions = {}): FactoryView {
 	const status = readStatus(statusPath(root));
@@ -195,9 +232,11 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		// a session recorded the moment the build starts is its own
 		const lines = linesOnFeature(spent, build.feature, Date.parse(featureStart(build)) - 1, null);
 		const cost = buildCost(lines);
+		const end = sessionEnd(root, build.session, keep);
 		return {
 			build,
-			tail: sessionTail(root, build.session, keep),
+			tail: end.tail,
+			lastCall: end.lastCall,
 			costUsd: cost.usd,
 			cost,
 			stages: buildStages(lines, {
@@ -212,11 +251,13 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const oldest = builds[0];
 	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
+	const unended = unendedIn(books, status, alive);
 	return {
 		status,
 		builds,
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		marks: marksOf(books, spent),
+		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,
 		...(oldest?.cost === undefined ? {} : { featureCost: oldest.cost }),
 		...(oldest?.stages === undefined ? {} : { featureStages: oldest.stages }),

@@ -1,7 +1,7 @@
 // GitHub Issues as a Tracker: a Feature is an issue with sub-issues; blocking links are issue dependencies.
 import { z } from 'zod';
 import { firstLine } from '../git.js';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, SIGNALS, type Signal, type SignalNames } from '../signals.js';
 import type {
 	Account,
 	Comment,
@@ -213,7 +213,10 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			(page) => page
 		);
 		const shelved = raw.filter(
-			(i) => i.pull_request === undefined && !i.parent_issue_url && this.signalsOf(i).length === 0
+			(i) =>
+				i.pull_request === undefined &&
+				!i.parent_issue_url &&
+				featureSignals(this.signalsOf(i)).length === 0
 		);
 		for (const i of shelved) this.remember(i);
 		return {
@@ -436,6 +439,40 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 			'-f',
 			`body=${body}`
 		]);
+	}
+
+	// Closed as completed, the way a person closes an issue that is done. One already closed is left as it is, so an issue a person ruled out as not planned stays so.
+	async closeFeature(id: ItemId): Promise<void> {
+		const n = issue(id);
+		const path = `repos/${this.repo}/issues/${n}`;
+		const raw = await this.api.parse(`read issue #${n}`, [path], IssueSchema);
+		if (raw.state === 'closed') return;
+		const closed = await this.api.parse(
+			`close #${n} as completed`,
+			['-X', 'PATCH', path, '-f', 'state=closed', '-f', 'state_reason=completed'],
+			IssueSchema
+		);
+		if (closed.state !== 'closed') {
+			throw new GitHubFailure(`GitHub left #${n} still open after it was asked to close it.`);
+		}
+	}
+
+	// The title and body only; the state, the labels and the assignees stay as they are.
+	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
+		const n = issue(id);
+		await this.api.parse(
+			`rewrite #${n}`,
+			[
+				'-X',
+				'PATCH',
+				`repos/${this.repo}/issues/${n}`,
+				'-f',
+				`title=${title}`,
+				'-f',
+				`body=${body}`
+			],
+			IssueSchema
+		);
 	}
 
 	private signedIn(): Promise<string> {

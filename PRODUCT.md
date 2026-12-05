@@ -16,11 +16,11 @@ Nightjar is a command-line tool that builds a repo's Features with nobody at the
 A software factory that runs unattended on the person's own machine and logins, one draft PR per Feature, driven by the Tracker's specs rather than a chat session.
 
 ## Operating Context
-Local, single-person tool: runs on macOS, Linux or WSL2 with the person's own `gh`/`az`, `git` and `claude` sign-ins. The UI is a local web page for a repo whose `factory.json` is committed. Run state (Building, spend, the Session log) lives in `.factory/`. The page reads the Tracker itself, read-only, for the Queue, Waiting on you and the Shelf (their Features that carry no Signal yet), so the person sees them while Nightjar is off (ADR 0009). A Feature there opens a detail panel with its spec and its Tickets in Build order, read from the Tracker when it opens, so the person can read what will be built without opening the Tracker. The Go is still given only in the Tracker.
+Local, single-person tool: runs on macOS, Linux or WSL2 with the person's own `gh`/`az`, `git` and `claude` sign-ins. The UI is a local web page for a repo whose `factory.json` is committed. Run state (Building, spend, the Transcripts) lives in `.factory/`. The page reads the Tracker itself, read-only, for the Queue, Waiting on you and the Shelf (their Features that carry no Signal yet), so the person sees them while Nightjar is off (ADR 0009). A Feature there opens a detail panel with its spec and its Tickets in Build order, read from the Tracker when it opens, so the person can read what will be built without opening the Tracker. The Go is still given only in the Tracker.
 
 ## Capabilities and Constraints
 - Domain vocabulary is fixed by `GLOSSARY.md` (Feature, Ticket, Signal, Go, Queue, Workflow, Step, ...); UI copy uses these terms exactly.
-- UI views today: Today (the landing), Board, Table, Overview (`src/ui.ts`, `src/ui-command.ts`).
+- UI views today: Today (the landing), Board, Table, Overview, Fleet (`src/ui.ts`, `src/ui-fleet.ts`, `src/ui-command.ts`).
 - Hosted/team-wide oversight of many people's Queues is not a goal confirmed here.
 
 ## Brand Commitments

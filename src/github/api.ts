@@ -1,9 +1,21 @@
 // Calls through the person's own `gh api`, which holds the login, so no token passes through here.
 import { z } from 'zod';
 import { firstLine, run, type Env, type Run } from '../git.js';
+import { RateLimit } from '../rate-limit.js';
 
 // A GitHub call Nightjar cannot do without; its message names the call and gh's reason.
 export class GitHubFailure extends Error {}
+
+// What gh says of a call refused on the person's primary or secondary rate limit, and how a Rate limit names each.
+const PRIMARY_LIMIT = /API rate limit exceeded/i;
+const SECONDARY_LIMIT = /secondary rate limit/i;
+const GITHUB_RATE_LIMIT = "GitHub's rate limit";
+const GITHUB_SECONDARY_RATE_LIMIT = "GitHub's secondary rate limit";
+
+// What `gh api rate_limit` answers that a Rate limit needs: each resource's reset, in epoch seconds.
+const RateLimitSchema = z.looseObject({
+	resources: z.record(z.string(), z.looseObject({ reset: z.number() }))
+});
 
 export type GhRunner = (args: readonly string[]) => Promise<Run>;
 
@@ -48,11 +60,31 @@ export class GitHubApi {
 		private readonly gh: GhRunner
 	) {}
 
-	// gh's own answer, for a caller that reads a refusal itself.
+	// gh's own answer, for a caller that reads a refusal itself. A refusal on a rate limit, primary or secondary, is never the caller's to read: it is thrown as a RateLimit.
 	async raw(args: readonly string[]): Promise<Run> {
 		const got = await this.gh(['api', ...args]);
 		if (got.missing) throw new GitHubFailure('gh is not on the PATH.');
+		if (!got.ok) {
+			// the secondary limit first: GitHub gives no reset for it, and `rate_limit` does not report it, so asking would only spend a call
+			if (SECONDARY_LIMIT.test(got.err)) throw new RateLimit(GITHUB_SECONDARY_RATE_LIMIT);
+			if (PRIMARY_LIMIT.test(got.err)) throw await this.rateLimit(args);
+		}
 		return got;
+	}
+
+	// The Rate limit a refused call ran into, with the reset of the resource it used; asking costs nothing against the quota. No reset when GitHub does not give one.
+	private async rateLimit(args: readonly string[]): Promise<RateLimit> {
+		const resource = args.includes('graphql') ? 'graphql' : 'core';
+		const got = await this.gh(['api', 'rate_limit']);
+		let reset: number | undefined;
+		try {
+			reset = got.ok
+				? RateLimitSchema.parse(JSON.parse(got.out)).resources[resource]?.reset
+				: undefined;
+		} catch {
+			reset = undefined;
+		}
+		return new RateLimit(GITHUB_RATE_LIMIT, reset === undefined ? undefined : reset * 1000);
 	}
 
 	private json(what: string, got: Run): unknown {

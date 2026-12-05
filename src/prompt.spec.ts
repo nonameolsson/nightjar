@@ -8,6 +8,8 @@ import {
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
+	feedbackPrompt,
+	freshPullChecksPrompt,
 	fixPrompt,
 	questionList,
 	questionRounds,
@@ -18,8 +20,10 @@ import {
 	readReview,
 	joinAxes,
 	SKIPPED_TEXT,
+	reviewRoundPrompt,
 	specPrompt,
 	standardsPrompt,
+	stepPrompt,
 	type AxisReview,
 	type ReviewIssue
 } from './prompt.js';
@@ -120,6 +124,55 @@ describe('question rounds', () => {
 		const comments = [comment(asked), comment('my answer'), comment(`quoting: ${asked}`)];
 		expect(questionRounds(comments)).toBe(1);
 		expect(asked).toContain('1. Q\n   - Recommended: R');
+	});
+});
+
+describe('the Bash rules every Session prompt carries', () => {
+	const allowed = ['make test', 'make lint *'];
+	const diff = { text: '', truncated: false };
+	const shared = { feature, base: 'main', diff, allowed, check: 'make check' };
+	const prompts = {
+		build: buildPrompt({
+			...shared,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			featureComments: [],
+			ticketComments: [],
+			built: []
+		}),
+		feedback: feedbackPrompt({ ...shared, feedback: [] }),
+		conflicts: conflictsPrompt({ ...shared, files: ['a'], baseCommits: diff }),
+		'review round': reviewRoundPrompt({ ...shared, issues: [], declined: [] }),
+		step: stepPrompt({
+			...shared,
+			workflow: 'w',
+			step: { name: 's', prompt: 'p' },
+			rounds: 1,
+			notes: 'notes'
+		}),
+		'fresh pull checks': freshPullChecksPrompt({ ...shared, report: 'red' })
+	};
+
+	const bashBlock = (p: string) =>
+		p.slice(p.indexOf('- The commands you may'), p.indexOf('Bash is unavailable.'));
+
+	it.each(Object.entries(prompts))('the %s prompt says them once, the same way', (_, prompt) => {
+		const rules = prompt.slice(0, prompt.indexOf(feature.body));
+		expect(rules.split('The commands you may run in Bash:')).toHaveLength(2);
+		expect(rules).toContain(
+			'The commands you may run in Bash: `make test`, `make lint *`, and git status, diff, log and show.'
+		);
+		expect(rules).toContain('one command per Bash call');
+		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
+		expect(rules).toMatch(/Do not chain commands with `;` or `&&`, or pipe them/);
+		expect(rules).toMatch(/When a command is refused[^\n]*name the refused command/);
+		expect(rules).toContain('never say Bash is unavailable');
+		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
+	});
+
+	it('says none when no command is listed', () => {
+		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
+			'The commands you may run in Bash: none, and git status'
+		);
 	});
 });
 
@@ -386,6 +439,35 @@ describe('fixPrompt with failing tests outside the Feature’s change', () => {
 		expect(fixPrompt(1, 3, 'make check', 'lint: 1 problem', undefined, [])).not.toContain(
 			'second time'
 		);
+	});
+});
+
+describe('fixPrompt after a Base run', () => {
+	const OTHER = 'src/other.spec.ts > other > works';
+	const BASE = 'src/base.spec.ts > base > works';
+
+	it('says the base passes the tests outside the change, so the change caused them', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [OTHER], { red: [] });
+		expect(fix).toContain('passes them on the base commit your branch holds');
+		expect(fix).toContain(`  - ${OTHER}`);
+		expect(fix).toContain('So your change caused them: fix them');
+		expect(fix).not.toContain('Fix them only if your change caused them');
+		expect(fix).not.toContain('already red');
+	});
+
+	it('names the Base failures as already red, for the Session to leave alone', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [OTHER], { red: [BASE] });
+		expect(fix).toContain(
+			'These failing tests fail on the base commit your branch holds too, before your change: they are already red'
+		);
+		expect(fix).toContain(`  - ${BASE}`);
+		expect(fix).toContain('Leave them alone');
+	});
+
+	it('names the Base failures when no failing test is outside the change', () => {
+		const fix = fixPrompt(1, 3, 'make check', 'red', undefined, [], { red: [BASE] });
+		expect(fix).toContain('already red');
+		expect(fix).not.toContain('passes them on the base');
 	});
 });
 
