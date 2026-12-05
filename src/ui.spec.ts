@@ -16,6 +16,7 @@ import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { escapeHtml } from './markdown.js';
 import { copyCommand } from './session-copy.js';
+import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
 import { featureAfterRunStep, ticketStep } from './next-step.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -3836,6 +3837,162 @@ describe('nightjar ui Session page', () => {
 		);
 	});
 
+	describe('where it sits', () => {
+		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const note = (m: number, entry: Decision & Place) =>
+			fileLogbook(root).write({ at: minute(m), feature: '261', ...entry });
+		const started = (m: number, branch = 'factory/261-logbook') =>
+			note(m, { kind: 'buildStarted', by: 'go', branch, base: 'main', workflow: null });
+		const configure = () =>
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/app' },
+					codeHost: { type: 'github', repo: 'o/app' },
+					check: 'make verify',
+					allowedCommands: ['make verify']
+				})
+			);
+		const init = { type: 'system', subtype: 'init', model: 'claude-sonnet-5-5' };
+		// what the page says above the Transcript
+		const headOf = (page: string) =>
+			(page.split('<header>')[1] ?? '').split('class="tx-view"')[0] ?? '';
+
+		it('says its repo, base and branch, its Build and its model, with links to the Logbook at that Build, the commit and the draft pull request', async () => {
+			transcript('sess-1', [init, assistant({ type: 'text', text: 'hello' })]);
+			configure();
+			started(-30);
+			note(-29, { kind: 'ticketStarted', ticket: '266' });
+			note(-1, { kind: 'ticketBuilt', ticket: '266', commit: '0123456789abcdef' });
+			note(0, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			const head = headOf((await get('/sessions/sess-1')).text);
+			expect(head).toContain('<dt>Repo</dt><dd><code>o/app</code></dd>');
+			expect(head).toContain('<dt>Base</dt><dd><code>main</code></dd>');
+			expect(head).toContain('<dt>Branch</dt><dd><code>factory/261-logbook</code></dd>');
+			expect(head).toContain('<dt>Build</dt><dd>1st Build</dd>');
+			expect(head).toContain('<dt>Model</dt><dd><code>claude-sonnet-5-5</code></dd>');
+			// the Tracker, the Logbook at its Build, the commit and the draft pull request
+			expect(head).toContain('href="https://github.com/o/app/issues/261"');
+			expect(head).toContain('href="https://github.com/o/app/issues/266"');
+			expect(head).toContain(
+				'<a class="open" href="/features/261#build-1">Open the Logbook of #261</a>'
+			);
+			expect(head).toContain(
+				'<a class="open ext" href="https://github.com/o/app/commit/0123456789abcdef" target="_blank" rel="noreferrer noopener" title="Open the commit">Open the commit <code>0123456</code></a>'
+			);
+			expect(head).toContain(
+				'<a class="open ext" href="https://github.com/o/app/pull/9" target="_blank" rel="noreferrer noopener" title="Open the draft pull request">Open the draft pull request</a>'
+			);
+			// no Build is running, so no compare view, and it was not retried
+			expect(head).not.toContain('/compare/');
+			expect(head).not.toContain('<dt>Try</dt>');
+		});
+
+		it('counts which Build it belongs to from the Feature’s Logbook, as the Fleet does', async () => {
+			transcript('sess-0', [assistant({ type: 'text', text: 'first' })]);
+			transcript('sess-1', [assistant({ type: 'text', text: 'second' })]);
+			started(-60);
+			started(-30);
+			logged({ session: 'sess-0', at: minute(-45), outcome: 'stopped' });
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			const first = headOf((await get('/sessions/sess-0')).text);
+			expect(first).toContain('<dt>Build</dt><dd>1st Build</dd>');
+			expect(first).toContain('href="/features/261#build-1"');
+			const second = headOf((await get('/sessions/sess-1')).text);
+			expect(second).toContain('<dt>Build</dt><dd>2nd Build</dd>');
+			expect(second).toContain('href="/features/261#build-2"');
+		});
+
+		it('shows its try when it retried after a passing failure, and on the try that was retried', async () => {
+			transcript('sess-0', [assistant({ type: 'text', text: 'first' })]);
+			transcript('sess-1', [assistant({ type: 'text', text: 'second' })]);
+			started(-30);
+			logged({
+				session: 'sess-0',
+				at: minute(-10),
+				step: 'build',
+				outcome: 'stopped',
+				failure: 'passing'
+			});
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			expect(headOf((await get('/sessions/sess-1')).text)).toContain(
+				'<dt>Try</dt><dd>2nd try</dd>'
+			);
+			expect(headOf((await get('/sessions/sess-0')).text)).toContain(
+				'<dt>Try</dt><dd>1st try</dd>'
+			);
+		});
+
+		it('draws the header from a given place: the Logbook of another repo at its Build, and a link only where its address is known and safe', () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			logged({ step: 'build', outcome: 'built' });
+			const found = readSession(root, 'sess-1');
+			if (found === null) throw new Error('no transcript for sess-1');
+			const place: SessionWhere = {
+				feature: '261',
+				repo: 'o/app',
+				home: false,
+				base: 'main',
+				branch: 'factory/261-logbook',
+				build: 2,
+				building: false,
+				attempt: 2,
+				model: 'claude-sonnet-5-5',
+				commit: '0123456789abcdef',
+				pullUrl: 'javascript:alert(1)',
+				running: null
+			};
+			const links = { ...NO_LINKS, commit: (sha: string) => `https://example.test/commit/${sha}` };
+			const head = headOf(sessionPage(found, links, { where: place }));
+			expect(head).toContain('<dt>Try</dt><dd>2nd try</dd>');
+			expect(head).toContain('<dt>Build</dt><dd>2nd Build</dd>');
+			// a repo the run builds in besides the Home repo is named in the Logbook's address
+			expect(head).toContain(
+				'<a class="open" href="/features/261?repo=o%2Fapp#build-2">Open the Logbook of #261</a>'
+			);
+			expect(head).toContain('href="https://example.test/commit/0123456789abcdef"');
+			// a pull request address that is no web address is no link
+			expect(head).not.toContain('javascript:');
+			expect(head).not.toContain('Open the draft pull request');
+			// with no Code host page to link to, no commit link either
+			expect(headOf(sessionPage(found, NO_LINKS, { where: place }))).not.toContain('/commit/');
+			// a place with nothing to say adds nothing
+			const nothing: SessionWhere = {
+				...place,
+				repo: null,
+				base: null,
+				branch: null,
+				build: null,
+				attempt: null,
+				model: null,
+				commit: null,
+				pullUrl: null
+			};
+			expect(headOf(sessionPage(found, links, { where: nothing }))).not.toContain(
+				'class="run where"'
+			);
+		});
+
+		it('leaves out what the ledger and the Logbook do not have, rather than guessing it', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			configure();
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			const head = headOf((await get('/sessions/sess-1')).text);
+			// the ledger has the repo, and no Logbook names a Build
+			expect(head).toContain('<dt>Repo</dt><dd><code>o/app</code></dd>');
+			for (const name of ['Base', 'Branch', 'Build', 'Try', 'Model'])
+				expect(head).not.toContain(`<dt>${name}</dt>`);
+			expect(head).toContain('<a class="open" href="/features/261">Open the Logbook of #261</a>');
+			expect(head).not.toContain('/commit/');
+			expect(head).not.toContain('Open the draft pull request');
+		});
+	});
+
 	it('hides every secret it knows, on the page and in the text a line copies, and leaves the transcript as it was', async () => {
 		// made up, and put together here so no scanner takes it for a real one
 		const token = `ghp_${'a1B2'.repeat(9)}`;
@@ -4075,6 +4232,56 @@ describe('nightjar ui Session page', () => {
 			expect(page.indexOf("panels.addEventListener('transcript-drawn'")).toBeLessThan(
 				page.indexOf('new EventSource(panels.dataset.events)')
 			);
+		});
+
+		it('says what the Session is from its Slot, and that its Build is running with a compare view of the branch', async () => {
+			transcript('sess-1', [
+				{ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5' },
+				assistant({ type: 'text', text: 'hello' })
+			]);
+			writeFileSync(
+				join(root, 'factory.json'),
+				JSON.stringify({
+					tracker: { type: 'github', repo: 'o/app' },
+					codeHost: { type: 'github', repo: 'o/app' },
+					check: 'make verify',
+					allowedCommands: ['make verify']
+				})
+			);
+			// a ledger line for an earlier Session gives the repo's name
+			logged({ session: 'sess-0', at: new Date(at.getTime() - 3_600_000).toISOString() });
+			fileLogbook(root).write({
+				at: new Date(at.getTime() - 60_000).toISOString(),
+				feature: '261',
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/261-logbook',
+				base: 'main',
+				workflow: null
+			});
+			building('sess-1', at, 'fix');
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			const head = (page.split('<header>')[1] ?? '').split('class="tx-view"')[0] ?? '';
+			expect(head).toContain('<span class="state" role="status">running</span>');
+			expect(head).toContain('<dt>Feature</dt><dd><a class="ext"');
+			expect(head).toContain('<dt>Kind</dt><dd>fix round</dd>');
+			expect(head).toContain('<dt>Repo</dt><dd><code>o/app</code></dd>');
+			expect(head).toContain('<dt>Build</dt><dd>1st Build (building)</dd>');
+			expect(head).toContain('<dt>Model</dt><dd><code>claude-sonnet-5-5</code></dd>');
+			expect(head).toContain(
+				'<a class="open ext" href="https://github.com/o/app/compare/main...factory/261-logbook" target="_blank" rel="noreferrer noopener" title="Compare the Feature&#39;s branch">Compare the Feature&#39;s branch</a>'
+			);
+			// a Session still running has no commit yet, and no outcome or cost
+			expect(head).not.toContain('/commit/');
+			expect(head).not.toContain('<dt>Outcome</dt>');
+			// each push brings the head again, with where it sits
+			const events = await fetch(eventsUrl());
+			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			const first = await next(reader);
+			expect(first?.head).toContain('<dt>Build</dt><dd>1st Build (building)</dd>');
+			expect(first?.head).toContain('/compare/main...factory/261-logbook');
+			await reader.cancel();
 		});
 
 		it('sends the whole Transcript view as it grows, and ends when the ledger has its line', async () => {

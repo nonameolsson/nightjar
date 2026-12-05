@@ -24,7 +24,7 @@ import {
 	type ReviewPass,
 	type SessionView
 } from './logbook-reader.js';
-import type { LogbookEntry } from './logbook.js';
+import { fileLogbook, type LogbookEntry } from './logbook.js';
 import {
 	axisOutcome,
 	axisText,
@@ -77,7 +77,7 @@ import type {
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
-import { featureStart } from './status.js';
+import { buildOfSession, featureStart, readStatus, statusPath } from './status.js';
 import type { Measures } from './measures.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import {
@@ -164,6 +164,8 @@ import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from '.
 import type { Env } from './git.js';
 import { sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
+import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
+import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -3243,25 +3245,42 @@ ${scripts.map((s) => `<script>${s}</script>\n`).join('')}<script>${KEY_SCRIPT}</
 const sessionShell = (title: string, main: string, links: Links, script?: string) =>
 	shell(title, 'Session', main, links, { scripts: script === undefined ? [] : [script] });
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
-function sessionRun(run: SessionView['runs'][number], links: Links): string {
-	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
+const headField = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
+
+// A running Session the ledger has no line for yet, as the Slot that holds it says: its Feature and Ticket and the kind of work, where the Slot names one.
+function runningRun(running: RunningSession, links: Links): string {
+	const ticket = running.ticket === null ? 'the whole Feature' : idHtml(running.ticket, links);
+	return (
+		'<section class="run"><dl>' +
+		headField('Feature', idHtml(running.feature, links)) +
+		headField('Ticket', ticket) +
+		(running.kind === null ? '' : headField('Kind', escape(KIND_TEXT[running.kind]))) +
+		'</dl></section>'
+	);
+}
+
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
+function sessionRun(
+	run: SessionView['runs'][number],
+	links: Links,
+	where: SessionWhere | null
+): string {
 	let about = '';
 	let book = '';
 	// a Retro works on no Feature, so it names none and has no Logbook to open
 	if (run.kind !== 'retro') {
 		const ticket = run.ticket === null ? 'the whole Feature' : idHtml(run.ticket, links);
-		about = field('Feature', idHtml(run.feature, links)) + field('Ticket', ticket);
-		book = `<p class="more"><a class="open" href="${featureHref(run.feature)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
+		about = headField('Feature', idHtml(run.feature, links)) + headField('Ticket', ticket);
+		book = `<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;
 	}
 	return (
 		'<section class="run"><dl>' +
 		about +
-		field('Kind', escape(KIND_TEXT[run.kind])) +
-		(run.axis === undefined ? '' : field('Axis', escape(AXIS_NAMES[run.axis]))) +
-		field('Outcome', escape(run.outcome)) +
-		field('Cost', dollars(run.costUsd)) +
-		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
+		headField('Kind', escape(KIND_TEXT[run.kind])) +
+		(run.axis === undefined ? '' : headField('Axis', escape(AXIS_NAMES[run.axis]))) +
+		headField('Outcome', escape(run.outcome)) +
+		headField('Cost', dollars(run.costUsd)) +
+		(run.durationMs === undefined ? '' : headField('Duration', elapsed(run.durationMs))) +
 		'</dl>' +
 		book +
 		'</section>'
@@ -3350,21 +3369,39 @@ function transcriptHtml(lines: SessionView['lines']): string {
 
 const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
-function sessionHead(session: SessionView, links: Links, live: boolean): string {
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
+function sessionHead(
+	session: SessionView,
+	links: Links,
+	live: boolean,
+	where: SessionWhere | null
+): string {
 	let runs: string;
-	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
-	else if (live) runs = '<p class="empty">Its outcome and cost are recorded once it ends.</p>';
-	else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
+	const last = session.runs.length - 1;
+	if (session.runs.length > 0)
+		runs = session.runs
+			// the Build is the newest line's: an older line of a resumed Session keeps the page's Logbook link
+			.map((r, i) =>
+				sessionRun(r, links, where === null || i === last ? where : { ...where, build: null })
+			)
+			.join('');
+	else if (live) {
+		const running = where?.running ?? null;
+		runs =
+			(running === null ? '' : runningRun(running, links)) +
+			'<p class="empty">Its outcome and cost are recorded once it ends.</p>';
+	} else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
 	const state = live ? ' <span class="state" role="status">running</span>' : '';
-	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
+	const sits = where === null ? '' : whereHtml(where, links);
+	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}${sits}`;
 }
 
-// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), and `passages` what its Passages are read with.
+// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, and `where` which Build and repo it sits in (left out, the header says only what the ledger does).
 export interface SessionPageOptions {
 	readonly live?: boolean;
 	readonly copy?: string | null;
 	readonly passages?: PassagesOptions;
+	readonly where?: SessionWhere | null;
 }
 
 // The Session's Transcript: the timeline and the pane, which a running Session's page draws again on each push.
@@ -3379,11 +3416,16 @@ const FOLLOW_BAR =
 export function sessionPage(
 	session: SessionView,
 	links: Links = NO_LINKS,
-	{ live = false, copy = null, passages = { env: {}, check: [] } }: SessionPageOptions = {}
+	{
+		live = false,
+		copy = null,
+		passages = { env: {}, check: [] },
+		where = null
+	}: SessionPageOptions = {}
 ): string {
 	const open =
 		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
-	const head = sessionHead(session, links, live);
+	const head = sessionHead(session, links, live, where);
 	const view = sessionView(session, passages);
 	if (!live)
 		return sessionShell(
@@ -3422,7 +3464,8 @@ export interface SessionUpdate {
 export function sessionUpdate(
 	followed: Followed | null,
 	links: Links = NO_LINKS,
-	passages: PassagesOptions = { env: {}, check: [] }
+	passages: PassagesOptions = { env: {}, check: [] },
+	where: SessionWhere | null = null
 ): SessionUpdate {
 	if (followed === null) {
 		return {
@@ -3433,7 +3476,7 @@ export function sessionUpdate(
 	}
 	const live = followed.state === 'going';
 	return {
-		head: sessionHead(followed.session, links, live),
+		head: sessionHead(followed.session, links, live, where),
 		view: sessionView(followed.session, passages),
 		done: !live
 	};
@@ -3991,6 +4034,22 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
 	// whether the run's process is alive, which a followed Session asks; the machine's own answer unless a spec passes one
 	const pidIsAlive = o.alive ?? pidAlive;
+	// Where a Session sits: which Build of its Feature, in which repo, read from the .factory/ that holds it as the Fleet reads the Builds, on each drawing so a Build that began shows at once.
+	const whereOf = (at: string, followed: Followed): SessionWhere => {
+		const slot =
+			followed.state === 'going'
+				? (buildOfSession(readStatus(statusPath(at)), followed.session.id) ?? null)
+				: null;
+		return sessionWhere({
+			session: followed.session,
+			entries: readEntries(ledgerPath(at)),
+			builds: () => readBuilds(at, factoryAt(at), {}),
+			book: (feature) => fileLogbook(at).read(feature) ?? [],
+			slot,
+			repo: o.repos?.().find((r) => r.root === at)?.name ?? lastRepo(ledgerPath(at)),
+			home: at === o.root
+		});
+	};
 	const streamSession = (res: ServerResponse, id: string, at = o.root) => {
 		// the step's start is fixed by the first read that finds a build naming the Session
 		let cursor: FollowCursor | null = null;
@@ -4000,7 +4059,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		const render = () => {
 			if (done) return previous;
 			const followed = followSession(at, id, cursor, pidIsAlive);
-			const update = sessionUpdate(followed, linksAt(at), passages);
+			const update = sessionUpdate(
+				followed,
+				linksAt(at),
+				passages,
+				followed === null ? null : whereOf(at, followed)
+			);
 			if (followed !== null) cursor = followed.cursor;
 			done = update.done;
 			previous = JSON.stringify(update);
@@ -4245,7 +4309,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				page = sessionPage(followed.session, links, {
 					live,
 					copy: copyCommandForSession(at, followed.session),
-					passages: passagesOptions(at)
+					passages: passagesOptions(at),
+					where: whereOf(at, followed)
 				});
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
