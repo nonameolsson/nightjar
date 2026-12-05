@@ -23,8 +23,12 @@ One buildable child of a Feature, built as one commit.
 _Avoid_: sub-issue, task, story
 
 **Ticket contract**:
-What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults.
+What a Ticket must hold to be built: its blocking links and its acceptance criteria, and optionally Model and Effort lines that override the repo's defaults, and a Takes line.
 _Avoid_: ticket format, template
+
+**Take**:
+One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line; the green Take that wins the pick (docs/adr/0027) becomes the Ticket's commit, and each other Take stays on its side branch. Among two or more green Takes the judge picks: one read-only Session, run as the Review is, that sees each green Take only as its diff and names the winner with its reason; when it gives no such answer, a fixed rule picks.
+_Avoid_: attempt (a failed build's side branch), try (a retry after a passing fault), retry (a Fleet action), rival, candidate
 
 **Build order**:
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.
@@ -183,6 +187,10 @@ _Avoid_: baseline, main check, control run
 **Base failures**:
 The failing tests the Base run shows on one base commit. A check whose only failing tests are Base failures passes without a fix round, but the Feature is not complete while any remain: its draft lists them, and it builds on until a later base runs green. A base that has Base failures is told to a person once per repo, not once per Feature.
 _Avoid_: known failures, pre-existing failures, main failures, red base (as a noun for the tests)
+
+**Report Feature**:
+The one Feature per repo that tells a person the base is red: made by Nightjar through the Tracker's `createFeature`, with no Go and no Signal, carrying the hidden marker `<!-- nightjar:base-red -->`, found again by that marker and rewritten as the base commit or the failing tests change. Its body names the base commit, the Base failures and what the Code host's checks say of that commit. It is closed when a Base run on the base branch's head is green, unless it carries the Go (a person's Feature then).
+_Avoid_: alert, base-red issue, base report
 
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.

@@ -8,7 +8,14 @@
 	},
 	"check": "npm run check",
 	"quickCheck": "npm run typecheck && npm run lint",
-	"allowedCommands": ["npm run check", "npm test", "npm test -- *", "npm run format"],
+	"allowedCommands": [
+		"npm run check",
+		"npm test",
+		"npm test -- *",
+		"npm run format",
+		"git mv *",
+		"git rm *"
+	],
 	"setup": "npm install",
 	"plugins": [".claude"],
 	"conflicts": { "enabled": true },

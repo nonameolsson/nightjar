@@ -85,6 +85,48 @@ export function offeredActions(
 	return actions;
 }
 
+// What the page says of a Signal action its Feature's lines do not offer now
+export const NOT_OFFERED =
+	'the Feature is not in a state this is offered on now, so nothing changed; the page may be out of date';
+
+// One repo the Fleet lists, as much of it as the check of a press reads
+export interface ActionRepo {
+	readonly builds: readonly Build[];
+	readonly standingOf: (feature: ItemId) => string | null;
+}
+
+// Whether the Fleet offers the action on the Feature now, as it draws its lines: `repos` are the repos the Fleet lists, `goes` the Features that carry the Go. Only the latest Build of a Feature in a repo offers an action, and a merged Feature none. The press names only a Feature, so any of its lines offering the action allows it; a Feature with no Build offers none.
+export function stillOffered(
+	action: SignalAction,
+	feature: ItemId,
+	repos: readonly ActionRepo[],
+	goes: ReadonlySet<ItemId>
+): boolean {
+	const builds = repos.flatMap((r) => r.builds);
+	// the latest Build of each Feature in each repo, as the Fleet's shelves hold them
+	const latest = repos.flatMap((r) => {
+		const newest = new Map<ItemId, Build>();
+		for (const b of r.builds) {
+			const seen = newest.get(b.feature);
+			if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
+		}
+		return [...newest.values()].map((build) => ({ build, repo: r }));
+	});
+	const context: ActionContext = {
+		goes,
+		building: new Set(builds.filter((b) => b.state === 'building').map((b) => b.feature)),
+		latest: new Set(latest.map((l) => l.build))
+	};
+	return latest.some(
+		({ build, repo }) =>
+			build.feature === feature &&
+			offeredActions(build, context, {
+				latest: true,
+				merged: repo.standingOf(feature) === 'merged'
+			}).includes(action)
+	);
+}
+
 // Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.
 export async function performAction(
 	writer: SignalWriter,

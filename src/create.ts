@@ -8,6 +8,7 @@ import { FeatureFileError, readFeatureFile, type FeaturePlan } from './feature-f
 import { run, type Env } from './git.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import { say, why } from './say.js';
+import { takesOf } from './ticket-contract.js';
 
 export const CREATE_USAGE = `usage: nightjar create [--dry-run] FILE
 
@@ -60,6 +61,15 @@ const refuse = (text: string) => {
 	return 2;
 };
 
+// A Ticket's Takes as a dry run names them, as ", 3 takes" or ", takes on opus, sonnet"; empty without a Takes line.
+function takesNamed(body: string): string {
+	const takes = takesOf(body);
+	if (takes === null || 'fault' in takes) return '';
+	return 'count' in takes
+		? `, ${String(takes.count)} takes`
+		: `, takes on ${takes.models.join(', ')}`;
+}
+
 function dryRun(plan: FeaturePlan): void {
 	say(`would make the Feature ${plan.feature.title}`);
 	for (const t of plan.tickets) {
@@ -69,7 +79,7 @@ function dryRun(plan: FeaturePlan): void {
 		const blockers = t.blockedBy.map((n) => `Ticket ${String(n)}`);
 		const blocked = blockers.length === 0 ? '' : `, blocked by ${listed(blockers)}`;
 		say(
-			`would make Ticket ${String(t.number)} ${t.title}${blocked}${runs ? `, ${runs}` : ''}, ready`
+			`would make Ticket ${String(t.number)} ${t.title}${blocked}${runs ? `, ${runs}` : ''}${takesNamed(t.body)}, ready`
 		);
 	}
 }

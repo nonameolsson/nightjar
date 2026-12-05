@@ -48,11 +48,21 @@ Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
 
 Then take `needs-info` off, put `ready-for-agent` back on the Ticket, and give the Feature the Go again.
 
+## The check stayed red after a Ticket
+
+The Feature gets `needs-info` and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.
+
+Do what its **Next step** says: run the check on that branch yourself, fix what fails, and push the fix to the branch. Then take `needs-info` off the Feature and give it the Go. Nightjar takes in your push and goes on from there.
+
 ## The check fails on every Ticket
 
 Run your check yourself on a clean checkout. If it fails there, Nightjar can't make it pass either. Fix it first, then give the Go again.
 
+A draft with a "Red on the base too" section is this case: Nightjar ran the check on the base commit, and it fails the same tests there. The Feature kept building, and stays incomplete until the base is fixed.
+
 ## The agent couldn't run a command
+
+To see which commands were refused, run `nightjar logbook 42`: each refused call has a `refused:` line under its session. In `nightjar ui`, the session's page has a **Refused** field, and the call is tagged refused in the transcript ([The Logbook](../../README.md#the-logbook)).
 
 - **An install, such as `npm install`.** The agent has no network. Put installs in `setup` ([Configure](configure.md#setup-install-what-the-build-needs)).
 - **A test command with a file name.** `npm test` allows only exactly `npm test`. Add `npm test *` to `allowedCommands`.

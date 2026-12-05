@@ -135,6 +135,10 @@ export interface Tracker {
 	shelf?(person: string, max: number): Promise<Shelf>;
 	// optional, so a Tracker module written before it still loads: writes the Feature's Status note (docs/adr/0012), `body` with its marker first. The first call comments as the signed-in person; each later one edits that same comment in place, which notifies no one. A comment by anyone else is never touched, marker or not.
 	statusNote?(id: ItemId, body: string): Promise<void>;
+	// optional, so a Tracker module written before it still loads: closes the Feature as done, not as ruled out (GitHub: closed as completed; Azure DevOps: moved to its type's completed state), so it is no longer open anywhere `assignedFeatures`, `waitingOn` and `shelf` list. Closing one already closed is no fault. Only a Feature Nightjar made is closed this way (the base-red report, docs/adr/0029). Left out, the Feature stays open, and the caller says what it would have closed.
+	closeFeature?(id: ItemId): Promise<void>;
+	// optional, so a Tracker module written before it still loads: rewrites the title and body of a Feature Nightjar made, in place, so the report of a red base (docs/adr/0029) says what is true now. It touches nothing else (no Signal, no assignee, no state). Left out, the report keeps the text it was made with.
+	rewriteFeature?(id: ItemId, text: ItemText): Promise<void>;
 }
 
 // The hidden first line of a Status note, by which it is found among a Feature's comments.

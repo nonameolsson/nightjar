@@ -96,7 +96,7 @@ export interface StandingInput {
 	readonly held: string | null;
 	// the Signal it carries, as the Tracker read lists it: the Go, needs info or needs a person (both `waiting`), or none
 	readonly signal: 'go' | 'waiting' | null;
-	// true when the Tracker lists it (on the Shelf, the Queue or Waiting on you); false when its lists are whole and it is on none, so it is closed or not the person's; undefined when the page cannot tell
+	// true when the Tracker lists it (on the Shelf, the Queue or Waiting on you); false when its lists are whole and it is on none, so it is closed, not the person's, or keeps a Signal the Shelf leaves out (an open pull request still stands); undefined when the page cannot tell
 	readonly listed: boolean | undefined;
 	readonly history: History;
 	// the pause the run is under; null when it is not paused
@@ -189,13 +189,17 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 	if (i.held !== null) return { standing: 'building', since: i.held, ...pr };
 	// a run that took it and ended without an outcome leaves it with the person, though the Tracker lists it on no Standing of its own, or its Logbook shows a draft
 	if (i.stranded !== undefined) return { standing: 'waiting', stranded: i.stranded, ...pr };
-	// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
-	if (i.listed === false) return recentMerge ? merged : null;
 	const notes = {
 		...(last?.kind === 'failed' ? { failed: last.why } : {}),
 		...(last?.kind === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
 		...(last?.kind === 'stopped' ? { stopped: true as const } : {})
 	};
+	if (i.listed === false) {
+		// the lists leave out an open Feature that keeps a Signal other than the Go (the Shelf skips them), and one closed while its pull request stays open; the Code host gives a Feature an open pull request only when it is the person's (pullFacts), so that pull request keeps it on the Board. A Logbook's draft alone, its state unknown, does not.
+		if (pull?.state === 'open') return { standing: 'pull', since: pull.at, ...notes, ...pr };
+		// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
+		return recentMerge ? merged : null;
+	}
 	if (i.signal === 'waiting' || (i.signal === null && last?.kind === 'failed'))
 		return { standing: 'waiting', ...notes, ...pr };
 	if (i.signal === 'go') return { standing: 'queue', ...notes, ...pr };

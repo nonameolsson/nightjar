@@ -81,6 +81,18 @@ const tree = (env: Record<string, string>) => {
 };
 
 describe('nightjar FEATURE', () => {
+	it("writes the tool calls a Session's settings refused on its ledger line", () => {
+		const { root, nightjar } = world();
+		const run = nightjar(['1'], { FAKE_CLAUDE_REFUSED: 'npm test -- src/a.spec.ts' });
+		expect(run.status).toBe(0);
+		const ledger = readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as { step: string; refused?: string[] });
+		expect(ledger.find((l) => l.step === 'build')?.refused).toEqual([
+			'Bash: npm test -- src/a.spec.ts'
+		]);
+	});
 	it('takes a Feature from the Go to a draft pull request', () => {
 		const { root, env, git, origin, nightjar, calls } = world();
 		const run = nightjar(['1']);
@@ -107,6 +119,8 @@ describe('nightjar FEATURE', () => {
 		expect(ledger).toHaveLength(2);
 		const session = (JSON.parse(ledger[0] ?? '{}') as { session: string }).session;
 		expect(existsSync(join(root, '.factory', 'logs', `${session}.jsonl`))).toBe(true);
+		// no call was refused, so no line names any
+		for (const line of ledger) expect(JSON.parse(line)).not.toHaveProperty('refused');
 
 		// the Logbook is written with no terminal attached, as the ledger is
 		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
@@ -141,8 +155,8 @@ describe('nightjar FEATURE', () => {
 	});
 
 	it('names every failing test in the pull request when the check stays red', () => {
-		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match
-		const check = String.raw`mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
+		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match. The base is green, so the tests are the Feature's own and the check stays red
+		const check = String.raw`case "$PWD" in */.base) exit 0;; esac; mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
 		const { nightjar, calls } = world(true, {
 			check,
 			gate: { stages: { red: '^(\\S+)\\s+red\\b', log: 'logs/{stage}.log' }, ignore: '^budget: ' }

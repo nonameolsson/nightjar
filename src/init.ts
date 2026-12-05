@@ -1,4 +1,4 @@
-// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour. --skills only copies the nightjar plugin's skills into .claude/skills.
+// `nightjar init`: checks the machine first. A repo with a factory.json is not asked again; else it shows what it will write before it writes: on a terminal what it guessed, with one yes or no, and otherwise the answers it asked for. Under --dry-run it stops once that is shown. On a terminal, a new setup goes on to a tour that makes the first Feature, waits for the person to give it the Go, and builds it as `nightjar <id>` does, unless --no-tour; the tour first offers to copy the nightjar plugin's skills into .claude/skills. --skills only copies the nightjar plugin's skills into .claude/skills.
 import {
 	appendFileSync,
 	cpSync,
@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
+import { appendAgentSection, planAgentSection, type AgentSectionPlan } from './agent-file.js';
 import { askOnStdin, type Ask } from './ask.js';
 import {
 	azureRepoFromRemote,
@@ -907,6 +908,57 @@ function ignoreFactory(root: string): void {
 	appendFileSync(file, `${gap}.factory/\n`);
 }
 
+// What init does with the agent file, as a line: it makes the file where there is none.
+const sectionAction = (root: string, plan: AgentSectionPlan) =>
+	existsSync(join(root, plan.file))
+		? `add a Nightjar section to ${plan.file}`
+		: `create ${plan.file} with a Nightjar section`;
+
+// Why a file that holds Nightjar guidance already is left as it is.
+const keptLine = (plan: AgentSectionPlan) =>
+	plan.keeps === 'marker'
+		? `kept ${plan.file}: it holds the Nightjar section already`
+		: `kept ${plan.file}: it has a Nightjar heading of its own, so no section was added`;
+
+// Says what init does with the agent file, then every line of the section it would add.
+function showSection(root: string, plan: AgentSectionPlan, lead: string): void {
+	say(`${lead} ${sectionAction(root, plan)}, as follows:`);
+	for (const line of plan.section.trimEnd().split('\n'))
+		console.log(line === '' ? '' : `  ${line}`);
+}
+
+// Whether the Nightjar section is to be added: a file that holds Nightjar guidance is kept without asking; a person at a terminal is shown the section first and may say no; piped answers and --yes take it.
+async function agreeToSection(
+	root: string,
+	terminal: Prompter | undefined,
+	plan: AgentSectionPlan
+): Promise<boolean> {
+	if (plan.keeps !== null) return false;
+	if (terminal === undefined) return true;
+	showSection(root, plan, 'init would');
+	const question = `Add this section to ${plan.file}?`;
+	return orCancel(await terminal.confirm(question, true), question);
+}
+
+// Appends the Nightjar section to the repo's agent instruction file when it was agreed to; a file that holds Nightjar guidance already, or one the person said no to, is left as it is, and init says so.
+function addNightjarSection(root: string, plan: AgentSectionPlan, agreed: boolean): void {
+	if (plan.keeps !== null) {
+		say(keptLine(plan));
+	} else if (!agreed) {
+		say(`left ${plan.file} as it is: no Nightjar section was added`);
+	} else {
+		appendAgentSection(root, plan);
+		say(`added a Nightjar section to ${plan.file}, on how to file work Nightjar can build`);
+	}
+}
+
+// A dry run's word on the agent file: where the section would go, and the section; or why the file would be kept.
+function showDryRunSection(root: string, config: Pick<Config, 'tracker' | 'signals'>): void {
+	const plan = planAgentSection(root, config);
+	if (plan.keeps !== null) say(keptLine(plan).replace(/^kept/, 'would keep'));
+	else showSection(root, plan, 'would');
+}
+
 const CHECK_TAIL_LINES = 30;
 
 function printTail(output: string): void {
@@ -1042,6 +1094,10 @@ async function settleAtTerminal(
 	return got === 'no' ? declined() : got;
 }
 
+// what a dry run says of the tour's skills offer
+const SKILLS_OFFER_DRY =
+	'the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+
 // What this run would do without --dry-run, each answer taken as --yes takes it: nothing is asked, written or created. `known` is the pair whose logins were checked.
 async function showDryRun(
 	o: InitOptions,
@@ -1086,9 +1142,28 @@ async function showDryRun(
 				: 'logins (only claude is checked until the Tracker and Code host lack no value):'
 	});
 	if (!gitignore && !ignoresFactory(o.root)) say(ADD_FACTORY);
+	// a kept factory.json leaves the agent file alone
+	if (wrote)
+		showDryRunSection(o.root, {
+			tracker: shown.tracker,
+			signals: shown.signals ?? DEFAULT_SIGNAL_NAMES
+		});
+	// the tour asks only a person at a terminal, with no --yes or --no-tour, who gets a new factory.json
+	if (wrote && o.prompter !== undefined && !o.yes && !o.noTour) say(SKILLS_OFFER_DRY);
 	for (const line of missing) say(line);
 	if (missing.length > 0) say('`init --yes` would write nothing until each of these is given');
 	return 0;
+}
+
+const SKILLS_QUESTION = 'Copy the Nightjar skills into .claude/skills?';
+
+// The tour's offer of the skills that let an agent write Features: asked once of a person at a terminal, and on a yes copied as `--skills` copies them; a no changes nothing.
+async function offerSkills(root: string, prompter: Prompter): Promise<void> {
+	prompter.note(
+		'The skills nightjar-setup and nightjar-feature teach your Coding agent to set up Nightjar and to write Features. A skill already in .claude/skills is kept as it is.'
+	);
+	if (orCancel(await prompter.confirm(SKILLS_QUESTION, true), SKILLS_QUESTION)) copySkills(root);
+	else say('left .claude/skills as it is; `nightjar init --skills` copies the skills later');
 }
 
 const SENTENCE_QUESTION = 'What should your first Feature do, in one sentence?';
@@ -1316,6 +1391,9 @@ export async function runInit(given: InitOptions): Promise<number> {
 				? await settleByAnswers(o, fromOrigin)
 				: await settleAtTerminal(o, terminal, fromOrigin, known);
 		if (typeof settled === 'number') return settled;
+		// asked before anything is written, so a cancel leaves the repo as it was
+		const sectionPlan = planAgentSection(o.root, settled.parsed);
+		const addSection = await agreeToSection(o.root, terminal, sectionPlan);
 		writeFileSync(file, `${JSON.stringify(settled.written, null, '\t')}\n`);
 		say(`wrote ${CONFIG_FILE}`);
 		await formatLikeRepo(o);
@@ -1323,6 +1401,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 			ignoreFactory(o.root);
 			say('added `.factory/` to .gitignore');
 		}
+		addNightjarSection(o.root, sectionPlan, addSection);
 		say(OPTIONAL_SETTINGS);
 	}
 	if (!ignoresFactory(o.root)) say(ADD_FACTORY);
@@ -1357,6 +1436,7 @@ export async function runInit(given: InitOptions): Promise<number> {
 	const recapOf = (pullRequest?: string) =>
 		recap({ go: signals.go, bold, ...(pullRequest === undefined ? {} : { pullRequest }) });
 	// the tour: a person at a terminal, in a repo this run set up
+	if (wrote && terminal !== undefined && !o.noTour) await offerSkills(o.root, terminal);
 	if (wrote && terminal !== undefined && !o.noTour && checked.adapters !== null) {
 		const made = await makeFirstFeature(o, terminal, checked.adapters.writer);
 		if (made === 1) {
@@ -1473,17 +1553,9 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
 const SKILLS = ['setup', 'feature'];
 
-// Copies the nightjar plugin's skills into the checkout's .claude/skills, for a person who does not install the plugin; one that is there is kept as it is.
-async function installSkills(cwd: string, env: Env): Promise<number> {
-	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
-		...env,
-		GIT_TERMINAL_PROMPT: '0'
-	});
-	if (!top.ok) {
-		console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
-		return 2;
-	}
-	const target = join(top.out.trim(), '.claude', 'skills');
+// Copies the nightjar plugin's skills into the root's .claude/skills, saying what became of each; one that is there is kept as it is.
+function copySkills(root: string): void {
+	const target = join(root, '.claude', 'skills');
 	mkdirSync(target, { recursive: true });
 	for (const folder of SKILLS) {
 		const name = `nightjar-${folder}`;
@@ -1497,6 +1569,19 @@ async function installSkills(cwd: string, env: Env): Promise<number> {
 		writeFileSync(skill, readFileSync(skill, 'utf8').replace(/^(---\nname: )\S+/, `$1${name}`));
 		say(`installed the skill ${name} in .claude/skills`);
 	}
+}
+
+// `init --skills`: copies the nightjar plugin's skills into the checkout's .claude/skills, for a person who does not install the plugin, and stops.
+async function installSkills(cwd: string, env: Env): Promise<number> {
+	const top = await run('git', ['rev-parse', '--show-toplevel'], cwd, {
+		...env,
+		GIT_TERMINAL_PROMPT: '0'
+	});
+	if (!top.ok) {
+		console.error('nightjar: not inside a git checkout; run init at the root of the repo.');
+		return 2;
+	}
+	copySkills(top.out.trim());
 	say('next: ask Claude Code to set up Nightjar, or run `nightjar init`');
 	return 0;
 }
