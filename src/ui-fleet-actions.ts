@@ -1,6 +1,7 @@
 // What the Fleet lets the person do to a Build from its row (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Build, BuildState } from './builds.js';
+import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { requestStop } from './stop-request.js';
 import type { ItemId } from './tracker.js';
@@ -113,17 +114,12 @@ function holdsSlot(root: string, feature: ItemId, alive?: (pid: number) => boole
 	}
 }
 
-// The repos among `roots` whose Builds hold the Feature: the row Give the Go was pressed on belongs to one of them, and its run is the one to wake. With none that does, the first of `roots`, the Home repo.
-export function wakeRoots(
-	roots: readonly string[],
-	feature: ItemId,
-	alive?: (pid: number) => boolean
-): string[] {
+// The repos among `roots` whose Logbooks hold a Build of the Feature: the row Give the Go was pressed on is one of those Builds, which has ended by then, so its repo's run is the one to wake. With none that does, the first of `roots`, the Home repo.
+export function wakeRoots(roots: readonly string[], feature: ItemId): string[] {
 	const all = [...new Set(roots)];
 	const found = all.filter((root) => {
 		try {
-			const view = readFactory(root, alive === undefined ? {} : { alive });
-			return buildViews(view).some((b) => b.build.feature === feature);
+			return fileLogbook(root).read(feature) !== null;
 		} catch {
 			return false;
 		}

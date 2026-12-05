@@ -3991,8 +3991,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						if (action === 'giveGo') {
 							for (const root of wakeRoots(
 								[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
-								id,
-								o.alive
+								id
 							)) {
 								try {
 									requestWake(root);

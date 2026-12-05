@@ -1,6 +1,6 @@
 // Stop, Give the Go and Take over on the Fleet (docs/adr/0021), over temporary .factory/ folders and a fake Tracker, as the page serves them over HTTP: which rows offer which action, what a press writes or asks of a stand-in run, what the page refuses, and what the row says.
 import { request } from 'node:http';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
@@ -376,6 +376,89 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		});
 		// the Go was refused before anything came off
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
+	});
+
+	// the wake request a running --watch finds, so it looks for work at once (stop-request.ts)
+	const wakeIn = (at: string) => join(at, '.factory', 'wake.json');
+
+	it('wakes the run of the row’s repo once the Go is written, and Take over wakes none', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		expect((await post('/fleet/takeOver?feature=2')).status).toBe(200);
+		expect(existsSync(wakeIn(root))).toBe(false);
+		expect((await post('/fleet/giveGo?feature=3')).status).toBe(200);
+		expect(existsSync(wakeIn(root))).toBe(true);
+	});
+
+	it('wakes the run of the other repo whose Builds hold the Feature, not the Home repo’s', async () => {
+		world();
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-fleet-wake-other-'));
+		try {
+			fileLogbook(other).write({
+				at: t(0),
+				feature: '7',
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/7',
+				base: 'main',
+				workflow: null
+			});
+			fileLogbook(other).write({
+				at: t(4),
+				feature: '7',
+				kind: 'handed',
+				to: 'needsInfo',
+				why: 'the Preflight asked 1 question'
+			});
+			const mine = tracker();
+			mine.add({ id: '7', title: 'Feature 7', assignees: ['ann'], signals: ['needsInfo'] });
+			await open(mine, mine, {
+				repos: () => [
+					{ name: 'o/app', root },
+					{ name: 'o/other', root: other }
+				]
+			});
+			expect((await post('/fleet/giveGo?feature=7')).status).toBe(200);
+			expect(existsSync(wakeIn(other))).toBe(true);
+			expect(existsSync(wakeIn(root))).toBe(false);
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	});
+
+	it('wakes the Home repo’s run for a Feature no repo’s Builds hold', async () => {
+		world();
+		const mine = tracker();
+		mine.add({ id: '9', title: 'Feature 9', assignees: ['ann'], signals: ['human'] });
+		await open(mine);
+		expect((await post('/fleet/giveGo?feature=9')).status).toBe(200);
+		expect(existsSync(wakeIn(root))).toBe(true);
+	});
+
+	it('wakes no run when the Tracker refuses the Go', async () => {
+		world();
+		const mine = tracker();
+		const refusing: SignalWriter = {
+			removeSignal: (id, signal) => mine.removeSignal(id, signal),
+			addSignal: () => Promise.reject(new Error('403 Forbidden: no write access to #3'))
+		};
+		await open(mine, refusing);
+		expect((await post('/fleet/giveGo?feature=3')).status).toBe(502);
+		expect(existsSync(wakeIn(root))).toBe(false);
+	});
+
+	it('still answers ok when the wake request cannot be written: the run finds the Go on its next look', async () => {
+		world();
+		// a folder where the request goes, so writing it fails
+		mkdirSync(wakeIn(root), { recursive: true });
+		writeFileSync(join(wakeIn(root), 'keep'), '');
+		const mine = tracker();
+		await open(mine);
+		const answer = await post('/fleet/giveGo?feature=3');
+		expect(answer.status).toBe(200);
+		expect(JSON.parse(answer.body)).toEqual({ ok: true });
+		expect(mine.signalsOf('3')).toEqual(['go']);
 	});
 
 	it('answers a request it cannot act on without touching the Tracker', async () => {

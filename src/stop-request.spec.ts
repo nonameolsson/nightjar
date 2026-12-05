@@ -27,19 +27,19 @@ const requests = () => (existsSync(stopsFolder(root)) ? readdirSync(stopsFolder(
 
 describe('a wake between the page and the run', () => {
 	const file = () => join(root, '.factory', 'wake.json');
+	const now = new Date('2026-05-01T12:00:00Z');
 
 	it('wakes the run once, and the run removes the request', () => {
-		requestWake(root);
-		requestWake(root);
-		expect(takeWakes([root])).toBe(true);
+		requestWake(root, () => now);
+		requestWake(root, () => now);
+		expect(takeWakes([root], () => now)).toBe(true);
 		expect(existsSync(file())).toBe(false);
-		expect(takeWakes([root])).toBe(false);
+		expect(takeWakes([root], () => now)).toBe(false);
 	});
 
 	it('removes a request older than a Stop’s life without waking the run', () => {
-		const old = new Date(Date.now() - 31_000);
-		requestWake(root, () => old);
-		expect(takeWakes([root])).toBe(false);
+		requestWake(root, () => new Date(now.getTime() - 31_000));
+		expect(takeWakes([root], () => now)).toBe(false);
 		expect(existsSync(file())).toBe(false);
 	});
 
