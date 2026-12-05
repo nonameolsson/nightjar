@@ -74,9 +74,9 @@ export const DOLLAR_KINDS: readonly LostKind[] = [
 export interface LostItem {
 	// what it is, in one line: the Build's reason, the refused call, the test's name
 	readonly text: string;
-	// the Feature it is on, null when it is on none or on many
+	// the Feature it is on, null when it is on none or on many (an `unlanded` reason lists its Builds' Features in `builds`)
 	readonly feature: ItemId | null;
-	// the Feature's title, where a Build says it
+	// the Feature's title, where a Build of it or the page names it
 	readonly title: string | null;
 	// the latest Session it was in, for a link to it
 	readonly session: string | null;
@@ -85,6 +85,16 @@ export interface LostItem {
 	// what it cost; null on a row that counts times
 	readonly usd: number | null;
 	readonly times: number;
+	// on an `unlanded` row, whose items are its reasons: each Build that ended for this reason, the costliest first
+	readonly builds?: readonly LostBuild[];
+}
+
+// One Build under a reason of the `unlanded` row.
+export interface LostBuild {
+	readonly feature: ItemId;
+	readonly title: string | null;
+	readonly session: string | null;
+	readonly usd: number;
 }
 
 export interface LostRow {
@@ -159,11 +169,76 @@ export interface SessionsSummary {
 	readonly timed: number;
 }
 
+// The figures the page compares with the window before.
+export type Figure =
+	'merged' | 'autonomy' | 'costPerPull' | 'costPerMerged' | 'timeToPull' | 'lost';
+
+// Fewest merges, or drafts, a figure must rest on in this window and in the one before for its change to be drawn. Below three, one merge more or less swings a cost or a share further than anything the factory did differently: one merge makes the window's whole spend the cost per merged pull request, and Autonomy 0% or 100%.
+export const FEWEST_TO_COMPARE = 3;
+
+// Whether a figure's change against the window before says anything.
+export type Comparison =
+	| { readonly kind: 'compare' }
+	// fewer than FEWEST_TO_COMPARE merges or drafts in one of the two periods
+	| {
+			readonly kind: 'few';
+			readonly period: 'now' | 'before';
+			readonly of: 'merges' | 'drafts';
+			readonly n: number;
+	  }
+	// more of a period's drafts not read from the Code host yet than merged, so its merges are mostly unknown
+	| { readonly kind: 'unread'; readonly period: 'now' | 'before'; readonly unread: number }
+	// nothing spent in the window before, so every dollar now would read as more
+	| { readonly kind: 'unspent' };
+
+const COMPARE: Comparison = { kind: 'compare' };
+
+// Which of the window's figures can be compared with the window before. A figure resting on merges (Autonomy, the cost per merged pull request) needs FEWEST_TO_COMPARE merges in both, and more merged than not read; one resting on drafts (the cost per pull request, the time to one) needs as many drafts; the merged count rests on the drafts it is out of, and on as many read as not. Lost and reworked's dollars over a whole window are no sample: they are compared unless the window before spent nothing.
+export function comparisons(now: Headline, before: Headline | null): Record<Figure, Comparison> {
+	if (before === null)
+		return {
+			merged: COMPARE,
+			autonomy: COMPARE,
+			costPerPull: COMPARE,
+			costPerMerged: COMPARE,
+			timeToPull: COMPARE,
+			lost: COMPARE
+		};
+	const few = (of: 'merges' | 'drafts', n: number, then: number): Comparison =>
+		n < FEWEST_TO_COMPARE
+			? { kind: 'few', period: 'now', of, n }
+			: then < FEWEST_TO_COMPARE
+				? { kind: 'few', period: 'before', of, n: then }
+				: COMPARE;
+	const unreadIn = (h: Headline) => h.merged !== null && h.unread > h.merged;
+	const unread: Comparison = unreadIn(now)
+		? { kind: 'unread', period: 'now', unread: now.unread }
+		: unreadIn(before)
+			? { kind: 'unread', period: 'before', unread: before.unread }
+			: COMPARE;
+	const first = (...found: Comparison[]) => found.find((c) => c.kind !== 'compare') ?? COMPARE;
+	const drafts = few('drafts', now.pulls, before.pulls);
+	const merges =
+		now.merged === null || before.merged === null
+			? COMPARE
+			: few('merges', now.merged, before.merged);
+	return {
+		merged: first(drafts, unread),
+		autonomy: first(merges, unread),
+		costPerPull: drafts,
+		costPerMerged: first(merges, unread),
+		timeToPull: drafts,
+		lost: before.spentUsd === 0 ? { kind: 'unspent' } : COMPARE
+	};
+}
+
 export interface WindowMeasures {
 	readonly days: WindowDays;
 	readonly now: Headline;
 	// the window before; null when the ledger reaches no further back than this window
 	readonly before: Headline | null;
+	// for each figure, whether its change against the window before is drawn
+	readonly compare: Readonly<Record<Figure, Comparison>>;
 	// the rows that have something in this window, dollar rows first, then the costliest or most frequent
 	readonly lost: readonly LostRow[];
 	// the kinds that had something in the window before and nothing in this one, in the same order
@@ -185,6 +260,8 @@ export interface WindowInput {
 	readonly days: WindowDays;
 	// the Daily limit, where status.json says
 	readonly dailyUsd?: number | null;
+	// each Feature's title as the page knows it (the Tracker, the pull requests), for an item whose Builds recorded none
+	readonly titles?: ReadonlyMap<ItemId, string>;
 }
 
 interface Period {
@@ -335,7 +412,8 @@ function lostIn(
 	entries: readonly Entry[],
 	books: Logbooks,
 	builds: ReadonlyMap<ItemId, readonly Build[]>,
-	p: Period
+	p: Period,
+	nameOf: (feature: ItemId, recorded: string | null) => string | null
 ): Map<LostKind, Tally> {
 	const tallies = new Map<LostKind, Tally>();
 	const tally = (kind: LostKind) => {
@@ -356,7 +434,7 @@ function lostIn(
 				{
 					text: clip(oneLine(call)),
 					feature: e.feature === '' ? null : e.feature,
-					title: null,
+					title: e.feature === '' ? null : nameOf(e.feature, null),
 					session: e.session
 				},
 				0,
@@ -372,7 +450,7 @@ function lostIn(
 				{
 					text: clip(oneLine(build.reason ?? '')),
 					feature: build.feature,
-					title: build.title,
+					title: nameOf(build.feature, build.title),
 					session: e.session,
 					state: build.state as 'failed' | 'handedBack' | 'stopped'
 				},
@@ -390,7 +468,7 @@ function lostIn(
 				{
 					text: '',
 					feature: e.feature === '' ? null : e.feature,
-					title: build?.title ?? null,
+					title: e.feature === '' ? null : nameOf(e.feature, build?.title ?? null),
 					session: e.session
 				},
 				e.costUsd,
@@ -411,7 +489,7 @@ function lostIn(
 		for (const entry of book) {
 			const t = timeOf(entry.at);
 			if (t === null || !within(t, p)) continue;
-			const place = { feature, title: null, session: entry.session ?? null } as const;
+			const place = { feature, title: nameOf(feature, null), session: entry.session ?? null };
 			if (entry.kind === 'flaky') {
 				for (const test of entry.tests)
 					tally('flaky').add(test, { ...place, text: clip(oneLine(test)) }, 0, t);
@@ -419,11 +497,40 @@ function lostIn(
 				tally('setup').add(entry.command, { ...place, text: clip(oneLine(entry.command)) }, 0, t);
 			} else if (entry.kind === 'paused') {
 				const why = clip(oneLine(entry.why), 90);
-				tally('paused').add(why, { ...place, feature: null, text: why }, 0, t);
+				tally('paused').add(why, { ...place, feature: null, title: null, text: why }, 0, t);
 			}
 		}
 	}
 	return tallies;
+}
+
+// The `unlanded` row's items, one a Build, grouped by how and why the Build ended: each reason once, the costliest first, with its Builds under it, so a cause that repeats reads as one line.
+export function byReason(items: readonly LostItem[]): LostItem[] {
+	const groups = new Map<string, { item: LostItem; builds: LostBuild[] }>();
+	for (const i of items) {
+		const key = `${i.state ?? 'failed'}\n${i.text}`;
+		const build: LostBuild[] =
+			i.feature === null
+				? []
+				: [{ feature: i.feature, title: i.title, session: i.session, usd: i.usd ?? 0 }];
+		const known = groups.get(key);
+		if (known === undefined) {
+			groups.set(key, {
+				item: { ...i, feature: null, title: null, usd: i.usd ?? 0, times: 1 },
+				builds: build
+			});
+			continue;
+		}
+		known.item = {
+			...known.item,
+			usd: (known.item.usd ?? 0) + (i.usd ?? 0),
+			times: known.item.times + 1
+		};
+		known.builds.push(...build);
+	}
+	return [...groups.values()]
+		.map(({ item, builds }) => ({ ...item, builds: builds.sort((a, b) => b.usd - a.usd) }))
+		.sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || b.times - a.times);
 }
 
 function money(
@@ -596,8 +703,14 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 	const first = earliest(entries, logbooks);
 	const reaches = first !== null && first <= earlier.until;
 	const grouped = byFeature(builds);
-	const lostNow = lostIn(entries, logbooks, grouped, current);
-	const lostBefore = reaches ? lostIn(entries, logbooks, grouped, earlier) : null;
+	// an item's Feature by the title its Build recorded, else one any of its Builds recorded, else the one the page knows
+	const nameOf = (feature: ItemId, recorded: string | null) =>
+		(recorded !== null && recorded !== '' ? recorded : null) ??
+		grouped.get(feature)?.find((b) => b.title !== null && b.title !== '')?.title ??
+		o.titles?.get(feature) ??
+		null;
+	const lostNow = lostIn(entries, logbooks, grouped, current, nameOf);
+	const lostBefore = reaches ? lostIn(entries, logbooks, grouped, earlier, nameOf) : null;
 	const kinds = new Set<LostKind>([...lostNow.keys(), ...(lostBefore?.keys() ?? [])]);
 	const lost: LostRow[] = [...kinds].map((kind) => {
 		const t = lostNow.get(kind);
@@ -609,7 +722,7 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 			count: t?.count ?? 0,
 			before:
 				lostBefore === null ? null : { usd: dollars ? (b?.usd ?? 0) : null, count: b?.count ?? 0 },
-			items: t?.list() ?? []
+			items: kind === 'unlanded' ? byReason(t?.list() ?? []) : (t?.list() ?? [])
 		};
 	});
 	lost.sort((a, b) => {
@@ -618,13 +731,16 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 	});
 	// a kind with nothing now, kept for what it had before, goes to its own list
 	const shown = lost.filter((r) => r.count > 0);
+	const head = withLost(headline(entries, opened, pullStates, current), lostNow);
+	const prior =
+		lostBefore === null
+			? null
+			: withLost(headline(entries, opened, pullStates, earlier), lostBefore);
 	return {
 		days,
-		now: withLost(headline(entries, opened, pullStates, current), lostNow),
-		before:
-			lostBefore === null
-				? null
-				: withLost(headline(entries, opened, pullStates, earlier), lostBefore),
+		now: head,
+		before: prior,
+		compare: comparisons(head, prior),
 		lost: shown,
 		quiet: lost.filter((r) => r.count === 0),
 		changeFirst: changeFirst(shown),

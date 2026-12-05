@@ -4,9 +4,14 @@ import type { PullState } from './code-host.js';
 import type { LogbookEntry } from './logbook.js';
 import type { Logbooks, PullStates } from './measures.js';
 import {
+	byReason,
 	changeFirst,
+	comparisons,
 	dayKey,
+	FEWEST_TO_COMPARE,
 	windowMeasures,
+	type Headline,
+	type LostItem,
 	type LostRow,
 	type WindowDays
 } from './measures-window.js';
@@ -200,15 +205,17 @@ describe('windowMeasures: Lost and reworked', () => {
 	it('counts a Build that failed once, with every Session of it, its fix round too', () => {
 		const unlanded = measure().lost.find((r) => r.kind === 'unlanded');
 		expect(unlanded).toMatchObject({ usd: 4, count: 1, before: { usd: 0, count: 0 } });
+		// by its reason, with the Build under it
 		expect(unlanded?.items).toEqual([
 			{
 				text: 'the check stayed red',
-				feature: '3',
-				title: 'Feature 3',
+				feature: null,
+				title: null,
 				session: `s-3-${ago(6, 20)}`,
 				state: 'failed',
 				usd: 4,
-				times: 1
+				times: 1,
+				builds: [{ feature: '3', title: 'Feature 3', session: `s-3-${ago(6, 20)}`, usd: 4 }]
 			}
 		]);
 	});
@@ -293,6 +300,77 @@ describe('windowMeasures: Lost and reworked', () => {
 		expect(changeFirst([])).toEqual([]);
 	});
 
+	it('groups the Builds that did not land by how and why they ended, the costliest reason first', () => {
+		const item = (feature: string, state: LostItem['state'], text: string, usd: number) => ({
+			text,
+			feature,
+			title: `Feature ${feature}`,
+			session: `s-${feature}`,
+			state,
+			usd,
+			times: 1
+		});
+		const grouped = byReason([
+			item('5', 'failed', 'git commit failed: the index is locked', 3),
+			item('6', 'handedBack', 'the check stayed red after 3 fix rounds', 2.5),
+			item('7', 'failed', 'git commit failed: the index is locked', 1),
+			item('8', 'handedBack', 'the check stayed red after 3 fix rounds', 2),
+			// the same words, ended another way, are another reason
+			item('9', 'stopped', 'git commit failed: the index is locked', 0.5)
+		]);
+		expect(grouped.map((g) => [g.state, g.text, g.usd, g.times])).toEqual([
+			['handedBack', 'the check stayed red after 3 fix rounds', 4.5, 2],
+			['failed', 'git commit failed: the index is locked', 4, 2],
+			['stopped', 'git commit failed: the index is locked', 0.5, 1]
+		]);
+		expect(grouped[0]?.builds?.map((b) => [b.feature, b.usd])).toEqual([
+			['6', 2.5],
+			['8', 2]
+		]);
+		expect(grouped[0]).toMatchObject({ feature: null, title: null });
+	});
+
+	it('names an item by its Feature: the title its Build recorded, else another Build of it, else the one the page knows', () => {
+		const got = windowMeasures({
+			entries: ENTRIES,
+			logbooks: BOOKS,
+			// #2's Build recorded no title, but an earlier Build of it did; #3's and #4's none at all
+			builds: [
+				build('2', 0, 'failed', ago(20), { title: 'Second' }),
+				...BUILDS.map((b) =>
+					b.feature === '2' || b.feature === '3' || b.feature === '4' ? { ...b, title: null } : b
+				)
+			],
+			pullStates: STATES,
+			now: NOW,
+			days: 30,
+			titles: new Map([
+				['3', 'Third'],
+				['4', 'Fourth']
+			])
+		});
+		const rows = new Map(got.lost.map((r) => [r.kind, r]));
+		expect(rows.get('fixRounds')?.items[0]).toMatchObject({ feature: '2', title: 'Second' });
+		expect(rows.get('unlanded')?.items[0]?.builds?.[0]).toMatchObject({
+			feature: '3',
+			title: 'Third'
+		});
+		expect(rows.get('reviewRounds')?.items[0]).toMatchObject({ feature: '4', title: 'Fourth' });
+		// a flaky test and a failed setup, which no Build names, take the title too
+		expect(rows.get('flaky')?.items[0]).toMatchObject({ feature: '4', title: 'Fourth' });
+		expect(rows.get('setup')?.items[0]).toMatchObject({ feature: '3', title: 'Third' });
+		// with nothing known, the item keeps no title, and the page shows its id
+		const bare = windowMeasures({
+			entries: ENTRIES,
+			logbooks: BOOKS,
+			builds: BUILDS.map((b) => ({ ...b, title: null })),
+			pullStates: STATES,
+			now: NOW,
+			days: 30
+		});
+		expect(bare.lost.find((r) => r.kind === 'flaky')?.items[0]?.title).toBeNull();
+	});
+
 	it('shows nothing lost for a window with no history', () => {
 		const got = windowMeasures({
 			entries: [],
@@ -307,6 +385,88 @@ describe('windowMeasures: Lost and reworked', () => {
 		expect(got.changeFirst).toEqual([]);
 		expect(got.now).toMatchObject({ pulls: 0, spentUsd: 0, costPerPullUsd: null });
 		expect(got.before).toBeNull();
+	});
+});
+
+describe('comparisons: which figures are compared with the window before', () => {
+	const head = (over: Partial<Headline>): Headline => ({
+		pulls: 10,
+		merged: 8,
+		unread: 0,
+		autonomy: { kind: 'share', share: 1, merged: 8, autonomous: 8 },
+		costPerPullUsd: 2,
+		costPerMergedUsd: 3,
+		timeToPullMs: 60_000,
+		spentUsd: 30,
+		sessions: 20,
+		lostUsd: 5,
+		lostShare: 5 / 30,
+		...over
+	});
+
+	it('compares every figure that rests on at least three merges or drafts in both windows', () => {
+		expect(FEWEST_TO_COMPARE).toBe(3);
+		const got = comparisons(head({ merged: 3, pulls: 3 }), head({ merged: 3, pulls: 3 }));
+		expect(Object.values(got).every((c) => c.kind === 'compare')).toBe(true);
+		// with no window before, the page says there is no earlier data instead
+		expect(Object.values(comparisons(head({}), null)).every((c) => c.kind === 'compare')).toBe(
+			true
+		);
+	});
+
+	it('draws no change on one merge: Autonomy and the cost per merged pull request are too few to compare', () => {
+		const got = comparisons(head({ merged: 1 }), head({}));
+		expect(got.autonomy).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
+		expect(got.costPerMerged).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
+		// the drafts are many, so the figures on drafts still compare
+		expect(got.costPerPull).toEqual({ kind: 'compare' });
+		expect(got.timeToPull).toEqual({ kind: 'compare' });
+		expect(got.merged).toEqual({ kind: 'compare' });
+		// too few the window before says so too
+		expect(comparisons(head({}), head({ merged: 2 })).autonomy).toEqual({
+			kind: 'few',
+			period: 'before',
+			of: 'merges',
+			n: 2
+		});
+	});
+
+	it('draws no change on the figures of drafts, nor on the merged count, below three drafts', () => {
+		const got = comparisons(head({ pulls: 2, merged: 2 }), head({}));
+		expect(got.costPerPull).toEqual({ kind: 'few', period: 'now', of: 'drafts', n: 2 });
+		expect(got.timeToPull).toEqual({ kind: 'few', period: 'now', of: 'drafts', n: 2 });
+		expect(got.merged).toEqual({ kind: 'few', period: 'now', of: 'drafts', n: 2 });
+	});
+
+	it('draws no change on what rests on merges while more drafts are not read yet than merged', () => {
+		// 9 drafts: 4 merged, 5 not read from the Code host yet
+		const got = comparisons(head({ pulls: 9, merged: 4, unread: 5 }), head({}));
+		expect(got.merged).toEqual({ kind: 'unread', period: 'now', unread: 5 });
+		expect(got.autonomy).toEqual({ kind: 'unread', period: 'now', unread: 5 });
+		expect(got.costPerMerged).toEqual({ kind: 'unread', period: 'now', unread: 5 });
+		expect(got.costPerPull).toEqual({ kind: 'compare' });
+		// as many read as not still compares
+		expect(comparisons(head({ merged: 4, unread: 4 }), head({})).merged).toEqual({
+			kind: 'compare'
+		});
+		// one merge with most not read: too few is said first
+		expect(comparisons(head({ merged: 1, unread: 6 }), head({})).autonomy).toMatchObject({
+			kind: 'few'
+		});
+	});
+
+	it("keeps comparing Lost and reworked's dollars, unless the window before spent nothing", () => {
+		expect(comparisons(head({ merged: 1, pulls: 1 }), head({})).lost).toEqual({ kind: 'compare' });
+		expect(comparisons(head({}), head({ spentUsd: 0 })).lost).toEqual({ kind: 'unspent' });
+	});
+
+	it('gives each window its comparisons', () => {
+		// 30 days: 2 merges of 3 drafts; the 30 before: 1 of 1
+		expect(measure().compare).toMatchObject({
+			merged: { kind: 'few', period: 'before', of: 'drafts', n: 1 },
+			autonomy: { kind: 'few', period: 'now', of: 'merges', n: 2 },
+			lost: { kind: 'compare' }
+		});
 	});
 });
 

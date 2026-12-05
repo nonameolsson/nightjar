@@ -193,6 +193,24 @@ describe('measuresView', () => {
 		expect(view.measures.autonomy).toMatchObject({ kind: 'share', merged: 1 });
 		expect(view.note).toContain('GitHub is down');
 	});
+
+	it('names a Feature no Build of it named by the title the page knows, as from its pull request', () => {
+		fileLogbook(root).write({
+			at: started,
+			feature: '7',
+			kind: 'flaky',
+			tests: ['src/a.spec.ts > waits']
+		});
+		const flaky = (titles?: ReadonlyMap<string, string>) =>
+			measuresView(root, NO_HOST_YET, at, undefined, titles).windows[0]?.lost.find(
+				(r) => r.kind === 'flaky'
+			)?.items[0];
+		expect(flaky(new Map([['7', 'Saved views']]))).toMatchObject({
+			feature: '7',
+			title: 'Saved views'
+		});
+		expect(flaky()).toMatchObject({ feature: '7', title: null });
+	});
 });
 
 describe('the Measures tab as renderPanels draws it', () => {
@@ -236,9 +254,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		);
 		expect(tab(html).match(/<section class="mwin"/g)).toHaveLength(3);
 		const w = thirty(html);
-		expect(w).toContain(
-			'<dt>Merged pull requests</dt><dd><b>2</b> <small>of 2 drafts opened</small>'
-		);
+		expect(w).toContain('<dt>Merged pull requests</dt><dd><b>2</b> <small>of 2 drafts</small>');
 		expect(w).toContain('<dt>Autonomy</dt><dd><b>50%</b>');
 		expect(w).toContain(
 			'<dt>Cost per pull request</dt><dd><b>$1.50</b> <small>median of 2 drafts</small>'
@@ -247,7 +263,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 			'<dt>Cost per merged pull request</dt><dd><b>$1.50</b> <small>$3.00 spent ÷ 2 merged</small>'
 		);
 		// the claim was half an hour before the draft pull request
-		expect(w).toContain('<dt>Time to pull request</dt><dd><b>30m 00s</b>');
+		expect(w).toContain('<dt>Time to pull request</dt><dd><b>30 min</b>');
 		expect(w).toContain('nothing is compared');
 		expect(w).toContain('no earlier data');
 		expect(w).toContain('<p class="meta sessions"><b>2 Sessions</b>: 2 done.');
@@ -348,7 +364,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(w).toContain(
 			'<p class="empty">Autonomy is not shown: this Code host cannot say which pull requests merged (it has no pullState).</p>'
 		);
-		expect(w).toContain('<b>30m 00s</b>');
+		expect(w).toContain('<b>30 min</b>');
 		expect(w).toContain('<b>$1.50</b>');
 	});
 
@@ -403,7 +419,7 @@ describe('the Measures tab of nightjar ui', () => {
 		const page = await get('/');
 		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
 		expect(page).toContain('<dt>Cost per merged pull request</dt><dd><b>$1.50</b>');
-		expect(page).toMatch(/<dt>Time to pull request<\/dt><dd><b>30m 00s<\/b>/);
+		expect(page).toMatch(/<dt>Time to pull request<\/dt><dd><b>30 min<\/b>/);
 		expect(page).toContain('<b>2 Sessions</b>: 2 done.');
 	});
 

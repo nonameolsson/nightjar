@@ -78,6 +78,7 @@ import type {
 	WaitingOnYou
 } from './status-shape.js';
 import { featureStart } from './status.js';
+import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
 import {
@@ -314,6 +315,26 @@ function trackerRead(tracker: TrackerLists | undefined): string {
 }
 
 // When the page last read the Code host's pull requests; after a failed read, the lists it kept are marked with their age, as the Tracker's are.
+// The titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
+function pullTitlesOf(code: PullsView | undefined): Map<string, string> {
+	const titles = new Map<string, string>();
+	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
+		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
+			titles.set(p.feature, p.title);
+	return titles;
+}
+
+// Each Feature's title as the page knows it: from .factory/ and the Tracker's last read, else from its pull request.
+function featureTitles(
+	view: FactoryView,
+	listed: Upcoming | null,
+	code: PullsView | undefined
+): Map<string, string> {
+	const titles = pullTitlesOf(code);
+	for (const [id, title] of titlesOf(view, listed)) titles.set(id, title);
+	return titles;
+}
+
 function pullsRead(code: PullsView | undefined): string {
 	if (code === undefined) return '';
 	const { cache, known } = code;
@@ -1261,11 +1282,7 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
-	// the titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
-	const pullTitles = new Map<string, string>();
-	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
-		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
-			pullTitles.set(p.feature, p.title);
+	const pullTitles = pullTitlesOf(code);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
 		const title =
@@ -2618,6 +2635,8 @@ const elapsed = ${String(elapsed)};
 const countdown = ${String(countdown)};
 const VIEWS = ${JSON.stringify(VIEWS.map(([v]) => v))};
 const FIRST_VIEW = ${JSON.stringify(FIRST_VIEW)};
+const WINDOWS = ${JSON.stringify(WINDOW_DAYS.map(String))};
+const DEFAULT_WINDOW = ${JSON.stringify(String(DEFAULT_WINDOW))};
 const OUTCOMES = ${JSON.stringify(OUTCOMES.map(([k]) => k))};
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState = { sort: null, dir: 1, states: [], outcome: 'any' };
@@ -2726,10 +2745,11 @@ function copied(button) {
 	button.textContent = 'copied';
 	setTimeout(() => { button.textContent = was; }, 1500);
 }
-// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it; 30 days until one is picked
+// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The bar's Measures link carries it too, so leaving the tab and coming back keeps it.
 function applyWindow() {
-	const w = panels.dataset.window || '30';
+	const w = panels.dataset.window || DEFAULT_WINDOW;
 	for (const b of document.querySelectorAll('button[data-window]')) attr(b, 'aria-pressed', String(b.dataset.window === w));
+	for (const a of document.querySelectorAll('#views [data-view]')) if (a.dataset && a.dataset.view === 'measures') attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
@@ -2738,6 +2758,12 @@ panels.onclick = (e) => {
 	if (win) {
 		panels.dataset.window = win.dataset.window;
 		applyWindow();
+		// the URL follows the period in place, so Back still returns to the view before, not to each period
+		const url = '#measures/' + win.dataset.window;
+		try {
+			if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);
+			else location.hash = url;
+		} catch {}
 		return;
 	}
 	// a row the Measures' Change first names: opened and brought into view, the URL left on its view
@@ -2804,14 +2830,21 @@ panels.onclick = (e) => {
 	applyTable();
 };
 panels.onchange = fleetChange;
-// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The choice lives on the panels element, so a refresh of its content keeps it.
-function viewOfUrl() {
+// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The Measures add their period after a slash (#measures/7, #measures/90; #measures alone is 30 days). The choice lives on the panels element, so a refresh of its content keeps it.
+function routeOfUrl() {
 	try {
-		const view = decodeURIComponent(location.hash.slice(1));
-		return VIEWS.includes(view) ? view : null;
+		const [view, period] = decodeURIComponent(location.hash.slice(1)).split('/');
+		if (!VIEWS.includes(view)) return null;
+		return { view, window: view === 'measures' ? (WINDOWS.includes(period) ? period : DEFAULT_WINDOW) : null };
 	} catch {
 		return null;
 	}
+}
+function follow(route) {
+	show(route.view);
+	if (route.window === null) return;
+	panels.dataset.window = route.window;
+	applyWindow();
 }
 function show(view) {
 	panels.dataset.view = view;
@@ -2829,11 +2862,11 @@ function showView(view) {
 		if (location.hash !== '#' + view) location.hash = view;
 	} catch {}
 }
-show(viewOfUrl() ?? FIRST_VIEW);
+follow(routeOfUrl() ?? { view: FIRST_VIEW, window: null });
 // a link to another part of the page (the skip link) leaves the view as it is
 if (typeof addEventListener === 'function') addEventListener('hashchange', () => {
-	const view = viewOfUrl();
-	if (view !== null) show(view);
+	const route = routeOfUrl();
+	if (route !== null) follow(route);
 });
 // inner scrollers a swap would reset, matched by position
 const SCROLLERS = ['.detail', '.scroll', 'pre'];
@@ -3835,8 +3868,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					...(o.now === undefined ? {} : { now: o.now })
 				});
 	const clockNow = () => (o.now ?? (() => new Date()))();
-	const measuresNow = (view: FactoryView) =>
-		measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow(), view);
+	// the Measures name a Feature as the rest of the page does: by the title .factory/, the Tracker or its pull request gives
+	const measuresNow = (view: FactoryView, code: PullsView) =>
+		measuresView(
+			o.root,
+			pulls?.known() ?? NO_CODE_HOST,
+			clockNow(),
+			view,
+			featureTitles(view, tracker?.lists().last ?? null, code)
+		);
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
 	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time the Fleet draws that repo; each keeps its answers in that repo's .factory/pulls.json.
 	const otherWatches = new Map<string, PullsWatch>();
@@ -3879,14 +3919,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	});
 	const panelsNow = () => {
 		const view = factoryNow();
+		const code = pullsNow();
 		return renderPanels(
 			o.root,
 			view,
 			linksFor(o.root, origin),
 			tracker?.lists(),
 			o.feature !== undefined,
-			measuresNow(view),
-			pullsNow(),
+			measuresNow(view, code),
+			code,
 			fleetOptions()
 		);
 	};

@@ -2157,6 +2157,97 @@ describe('nightjar ui board', () => {
 		expect(panels.dataset['window']).toBe('90');
 		expect(pressed()).toEqual(['90']);
 	});
+
+	it('keeps the Measures period in the URL, so #measures/90 can be bookmarked, and the bar keeps the tab current', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const load = (hash: string, withHistory = true) => {
+			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+				dataset: {}
+			};
+			const attrs = () => ({
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				removeAttribute(name: string) {
+					this.attrs.delete(name);
+				}
+			});
+			const buttons = ['7', '30', '90'].map((w) => ({
+				dataset: { window: w },
+				...attrs(),
+				closest(sel: string) {
+					return sel === 'button[data-window]' ? this : null;
+				}
+			}));
+			const links = ['today', 'measures'].map((view) => ({ dataset: { view }, ...attrs() }));
+			const location = { hash };
+			const replaced: string[] = [];
+			let moved: (() => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				location,
+				...(withHistory
+					? { history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) } }
+					: {}),
+				addEventListener: (type: string, f: () => void) => {
+					if (type === 'hashchange') moved = f;
+				},
+				document: {
+					getElementById: () => panels,
+					querySelectorAll: (sel: string) =>
+						sel === 'button[data-window]' ? buttons : sel === '#views [data-view]' ? links : []
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const pressed = () =>
+				buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+			const current = () =>
+				links.filter((l) => l.attrs.get('aria-current') === 'page').map((l) => l.dataset.view);
+			const tabHref = () => links[1]?.attrs.get('href');
+			const go = (to: string) => {
+				location.hash = to;
+				moved?.();
+			};
+			return { panels, buttons, location, replaced, pressed, current, tabHref, go };
+		};
+		// a bookmarked period opens on the Measures view, its button pressed, the bar's link current and carrying it
+		const ninety = load('#measures/90');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'measures', window: '90' });
+		expect(ninety.pressed()).toEqual(['90']);
+		expect(ninety.current()).toEqual(['measures']);
+		expect(ninety.tabHref()).toBe('#measures/90');
+		// #measures alone, or a period the tab does not offer, is 30 days
+		expect(load('#measures').panels.dataset).toMatchObject({ view: 'measures', window: '30' });
+		expect(load('#measures').tabHref()).toBe('#measures');
+		expect(load('#measures/45').panels.dataset).toMatchObject({ view: 'measures', window: '30' });
+		// a period picked writes the URL in place, so Back still returns to the view before
+		ninety.panels.onclick?.({ target: ninety.buttons[0] });
+		expect(ninety.panels.dataset['window']).toBe('7');
+		expect(ninety.replaced).toEqual(['#measures/7']);
+		expect(ninety.location.hash).toBe('#measures/90');
+		expect(ninety.tabHref()).toBe('#measures/7');
+		// another view keeps the period; Back to a period's URL shows it
+		ninety.go('#today');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'today', window: '7' });
+		expect(ninety.current()).toEqual(['today']);
+		ninety.go('#measures/90');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'measures', window: '90' });
+		expect(ninety.pressed()).toEqual(['90']);
+		// a link to a Lost row leaves the view and its period as they are
+		ninety.go('#lost-90-unlanded');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'measures', window: '90' });
+		// with no history to write in place, the URL is set
+		const plain = load('#measures', false);
+		plain.panels.onclick?.({ target: plain.buttons[2] });
+		expect(plain.location.hash).toBe('#measures/90');
+	});
 });
 
 describe('nightjar ui Table', () => {

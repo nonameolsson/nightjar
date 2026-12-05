@@ -326,6 +326,19 @@ tr[hidden] { display: none; }
 .lost .items li > b { font-weight: 500; margin-left: auto; }
 .lost .items .said { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
 .lost .items code { overflow-wrap: anywhere; }
+.lost .items .reason { align-items: baseline; padding: 4px 0; }
+.lost .items .why { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.lost .items .why .said { margin-left: 6px; white-space: nowrap; }
+.lost .items .builds { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0 0 0 14px; }
+.lost .items .builds li { border-top: 0; gap: 0 6px; min-height: 24px; padding: 0; }
+.lost .items .builds small { color: var(--muted); }
+.lost .rest { max-width: 60rem; }
+.lost .rest > summary { align-items: center; border-top: 1px solid var(--line); color: var(--muted); cursor: pointer; display: flex; font-size: 12.5px; gap: 8px; list-style: none; min-height: 28px; }
+.lost .rest > summary::-webkit-details-marker { display: none; }
+.lost .rest > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.lost .rest[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost .rest > summary:hover { color: var(--ink); }
+.lost .rest > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
 .ranked li { align-items: center; display: grid; gap: 2px 12px; grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
 .ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -985,7 +998,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary, .lost .rest > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }

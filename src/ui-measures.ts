@@ -45,12 +45,13 @@ export interface MeasuresView {
 	readonly readAt: string | null;
 }
 
-// The Measures at `now`, read from .factory/ alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here.
+// The Measures at `now`, read from .factory/ alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here. `titles`: each Feature's title as the page knows it, for one whose Builds recorded none.
 export function measuresView(
 	root: string,
 	known: CodeHostKnown,
 	now: Date,
-	view?: FactoryView
+	view?: FactoryView,
+	titles?: ReadonlyMap<string, string>
 ): MeasuresView {
 	const cache = readPullStates(measuresPath(root));
 	const pullStates: PullStates =
@@ -70,7 +71,8 @@ export function measuresView(
 			pullStates,
 			now,
 			days,
-			dailyUsd: factory.status?.dailyUsd ?? null
+			dailyUsd: factory.status?.dailyUsd ?? null,
+			...(titles === undefined ? {} : { titles })
 		})
 	);
 	const fault = known.fault ?? cache?.fault;

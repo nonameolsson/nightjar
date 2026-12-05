@@ -6,7 +6,6 @@ import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
 import type { Entry } from './spend.js';
 import type { MeasuresView } from './ui-measures.js';
 import { measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
-import { elapsed } from './view-text.js';
 
 const NOW = new Date('2026-11-26T12:00:00.000Z');
 const DAY = 86_400_000;
@@ -118,9 +117,16 @@ const view = (
 };
 
 describe('spanText', () => {
-	it('says a span under a day as elapsed does, and a longer one in days and hours', () => {
-		expect(spanText(90 * 60_000)).toBe(elapsed(90 * 60_000));
+	it('says a median to no finer than it means: whole minutes under an hour, hours and minutes under a day, then days and hours', () => {
+		expect(spanText(38.5 * 60_000)).toBe('39 min');
+		expect(spanText(2 * 60_000)).toBe('2 min');
+		expect(spanText(5 * 60_000 + 21_000)).toBe('5 min');
+		expect(spanText(20_000)).toBe('&lt;1 min');
+		expect(spanText(0)).toBe('0 min');
+		expect(spanText(59.6 * 60_000)).toBe('1h 00m');
+		expect(spanText(15 * 3_600_000 + 21 * 60_000 + 40_000)).toBe('15h 22m');
 		expect(spanText(36 * 3_600_000)).toBe('1d 12h');
+		expect(spanText(3 * 86_400_000 + 5.6 * 3_600_000)).toBe('3d 6h');
 	});
 });
 
@@ -159,9 +165,12 @@ describe('measuresTab', () => {
 		);
 		const next = clock(NOW.getTime() + 60 * 60_000);
 		expect(windowOf(html, 30)).toContain(
-			`<small>of 1 draft opened, 1 not read from the Code host yet; next read ${next}</small>`
+			`<small>of 1 draft, 1 not read yet; next read ${next}</small>`
 		);
-		expect(html).not.toContain('not read yet');
+		// the figure's hover says what is read, and from where
+		expect(windowOf(html, 30)).toContain(
+			'title="Of the drafts opened in the window, those the Code host says merged; it is asked once an hour"'
+		);
 	});
 
 	it('says its figures plainly, with no word of the ledger or of a claim', () => {
@@ -291,8 +300,184 @@ describe('measuresTab', () => {
 
 	it('says what an arrow compares with, or that the ledger reaches no further back', () => {
 		const html = measuresTab(view());
-		expect(html).toContain('Each arrow compares with the 30 days before.');
+		expect(html).toContain('Each arrow compares with the 30 days before');
 		expect(html).toContain('The ledger reaches no further back than these 90 days');
+	});
+
+	it('draws no change on a figure that rests on too few merges or drafts, and says so in words', () => {
+		const win = windowOf(measuresTab(view()), 30);
+		// 1 merge of 1 draft now, 1 of 1 the 30 days before
+		const fig = (name: string) => win.split(`<dt>${name}</dt>`)[1]?.split('</div>')[0] ?? '';
+		expect(fig('Autonomy')).toContain(
+			'<dd><span class="delta">1 merge, too few to compare</span></dd>'
+		);
+		expect(fig('Cost per merged pull request')).toContain('1 merge, too few to compare');
+		expect(fig('Cost per pull request')).toContain('1 draft, too few to compare');
+		expect(fig('Time to pull request')).toContain('1 draft, too few to compare');
+		expect(fig('Merged pull requests')).toContain('1 draft, too few to compare');
+		const headline = win.split('<dl class="headline">')[1]?.split('</dl>')[0] ?? '';
+		expect(headline).not.toContain('class="arrow"');
+		// the window's line names the rule once
+		expect(win).toContain(
+			'Each arrow compares with the 30 days before; a figure gets none while it rests on fewer than 3 merges or drafts, or on fewer merges than drafts not read yet.'
+		);
+		// Lost and reworked's dollars over the whole window keep their arrow
+		expect(win).toContain('<p class="since"><span class="delta"><i class="arrow" data-way="up"');
+	});
+
+	it('says a figure on merges is too soon to compare while most of its drafts are not read yet', () => {
+		// 3 drafts and 3 merges in each 30 days, then 4 drafts more this week the Code host has not been asked about
+		const feats = ['11', '12', '13', '21', '22', '23', '31', '32', '33', '34'];
+		const at = (f: string) => (f.startsWith('2') ? 40 : f.startsWith('3') ? 2 : 10);
+		const entries = feats.map((f) => line(f, ago(at(f), 30), 1));
+		const logbooks: Logbooks = new Map(
+			feats.map((f) => [f, [claim(f, ago(at(f))), draft(f, ago(at(f), 60))]])
+		);
+		const merged = new Map(
+			feats
+				.filter((f) => !f.startsWith('3'))
+				.map((f) => [url(f), { merged: true, mergedAt: ago(at(f) - 1), commits: [ours] }])
+		);
+		const html = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({ entries, logbooks, builds: [], pullStates: merged, now: NOW, days })
+			)
+		});
+		const win = windowOf(html, 30);
+		const fig = (name: string) => win.split(`<dt>${name}</dt>`)[1]?.split('</div>')[0] ?? '';
+		// the Merged figure says how many are not read, so its change only says it is too soon
+		expect(fig('Merged pull requests')).toContain('<small>of 7 drafts, 4 not read yet; next read');
+		expect(fig('Merged pull requests')).toContain(
+			'<dd><span class="delta">too soon to compare</span></dd>'
+		);
+		expect(fig('Autonomy')).toContain('4 drafts not read yet, too soon to compare');
+		expect(fig('Cost per merged pull request')).toContain(
+			'4 drafts not read yet, too soon to compare'
+		);
+		// the figures on drafts compare
+		expect(fig('Cost per pull request')).toContain('the same');
+		expect(fig('Cost per pull request')).not.toContain('to compare');
+	});
+
+	it('says nothing was spent before in place of a change in what was lost, when the window before spent nothing', () => {
+		const entries = [
+			line('9', ago(40, 30), 0),
+			line('3', ago(6, 10), 4, { refused: ['Bash: curl https://x'] })
+		];
+		const html = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries,
+					logbooks: BOOKS,
+					builds: BUILDS,
+					pullStates: STATES,
+					now: NOW,
+					days
+				})
+			)
+		});
+		const win = windowOf(html, 30);
+		expect(win).toContain(
+			'<p class="since"><span class="delta">nothing spent the 30 days before</span></p>'
+		);
+		expect(win).not.toContain('of spend then');
+		expect(win).toContain(
+			'<span class="what">Builds that failed, were handed back or were stopped</span><span class="amount"><b>$4.00</b> <small>1 Build</small></span><span class="share" title="Of $4.00 spent in the window">100% of spend</span><span class="delta">nothing spent the 30 days before</span>'
+		);
+	});
+
+	it('groups the Builds that did not land by reason, each reason with its Builds linked to their Logbooks', () => {
+		const builds = [
+			build('5', 'failed', ago(5), { reason: 'git commit failed: the index is locked' }),
+			build('6', 'failed', ago(4), { reason: 'git commit failed: the index is locked' }),
+			build('7', 'handedBack', ago(3), { reason: '' })
+		];
+		const entries = [line('5', ago(5, 5), 3), line('6', ago(4, 5), 1), line('7', ago(3, 5), 2)];
+		const html = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries,
+					logbooks: new Map(),
+					builds,
+					pullStates: new Map(),
+					now: NOW,
+					days
+				})
+			)
+		});
+		const win = windowOf(html, 7);
+		expect(win).toContain(
+			'<li class="reason"><span class="why">Failed: git commit failed: the index is locked <span class="said">2 Builds</span></span><b>$4.00</b><ul class="builds"><li><a class="open" href="/features/5">#5 Feature 5</a> <small>$3.00</small></li><li><a class="open" href="/features/6">#6 Feature 6</a> <small>$1.00</small></li></ul></li>'
+		);
+		expect(win).toContain(
+			'<span class="why">Handed back: no reason recorded <span class="said">1 Build</span></span><b>$2.00</b>'
+		);
+		// the costliest reason first
+		expect(win.indexOf('the index is locked')).toBeLessThan(win.indexOf('no reason recorded'));
+	});
+
+	it('names a Feature by the title the page knows where its Builds recorded none', () => {
+		const html = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries: ENTRIES,
+					logbooks: new Map([
+						[
+							'3',
+							[
+								claim('3', ago(6)),
+								{ at: ago(6, 1), feature: '3', kind: 'setup', command: 'npm ci', ok: false }
+							]
+						]
+					]),
+					builds: BUILDS.map((b) => ({ ...b, title: null })),
+					pullStates: STATES,
+					now: NOW,
+					days,
+					titles: new Map([['3', 'Saved views']])
+				})
+			)
+		});
+		const win = windowOf(html, 30);
+		expect(win).toContain(
+			'<a class="open" href="/features/3">#3 Saved views</a> <small>$4.00</small>'
+		);
+		expect(win).toContain(
+			'<code>npm ci</code> <span class="said">failed 1 time</span> <a class="open" href="/features/3">#3 Saved views</a>'
+		);
+	});
+
+	it('opens the rest of a long row in place, a fold that keeps its key across a swap', () => {
+		// twelve Features, each with a fix round on a Build that opened its draft
+		const feats = Array.from({ length: 12 }, (_, i) => String(40 + i));
+		const entries = feats.map((f, i) => line(f, ago(2, i), 1 + i / 100, { step: 'fix' }));
+		const builds = feats.map((f) => build(f, 'draftOpened', ago(3)));
+		const html = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries,
+					logbooks: new Map(),
+					builds,
+					pullStates: null,
+					now: NOW,
+					days
+				})
+			)
+		});
+		const row =
+			windowOf(html, 7).split('id="lost-7-fix-rounds"')[1]?.split('</div></details>')[0] ?? '';
+		const shown = row.split('<details class="rest"')[0] ?? '';
+		expect(shown.match(/<li>/g)).toHaveLength(8);
+		expect(row).toContain(
+			'<details class="rest" data-key="lost-7-fix-rounds-more"><summary data-fold="lost-7-fix-rounds-more">and 4 more</summary><ul class="items"><li>'
+		);
+		expect(row.split('<details class="rest"')[1]?.match(/<li>/g)).toHaveLength(4);
+		expect(html).not.toContain('<li class="meta">and');
 	});
 
 	it('leads with both costs, the merged one over all the spend', () => {
