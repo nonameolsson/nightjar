@@ -68,6 +68,8 @@ export type Settled =
 			readonly window: PauseWindow | null;
 			readonly fill: number | null;
 			readonly reserve?: number;
+			// true where paid overage itself is used up or refused (a rejected `rateLimitType` `overage`), which `useOverage` cannot go past
+			readonly overageUsedUp?: true;
 	  }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
@@ -196,7 +198,15 @@ export function settle(line: unknown, allowApiKey: boolean, useOverage = false):
 			return useOverage ? null : { kind: 'rate-limited', resetsAt, limit: 'overage', window, fill };
 		}
 		if (event.status !== 'rejected') return null;
-		return { kind: 'rate-limited', resetsAt, limit: event.limit, window, fill };
+		return {
+			kind: 'rate-limited',
+			resetsAt,
+			limit: event.limit,
+			window,
+			fill,
+			// a refusal of paid overage itself: nothing is left past the plan, whatever the person allows
+			...(event.limit === 'overage' ? { overageUsedUp: true as const } : {})
+		};
 	}
 	if (line.type !== 'result') return null;
 	const costUsd = typeof line.total_cost_usd === 'number' ? line.total_cost_usd : 0;

@@ -74,6 +74,19 @@ describe('pauseWords', () => {
 		);
 	});
 
+	it('says paid overage that is itself used up without offering useOverage, which cannot go past it', () => {
+		const words = pauseWords(
+			pause({ limit: 'overage', window: null, fill: null, overageUsedUp: true }),
+			NOW,
+			'UTC'
+		);
+		expect(words).toContain(
+			"Your Claude login's plan limit is used up, and so is the paid overage it may spend past the plan, or the plan allows none. Nothing is left to spend until the window resets, and useOverage cannot change that."
+		);
+		expect(words).not.toContain('set useOverage to true');
+		expect(words).toContain('It resets at 14:50 (in 2 h 55 min), and the run goes on then.');
+	});
+
 	it('says a Pause on the Usage reserve as the reserve, with the fill, what the person keeps and the day and time it goes on', () => {
 		const words = pauseWords(
 			pause({

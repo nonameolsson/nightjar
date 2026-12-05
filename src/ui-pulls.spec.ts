@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import type { OpenPull, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -24,6 +25,8 @@ import {
 } from './ui-pulls.js';
 import { readUpcoming, shareOpenPulls, TRACKER_EVERY_MS, type TrackerLists } from './ui-tracker.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 let root: string;
 let ui: Ui | null;
 beforeEach(() => {

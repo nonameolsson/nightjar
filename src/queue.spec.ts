@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fileLoginPauses } from './login-pause.js';
+import { pauseWords } from './limit.js';
 import {
 	featureMarker,
 	featureOfBody,
@@ -1425,13 +1426,26 @@ describe('queue with several Slots', () => {
 					'paused: Your weekly usage is at 80%, you keep 20%: that is your Usage reserve.'
 				);
 				expect(w.lines[0]).toContain('It resets at Sun 1 Nov 11:00');
+				// the status keeps the reserve, so a client's words say "you keep 20%", not "you keep the rest"
 				expect(w.doing.at(-1)).toMatchObject({
 					kind: 'paused',
 					limit: 'reserve',
 					window: 'weekly',
 					fill: 80,
+					reserve: 20,
 					until: at(3000).toISOString()
 				});
+				const held = w.doing.at(-1);
+				if (held?.kind !== 'paused') throw new Error('not paused');
+				const data = {
+					limit: held.limit ?? 'reserve',
+					window: held.window ?? null,
+					fill: held.fill ?? null,
+					reserve: held.reserve ?? null,
+					reset: held.reset ?? null,
+					work: null
+				};
+				expect(pauseWords(data, c.now())).toContain('you keep 20%');
 				// the whole wait, with no Session started to look again
 				expect(s.naps.map((n) => n.ms)).toEqual([at(3000).getTime() - at(10).getTime()]);
 

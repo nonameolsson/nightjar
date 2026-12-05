@@ -17,6 +17,8 @@ export interface LimitFacts {
 	readonly usd?: number;
 	// the Usage reserve in percent, on a Pause on the reserve: what the person keeps of the window
 	readonly reserve?: number;
+	// true on a Pause on overage whose paid overage is itself used up or refused (a rejected `rateLimitType` `overage`): `useOverage` cannot go past it, and the run waits for the reset
+	readonly overageUsedUp?: boolean;
 }
 
 // The daily limit's Pause: no window, no fill. Its amount and its reset (the next local midnight) are added where the Pause is settled.
@@ -136,6 +138,8 @@ export interface PauseData {
 	readonly usd?: number | null;
 	// the Usage reserve in percent, on a Pause on the reserve; a file from before Nightjar wrote it has none
 	readonly reserve?: number | null;
+	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; a file from before Nightjar wrote it has none
+	readonly overageUsedUp?: boolean | null;
 }
 
 const NAMES: Readonly<Record<PauseWindow, string>> = {
@@ -210,8 +214,9 @@ const limitWords = ({
 	window,
 	fill,
 	usd,
-	reserve
-}: Pick<PauseData, 'limit' | 'window' | 'fill' | 'usd' | 'reserve'>): string => {
+	reserve,
+	overageUsedUp
+}: Pick<PauseData, 'limit' | 'window' | 'fill' | 'usd' | 'reserve' | 'overageUsedUp'>): string => {
 	const used = fill !== null && fill < 100 ? ` The window was ${String(fill)}% used.` : '';
 	switch (limit) {
 		case 'daily': {
@@ -219,6 +224,8 @@ const limitWords = ({
 			return `Your daily limit for this repo${amount} was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it.`;
 		}
 		case 'overage': {
+			if (overageUsedUp === true)
+				return "Your Claude login's plan limit is used up, and so is the paid overage it may spend past the plan, or the plan allows none. Nothing is left to spend until the window resets, and useOverage cannot change that. It is your Claude login's, so your own use of Claude spends against it too.";
 			return "Your Claude login's plan limit is used up, and going on would spend past your plan into paid overage, which is billed. Nightjar pauses instead; set useOverage to true in your own config to allow it. It is your Claude login's, so your own use of Claude spends against it too.";
 		}
 		case 'reserve': {

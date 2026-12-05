@@ -1909,11 +1909,17 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	);
 }
 
-// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of a window that is nearly full, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
+// The heading of a notice: a Pause, the run already spending past its plan, or a window nearly full.
+const noticeName = (b: RunBanner): string => {
+	if (b.kind === 'pause') return 'Paused';
+	return b.overage === true ? 'Past your plan' : 'Nearly at a limit';
+};
+
+// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
 function todayBanners(banners: readonly RunBanner[]): string {
 	return banners
 		.map((b) => {
-			const name = b.kind === 'pause' ? 'Paused' : 'Nearly at a limit';
+			const name = noticeName(b);
 			return `<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="mark"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
 		})
 		.join('');

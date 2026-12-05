@@ -354,6 +354,7 @@ describe('readRun', () => {
 			expect(runBanners(read, at, 'UTC')).toEqual([
 				{
 					kind: 'warning',
+					overage: true,
 					text: "Spending past your plan into paid overage, as useOverage in your own config allows. Claude's five-hour usage limit resets at 15:00. Read 10 min ago."
 				}
 			]);

@@ -29,6 +29,8 @@ export interface RunPause {
 	readonly usd?: number;
 	// the Usage reserve in percent, on a Pause on the reserve; left out of any other Pause and of a file from before Nightjar wrote it
 	readonly reserve?: number;
+	// true on a Pause on overage whose paid overage is itself used up or refused, which `useOverage` cannot go past; left out of any other Pause
+	readonly overageUsedUp?: boolean;
 }
 
 // Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
@@ -62,7 +64,8 @@ export function lifeOf(view: FactoryView): RunLife {
 				reset: pause?.reset ?? null,
 				work: pause?.work ?? null,
 				...(typeof pause?.usd === 'number' ? { usd: pause.usd } : {}),
-				...(typeof pause?.reserve === 'number' ? { reserve: pause.reserve } : {})
+				...(typeof pause?.reserve === 'number' ? { reserve: pause.reserve } : {}),
+				...(pause?.overageUsedUp === true ? { overageUsedUp: true } : {})
 			}
 		};
 	return { state: own, wroteAt };
@@ -80,7 +83,8 @@ export function loginPauseOfView(view: FactoryView): RunPause | null {
 		fill: stored.fill,
 		reset: stored.reset,
 		work: null,
-		...(stored.reserve === undefined ? {} : { reserve: stored.reserve })
+		...(stored.reserve === undefined ? {} : { reserve: stored.reserve }),
+		...(stored.overageUsedUp === true ? { overageUsedUp: true } : {})
 	};
 }
 
@@ -109,6 +113,8 @@ export const spendingOverageOf = (value: unknown): LimitWarning | null =>
 // One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, or the run spends past the plan, and it goes on).
 export interface RunBanner {
 	readonly kind: 'pause' | 'warning';
+	// true on the warning that the run already spends past the plan into paid overage, which `useOverage` allows; left out of a window nearly full and of a Pause, so a client can head it apart
+	readonly overage?: true;
 	// in Nightjar's words, ending in a full stop; the times are in the client's local time
 	readonly text: string;
 }
@@ -124,7 +130,8 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 				reset: pause.reset,
 				work: pause.work,
 				...(pause.usd === undefined ? {} : { usd: pause.usd }),
-				...(pause.reserve === undefined ? {} : { reserve: pause.reserve })
+				...(pause.reserve === undefined ? {} : { reserve: pause.reserve }),
+				...(pause.overageUsedUp === true ? { overageUsedUp: true } : {})
 			},
 			now,
 			zone
@@ -159,7 +166,7 @@ export function runBanners(
 		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
 	const over = read.spendingOverage ?? null;
 	if (over !== null && overageStands(over, now))
-		banners.push({ kind: 'warning', text: overageWords(over, now, zone) });
+		banners.push({ kind: 'warning', overage: true, text: overageWords(over, now, zone) });
 	for (const warning of read.warnings) {
 		// a window that has reset has no reading to warn by
 		if (warning.resetsAt !== null && warning.resetsAt * 1000 <= now.getTime()) continue;

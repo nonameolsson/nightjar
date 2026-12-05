@@ -84,7 +84,13 @@ function pauseOfLogin(stored: LoginPause, now: Date): Pause {
 	return {
 		why: pauseWords(loginPauseData(stored), now),
 		...(stored.reset === null ? {} : { resetsAt: Date.parse(stored.reset) / 1000 }),
-		limit: { limit: stored.limit, window: stored.window, fill: stored.fill }
+		limit: {
+			limit: stored.limit,
+			window: stored.window,
+			fill: stored.fill,
+			...(stored.reserve === undefined ? {} : { reserve: stored.reserve }),
+			...(stored.overageUsedUp === true ? { overageUsedUp: true } : {})
+		}
 	};
 }
 

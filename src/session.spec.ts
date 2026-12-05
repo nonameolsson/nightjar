@@ -245,7 +245,13 @@ describe('settle', () => {
 		expect(settle(refused, false, true)).toBeNull();
 		// the paid overage itself refused is the end of it, whatever the person allows
 		const spent = limitLine({ status: 'rejected', rateLimitType: 'overage', resetsAt: 1793390400 });
-		expect(settle(spent, false, true)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
+		expect(settle(spent, false, true)).toMatchObject({
+			kind: 'rate-limited',
+			limit: 'overage',
+			overageUsedUp: true
+		});
+		// a move into overage is not used up: useOverage would let it go on
+		expect(settle(using, false)).not.toHaveProperty('overageUsedUp');
 	});
 
 	it('reads the limit events that say the login moves into paid overage', () => {

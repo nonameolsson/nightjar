@@ -18,6 +18,8 @@ export interface LoginPause {
 	readonly fill: number | null;
 	// the Usage reserve in percent, on a Pause on the reserve; a file from before Nightjar wrote it has none
 	readonly reserve?: number;
+	// true on a Pause on overage whose paid overage is itself used up or refused; a file from before Nightjar wrote it has none
+	readonly overageUsedUp?: boolean;
 	// the limit's own reset, an ISO time; null where it gave none
 	readonly reset: string | null;
 	// when the Pause is forgotten and a run goes on: the reset, else a look later (an ISO time)
@@ -59,6 +61,7 @@ function parse(value: unknown): LoginPause | null {
 		window: v.window === 'fiveHour' || v.window === 'weekly' ? v.window : null,
 		fill: typeof v.fill === 'number' ? v.fill : null,
 		...(typeof v.reserve === 'number' ? { reserve: v.reserve } : {}),
+		...(v.overageUsedUp === true ? { overageUsedUp: true } : {}),
 		reset: iso(v.reset),
 		until,
 		at: iso(v.at) ?? until
@@ -121,6 +124,7 @@ export function loginPauseOf(
 		window: facts.window,
 		fill: facts.fill,
 		...(facts.reserve === undefined ? {} : { reserve: facts.reserve }),
+		...(facts.overageUsedUp === true ? { overageUsedUp: true } : {}),
 		reset: reset === null ? null : reset.toISOString(),
 		until: (ahead ? reset : new Date(now.getTime() + lookMs)).toISOString(),
 		at: now.toISOString()
@@ -152,6 +156,7 @@ export const loginPauseData = (pause: LoginPause): PauseData => ({
 	window: pause.window,
 	fill: pause.fill,
 	...(pause.reserve === undefined ? {} : { reserve: pause.reserve }),
+	...(pause.overageUsedUp === true ? { overageUsedUp: true } : {}),
 	reset: pause.reset,
 	work: null
 });

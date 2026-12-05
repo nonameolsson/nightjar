@@ -21,9 +21,18 @@ function repo(withFactory: boolean): string {
 	return root;
 }
 
-function watching(root: string) {
+// A Claude login's folder of the spec's own, made or not yet; `XDG_CONFIG_HOME` keeps the person's own config.json, which may pick a profile, out of it.
+function login(made: boolean): { readonly folder: string; readonly env: Record<string, string> } {
+	const home = mkdtempSync(join(tmpdir(), 'nightjar-watch-login-'));
+	roots.push(home);
+	const folder = join(home, 'claude');
+	if (made) mkdirSync(folder);
+	return { folder, env: { CLAUDE_CONFIG_DIR: folder, XDG_CONFIG_HOME: home } };
+}
+
+function watching(root: string, env: Record<string, string> = login(true).env) {
 	const looks = { count: 0 };
-	const watch = watchFactory(root, () => (looks.count += 1));
+	const watch = watchFactory(root, () => (looks.count += 1), env);
 	watches.push(watch);
 	return { looks, watch };
 }
@@ -64,6 +73,48 @@ describe('watchFactory', () => {
 		writeFileSync(join(root, '.factory', 'status.json'), '1');
 		await vi.waitFor(() => expect(looks.count).toBeGreaterThan(before), { timeout: 1000 });
 	}, 15_000);
+
+	describe("the Claude login's Pause file", () => {
+		const PAUSE = 'nightjar-pause.json';
+
+		it('looks within a second of the Pause file being written, and again of it being removed', async () => {
+			const { folder, env } = login(true);
+			const { looks } = watching(repo(true), env);
+			await sleep(300);
+			writeFileSync(join(folder, PAUSE), '{}');
+			await vi.waitFor(() => expect(looks.count).toBeGreaterThan(0), { timeout: 1000 });
+			await sleep(200);
+			const before = looks.count;
+			rmSync(join(folder, PAUSE));
+			await vi.waitFor(() => expect(looks.count).toBeGreaterThan(before), { timeout: 1000 });
+		});
+
+		it('brings no look for another file in the login folder, which holds much besides the Pause', async () => {
+			const { folder, env } = login(true);
+			const { looks } = watching(repo(true), env);
+			// a late event for the folders the spec just made is not what this spec is about
+			await sleep(500);
+			const before = looks.count;
+			writeFileSync(join(folder, 'settings.json'), '{}');
+			writeFileSync(join(folder, 'history.jsonl'), '1');
+			// well before the slow look at two seconds
+			await sleep(800);
+			expect(looks.count).toBe(before);
+		});
+
+		it('starts watching the login folder once it appears, by the slow look', async () => {
+			const { folder, env } = login(false);
+			const { looks } = watching(repo(true), env);
+			await vi.waitFor(() => expect(looks.count).toBe(1), { timeout: 4000 });
+			mkdirSync(folder);
+			// the next slow look starts the watch, so a write after it is seen well before the one after
+			await vi.waitFor(() => expect(looks.count).toBeGreaterThanOrEqual(2), { timeout: 4000 });
+			await sleep(100);
+			const before = looks.count;
+			writeFileSync(join(folder, PAUSE), '{}');
+			await vi.waitFor(() => expect(looks.count).toBeGreaterThan(before), { timeout: 1000 });
+		}, 15_000);
+	});
 
 	it('looks no more after close, for a file change or the slow look, and closes twice without a fault', async () => {
 		const root = repo(true);

@@ -281,6 +281,21 @@ describe('Today', () => {
 			expect(words).toContain('Spending past your plan into paid overage');
 			expect(todayOf(html)).toContain(escapeHtml(words));
 			expect(todayOf(html)).not.toContain('data-notice="pause"');
+			// the run is already past its plan, so it is not headed as nearly at a limit
+			expect(todayOf(html)).toContain('aria-label="Past your plan"');
+			expect(todayOf(html)).toContain('<b>Past your plan.</b>');
+			expect(todayOf(html)).not.toContain('Nearly at a limit');
+		});
+
+		it('heads a window nearly full as nearly at a limit, not as past the plan', async () => {
+			status().limitRead({
+				window: 'weekly',
+				fill: 82,
+				resetsAt: Math.floor(at.getTime() / 1000) + 2 * 24 * 3600
+			});
+			const today = todayOf(await page());
+			expect(today).toContain('<b>Nearly at a limit.</b>');
+			expect(today).not.toContain('Past your plan');
 		});
 
 		it('puts the Pause before the warning when both stand', async () => {

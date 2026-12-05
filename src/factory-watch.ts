@@ -1,5 +1,5 @@
 // The one watch of a repo's .factory/ and of its Claude login's Pause, which `nightjar ui` and `watchRun` (src/run.ts) share (docs/adr/0015).
-import { watch as fsWatch, type FSWatcher } from 'node:fs';
+import { statSync, watch as fsWatch, type FSWatcher } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { Env } from './git.js';
 import { readerPausePath } from './login-pause.js';
@@ -48,12 +48,27 @@ export function watchFactory(root: string, look: () => void, env: Env = process.
 		}
 	};
 
-	// The login's folder holds much besides the Pause, so only a change to its file brings a look.
+	// The Pause file as it stands: its time and size, or none
+	const signature = (): string => {
+		try {
+			const s = statSync(pausePath);
+			return `${String(s.mtimeMs)}:${String(s.size)}`;
+		} catch {
+			return 'none';
+		}
+	};
+	let seen = signature();
+
+	// The login's folder holds much besides the Pause, so only a change to its file brings a look. An event that names no file (as macOS gives at times) brings one only when the Pause file changed since the last look.
 	const startLogin = (): FSWatcher | null => {
 		try {
 			const name = basename(pausePath);
 			const started = fsWatch(dirname(pausePath), (_event, file) => {
-				if (file === null || file === name) soon();
+				if (file !== null && file !== name) return;
+				const now = signature();
+				if (file === null && now === seen) return;
+				seen = now;
+				soon();
 			});
 			return guard(started, () => {
 				if (login === started) login = null;
