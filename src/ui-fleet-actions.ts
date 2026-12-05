@@ -113,6 +113,25 @@ function holdsSlot(root: string, feature: ItemId, alive?: (pid: number) => boole
 	}
 }
 
+// The repos among `roots` whose Builds hold the Feature: the row Give the Go was pressed on belongs to one of them, and its run is the one to wake. With none that does, the first of `roots`, the Home repo.
+export function wakeRoots(
+	roots: readonly string[],
+	feature: ItemId,
+	alive?: (pid: number) => boolean
+): string[] {
+	const all = [...new Set(roots)];
+	const found = all.filter((root) => {
+		try {
+			const view = readFactory(root, alive === undefined ? {} : { alive });
+			return buildViews(view).some((b) => b.build.feature === feature);
+		} catch {
+			return false;
+		}
+	});
+	const home = all[0];
+	return found.length > 0 || home === undefined ? found : [home];
+}
+
 export interface StopAnswer {
 	readonly status: number;
 	readonly body: { readonly ok: boolean; readonly why?: string };

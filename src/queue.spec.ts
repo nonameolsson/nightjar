@@ -36,6 +36,7 @@ import {
 	queue,
 	slotSay,
 	takeInStranded,
+	wakeSource,
 	type PortEnv,
 	type QueueDeps
 } from './queue.js';
@@ -223,6 +224,32 @@ describe('queue --watch', () => {
 		const w = world();
 		await queue({ ...w.deps, pollMs: 45_000 }, false);
 		expect(w.sleeps).toEqual([45_000, 45_000]);
+	});
+
+	describe('a wake from the page', () => {
+		it('ends the idle wait, and several wakes cause one poll', async () => {
+			const w = world();
+			const wake = wakeSource();
+			await queue(
+				{
+					...w.deps,
+					wake,
+					// a sleep that ends only on its signal: the first is woken twice, the second stops the run
+					sleep: (ms, signal) => {
+						w.sleeps.push(ms);
+						return new Promise<void>((done) => {
+							signal?.addEventListener('abort', () => done());
+							if (w.sleeps.length === 1) {
+								wake.fire();
+								wake.fire();
+							} else w.stop.abort();
+						});
+					}
+				},
+				false
+			);
+			expect(w.sleeps).toEqual([120_000, 120_000]);
+		});
 	});
 
 	// a paused build that had commits to push ends as a pull request, with the pause beside it
