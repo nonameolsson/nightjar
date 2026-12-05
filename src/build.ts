@@ -161,6 +161,7 @@ import {
 	takeBranch,
 	type OpenBaseWorktree,
 	type OpenWorktree,
+	type TicketAssumptions,
 	type TakeOf,
 	type Worktree
 } from './worktree.js';
@@ -1719,7 +1720,8 @@ class FeatureRun {
 					sessionId,
 					got.summary,
 					got.costUsd + earlierUsd,
-					got.test
+					got.test,
+					got.assumptions
 				);
 		}
 	}
@@ -1928,7 +1930,11 @@ class FeatureRun {
 		this.flaky.splice(flakyBefore);
 		const rounds = fixed.rounds ?? 0;
 		const summary = [got.summary, ...fixed.summaries].join('\n\n');
-		if (!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take))) {
+		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
+		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
+		if (
+			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take, assumptions))
+		) {
 			await this.tree.revert(before);
 			const end = { kind: 'noChange' as const, session };
 			return { ...ran, outcome: 'noChange', rounds, usd: usd(), end };
@@ -2149,7 +2155,8 @@ class FeatureRun {
 		sessionId: string,
 		built: string,
 		cost: number,
-		test?: string
+		test?: string,
+		assumed: readonly string[] = []
 	): Promise<Step> {
 		// the quick command and its Quick rounds, then the check, come first in the fix rounds' own hands, as after every Session
 		const fixed = await this.fixUntilGreen({
@@ -2165,7 +2172,18 @@ class FeatureRun {
 			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
 			return fixed.halt;
 		}
-		if (!(await this.tree.commitTicket(ticket.id, ticket.title, summary, sessionId))) {
+		// the build Session's Assumptions, then each Quick and fix round's in order, an exact repeat kept once
+		const assumptions = [...new Set([...assumed, ...(fixed.assumptions ?? [])])];
+		if (
+			!(await this.tree.commitTicket(
+				ticket.id,
+				ticket.title,
+				summary,
+				sessionId,
+				undefined,
+				assumptions
+			))
+		) {
 			await this.handBackUnchanged(ticket, before, sessionId);
 			return NEXT;
 		}
@@ -2405,7 +2423,10 @@ class FeatureRun {
 				: noteName !== null
 					? noteSentence(noteName)
 					: null);
+		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
+		const assumptions = await this.tree.assumptions();
 		const body = pullBody({
+			assumptions,
 			// the line the Status note opens with at the end of this run
 			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
 			tracker,
@@ -3103,6 +3124,8 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const { limits, check: command } = setup;
 	const allowance = allowanceOf(deps);
 	const summaries: string[] = [];
+	// what the Quick and fix rounds named as their Assumptions, in the order they ran
+	const assumptions: string[] = [];
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'fix';
 	let { spent } = o;
 	// the Quick rounds that began on this piece of work, which its limit counts
@@ -3114,6 +3137,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		const quick = await quickUntilGreen(ctx, { ...o, spent }, quickRounds);
 		({ spent, rounds: quickRounds } = quick);
 		summaries.push(...quick.summaries);
+		assumptions.push(...quick.assumptions);
 		if (quick.halt !== undefined) return { check: NOT_RUN, halt: quick.halt };
 		lead = quickLead(quick, setup.quickCheck);
 		return { check: await deps.runCheck(command, tree.at.folder, envOf(setup)) };
@@ -3124,7 +3148,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	} else {
 		const first = await quickThenCheck();
 		if (first.halt !== undefined) {
-			return { check: first.check, spent, summaries, rounds: 0, halt: first.halt };
+			return { check: first.check, spent, summaries, assumptions, rounds: 0, halt: first.halt };
 		}
 		check = first.check;
 	}
@@ -3146,10 +3170,10 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	// a failure outside the Feature's change may be a flake: the check runs once more before any round is spent
 	const reran = await rerunBeforeFixing(ctx, o, check, judge.split(check).own);
 	if (reran.halt !== undefined) {
-		return { check: reran.check, spent, summaries, rounds, halt: reran.halt };
+		return { check: reran.check, spent, summaries, assumptions, rounds, halt: reran.halt };
 	}
 	if (reran.flaky !== undefined) {
-		return { check: reran.check, spent, summaries, rounds, flaky: reran.flaky };
+		return { check: reran.check, spent, summaries, assumptions, rounds, flaky: reran.flaky };
 	}
 	check = reran.check;
 	await judge.known(check);
@@ -3243,6 +3267,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 				check,
 				spent,
 				summaries,
+				assumptions,
 				rounds,
 				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
 			};
@@ -3258,14 +3283,17 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			work
 		);
 		if (got.kind === 'aborted') {
-			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+			return { check, spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
 		}
 		if (got.kind !== 'fixed') break;
 		summaries.push(got.summary);
+		assumptions.push(...(got.assumptions ?? []));
 		const before = check;
 		// the fix round's own work gets the quick command first, as the work it follows did
 		const after = await quickThenCheck();
-		if (after.halt !== undefined) return { check, spent, summaries, rounds, halt: after.halt };
+		if (after.halt !== undefined) {
+			return { check, spent, summaries, assumptions, rounds, halt: after.halt };
+		}
 		check = after.check;
 		if (judge.passes(check)) return passed(check);
 		// a round that leaves the failure the round before left changed nothing a further round could build on; with Base failures, only the Feature's own tests count
@@ -3276,9 +3304,9 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	}
 	// a stop during the check, which no Session reports
 	if (setup.signal?.aborted === true) {
-		return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+		return { check, spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
 	}
-	if (cause === undefined) return { check, spent, summaries, rounds };
+	if (cause === undefined) return { check, spent, summaries, assumptions, rounds };
 	// the limit that ended the rounds is one value, told alike to the Logbook here and, through the end, to the draft and the Status note
 	const stop: FixStop = { cause, rounds, limit: limits.fixRounds, spent, cap: o.cap };
 	ctx.note({
@@ -3287,7 +3315,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		...(o.ticket === null ? {} : { ticket: o.ticket }),
 		session: o.sessionId
 	});
-	return { check, spent, summaries, rounds, stop };
+	return { check, spent, summaries, assumptions, rounds, stop };
 }
 
 // What the Quick rounds work on: a piece of work's Session, which a Session's work or a fix round has just changed.
@@ -3297,6 +3325,8 @@ type QuickWork = Omit<FixWork, 'check' | 'stepRound'>;
 interface QuickEnd {
 	readonly spent: number;
 	readonly summaries: readonly string[];
+	// the Assumptions the rounds named, in order
+	readonly assumptions: readonly string[];
 	readonly rounds: number;
 	readonly red?: CheckResult;
 	readonly halt?: Halt;
@@ -3308,21 +3338,22 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 	const command = setup.quickCheck;
 	const allowance = allowanceOf(deps);
 	const summaries: string[] = [];
+	const assumptions: string[] = [];
 	// a Step's Quick rounds add to the Step round's cost, as its fix rounds do
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'quick';
 	let { spent } = o;
 	let rounds = had;
-	if (command === undefined) return { spent, summaries, rounds };
+	if (command === undefined) return { spent, summaries, assumptions, rounds };
 	for (;;) {
 		const round = rounds + 1;
 		const quick = await deps.runQuick(command, tree.at.folder, envOf(setup));
 		if (setup.signal?.aborted === true) {
-			return { spent, summaries, rounds, halt: { kind: 'aborted' } };
+			return { spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
 		}
 		// a quick command that could not run is the machine's to mend, not a Session's: the check runs as it would without one
-		if (quick.ok || quick.broken === true) return { spent, summaries, rounds };
+		if (quick.ok || quick.broken === true) return { spent, summaries, assumptions, rounds };
 		// still red after its rounds, out of money or out of time: the check runs anyway, and its fix rounds see this output first
-		const ran = { spent, summaries, rounds, red: quick };
+		const ran = { spent, summaries, assumptions, rounds, red: quick };
 		if (round > QUICK_ROUNDS) return ran;
 		const { usd: budget, enough } = allowance(o.cap, spent);
 		if (!enough) return ran;
@@ -3392,6 +3423,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			return {
 				spent,
 				summaries,
+				assumptions,
 				rounds,
 				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
 			};
@@ -3405,10 +3437,13 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			},
 			work
 		);
-		if (got.kind === 'aborted') return { spent, summaries, rounds, halt: { kind: 'aborted' } };
+		if (got.kind === 'aborted') {
+			return { spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
+		}
 		// a round that gave up leaves the work to the check and its fix rounds
-		if (got.kind !== 'fixed') return { spent, summaries, rounds, red: quick };
+		if (got.kind !== 'fixed') return { spent, summaries, assumptions, rounds, red: quick };
 		summaries.push(got.summary);
+		assumptions.push(...(got.assumptions ?? []));
 	}
 }
 
@@ -4665,7 +4700,25 @@ function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = ha
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
+// The Assumptions section: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
+function assumptionsSection(
+	assumptions: readonly TicketAssumptions[],
+	ref: (id: ItemId) => string,
+	titleOf: (id: ItemId) => string | undefined
+): string | null {
+	const named = assumptions.filter((t) => t.assumptions.length > 0);
+	if (named.length === 0) return null;
+	const each = named.map((t) => {
+		const title = titleOf(t.ticket);
+		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
+		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
+	});
+	return `## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+}
+
 function pullBody(p: {
+	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
+	assumptions: readonly TicketAssumptions[];
 	// the state word and sentence the body opens with, which the Status note opens with too
 	headline: string;
 	tracker: Tracker;
@@ -4713,6 +4766,8 @@ function pullBody(p: {
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
+	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
+	if (assumed !== null) parts.push(assumed);
 	if (p.red?.broken === true) {
 		parts.push(
 			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``

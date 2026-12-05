@@ -156,6 +156,8 @@ export interface FixEnd {
 	readonly check: CheckResult;
 	readonly spent: number;
 	readonly summaries: readonly string[];
+	// the Assumptions a build's Quick and fix rounds named, in the order they ran, exact repeats kept; left out by a stand-in that names none
+	readonly assumptions?: readonly string[];
 	// how many fix rounds ran, one that gave up too; left out by a stand-in that does not count them
 	readonly rounds?: number;
 	readonly halt?: Halt;

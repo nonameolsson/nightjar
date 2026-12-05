@@ -306,12 +306,20 @@ type Outcome<T> = (T | Ended) & {
 
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
-	| { readonly kind: 'built'; readonly summary: string; readonly test?: string }
+	// `assumptions`: the Assumptions the Session named; left out when it named none
+	| {
+			readonly kind: 'built';
+			readonly summary: string;
+			readonly test?: string;
+			readonly assumptions?: readonly string[];
+	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
 
 export type FixOutcome = Outcome<
-	{ readonly kind: 'fixed'; readonly summary: string } | { readonly kind: 'gaveUp' }
+	// `assumptions`: the Assumptions a build's fix or Quick round named; left out when it named none
+	| { readonly kind: 'fixed'; readonly summary: string; readonly assumptions?: readonly string[] }
+	| { readonly kind: 'gaveUp' }
 >;
 
 export type StepOutcome = Outcome<
@@ -486,7 +494,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					? {
 							kind: 'built' as const,
 							summary: answer.summary,
-							...(answer.test === undefined ? {} : { test: answer.test })
+							...(answer.test === undefined ? {} : { test: answer.test }),
+							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
@@ -506,7 +515,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
 			if (req.quick !== undefined) {
-				return quickPrompt(req.round, QUICK_ROUNDS, req.quick, setup.check, req.tail);
+				return quickPrompt(
+					req.round,
+					QUICK_ROUNDS,
+					req.quick,
+					setup.check,
+					req.tail,
+					req.of.kind === 'build'
+				);
 			}
 			if (req.of.kind !== 'pullChecks') {
 				return fixPrompt(
@@ -516,7 +532,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					req.tail,
 					setup.quickCheck,
 					req.outside,
-					req.onBase
+					req.onBase,
+					req.of.kind === 'build'
 				);
 			}
 			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
@@ -572,7 +589,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					const answer = readBuildAnswer(output);
 					if (answer === null) return null;
 					return answer.outcome === 'built'
-						? { kind: 'fixed' as const, summary: answer.summary }
+						? {
+								kind: 'fixed' as const,
+								summary: answer.summary,
+								// only a build's own rounds are told to name them
+								...(req.of.kind !== 'build' || answer.assumptions.length === 0
+									? {}
+									: { assumptions: answer.assumptions })
+							}
 						: { kind: 'gaveUp' as const };
 				}
 				const answer = readStepAnswer(output);

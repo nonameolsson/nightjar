@@ -15,6 +15,7 @@ import {
 	pullFixCommitMessage,
 	reviewCommitMessage,
 	stepCommitMessage,
+	ticketAssumptionsOf,
 	ticketCommitMessage,
 	trailersOf,
 	type CatchUp,
@@ -266,8 +267,18 @@ class MemoryWorktree implements Worktree {
 		return true;
 	}
 
-	commitTicket(id: string, title: string, summary: string, session: string, take?: TakeOf) {
-		const message = ticketCommitMessage(id, title, summary, session, take);
+	assumptions = () =>
+		Promise.resolve(ticketAssumptionsOf(this.folder.commits.map((c) => c.message)));
+
+	commitTicket(
+		id: string,
+		title: string,
+		summary: string,
+		session: string,
+		take?: TakeOf,
+		assumptions: readonly string[] = []
+	) {
+		const message = ticketCommitMessage(id, title, summary, session, take, assumptions);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
 
