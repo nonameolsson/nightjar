@@ -11002,6 +11002,35 @@ describe('Takes', () => {
 		expect(existsSync(join(tree(), 'extra.txt'))).toBe(false);
 	});
 
+	it('keeps each Take’s Assumptions in its own commit: the build’s, then its fix rounds’, with a repeat once', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		world.assumed['2'] = ['Kept the old name.'];
+		world.fixAgent = (req) => ({
+			kind: 'fixed',
+			summary: 'Fixed the lint',
+			assumptions: ['Kept the old name.', 'Put the type in src/a.ts.'],
+			sessionId: req.resume,
+			costUsd: 1
+		});
+		judgeNames(world, 2);
+		// Take 1 is green at once; Take 2 is red, and its fix round makes it green
+		await buildFeature(checksIn(deps(world), [true, false]), setup(world), '1');
+		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
+			['green', 0],
+			['green', 1]
+		]);
+		expect(commitOf2(world)).toContain(
+			'Fixed the lint\n\nAssumptions:\n- Kept the old name.\n- Put the type in src/a.ts.\n\nFactory-Ticket: #2'
+		);
+		expect(commitOf2(world)).toContain('Factory-Take: 2/2');
+		expect(world.trees.keptMessages(side(1))?.[0]).toContain(
+			'Assumptions:\n- Kept the old name.\n\nFactory-Ticket: #2'
+		);
+		// the draft pull request lists the winner's
+		expect(body(world)).toContain('- Put the type in src/a.ts.');
+	});
+
 	it('runs one Take on each model a Takes line lists, in order, and --model wins over the list', async () => {
 		const world = makeWorld();
 		withTakes(world, 'opus, sonnet');
