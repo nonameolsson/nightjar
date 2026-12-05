@@ -492,6 +492,24 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-thinking summary { color: var(--muted); cursor: pointer; font-size: 12px; margin-top: 8px; min-height: 24px; padding: 2px 0; }
 .tx-thinking summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tx-thinking .tx-prose { color: var(--muted); }
+.tx-context h3, .tx-results-list h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
+.tx-prompt summary { cursor: pointer; font-size: 12.5px; min-height: 24px; padding: 2px 0; }
+.tx-prompt summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-prompt .tx-prose { border: 1px solid var(--line); border-radius: 6px; max-height: 24rem; overflow: auto; padding: 8px 10px; }
+.tx-tools { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 4px 0 0; }
+.tx-tools li { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; padding: 0 6px; }
+.tx-results { margin: 16px 0 0; }
+.tx-results [role="tablist"] { border-bottom: 1px solid var(--line); display: flex; gap: 4px; }
+.tx-results [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; min-height: 28px; padding: 2px 10px; }
+.tx-results [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 500; }
+.tx-results [role="tab"]:focus-visible, .tx-results [role="tabpanel"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-results [role="tabpanel"] { max-height: 20rem; overflow: auto; padding: 4px 2px; }
+.tx-results-list { margin: 0; }
+.tx-results-list > li + li { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.tx-results-list h3 small { font-weight: 400; }
+.tx-results-list p { margin: 4px 0 0; }
+.tx-results-list ul { margin: 4px 0 0; padding-inline-start: 18px; }
+.tx-results-list pre { max-height: 14rem; }
 .book { margin: 12px 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }

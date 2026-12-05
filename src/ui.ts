@@ -166,6 +166,8 @@ import { sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
+import { sessionContext, sessionResults } from './session-context.js';
+import { contextHtml, resultsHtml } from './ui-session-context.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -3396,17 +3398,24 @@ function sessionHead(
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}${sits}`;
 }
 
-// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, and `where` which Build and repo it sits in (left out, the header says only what the ledger does).
+// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), and `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none).
 export interface SessionPageOptions {
 	readonly live?: boolean;
 	readonly copy?: string | null;
 	readonly passages?: PassagesOptions;
 	readonly where?: SessionWhere | null;
+	readonly book?: readonly LogbookEntry[];
 }
 
-// The Session's Transcript: the timeline and the pane, which a running Session's page draws again on each push.
-const sessionView = (session: SessionView, passages: PassagesOptions) =>
-	transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id);
+// The Session's context, its Transcript (the timeline and the pane) and the results tab: what a running Session's page draws again on each push.
+const sessionView = (
+	session: SessionView,
+	passages: PassagesOptions,
+	book: readonly LogbookEntry[]
+) =>
+	contextHtml(sessionContext(session.transcript, passages.env)) +
+	transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id) +
+	resultsHtml(sessionResults(book, session.id, passages.env));
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR =
@@ -3420,13 +3429,14 @@ export function sessionPage(
 		live = false,
 		copy = null,
 		passages = { env: {}, check: [] },
-		where = null
+		where = null,
+		book = []
 	}: SessionPageOptions = {}
 ): string {
 	const open =
 		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
 	const head = sessionHead(session, links, live, where);
-	const view = sessionView(session, passages);
+	const view = sessionView(session, passages, book);
 	if (!live)
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
@@ -3465,7 +3475,8 @@ export function sessionUpdate(
 	followed: Followed | null,
 	links: Links = NO_LINKS,
 	passages: PassagesOptions = { env: {}, check: [] },
-	where: SessionWhere | null = null
+	where: SessionWhere | null = null,
+	book: readonly LogbookEntry[] = []
 ): SessionUpdate {
 	if (followed === null) {
 		return {
@@ -3477,7 +3488,7 @@ export function sessionUpdate(
 	const live = followed.state === 'going';
 	return {
 		head: sessionHead(followed.session, links, live, where),
-		view: sessionView(followed.session, passages),
+		view: sessionView(followed.session, passages, book),
 		done: !live
 	};
 }
@@ -4050,6 +4061,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			home: at === o.root
 		});
 	};
+	// The Feature's Logbook, which the results tab reads for the Session's work; empty for a Session that works on no Feature.
+	const bookOf = (at: string, where: SessionWhere): readonly LogbookEntry[] =>
+		where.feature === null ? [] : (fileLogbook(at).read(where.feature) ?? []);
 	const streamSession = (res: ServerResponse, id: string, at = o.root) => {
 		// the step's start is fixed by the first read that finds a build naming the Session
 		let cursor: FollowCursor | null = null;
@@ -4059,11 +4073,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		const render = () => {
 			if (done) return previous;
 			const followed = followSession(at, id, cursor, pidIsAlive);
+			const where = followed === null ? null : whereOf(at, followed);
 			const update = sessionUpdate(
 				followed,
 				linksAt(at),
 				passages,
-				followed === null ? null : whereOf(at, followed)
+				where,
+				where === null ? [] : bookOf(at, where)
 			);
 			if (followed !== null) cursor = followed.cursor;
 			done = update.done;
@@ -4305,13 +4321,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			html(res, followed === null ? 404 : 200, live);
 			let page: string;
 			if (followed === null) page = noSessionPage(id, links);
-			else
+			else {
+				const where = whereOf(at, followed);
 				page = sessionPage(followed.session, links, {
 					live,
 					copy: copyCommandForSession(at, followed.session),
 					passages: passagesOptions(at),
-					where: whereOf(at, followed)
+					where,
+					book: bookOf(at, where)
 				});
+			}
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

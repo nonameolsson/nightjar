@@ -3837,6 +3837,205 @@ describe('nightjar ui Session page', () => {
 		);
 	});
 
+	describe('context and results', () => {
+		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const note = (m: number, entry: Decision & Place, feature = '261') =>
+			fileLogbook(root).write({ at: minute(m), feature, ...entry });
+		const init = { type: 'system', subtype: 'init', tools: ['Read', 'Bash', 'mcp__docs__search'] };
+		const prompt = (content: unknown) => ({ type: 'user', message: { content } });
+		// the context section above the Transcript, and the results tab under it
+		const contextOf = (page: string) =>
+			(page.split('<section class="tx-context"')[1] ?? '').split('</section>')[0] ?? '';
+		const resultsOf = (page: string) =>
+			(page.split('<section class="tx-results"')[1] ?? '').split('</section>')[0] ?? '';
+
+		it('shows the prompt the Session started with, apart from the timeline, and the tools it was allowed', async () => {
+			transcript('sess-1', [
+				init,
+				prompt('Build Ticket #266 <now>.\n\nAcceptance criteria:\n- it shows a prompt'),
+				assistant({ type: 'text', text: 'On it.' })
+			]);
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			const context = contextOf(page);
+			expect(context).toContain('Prompt it was given');
+			expect(context).toContain(`Build Ticket #266 ${escapeHtml('<now>')}.`);
+			expect(context).toContain('- it shows a prompt');
+			expect(context).toContain('<li><code>Read</code></li>');
+			expect(context).toContain('<li><code>mcp__docs__search</code></li>');
+			// it stays a fold that a live push keeps open, and is no part of the timeline or the pane
+			expect(context).toContain('<details class="tx-prompt" data-key="context-prompt">');
+			expect(timelineOf(page)).not.toContain('Acceptance criteria');
+			expect(paneOf(page)).not.toContain('Acceptance criteria');
+			// it comes before the Transcript
+			expect(page.indexOf('class="tx-context"')).toBeLessThan(page.indexOf('class="tx-view"'));
+		});
+
+		it('hides a secret in the prompt and the tools, by its shape and by the variable it came from, in the page the server draws', async () => {
+			const token = `ghp_${'b'.repeat(30)}`;
+			transcript('sess-1', [
+				{ ...init, tools: ['Read', 'hunter2xyz'] },
+				prompt(`Use ${token} and hunter2xyz`),
+				assistant({ type: 'text', text: 'ok' })
+			]);
+			logged({ step: 'build', outcome: 'built' });
+			ui = await startUi({
+				root,
+				port: 0,
+				now: () => at,
+				alive: () => alive,
+				env: { DEPLOY_KEY: 'hunter2xyz' }
+			});
+			const page = (await get('/sessions/sess-1')).text;
+			expect(contextOf(page)).toContain(
+				'Use [secret hidden: a GitHub token] and [secret hidden: $DEPLOY_KEY]'
+			);
+			expect(page).not.toContain(token);
+			expect(page).not.toContain('hunter2xyz');
+		});
+
+		it('says so where the Transcript holds no prompt or tools', async () => {
+			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			expect(contextOf((await get('/sessions/sess-1')).text)).toContain(
+				'The Transcript holds neither the prompt this Session was given nor its tools.'
+			);
+		});
+
+		it('shows the red checks with their gate reports, a Flake re-run and the Quick command, for this Session’s work only', async () => {
+			transcript('sess-1', [init, prompt('go'), assistant({ type: 'text', text: 'built' })]);
+			transcript('sess-2', [init, prompt('go'), assistant({ type: 'text', text: 'built' })]);
+			logged({ step: 'build', outcome: 'built' });
+			logged({ session: 'sess-2', ticket: '267', step: 'build', outcome: 'built' });
+			note(-5, {
+				kind: 'quickRed',
+				ticket: '266',
+				session: 'sess-1',
+				command: 'npm run typecheck',
+				report: 'TS2322: <T> is not assignable',
+				round: 1,
+				rounds: 2
+			});
+			note(-4, {
+				kind: 'checkRed',
+				ticket: '266',
+				session: 'sess-1',
+				report: 'FAIL src/a.spec.ts\n  expected 1, got 2',
+				round: 1,
+				rounds: 3
+			});
+			note(-3, { kind: 'flaky', ticket: '266', session: 'sess-1', tests: ['a > flaky one'] });
+			note(-2, {
+				kind: 'checkRed',
+				ticket: '267',
+				session: 'sess-2',
+				report: 'the other Ticket’s report',
+				round: 1,
+				rounds: 3
+			});
+			// a decision about no Session is no result of any
+			note(-1, { kind: 'ticketBuilt', ticket: '266', commit: 'abc' });
+			await open();
+			const first = resultsOf((await get('/sessions/sess-1')).text);
+			expect(first).toContain('role="tab" id="results-tab" aria-selected="true"');
+			expect(first).toContain('Results <small>3</small>');
+			expect(first).toContain('Quick command failed');
+			expect(first).toContain('<code>npm run typecheck</code>');
+			expect(first).toContain(`TS2322: ${escapeHtml('<T>')} is not assignable`);
+			expect(first).not.toContain('<T>');
+			expect(first).toContain('Check red <small>fix round 1 of 3</small>');
+			expect(first).toContain('FAIL src/a.spec.ts\n  expected 1, got 2');
+			expect(first).toContain('Flake re-run');
+			expect(first).toContain(`<code>a ${escapeHtml('>')} flaky one</code>`);
+			expect(first).not.toContain('the other Ticket’s report');
+			// the results come after the Transcript
+			const page = (await get('/sessions/sess-1')).text;
+			expect(page.indexOf('class="tx-view"')).toBeLessThan(page.indexOf('class="tx-results"'));
+			const second = resultsOf((await get('/sessions/sess-2')).text);
+			expect(second).toContain('Results <small>1</small>');
+			expect(second).toContain('the other Ticket’s report');
+			expect(second).not.toContain('FAIL src/a.spec.ts');
+		});
+
+		it('says so in the tab when the Session has no result, with a Logbook or without one', async () => {
+			transcript('sess-1', [init, prompt('go'), assistant({ type: 'text', text: 'built' })]);
+			logged({ step: 'build', outcome: 'built' });
+			await open();
+			const none =
+				'The Logbook holds no red check, Flake re-run or Quick command result for this Session’s work.';
+			expect(resultsOf((await get('/sessions/sess-1')).text)).toContain(none);
+			note(-1, { kind: 'ticketBuilt', ticket: '266', commit: 'abc' });
+			const empty = resultsOf((await get('/sessions/sess-1')).text);
+			expect(empty).toContain(none);
+			expect(empty).toContain('Results <small>0</small>');
+		});
+
+		it('hides a secret in a gate report', async () => {
+			transcript('sess-1', [init, prompt('go'), assistant({ type: 'text', text: 'built' })]);
+			logged({ step: 'build', outcome: 'built' });
+			note(-1, {
+				kind: 'checkRed',
+				ticket: '266',
+				session: 'sess-1',
+				report: 'env printed hunter2xyz',
+				round: 1,
+				rounds: 1
+			});
+			ui = await startUi({
+				root,
+				port: 0,
+				now: () => at,
+				alive: () => alive,
+				env: { DEPLOY_KEY: 'hunter2xyz' }
+			});
+			const page = (await get('/sessions/sess-1')).text;
+			expect(resultsOf(page)).toContain('env printed [secret hidden: $DEPLOY_KEY]');
+			expect(page).not.toContain('hunter2xyz');
+		});
+
+		it('draws them from a given Logbook, and none from a page given no Logbook', () => {
+			transcript('sess-1', [init, prompt('go'), assistant({ type: 'text', text: 'built' })]);
+			logged({ step: 'build', outcome: 'built' });
+			const found = readSession(root, 'sess-1');
+			if (found === null) throw new Error('no transcript for sess-1');
+			const book = [
+				{
+					at: minute(0),
+					feature: '261',
+					kind: 'checkRed' as const,
+					report: 'red',
+					round: 2,
+					rounds: 3,
+					session: 'sess-1'
+				}
+			];
+			expect(resultsOf(sessionPage(found, NO_LINKS, { book }))).toContain(
+				'Check red <small>fix round 2 of 3</small>'
+			);
+			expect(resultsOf(sessionPage(found))).toContain('Results <small>0</small>');
+		});
+
+		it('gives a Session with no Passage its context and its results too', async () => {
+			transcript('sess-1', [init, prompt('go')]);
+			logged({ step: 'build', outcome: 'built' });
+			note(-1, {
+				kind: 'checkRed',
+				ticket: '266',
+				session: 'sess-1',
+				report: 'red',
+				round: 1,
+				rounds: 1
+			});
+			await open();
+			const page = (await get('/sessions/sess-1')).text;
+			expect(page).toContain('The Transcript has nothing to show yet.');
+			expect(contextOf(page)).toContain('<li><code>Bash</code></li>');
+			expect(resultsOf(page)).toContain('Check red');
+		});
+	});
+
 	describe('where it sits', () => {
 		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
 		const note = (m: number, entry: Decision & Place) =>
@@ -4221,7 +4420,9 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
 			// the Transcript, in a box the stream fills again and marked live, with Follow under it
-			expect(page).toContain('<div id="session-view" class="live"><div class="tx-view">');
+			expect(page).toMatch(
+				/<div id="session-view" class="live"><section class="tx-context".*<\/section><div class="tx-view">/s
+			);
 			expect(page).toContain('<li id="passage-1" class="tx-passage">');
 			expect(page).toContain(
 				'<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>'
