@@ -120,7 +120,13 @@ import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
 import { byModel } from './build-cost.js';
-import { modelsOf, type Allowance, type LogEntry, type ModelUsage, type Spend } from './spend.js';
+import {
+	sessionFactsOf,
+	type Allowance,
+	type LogEntry,
+	type ModelUsage,
+	type Spend
+} from './spend.js';
 import type { Doing, StatusReport, TicketProgress } from './status.js';
 import { dollars, tokensText } from './view-text.js';
 import {
@@ -1527,7 +1533,7 @@ class FeatureRun {
 			work,
 			usd: entry.costUsd,
 			...(stepRound === undefined ? {} : { stepRound }),
-			...modelsOf(entry)
+			...sessionFactsOf(entry)
 		});
 		const at = this.deps.now();
 		this.deps.spend.record({
@@ -1682,7 +1688,7 @@ class FeatureRun {
 			step: 'build' as const,
 			session: sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got)
+			...sessionFactsOf(got)
 		};
 
 		switch (got.kind) {
@@ -1763,7 +1769,7 @@ class FeatureRun {
 					step: 'build',
 					session: failed.sessionId,
 					costUsd: failed.costUsd,
-					...modelsOf(failed),
+					...sessionFactsOf(failed),
 					outcome: `failed: ${failed.why}`,
 					failure: 'passing'
 				}),
@@ -1876,7 +1882,7 @@ class FeatureRun {
 			step: 'build' as const,
 			session,
 			costUsd: got.costUsd,
-			...modelsOf(got)
+			...sessionFactsOf(got)
 		};
 		const ran = { k: take.k, model, rounds: 0, lines: 0, side: null };
 		switch (got.kind) {
@@ -2037,7 +2043,7 @@ class FeatureRun {
 					step: 'judge',
 					session: failed.sessionId,
 					costUsd: failed.costUsd,
-					...modelsOf(failed),
+					...sessionFactsOf(failed),
 					outcome: `failed: ${failed.why}`,
 					failure: 'passing'
 				}),
@@ -2052,7 +2058,7 @@ class FeatureRun {
 			step: 'judge' as const,
 			session: got.sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got)
+			...sessionFactsOf(got)
 		};
 		switch (got.kind) {
 			case 'picked':
@@ -3212,7 +3218,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 						step: 'fix',
 						session: o.sessionId,
 						costUsd: failed.costUsd,
-						...modelsOf(failed),
+						...sessionFactsOf(failed),
 						outcome: `failed: ${failed.why}`,
 						failure: 'passing'
 					},
@@ -3229,7 +3235,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			step: 'fix' as const,
 			session: o.sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got)
+			...sessionFactsOf(got)
 		};
 		if (got.kind === 'paused') {
 			ctx.log({ ...entry, outcome: `paused: ${got.why}` }, work);
@@ -3362,7 +3368,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 						step: 'quick',
 						session: o.sessionId,
 						costUsd: failed.costUsd,
-						...modelsOf(failed),
+						...sessionFactsOf(failed),
 						outcome: `failed: ${failed.why}`,
 						failure: 'passing'
 					},
@@ -3379,7 +3385,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			step: 'quick' as const,
 			session: o.sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got)
+			...sessionFactsOf(got)
 		};
 		if (got.kind === 'paused') {
 			ctx.log({ ...entry, outcome: `paused: ${got.why}` }, work);
@@ -4054,7 +4060,7 @@ async function pullFixRound(
 		step: 'pullChecks' as const,
 		session,
 		costUsd: got.costUsd,
-		...modelsOf(got)
+		...sessionFactsOf(got)
 	};
 	switch (got.kind) {
 		case 'paused':
@@ -4284,7 +4290,7 @@ async function resolveMerge(
 			step: 'conflicts' as const,
 			session,
 			costUsd: got.costUsd,
-			...modelsOf(got)
+			...sessionFactsOf(got)
 		};
 		switch (got.kind) {
 			case 'paused':
@@ -4503,7 +4509,7 @@ async function reviewAxis(o: {
 				step: 'review',
 				session: failed.sessionId,
 				costUsd: failed.costUsd,
-				...modelsOf(failed),
+				...sessionFactsOf(failed),
 				outcome: `failed: ${failed.why}`,
 				failure: 'passing'
 			}),
@@ -4517,7 +4523,7 @@ async function reviewAxis(o: {
 		step: 'review' as const,
 		session: got.sessionId,
 		costUsd: got.costUsd,
-		...modelsOf(got)
+		...sessionFactsOf(got)
 	};
 	const unfinished = (): AxisReview => {
 		note({

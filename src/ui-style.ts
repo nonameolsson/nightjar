@@ -412,11 +412,17 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .log summary small { font-size: inherit; }
 .log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: 6px; }
 .log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
+.run dl > div.refused { grid-column: 1 / -1; }
+.run .refused code { display: inline-block; margin: 0 4px 2px 0; }
+.book .run dl > div.refused { flex-basis: 100%; }
+.book .run dl > div.refused::before { content: none; }
+.book .run dl > div.refused dt { clip: auto; clip-path: none; height: auto; margin-inline-end: 6px; overflow: visible; position: static; white-space: normal; width: auto; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .log .calls > ol { margin: 2px 0 4px; padding-inline-start: 13px; }
 .log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
 .log .call b { color: var(--ink); font-weight: 600; }
 .log .call.change b { color: var(--built); }
+.log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-inline-start: 6px; padding: 0 8px; }
 .log .out { padding-inline-start: 13px; }
 .log .out > span { align-items: center; display: inline-flex; font-size: 11.5px; gap: 6px; min-height: 20px; }
 .log .out > span small { color: var(--muted); font-size: inherit; }
