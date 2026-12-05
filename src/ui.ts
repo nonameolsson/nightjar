@@ -2503,6 +2503,8 @@ export function renderPanels(
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = [
 		week(view),
+		// the Measures' line sits under the week's counts, the two the Overview's own figures
+		...(measures === undefined ? [] : [measuresLine(measures)]),
 		// what needs the person first, as the stacked Board (PERSON_FIRST)
 		overviewWaiting(all, lists, links),
 		current(view, links),
@@ -2510,7 +2512,6 @@ export function renderPanels(
 		overviewQueue(all, lists, links),
 		overviewShelf(all, lists, links),
 		overviewMerged(all, links),
-		...(measures === undefined ? [] : [measuresLine(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
 	].join('\n');
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
@@ -2737,6 +2738,22 @@ panels.onclick = (e) => {
 	if (win) {
 		panels.dataset.window = win.dataset.window;
 		applyWindow();
+		return;
+	}
+	// a row the Measures' Change first names: opened and brought into view, the URL left on its view
+	const jump = t && t.closest('a[data-lost]');
+	if (jump) {
+		const row = document.getElementById ? document.getElementById(jump.dataset.lost) : null;
+		if (!row) return;
+		if (e.preventDefault) e.preventDefault();
+		row.open = true;
+		// on a wide window only the content scrolls, so move that alone, never the page with its bar; on a narrow one the page scrolls
+		const box = document.getElementById('scroll');
+		if (box && box.scrollHeight > box.clientHeight && box.getBoundingClientRect && row.getBoundingClientRect)
+			box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+		else if (row.scrollIntoView) row.scrollIntoView({ block: 'start' });
+		const summary = row.querySelector('summary');
+		if (summary && summary.focus) summary.focus({ preventScroll: true });
 		return;
 	}
 	const sorter = t && t.closest('[data-sort]');

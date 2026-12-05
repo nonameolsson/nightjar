@@ -39,6 +39,10 @@ export interface Headline {
 	// what every Session of the period cost
 	readonly spentUsd: number;
 	readonly sessions: number;
+	// what Lost and reworked's rows of dollars add up to; a ledger line falls in one row at most, so none is counted twice
+	readonly lostUsd: number;
+	// that share of `spentUsd`; null with nothing spent
+	readonly lostShare: number | null;
 }
 
 // The kinds of Lost and reworked: spend on Builds that did not land, work done again on Builds that did, and the frictions that cost no Session of their own.
@@ -158,8 +162,12 @@ export interface WindowMeasures {
 	readonly now: Headline;
 	// the window before; null when the ledger reaches no further back than this window
 	readonly before: Headline | null;
-	// the rows that have something in this window or the one before, dollar rows first, then the costliest or most frequent
+	// the rows that have something in this window, dollar rows first, then the costliest or most frequent
 	readonly lost: readonly LostRow[];
+	// the kinds that had something in the window before and nothing in this one, in the same order
+	readonly quiet: readonly LostRow[];
+	// the one or two rows to change first: the costliest rows of dollars, else the most frequent row
+	readonly changeFirst: readonly LostKind[];
 	readonly money: Money;
 	readonly flow: Flow;
 	readonly sessions: SessionsSummary;
@@ -240,8 +248,23 @@ function headline(
 		costPerMergedUsd: merged === null || merged === 0 ? null : spentUsd / merged,
 		timeToPullMs: median(times),
 		spentUsd,
-		sessions: lines.length
+		sessions: lines.length,
+		lostUsd: 0,
+		lostShare: null
 	};
+}
+
+// A period's headline with what it lost or reworked, from that period's tallies.
+function withLost(h: Headline, tallies: ReadonlyMap<LostKind, Tally>): Headline {
+	let lostUsd = 0;
+	for (const [kind, t] of tallies) if (DOLLAR_KINDS.includes(kind)) lostUsd += t.usd;
+	return { ...h, lostUsd, lostShare: h.spentUsd === 0 ? null : lostUsd / h.spentUsd };
+}
+
+// The rows to change first: the two costliest that cost dollars, else the one that happened most.
+export function changeFirst(lost: readonly LostRow[]): LostKind[] {
+	const costly = lost.filter((r) => r.usd !== null && r.usd > 0);
+	return (costly.length > 0 ? costly.slice(0, 2) : lost.slice(0, 1)).map((r) => r.kind);
 }
 
 const REWORK: Partial<Record<Entry['step'], LostKind>> = {
@@ -580,11 +603,18 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 		if ((a.usd === null) !== (b.usd === null)) return a.usd === null ? 1 : -1;
 		return (b.usd ?? 0) - (a.usd ?? 0) || b.count - a.count || a.kind.localeCompare(b.kind);
 	});
+	// a kind with nothing now, kept for what it had before, goes to its own list
+	const shown = lost.filter((r) => r.count > 0);
 	return {
 		days,
-		now: headline(entries, opened, pullStates, current),
-		before: reaches ? headline(entries, opened, pullStates, earlier) : null,
-		lost,
+		now: withLost(headline(entries, opened, pullStates, current), lostNow),
+		before:
+			lostBefore === null
+				? null
+				: withLost(headline(entries, opened, pullStates, earlier), lostBefore),
+		lost: shown,
+		quiet: lost.filter((r) => r.count === 0),
+		changeFirst: changeFirst(shown),
 		money: money(entries, current, days, now, o.dailyUsd ?? null),
 		flow: flow(builds, opened, pullStates, current),
 		sessions: sessionsOf(entries, current)

@@ -121,6 +121,12 @@ describe('spanText', () => {
 	});
 });
 
+// One window's section of the tab, from its opening tag to the next window's
+const windowOf = (html: string, days: number) =>
+	html
+		.split(`<section class="mwin" data-window="${String(days)}"`)[1]
+		?.split('<section class="mwin"')[0] ?? '';
+
 describe('measuresTab', () => {
 	it('draws nothing without a view', () => {
 		expect(measuresTab(undefined)).toBe('');
@@ -161,6 +167,67 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('draftOpened');
 	});
 
+	it('leads each window with what it lost or reworked, its share of the spend and its change, over the five figures', () => {
+		const html = measuresTab(view());
+		const win = windowOf(html, 30);
+		// #3's failed Build, $4.00 of the $6.00 spent; the 30 days before lost nothing of their $1.00
+		expect(win).toContain(
+			'<div class="lead"><p><b>$4.00</b> lost or reworked, <b>67%</b> of the $6.00 spent</p>'
+		);
+		expect(win).toContain(
+			'<i class="arrow" data-way="up" aria-hidden="true"></i>$4.00 more than the 30 days before</span> <small>(0% of spend then)</small>'
+		);
+		expect(win.indexOf('class="lead"')).toBeLessThan(win.indexOf('<dl class="headline">'));
+		// no earlier data, no change
+		const far = windowOf(html, 90);
+		expect(far).toContain('<div class="lead"><p><b>$4.00</b> lost or reworked');
+		expect(far).not.toContain('class="since"');
+	});
+
+	it('says nothing was lost, or nothing spent, in place of a total of nothing', () => {
+		const calm = measuresTab(view({ entries: [line('1', ago(3), 2)], pullStates: null }));
+		expect(calm).toContain('<p><b>Nothing</b> lost or reworked of the $2.00 spent</p>');
+		const idle = measuresTab(view({ entries: [line('1', ago(20), 2)], pullStates: null }));
+		expect(idle).toContain('<p>Nothing spent in the last 7 days</p>');
+	});
+
+	it('folds the kinds with nothing this time, but something before, into one line', () => {
+		const html = measuresTab(
+			view({
+				entries: [line('1', ago(10), 2, { refused: ['Bash: x'] }), line('2', ago(3), 1)],
+				pullStates: null
+			})
+		);
+		const week = windowOf(html, 7);
+		expect(week).toContain(
+			'<p class="meta quiet">None this time: Tool calls the sandbox refused (1 before)</p>'
+		);
+		expect(week).not.toContain('data-key="lost-7-refused"');
+	});
+
+	it('closes each window on the rows to change first, each linked to its row', () => {
+		const html = measuresTab(view());
+		const win = windowOf(html, 30);
+		expect(win).toContain(
+			'<details class="lost" id="lost-30-unlanded" data-key="lost-30-unlanded">'
+		);
+		expect(win).toContain(
+			'<section class="first"><h3>Change first</h3><ol><li><a class="open" href="#lost-30-unlanded" data-lost="lost-30-unlanded">'
+		);
+		// the refused call cost no dollars, so the costly row goes alone
+		expect(win).not.toContain('data-lost="lost-30-refused"');
+		expect(win.endsWith('</ol></section></section>')).toBe(true);
+	});
+
+	it('says how the Sessions ended in the Flow, with no tally of its own', () => {
+		const html = measuresTab(view());
+		const win = windowOf(html, 30);
+		const flow = win.split('<section class="flow">')[1]?.split('</section>')[0] ?? '';
+		expect(flow).toContain('<p class="meta sessions"><b>2 Sessions</b>: 2 done. A Session ran <b>');
+		expect(html).not.toContain('Sessions by outcome');
+		expect(html).not.toContain('class="ended"');
+	});
+
 	it('leads each Flow stage after the first with its chevron, so a narrow window wraps the two together', () => {
 		const html = measuresTab(view());
 		expect(html).toContain('<li class="stage" data-shape="began"><i class="shape"');
@@ -186,11 +253,22 @@ describe('measuresTab', () => {
 });
 
 describe('measuresLine', () => {
-	it("keeps the last 30 days' merges and both costs on the Overview, with the way to the tab", () => {
+	it("keeps the last 30 days' Lost and reworked first, then the merges and both costs, named as the tab names them, with the way to the tab", () => {
 		const html = measuresLine(view());
 		expect(html).toContain('<section id="measures-line"');
-		expect(html).toContain('<span>merged</span> <b>1</b> <small>of 1</small>');
-		expect(html).toContain('cost per merged pull request');
+		expect(html).toContain(
+			'<div class="stats"><div class="stat"><span>Lost or reworked</span> <b>$4.00</b> <small>67% of spend</small></div>'
+		);
+		expect(html).toContain('<span>Merged pull requests</span> <b>1</b> <small>of 1</small>');
+		expect(html).toContain('<span>Autonomy</span> <b>100%</b>');
+		expect(html).toContain('<span>Cost per pull request</span>');
+		expect(html).toContain('<span>Cost per merged pull request</span>');
 		expect(html).toContain('href="#measures"');
+	});
+
+	it('leaves Lost and reworked out of the line in a month that spent nothing', () => {
+		const html = measuresLine(view({ entries: [line('1', ago(40), 2)], pullStates: null }));
+		expect(html).not.toContain('Lost or reworked');
+		expect(html).toContain('<span>Draft pull requests</span> <b>0</b>');
 	});
 });

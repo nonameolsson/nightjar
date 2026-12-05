@@ -52,7 +52,7 @@ const LOST: Readonly<
 	unlanded: {
 		name: 'Builds that failed, were handed back or were stopped',
 		unit: 'Build',
-		fix: `Every Session of these Builds is counted here. Each one's Logbook says why it ended; ${code('nightjar retro')} reads these Sessions and proposes changes to the repo's guidance.`
+		fix: `Run ${code('nightjar retro')}: it reads these Sessions and proposes changes to the repo's guidance. Each Build's Logbook says why it ended; every Session of these Builds is counted here.`
 	},
 	fixRounds: {
 		name: 'Fix and Quick rounds after a red check',
@@ -125,18 +125,48 @@ function change(
 		readonly up: string;
 		readonly down: string;
 		readonly known: boolean;
+		// say what it compares with for everyone, not for a screen reader alone
+		readonly said?: boolean;
 	}
 ): string {
 	// the window's line says once what is compared; a screen reader hears it on each
 	const days = `the ${String(o.days)} days before`;
+	const tail = (words: string) =>
+		o.said === true ? ` ${words}` : `<span class="sr"> ${words}</span>`;
 	if (!o.known) return '<span class="delta">no earlier data</span>';
 	if (now === null || before === null)
-		return `<span class="delta">${before === null ? 'none' : o.format(before)}<span class="sr"> ${days}</span></span>`;
+		return `<span class="delta">${before === null ? 'none' : o.format(before)}${tail(days)}</span>`;
 	const diff = now - before;
-	if (Math.abs(diff) < 1e-9)
-		return `<span class="delta">the same<span class="sr"> as ${days}</span></span>`;
+	if (Math.abs(diff) < 1e-9) return `<span class="delta">the same${tail(`as ${days}`)}</span>`;
 	const way = diff > 0 ? 'up' : 'down';
-	return `<span class="delta"><i class="arrow" data-way="${way}" aria-hidden="true"></i>${o.format(Math.abs(diff))} ${diff > 0 ? o.up : o.down}<span class="sr"> than ${days}</span></span>`;
+	return `<span class="delta"><i class="arrow" data-way="${way}" aria-hidden="true"></i>${o.format(Math.abs(diff))} ${diff > 0 ? o.up : o.down}${tail(`than ${days}`)}</span>`;
+}
+
+// The window's first line, its weightiest: what was lost or reworked, its share of the spend, and its change.
+function leadHtml(w: WindowMeasures): string {
+	const { now, before, days } = w;
+	const total =
+		now.sessions === 0
+			? `Nothing spent in the last ${String(days)} days`
+			: now.lostUsd === 0
+				? `<b>Nothing</b> lost or reworked of the ${dollars(now.spentUsd)} spent`
+				: `<b>${dollars(now.lostUsd)}</b> lost or reworked, <b>${percent(now.lostShare ?? 0)}</b> of the ${dollars(now.spentUsd)} spent`;
+	const shareThen =
+		before?.lostShare == null || now.lostUsd === before.lostUsd
+			? ''
+			: ` <small>(${percent(before.lostShare)} of spend then)</small>`;
+	const since =
+		before === null
+			? ''
+			: `<p class="since">${change(now.lostUsd, before.lostUsd, {
+					days,
+					format: dollars,
+					up: 'more',
+					down: 'less',
+					known: true,
+					said: true
+				})}${shareThen}</p>`;
+	return `<div class="lead"><p>${total}</p>${since}</div>`;
 }
 
 const autonomyShare = (a: Autonomy) => (a.kind === 'share' ? a.share : null);
@@ -351,13 +381,21 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 		row.items.length > ITEMS_SHOWN
 			? `<li class="meta">and ${String(row.items.length - ITEMS_SHOWN)} more</li>`
 			: '';
-	const items =
-		row.count === 0
-			? `<p class="empty">none in the last ${String(w.days)} days</p>`
-			: `<ul class="items">${shown}${more}</ul>`;
-	// the kind's name in the key is kebab-cased, so no code name reaches the page's text or attributes
-	const key = `lost-${String(w.days)}-${row.kind.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
-	return `<details class="lost" data-key="${key}"><summary data-fold="${key}"><span class="what">${kind.name}</span>${amount}${share}${before}${bar}</summary><div class="body"><p class="fix">${kind.fix}</p>${items}</div></details>`;
+	const key = lostKey(w.days, row.kind);
+	return `<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${kind.name}</span>${amount}${share}${before}${bar}</summary><div class="body"><p class="fix">${kind.fix}</p><ul class="items">${shown}${more}</ul></div></details>`;
+}
+
+// A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes
+const lostKey = (days: number, kind: LostKind) =>
+	`lost-${String(days)}-${kind.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+
+// The kinds that had something in the window before and nothing in this one, on one Muted line rather than a row each.
+function quietHtml(w: WindowMeasures): string {
+	if (w.quiet.length === 0) return '';
+	const was = (r: LostRow) =>
+		r.before === null ? '' : r.usd === null ? String(r.before.count) : dollars(r.before.usd ?? 0);
+	const kinds = w.quiet.map((r) => `${LOST[r.kind].name} (${was(r)} before)`).join(', ');
+	return `<p class="meta quiet">None this time: ${kinds}</p>`;
 }
 
 function lostHtml(w: WindowMeasures): string {
@@ -365,7 +403,21 @@ function lostHtml(w: WindowMeasures): string {
 		w.lost.length === 0
 			? `<p class="empty">Nothing lost or reworked in the last ${String(w.days)} days.</p>`
 			: w.lost.map((r) => lostRowHtml(r, w)).join('');
-	return `<section class="lostlist"><h3>Lost and reworked</h3><p class="lede">Spend on Builds that did not land, and on work done again, the costliest first; then what cost no Session of its own. Open a row for what is behind it and what to change.</p>${rows}</section>`;
+	return `<section class="lostlist"><h3>Lost and reworked</h3><p class="lede">Spend on Builds that did not land, and on work done again, the costliest first; then what cost no Session of its own. Open a row for what is behind it and what to change.</p>${rows}${quietHtml(w)}</section>`;
+}
+
+// The window's close: the one or two rows to change first, each with what to change and a link to its row.
+function changeFirstHtml(w: WindowMeasures): string {
+	const rows = w.changeFirst.flatMap((kind) => w.lost.filter((r) => r.kind === kind));
+	if (rows.length === 0) return '';
+	const items = rows
+		.map((r) => {
+			const key = lostKey(w.days, r.kind);
+			const amount = r.usd === null ? plural(r.count, LOST[r.kind].unit) : dollars(r.usd);
+			return `<li><a class="open" href="#${key}" data-lost="${key}">${LOST[r.kind].name}</a> <b>${amount}</b><p class="fix">${LOST[r.kind].fix}</p></li>`;
+		})
+		.join('');
+	return `<section class="first"><h3>Change first</h3><ol>${items}</ol></section>`;
 }
 
 // A ranked list of bars, one hue, each with its value beside it, so the bars need no axis.
@@ -448,9 +500,20 @@ function moneyHtml(w: WindowMeasures): string {
 const stage = (shape: string, n: number | string, words: string, then = false) =>
 	`<li class="stage" data-shape="${shape}">${then ? '<i class="then" aria-hidden="true"></i>' : ''}<i class="shape" aria-hidden="true"></i><b>${typeof n === 'number' ? String(n) : n}</b> ${words}</li>`;
 
-function flowHtml(f: Flow, days: number): string {
+// How the window's Sessions ended, and how long one ran at the median, as one line under the Flow.
+function sessionsLine(s: SessionsSummary): string {
+	if (s.total === 0) return '';
+	const outcomes = s.outcomes.map((o) => `${String(o.count)} ${escape(o.outcome)}`).join(', ');
+	const time =
+		s.medianMs === null
+			? ''
+			: ` A Session ran <b>${spanText(s.medianMs)}</b> at the median${s.timed < s.total ? `, from the ${String(s.timed)} of ${String(s.total)} whose ledger line says` : ''}.`;
+	return `<p class="meta sessions"><b>${plural(s.total, 'Session')}</b>: ${outcomes}.${time}</p>`;
+}
+
+function flowHtml(f: Flow, s: SessionsSummary, days: number): string {
 	if (f.began === 0)
-		return `<section class="flow"><h3>Flow</h3><p class="empty">No Build began from the Go in the last ${String(days)} days.</p></section>`;
+		return `<section class="flow"><h3>Flow</h3><p class="empty">No Build began from the Go in the last ${String(days)} days.</p>${sessionsLine(s)}</section>`;
 	const main = [
 		stage('began', f.began, f.began === 1 ? 'Build began from the Go' : 'Builds began from the Go'),
 		stage('pull', f.drafted, 'opened a draft', true),
@@ -466,20 +529,7 @@ function flowHtml(f: Flow, days: number): string {
 		f.timeToMergeMs === null
 			? ''
 			: `<p class="meta">From a draft to its merge: <b>${spanText(f.timeToMergeMs)}</b> ${medianOf(f.mergeTimed, 'merge')}. That is time waiting on a review, yours.</p>`;
-	return `<section class="flow"><h3>Flow</h3><ol class="stages">${main}</ol>${off === '' ? '' : `<ul class="stages off" aria-label="Ended short">${off}</ul>`}${merge}</section>`;
-}
-
-function sessionsHtml(s: SessionsSummary): string {
-	if (s.total === 0)
-		return '<section class="ended"><h3>Sessions by outcome</h3><p class="empty">no Session recorded</p></section>';
-	const outcomes = s.outcomes
-		.map((o) => `<li>${escape(o.outcome)} <b>${String(o.count)}</b></li>`)
-		.join('');
-	const time =
-		s.medianMs === null
-			? ''
-			: `<p class="meta">A Session ran <b>${spanText(s.medianMs)}</b> at the median${s.timed < s.total ? `, from the ${String(s.timed)} of ${String(s.total)} whose ledger line says` : ''}.</p>`;
-	return `<section class="ended"><h3>Sessions by outcome <small>${plural(s.total, 'Session')}</small></h3><ul class="outcomes">${outcomes}</ul>${time}</section>`;
+	return `<section class="flow"><h3>Flow</h3><ol class="stages">${main}</ol>${off === '' ? '' : `<ul class="stages off" aria-label="Ended short">${off}</ul>`}${merge}${sessionsLine(s)}</section>`;
 }
 
 function windowHtml(w: WindowMeasures, note: string | null): string {
@@ -488,7 +538,7 @@ function windowHtml(w: WindowMeasures, note: string | null): string {
 		w.before === null
 			? `The ledger reaches no further back than these ${String(w.days)} days, so nothing is compared.`
 			: `Each arrow compares with the ${String(w.days)} days before.`;
-	return `<section class="mwin" data-window="${String(w.days)}" aria-label="The last ${String(w.days)} days"><p class="meta compared">${compared}</p>${headlineHtml(w)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.days)}${sessionsHtml(w.sessions)}</section>`;
+	return `<section class="mwin" data-window="${String(w.days)}" aria-label="The last ${String(w.days)} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${headlineHtml(w)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.days)}${changeFirstHtml(w)}</section>`;
 }
 
 const FIRST_RUN =
@@ -510,7 +560,7 @@ export function measuresTab(view: MeasuresView | undefined): string {
 	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="windows" role="group" aria-label="Window">${switcher}</div></div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note)).join('')}</div>`;
 }
 
-// The Overview's line of the Measures: the last 30 days' merged pull requests, Autonomy and both costs, and the way to the tab.
+// The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost and reworked first, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.
 export function measuresLine(view: MeasuresView): string {
 	const w = view.windows.find((x) => x.days === DEFAULT_WINDOW);
 	const h: Headline | undefined = w?.now;
@@ -520,19 +570,26 @@ export function measuresLine(view: MeasuresView): string {
 		h === undefined
 			? ''
 			: [
+					h.sessions === 0
+						? ''
+						: stat(
+								'Lost or reworked',
+								dollars(h.lostUsd),
+								h.lostShare === null ? '' : `${percent(h.lostShare)} of spend`
+							),
 					h.merged === null
-						? stat('pull requests', String(h.pulls))
-						: stat('merged', String(h.merged), `of ${String(h.pulls)}`),
-					h.autonomy.kind === 'share' ? stat('autonomy', percent(h.autonomy.share)) : '',
+						? stat('Draft pull requests', String(h.pulls))
+						: stat('Merged pull requests', String(h.merged), `of ${String(h.pulls)}`),
+					h.autonomy.kind === 'share' ? stat('Autonomy', percent(h.autonomy.share)) : '',
 					stat(
-						'cost per pull request',
+						'Cost per pull request',
 						h.costPerPullUsd === null ? '-' : dollars(h.costPerPullUsd),
 						'median'
 					),
 					h.merged === null
 						? ''
 						: stat(
-								'cost per merged pull request',
+								'Cost per merged pull request',
 								h.costPerMergedUsd === null ? '-' : dollars(h.costPerMergedUsd)
 							)
 				].join('');

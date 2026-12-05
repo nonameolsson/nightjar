@@ -250,7 +250,11 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(w).toContain('<dt>Time to pull request</dt><dd><b>30m 00s</b>');
 		expect(w).toContain('nothing is compared');
 		expect(w).toContain('no earlier data');
-		expect(w).toContain('<li>done <b>2</b></li>');
+		expect(w).toContain('<p class="meta sessions"><b>2 Sessions</b>: 2 done.');
+		// nothing lost, of what was spent: the lead says so, and nothing is compared
+		expect(w).toContain(
+			'<div class="lead"><p><b>Nothing</b> lost or reworked of the $3.00 spent</p></div>'
+		);
 	});
 
 	it('leads with Lost and reworked, each row a fold that says what is behind it and what to change', async () => {
@@ -270,7 +274,11 @@ describe('the Measures tab as renderPanels draws it', () => {
 		const w = thirty(panels(NO_HOST_YET));
 		expect(w.indexOf('<h3>Lost and reworked</h3>')).toBeLessThan(w.indexOf('Where the money went'));
 		expect(w).toContain(
-			'<details class="lost" data-key="lost-30-fix-rounds"><summary data-fold="lost-30-fix-rounds"><span class="what">Fix and Quick rounds after a red check</span><span class="amount"><b>$0.50</b> <small>1 Session</small></span>'
+			'<div class="lead"><p><b>$0.50</b> lost or reworked, <b>14%</b> of the $3.50 spent</p></div>'
+		);
+		expect(w.indexOf('<div class="lead">')).toBeLessThan(w.indexOf('<dl class="headline">'));
+		expect(w).toContain(
+			'<details class="lost" id="lost-30-fix-rounds" data-key="lost-30-fix-rounds"><summary data-fold="lost-30-fix-rounds"><span class="what">Fix and Quick rounds after a red check</span><span class="amount"><b>$0.50</b> <small>1 Session</small></span>'
 		);
 		expect(w).toContain('<code>quickCheck</code>');
 		expect(w).toContain(
@@ -280,6 +288,10 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(w).toContain('<code>allowedCommands</code>');
 		// $0.50 of the $3.50 spent
 		expect(w).toContain('14% of spend');
+		// the window closes on the costly row, linked to its fold
+		expect(w).toContain(
+			'<section class="first"><h3>Change first</h3><ol><li><a class="open" href="#lost-30-fix-rounds" data-lost="lost-30-fix-rounds">Fix and Quick rounds after a red check</a> <b>$0.50</b>'
+		);
 	});
 
 	it('says nothing was lost or reworked when nothing was', async () => {
@@ -289,22 +301,27 @@ describe('the Measures tab as renderPanels draws it', () => {
 		);
 	});
 
-	it('keeps a line of the 30 days on the Overview, after Merged and before All Logbooks, with the way to the tab', async () => {
+	it('keeps a line of the 30 days on the Overview, under the last seven days, named as the tab names them, with the way to the tab', async () => {
 		await merged();
 		const html = panels(NO_HOST_YET);
 		expect(line(html)).toContain('<h2>Measures <small>last 30 days</small></h2>');
 		expect(line(html)).toContain(
-			'<div class="stat"><span>merged</span> <b>2</b> <small>of 2</small></div>'
+			'<div class="stat"><span>Lost or reworked</span> <b>$0.00</b> <small>0% of spend</small></div>'
 		);
-		expect(line(html)).toContain('<div class="stat"><span>autonomy</span> <b>50%</b></div>');
-		expect(line(html)).toContain('<span>cost per merged pull request</span> <b>$1.50</b>');
+		expect(line(html)).toContain(
+			'<div class="stat"><span>Merged pull requests</span> <b>2</b> <small>of 2</small></div>'
+		);
+		expect(line(html)).toContain('<div class="stat"><span>Autonomy</span> <b>50%</b></div>');
+		expect(line(html)).toContain('<span>Cost per merged pull request</span> <b>$1.50</b>');
 		expect(line(html)).toContain('<a class="open" href="#measures">All measures</a>');
-		expect(html.indexOf('<section id="merged">')).toBeGreaterThan(-1);
-		expect(html.indexOf('<section id="merged">')).toBeLessThan(
-			html.indexOf('<section id="measures-line">')
-		);
+		// straight after the week's counts, before what needs the person
+		const week = html.indexOf('<section id="week">');
+		expect(week).toBeGreaterThan(-1);
+		expect(
+			html.slice(week).split('</section>\n')[1]?.startsWith('<section id="measures-line">')
+		).toBe(true);
 		expect(html.indexOf('<section id="measures-line">')).toBeLessThan(
-			html.indexOf('<section id="logbooks">')
+			html.indexOf('<section id="waiting">')
 		);
 	});
 
@@ -336,7 +353,8 @@ describe('the Measures tab as renderPanels draws it', () => {
 		const html = panels(NO_HOST_YET);
 		expect(tab(html)).toContain('No Session is recorded yet.');
 		expect(tab(html)).not.toContain('<section class="mwin"');
-		expect(line(html)).toContain('<span>cost per pull request</span> <b>-</b>');
+		expect(line(html)).toContain('<span>Cost per pull request</span> <b>-</b>');
+		expect(line(html)).not.toContain('Lost or reworked');
 	});
 
 	it('counts a Session by its kind of outcome, so none of its free text reaches the page', () => {
@@ -354,7 +372,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		});
 		const html = panels(NO_HOST_YET);
 		expect(tab(html)).not.toContain('<img');
-		expect(thirty(html)).toContain('<li>done <b>1</b></li>');
+		expect(thirty(html)).toContain('<p class="meta sessions"><b>1 Session</b>: 1 done.');
 	});
 });
 
@@ -383,7 +401,7 @@ describe('the Measures tab of nightjar ui', () => {
 		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
 		expect(page).toContain('<dt>Cost per merged pull request</dt><dd><b>$1.50</b>');
 		expect(page).toMatch(/<dt>Time to pull request<\/dt><dd><b>30m 00s<\/b>/);
-		expect(page).toContain('<li>done <b>2</b></li>');
+		expect(page).toContain('<b>2 Sessions</b>: 2 done.');
 	});
 
 	it('shows the tab without autonomy, and says why, over a Code host without pullState', async () => {

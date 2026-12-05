@@ -267,7 +267,7 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
-/* The Measures tab: a window switch, five figures on hairlines, Lost and reworked as a ranked ledger of folds, then where the money went, the flow and the Sessions. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
+/* The Measures tab: a window switch, then each window led by what it lost or reworked, five figures on hairlines, Lost and reworked as a ranked ledger of folds, where the money went, the flow with its Sessions, and the one or two rows to change first. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
 .measures { max-width: 76rem; }
 .mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
 .mhead h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 16px; font-weight: 600; gap: 2px 10px; }
@@ -279,12 +279,20 @@ tr[hidden] { display: none; }
 .mwin { display: none; }
 #panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: block; }
 .mwin .compared { margin: 0 0 10px; }
+/* the window's weightiest line: the only 16px figure in it, so the five below read as its context */
+.lead { margin: 0 0 14px; }
+.lead p { margin: 0; text-wrap: pretty; }
+.lead > p:first-child { font-size: 16px; }
+.lead b { font-weight: 600; }
+.lead .since { margin-top: 2px; }
+.lead .delta { color: var(--ink); font-size: 13px; }
+.lead .since small { font-size: 13px; }
 .headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); margin: 0; }
 .figure { background: var(--bg); display: flex; flex-direction: column; gap: 2px; padding: 10px 16px 12px 0; }
 .figure + .figure { padding-left: 16px; }
 .figure dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .figure dd { margin: 0; }
-.figure dd b { font-size: 16px; font-weight: 600; margin-right: 2px; }
+.figure dd b { font-size: 14px; font-weight: 600; margin-right: 2px; }
 .figure dd small { text-wrap: pretty; }
 .delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: 12px; gap: 5px; text-wrap: pretty; }
 .arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
@@ -338,7 +346,7 @@ tr[hidden] { display: none; }
 .ends { display: flex; justify-content: space-between; margin: 2px 0 0; }
 .stages { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
 .stage { align-items: baseline; display: inline-flex; gap: 6px; }
-.stage b { font-size: 16px; font-weight: 600; }
+.stage b { font-size: 14px; font-weight: 600; }
 .stages.off { color: var(--muted); font-size: 12.5px; }
 .stages.off .stage b { color: var(--ink); font-size: 13px; font-weight: 500; }
 /* the chevron leads the stage it points at, 14px from the stage before it as the gap is */
@@ -359,8 +367,15 @@ tr[hidden] { display: none; }
 .stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
 .stage[data-shape="stopped"] { --h: var(--gray); }
 .stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
-.ended .outcomes { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.ended .outcomes b { font-weight: 600; }
+.lostlist .quiet { font-size: 12.5px; margin: 8px 0 0; text-wrap: pretty; }
+.flow .sessions { margin: 10px 0 0; }
+/* the window's close: what to change first, each linked to its row */
+.first ol { list-style: none; margin: 0; max-width: 60rem; padding: 0; }
+.first li { border-top: 1px solid var(--line); padding: 6px 0 10px; }
+.first li:last-child { border-bottom: 1px solid var(--line); }
+.first li > a { font-weight: 500; }
+.first li > b { font-weight: 600; margin-left: 6px; }
+.first .fix { font-size: 12.5px; margin: 0; max-width: 75ch; text-wrap: pretty; }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { max-width: 75ch; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }

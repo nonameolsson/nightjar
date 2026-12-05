@@ -2995,6 +2995,59 @@ describe('nightjar ui audit fixes', () => {
 		});
 	});
 
+	it('opens the Measures row a Change first link names and brings it into view, leaving the URL on its view', async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const summary = { focused: false, focus: () => (summary.focused = true) };
+		const row = {
+			open: false,
+			shown: false,
+			scrollIntoView: () => (row.shown = true),
+			getBoundingClientRect: () => ({ top: 400 }),
+			querySelector: (s: string) => (s === 'summary' ? summary : null)
+		};
+		// the content's own scroller, 100px under the bar: the row lands 12px under its top, and the page itself never scrolls
+		const scroller = {
+			scrollTop: 0,
+			scrollHeight: 2000,
+			clientHeight: 600,
+			getBoundingClientRect: () => ({ top: 100 })
+		};
+		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+			dataset: {}
+		};
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			requestAnimationFrame: (f: () => void) => f(),
+			document: {
+				getElementById: (id: string) =>
+					id === 'panels'
+						? panels
+						: id === 'lost-30-unlanded'
+							? row
+							: id === 'scroll'
+								? scroller
+								: { dataset: {}, innerHTML: '', textContent: '' },
+				querySelectorAll: () => []
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		let prevented = false;
+		const link = { dataset: { lost: 'lost-30-unlanded' } };
+		panels.onclick?.({
+			target: { closest: (s: string) => (s === 'a[data-lost]' ? link : null) },
+			preventDefault: () => (prevented = true)
+		});
+		expect(row).toMatchObject({ open: true, shown: false });
+		expect(scroller.scrollTop).toBe(288);
+		expect(summary.focused).toBe(true);
+		expect(prevented).toBe(true);
+	});
+
 	it('keeps the Table to one line per Feature, cutting the title and outcome short but never the action', async () => {
 		const { style } = await css();
 		expect(rule(style, 'th, td')).toContain('white-space: nowrap');

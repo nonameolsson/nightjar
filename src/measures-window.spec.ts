@@ -3,7 +3,13 @@ import type { Build } from './builds.js';
 import type { PullState } from './code-host.js';
 import type { LogbookEntry } from './logbook.js';
 import type { Logbooks, PullStates } from './measures.js';
-import { dayKey, windowMeasures, type WindowDays } from './measures-window.js';
+import {
+	changeFirst,
+	dayKey,
+	windowMeasures,
+	type LostRow,
+	type WindowDays
+} from './measures-window.js';
 import type { Entry } from './spend.js';
 
 const NOW = new Date('2026-11-26T12:00:00.000Z');
@@ -239,6 +245,54 @@ describe('windowMeasures: Lost and reworked', () => {
 		]);
 	});
 
+	it('adds the rows of dollars up to what was lost or reworked, and its share of the spend, in both windows', () => {
+		const { now, before } = measure();
+		// #3's failed Build $4, #2's fix round $1, #4's retried Session $0.80 and Review round $0.60, each line once
+		expect(now.lostUsd).toBeCloseTo(6.4);
+		expect(now.lostShare).toBeCloseTo(6.4 / 11.6);
+		expect(before).toMatchObject({ lostUsd: 0, lostShare: 0 });
+		const week = measure(7);
+		expect(week.now.lostUsd).toBeCloseTo(5.4);
+		expect(week.before?.lostUsd).toBeCloseTo(1);
+		expect(measure(90).before).toBeNull();
+	});
+
+	it('gives no share of the spend in a window that spent nothing', () => {
+		const got = windowMeasures({
+			entries: [],
+			logbooks: new Map(),
+			builds: [],
+			pullStates: new Map(),
+			now: NOW,
+			days: 7
+		});
+		expect(got.now).toMatchObject({ lostUsd: 0, lostShare: null });
+	});
+
+	it('moves a kind with nothing now, but something the window before, to the quiet list', () => {
+		// #2's fix round fell 8 days back: in the 7 days before this week, not in this week
+		const week = measure(7);
+		expect(week.lost.map((r) => r.kind)).not.toContain('fixRounds');
+		expect(week.quiet).toMatchObject([
+			{ kind: 'fixRounds', usd: 0, count: 0, before: { usd: 1, count: 1 } }
+		]);
+		expect(measure().quiet).toEqual([]);
+	});
+
+	it('names the one or two rows to change first: the costliest rows of dollars, else the most frequent', () => {
+		expect(measure().changeFirst).toEqual(['unlanded', 'fixRounds']);
+		const row = (kind: LostRow['kind'], usd: number | null, count: number): LostRow => ({
+			kind,
+			usd,
+			count,
+			before: null,
+			items: []
+		});
+		expect(changeFirst([row('retried', 0.5, 1), row('refused', null, 4)])).toEqual(['retried']);
+		expect(changeFirst([row('refused', null, 4), row('flaky', null, 1)])).toEqual(['refused']);
+		expect(changeFirst([])).toEqual([]);
+	});
+
 	it('shows nothing lost for a window with no history', () => {
 		const got = windowMeasures({
 			entries: [],
@@ -249,6 +303,8 @@ describe('windowMeasures: Lost and reworked', () => {
 			days: 7
 		});
 		expect(got.lost).toEqual([]);
+		expect(got.quiet).toEqual([]);
+		expect(got.changeFirst).toEqual([]);
 		expect(got.now).toMatchObject({ pulls: 0, spentUsd: 0, costPerPullUsd: null });
 		expect(got.before).toBeNull();
 	});
