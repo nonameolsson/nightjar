@@ -1,10 +1,18 @@
-// The Measures panel's data for `nightjar ui`: the ledger, the Logbooks and the pull states cached under .factory/, and the watch that keeps those pull states read, an hour apart at the most.
+// The Measures tab's data for `nightjar ui`: the ledger, the Logbooks and the pull states cached under .factory/, and the watch that keeps those pull states read, an hour apart at the most.
+import { readBuilds } from './builds.js';
 import type { CodeHost } from './code-host.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { everyLogbook } from './logbook-reader.js';
 import { measures, openedPulls, withinWindow, type Measures, type PullStates } from './measures.js';
-import { measuresPath, readPullStates, refreshPullStates } from './measures-cache.js';
+import {
+	measuresPath,
+	PULL_STATE_DAYS,
+	readPullStates,
+	refreshPullStates
+} from './measures-cache.js';
+import { WINDOW_DAYS, windowMeasures, type WindowMeasures } from './measures-window.js';
 import { why } from './say.js';
+import { readFactory, type FactoryView } from './status-reader.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
 
 // The Code host as the Measures hold it: only whether a pull request merged, and its commits.
@@ -26,26 +34,45 @@ export const NO_PULL_STATE: CodeHostKnown = { reader: 'none', fault: null };
 // What the page knows when it was given no Code host to ask.
 export const NO_CODE_HOST: CodeHostKnown = { reader: 'nohost', fault: null };
 
-// What the panel draws: the measures, and what is to be said of Autonomy beside them.
+// What the Measures tab draws: the measures of the last 30 days the Overview names in a line, each window the tab can show, and what is to be said of Autonomy beside them.
 export interface MeasuresView {
 	readonly measures: Measures;
+	// one for each of WINDOW_DAYS, in that order
+	readonly windows: readonly WindowMeasures[];
 	// plain text under the measures, or null when there is nothing to say
 	readonly note: string | null;
+	// when the Code host was last asked about the pull requests, as an ISO time; null when it never was, or cannot be
+	readonly readAt: string | null;
 }
 
-// The Measures at `now`, read from .factory/ alone: the Code host is asked by the watch, never here.
-export function measuresView(root: string, known: CodeHostKnown, now: Date): MeasuresView {
+// The Measures at `now`, read from .factory/ alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here.
+export function measuresView(
+	root: string,
+	known: CodeHostKnown,
+	now: Date,
+	view?: FactoryView
+): MeasuresView {
 	const cache = readPullStates(measuresPath(root));
 	const pullStates: PullStates =
 		known.reader === 'none' || known.reader === 'nohost'
 			? null
 			: new Map(Object.entries(cache?.states ?? {}));
-	const result = measures({
-		entries: readEntries(ledgerPath(root)),
-		logbooks: everyLogbook(root),
-		pullStates,
-		now
-	});
+	const entries = readEntries(ledgerPath(root));
+	const logbooks = everyLogbook(root);
+	const factory = view ?? readFactory(root, { now: () => now });
+	const builds = readBuilds(root, factory, {});
+	const result = measures({ entries, logbooks, pullStates, now });
+	const windows = WINDOW_DAYS.map((days) =>
+		windowMeasures({
+			entries,
+			logbooks,
+			builds,
+			pullStates,
+			now,
+			days,
+			dailyUsd: factory.status?.dailyUsd ?? null
+		})
+	);
 	const fault = known.fault ?? cache?.fault;
 	let note: string | null = null;
 	if (result.autonomy.kind === 'unavailable' && known.reader === 'nohost') {
@@ -56,7 +83,12 @@ export function measuresView(root: string, known: CodeHostKnown, now: Date): Mea
 	} else if (fault !== undefined) {
 		note = `Autonomy may be out of date: could not read the Code host: ${fault}`;
 	}
-	return { measures: result, note };
+	return {
+		measures: result,
+		windows,
+		note,
+		readAt: pullStates === null ? null : (cache?.readAt ?? null)
+	};
 }
 
 export interface MeasuresWatchOptions {
@@ -108,7 +140,7 @@ export function watchMeasures(o: MeasuresWatchOptions): MeasuresWatch {
 		known = { reader: 'has', fault: null };
 		const at = now();
 		const opened = openedPulls(readEntries(ledgerPath(o.root)), everyLogbook(o.root));
-		const urls = withinWindow(opened, at).map((p) => p.url);
+		const urls = withinWindow(opened, at, PULL_STATE_DAYS).map((p) => p.url);
 		try {
 			await refreshPullStates({
 				path: measuresPath(o.root),

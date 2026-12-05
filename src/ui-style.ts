@@ -39,7 +39,7 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held button.copy { background: var(--bg); }
 .held button.copy:hover { background: var(--surface-2); }
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
-#cards, #measures .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
+#cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
@@ -47,7 +47,7 @@ small { font-size: 12px; }
 .note { font-size: 12.5px; }
 ul, ol { list-style: none; margin: 4px 0; padding: 0; }
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); margin: 8px 0 0; max-height: 14rem; overflow: auto; padding: 8px 10px; white-space: pre-wrap; }
-#panels[data-view="today"] :is(.board, .table, .overview, .fleet), #panels[data-view="board"] :is(.today, .overview, .table, .fleet), #panels[data-view="table"] :is(.today, .overview, .board, .fleet), #panels[data-view="overview"] :is(.today, .board, .table, .fleet), #panels[data-view="fleet"] :is(.today, .board, .table, .overview) { display: none; }
+#panels[data-view="today"] :is(.board, .table, .overview, .fleet, .measures), #panels[data-view="board"] :is(.today, .table, .overview, .fleet, .measures), #panels[data-view="table"] :is(.today, .board, .overview, .fleet, .measures), #panels[data-view="overview"] :is(.today, .board, .table, .fleet, .measures), #panels[data-view="fleet"] :is(.today, .board, .table, .overview, .measures), #panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet) { display: none; }
 .egg, .slot:empty { border-radius: 50%; display: inline-block; flex: none; height: 14px; position: relative; vertical-align: middle; width: 14px; }
 .egg { background: var(--built); }
 .egg::after { border: solid var(--on-fill); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; left: 5px; position: absolute; top: 2.5px; transform: rotate(45deg); width: 3px; }
@@ -266,6 +266,100 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
+/* The Measures tab: a window switch, five figures on hairlines, Lost and reworked as a ranked ledger of folds, then where the money went, the flow and the Sessions. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
+.measures { max-width: 76rem; }
+.mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
+.mhead h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 16px; font-weight: 600; gap: 2px 10px; }
+.mhead h2 small { font-weight: 400; }
+.windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: 2px; padding: 2px; }
+.windows button { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
+.windows button:hover { color: var(--ink); }
+.windows button[aria-pressed="true"] { background: var(--bg); color: var(--ink); font-weight: 500; outline: 1px solid var(--line); }
+.mwin { display: none; }
+#panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: block; }
+.mwin .compared { margin: 0 0 10px; }
+.headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); margin: 0; }
+.figure { background: var(--bg); display: flex; flex-direction: column; gap: 2px; padding: 10px 16px 12px 0; }
+.figure + .figure { padding-left: 16px; }
+.figure dt { color: var(--muted); font-size: 12px; font-weight: 500; }
+.figure dd { margin: 0; }
+.figure dd b { font-size: 16px; font-weight: 600; margin-right: 2px; }
+.figure dd small { text-wrap: pretty; }
+.delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: 12px; gap: 5px; text-wrap: pretty; }
+.arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
+.arrow[data-way="down"] { transform: rotate(180deg); }
+.measures h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 2px 10px; margin: 28px 0 4px; }
+.measures h3 small { font-weight: 400; }
+.measures h4 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 10px 0 4px; }
+.measures h4 small { font-weight: 400; }
+.measures .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; max-width: 75ch; text-wrap: pretty; }
+.lost { border-top: 1px solid var(--line); }
+.lost:last-child { border-bottom: 1px solid var(--line); }
+.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 1fr) 9.5rem 6.5rem minmax(9rem, 17rem); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
+.lost > summary::-webkit-details-marker { display: none; }
+.lost > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; justify-self: center; transform: rotate(-45deg); width: 5px; }
+.lost[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost > summary:hover { background: var(--surface-2); }
+.lost > summary:hover::before { border-color: var(--ink); }
+.lost > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lost .what { font-weight: 500; }
+.lost .amount { text-align: right; white-space: nowrap; }
+.lost .amount b { font-weight: 600; }
+.lost .share { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.lost summary .delta { justify-self: start; }
+.lostbar { display: block; grid-column: 2; grid-row: 2; height: 3px; }
+.lostbar i, .meter i { background: color-mix(in oklab, var(--ink) 45%, var(--bg)); border-radius: 2px; display: block; height: 100%; }
+.lost .body { padding: 0 8px 12px 28px; }
+.lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 75ch; text-wrap: pretty; }
+.lost .fix code { white-space: nowrap; }
+.lost .items { margin: 0; max-width: 60rem; }
+.lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 28px; padding: 2px 0; }
+.lost .items li > b { font-weight: 500; margin-left: auto; }
+.lost .items .said { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.lost .items code { overflow-wrap: anywhere; }
+.mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
+.ranked li { align-items: center; display: grid; gap: 2px 12px; grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
+.ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ranked .name code { background: none; padding: 0; }
+.meter { display: block; height: 8px; }
+.ranked .val { text-align: right; white-space: nowrap; }
+.ranked .val b { font-weight: 500; }
+.daily { margin-top: 14px; max-width: 60rem; }
+.columns { block-size: 96px; border-bottom: 1px solid var(--pending); margin-top: 14px; position: relative; }
+.columns ol { align-items: stretch; display: flex; gap: 2px; height: 100%; margin: 0; }
+.columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
+.columns li i { background: color-mix(in oklab, var(--ink) 45%, var(--bg)); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
+.columns li:hover i { background: var(--ink); }
+/* a day over the Daily limit: Waiting on you's amber, and the run header's cross above it */
+.columns li[data-over] i { background: var(--ask); }
+.columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
+.dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
+.ends { display: flex; justify-content: space-between; margin: 2px 0 0; }
+.stages { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+.stage { align-items: baseline; display: inline-flex; gap: 6px; }
+.stage b { font-size: 16px; font-weight: 600; }
+.stages.off { color: var(--muted); font-size: 12.5px; }
+.stages.off .stage b { color: var(--ink); font-size: 13px; font-weight: 500; }
+.then { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; height: 6px; transform: rotate(-45deg); width: 6px; }
+.shape { align-self: center; background: var(--h); flex: none; height: 10px; width: 10px; }
+.stage[data-shape="began"] { --h: var(--purple); }
+.stage[data-shape="began"] .shape { border-radius: 2px; }
+.stage[data-shape="building"] { --h: var(--blue); }
+.stage[data-shape="building"] .shape { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="pull"] { --h: var(--built); }
+.stage[data-shape="pull"] .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.stage[data-shape="merged"] { --h: var(--ink); }
+.stage[data-shape="merged"] .shape { border-radius: 50%; }
+.stage[data-shape="waiting"] { --h: var(--ask); }
+.stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+.stage[data-shape="failed"] { --h: var(--fault); }
+.stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="stopped"] { --h: var(--gray); }
+.stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
+.ended .outcomes { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.ended .outcomes b { font-weight: 600; }
+.measures .meta b { color: var(--ink); font-weight: 500; }
+.measures .firstrun { max-width: 75ch; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
 .entry > .who a.book-link { margin-left: 0; }
@@ -873,7 +967,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }
@@ -891,12 +985,19 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (max-width: 760px) {
 	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
-	#cards, #measures .stats { gap: 2px 14px; }
+	#cards, #measures-line .stats { gap: 2px 14px; }
 	.mark { margin-right: 12px; }
 	.bar { flex-wrap: wrap; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
+	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
+	.lost .share, .lost summary .delta { grid-column: 2 / -1; text-align: left; }
+	.lostbar { grid-row: auto; }
+	.lost .body { padding-left: 0; }
+	.figure, .figure + .figure { padding-inline: 0 12px; }
+	.ranked li { grid-template-columns: minmax(0, 8rem) minmax(2rem, 1fr) auto; }
+	.ranked .val small { display: block; }
 }
 /* last, so it outranks every rule that moves */
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }

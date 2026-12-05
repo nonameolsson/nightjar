@@ -195,7 +195,7 @@ describe('measuresView', () => {
 	});
 });
 
-describe('the Measures panel as renderPanels draws it', () => {
+describe('the Measures tab as renderPanels draws it', () => {
 	const panels = (known: CodeHostKnown) =>
 		renderPanels(
 			root,
@@ -205,11 +205,17 @@ describe('the Measures panel as renderPanels draws it', () => {
 			false,
 			measuresView(root, known, at)
 		);
-	// the panel alone, from its section to the next
-	const section = (html: string) =>
-		html.split('<section id="measures">')[1]?.split('</section>')[0] ?? '';
-
-	it('shows autonomy, the median time and cost per pull request, and the Sessions by outcome', async () => {
+	// the tab, from its start; the drawers after it hold no measure
+	const tab = (html: string) => html.split('<div class="measures">')[1] ?? '';
+	// the 30 days the tab shows first
+	const thirty = (html: string) =>
+		tab(html)
+			.split('<section class="mwin" data-window="30"')[1]
+			?.split('<section class="mwin"')[0] ?? '';
+	// the Overview's line
+	const line = (html: string) =>
+		html.split('<section id="measures-line">')[1]?.split('</section>')[0] ?? '';
+	const merged = async () => {
 		const host = new FakeCodeHost();
 		const { one, two } = await opened(host);
 		host.merge(one);
@@ -220,32 +226,84 @@ describe('the Measures panel as renderPanels draws it', () => {
 			urls: [one.url, two.url],
 			now: at
 		});
-		const panel = section(panels(NO_HOST_YET));
-		expect(panel).toContain('<h2>Measures <small>last 30 days</small></h2>');
-		expect(panel).toContain(
-			'<div class="stat"><span>autonomy</span> <b>50%</b> <small>1 of 2 merged</small></div>'
+	};
+
+	it('shows the five figures, both costs among them, under a switch that starts at 30 days', async () => {
+		await merged();
+		const html = panels(NO_HOST_YET);
+		expect(tab(html)).toContain(
+			'<div class="windows" role="group" aria-label="Window"><button type="button" data-window="7" aria-pressed="false">7 days</button><button type="button" data-window="30" aria-pressed="true">30 days</button><button type="button" data-window="90" aria-pressed="false">90 days</button></div>'
+		);
+		expect(tab(html).match(/<section class="mwin"/g)).toHaveLength(3);
+		const w = thirty(html);
+		expect(w).toContain(
+			'<dt>Merged pull requests</dt><dd><b>2</b> <small>of 2 drafts opened</small>'
+		);
+		expect(w).toContain('<dt>Autonomy</dt><dd><b>50%</b>');
+		expect(w).toContain(
+			'<dt>Cost per pull request</dt><dd><b>$1.50</b> <small>median of 2 drafts</small>'
+		);
+		expect(w).toContain(
+			'<dt>Cost per merged pull request</dt><dd><b>$1.50</b> <small>$3.00 spent ÷ 2 merged</small>'
 		);
 		// the claim was half an hour before the draft pull request
-		expect(panel).toContain(
-			'<div class="stat"><span>time to pull request</span> <b>30m 00s</b> <small>median</small></div>'
-		);
-		expect(panel).toContain(
-			'<div class="stat"><span>cost per pull request</span> <b>$1.50</b> <small>median</small></div>'
-		);
-		expect(panel).toContain('<div class="stat"><span>pull requests</span> <b>2</b></div>');
-		expect(panel).toContain('<li>done <b>2</b></li>');
-		expect(panel).not.toContain('class="empty"');
+		expect(w).toContain('<dt>Time to pull request</dt><dd><b>30m 00s</b>');
+		expect(w).toContain('nothing is compared');
+		expect(w).toContain('no earlier data');
+		expect(w).toContain('<li>done <b>2</b></li>');
 	});
 
-	it('comes after Merged and before All Logbooks, in the overview', async () => {
-		const host = new FakeCodeHost();
-		await opened(host);
+	it('leads with Lost and reworked, each row a fold that says what is behind it and what to change', async () => {
+		await merged();
+		record(ledgerFile(), {
+			at: new Date(at.getTime() - 60_000).toISOString(),
+			repo: 'o/app',
+			feature: '1',
+			ticket: '1',
+			branch: 'factory/1-a',
+			step: 'fix',
+			session: 's-1-fix',
+			costUsd: 0.5,
+			outcome: 'round 1',
+			refused: ['Bash: curl https://example.com']
+		});
+		const w = thirty(panels(NO_HOST_YET));
+		expect(w.indexOf('<h3>Lost and reworked</h3>')).toBeLessThan(w.indexOf('Where the money went'));
+		expect(w).toContain(
+			'<details class="lost" data-key="lost-30-fix-rounds"><summary data-fold="lost-30-fix-rounds"><span class="what">Fix and Quick rounds after a red check</span><span class="amount"><b>$0.50</b> <small>1 Session</small></span>'
+		);
+		expect(w).toContain('<code>quickCheck</code>');
+		expect(w).toContain(
+			'<span class="what">Tool calls the sandbox refused</span><span class="amount">1 call</span>'
+		);
+		expect(w).toContain('<code>Bash: curl https://example.com</code>');
+		expect(w).toContain('<code>allowedCommands</code>');
+		// $0.50 of the $3.50 spent
+		expect(w).toContain('14% of spend');
+	});
+
+	it('says nothing was lost or reworked when nothing was', async () => {
+		await merged();
+		expect(thirty(panels(NO_HOST_YET))).toContain(
+			'<p class="empty">Nothing lost or reworked in the last 30 days.</p>'
+		);
+	});
+
+	it('keeps a line of the 30 days on the Overview, after Merged and before All Logbooks, with the way to the tab', async () => {
+		await merged();
 		const html = panels(NO_HOST_YET);
+		expect(line(html)).toContain('<h2>Measures <small>last 30 days</small></h2>');
+		expect(line(html)).toContain(
+			'<div class="stat"><span>merged</span> <b>2</b> <small>of 2</small></div>'
+		);
+		expect(line(html)).toContain('<div class="stat"><span>autonomy</span> <b>50%</b></div>');
+		expect(line(html)).toContain('<span>cost per merged pull request</span> <b>$1.50</b>');
+		expect(line(html)).toContain('<a class="open" href="#measures">All measures</a>');
 		expect(html.indexOf('<section id="merged">')).toBeGreaterThan(-1);
 		expect(html.indexOf('<section id="merged">')).toBeLessThan(
-			html.indexOf('<section id="measures">')
+			html.indexOf('<section id="measures-line">')
 		);
-		expect(html.indexOf('<section id="measures">')).toBeLessThan(
+		expect(html.indexOf('<section id="measures-line">')).toBeLessThan(
 			html.indexOf('<section id="logbooks">')
 		);
 	});
@@ -253,40 +311,32 @@ describe('the Measures panel as renderPanels draws it', () => {
 	it('says autonomy is not read yet while the Code host has not been asked', async () => {
 		const host = new FakeCodeHost();
 		await opened(host);
-		const panel = section(panels(NO_HOST_YET));
-		expect(panel).toContain('<span>autonomy</span> <b>-</b> <small>not read yet</small>');
+		const w = thirty(panels(NO_HOST_YET));
+		expect(w).toContain(
+			'<dt>Autonomy</dt><dd><b>-</b> <small>not read from the Code host yet</small>'
+		);
+		expect(w).toContain('<small>no merges yet</small>');
 	});
 
-	it('shows the panel without autonomy, and says why, for a Code host without pullState', async () => {
+	it('leaves Autonomy and the cost per merged pull request out, and says why, for a Code host without pullState', async () => {
 		const host = new FakeCodeHost();
 		await opened(host);
-		const panel = section(panels(NO_PULL_STATE));
-		expect(panel).not.toContain('<span>autonomy</span>');
-		expect(panel).toContain(
+		const w = thirty(panels(NO_PULL_STATE));
+		expect(w).not.toContain('<dt>Autonomy</dt>');
+		expect(w).not.toContain('<dt>Cost per merged pull request</dt>');
+		expect(w).toContain('<dt>Draft pull requests</dt><dd><b>2</b>');
+		expect(w).toContain(
 			'<p class="empty">Autonomy is not shown: this Code host cannot say which pull requests merged (it has no pullState).</p>'
 		);
-		expect(panel).toContain('<b>30m 00s</b>');
-		expect(panel).toContain('<b>$1.50</b>');
+		expect(w).toContain('<b>30m 00s</b>');
+		expect(w).toContain('<b>$1.50</b>');
 	});
 
-	it('says no pull request is merged yet when the Code host was asked and none is', async () => {
-		const host = new FakeCodeHost();
-		const { one, two } = await opened(host);
-		await refreshPullStates({
-			path: measuresPath(root),
-			codeHost: host,
-			urls: [one.url, two.url],
-			now: at
-		});
-		const panel = section(panels(NO_HOST_YET));
-		expect(panel).toContain('<span>autonomy</span> <b>-</b> <small>none merged yet</small>');
-	});
-
-	it('shows dashes and no Session for a repo with no history', () => {
-		const panel = section(panels(NO_HOST_YET));
-		expect(panel).toContain('<span>time to pull request</span> <b>-</b>');
-		expect(panel).toContain('<span>cost per pull request</span> <b>-</b>');
-		expect(panel).toContain('<p class="empty">no Session recorded</p>');
+	it('says what will fill the tab, for a repo with no history', () => {
+		const html = panels(NO_HOST_YET);
+		expect(tab(html)).toContain('No Session is recorded yet.');
+		expect(tab(html)).not.toContain('<section class="mwin"');
+		expect(line(html)).toContain('<span>cost per pull request</span> <b>-</b>');
 	});
 
 	it('counts a Session by its kind of outcome, so none of its free text reaches the page', () => {
@@ -302,19 +352,19 @@ describe('the Measures panel as renderPanels draws it', () => {
 			costUsd: 1,
 			outcome: '<img src=x onerror=alert(1)>'
 		});
-		const panel = section(panels(NO_HOST_YET));
-		expect(panel).not.toContain('img');
-		expect(panel).toContain('<li>done <b>1</b></li>');
+		const html = panels(NO_HOST_YET);
+		expect(tab(html)).not.toContain('<img');
+		expect(thirty(html)).toContain('<li>done <b>1</b></li>');
 	});
 });
 
-describe('the Measures panel of nightjar ui', () => {
+describe('the Measures tab of nightjar ui', () => {
 	const get = async (path: string) => {
 		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}${path}`);
 		return got.text();
 	};
 
-	it('shows autonomy, the median time and cost per pull request, and the Sessions by outcome', async () => {
+	it('is a view of its own, with both costs and Autonomy read from the Code host', async () => {
 		const host = new FakeCodeHost();
 		const { one, two } = await opened(host);
 		host.merge(one);
@@ -327,18 +377,16 @@ describe('the Measures panel of nightjar ui', () => {
 			codeHost: () => Promise.resolve(host)
 		});
 		await vi.waitFor(async () => {
-			expect(await get('/')).toContain('<b>50%</b>');
+			expect(await get('/')).toContain('<dt>Autonomy</dt><dd><b>50%</b>');
 		});
 		const page = await get('/');
-		expect(page).toContain('<h2>Measures <small>last 30 days</small></h2>');
-		expect(page).toContain('<small>1 of 2 merged</small>');
-		// the claim was half an hour before the draft pull request
-		expect(page).toMatch(/time to pull request<\/span> <b>30m 00s<\/b>/);
-		expect(page).toMatch(/cost per pull request<\/span> <b>\$1\.50<\/b>/);
-		expect(page).toMatch(/<li>done <b>2<\/b><\/li>/);
+		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
+		expect(page).toContain('<dt>Cost per merged pull request</dt><dd><b>$1.50</b>');
+		expect(page).toMatch(/<dt>Time to pull request<\/dt><dd><b>30m 00s<\/b>/);
+		expect(page).toContain('<li>done <b>2</b></li>');
 	});
 
-	it('shows the panel without autonomy, and says why, over a Code host without pullState', async () => {
+	it('shows the tab without autonomy, and says why, over a Code host without pullState', async () => {
 		const host = new FakeCodeHost();
 		await opened(host);
 		ui = await startUi({
@@ -352,29 +400,27 @@ describe('the Measures panel of nightjar ui', () => {
 			expect(await get('/')).toContain('no pullState');
 		});
 		const page = await get('/');
-		expect(page).not.toContain('<span>autonomy</span>');
-		expect(page).toMatch(/time to pull request<\/span> <b>30m 00s<\/b>/);
-		expect(page).toMatch(/cost per pull request<\/span> <b>\$1\.50<\/b>/);
+		expect(page).not.toContain('<dt>Autonomy</dt>');
+		expect(page).toMatch(/<dt>Cost per pull request<\/dt><dd><b>\$1\.50<\/b>/);
 	});
 
-	it('shows the panel, without autonomy, when the page is given no Code host', async () => {
+	it('shows the tab, without autonomy, when the page is given no Code host', async () => {
 		const host = new FakeCodeHost();
 		await opened(host);
 		ui = await startUi({ root, port: 0, now: () => at, alive: () => true });
 		const page = await get('/');
-		expect(page).toContain('id="measures"');
-		expect(page).not.toContain('<span>autonomy</span>');
+		expect(page).toContain('<div class="measures">');
+		expect(page).not.toContain('<dt>Autonomy</dt>');
 		expect(page).toContain('this page has no Code host');
 		expect(measuresView(root, NO_CODE_HOST, at).note).toContain('no Code host');
 		expect(measuresView(root, NO_CODE_HOST, at).note).not.toContain('pullState');
 	});
 
-	it('shows an empty panel for a repo with no history', async () => {
+	it('says what will fill the tab for a repo with no history', async () => {
 		mkdirSync(join(root, '.factory'), { recursive: true });
 		writeFileSync(ledgerFile(), '');
 		ui = await startUi({ root, port: 0, now: () => at, alive: () => true });
 		const page = await get('/');
-		expect(page).toContain('no Session recorded');
-		expect(page).toMatch(/time to pull request<\/span> <b>-<\/b>/);
+		expect(page).toContain('No Session is recorded yet.');
 	});
 });

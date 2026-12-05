@@ -2061,7 +2061,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a></nav>'
+			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a><a href="#measures" data-view="measures">Measures</a></nav>'
 		);
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
@@ -2116,6 +2116,46 @@ describe('nightjar ui board', () => {
 		named.moved();
 		expect(named.panels.dataset['view']).toBe('table');
 		expect(named.current().map((l) => l.dataset['view'])).toEqual(['table']);
+	});
+
+	it('switches the Measures tab between 7, 30 and 90 days, keeping the pick on the panels so a swap keeps it', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+			dataset: {}
+		};
+		const buttons = ['7', '30', '90'].map((w) => ({
+			dataset: { window: w },
+			attrs: new Map<string, string>(),
+			setAttribute(name: string, value: string) {
+				this.attrs.set(name, value);
+			},
+			closest(sel: string) {
+				return sel === 'button[data-window]' ? this : null;
+			}
+		}));
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			location: { hash: '#measures' },
+			addEventListener: () => {},
+			document: {
+				getElementById: () => panels,
+				querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		const pressed = () =>
+			buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+		// 30 days until one is picked
+		expect(pressed()).toEqual(['30']);
+		panels.onclick?.({ target: buttons[2] });
+		expect(panels.dataset['window']).toBe('90');
+		expect(pressed()).toEqual(['90']);
 	});
 });
 

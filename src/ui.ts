@@ -78,8 +78,8 @@ import type {
 	WaitingOnYou
 } from './status-shape.js';
 import { featureStart } from './status.js';
-import type { Measures } from './measures.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
+import { measuresLine, measuresTab } from './ui-measures-tab.js';
 import {
 	pullFacts,
 	pullsView,
@@ -2323,37 +2323,6 @@ function table(all: Features, lists: Lists, links: Links): string {
 
 const sessionsText = (n: number) => (n === 1 ? '1 Session' : `${String(n)} Sessions`);
 
-const share = (s: Extract<Measures['autonomy'], { kind: 'share' }>) =>
-	`<div class="stat"><span>autonomy</span> <b>${String(Math.round(s.share * 100))}%</b> <small>${String(s.autonomous)} of ${String(s.merged)} merged</small></div>`;
-
-// Autonomy is left out, with the reason in the note, when the Code host cannot say which pull requests merged.
-function autonomyStat(autonomy: Measures['autonomy']): string {
-	switch (autonomy.kind) {
-		case 'share':
-			return share(autonomy);
-		case 'none merged':
-			return '<div class="stat"><span>autonomy</span> <b>-</b> <small>none merged yet</small></div>';
-		case 'not read':
-			return '<div class="stat"><span>autonomy</span> <b>-</b> <small>not read yet</small></div>';
-		case 'unavailable':
-			return '';
-	}
-}
-
-// How well the factory worked over the last days: Autonomy, Time to pull request, Cost per pull request and the Sessions by outcome.
-function measuresPanel(view: MeasuresView): string {
-	const { measures: m, note } = view;
-	const time = m.timeToPullMs === null ? '-' : elapsed(m.timeToPullMs);
-	const cost = m.costPerPullUsd === null ? '-' : dollars(m.costPerPullUsd);
-	const stats = `${autonomyStat(m.autonomy)}<div class="stat"><span>time to pull request</span> <b>${time}</b> <small>median</small></div><div class="stat"><span>cost per pull request</span> <b>${cost}</b> <small>median</small></div><div class="stat"><span>pull requests</span> <b>${String(m.pulls)}</b></div>`;
-	const outcomes =
-		m.sessions.length === 0
-			? '<p class="empty">no Session recorded</p>'
-			: `<ul class="outcomes">${m.sessions.map((s) => `<li>${escape(s.outcome)} <b>${String(s.count)}</b></li>`).join('')}</ul>`;
-	const noted = note === null ? '' : `<p class="empty">${escape(note)}</p>`;
-	return `<section id="measures"><h2>Measures <small>last ${String(m.days)} days</small></h2><div class="stats">${stats}</div>${noted}<h3>Sessions by outcome</h3>${outcomes}</section>`;
-}
-
 // Every Feature with a Logbook or ledger lines, the one touched last first, so a Feature off the Board stays reachable.
 function allLogbooks(
 	found: readonly LogbookListing[],
@@ -2520,7 +2489,7 @@ function fleetNow(
 }
 
 // The panels, which the page replaces whole each time an event brings new ones.
-// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
+// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures tab and its line on the Overview; left out, the page has neither. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
 	root: string,
 	view: FactoryView,
@@ -2541,7 +2510,7 @@ export function renderPanels(
 		overviewQueue(all, lists, links),
 		overviewShelf(all, lists, links),
 		overviewMerged(all, links),
-		...(measures === undefined ? [] : [measuresPanel(measures)]),
+		...(measures === undefined ? [] : [measuresLine(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
 	].join('\n');
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
@@ -2568,6 +2537,7 @@ export function renderPanels(
 				? { actions: { goes: new Set((all.queue ?? []).map((c) => c.id)) } }
 				: {})
 		}),
+		measuresTab(measures),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
 	].join('\n');
@@ -2586,13 +2556,14 @@ function elsewhere(links: Links, board = false): string {
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
 }
 
-// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
+// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
 const VIEWS = [
 	['today', 'Today'],
 	['board', 'Board'],
 	['table', 'Table'],
 	['overview', 'Overview'],
-	['fleet', 'Fleet']
+	['fleet', 'Fleet'],
+	['measures', 'Measures']
 ] as const;
 type View = (typeof VIEWS)[number][0];
 const FIRST_VIEW: View = 'today';
@@ -2754,9 +2725,20 @@ function copied(button) {
 	button.textContent = 'copied';
 	setTimeout(() => { button.textContent = was; }, 1500);
 }
+// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it; 30 days until one is picked
+function applyWindow() {
+	const w = panels.dataset.window || '30';
+	for (const b of document.querySelectorAll('button[data-window]')) attr(b, 'aria-pressed', String(b.dataset.window === w));
+}
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
 	if (fleetClick(t)) return;
+	const win = t && t.closest('button[data-window]');
+	if (win) {
+		panels.dataset.window = win.dataset.window;
+		applyWindow();
+		return;
+	}
 	const sorter = t && t.closest('[data-sort]');
 	const chip = t && t.closest('[data-chip]');
 	const pick = t && t.closest('[data-pick]');
@@ -2864,7 +2846,7 @@ new EventSource('/events').onmessage = (e) => {
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
 	// a Fleet switch carries its data attribute with no value, so presence alone names it
-	const key = ['sort', 'chip', 'pick', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'window', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -2894,6 +2876,7 @@ new EventSource('/events').onmessage = (e) => {
 	}
 	applyTable();
 	applyFleet();
+	applyWindow();
 	announce();
 	applyHelp();
 	applyFolds();
@@ -2903,6 +2886,7 @@ new EventSource('/events').onmessage = (e) => {
 };
 applyTable();
 applyFleet();
+applyWindow();
 announce();
 applyFolds();
 tick();
@@ -3834,7 +3818,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					...(o.now === undefined ? {} : { now: o.now })
 				});
 	const clockNow = () => (o.now ?? (() => new Date()))();
-	const measuresNow = () => measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow());
+	const measuresNow = (view: FactoryView) =>
+		measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow(), view);
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
 	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time the Fleet draws that repo; each keeps its answers in that repo's .factory/pulls.json.
 	const otherWatches = new Map<string, PullsWatch>();
@@ -3875,17 +3860,19 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		...(o.alive === undefined ? {} : { alive: o.alive }),
 		...(o.limits === undefined ? {} : { limits: o.limits })
 	});
-	const panelsNow = () =>
-		renderPanels(
+	const panelsNow = () => {
+		const view = factoryNow();
+		return renderPanels(
 			o.root,
-			factoryNow(),
+			view,
 			linksFor(o.root, origin),
 			tracker?.lists(),
 			o.feature !== undefined,
-			measuresNow(),
+			measuresNow(view),
 			pullsNow(),
 			fleetOptions()
 		);
+	};
 	const logbookNow = (feature: string) =>
 		logbookMain(
 			readLogbook(o.root, feature),

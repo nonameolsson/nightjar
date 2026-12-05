@@ -73,6 +73,16 @@ describe('refreshPullStates', () => {
 		expect(readPullStates(measuresPath(root))?.states[two.url]?.commits).toHaveLength(2);
 	});
 
+	it('keeps when a pull request merged, which the Measures tab dates its merge by', async () => {
+		const host = new FakeCodeHost();
+		const { one } = await twoPulls(host);
+		host.merge(one, '2026-10-29T15:00:00.000Z');
+		await refreshPullStates({ path: measuresPath(root), codeHost: host, urls: [one.url], now: at });
+		expect(readPullStates(measuresPath(root))?.states[one.url]?.mergedAt).toBe(
+			'2026-10-29T15:00:00.000Z'
+		);
+	});
+
 	it('asks the Code host at most once an hour, and never again about a merged pull request', async () => {
 		const host = new FakeCodeHost();
 		const { one, two } = await twoPulls(host);

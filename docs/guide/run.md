@@ -81,6 +81,10 @@ nightjar logbook 42
 
 prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
 
+## See how the factory is doing
+
+The **Measures** tab of `nightjar ui` (`/#measures`) shows the last 7, 30 or 90 days beside the days before them: how many pull requests merged, how many of those needed no commit of yours (Autonomy), what a pull request costs and what a merged one costs once failed work is counted, and how long a draft takes. Under them, **Lost and reworked** lists, the costliest first, the money spent on Builds that did not land and on work done again, and the frictions behind it, such as tool calls the sandbox refused. Open a row to see the Features behind it and what to change. More detail: [README: Run](../../README.md#run).
+
 More detail: [README: Run](../../README.md#run), [README: What you get](../../README.md#what-you-get) and [README: Limits](../../README.md#limits).
 
 Next: [Configure](configure.md)

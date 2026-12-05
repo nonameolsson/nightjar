@@ -291,7 +291,7 @@ To serve a `botPulls` Source (red dependency-bot pull requests; see the README),
 
 Intake decides what is red; `botPulls` only lists. Give a failed check that ran its `job`, `step` or `logTail`: a failed check with none of them counts as one that never started, and makes nothing.
 
-To give `nightjar ui`'s Measures panel its Autonomy, give the Code host one more optional method. Without it the panel shows the other measures and says Autonomy needs `pullState`.
+To give `nightjar ui`'s Measures tab its Autonomy, its merges and its cost per merged pull request, give the Code host one more optional method. Without it the tab shows the other measures and says Autonomy needs `pullState`. Fill `mergedAt` too, and the tab's Flow says how long a draft waited for its merge.
 
 ```js
 		// Whether the pull request was merged, and its commits, read now whatever its state:
