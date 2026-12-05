@@ -2,13 +2,13 @@
 import type { Env } from './git.js';
 import { MAX_PARALLEL, MIN_POLL_SECONDS } from './person-config.js';
 
-export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEATURE]> [--use-api-key] [--profile NAME] [--model M] [--effort LEVEL] [--poll SECONDS] [--parallel N]
+export const USAGE = `usage: nightjar <build <FEATURE | --watch | --once> | doctor [FEATURE]> [--use-api-key] [--profile NAME] [--model M] [--effort LEVEL] [--poll SECONDS] [--parallel N]
 
+  build FEATURE  build that Feature, by its id (42, #42, PROJ-123), now; plain "nightjar FEATURE" does the same
   --watch        build the Features assigned to you with the Go, oldest first, and look again every 2 minutes (pollSeconds in config.json)
   --poll SECONDS with --watch only: look again after this many seconds (at least 30), over config.json's pollSeconds
   --parallel N   with --watch or --once only: hold N Slots, so N Features build at once (1 to 8), over config.json's parallel
   --once         build the oldest Feature assigned to you with the Go, then exit
-  FEATURE        build that Feature, by its id (42, #42, PROJ-123), now
   doctor         check this machine and list the Features it would build, building nothing (--dry-run is the old name)
   doctor FEATURE check that Feature's open Tickets against the Ticket contract, changing nothing; exits 1 when one fails
   --use-api-key  let the sessions bill ANTHROPIC_API_KEY instead of your Claude plan
@@ -19,11 +19,13 @@ export const USAGE = `usage: nightjar <--watch | --once | FEATURE | doctor [FEAT
 
        nightjar init [--yes] [--dry-run] [--no-tour] [--check CMD] ...   write factory.json, create the Signal labels, check the logins; asks for the Tracker and Code host, or on a terminal confirms what it guessed and then makes your first Feature and builds it once you give it the Go (--no-tour does not); --yes asks nothing; --dry-run only shows what it would do; --skills only copies the nightjar plugin's skills into .claude/skills
        nightjar create [--dry-run] FILE   make a Feature and its Tickets on the Tracker from a Feature file
+       nightjar sweep ID [--go]   make one Feature under a Sweep (an item one level above a Feature, with a **Repos:** line and the Tickets every repo gets) for each listed repo that has none, with a **Repo:** line and its own copies of the Tickets; --go also assigns each new Feature to you and gives it the Go. It never edits a Feature that exists
        nightjar ui [--port PORT]  serve a read-only page about this repo's builds on http://127.0.0.1:4545 (127.0.0.1 only), read from .factory/
+       nightjar preflight FEATURE  run that Feature's Preflight now, before its Go: setup in the worktree a build would use, then one read-only Session (preflight.usd and preflight.minutes, $1 and 10 by default) that says buildable, questions or out of reach; it changes no Signal and posts no comment, and exits 1 unless buildable
        nightjar retro [--create]  read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/; --create makes it on the Tracker, with no Signal
        nightjar explore ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing
-       nightjar logbook FEATURE   print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each transcript's path), read from .factory/
-       nightjar logbook --session ID [--full]  print one Session: the Coding agent's text and a line per tool call; --full adds each tool result
+       nightjar logbook FEATURE [--follow]  print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each Transcript's path), read from .factory/; --follow then keeps printing each new decision and the running Session's lines until the build ends
+       nightjar logbook --session ID [--full] [--follow]  print one Session: the Coding agent's text and a line per Tool call; --full adds each tool result; --follow keeps printing a running Session's new lines until it ends
        nightjar intake [--port PORT] [--host HOST]  take the webhooks of factory.json's Sources on http://127.0.0.1:4546/sources/NAME and make each Feature on the Tracker; it builds nothing
        nightjar contract MODULE   check a module's own Tracker or Code host against the contract suites`;
 
@@ -62,7 +64,7 @@ export function parseIntakeArgs(argv: readonly string[]): IntakeArgs | string {
 }
 
 export interface Args {
-	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'explore';
+	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'preflight' | 'explore';
 	// the Feature to build or check, or with explore, the issue to explore
 	readonly feature?: string;
 	// with retro only: make the Feature it proposes on the Tracker
@@ -92,8 +94,12 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let poll: number | undefined;
 	let retro = false;
 	let explore = false;
+	let build = false;
 	let create = false;
 	let parallel: number | undefined;
+	// with preflight, the Features named are counted rather than picked, so a second one is refused as preflight's own fault
+	const preflight = argv.includes('preflight');
+	const named: string[] = [];
 	const pick = (m: 'watch' | 'once' | 'build' | 'doctor') => {
 		const clash = 'choose one of --watch, --once, a Feature and doctor';
 		if (m === 'doctor') {
@@ -114,6 +120,9 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
 		else if (a === 'explore' && !explore) explore = true;
+		// the verb of a build: `build 42`, `build --once`, `build --watch`; the bare forms still work
+		else if (a === 'build') build = true;
+		else if (a === 'preflight') continue;
 		else if (a === '--create') create = true;
 		else if (a === '--use-api-key') useApiKey = true;
 		else if (a === '--model' || a === '--effort' || a === '--profile') {
@@ -138,6 +147,10 @@ export function parseArgs(argv: readonly string[]): Args | string {
 			parallel = Number(value);
 			i += 1;
 		} else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) {
+			if (preflight) {
+				named.push(a.replace(/^#/, ''));
+				continue;
+			}
 			fault = pick('build');
 			feature = a.replace(/^#/, '');
 		} else return `unknown argument ${a}`;
@@ -145,7 +158,13 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	}
 	if (create && !retro) return '--create goes with retro only';
 	if (explore) {
-		if (retro || chosen.doctor || (chosen.mode !== null && chosen.mode !== 'build'))
+		if (
+			retro ||
+			build ||
+			preflight ||
+			chosen.doctor ||
+			(chosen.mode !== null && chosen.mode !== 'build')
+		)
 			return 'explore goes with one issue alone, with no --watch, --once, doctor or retro';
 		if (feature === undefined) return 'say which issue to explore: nightjar explore ISSUE';
 		if (poll !== undefined) return '--poll goes with --watch only';
@@ -153,6 +172,24 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		return {
 			mode: 'explore',
 			feature,
+			useApiKey,
+			...(profile === undefined ? {} : { profile }),
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		};
+	}
+	if (build && (preflight || retro || chosen.doctor))
+		return 'build goes with one Feature, --watch or --once, and not with doctor, retro or preflight';
+	if (preflight) {
+		if (chosen.mode !== null || chosen.doctor || retro || named.length > 1)
+			return 'preflight goes with one Feature, and no --watch, --once, doctor or retro';
+		const [one] = named;
+		if (one === undefined) return 'preflight needs one Feature';
+		if (poll !== undefined) return '--poll goes with --watch only';
+		if (parallel !== undefined) return '--parallel goes with --watch and --once only';
+		return {
+			mode: 'preflight',
+			feature: one,
 			useApiKey,
 			...(profile === undefined ? {} : { profile }),
 			...(model === undefined ? {} : { model }),
@@ -178,7 +215,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		: chosen.mode === 'build'
 			? 'feature'
 			: chosen.mode;
-	if (mode === null) return 'say what to build';
+	if (mode === null)
+		return build ? 'build needs a Feature, --watch or --once' : 'say what to build';
 	if (poll !== undefined && mode !== 'watch') return '--poll goes with --watch only';
 	if (parallel !== undefined && mode !== 'watch' && mode !== 'once')
 		return '--parallel goes with --watch and --once only';

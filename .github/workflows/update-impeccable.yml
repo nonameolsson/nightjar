@@ -1,0 +1,57 @@
+name: update-impeccable
+
+# Updates the vendored Impeccable skill outside any agent session and opens one pull request with the result, so the skill's instructions change only through a reviewed diff (CLAUDE.md, Agent skills). Weekly, and on demand from the Actions tab.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  # to start the check on the update's branch: a push with GITHUB_TOKEN starts no workflow by itself
+  actions: write
+
+concurrency:
+  group: update-impeccable
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BRANCH: update-impeccable
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # the command #469 ran by hand
+      - run: npx --yes impeccable@latest update --project --yes --no-hooks
+      - name: Open or refresh the pull request
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Impeccable is up to date"
+            exit 0
+          fi
+          version=$(sed -n 's/^  version: //p' .claude/skills/impeccable/SKILL.md)
+          title="Update the Impeccable skill to v${version}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git add -A
+          git commit -m "$title" -m 'Ran `npx impeccable update --project --yes --no-hooks` in the update-impeccable workflow.'
+          # the branch is this workflow's alone: each run rebuilds it from main
+          git push --force origin "$BRANCH"
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&state=open" --jq 'length')
+          if [ "$open" = 0 ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls" \
+              -f title="$title" -f head="$BRANCH" -f base=main \
+              -f body="The weekly update-impeccable workflow ran \`npx impeccable update --project --yes --no-hooks\`. Read the skill's diff before merging: it changes the instructions every agent session in this repo follows."
+          else
+            number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&state=open" --jq '.[0].number')
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f title="$title"
+          fi
+          gh workflow run check.yml --ref "$BRANCH"

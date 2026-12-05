@@ -27,10 +27,11 @@ export interface FeaturePull {
 	readonly built: readonly string[];
 }
 
-// A Feature in the Queue. `ticketCounts` is null when the Tracker could not read them, and absent when it cannot count or the file is older. `pull` is set only by `nightjar ui`'s own read, when the Feature has an open pull request.
+// A Feature in the Queue. `ticketCounts` is null when the Tracker could not read them, and absent when it cannot count or the file is older. `pull` and `repo` are set only by `nightjar ui`'s own read: `pull` when the Feature has an open pull request, `repo` when its `**Repo:**` line names one, as written there.
 export interface Queued extends Named {
 	readonly ticketCounts?: TicketCounts | null;
 	readonly pull?: FeaturePull;
+	readonly repo?: string;
 }
 
 // A Feature or Ticket that carries needs info or needs a person; counts only on a Feature.
@@ -63,6 +64,8 @@ export interface Building {
 	readonly step:
 		| 'setup'
 		| 'build'
+		| 'quick'
+		| 'rerun'
 		| 'fix'
 		| 'review'
 		| 'step'
@@ -71,7 +74,7 @@ export interface Building {
 		| 'feedback'
 		| 'reviewRound'
 		| 'preflight';
-	// a build's question round or a fix round, of how many there may be; for a Pull-check fix or a Conflict fix, its round of the pull request's; for a Review round, its round of the build's
+	// a build's question round, a Quick round or a fix round, of how many there may be (none for the flake re-run of the check, which is no round); for a Pull-check fix or a Conflict fix, its round of the pull request's; for a Review round, its round of the build's
 	readonly round: number | null;
 	readonly rounds: number | null;
 	readonly session: string | null;

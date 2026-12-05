@@ -5,6 +5,10 @@ export type Signal = (typeof SIGNALS)[number];
 
 export type SignalNames = Readonly<Record<Signal, string>>;
 
+// A Feature's Signals that count: ready belongs to a Ticket, so a stray one on a Feature (a Lone issue too) is left out wherever a Feature's Signals decide whether it has one.
+export const featureSignals = (signals: readonly Signal[]): Signal[] =>
+	signals.filter((s) => s !== 'ready');
+
 // The names factory.json leaves unset: the Go has a mark of its own; the rest match the triage roles.
 export const DEFAULT_SIGNAL_NAMES: SignalNames = {
 	go: 'factory-go',

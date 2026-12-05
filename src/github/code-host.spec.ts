@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pull } from '../code-host.js';
 import type { Run } from '../git.js';
 import { GitHubFailure } from './api.js';
-import { GitHubCodeHost, type GitRunner } from './code-host.js';
+import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
 import { FakeGitHub } from './fake-github.js';
 
@@ -23,6 +23,13 @@ function onePull(body = '') {
 }
 
 const PULL = { id: 9, url: 'https://github.com/o/r/pull/9' };
+
+// a pull request as GitHub lists it, whose head branch is at `head<n>`
+const PULL_ROW = (n: number) => ({
+	number: n,
+	html_url: `https://github.com/o/r/pull/${String(n)}`,
+	head: { ref: 'factory/1-a', sha: `head${String(n)}` }
+});
 
 describe('GitHubCodeHost', () => {
 	it("pushes the worktree's HEAD to the branch on origin", async () => {
@@ -82,6 +89,33 @@ describe('GitHubCodeHost', () => {
 		expect(await host.openPull('factory/1-a')).toEqual(PULL);
 		expect(await host.openPull('factory/2-b')).toBeNull();
 		expect(calls[0]?.query.get('state')).toBe('open');
+	});
+
+	it("lists a branch's merged pull requests, newest first, by the head they merged and the commit the merge made", async () => {
+		const { gh, calls } = fakeGh(
+			on('GET', 'repos/o/r/pulls', (call) =>
+				ok(
+					call.query.get('head') === 'o:factory/1-a'
+						? [
+								{ ...PULL_ROW(12), merged_at: null, merge_commit_sha: 'test-merge' },
+								{
+									...PULL_ROW(11),
+									merged_at: '2026-12-01T18:04:18Z',
+									merge_commit_sha: 'squash11'
+								},
+								{ ...PULL_ROW(9), merged_at: '2026-11-20T10:00:00Z', merge_commit_sha: 'squash9' }
+							]
+						: []
+				)
+			)
+		);
+		const host = new GitHubCodeHost('o/r', gh, noGit);
+		expect(await host.mergedPulls('factory/1-a')).toEqual([
+			{ head: 'head11', mergeCommit: 'squash11' },
+			{ head: 'head9', mergeCommit: 'squash9' }
+		]);
+		expect(await host.mergedPulls('factory/2-b')).toEqual([]);
+		expect(calls[0]?.query.get('state')).toBe('closed');
 	});
 
 	it('opens a draft pull request with each field as its own argument', async () => {
@@ -280,7 +314,7 @@ describe('GitHubCodeHost lists its drafts', () => {
 				{ name: 'Post Run actions/checkout@v4', conclusion: 'success' }
 			],
 			log: stamped(
-				...Array.from({ length: 150 }, (_, i) => `line ${String(i)}`),
+				...Array.from({ length: 2050 }, (_, i) => `line ${String(i)}`),
 				'FAIL src/a.spec.ts > a > works',
 				'##[error]Process completed with exit code 1.'
 			)
@@ -292,7 +326,7 @@ describe('GitHubCodeHost lists its drafts', () => {
 		const [failed] = checks.failed;
 		expect(failed).toMatchObject({ check: 'CI / test', job: 'test', step: 'Run npm test' });
 		const tail = (failed?.logTail ?? '').split('\n');
-		expect(tail).toHaveLength(100);
+		expect(tail).toHaveLength(2000);
 		expect(tail.at(-1)).toBe('##[error]Process completed with exit code 1.');
 		expect(tail).not.toContain('line 0');
 	});
@@ -417,5 +451,286 @@ describe('GitHubCodeHost lists its drafts', () => {
 		const { github, host } = draftsWorld();
 		github.signOut();
 		await expect(host.nightjarDrafts()).rejects.toThrow(GitHubFailure);
+	});
+});
+
+// draftsWorld with a clock a spec moves on, and the calls each listing made past its first, the list itself.
+function keptWorld() {
+	const github = new FakeGitHub('o/r', 'nightjar-bot');
+	let now = 0;
+	const host = new GitHubCodeHost('o/r', github.gh, noGit, { now: () => now });
+	const open = (branch: string, commit: string) => {
+		github.pushed(branch, commit);
+		return host.createDraft({ title: branch, head: branch, base: 'main', body: 'b' });
+	};
+	// the paths a call made, less the list of pull requests and the glance at them
+	const asked = async <T>(call: () => Promise<T>) => {
+		const from = github.calls.length;
+		const got = await call();
+		const paths = github.calls
+			.slice(from)
+			.map((c) => c.path)
+			.filter((p) => p !== 'repos/o/r/pulls' && p !== 'graphql');
+		return { got, paths };
+	};
+	const later = (ms: number) => {
+		now += ms;
+	};
+	return { github, host, open, asked, later };
+}
+
+const PASSED = { name: 'test', status: 'completed', conclusion: 'success', app: 'x' };
+
+const checkReads = (paths: readonly string[]) => paths.filter((p) => p.includes('/check-runs'));
+
+describe('GitHubCodeHost keeps what it read of a pull request that has not changed', () => {
+	it('lists unchanged drafts again with no call past the list and the glance', async () => {
+		const { github, host, open, asked } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await open('factory/2-b', 'c2');
+		github.checkRun('c1', PASSED);
+		github.checkRun('c2', { ...PASSED, conclusion: 'failure' });
+		await host.nightjarDrafts({ commits: true });
+		const { paths } = await asked(() => host.nightjarDrafts({ commits: true }));
+		expect(paths).toEqual([]);
+	});
+
+	it('glances at the open pull requests once a listing', async () => {
+		const { github, host, open } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await open('factory/2-b', 'c2');
+		const from = github.calls.length;
+		await host.nightjarDrafts();
+		expect(github.calls.slice(from).filter((c) => c.path === 'graphql')).toHaveLength(1);
+	});
+
+	it('reads a draft again once someone comments on it', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		await host.nightjarDrafts();
+		github.say(pull.id, 'bea', 'Why this change?');
+		const { got, paths } = await asked(() => host.nightjarDrafts());
+		expect(got[0]?.personEngaged).toBe(true);
+		expect(paths).toContain(`repos/o/r/issues/${String(pull.id)}/comments`);
+	});
+
+	it('reads the checks again on the next listing once a pending one finishes', async () => {
+		const { github, host, open } = keptWorld();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', { ...PASSED, status: 'in_progress', conclusion: null });
+		expect((await host.nightjarDrafts())[0]?.checks.pending).toBe(true);
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, conclusion: 'failure' });
+		expect((await host.nightjarDrafts())[0]?.checks).toMatchObject({ pending: false });
+		expect((await host.nightjarDrafts())[0]?.checks.failed).toHaveLength(1);
+	});
+
+	it('sees a re-run of green checks on the next listing, with no wait', async () => {
+		const { github, host, open } = keptWorld();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', PASSED);
+		await host.nightjarDrafts();
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, status: 'queued', conclusion: null });
+		expect((await host.nightjarDrafts())[0]?.checks.pending).toBe(true);
+	});
+
+	it('sees a check that registers after the others went green on the next listing', async () => {
+		const { github, host, open } = keptWorld();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', PASSED);
+		await host.nightjarDrafts();
+		github.checkRun('c1', { ...PASSED, name: 'CodeQL', status: 'in_progress', conclusion: null });
+		expect((await host.nightjarDrafts())[0]).toMatchObject({
+			checks: { pending: true },
+			checkCount: 2
+		});
+	});
+
+	it('says a conflict from the glance, with no read of the pull request', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		await host.nightjarDrafts();
+		github.setMergeable(pull.id, false);
+		const { got, paths } = await asked(() => host.nightjarDrafts());
+		expect(got[0]?.conflicts).toBe('yes');
+		expect(paths).not.toContain(`repos/o/r/pulls/${String(pull.id)}`);
+	});
+
+	it('reads the pull request while GitHub has not worked out whether it conflicts', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		github.setMergeable(pull.id, null);
+		const { got, paths } = await asked(() => host.nightjarDrafts());
+		expect(got[0]?.conflicts).toBe('unknown');
+		expect(paths).toContain(`repos/o/r/pulls/${String(pull.id)}`);
+	});
+});
+
+describe('GitHubCodeHost without the glance', () => {
+	it('keeps green checks a while, then reads them again for a re-run', async () => {
+		const { github, host, open, later } = keptWorld();
+		github.refuseGlance();
+		await open('factory/1-a', 'c1');
+		github.checkRun('c1', PASSED);
+		await host.nightjarDrafts();
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, conclusion: 'failure' });
+		expect((await host.nightjarDrafts())[0]?.checks.failed).toEqual([]);
+		later(RECHECK_MS);
+		expect((await host.nightjarDrafts())[0]?.checks.failed).toHaveLength(1);
+	});
+
+	it('reads pending and red checks, and a commit with none yet, on each listing', async () => {
+		const { github, host, open, asked } = keptWorld();
+		github.refuseGlance();
+		await open('factory/1-a', 'c1');
+		await host.nightjarDrafts();
+		expect(checkReads((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+		github.checkRun('c1', { ...PASSED, status: 'in_progress', conclusion: null });
+		await host.nightjarDrafts();
+		expect(checkReads((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+		github.clearChecks('c1');
+		github.checkRun('c1', { ...PASSED, conclusion: 'failure' });
+		await host.nightjarDrafts();
+		expect(checkReads((await asked(() => host.nightjarDrafts())).paths)).toHaveLength(1);
+	});
+
+	it('reads whether a draft conflicts from the pull request, and keeps a known answer a while', async () => {
+		const { github, host, open, asked, later } = keptWorld();
+		github.refuseGlance();
+		const pull = await open('factory/1-a', 'c1');
+		expect((await host.nightjarDrafts())[0]?.conflicts).toBe('no');
+		github.setMergeable(pull.id, false);
+		const kept = await asked(() => host.nightjarDrafts());
+		expect(kept.got[0]?.conflicts).toBe('no');
+		expect(kept.paths).toEqual([`repos/o/r/commits/c1/check-runs`, `repos/o/r/commits/c1/status`]);
+		later(RECHECK_MS);
+		expect((await host.nightjarDrafts())[0]?.conflicts).toBe('yes');
+	});
+});
+
+describe('GitHubCodeHost follows a pull request that changed', () => {
+	it('follows a push to the draft at once', async () => {
+		const { github, host, open, asked } = keptWorld();
+		await open('factory/1-a', 'c1');
+		await host.nightjarDrafts({ commits: true });
+		github.pushed('factory/1-a', 'c2', [{ sha: 'c2', message: 'Fix the test' }]);
+		const { got } = await asked(() => host.nightjarDrafts({ commits: true }));
+		expect(got[0]).toMatchObject({ headCommit: 'c2' });
+		expect(got[0]?.commits?.map((c) => c.message)).toEqual(['Fix the test']);
+	});
+
+	it('lists open pull requests again with no call past the list until one changes', async () => {
+		const { github, host, open, asked } = keptWorld();
+		const pull = await open('factory/1-a', 'c1');
+		await host.openPulls('factory/');
+		expect((await asked(() => host.openPulls('factory/'))).paths).toEqual([]);
+		github.review(pull.id, { login: 'bea', body: 'Not yet.', state: 'CHANGES_REQUESTED' });
+		const { got } = await asked(() => host.openPulls('factory/'));
+		expect(got[0]?.changesRequested.map((r) => r.author)).toEqual(['bea']);
+	});
+});
+
+describe('GitHubCodeHost.commitChecks', () => {
+	const COMMIT = 'abc1234def5678';
+	const world = () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		return { github, host: new GitHubCodeHost('o/r', github.gh, noGit) };
+	};
+	const run = (conclusion: string | null, name = 'test') => ({
+		name,
+		status: conclusion === null ? 'in_progress' : 'completed',
+		conclusion,
+		app: 'github-actions'
+	});
+
+	it('says none for a commit with no check run and no commit status', async () => {
+		const { host } = world();
+		expect(await host.commitChecks(COMMIT)).toBe('none');
+	});
+
+	it('says passed when every check run and status finished green, skipped or neutral', async () => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('success', 'test'));
+		github.checkRun(COMMIT, run('skipped', 'deploy'));
+		github.checkRun(COMMIT, run('neutral', 'size'));
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state: 'success' });
+		expect(await host.commitChecks(COMMIT)).toBe('passed');
+	});
+
+	it('says passed for a commit with a commit status and no check run', async () => {
+		const { github, host } = world();
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state: 'success' });
+		expect(await host.commitChecks(COMMIT)).toBe('passed');
+	});
+
+	it.each(['failure', 'timed_out', 'cancelled', 'startup_failure', 'action_required'])(
+		'says failed when a check run ended in %s',
+		async (conclusion) => {
+			const { github, host } = world();
+			github.checkRun(COMMIT, run('success', 'lint'));
+			github.checkRun(COMMIT, run(conclusion, 'test'));
+			expect(await host.commitChecks(COMMIT)).toBe('failed');
+		}
+	);
+
+	it.each(['failure', 'error'])('says failed when a commit status is %s', async (state) => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('success'));
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state });
+		expect(await host.commitChecks(COMMIT)).toBe('failed');
+	});
+
+	it('says pending while a check run has not finished', async () => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('success', 'lint'));
+		github.checkRun(COMMIT, run(null, 'test'));
+		expect(await host.commitChecks(COMMIT)).toBe('pending');
+	});
+
+	it('says pending while a commit status is pending', async () => {
+		const { github, host } = world();
+		github.commitStatus(COMMIT, { context: 'ci/legacy', state: 'pending' });
+		expect(await host.commitChecks(COMMIT)).toBe('pending');
+	});
+
+	it('says failed, not pending, when one check is red while another still runs', async () => {
+		const { github, host } = world();
+		github.checkRun(COMMIT, run('failure', 'test'));
+		github.checkRun(COMMIT, run(null, 'lint'));
+		expect(await host.commitChecks(COMMIT)).toBe('failed');
+	});
+
+	it('reads the commit it is given, with the check runs and statuses of that commit only', async () => {
+		const { github, host } = world();
+		github.checkRun('other', run('failure'));
+		github.checkRun(COMMIT, run('success'));
+		expect(await host.commitChecks(COMMIT)).toBe('passed');
+	});
+
+	it('reads every page of a commit with more than a hundred check runs', async () => {
+		const { github, host } = world();
+		for (let i = 0; i < 100; i += 1) github.checkRun(COMMIT, run('success', `job ${String(i)}`));
+		github.checkRun(COMMIT, run('failure', 'the hundred and first'));
+		expect(await host.commitChecks(COMMIT)).toBe('failed');
+	});
+
+	it('asks only through gh api, for the commit and nothing else', async () => {
+		const { github, host } = world();
+		await host.commitChecks(COMMIT);
+		expect(github.calls.map((c) => c.path)).toEqual([
+			`repos/o/r/commits/${COMMIT}/check-runs`,
+			`repos/o/r/commits/${COMMIT}/status`
+		]);
+	});
+
+	it('refuses with its own words when GitHub cannot answer, so a caller can say it cannot tell', async () => {
+		const host = new GitHubCodeHost(
+			'o/r',
+			() => Promise.resolve(failed('HTTP 404: No commit found')),
+			noGit
+		);
+		await expect(host.commitChecks(COMMIT)).rejects.toThrow(GitHubFailure);
 	});
 });

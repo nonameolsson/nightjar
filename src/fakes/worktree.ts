@@ -3,7 +3,10 @@ import {
 	CONFLICTS_TRAILER,
 	FEEDBACK_TRAILER,
 	PULL_FIX_TRAILER,
+	SETUP_INPUTS,
+	BASE_WORKTREE,
 	attemptBranch,
+	catchUpCommitMessage,
 	conflictFixCommitMessage,
 	feedbackCommitMessage,
 	feedbackIds,
@@ -14,14 +17,19 @@ import {
 	stepCommitMessage,
 	ticketCommitMessage,
 	trailersOf,
+	type CatchUp,
 	type FeatureBranch,
 	type MergeOutcome,
+	type OpenBaseWorktree,
 	type OpenWorktree,
 	type PushOutcome,
 	type SetupStatus,
 	type StepCommit,
+	type TakeOf,
 	type Worktree
 } from '../worktree.js';
+import { join } from 'node:path';
+import type { MergedPull } from '../code-host.js';
 
 interface Commit {
 	readonly message: string;
@@ -42,11 +50,13 @@ interface Folder {
 	commits: Commit[];
 	// what is written and not yet committed
 	dirty: Map<string, string>;
-	// 'lost': set up once, and a folder the setup left has gone since
-	setUp: 'none' | 'done' | 'lost';
+	// 'lost': set up once, and a folder the setup left has gone since; 'stale': a lock file, .nvmrc or mise.toml changed since
+	setUp: 'none' | 'done' | 'lost' | 'stale';
 	// the base's commits when the branch was made, which the branch holds from the start
 	forkedAt: number | null;
 	merge: PendingMerge | null;
+	// the merge commits on the base of the merged pull requests the branch took in
+	caughtUp: Set<string>;
 }
 
 // One commit of a base branch: the files it writes.
@@ -54,8 +64,12 @@ type BaseCommit = ReadonlyMap<string, string>;
 
 export interface MemoryWorktrees {
 	readonly open: OpenWorktree;
+	// The base worktree, whose setup is kept as a Feature worktree's is; the commit it is at is the Base run's to name.
+	readonly openBase: OpenBaseWorktree;
 	// A Session writing a file in the worktree at `folder`.
 	loseSetup(folder: string): void;
+	// A lock file, .nvmrc or mise.toml changed in the worktree since its setup ran, as a merge of the base can bring.
+	moveSetupInputs(folder: string): void;
 	write(folder: string, file: string, text?: string): void;
 	// Whether the file is in the worktree now, committed or not.
 	has(folder: string, file: string): boolean;
@@ -67,6 +81,8 @@ export interface MemoryWorktrees {
 	subjects(folder: string): string[];
 	// The side branches failed attempts were kept on, with the files each kept.
 	readonly sides: ReadonlyMap<string, string[]>;
+	// The commit messages of a side branch `keep` made, such as a Take's, newest first; null when there is no such branch.
+	keptMessages(side: string): string[] | null;
 	// A person's own commit on the branch, of one file, with no trailer.
 	commitAsPerson(folder: string, message: string, file: string): void;
 	// A commit of one file on a base branch, which a Feature's branch holds only once merged in; a branch is made on its first.
@@ -80,6 +96,8 @@ export type RemoteBranch = (branch: string) => readonly string[] | null;
 export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 	const folders = new Map<string, Folder>();
 	const sides = new Map<string, string[]>();
+	// the side branches `keep` made, by name: the commits each holds
+	const kept = new Map<string, Commit[]>();
 	const bases = new Map<string, BaseCommit[]>();
 	const baseOf = (name: string): BaseCommit[] => {
 		let got = bases.get(name);
@@ -92,7 +110,14 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 	const state = (folder: string): Folder => {
 		let got = folders.get(folder);
 		if (got === undefined) {
-			got = { commits: [], dirty: new Map(), setUp: 'none', forkedAt: null, merge: null };
+			got = {
+				commits: [],
+				dirty: new Map(),
+				setUp: 'none',
+				forkedAt: null,
+				merge: null,
+				caughtUp: new Set()
+			};
 			folders.set(folder, got);
 		}
 		return got;
@@ -110,15 +135,34 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		folder.merge = null;
 		const base = baseOf(baseBranch);
 		folder.forkedAt ??= base.length;
-		return Promise.resolve(new MemoryWorktree(at, folder, sides, remote, base));
+		return Promise.resolve(new MemoryWorktree(at, folder, sides, kept, remote, base));
+	};
+
+	const openBase: OpenBaseWorktree = (_root, worktrees) => {
+		const at = { folder: join(worktrees, BASE_WORKTREE) };
+		const folder = state(at.folder);
+		folder.dirty.clear();
+		return Promise.resolve({
+			at,
+			setupStatus: () => Promise.resolve(folder.setUp === 'none' ? 'fresh' : folder.setUp),
+			markSetUp: () => {
+				folder.setUp = 'done';
+				return Promise.resolve();
+			}
+		});
 	};
 
 	return {
 		open,
+		openBase,
 		// a folder the setup left, such as node_modules, is gone from the worktree
 		loseSetup: (folder) => {
 			const got = state(folder);
 			if (got.setUp === 'done') got.setUp = 'lost';
+		},
+		moveSetupInputs: (folder) => {
+			const got = state(folder);
+			if (got.setUp === 'done') got.setUp = 'stale';
 		},
 		write: (folder, file, text = 'work\n') => {
 			state(folder).dirty.set(file, text);
@@ -132,6 +176,10 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 		subjects: (folder) =>
 			[...state(folder).commits].reverse().map((c) => c.message.split('\n')[0] ?? ''),
 		sides,
+		keptMessages: (side) => {
+			const commits = kept.get(side);
+			return commits === undefined ? null : [...commits].reverse().map((c) => c.message);
+		},
 		commitAsPerson: (folder, message, file) => {
 			state(folder).commits.push({ message, files: new Map([[file, 'by hand\n']]) });
 		},
@@ -149,6 +197,7 @@ class MemoryWorktree implements Worktree {
 		readonly at: FeatureBranch,
 		private readonly folder: Folder,
 		private readonly sides: Map<string, string[]>,
+		private readonly kept: Map<string, Commit[]>,
 		private readonly remote: RemoteBranch | undefined,
 		// the commits of the base branch, which the worktree sees as of when it opened
 		private readonly base: readonly BaseCommit[]
@@ -190,7 +239,16 @@ class MemoryWorktree implements Worktree {
 	notes = () => Promise.resolve(`${this.at.folder}/.factory/notes`);
 
 	diff(limit: number) {
-		const text = this.folder.commits
+		return this.diffOf(this.folder.commits, limit);
+	}
+
+	diffSince(before: string, limit: number) {
+		return this.diffOf(this.folder.commits.slice(Number(before)), limit);
+	}
+
+	// Each file the commits write, as a diff that adds it.
+	private diffOf(commits: readonly Commit[], limit: number) {
+		const text = commits
 			.flatMap((c) => [...c.files])
 			.map(([file, body]) => `diff --git a/${file} b/${file}\n+++ b/${file}\n+${body}`)
 			.join('\n');
@@ -208,9 +266,32 @@ class MemoryWorktree implements Worktree {
 		return true;
 	}
 
-	commitTicket(id: string, title: string, summary: string, session: string) {
-		const message = ticketCommitMessage(id, title, summary, session);
+	commitTicket(id: string, title: string, summary: string, session: string, take?: TakeOf) {
+		const message = ticketCommitMessage(id, title, summary, session, take);
 		return Promise.resolve(this.commit({ message, ticket: id }));
+	}
+
+	keep(side: string) {
+		this.kept.set(side, [...this.folder.commits]);
+		return Promise.resolve();
+	}
+
+	adopt(side: string) {
+		const commits = this.kept.get(side);
+		if (commits === undefined) return Promise.reject(new Error(`no side branch ${side}`));
+		this.folder.commits = [...commits];
+		this.folder.dirty.clear();
+		this.folder.merge = null;
+		this.kept.delete(side);
+		return Promise.resolve();
+	}
+
+	// each file a commit since `before` writes counts its lines, as a new file's lines are all added
+	linesSince(before: string) {
+		const files = this.folder.commits.slice(Number(before)).flatMap((c) => [...c.files.values()]);
+		return Promise.resolve(
+			files.reduce((n, text) => n + text.split('\n').filter((l) => l !== '').length, 0)
+		);
 	}
 
 	commitStep(o: StepCommit) {
@@ -352,9 +433,24 @@ class MemoryWorktree implements Worktree {
 				}
 			}
 		}
+		// a lock file, .nvmrc or mise.toml the merge took in leaves the install behind it, as git's worktree finds by the file
+		const inputs: readonly string[] = SETUP_INPUTS;
+		const tookIn = this.base
+			.slice(held, this.seen)
+			.some((c) => [...c.keys()].some((f) => inputs.includes(f)));
+		if (tookIn && this.folder.setUp === 'done') this.folder.setUp = 'stale';
 		return Promise.resolve(
 			conflicts.length === 0 ? { kind: 'clean' } : { kind: 'conflicts', files: conflicts.sort() }
 		);
+	}
+
+	// The model has no hashes: a merged pull request is taken in once, as one merge commit that holds the base.
+	catchUpMerged(merged: MergedPull): Promise<CatchUp> {
+		if (this.folder.caughtUp.has(merged.mergeCommit)) return Promise.resolve('none');
+		this.folder.caughtUp.add(merged.mergeCommit);
+		const message = catchUpCommitMessage(this.at.base, merged);
+		this.folder.commits.push({ message, files: new Map(), mergedBase: this.seen });
+		return Promise.resolve('merged');
 	}
 
 	commitConflictFix(round: number, summary: string, session: string) {
@@ -388,7 +484,20 @@ class MemoryWorktree implements Worktree {
 
 	behindBase = () => Promise.resolve(this.seen > this.holdsOfBase());
 
+	// the model's base commits have no hash: one is named by the base and how many of its commits it is
+	baseCommit = () => Promise.resolve(`${this.at.base}@${String(this.holdsOfBase())}`);
+
 	changed = () => Promise.resolve([...this.folder.dirty.keys()].sort());
+
+	branchFiles = () =>
+		Promise.resolve(
+			[
+				...new Set([
+					...this.folder.commits.flatMap((c) => [...c.files.keys()]),
+					...this.folder.dirty.keys()
+				])
+			].sort()
+		);
 
 	discard(before: string, ticket: string) {
 		const kept = [

@@ -62,8 +62,11 @@ export const shelfContract: readonly ContractCase<TrackerHarness>[] = [
 			// a Feature whose Tickets are all closed still has Tickets
 			{ key: 'emptied', title: 'Emptied', assignees: [ANN], children: ['done'] },
 			{ key: 'done', title: 'Done', open: false },
-			...feature('go', { signals: ['go'] }),
+			// ready belongs to a Ticket: on a Feature it counts as no Signal
 			...feature('ready', { signals: ['ready'] }),
+			...feature('go', { signals: ['go'] }),
+			...feature('readyGo', { signals: ['ready', 'go'] }),
+			...feature('readyAsks', { signals: ['ready', 'needsInfo'] }),
 			...feature('working', { signals: ['working'] }),
 			...feature('asks', { signals: ['needsInfo'] }),
 			...feature('person', { signals: ['human'] }),
@@ -80,10 +83,11 @@ export const shelfContract: readonly ContractCase<TrackerHarness>[] = [
 				listed(shelf),
 				[
 					{ id: id('plain'), title: 'Feature plain', body: 'The spec.', hasTickets: true },
-					{ id: id('emptied'), title: 'Emptied', body: '', hasTickets: true }
+					{ id: id('emptied'), title: 'Emptied', body: '', hasTickets: true },
+					{ id: id('ready'), title: 'Feature ready', body: '', hasTickets: true }
 				].sort(byId)
 			);
-			assert.equal(shelf.total, 2);
+			assert.equal(shelf.total, 3);
 			const times = shelf.features.map((f) => Date.parse(f.updated));
 			assert.ok(
 				times.every((t, i) => !Number.isNaN(t) && t <= (times[i - 1] ?? t)),
@@ -152,14 +156,19 @@ export const shelfContract: readonly ContractCase<TrackerHarness>[] = [
 		'lists an issue with no Tickets as a lone issue, when the Tracker builds lone issues',
 		[
 			{ key: 'lone', title: 'Lone', body: 'Do it.', assignees: [ANN] },
+			{ key: 'stray', title: 'Stray ready', assignees: [ANN], signals: ['ready'] },
 			{ key: 'given', title: 'Given the Go', assignees: [ANN], signals: ['go'] },
 			{ key: 'theirs', title: 'Theirs', assignees: ['bob'] }
 		],
 		async ({ tracker, id }) => {
 			if (tracker.loneIssues !== true) return;
-			assert.deepEqual(listed(await tracker.shelf(ANN, SHELF_MAX)), [
-				{ id: id('lone'), title: 'Lone', body: 'Do it.', lone: true, hasTickets: false }
-			]);
+			assert.deepEqual(
+				listed(await tracker.shelf(ANN, SHELF_MAX)),
+				[
+					{ id: id('lone'), title: 'Lone', body: 'Do it.', lone: true, hasTickets: false },
+					{ id: id('stray'), title: 'Stray ready', body: '', lone: true, hasTickets: false }
+				].sort(byId)
+			);
 		}
 	)
 ];

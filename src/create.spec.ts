@@ -1,10 +1,13 @@
 // Each Tracker here is real over a fake system, or the in-memory fake; a build reads back what create made.
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
 import { ticketLine } from './coding-agent.js';
-import { makeFeature } from './create.js';
+import { makeFeature, runCreateCommand } from './create.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { readFeatureFile } from './feature-file.js';
 import { FakeGitHub } from './github/fake-github.js';
@@ -132,6 +135,52 @@ describe.each(TRACKERS)('makeFeature on %s', (_name, subject) => {
 			built.add(next.id);
 		}
 		expect(order).toEqual([a, b, c]);
+	});
+});
+
+describe('runCreateCommand --dry-run', () => {
+	let dir: string;
+	let out: string[];
+	let err: string[];
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), 'nightjar-create-'));
+		out = [];
+		err = [];
+		vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => out.push(a.join(' ')));
+		vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => err.push(a.join(' ')));
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	const dryRun = (text: string) => {
+		const file = join(dir, 'plan.md');
+		writeFileSync(file, text);
+		return runCreateCommand(['--dry-run', file]);
+	};
+
+	it('names each Ticket’s Takes, as a count or as the models in order', async () => {
+		const text = FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** 3').replace(
+			'**Blocked by:** 1\n',
+			'**Blocked by:** 1\n\nTakes: Opus, sonnet\n'
+		);
+		expect(await dryRun(text)).toBe(0);
+		expect(out).toEqual([
+			'nightjar: would make the Feature Share one HTML escape',
+			'nightjar: would make Ticket 1 Move the escape into one module, on opus at high, 3 takes, ready',
+			'nightjar: would make Ticket 2 Use it in the comment renderer, blocked by Ticket 1, takes on opus, sonnet, ready',
+			'nightjar: would make Ticket 3 Use it in the page renderer, blocked by Ticket 1 and Ticket 2, ready'
+		]);
+	});
+
+	it('refuses a file with a bad Takes line, naming its line', async () => {
+		expect(await dryRun(FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** 5'))).toBe(
+			2
+		);
+		expect(err.join('\n')).toContain(
+			"line 9: Ticket 1's **Takes:** line must be a number from 2 to 4 or 2 to 4 model names"
+		);
+		expect(out).toEqual([]);
 	});
 });
 

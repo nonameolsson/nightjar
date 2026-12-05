@@ -1,5 +1,13 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
-import type { LoggedSession, LogbookItem, LogbookView } from './logbook-reader.js';
+import { resumes } from './build-cost.js';
+import {
+	sessionsOfItems,
+	type LoggedSession,
+	type LogbookItem,
+	type LogbookView,
+	type ReviewPass
+} from './logbook-reader.js';
+import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escapeHtml as escape } from './markdown.js';
 import type { Building } from './status.js';
@@ -34,11 +42,17 @@ export interface Part {
 	state: PartState;
 	// how it stands, in a few words
 	said: string;
+	// a part that failed which the build got past: a later part was done, handed to a person or is building now
+	past: boolean;
+	// what came of a failure the build got past, in words: `then passed` when the part itself ran again and passed (a setup run again), else `then went on`; null for any other part
+	then: string | null;
+	// the part building now: when its step began, from status, as the ledger has no line for its running Session yet
+	since?: string;
 }
 
 // The live build's step, as the part it works in.
 function liveKey(doing: Building): string {
-	if (doing.ticket !== null && (doing.step === 'build' || doing.step === 'fix')) {
+	if (doing.ticket !== null && ['build', 'quick', 'rerun', 'fix'].includes(doing.step)) {
 		return `ticket:${doing.ticket}`;
 	}
 	const own: Readonly<Record<string, string>> = {
@@ -77,17 +91,25 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'setup':
 		case 'madeBySource':
 		case 'standingGo':
+		case 'skipped':
 			return 'start';
 		case 'preflight':
 			return 'preflight';
 		case 'ticketStarted':
 		case 'ticketBuilt':
+		case 'take':
+		case 'picked':
 		case 'thrownAway':
+		case 'quickRed':
 		case 'checkRed':
+		case 'flaky':
+		case 'baseRun':
+		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
 			return `step:${e.step}`;
 		case 'review':
+		case 'reviewSkipped':
 			return 'review';
 		case 'pullOpened':
 			return 'pull';
@@ -104,10 +126,13 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 	}
 }
 
-// Which part a Session works in: a Ticket's build or fix round, else by its kind. A Review round, or a fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
+// Which part a Session works in: a Ticket's build, Quick round, fix round or judge of its Takes, else by its kind. A Review round, or a Quick or fix round on no Ticket after the Review, is in the Review rounds; a build on no Ticket is in the part before it; a Step round belongs to the Step its verdict names after it, so it takes a part of its own until then.
 function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean): string {
-	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'fix')) return `ticket:${s.ticket}`;
+	if (s.ticket !== null && (s.kind === 'build' || s.kind === 'judge' || resumes(s.kind))) {
+		return `ticket:${s.ticket}`;
+	}
 	switch (s.kind) {
+		case 'quick':
 		case 'fix':
 			return reviewed ? 'reviewRounds' : (current ?? 'start');
 		case 'step':
@@ -124,7 +149,7 @@ function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean)
 }
 
 // How a decision leaves its part, if it says; null for one that does not.
-function standingOf(e: LogbookEntry): { state: PartState; said: string } | null {
+export function standingOf(e: LogbookEntry): { state: PartState; said: string } | null {
 	switch (e.kind) {
 		case 'buildStarted':
 			return { state: 'neutral', said: 'started' };
@@ -134,11 +159,27 @@ function standingOf(e: LogbookEntry): { state: PartState; said: string } | null 
 			return { state: 'neutral', said: 'started' };
 		case 'ticketBuilt':
 			return { state: 'done', said: 'built' };
+		case 'quickRed':
+			return {
+				state: 'neutral',
+				said: `quick check red, Quick round ${String(e.round)} of ${String(e.rounds)}`
+			};
 		case 'checkRed':
 			return {
 				state: 'neutral',
 				said: `check red, fix round ${String(e.round)} of ${String(e.rounds)}`
 			};
+		case 'flaky':
+			return { state: 'neutral', said: 'check flaky, green on re-run' };
+		case 'baseRun':
+			return {
+				state: 'neutral',
+				said: e.verdicts.some((v) => v.on === 'feature')
+					? 'check red, base run'
+					: 'check red on the base too'
+			};
+		case 'fixStopped':
+			return { state: 'neutral', said: `fix rounds ended: ${e.cause}` };
 		case 'thrownAway':
 			return { state: 'failed', said: 'thrown away' };
 		case 'stepVerdict':
@@ -170,6 +211,8 @@ function standingOf(e: LogbookEntry): { state: PartState; said: string } | null 
 			return { state: 'neutral', said: e.end === 'diverged' ? 'set aside' : e.end };
 		case 'handed':
 			return { state: 'handed', said: 'with a person' };
+		case 'stopped':
+			return { state: 'handed', said: 'stopped by a person' };
 		case 'fault':
 			return { state: 'failed', said: 'stopped by a fault' };
 		case 'paused':
@@ -179,15 +222,40 @@ function standingOf(e: LogbookEntry): { state: PartState; said: string } | null 
 	}
 }
 
+// How a Review of axes leaves the Review part: approved only when every axis that ran approved.
+function reviewStanding(pass: ReviewPass): { state: PartState; said: string } {
+	switch (reviewOutcome(pass)) {
+		case 'approved':
+			return { state: 'done', said: 'approved' };
+		case 'changes':
+			return { state: 'neutral', said: 'asked for changes' };
+		case 'paused':
+			return { state: 'neutral', said: 'paused' };
+		case 'unfinished':
+			return { state: 'failed', said: 'did not finish' };
+	}
+}
+
 // The parts of a build, in the order the build first reached each, with the live build's part last when the Logbook has none for it yet.
 export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	const parts = new Map<string, Part>();
 	let current: string | null = null;
 	let reviewed = false;
+	// where in the Logbook each part last took its standing
+	const settled = new Map<string, number>();
 	const into = (key: string, item: LogbookItem, at: number) => {
 		let part = parts.get(key);
 		if (part === undefined) {
-			part = { key, ...partOfKey(key), items: [], visits: 1, state: 'neutral', said: '' };
+			part = {
+				key,
+				...partOfKey(key),
+				items: [],
+				visits: 1,
+				state: 'neutral',
+				said: '',
+				past: false,
+				then: null
+			};
 			parts.set(key, part);
 		} else if (current !== key) {
 			part.visits += 1;
@@ -201,6 +269,14 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			if (item.session.kind === 'review') reviewed = true;
 			return;
 		}
+		// a Review of axes is one item of the Review part, whose standing it sets
+		if (item.kind === 'review') {
+			into('review', item, at);
+			reviewed = true;
+			const part = parts.get('review');
+			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
+			return;
+		}
 		const e = item.entry;
 		let key = entryKey(e, current);
 		// a Step's verdict names the part its rounds ran in before it
@@ -211,6 +287,8 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 				const named = { ...pending, key: `step:${e.step}`, name: e.step };
 				parts.set(named.key, named);
 				current = named.key;
+				const was = settled.get('step:?');
+				if (was !== undefined) settled.set(named.key, was);
 			}
 		}
 		if (e.kind === 'review') reviewed = true;
@@ -221,6 +299,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		if (standing !== null && part !== undefined) {
 			part.state = standing.state;
 			part.said = standing.said;
+			settled.set(key, at);
 		}
 	});
 	for (const part of parts.values()) {
@@ -237,17 +316,42 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			items: [],
 			visits: 1,
 			state: 'live' as const,
-			said: ''
+			said: '',
+			past: false,
+			then: null
 		};
 		part.state = 'live';
 		part.said = 'building now';
+		part.since = live.startedAt;
 		parts.set(key, part);
+		settled.set(key, Infinity);
 	}
-	return [...parts.values()];
+	const all = [...parts.values()];
+	for (const part of all) {
+		if (part.state !== 'failed') continue;
+		const failedAt = settled.get(part.key) ?? -1;
+		part.past = all.some(
+			(other) =>
+				other !== part &&
+				['done', 'handed', 'live'].includes(other.state) &&
+				(settled.get(other.key) ?? -1) > failedAt
+		);
+		if (!part.past) continue;
+		// the Logbook shows the part ran again and passed only for a setup that failed and then passed
+		const passed = part.items.some(
+			({ item, at }) =>
+				at > failedAt && item.kind === 'decision' && item.entry.kind === 'setup' && item.entry.ok
+		);
+		part.then = passed ? 'then passed' : 'then went on';
+	}
+	return all;
 }
 
-const sessionsIn = (part: Part) =>
-	part.items.flatMap(({ item }) => (item.kind === 'session' ? [item.session] : []));
+// The Sessions of a part, a Review's axes' too.
+const sessionsIn = (part: Part) => sessionsOfItems(part.items.map(({ item }) => item));
+
+// What a part went through, a Review of axes counting as one: its Sessions and its Reviews, not its decisions.
+const roundsIn = (part: Part) => part.items.filter(({ item }) => item.kind !== 'decision').length;
 
 const costOf = (sessions: readonly LoggedSession[]) =>
 	sessions.reduce((sum, s) => sum + s.costUsd, 0);
@@ -257,14 +361,60 @@ const timeOf = (sessions: readonly LoggedSession[]) =>
 
 const sessionsWord = (count: number) => (count === 1 ? '1 Session' : `${String(count)} Sessions`);
 
-// The rounds a part went round, as its loop says them: a Ticket's fix rounds, another part's Sessions past its first, or else its visits.
+// How a part stands in words: a failure the build got past also says what came of it.
+const saidText = (part: Part) => (part.then === null ? part.said : `${part.said}, ${part.then}`);
+
+// A part that ran no Session, such as Start or the draft pull request: it has no Session figures to show, so it says so once instead of a zero of each.
+const idle = (part: Part, sessions: readonly LoggedSession[]) =>
+	part.state !== 'live' && sessions.length === 0;
+
+// A part's Sessions, cost and time, as its panel and its row say them. The part building now also has its running Session, which the ledger has no line for until it ends: it counts as running, its time ticks from when its step began, and its cost waits for its end, so no zero stands for it.
+function sessionsText(part: Part, sessions: readonly LoggedSession[]): string {
+	if (part.state !== 'live') return String(sessions.length);
+	return sessions.length === 0 ? '1 running' : `${String(sessions.length)} done, 1 running`;
+}
+
+function costText(part: Part, sessions: readonly LoggedSession[]): string {
+	if (part.state !== 'live') return dollars(costOf(sessions));
+	return sessions.length === 0
+		? 'known when it ends'
+		: `${dollars(costOf(sessions))}, more when it ends`;
+}
+
+// `none` is what a part with no time in Sessions says.
+function timeHtml(part: Part, sessions: readonly LoggedSession[], none: string): string {
+	const time = timeOf(sessions);
+	const done = time === 0 ? none : elapsed(time);
+	if (part.state !== 'live' || part.since === undefined) return done;
+	const running = `<time data-since="${escape(part.since)}"></time> running`;
+	return sessions.length === 0 ? running : `${elapsed(time)} done, ${running}`;
+}
+
+// The map box's last line: its Sessions and their cost, or that its Session is running.
+function noteText(part: Part, sessions: readonly LoggedSession[]): string {
+	if (part.state === 'live') {
+		return sessions.length === 0 ? 'Session running' : `${String(sessions.length)} done, 1 running`;
+	}
+	return sessions.length === 0
+		? 'no Session'
+		: `${sessionsWord(sessions.length)} · ${dollars(costOf(sessions))}`;
+}
+
+// How many text lines a part's box holds: its name, how it stands, what came of a failure the build got past, and its Sessions.
+const boxLines = (part: Part) => nameLines(part.name).length + (part.then === null ? 2 : 3);
+
+// The rounds a part went round, as its loop says them: a Ticket's Quick rounds and fix rounds, another part's Sessions past its first, or else its visits.
 function roundsText(part: Part): string | null {
 	const sessions = sessionsIn(part);
 	if (part.kind === 'ticket') {
-		const fixes = sessions.filter((s) => s.kind === 'fix').length;
-		if (fixes > 0) return `${String(fixes)} fix round${fixes === 1 ? '' : 's'}`;
-	} else if (sessions.length > 1) {
-		return `${String(sessions.length)} rounds`;
+		const count = (kind: LoggedSession['kind'], word: string) => {
+			const n = sessions.filter((s) => s.kind === kind).length;
+			return n === 0 ? [] : [`${String(n)} ${word}${n === 1 ? '' : 's'}`];
+		};
+		const rounds = [...count('quick', 'Quick round'), ...count('fix', 'fix round')];
+		if (rounds.length > 0) return rounds.join(', ');
+	} else if (roundsIn(part) > 1) {
+		return `${String(roundsIn(part))} rounds`;
 	}
 	return part.visits > 1 ? `×${String(part.visits)} visits` : null;
 }
@@ -309,6 +459,11 @@ const LOOP_Y = 30;
 const LOOPS_TOP = 46;
 const BARE_TOP = 4;
 const MARK_W = 16;
+// how far outside its box the ring of the part in flight runs
+const RUN_GAP = 4;
+
+// How a part stands, as its class: a failure the build got past also says so, which quiets it.
+const stateClass = (part: Part) => `lb-is-${part.state}${part.past ? ' lb-past' : ''}`;
 
 // The id of a part's detail on the page.
 const partId = (at: number) => `part-${String(at + 1)}`;
@@ -318,28 +473,27 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 	const names = nameLines(part.name);
 	const lines = [
 		...names.map((text) => ({ cls: 'wm-name', text })),
-		{ cls: 'wm-who', text: part.said },
-		{
-			cls: 'wm-note',
-			text:
-				sessions.length === 0
-					? part.state === 'live'
-						? 'Session running'
-						: 'no Session'
-					: `${sessionsWord(sessions.length)} · ${dollars(costOf(sessions))}`
-		}
+		{ cls: 'wm-who', text: part.then === null ? part.said : `${part.said},` },
+		...(part.then === null ? [] : [{ cls: 'wm-who wm-then', text: part.then }]),
+		{ cls: 'wm-note', text: noteText(part, sessions) }
 	];
 	const base = (i: number) => top + PAD + 12 + i * LINE;
 	const spans = lines
 		.map(({ cls, text }, i) => {
 			const space = i < lines.length - 1 ? ' ' : '';
-			const left = cls === 'wm-who' ? x + PAD + MARK_W : x + PAD;
+			const left = cls.startsWith('wm-who') ? x + PAD + MARK_W : x + PAD;
 			return `<tspan class="${cls}" x="${n(left)}" y="${n(base(i))}">${escape(text)}${space}</tspan>`;
 		})
 		.join('');
-	const group = ` class="lb-is-${part.state}${part.state === 'live' ? ' lb-now' : ''}"`;
+	const group = ` class="${stateClass(part)}${part.state === 'live' ? ' lb-now' : ''}"`;
+	// the part in flight wears a dashed ring just outside its box, which runs round it while the build works
+	const run =
+		part.state === 'live'
+			? `<rect class="wm-run" x="${n(x - RUN_GAP + 0.5)}" y="${n(top - RUN_GAP + 0.5)}" width="${n(BOX_W + RUN_GAP * 2 - 1)}" height="${n(height + RUN_GAP * 2 - 1)}" rx="9" pathLength="100"/>`
+			: '';
 	return (
 		`<g${group}><a href="#${id}" data-box="${id}"><title>${escape(part.name)}</title>` +
+		run +
 		`<rect class="wm-box" x="${n(x + 0.5)}" y="${n(top + 0.5)}" width="${n(BOX_W - 1)}" height="${n(height - 1)}" rx="6"/>` +
 		stateMark(part.state, x + PAD + 5, base(names.length) - 4) +
 		`<text>${spans}</text></a></g>`
@@ -347,7 +501,7 @@ function partBox(part: Part, x: number, top: number, height: number, id: string)
 }
 
 function mapSvg(parts: readonly Part[]): string {
-	const height = PAD * 2 + (Math.max(...parts.map((p) => nameLines(p.name).length)) + 2) * LINE;
+	const height = PAD * 2 + Math.max(...parts.map(boxLines)) * LINE;
 	const looped = parts.some((p) => roundsText(p) !== null);
 	const top = looped ? LOOPS_TOP : BARE_TOP;
 	const mid = top + height / 2;
@@ -378,17 +532,18 @@ function tableHtml(parts: readonly Part[]): string {
 	const rows = parts
 		.map((p, i) => {
 			const sessions = sessionsIn(p);
-			const time = timeOf(sessions);
 			return (
-				`<tr><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
-				`<td>${stateIcon(p.state)} ${escape(p.said)}</td><td>${String(sessions.length)}</td>` +
-				`<td>${dollars(costOf(sessions))}</td><td>${time === 0 ? '' : elapsed(time)}</td>` +
+				`<tr class="${stateClass(p)}"><td><a href="#${partId(i)}" data-box="${partId(i)}">${escape(p.name)}</a></td>` +
+				`<td>${stateIcon(p.state)} ${escape(saidText(p))}</td>` +
+				(idle(p, sessions)
+					? '<td>none</td><td></td><td></td>'
+					: `<td>${sessionsText(p, sessions)}</td><td>${costText(p, sessions)}</td><td>${timeHtml(p, sessions, '')}</td>`) +
 				`<td>${escape(roundsText(p) ?? '')}</td></tr>`
 			);
 		})
 		.join('');
 	return (
-		'<div class="scroll wf-table"><table><thead><tr><th>Part</th><th>State</th><th>Sessions</th><th>Cost</th><th>Time</th><th>Rounds</th></tr></thead>' +
+		'<div class="scroll wf-table lb-table"><table><thead><tr><th>Part</th><th>State</th><th>Sessions</th><th>Cost</th><th>Time</th><th>Rounds</th></tr></thead>' +
 		`<tbody>${rows}</tbody></table></div>`
 	);
 }
@@ -402,7 +557,7 @@ function legendHtml(): string {
 			'<ul class="wf-legend" aria-label="Legend">' +
 				item('live', 'Building now') +
 				item('done', 'Done') +
-				item('handed', 'Handed to a person') +
+				item('handed', 'Handed back') +
 				item('failed', 'Did not pass') +
 				item('neutral', 'Started or in between') +
 				'<li><span class="wf-loop-key" aria-hidden="true"></span>Went round again</li>' +
@@ -417,7 +572,6 @@ export type EntriesHtml = (items: Part['items'], key: string) => string;
 
 function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml): string {
 	const sessions = sessionsIn(part);
-	const time = timeOf(sessions);
 	const field = (label: string, value: string) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
 	const rounds = roundsText(part);
 	const list =
@@ -427,22 +581,27 @@ function partPanel(part: Part, at: number, open: boolean, entries: EntriesHtml):
 	return (
 		`<section class="wf-box" id="${partId(at)}" aria-label="${escape(part.name)}"${open ? '' : ' hidden'}>` +
 		`<h3>${escape(part.name)}</h3>` +
-		`<p class="wf-box-who">${stateIcon(part.state)}${escape(part.said)}</p>` +
+		`<p class="wf-box-who">${stateIcon(part.state)}${escape(saidText(part))}</p>` +
 		'<dl class="wf-facts">' +
-		field('Sessions', String(sessions.length)) +
-		field('Cost', dollars(costOf(sessions))) +
-		field('Time in Sessions', time === 0 ? 'none' : elapsed(time)) +
-		field('Rounds', escape(rounds ?? 'one')) +
+		(idle(part, sessions)
+			? field('Sessions', 'none, so no cost') +
+				(rounds === null ? '' : field('Rounds', escape(rounds)))
+			: field('Sessions', sessionsText(part, sessions)) +
+				field('Cost', costText(part, sessions)) +
+				field('Time in Sessions', timeHtml(part, sessions, 'none')) +
+				field('Rounds', escape(rounds ?? '1'))) +
 		'</dl>' +
 		list +
 		'</section>'
 	);
 }
 
-// The part a page opens on: the one building now, else the last.
+// The part a page opens on: the one building now, else the last failure that ended the build, else the last.
 const openAt = (parts: readonly Part[]) => {
 	const live = parts.findIndex((p) => p.state === 'live');
-	return live >= 0 ? live : parts.length - 1;
+	if (live >= 0) return live;
+	const ended = parts.findLastIndex((p) => p.state === 'failed' && !p.past);
+	return ended >= 0 ? ended : parts.length - 1;
 };
 
 // The run card: the map of the build's parts, the table of the same, the legend, and the open part's entries.
@@ -460,37 +619,51 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): string {
 	);
 }
 
-// Where the build stands, as a line under the page's heading: building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it.
+// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
 export function standingLine(
 	parts: readonly Part[],
 	book: LogbookView,
 	liveText: string | null,
 	said: (entry: LogbookEntry) => string,
-	ring = ''
+	ring = '',
+	answer = '',
+	stranded = ''
 ): string {
 	if (liveText !== null) {
-		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> ${liveText}</p>`;
+		return `<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
 	}
+	// a run that took the Feature ended without an outcome: it waits on the person, whatever its last decision says
+	if (stranded !== '' && parts.length > 0)
+		return `<p class="lb-standing lb-is-handed">${stateIcon('handed')}<strong>Waiting on you</strong> <span>${stranded}</span></p>`;
 	const last = [...book.items]
 		.reverse()
 		.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))
-		.find((e) => ['handed', 'fault', 'thrownAway', 'pullOpened', 'paused'].includes(e.kind));
+		.find((e) =>
+			['handed', 'fault', 'thrownAway', 'pullOpened', 'paused', 'stopped'].includes(e.kind)
+		);
 	if (last === undefined || parts.length === 0) return '';
 	const standing = standingOf(last);
 	const state = standing?.state ?? 'neutral';
 	const label: Readonly<Record<string, string>> = {
-		handed: 'Waiting on a person',
+		handed: 'Waiting on you',
+		stopped: 'Stopped',
 		fault: 'Stopped',
 		thrownAway: 'Thrown away',
 		pullOpened: 'Pull request open',
 		paused: 'Paused'
 	};
-	return `<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> ${said(last)}</p>`;
+	// Waiting on you carries the Answer its Board card gives, so the fix is on the Logbook too
+	const act = last.kind === 'handed' ? answer : '';
+	return `<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${label[last.kind] ?? ''}</strong> <span>${said(last)}</span>${act}</p>`;
 }
 
-// The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind.
-export function aboutCard(book: LogbookView, stamp: (at: string) => string): string {
-	const sessions = book.items.flatMap((i) => (i.kind === 'session' ? [i.session] : []));
+// The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
+export function aboutCard(
+	book: LogbookView,
+	stamp: (at: string) => string,
+	building = false
+): string {
+	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
 	const started = decisions.find((e) => e.kind === 'buildStarted');
 	const pull = [...decisions].reverse().find((e) => e.kind === 'pullOpened');
@@ -516,10 +689,14 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => string): str
 			)
 		);
 	}
+	// a Review of axes is counted once, as one Review
 	const kinds = new Map<LoggedSession['kind'], { count: number; usd: number }>();
-	for (const s of sessions) {
-		const was = kinds.get(s.kind) ?? { count: 0, usd: 0 };
-		kinds.set(s.kind, { count: was.count + 1, usd: was.usd + s.costUsd });
+	for (const item of book.items) {
+		if (item.kind === 'decision') continue;
+		const kind = item.kind === 'session' ? item.session.kind : 'review';
+		const usd = sessionsOfItems([item]).reduce((sum, s) => sum + s.costUsd, 0);
+		const was = kinds.get(kind) ?? { count: 0, usd: 0 };
+		kinds.set(kind, { count: was.count + 1, usd: was.usd + usd });
 	}
 	const rows = [...kinds.entries()]
 		.map(
@@ -528,13 +705,18 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => string): str
 		)
 		.join('');
 	const time = timeOf(sessions);
+	const total = building ? 'Total so far' : 'Total';
+	const spent = time === 0 ? '' : `, ${elapsed(time)} in Sessions${building ? ' done' : ''}`;
+	const running = building
+		? '<p class="wm-line">1 Session running: its cost is known when it ends.</p>'
+		: '';
 	return (
 		'<section class="wf-card" aria-labelledby="about"><h2 id="about">This build</h2>' +
 		(facts.length === 0 ? '' : `<dl class="wf-sum">${facts.join('')}</dl>`) +
 		'<h3>Cost</h3>' +
 		(sessions.length === 0
-			? '<p class="wm-line">No Session has ended yet.</p>'
-			: `<table class="lb-cost"><tbody>${rows}</tbody><tfoot><tr><th scope="row">Total${time === 0 ? '' : `, ${elapsed(time)} in Sessions`}</th><td>${dollars(costOf(sessions))}</td></tr></tfoot></table>`) +
+			? `<p class="wm-line">No Session has ended yet${building ? ': 1 is running, and its cost is known when it ends' : ''}.</p>`
+			: `<table class="lb-cost"><tbody>${rows}</tbody><tfoot><tr><th scope="row">${total}${spent}</th><td>${dollars(costOf(sessions))}</td></tr></tfoot></table>${running}`) +
 		'</section>'
 	);
 }

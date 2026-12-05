@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { detectChecks, detectSetup, detectTools } from './detect-check.js';
+import { detectChecks, detectQuick, detectSetup, detectTools } from './detect-check.js';
 
 let root: string;
 beforeEach(() => {
@@ -36,6 +36,27 @@ describe('detectTools', () => {
 	it('takes a Makefile target, not a variable of the same name', () => {
 		write('Makefile', 'lint := eslint\nbuild:\n\ttsc\n');
 		expect(commands(detectTools(root))).toEqual(['make build']);
+	});
+});
+
+describe('detectQuick', () => {
+	it('joins the typecheck and lint scripts, under the package manager the lockfile names', () => {
+		write('package.json', '{"scripts":{"lint":"eslint .","typecheck":"tsc","test":"vitest"}}');
+		write('pnpm-lock.yaml', '');
+		expect(detectQuick(root)).toEqual({
+			command: 'pnpm run typecheck && pnpm run lint',
+			source: 'package.json "typecheck" and package.json "lint"'
+		});
+	});
+
+	it('takes Makefile targets where package.json has neither, and not a variable of the same name', () => {
+		write('Makefile', 'typecheck := tsc\nlint:\n\teslint .\n');
+		expect(detectQuick(root)?.command).toBe('make lint');
+	});
+
+	it('finds none in a repo with no typecheck or lint', () => {
+		write('package.json', '{"scripts":{"test":"vitest"}}');
+		expect(detectQuick(root)).toBeUndefined();
 	});
 });
 

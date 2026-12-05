@@ -70,7 +70,7 @@ function progressText(doing: Building, tickets: readonly TicketProgress[] | unde
 	const position =
 		doing.ticket === null || at < 0
 			? `${String(built)}/${String(tickets.length)} Tickets built`
-			: `Ticket ${String(at + 1)}/${String(tickets.length)}`;
+			: `Ticket ${idText(doing.ticket)} (${String(at + 1)}/${String(tickets.length)})`;
 	return `${position}  ${step}`;
 }
 

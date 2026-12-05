@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	arrowSvg,
 	loopSvg,
+	KEY_SCRIPT,
 	MAP_SCRIPT,
 	mapRegion,
 	nameLines,
@@ -91,7 +92,70 @@ describe('the ring of a build in flight', () => {
 		expect(progressRing(1, 1)).toContain('aria-label="1 of 1 Ticket built"');
 	});
 
+	it('carries an arc that runs round the track, under the built share, even with nothing built yet', () => {
+		expect(progressRing(0, 4)).toMatch(
+			/<circle class="ring-track"[^>]*\/><circle class="ring-run"[^>]*stroke-dasharray="24 76"\/><\/svg>/
+		);
+		expect(progressRing(2, 3)).toMatch(/class="ring-run"[^>]*\/><circle class="ring-done"/);
+	});
+
 	it('draws no ring when there is no Ticket to count', () => {
 		expect(progressRing(0, 0)).toBe('');
+	});
+});
+
+describe("every page's Key", () => {
+	// a page of two Keys (the Board's and the Table's) in a stand-in browser
+	const run = (stored: string | null) => {
+		const keys = [
+			{ open: false, matches: (sel: string) => sel === 'details.key' },
+			{ open: false, matches: (sel: string) => sel === 'details.key' }
+		];
+		const saved: string[] = [];
+		let onToggle: ((e: { target: unknown }) => void) | undefined;
+		new Script(KEY_SCRIPT).runInNewContext({
+			document: {
+				querySelectorAll: (sel: string) => (sel === 'details.key' ? keys : []),
+				addEventListener: (type: string, f: (e: { target: unknown }) => void) => {
+					if (type === 'toggle') onToggle = f;
+				},
+				getElementById: () => null
+			},
+			localStorage: {
+				getItem: () => {
+					if (stored === 'throws') throw new Error('blocked');
+					return stored;
+				},
+				setItem: (_: string, v: string) => {
+					if (stored === 'throws') throw new Error('blocked');
+					saved.push(v);
+				}
+			}
+		});
+		return { keys, saved, toggle: (i: number) => onToggle?.({ target: keys[i] }) };
+	};
+
+	it('opens on a first visit, and when the browser keeps nothing', () => {
+		expect(run(null).keys.map((k) => k.open)).toEqual([true, true]);
+		expect(run('throws').keys.map((k) => k.open)).toEqual([true, true]);
+	});
+
+	it('starts folded on every visit after the first, so the cards come first', () => {
+		expect(run(null).saved).toEqual(['shut']);
+		expect(run('shut').saved).toEqual([]);
+		expect(run('open').keys.map((k) => k.open)).toEqual([true, true]);
+	});
+
+	it('keeps the fold the person chose last, for every Key on the page', () => {
+		expect(run('shut').keys.map((k) => k.open)).toEqual([false, false]);
+		const page = run(null);
+		const [first] = page.keys;
+		if (first !== undefined) first.open = false;
+		page.toggle(0);
+		expect(page.saved).toEqual(['shut', 'shut']);
+		expect(page.keys.map((k) => k.open)).toEqual([false, false]);
+		// a swap that sets a Key to the kept fold saves nothing again
+		page.toggle(1);
+		expect(page.saved).toEqual(['shut', 'shut']);
 	});
 });

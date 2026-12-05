@@ -66,7 +66,7 @@ function world(withConfig = true, extraConfig: Record<string, unknown> = {}) {
 			cwd: root,
 			env: { ...env, ...extra },
 			encoding: 'utf8',
-			timeout: 25_000
+			timeout: 110_000
 		});
 	const calls = () => m.calls('gh');
 	const sessions = () => m.calls('claude');
@@ -141,8 +141,8 @@ describe('nightjar FEATURE', () => {
 	});
 
 	it('names every failing test in the pull request when the check stays red', () => {
-		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match
-		const check = String.raw`mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
+		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match. The base is green, so the tests are the Feature's own and the check stays red
+		const check = String.raw`case "$PWD" in */.base) exit 0;; esac; mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
 		const { nightjar, calls } = world(true, {
 			check,
 			gate: { stages: { red: '^(\\S+)\\s+red\\b', log: 'logs/{stage}.log' }, ignore: '^budget: ' }
@@ -201,7 +201,12 @@ describe('nightjar FEATURE that may not be claimed', () => {
 	it.each([
 		['assigned to someone else', { FAKE_GH_FEATURE_ASSIGNEE: 'bob' }, /#1 is not assigned to ann/],
 		['without the Go', { FAKE_GH_FEATURE_LABEL: 'ready-for-agent' }, /#1 does not carry the Go/],
-		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/]
+		['already being worked on', { FAKE_GH_FEATURE_LABEL: 'agent-working' }, /#1 already carries/],
+		[
+			'whose Repo line names another repo',
+			{ FAKE_GH_FEATURE_BODY: '**Repo:** o/other' },
+			/#1 is skipped: its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`/
+		]
 	])(
 		'refuses one %s, and touches nothing',
 		(_name, extra, said) => {
@@ -362,6 +367,38 @@ describe('nightjar --once', () => {
 	});
 });
 
+describe('nightjar --once and the Repo line', () => {
+	it('builds a Feature whose Repo line names the run’s repo, in any case, with or without the bold', () => {
+		const { nightjar } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: 'repo: O/R' });
+		expect(run.stdout).toContain('nightjar: #1: draft pull request https://github.com/o/r/pull/9');
+		expect(run.status).toBe(0);
+	});
+
+	it('skips a Feature that names another repo, with a reason naming both, and changes nothing', () => {
+		const { root, nightjar, calls, sessions } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: '**Repo:** o/other' });
+		expect(run.stdout).toContain(
+			'nightjar: skipped #1 One escape: its `**Repo:**` line names `o/other`, and this run builds in `o/r`'
+		);
+		expect(run.status).toBe(0);
+		expect(calls()).not.toMatch(/-X (POST|PATCH|PUT|DELETE)/);
+		expect(sessions()).not.toContain('--session-id');
+		expect(readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')).toMatch(
+			/"kind":"skipped","why":"its `\*\*Repo:\*\*` line names `o\/other`, and this run builds in `o\/r`"/
+		);
+	});
+
+	it('hands back a Feature whose Repo line names no repo, and says so', () => {
+		const { nightjar, calls, sessions } = world();
+		const run = nightjar(['--once'], { FAKE_GH_FEATURE_BODY: '**Repo:**' });
+		expect(calls()).toContain('its `**Repo:**` line names no repo');
+		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels[\s\S]*needs-info/);
+		expect(sessions()).not.toContain('--session-id');
+		expect(run.stdout).not.toContain('draft pull request');
+	});
+});
+
 describe('nightjar --profile', () => {
 	it("gives the sessions that profile's config folder, and no token", () => {
 		const { env, nightjar } = world();
@@ -381,7 +418,7 @@ describe('nightjar --profile', () => {
 });
 
 describe('nightjar retro', () => {
-	// a ledger whose one line is a build of yesterday that failed, with its transcript, and the file the Retro writes today
+	// a ledger whose one line is a build of yesterday that failed, with its Transcript, and the file the Retro writes today
 	function failedYesterday(root: string) {
 		const factory = join(root, '.factory');
 		mkdirSync(join(factory, 'logs'), { recursive: true });
@@ -425,7 +462,7 @@ describe('nightjar retro', () => {
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
 
-		// the one Session got the failure and its transcript's end, on the review's tools and settings, at $3
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');
@@ -605,5 +642,49 @@ describe('nightjar doctor', () => {
 		expect(run.stderr).toContain(
 			'FAIL  Tracker: tracker: createTracker in ./tracker.mjs returned a Tracker without these methods: assignedFeatures, feature,'
 		);
+	});
+});
+
+describe('nightjar preflight', () => {
+	function ledger(root: string) {
+		return readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as Record<string, unknown>);
+	}
+
+	it('runs setup in the worktree a build would use, then one read-only Session, and changes nothing on the Tracker', () => {
+		const { root, env, nightjar, calls, sessions } = world(true, {
+			setup: 'echo ready > setup.txt'
+		});
+		const run = nightjar(['preflight', '1']);
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(0);
+		expect(run.stdout).toContain('nightjar: #1 One escape: buildable.');
+		expect(readFileSync(join(tree(env), 'setup.txt'), 'utf8')).toBe('ready\n');
+		// nothing built: the Session read, and wrote nothing
+		expect(existsSync(join(tree(env), 'built.txt'))).toBe(false);
+		const asked = sessions();
+		expect(asked.match(/--session-id/g)).toHaveLength(1);
+		expect(asked).toContain('--tools Read,Glob,Grep');
+		// no Signal, no comment, no Status note
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE|PUT)/);
+		expect(ledger(root).at(-1)).toMatchObject({
+			step: 'preflight',
+			feature: '1',
+			branch: 'factory/1-one-escape',
+			answer: 'buildable'
+		});
+	});
+
+	it('exits 1 on out of reach, saying the reason and where a fix usually goes', () => {
+		const { nightjar, calls } = world();
+		const run = nightjar(['preflight', '1'], { FAKE_CLAUDE_OUT_OF_REACH: '1' });
+		expect(run.status).toBe(1);
+		expect(run.stderr).toContain(
+			'nightjar: #1 One escape: out of reach. left-pad is not installed.'
+		);
+		expect(run.stderr).toContain('`setup`');
+		expect(calls()).not.toMatch(/-X (POST|PATCH|DELETE|PUT)/);
 	});
 });

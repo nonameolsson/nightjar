@@ -1,0 +1,7 @@
+# prettier and eslint on the staged files, and the specs-beside check when a module or spec under src/ is staged (lint-staged.config.js); the typecheck and the other specs stay with `npm run check` and CI.
+# A fresh worktree has no node_modules: skip rather than refuse the commit.
+if [ ! -x node_modules/.bin/lint-staged ]; then
+	echo 'pre-commit: no node_modules, so prettier and eslint did not run (npm install)' >&2
+	exit 0
+fi
+node_modules/.bin/lint-staged

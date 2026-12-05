@@ -12,7 +12,6 @@ const GRANDFATHERED = new Set([
 	'src/feature-faults.ts',
 	'src/feedback-round.ts',
 	'src/footer.ts',
-	'src/git.ts',
 	'src/github/api.ts',
 	'src/github/trust.ts',
 	'src/log-tail.ts',
