@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import { watchFactory } from './factory-watch.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
-import { localDay } from './spend.js';
+import { localDay, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig } from './config.js';
@@ -168,6 +168,8 @@ import { sessionWhere, type RunningSession, type SessionWhere } from './session-
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
 import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
+import { compareWith, triesOf } from './session-compare.js';
+import { compareHtml, compareTimeline } from './ui-compare.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -3376,7 +3378,9 @@ function sessionHead(
 	session: SessionView,
 	links: Links,
 	live: boolean,
-	where: SessionWhere | null
+	where: SessionWhere | null,
+	// the heading's level: a page of one Session has it as its h1, one that holds two gives each an h2
+	heading: 'h1' | 'h2' = 'h1'
 ): string {
 	let runs: string;
 	const last = session.runs.length - 1;
@@ -3395,16 +3399,17 @@ function sessionHead(
 	} else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
 	const state = live ? ' <span class="state" role="status">running</span>' : '';
 	const sits = where === null ? '' : whereHtml(where, links);
-	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}${sits}`;
+	return `<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${runs}${sits}`;
 }
 
-// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), and `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none).
+// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered).
 export interface SessionPageOptions {
 	readonly live?: boolean;
 	readonly copy?: string | null;
 	readonly passages?: PassagesOptions;
 	readonly where?: SessionWhere | null;
 	readonly book?: readonly LogbookEntry[];
+	readonly tries?: readonly Entry[];
 }
 
 // The Session's context, its Transcript (the timeline and the pane) and the results tab: what a running Session's page draws again on each push.
@@ -3430,11 +3435,13 @@ export function sessionPage(
 		copy = null,
 		passages = { env: {}, check: [] },
 		where = null,
-		book = []
+		book = [],
+		tries = []
 	}: SessionPageOptions = {}
 ): string {
 	const open =
-		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
+		(copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`) +
+		compareHtml(session.id, tries);
 	const head = sessionHead(session, links, live, where);
 	const view = sessionView(session, passages, book);
 	if (!live)
@@ -3450,6 +3457,41 @@ export function sessionPage(
 		`<div id="session-head">${head}</div>${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`,
 		links,
 		{ events: `/sessions/${session.id}/events`, scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT] }
+	);
+}
+
+// One side of a compared pair: a Session, whether it is still running, and where it sits.
+export interface CompareSide {
+	readonly session: SessionView;
+	readonly live: boolean;
+	readonly where?: SessionWhere | null;
+}
+
+// `/sessions/<id>?with=<other>`: two tries of one Ticket side by side, each with its own header and its Transcript's timeline, scrolling on its own, with no alignment between them. It follows nothing: a running Session is shown as it stood when the page was drawn.
+export function comparePage(
+	sides: readonly [CompareSide, CompareSide],
+	links: Links = NO_LINKS,
+	passages: PassagesOptions = { env: {}, check: [] }
+): string {
+	const [first, second] = sides;
+	const side = ({ session, live, where = null }: CompareSide) =>
+		`<section class="cmp-side" aria-label="Session ${escape(session.id)}">` +
+		`<div class="cmp-head">${sessionHead(session, links, live, where, 'h2')}</div>` +
+		`<p class="more"><a class="open" href="/sessions/${session.id}">Open this Session on its own</a></p>` +
+		`<div class="cmp-scroll" role="region" aria-label="Transcript of Session ${escape(session.id)}" tabindex="0">` +
+		compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id) +
+		'</div></section>';
+	const running =
+		first.live || second.live
+			? '<p class="empty">A running Session is shown as it stood when the page was drawn: reload to see more.</p>'
+			: '';
+	return sessionShell(
+		`nightjar: Session ${first.session.id} and ${second.session.id}`,
+		`<header><h1>Compare Sessions</h1> <span>${escape(first.session.id)} and ${escape(second.session.id)}</span></header>` +
+			`<p class="more"><a class="open" href="/sessions/${first.session.id}">Back to Session ${escape(first.session.id)}</a></p>` +
+			running +
+			`<div class="cmp">${side(first)}${side(second)}</div>`,
+		links
 	);
 }
 
@@ -4318,18 +4360,51 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			const links = linksAt(at);
 			const live = followed?.state === 'going';
-			html(res, followed === null ? 404 : 200, live);
+			// `?with=<other>` puts another try of the same Ticket beside it; the address is taken as it is, never decoded further
+			const query = req.url.includes('?')
+				? req.url.slice(req.url.indexOf('?') + 1).split('#')[0]
+				: '';
+			const asked = new URLSearchParams(query).getAll('with');
+			let compared: CompareSide | null = null;
+			if (followed !== null && asked.length > 0) {
+				const ok = compareWith(readEntries(ledgerPath(at)), followed.session, asked);
+				if (!ok.ok) {
+					res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+					res.end(`${ok.message}\n`);
+					return;
+				}
+				const other = followSession(at, ok.other, null, pidIsAlive);
+				if (other === null) {
+					html(res, 404, false);
+					res.end(req.method === 'HEAD' ? undefined : noSessionPage(ok.other, links));
+					return;
+				}
+				compared = {
+					session: other.session,
+					live: other.state === 'going',
+					where: whereOf(at, other)
+				};
+			}
+			html(res, followed === null ? 404 : 200, live && compared === null);
 			let page: string;
 			if (followed === null) page = noSessionPage(id, links);
 			else {
 				const where = whereOf(at, followed);
-				page = sessionPage(followed.session, links, {
-					live,
-					copy: copyCommandForSession(at, followed.session),
-					passages: passagesOptions(at),
-					where,
-					book: bookOf(at, where)
-				});
+				page =
+					compared === null
+						? sessionPage(followed.session, links, {
+								live,
+								copy: copyCommandForSession(at, followed.session),
+								passages: passagesOptions(at),
+								where,
+								book: bookOf(at, where),
+								tries: triesOf(readEntries(ledgerPath(at)), followed.session)
+							})
+						: comparePage(
+								[{ session: followed.session, live, where }, compared],
+								links,
+								passagesOptions(at)
+							);
 			}
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {

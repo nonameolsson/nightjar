@@ -475,6 +475,15 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 #follow-said { color: var(--muted); font-size: 12px; }
 .tx-pane { border: 1px solid var(--line); border-radius: 8px; min-width: 0; padding: 12px 14px; }
 .tx-pane:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-compare { margin: 8px 0 0; }
+.tx-compare summary { cursor: pointer; font-size: 12.5px; min-height: 24px; padding: 2px 0; }
+.tx-compare summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tx-compare ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.tx-compare li { padding: 2px 0; }
+.cmp { display: grid; gap: 16px; }
+.cmp-side { min-width: 0; }
+.cmp-scroll { border: 1px solid var(--line); border-radius: 8px; max-height: 70dvh; overflow: auto; padding: 4px 8px; }
+.cmp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tx-detail h2 { font-size: 14px; font-weight: 600; }
 .tx-detail h2 small { font-weight: 400; }
 .tx-detail h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
@@ -952,9 +961,11 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 	.tx-view { align-items: start; grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr); }
 	.tx-pane { max-height: calc(100dvh - 72px); overflow: auto; position: sticky; top: 0; }
+	.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.cmp-scroll { max-height: calc(100dvh - 120px); }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-jumps a, .tx-follow button { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-follow button { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.tab { min-height: 44px; }

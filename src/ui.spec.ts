@@ -4881,6 +4881,170 @@ describe('nightjar ui Session page', () => {
 			expect(page.timers).toHaveLength(1);
 		});
 	});
+
+	describe('compared with another try of its Ticket', () => {
+		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const call = (id: string, name: string, input: object) =>
+			assistant({ type: 'tool_use', id, name, input });
+		// three tries of Ticket #266's fix round, one of its build, and one of Ticket #267's fix round
+		const tries = () => {
+			transcript('try-1', [
+				assistant({ type: 'text', text: 'First try reads the ledger' }),
+				call('a', 'Read', { file_path: 'src/ledger.ts' })
+			]);
+			transcript('try-2', [
+				assistant({ type: 'text', text: 'Second try edits the ledger' }),
+				call('b', 'Edit', { file_path: 'src/ledger.ts', old_string: 'x', new_string: 'y' })
+			]);
+			transcript('try-3', [
+				assistant({ type: 'text', text: 'Third try is the newest' }),
+				call('c', 'Bash', { command: 'make verify' })
+			]);
+			transcript('build-1', [assistant({ type: 'text', text: 'The build of it' })]);
+			transcript('other-1', [assistant({ type: 'text', text: 'Another Ticket' })]);
+			logged({ session: 'try-1', at: minute(-30), outcome: 'round 1', costUsd: 0.5 });
+			logged({ session: 'try-2', at: minute(-20), outcome: 'round 2', costUsd: 1.25 });
+			logged({ session: 'try-3', at: minute(-10), outcome: 'round 3', costUsd: 2 });
+			logged({ session: 'build-1', at: minute(-40), step: 'build', outcome: 'built' });
+			logged({ session: 'other-1', at: minute(-5), ticket: '267', outcome: 'round 1' });
+		};
+		// what the page says of the other tries
+		const pickerOf = (page: string) =>
+			(page.split('<details class="tx-compare">')[1] ?? '').split('</details>')[0] ?? '';
+
+		it('lists the other tries of the same Ticket and kind, newest first, as links to the two side by side', async () => {
+			tries();
+			await open();
+			const picker = pickerOf((await get('/sessions/try-2')).text);
+			expect(picker).toContain('<summary>Compare with…</summary>');
+			const links = [...picker.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+			// the build of the same Ticket and the fix round of another are not tries of this
+			expect(links).toEqual(['/sessions/try-2?with=try-3', '/sessions/try-2?with=try-1']);
+			expect(picker).toContain('round 3, $2.00');
+			expect(picker).toContain('round 1, $0.50');
+			expect(picker).not.toContain('build-1');
+			expect(picker).not.toContain('other-1');
+		});
+
+		it('offers nothing to a Session that has no other try', async () => {
+			tries();
+			await open();
+			expect((await get('/sessions/build-1')).text).not.toContain('Compare with');
+			expect((await get('/sessions/other-1')).text).not.toContain('Compare with');
+			// a Session the ledger has no line for has no work to compare
+			transcript('loose', [assistant({ type: 'text', text: 'no line' })]);
+			expect((await get('/sessions/loose')).text).not.toContain('Compare with');
+		});
+
+		it('shows both Sessions side by side, each with its own header and its own Transcript to scroll', async () => {
+			tries();
+			await open();
+			const got = await get('/sessions/try-2?with=try-3');
+			expect(got.status).toBe(200);
+			const sides = got.text.split('<section class="cmp-side"').slice(1);
+			expect(sides).toHaveLength(2);
+			const [mine = '', other = ''] = sides;
+			expect(mine).toContain('aria-label="Session try-2"');
+			expect(other).toContain('aria-label="Session try-3"');
+			// the header of each: its id, its Ticket, its outcome and its cost
+			expect(mine).toContain('<header><h2>Session</h2> <span>try-2</span></header>');
+			expect(mine).toContain('<dt>Outcome</dt><dd>round 2</dd>');
+			expect(mine).toContain('<dt>Cost</dt><dd>$1.25</dd>');
+			expect(other).toContain('<header><h2>Session</h2> <span>try-3</span></header>');
+			expect(other).toContain('<dt>Outcome</dt><dd>round 3</dd>');
+			expect(other).toContain('<dt>Cost</dt><dd>$2.00</dd>');
+			// each its own Transcript, in a region that scrolls by itself and takes the keyboard
+			expect(mine).toContain('Second try edits the ledger');
+			expect(mine).not.toContain('Third try');
+			expect(other).toContain('Third try is the newest');
+			expect(other).not.toContain('Second try');
+			expect(mine).toContain(
+				'class="cmp-scroll" role="region" aria-label="Transcript of Session try-2" tabindex="0"'
+			);
+			expect(other).toContain(
+				'class="cmp-scroll" role="region" aria-label="Transcript of Session try-3" tabindex="0"'
+			);
+			const style = got.text.split('<style>')[1]?.split('</style>')[0] ?? '';
+			expect(style).toMatch(/\.cmp-scroll \{[^}]*overflow: auto;/);
+			expect(style.split('@media (min-width: 900px) {')[1]).toContain(
+				'.cmp { align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }'
+			);
+			// the page has one h1, and no id is drawn twice
+			expect(got.text.match(/<h1>/g)).toHaveLength(1);
+			const ids = [...got.text.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
+			expect(new Set(ids).size).toBe(ids.length);
+		});
+
+		it('links each line to its Tool call on its own Session’s page, and draws no script or stream', async () => {
+			tries();
+			await open();
+			const got = await get('/sessions/try-2?with=try-3');
+			expect(got.text).toContain('<a href="/sessions/try-2#call-1">');
+			expect(got.text).toContain('<a href="/sessions/try-3#call-1">');
+			expect(got.text).toContain('<a href="/sessions/try-3#passage-1">');
+			expect(got.text).toContain('<span class="tx-kind">edit</span>');
+			expect(got.text).not.toContain('data-events');
+			expect(got.text).not.toContain('id="follow"');
+			expect(got.text).not.toContain("connect-src 'self'");
+		});
+
+		it('hides a secret on both sides, as the Session page does', async () => {
+			transcript('try-1', [call('a', 'Bash', { command: 'echo hunter2xyz' })]);
+			transcript('try-2', [assistant({ type: 'text', text: 'token hunter2xyz' })]);
+			logged({ session: 'try-1', at: minute(-20) });
+			logged({ session: 'try-2', at: minute(-10) });
+			ui = await startUi({
+				root,
+				port: 0,
+				now: () => at,
+				alive: () => alive,
+				env: { DEPLOY_KEY: 'hunter2xyz' }
+			});
+			const page = (await get('/sessions/try-1?with=try-2')).text;
+			expect(page).toContain('[secret hidden: $DEPLOY_KEY]');
+			expect(page).not.toContain('hunter2xyz');
+		});
+
+		it('answers 400 for a Session of another Ticket, another kind, an id that is not a Session id, itself, or more than one', async () => {
+			tries();
+			await open();
+			const refused = async (path: string) => {
+				const got = await get(path);
+				expect(got.status, path).toBe(400);
+				expect(got.text, path).not.toContain('<html');
+				return got.text;
+			};
+			expect(await refused('/sessions/try-2?with=other-1')).toContain('Not another try');
+			expect(await refused('/sessions/try-2?with=build-1')).toContain('Not another try');
+			expect(await refused('/sessions/try-2?with=nobody')).toContain('Not another try');
+			expect(await refused('/sessions/try-2?with=try-2')).toContain('not compared with itself');
+			expect(await refused('/sessions/try-2?with=try-1&with=try-3')).toContain(
+				'one Session at a time'
+			);
+			for (const id of ['', '..%2Fruns', 'a.b', 'a%2Fb', 'a b', 'a'.repeat(129)])
+				expect(await refused(`/sessions/try-2?with=${id}`), id).toBe('Not a Session id\n');
+			// the other side's page is never read for a refused id
+			expect((await get('/sessions/try-2?with=try-3')).status).toBe(200);
+		});
+
+		it('says so when the other try has no Transcript on this machine, and for a Session with none of its own', async () => {
+			tries();
+			logged({ session: 'gone', at: minute(-50), outcome: 'round 0' });
+			await open();
+			const got = await get('/sessions/try-2?with=gone');
+			expect(got.status).toBe(404);
+			expect(got.text).toContain('Session not found');
+			expect((await get('/sessions/nobody?with=try-2')).status).toBe(404);
+		});
+
+		it('takes only GET and HEAD, as the Session page does', async () => {
+			tries();
+			await open();
+			expect((await get('/sessions/try-2?with=try-3', 'POST')).status).toBe(405);
+			expect((await get('/sessions/try-2?with=try-3', 'HEAD')).status).toBe(200);
+			expect((await get('/sessions/try-2?with=nobody', 'HEAD')).status).toBe(400);
+		});
+	});
 });
 
 describe('nightjar ui Logbook page', () => {

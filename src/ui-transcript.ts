@@ -20,11 +20,11 @@ import {
 import { KIND_TEXT } from './view-text.js';
 
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
-const passagesText = (n: number) => count(n, 'Passage', 'Passages');
-const callsText = (n: number) => count(n, 'Tool call', 'Tool calls');
+export const passagesText = (n: number) => count(n, 'Passage', 'Passages');
+export const callsText = (n: number) => count(n, 'Tool call', 'Tool calls');
 
 // How a Tool call came out.
-const cameOut = (call: ToolCall) =>
+export const cameOut = (call: ToolCall) =>
 	call.failed
 		? '<span class="tx-came failed"><i class="tx-fail"></i>failed</span>'
 		: '<span class="tx-came">done</span>';
@@ -33,16 +33,16 @@ const cameOut = (call: ToolCall) =>
 const CHANGING_KINDS = new Set(['edit', 'write']);
 
 // How a Passage is marked in the timeline's gutter, as the Logbook's summary marks one (src/ui.ts): failed where one of its Tool calls failed, changed where one changed a file, else plain. The newest Passage of a running Session gets Building's half ring from the stylesheet.
-function passageMark(passage: Passage): string {
+export function passageMark(passage: Passage): string {
 	if (passage.calls.some((c) => c.failed)) return ' failed';
 	if (passage.calls.some((c) => CHANGING_KINDS.has(c.kind))) return ' changed';
 	return '';
 }
 
 // The loops each Tool call is in, by their number on the page (1 for the first loop in the bar).
-type InLoops = ReadonlyMap<number, readonly number[]>;
+export type InLoops = ReadonlyMap<number, readonly number[]>;
 
-function inLoops(loops: readonly Loop[]): InLoops {
+export function inLoops(loops: readonly Loop[]): InLoops {
 	const found = new Map<number, number[]>();
 	loops.forEach((loop, i) => {
 		for (const n of loop.calls) found.set(n, [...(found.get(n) ?? []), i + 1]);
@@ -54,33 +54,35 @@ const loopWords = (loops: readonly number[]) =>
 	loops.length === 1 ? `loop ${String(loops[0])}` : `loops ${loops.join(', ')}`;
 
 // A Tool call's or a fold's loops, as `data-loop` and as words on its line, so the mark is read and not only seen.
-const loopAttribute = (loops: readonly number[]) =>
+export const loopAttribute = (loops: readonly number[]) =>
 	loops.length === 0 ? '' : ` data-loop="${loops.join(' ')}"`;
-const loopMark = (loops: readonly number[]) =>
+export const loopMark = (loops: readonly number[]) =>
 	loops.length === 0 ? '' : `<span class="tx-loop">${loopWords(loops)}</span>`;
 
 // The link a line of the timeline is: `at` names what it selects, `passage-<n>` for a Passage's words and `call-<n>` for a Tool call. The first line is selected until the page's script reads the address.
 const lineLink = (at: string, selected: boolean, body: string) =>
 	`<a href="#${at}" data-at="${at}" aria-controls="tx-pane"${selected ? ' aria-current="true"' : ''}>${body}</a>`;
 
-// One Tool call's line in the timeline.
-function callLine(call: ToolCall, first: string, loops: InLoops): string {
-	const n = String(call.n);
+// What a Tool call's line says: its number, kind, target, loops, how it came out, and what it spent. `mine` are the loops it is in.
+export function callSummary(call: ToolCall, mine: readonly number[]): string {
 	const cost = spent(call);
 	const target = call.target === '' ? '' : escape(call.target);
+	return (
+		`<span class="tx-n">${String(call.n)}</span><span class="tx-kind">${escape(kindWord(call))}</span>` +
+		`<span class="tx-target"${target === '' ? '' : ` title="${target}"`}>${target}</span>` +
+		loopMark(mine) +
+		cameOut(call) +
+		(cost === '' ? '' : `<span class="tx-spent">${escape(cost)}</span>`)
+	);
+}
+
+// One Tool call's line in the timeline.
+function callLine(call: ToolCall, first: string, loops: InLoops): string {
 	const mine = loops.get(call.n) ?? [];
-	const at = `call-${n}`;
+	const at = `call-${String(call.n)}`;
 	return (
 		`<li id="${at}" class="tx-call" data-kind="${call.kind}"${call.failed ? ' data-failed="true"' : ''}${loopAttribute(mine)}>` +
-		lineLink(
-			at,
-			at === first,
-			`<span class="tx-n">${n}</span><span class="tx-kind">${escape(kindWord(call))}</span>` +
-				`<span class="tx-target"${target === '' ? '' : ` title="${target}"`}>${target}</span>` +
-				loopMark(mine) +
-				cameOut(call) +
-				(cost === '' ? '' : `<span class="tx-spent">${escape(cost)}</span>`)
-		) +
+		lineLink(at, at === first, callSummary(call, mine)) +
 		'</li>'
 	);
 }
@@ -148,12 +150,18 @@ function passageItem(
 }
 
 // A resume's heading: the ledger's line for it, in the order the resumes ran; a resume still running, or never recorded, has none and goes by its number.
-function resumeHeading(n: number, run: SessionView['runs'][number] | undefined, passages: number) {
+// `id` is the heading's own, which a page holding two Transcripts gives each a prefix.
+export function resumeHeading(
+	n: number,
+	run: SessionView['runs'][number] | undefined,
+	passages: number,
+	id = `resume-${String(n)}`
+) {
 	const kind = run === undefined ? null : KIND_TEXT[run.kind];
 	const name =
 		kind === null ? `Resume ${String(n)}` : `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 	const about = run === undefined ? 'no ledger line' : run.outcome;
-	return `<h3 id="resume-${String(n)}">${escape(name)} <small>${escape(about)} · ${passagesText(passages)}</small></h3>`;
+	return `<h3 id="${id}">${escape(name)} <small>${escape(about)} · ${passagesText(passages)}</small></h3>`;
 }
 
 // a loop names this many of its Tool calls in the bar; the timeline marks every one
