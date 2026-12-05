@@ -796,6 +796,8 @@ button.fact.stop { margin-left: 8px; }
 button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) var(--wash), var(--bg)); border-color: var(--fault); color: var(--fault); font-weight: 600; }
 .fresult { color: var(--muted); font-size: 12px; max-width: 22rem; white-space: normal; }
 .fresult[data-ok="false"] { color: var(--fault); font-weight: 500; }
+.sactions { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.fresult.sresult { margin: 0 0 8px; max-width: 40rem; }
 .fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
 .fleet tr:is(.fline[data-lstate="failed"], [data-bstate="failed"]) td.col-bstate { color: var(--fault); }
 .fleet tr[data-sstate="failed"] td.col-bstate, .fleet tr[data-checks="red"] td.col-checks { color: var(--fault); }

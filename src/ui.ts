@@ -98,6 +98,7 @@ import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import {
 	actionOf,
+	buildActions,
 	fromAnotherSite,
 	NOT_OFFERED,
 	performAction,
@@ -166,6 +167,11 @@ import { sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
+import {
+	SESSION_ACTION_RESULT,
+	SESSION_ACTIONS_SCRIPT,
+	sessionActionsHtml
+} from './ui-session-actions.js';
 import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
@@ -3086,7 +3092,7 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the whole Transcript view, which replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (TRANSCRIPT_SCRIPT's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+// The Session page's own script: it follows a running Session. Each event brings the head again (saying `head-drawn`, so the header's actions show a press still waiting) and the whole Transcript view, which replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (TRANSCRIPT_SCRIPT's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
 const SESSION_SCRIPT = `{
 const panels = document.getElementById('panels');
 const scroller = document.getElementById('scroll');
@@ -3169,7 +3175,12 @@ const listen = () => {
 	const source = new EventSource(panels.dataset.events);
 	source.onmessage = (e) => {
 		const got = JSON.parse(e.data);
-		if (got.head !== shown) { head.innerHTML = got.head; shown = got.head; }
+		if (got.head !== shown) {
+			head.innerHTML = got.head;
+			shown = got.head;
+			// the header's actions are drawn anew: their script shows again a press waiting for its second
+			panels.dispatchEvent(new CustomEvent('head-drawn'));
+		}
 		if (got.view !== drawn) redraw(got.view);
 		if (got.done) {
 			ended = true;
@@ -3373,14 +3384,16 @@ function transcriptHtml(lines: SessionView['lines']): string {
 
 const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
 function sessionHead(
 	session: SessionView,
 	links: Links,
 	live: boolean,
 	where: SessionWhere | null,
 	// the heading's level: a page of one Session has it as its h1, one that holds two gives each an h2
-	heading: 'h1' | 'h2' = 'h1'
+	heading: 'h1' | 'h2' = 'h1',
+	// the Fleet's actions on the Session's Build (`buildActions`); none on a compared side
+	actions: readonly FleetAction[] = []
 ): string {
 	let runs: string;
 	const last = session.runs.length - 1;
@@ -3399,10 +3412,12 @@ function sessionHead(
 	} else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
 	const state = live ? ' <span class="state" role="status">running</span>' : '';
 	const sits = where === null ? '' : whereHtml(where, links);
-	return `<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${runs}${sits}`;
+	const feature = where?.feature ?? null;
+	const act = feature === null ? '' : sessionActionsHtml(feature, actions);
+	return `<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
 }
 
-// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered).
+// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
 export interface SessionPageOptions {
 	readonly live?: boolean;
 	readonly copy?: string | null;
@@ -3410,6 +3425,7 @@ export interface SessionPageOptions {
 	readonly where?: SessionWhere | null;
 	readonly book?: readonly LogbookEntry[];
 	readonly tries?: readonly Entry[];
+	readonly actions?: readonly FleetAction[];
 }
 
 // The Session's context, its Transcript (the timeline and the pane) and the results tab: what a running Session's page draws again on each push.
@@ -3436,27 +3452,37 @@ export function sessionPage(
 		passages = { env: {}, check: [] },
 		where = null,
 		book = [],
-		tries = []
+		tries = [],
+		actions
 	}: SessionPageOptions = {}
 ): string {
 	const open =
 		(copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`) +
 		compareHtml(session.id, tries);
-	const head = sessionHead(session, links, live, where);
+	const head = sessionHead(session, links, live, where, 'h1', actions);
 	const view = sessionView(session, passages, book);
+	// a page that can write carries the place a press's result shows and the script that posts it
+	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
+	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
 	if (!live)
-		return sessionShell(
+		return shell(
 			`nightjar: Session ${session.id}`,
-			`${head}${open}${view}`,
+			'Session',
+			`${head}${said}${open}${view}`,
 			links,
-			TRANSCRIPT_SCRIPT
+			{
+				scripts: [TRANSCRIPT_SCRIPT, ...acts]
+			}
 		);
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div>${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`,
+		`<div id="session-head">${head}</div>${said}${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`,
 		links,
-		{ events: `/sessions/${session.id}/events`, scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT] }
+		{
+			events: `/sessions/${session.id}/events`,
+			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, ...acts]
+		}
 	);
 }
 
@@ -3512,13 +3538,14 @@ export interface SessionUpdate {
 	readonly done: boolean;
 }
 
-// The update for a followed Session; `followed` null is a Transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
+// The update for a followed Session; `followed` null is a Transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts). `actions` are the Fleet's actions offered on its Build now, which the head holds.
 export function sessionUpdate(
 	followed: Followed | null,
 	links: Links = NO_LINKS,
 	passages: PassagesOptions = { env: {}, check: [] },
 	where: SessionWhere | null = null,
-	book: readonly LogbookEntry[] = []
+	book: readonly LogbookEntry[] = [],
+	actions: readonly FleetAction[] = []
 ): SessionUpdate {
 	if (followed === null) {
 		return {
@@ -3529,7 +3556,7 @@ export function sessionUpdate(
 	}
 	const live = followed.state === 'going';
 	return {
-		head: sessionHead(followed.session, links, live, where),
+		head: sessionHead(followed.session, links, live, where, 'h1', actions),
 		view: sessionView(followed.session, passages, book),
 		done: !live
 	};
@@ -4106,6 +4133,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// The Feature's Logbook, which the results tab reads for the Session's work; empty for a Session that works on no Feature.
 	const bookOf = (at: string, where: SessionWhere): readonly LogbookEntry[] =>
 		where.feature === null ? [] : (fileLogbook(at).read(where.feature) ?? []);
+	// The Fleet's actions on the Session's Build, read from the Fleet as it is drawn now, on the Builds its line offers them on: undefined where the page writes nothing to the Tracker, as the Fleet then offers none; none for a Session of no Feature or no Build, or of a repo the Fleet does not list.
+	const sessionActions = (at: string, where: SessionWhere): FleetAction[] | undefined => {
+		if (o.signals === undefined) return undefined;
+		if (where.feature === null || where.build === null) return [];
+		const { repos, goes } = fleetRead();
+		const repo = repos.find((r) => r.root === at);
+		return repo === undefined ? [] : buildActions(where.feature, where.build, repo, repos, goes);
+	};
 	const streamSession = (res: ServerResponse, id: string, at = o.root) => {
 		// the step's start is fixed by the first read that finds a build naming the Session
 		let cursor: FollowCursor | null = null;
@@ -4121,7 +4156,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				linksAt(at),
 				passages,
 				where,
-				where === null ? [] : bookOf(at, where)
+				where === null ? [] : bookOf(at, where),
+				where === null ? [] : (sessionActions(at, where) ?? [])
 			);
 			if (followed !== null) cursor = followed.cursor;
 			done = update.done;
@@ -4147,8 +4183,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 
 	// Whether the Fleet, read afresh as it is drawn, offers the Signal action on the Feature's line now: the page's lines are as old as the last read of the Tracker, so a press is checked again as it is posted
-	const offeredNow = (action: SignalAction, feature: string) => {
-		const { repos, goes } = fleetNow(
+	const fleetRead = () =>
+		fleetNow(
 			o.root,
 			factoryNow(),
 			linksFor(o.root, origin),
@@ -4157,10 +4193,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			pullsNow(),
 			fleetOptions()
 		);
+	const offeredNow = (action: SignalAction, feature: string) => {
+		const { repos, goes } = fleetRead();
 		return stillOffered(action, feature, repos, goes);
 	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -4385,11 +4423,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					where: whereOf(at, other)
 				};
 			}
-			html(res, followed === null ? 404 : 200, live && compared === null);
 			let page: string;
+			// a page that offers the Fleet's actions posts them, which its content security policy allows as a live page's events are
+			let posts = false;
 			if (followed === null) page = noSessionPage(id, links);
 			else {
 				const where = whereOf(at, followed);
+				const actions = compared === null ? sessionActions(at, where) : undefined;
+				posts = actions !== undefined;
 				page =
 					compared === null
 						? sessionPage(followed.session, links, {
@@ -4398,7 +4439,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								passages: passagesOptions(at),
 								where,
 								book: bookOf(at, where),
-								tries: triesOf(readEntries(ledgerPath(at)), followed.session)
+								tries: triesOf(readEntries(ledgerPath(at)), followed.session),
+								...(actions === undefined ? {} : { actions })
 							})
 						: comparePage(
 								[{ session: followed.session, live, where }, compared],
@@ -4406,6 +4448,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								passagesOptions(at)
 							);
 			}
+			html(res, followed === null ? 404 : 200, (live || posts) && compared === null);
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

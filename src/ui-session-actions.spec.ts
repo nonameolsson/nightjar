@@ -1,0 +1,622 @@
+// Stop, Give the Go and Take over in the Session page's header (docs/adr/0021), over temporary .factory/ folders, a fake Tracker and a stand-in run, as the page serves them over HTTP: which Session's header offers which action, that a press goes to the Fleet's own write with its guards, and what the page script says of it.
+import { request } from 'node:http';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createContext, runInContext } from 'node:vm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { featureMarker } from './build.js';
+import type { Build, BuildState } from './builds.js';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { fileSpend, ledgerPath, record } from './ledger.js';
+import { fileLogbook, type Decision } from './logbook.js';
+import { readSession } from './logbook-reader.js';
+import type { SessionWhere } from './session-where.js';
+import type { Entry } from './spend.js';
+import { StatusFile, type Building } from './status.js';
+import { stopsFolder, watchStops } from './stop-request.js';
+import { sessionPage, startUi, type Ui, type UiOptions } from './ui.js';
+import { buildActions, type ActionRepo, type FleetAction } from './ui-fleet-actions.js';
+import { NO_LINKS } from './ui-links.js';
+import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
+import type { SignalWriter } from './ui-tracker.js';
+import { readUpcoming } from './ui-tracker.js';
+
+let root: string;
+let ui: Ui | null;
+let unwatch: (() => void) | null;
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'nightjar-session-actions-'));
+	ui = null;
+	unwatch = null;
+	writeFileSync(
+		join(root, 'factory.json'),
+		JSON.stringify({
+			tracker: { type: 'github', repo: 'o/app' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm run check',
+			allowedCommands: ['npm run check']
+		})
+	);
+});
+afterEach(async () => {
+	unwatch?.();
+	await ui?.close();
+	rmSync(root, { recursive: true, force: true });
+});
+
+const t = (minute: number) => new Date(Date.UTC(2026, 9, 30, 9, minute)).toISOString();
+const at = new Date(Date.UTC(2026, 9, 30, 12, 0));
+
+const log = (feature: string, minute: number, decision: Decision) =>
+	fileLogbook(root).write({ at: t(minute), feature, ...decision });
+
+const started = (feature: string, minute: number) =>
+	log(feature, minute, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: `factory/${feature}`,
+		base: 'main',
+		workflow: null
+	});
+
+// a Session of a Feature: its Transcript, and its ledger line as it ended at `minute`; a running Session has no line yet
+const session = (id: string, feature: string, minute: number | null) => {
+	mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+	writeFileSync(
+		join(root, '.factory', 'logs', `${id}.jsonl`),
+		JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'hello' }] } })
+	);
+	if (minute === null) return;
+	const line: Entry = {
+		at: t(minute),
+		repo: 'o/app',
+		feature,
+		ticket: null,
+		branch: `factory/${feature}`,
+		step: 'build',
+		session: id,
+		costUsd: 1,
+		outcome: 'built'
+	};
+	record(ledgerPath(root), line);
+};
+
+const building = (feature: string, id: string): Building => ({
+	kind: 'building',
+	feature,
+	title: `Feature ${feature}`,
+	ticket: null,
+	step: 'build',
+	round: null,
+	rounds: null,
+	session: id,
+	startedAt: t(100),
+	featureStartedAt: t(90)
+});
+
+// a Session of a Feature in each state its Build can be in: 1 opened a draft, 2 failed, 3 was handed back, 5 is building now, and 7 failed twice, a Session in each Build
+function world() {
+	started('1', 0);
+	session('s-1', '1', 20);
+	log('1', 30, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
+	started('2', 0);
+	session('s-2', '2', 10);
+	log('2', 12, {
+		kind: 'fault',
+		place: 'while building Ticket #3',
+		why: 'no luck',
+		passing: false
+	});
+	started('3', 0);
+	session('s-3', '3', 4);
+	log('3', 5, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
+	started('7', 0);
+	session('s-7a', '7', 2);
+	log('7', 3, { kind: 'fault', place: 'while building Ticket #1', why: 'no luck', passing: false });
+	started('7', 50);
+	session('s-7b', '7', 55);
+	log('7', 60, {
+		kind: 'fault',
+		place: 'while building Ticket #1',
+		why: 'no luck',
+		passing: false
+	});
+	started('5', 90);
+	session('s-5', '5', null);
+	new StatusFile({
+		path: join(root, '.factory', 'status.json'),
+		spend: fileSpend(ledgerPath(root)),
+		now: () => at,
+		pid: 42,
+		dailyUsd: 20
+	}).doing(building('5', 's-5'));
+}
+
+// the Tracker of the person, each Feature handed back as the run hands one back; 6 waits in the Queue
+function tracker(): FakeTracker {
+	const mine = new FakeTracker('ann', () => at);
+	for (const [id, signals] of [
+		['1', []],
+		['2', ['needsInfo']],
+		['3', ['needsInfo', 'human']],
+		['5', ['working']],
+		['6', ['go']],
+		['7', ['needsInfo']]
+	] as const)
+		mine.add({ id, title: `Feature ${id}`, assignees: ['ann'], signals });
+	return mine;
+}
+
+const base = () => `http://127.0.0.1:${String(ui?.port)}`;
+const get = async (path: string) => (await fetch(`${base()}${path}`)).text();
+
+const open = async (
+	mine: FakeTracker,
+	signals: SignalWriter | null = mine,
+	extra: Partial<UiOptions> = {}
+) => {
+	ui = await startUi({
+		root,
+		port: 0,
+		now: () => at,
+		alive: () => true,
+		stopWaitMs: 2000,
+		every: () => () => {},
+		tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
+		...(signals === null ? {} : { signals: () => Promise.resolve(signals) }),
+		...extra
+	});
+	// the Queue is read as the page opens
+	await vi.waitFor(async () => {
+		expect(await get('/')).toContain('data-feature="6" data-nth="1"');
+	});
+	return ui;
+};
+
+// what the page says above the Transcript, and the actions it offers there, in the order it draws them
+const headOf = (page: string) =>
+	(page.split('<header>')[1] ?? '').split('class="tx-view"')[0] ?? '';
+const offered = (page: string) =>
+	[...headOf(page).matchAll(/data-saction="(\w+)"/g)].map((m) => m[1] ?? '');
+
+// a POST as a browser or another program sends it, with the headers it chooses
+const send = (
+	method: string,
+	path: string,
+	headers: Record<string, string> = {}
+): Promise<{ status: number; body: string }> =>
+	new Promise((done, fail) => {
+		const req = request(
+			{ host: '127.0.0.1', port: ui?.port ?? 0, path, method, headers },
+			(res) => {
+				let body = '';
+				res.setEncoding('utf8');
+				res.on('data', (chunk: string) => (body += chunk));
+				res.on('end', () => done({ status: res.statusCode ?? 0, body }));
+			}
+		);
+		req.on('error', fail);
+		req.end();
+	});
+
+describe('the Session page’s actions', () => {
+	it('offers on a Session’s Build what the Fleet’s line offers on it: Give the Go on a Failed or Handed back one, Take over on a Failed, Draft opened or Building one, Stop last on a Building one', async () => {
+		world();
+		await open(tracker());
+		expect(offered(await get('/sessions/s-2'))).toEqual(['giveGo', 'takeOver']);
+		expect(offered(await get('/sessions/s-3'))).toEqual(['giveGo']);
+		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
+		expect(offered(await get('/sessions/s-5'))).toEqual(['takeOver', 'stop']);
+		// the Fleet’s line for each Feature offers the same
+		const fleet = await get('/');
+		const line = (feature: string) =>
+			fleet
+				.split('<tr class="fline" ')
+				.slice(1)
+				.find((row) => row.includes(`data-feature="${feature}"`))
+				?.split('</tr>')[0] ?? '';
+		const onLine = (feature: string) =>
+			[...line(feature).matchAll(/data-faction="(\w+)"/g)].map((m) => m[1]);
+		expect(onLine('2')).toEqual(['giveGo', 'takeOver']);
+		expect(onLine('5')).toEqual(['takeOver', 'stop']);
+		// each button names what it acts on, under the Fleet’s words
+		const head = headOf(await get('/sessions/s-5'));
+		expect(head).toContain(
+			'<button type="button" class="fact stop" data-saction="stop" data-starget="5" aria-label="Stop #5" title="End the running Session and free its Slot">Stop</button>'
+		);
+		expect(head).toContain('aria-label="Take over #5"');
+		expect(headOf(await get('/sessions/s-2'))).toContain(
+			'<div class="sactions" role="group" aria-label="Actions on the Build of #2">'
+		);
+	});
+
+	it('offers nothing on a Session of an earlier Build of its Feature, which the latest Build holds', async () => {
+		world();
+		await open(tracker());
+		expect(offered(await get('/sessions/s-7a'))).toEqual([]);
+		expect(offered(await get('/sessions/s-7b'))).toEqual(['giveGo', 'takeOver']);
+	});
+
+	it('offers no Give the Go or Take over on a Session whose Feature has merged', async () => {
+		const host = new FakeCodeHost();
+		const pull = await host.createDraft({
+			title: 'Feature 12',
+			head: 'factory/12',
+			base: 'main',
+			body: `Nightjar built #12.\n\n${featureMarker('12')}`
+		});
+		world();
+		started('12', 0);
+		session('s-12', '12', 10);
+		log('12', 20, { kind: 'pullOpened', url: pull.url, created: true });
+		host.merge(pull, new Date(at.getTime() - 24 * 60 * 60_000).toISOString());
+		const mine = tracker();
+		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
+		await open(mine, mine, { codeHost: () => Promise.resolve(host) });
+		await vi.waitFor(async () => {
+			expect(await get('/')).toContain('data-standing="merged"');
+		});
+		expect(offered(await get('/sessions/s-12'))).toEqual([]);
+		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
+	});
+
+	it('offers no Stop on a Session whose run is gone: its Build is no longer Building', async () => {
+		world();
+		await open(tracker(), undefined, { alive: () => false });
+		const page = await get('/sessions/s-5');
+		expect(page).not.toContain('<span class="state" role="status">running</span>');
+		expect(offered(page)).not.toContain('stop');
+	});
+
+	it('offers nothing, and carries neither the buttons nor their script, where the page has no Tracker to write to', async () => {
+		world();
+		await open(tracker(), null);
+		for (const id of ['s-2', 's-5']) {
+			const page = await get(`/sessions/${id}`);
+			expect(page).not.toContain('data-saction=');
+			expect(page).not.toContain('data-sresult');
+			expect(page).not.toContain('function sactClick');
+		}
+		// an ended Session's page then posts nothing, so it may connect nowhere
+		const ended = await fetch(`${base()}/sessions/s-2`);
+		expect(ended.headers.get('content-security-policy')).not.toContain('connect-src');
+	});
+
+	it('carries the place a press’s result shows, the script that posts it, and a policy that lets it post to the page alone', async () => {
+		world();
+		await open(tracker());
+		const got = await fetch(`${base()}/sessions/s-2`);
+		expect(got.headers.get('content-security-policy')).toContain("connect-src 'self';");
+		const page = await got.text();
+		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
+		expect(page).toContain('function sactClick');
+		// a running Session's page keeps the result outside the head its push draws again
+		const live = await get('/sessions/s-5');
+		expect(live).toMatch(
+			/<div id="session-head">.*data-saction="stop".*<\/div><p class="fresult sresult" data-sresult/s
+		);
+		// a compared pair offers no action
+		session('s-2b', '2', 11);
+		const compared = await get('/sessions/s-2?with=s-2b');
+		expect(compared).toContain('Compare Sessions');
+		expect(compared).not.toContain('data-saction=');
+	});
+
+	it('brings the actions again with each push of a running Session’s head', async () => {
+		world();
+		await open(tracker());
+		const events = await fetch(`${base()}/sessions/s-5/events`);
+		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+		const { value } = await reader.read();
+		const text = new TextDecoder().decode(value);
+		const first = JSON.parse(text.slice('data: '.length)) as { head: string };
+		expect([...first.head.matchAll(/data-saction="(\w+)"/g)].map((m) => m[1])).toEqual([
+			'takeOver',
+			'stop'
+		]);
+		await reader.cancel();
+	});
+
+	it('gives the Go through the Fleet’s write, which takes needs info and needs a person off, and then offers it no more', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		expect(offered(await get('/sessions/s-3'))).toEqual(['giveGo']);
+		const answer = await send('POST', '/fleet/giveGo?feature=3');
+		expect(answer.status).toBe(200);
+		expect(mine.signalsOf('3')).toEqual(['go']);
+		// the Feature waits in the Queue, a Queued Build after the Session’s, which is no longer the latest
+		await vi.waitFor(async () => {
+			expect(offered(await get('/sessions/s-3'))).toEqual([]);
+		});
+	});
+
+	it('takes over through the Fleet’s write, putting needs a person on in the person’s name', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
+		expect((await send('POST', '/fleet/takeOver?feature=1')).status).toBe(200);
+		expect(mine.signalsOf('1')).toEqual(['human']);
+	});
+
+	it('stops the running Session’s Build as the Fleet does: it asks the run that holds the Slot', async () => {
+		world();
+		await open(tracker());
+		const asked: string[] = [];
+		unwatch = watchStops(
+			() => [root],
+			(feature) => {
+				asked.push(feature);
+				return true;
+			},
+			20
+		);
+		expect(offered(await get('/sessions/s-5'))).toContain('stop');
+		const answer = await send('POST', '/fleet/stop?feature=5');
+		expect(answer.status).toBe(200);
+		expect(JSON.parse(answer.body)).toEqual({ ok: true });
+		expect(asked).toEqual(['5']);
+		expect(existsSync(stopsFolder(root)) ? readdirSync(stopsFolder(root)) : []).toEqual([]);
+	});
+
+	it('refuses an action from another site, and nothing reaches the Tracker or the run', async () => {
+		world();
+		const mine = tracker();
+		await open(mine);
+		const sites: Record<string, string>[] = [
+			{ origin: 'https://evil.example' },
+			{ 'sec-fetch-site': 'cross-site' }
+		];
+		for (const headers of sites)
+			for (const action of ['giveGo?feature=3', 'takeOver?feature=1', 'stop?feature=5']) {
+				const answer = await send('POST', `/fleet/${action}`, headers);
+				expect(answer.status).toBe(403);
+			}
+		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
+		expect(mine.signalsOf('1')).toEqual([]);
+		expect(existsSync(stopsFolder(root)) ? readdirSync(stopsFolder(root)) : []).toEqual([]);
+	});
+
+	it('keeps every other route GET and HEAD only, the Session page’s own address too', async () => {
+		world();
+		await open(tracker());
+		for (const [method, path] of [
+			['POST', '/sessions/s-2'],
+			['POST', '/sessions/s-2/events'],
+			['PUT', '/fleet/giveGo?feature=3'],
+			['DELETE', '/sessions/s-2'],
+			['POST', '/fleet/retry?feature=3'],
+			['POST', '/sessions/s-2/giveGo']
+		] as const) {
+			const answer = await send(method, path);
+			expect(answer.status, `${method} ${path}`).toBe(405);
+		}
+		expect((await send('HEAD', '/sessions/s-2')).status).toBe(200);
+	});
+});
+
+// the page as drawn for a Session, without a server
+describe('the Session page’s header, drawn', () => {
+	const place: SessionWhere = {
+		feature: '2',
+		repo: 'o/app',
+		home: true,
+		base: 'main',
+		branch: 'factory/2',
+		build: 1,
+		building: false,
+		attempt: null,
+		model: null,
+		commit: null,
+		pullUrl: null,
+		running: null
+	};
+	const drawn = (actions?: FleetAction[], where: SessionWhere = place) => {
+		session('s-2', '2', 10);
+		const found = readSession(root, 's-2');
+		if (found === null) throw new Error('no transcript for s-2');
+		return sessionPage(found, NO_LINKS, {
+			where,
+			...(actions === undefined ? {} : { actions })
+		});
+	};
+
+	it('holds a button for each action offered, Stop last, then the place a press’s result shows and the script that posts it', () => {
+		const page = drawn(['giveGo', 'takeOver']);
+		expect(headOf(page)).toContain(
+			'</header><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
+		);
+		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
+		expect(page).toContain('function sactClick');
+	});
+
+	it('holds no button where none is offered, and neither result nor script where the page writes nothing', () => {
+		const none = drawn([]);
+		expect(none).not.toContain('data-saction=');
+		expect(none).toContain('data-sresult');
+		const writesNothing = drawn();
+		expect(writesNothing).not.toContain('data-saction=');
+		expect(writesNothing).not.toContain('data-sresult');
+		expect(writesNothing).not.toContain('function sactClick');
+		// a Session of no Feature, as a Retro, holds none
+		expect(drawn(['giveGo'], { ...place, feature: null })).not.toContain('data-saction=');
+	});
+});
+
+// which actions a Build offers, as the page reads it from the Fleet's repos
+describe('the actions on one Build', () => {
+	const build = (feature: string, nth: number, state: BuildState): Build => ({
+		feature,
+		title: null,
+		kind: 'build',
+		state,
+		nth,
+		startedAt: state === 'queued' ? null : t(nth),
+		durationMs: null,
+		costUsd: 0,
+		base: null,
+		branch: null,
+		lastStep: null,
+		reason: null,
+		pullUrl: null,
+		lastActivityAt: null,
+		sessionUsd: null,
+		capUsd: null
+	});
+	const repo = (builds: Build[], merged: string[] = []): ActionRepo => ({
+		builds,
+		standingOf: (f) => (merged.includes(f) ? 'merged' : null)
+	});
+
+	it('offers on the latest Build of its Feature in its repo what the Fleet’s line offers, Stop last', () => {
+		const home = repo([
+			build('2', 1, 'failed'),
+			build('3', 1, 'handedBack'),
+			build('5', 1, 'building'),
+			build('1', 1, 'draftOpened')
+		]);
+		const goes = new Set<string>();
+		expect(buildActions('2', 1, home, [home], goes)).toEqual(['giveGo', 'takeOver']);
+		expect(buildActions('3', 1, home, [home], goes)).toEqual(['giveGo']);
+		expect(buildActions('5', 1, home, [home], goes)).toEqual(['takeOver', 'stop']);
+		expect(buildActions('1', 1, home, [home], goes)).toEqual(['takeOver']);
+	});
+
+	it('offers nothing on an earlier Build, a Build its repo does not have, or a merged Feature', () => {
+		const home = repo(
+			[build('7', 1, 'failed'), build('7', 2, 'failed'), build('12', 1, 'draftOpened')],
+			['12']
+		);
+		const goes = new Set<string>();
+		expect(buildActions('7', 1, home, [home], goes)).toEqual([]);
+		expect(buildActions('7', 2, home, [home], goes)).toEqual(['giveGo', 'takeOver']);
+		expect(buildActions('7', 3, home, [home], goes)).toEqual([]);
+		expect(buildActions('9', 1, home, [home], goes)).toEqual([]);
+		expect(buildActions('12', 1, home, [home], goes)).toEqual([]);
+	});
+
+	it('offers no Give the Go to a Feature with the Go, or one building in another repo', () => {
+		const home = repo([build('2', 1, 'failed')]);
+		const other = repo([build('2', 1, 'building')]);
+		expect(buildActions('2', 1, home, [home], new Set(['2']))).toEqual(['takeOver']);
+		expect(buildActions('2', 1, home, [home, other], new Set())).toEqual(['takeOver']);
+		// the Build in the other repo is that repo's own
+		expect(buildActions('2', 1, other, [home, other], new Set())).toEqual(['takeOver', 'stop']);
+	});
+});
+
+// the page script's half: a press posts to the Fleet's write, and the header says how it went
+describe('the Session page’s script on a press', () => {
+	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
+		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
+		const button = {
+			dataset: { saction: action, starget: '3' } as Record<string, string>,
+			disabled: false,
+			textContent: '',
+			closest: (sel: string) => (sel === 'button[data-saction]' ? button : null)
+		};
+		let drawn: (() => void) | null = null;
+		const posted: string[] = [];
+		const context = createContext({
+			document: {
+				querySelectorAll: (sel: string) =>
+					sel === 'button[data-saction]' ? [button] : sel === '[data-sresult]' ? [out] : [],
+				addEventListener: () => undefined,
+				getElementById: (id: string) =>
+					id === 'panels'
+						? {
+								addEventListener: (name: string, then: () => void) => {
+									if (name === 'head-drawn') drawn = then;
+								}
+							}
+						: null
+			},
+			fetch: (url: string, init: { method: string }) => {
+				posted.push(`${init.method} ${url}`);
+				return answer();
+			}
+		});
+		runInContext(SESSION_ACTIONS_SCRIPT, context);
+		const once = async () => {
+			context['pressed'] = button;
+			expect(runInContext('sactClick(pressed)', context)).toBe(true);
+			await new Promise((done) => setImmediate(done));
+			await new Promise((done) => setImmediate(done));
+		};
+		const elsewhere = () => {
+			context['pressed'] = { closest: () => null };
+			expect(runInContext('sactClick(pressed)', context)).toBe(false);
+		};
+		// a push draws the head again: the button is new, with the words the server gave it
+		const push = () => {
+			button.textContent = 'Give the Go';
+			button.dataset['armed'] = 'false';
+			drawn?.();
+		};
+		return { out, button, posted, once, elsewhere, push };
+	}
+	const ok = () =>
+		Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
+
+	it('asks for a second press before it gives the Go or stops, posts the Fleet’s write, and says it went through', async () => {
+		for (const [action, ask, done] of [
+			['giveGo', 'Give the Go?', 'Go given'],
+			['stop', 'Stop it?', 'Stopping']
+		] as const) {
+			const s = stage(ok, action);
+			await s.once();
+			expect(s.posted).toEqual([]);
+			expect(s.button.textContent).toBe(ask);
+			expect(s.button.dataset['armed']).toBe('true');
+			await s.once();
+			expect(s.posted).toEqual([`POST /fleet/${action}?feature=3`]);
+			expect(s.out.hidden).toBe(false);
+			expect(s.out.textContent).toBe(done);
+			expect(s.out.dataset['ok']).toBe('true');
+			expect(s.button.disabled).toBe(false);
+		}
+	});
+
+	it('takes over on the first press', async () => {
+		const s = stage(ok, 'takeOver');
+		await s.once();
+		expect(s.posted).toEqual(['POST /fleet/takeOver?feature=3']);
+		expect(s.out.textContent).toBe('Taken over');
+	});
+
+	it('calls off a press waiting for its second on a click elsewhere, and keeps it waiting across a push of the head', async () => {
+		const s = stage(ok);
+		await s.once();
+		s.push();
+		expect(s.button.textContent).toBe('Give the Go?');
+		expect(s.button.dataset['armed']).toBe('true');
+		s.elsewhere();
+		expect(s.button.dataset['armed']).toBe('false');
+		expect(s.button.textContent).toBe('Give the Go');
+		await s.once();
+		expect(s.posted).toEqual([]);
+	});
+
+	it('shows a refusal with the reason the page gave, and a page that does not answer', async () => {
+		const refused = stage(() =>
+			Promise.resolve({
+				ok: false,
+				status: 403,
+				json: () => Promise.resolve({ ok: false, why: 'the request came from another site' })
+			})
+		);
+		await refused.once();
+		await refused.once();
+		expect(refused.out.textContent).toBe(
+			'Could not give the Go: the request came from another site'
+		);
+		expect(refused.out.dataset['ok']).toBe('false');
+		const gone = stage(() => Promise.reject(new Error('offline')), 'takeOver');
+		await gone.once();
+		expect(gone.out.textContent).toBe('Could not take over: the page did not answer');
+		expect(gone.button.disabled).toBe(false);
+	});
+});
