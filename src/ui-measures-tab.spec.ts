@@ -130,6 +130,10 @@ describe('spanText', () => {
 	});
 });
 
+// One headline figure, from its name to its end, its definition included
+const figureOf = (win: string, name: string) =>
+	win.split(`>${name}</`)[1]?.split('</div>')[0] ?? '';
+
 // One window's section of the tab, from its opening tag to the next window's
 const windowOf = (html: string, days: number) =>
 	html
@@ -167,9 +171,9 @@ describe('measuresTab', () => {
 		expect(windowOf(html, 30)).toContain(
 			`<small>of 1 draft, 1 not read yet; next read ${next}</small>`
 		);
-		// the figure's hover says what is read, and from where
+		// the figure's definition says what is read, and from where
 		expect(windowOf(html, 30)).toContain(
-			'title="Of the drafts opened in the window, those the Code host says merged; it is asked once an hour"'
+			'<p>Of the drafts opened in these days, those the Code host says merged. It is asked once an hour.</p>'
 		);
 	});
 
@@ -269,6 +273,118 @@ describe('measuresTab', () => {
 		expect(week).not.toContain('>0% of spend');
 	});
 
+	it("opens each figure's definition from its name, a fold a keyboard and a finger reach, kept open across a swap by its window's key", () => {
+		const html = measuresTab(view());
+		const win = windowOf(html, 30);
+		expect(win).toContain(
+			'<dt><details class="define" data-key="define-30-autonomy"><summary data-fold="define-30-autonomy">Autonomy</summary><p>The share of merged pull requests whose commits are all Nightjar&#39;s: one commit by a person counts against it.</p></details></dt><dd><b>100%</b>'
+		);
+		for (const figure of ['merged', 'cost-per-pull', 'cost-per-merged']) {
+			expect(win).toContain(`<details class="define" data-key="define-30-${figure}">`);
+		}
+		expect(figureOf(win, 'Cost per pull request')).toContain(
+			'<p>What the Sessions behind a typical draft cost, from its Build&#39;s start through the rounds on the draft.</p>'
+		);
+		expect(figureOf(win, 'Cost per merged pull request')).toContain(
+			'<p>Everything these days spent, failed work included, over the pull requests that merged.</p>'
+		);
+		// each window keeps its own folds
+		expect(windowOf(html, 7)).toContain('data-key="define-7-autonomy"');
+		// nothing is said on hover alone
+		expect(html).not.toContain('<div class="figure" title=');
+		// the time to a pull request says what it is in its small line
+		expect(win).toContain('<dt>Time to pull request</dt>');
+	});
+
+	it("draws each Lost row's bar as long as its share of the window's spend, and none on a row that cost nothing", () => {
+		const entries = [
+			...ENTRIES,
+			line('3', ago(6, 20), 0.5, { step: 'reviewRound' }),
+			line('1', ago(10, 40), 0.25, { step: 'reviewRound' }),
+			line('1', ago(10, 50), 0, { step: 'conflicts' })
+		];
+		const html = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries,
+					logbooks: BOOKS,
+					builds: BUILDS,
+					pullStates: STATES,
+					now: NOW,
+					days
+				})
+			)
+		});
+		const win = windowOf(html, 30);
+		const row = (key: string) => win.split(`id="${key}"`)[1]?.split('</summary>')[0] ?? '';
+		// $4.50 of the $6.75 spent, and $0.25 of it: not as long as the costliest row, but as its share
+		expect(row('lost-30-unlanded')).toContain(
+			'<span class="lostbar" aria-hidden="true"><i style="inline-size:67%"></i></span>'
+		);
+		expect(row('lost-30-review-rounds')).toContain(
+			'<span class="lostbar" aria-hidden="true"><i style="inline-size:4%"></i></span>'
+		);
+		// a row that cost nothing says so, and draws no bar
+		expect(row('lost-30-conflicts')).toContain(
+			'<span class="amount"><b>$0.00</b> <small>1 Session</small></span><span class="share">none</span>'
+		);
+		expect(row('lost-30-conflicts')).not.toContain('lostbar');
+		// nor does its bar under Where the money went
+		expect(win).toContain(
+			'<span class="name">Conflict fixes</span><span class="meter" aria-hidden="true"></span>'
+		);
+	});
+
+	it('labels the daily chart with the costliest day and the Daily limit, dates it every so often, and says in its table which days passed the limit', () => {
+		const entries = [line('1', ago(2), 4), line('1', ago(1), 1)];
+		const daily = (dailyUsd: number) =>
+			measuresTab({
+				...view({ entries, pullStates: null }),
+				windows: WINDOW_DAYS.map((days) =>
+					windowMeasures({
+						entries,
+						logbooks: new Map(),
+						builds: [],
+						pullStates: null,
+						now: NOW,
+						days,
+						dailyUsd
+					})
+				)
+			});
+		const week = windowOf(daily(3), 7);
+		// $4.00 at the top, the $3.00 limit at 75%: far enough apart for each to sit on its height
+		expect(week).toContain(
+			'<div class="scale"><span style="inset-block-end:100%">$4.00</span><span style="inset-block-end:75%">limit $3.00</span></div>'
+		);
+		expect(week).toContain(
+			'<small>the dashed line is the Daily limit, $3.00; <i class="over-mark" aria-hidden="true"></i>1 day over it</small>'
+		);
+		expect(week).not.toContain('up to $');
+		// a screen reader hears which day went over
+		expect(week).toContain(
+			`<tr><th scope="row">${new Date(NOW.getTime() - 2 * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</th><td>$4.00, over the Daily limit</td></tr>`
+		);
+		expect(week.match(/over the Daily limit<\/td>/g)).toHaveLength(1);
+		// two labels close enough to touch part, the higher above its height, the lower below
+		expect(windowOf(daily(3.5), 7)).toContain(
+			'<span data-place="above" style="inset-block-end:100%">$4.00</span><span data-place="below" style="inset-block-end:88%">limit $3.50</span>'
+		);
+		// a date for each of the 7 days, today last under its column
+		const ticks = (days: number) =>
+			windowOf(daily(3), days).split('<div class="ticks">')[1]?.split('</div>')[0] ?? '';
+		expect(ticks(7).match(/<span/g)).toHaveLength(7);
+		expect(ticks(7)).toMatch(/<span style="left:92\.9%">today<\/span>$/);
+		expect(ticks(7).match(/data-minor/g)).toHaveLength(3);
+		// each week over 30 days, today at the right end; each fortnight over 90, every other one going on a phone
+		expect(ticks(30).match(/<span/g)).toHaveLength(5);
+		expect(ticks(30)).toMatch(/<span data-end="true">today<\/span>$/);
+		expect(ticks(30)).not.toContain('data-minor');
+		expect(ticks(90).match(/<span/g)).toHaveLength(7);
+		expect(ticks(90).match(/data-minor/g)).toHaveLength(3);
+	});
+
 	it('heads the Flow with the Builds that began in the window, and says why its count of drafts differs from the figures above', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);
@@ -307,7 +423,7 @@ describe('measuresTab', () => {
 	it('draws no change on a figure that rests on too few merges or drafts, and says so in words', () => {
 		const win = windowOf(measuresTab(view()), 30);
 		// 1 merge of 1 draft now, 1 of 1 the 30 days before
-		const fig = (name: string) => win.split(`<dt>${name}</dt>`)[1]?.split('</div>')[0] ?? '';
+		const fig = (name: string) => figureOf(win, name);
 		expect(fig('Autonomy')).toContain(
 			'<dd><span class="delta">1 merge, too few to compare</span></dd>'
 		);
@@ -345,7 +461,7 @@ describe('measuresTab', () => {
 			)
 		});
 		const win = windowOf(html, 30);
-		const fig = (name: string) => win.split(`<dt>${name}</dt>`)[1]?.split('</div>')[0] ?? '';
+		const fig = (name: string) => figureOf(win, name);
 		// the Merged figure says how many are not read, so its change only says it is too soon
 		expect(fig('Merged pull requests')).toContain('<small>of 7 drafts, 4 not read yet; next read');
 		expect(fig('Merged pull requests')).toContain(
@@ -579,11 +695,12 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('merges read');
 	});
 
-	it('says how the numbers fill in, before any Session is recorded', () => {
+	it('says how the numbers fill in, before any Session is recorded, with no period to pick yet', () => {
 		const html = measuresTab(view({ entries: [], pullStates: null }));
 		expect(html).toContain('No Session is recorded yet.');
 		expect(html).not.toContain('<section class="mwin"');
-		expect(html).toContain('aria-pressed="true"');
+		expect(html).not.toContain('aria-label="Period"');
+		expect(html).not.toContain('<button');
 	});
 });
 

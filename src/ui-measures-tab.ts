@@ -229,8 +229,25 @@ function autonomyValue(a: Autonomy): { value: string; small: string } | null {
 	}
 }
 
-const figure = (name: string, value: string, small: string, delta: string, title = '') =>
-	`<div class="figure"${title === '' ? '' : ` title="${escape(title)}"`}><dt>${name}</dt><dd><b>${value}</b> <small>${small}</small></dd><dd>${delta}</dd></div>`;
+// A figure's name, and where it needs one, its definition: a fold under the name, with a dotted underline as the Cost fold has, so a keyboard, a finger and a screen reader reach what a hover alone would hide. Its key holds the window, so it stays open across a swap.
+const figure = (
+	name: string,
+	value: string,
+	small: string,
+	delta: string,
+	define?: { readonly key: string; readonly text: string }
+) => {
+	const term =
+		define === undefined
+			? name
+			: `<details class="define" data-key="${define.key}"><summary data-fold="${define.key}">${name}</summary><p>${escape(define.text)}</p></details>`;
+	return `<div class="figure"><dt>${term}</dt><dd><b>${value}</b> <small>${small}</small></dd><dd>${delta}</dd></div>`;
+};
+// a definition's key: its window and its figure
+const defined = (days: number, figure: string, text: string) => ({
+	key: `define-${String(days)}-${figure}`,
+	text
+});
 
 const medianOf = (n: number, what: string) => `median of ${plural(n, what)}`;
 
@@ -266,7 +283,11 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 					compare: w.compare.merged,
 					unreadSaid: true
 				}),
-				'Of the drafts opened in the window, those the Code host says merged; it is asked once an hour'
+				defined(
+					days,
+					'merged',
+					'Of the drafts opened in these days, those the Code host says merged. It is asked once an hour.'
+				)
 			)
 		);
 	} else {
@@ -309,7 +330,11 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 						compare: w.compare.autonomy
 					}
 				),
-				"The share of merged pull requests whose commits are all Nightjar's"
+				defined(
+					days,
+					'autonomy',
+					"The share of merged pull requests whose commits are all Nightjar's: one commit by a person counts against it."
+				)
 			)
 		);
 	}
@@ -326,7 +351,11 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 				known,
 				compare: w.compare.costPerPull
 			}),
-			"What the Sessions behind a typical draft cost, from its Build's start through the rounds on the draft"
+			defined(
+				days,
+				'cost-per-pull',
+				"What the Sessions behind a typical draft cost, from its Build's start through the rounds on the draft."
+			)
 		)
 	);
 	if (now.merged !== null) {
@@ -345,7 +374,11 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 					known,
 					compare: w.compare.costPerMerged
 				}),
-				'Everything the window spent, failed work included, over the pull requests that merged'
+				defined(
+					days,
+					'cost-per-merged',
+					'Everything these days spent, failed work included, over the pull requests that merged.'
+				)
 			)
 		);
 	}
@@ -415,10 +448,13 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 		row.usd === null
 			? `<span class="amount">${plural(row.count, kind.unit)}</span>`
 			: `<span class="amount"><b>${dollars(row.usd)}</b> <small>${plural(row.count, kind.unit)}</small></span>`;
+	// a row that cost nothing says so, rather than 0% of spend
 	const share =
 		row.usd === null || spent === 0
 			? '<span class="share"></span>'
-			: `<span class="share" title="Of ${dollars(spent)} spent in the window">${percent(row.usd / spent)} of spend</span>`;
+			: row.usd === 0
+				? '<span class="share">none</span>'
+				: `<span class="share" title="Of ${dollars(spent)} spent in the window">${percent(row.usd / spent)} of spend</span>`;
 	const was = row.before;
 	const before = (() => {
 		if (was === null) return '<span class="delta">no earlier data</span>';
@@ -439,12 +475,11 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 			known: true
 		});
 	})();
-	// a bar as long as the row's share of the costliest row, for the eye to rank them
-	const top = w.lost.find((r) => r.usd !== null)?.usd ?? 0;
+	// a bar as long as the row's share of the window's spend, so the rows rank and the bar says how much of the whole they took; a row that cost nothing draws none
 	const bar =
-		row.usd === null || top === 0
+		row.usd === null || row.usd <= 0 || spent <= 0
 			? ''
-			: `<span class="lostbar" aria-hidden="true"><i style="inline-size:${String(Math.max(1, Math.round((row.usd / top) * 100)))}%"></i></span>`;
+			: `<span class="lostbar" aria-hidden="true"><i style="inline-size:${String(Math.min(100, Math.max(1, Math.round((row.usd / spent) * 100))))}%"></i></span>`;
 	const items = (list: readonly LostItem[]) => list.map((i) => itemHtml(row.kind, i)).join('');
 	const key = lostKey(w.days, row.kind);
 	// the rest open in place, a fold of their own that stays open, and keeps focus, across a swap
@@ -502,7 +537,7 @@ function barsHtml(
 	const items = rows
 		.map(
 			(r) =>
-				`<li><span class="name">${r.name}</span><span class="meter" aria-hidden="true"><i style="inline-size:${String(top === 0 ? 0 : Math.max(1, Math.round((r.usd / top) * 100)))}%"></i></span><span class="val"><b>${dollars(r.usd)}</b>${r.note === '' ? '' : ` <small>${r.note}</small>`}</span></li>`
+				`<li><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${top <= 0 || r.usd <= 0 ? '' : `<i style="inline-size:${String(Math.max(1, Math.round((r.usd / top) * 100)))}%"></i>`}</span><span class="val"><b>${dollars(r.usd)}</b>${r.note === '' ? '' : ` <small>${r.note}</small>`}</span></li>`
 		)
 		.join('');
 	return `<div class="ranked"><h4>${label}</h4>${rows.length === 0 ? `<p class="empty">${empty}</p>` : `<ul aria-label="${escape(label)}">${items}</ul>`}</div>`;
@@ -516,15 +551,55 @@ const dayWords = (day: string) => {
 	});
 };
 
-// Each day's spend as a column, the Daily limit as a dashed rule; a day over the limit takes Waiting on you's amber and the run header's plus mark above it, as the run header's spend does.
+// Labels on the left of the daily chart, each at its height: the costliest day's dollars and the Daily limit's. Two close enough to touch part, the higher above its height and the lower below it.
+function scaleHtml(top: number, tallest: number, limit: number | null): string {
+	const at = (usd: number) => Math.round((usd / top) * 100);
+	const marks = [
+		...(tallest > 0 ? [{ at: at(tallest), text: dollars(tallest) }] : []),
+		...(limit === null ? [] : [{ at: at(limit), text: `limit ${dollars(limit)}` }])
+	].sort((a, b) => b.at - a.at);
+	const [high, low] = marks;
+	const close = high !== undefined && low !== undefined && high.at - low.at < CLOSE_LABELS;
+	return marks
+		.map(
+			(mark) =>
+				`<span${close ? ` data-place="${mark === high ? 'above' : 'below'}"` : ''} style="inset-block-end:${String(mark.at)}%">${mark.text}</span>`
+		)
+		.join('');
+}
+// how near two labels on the daily chart's scale may come, in points of its height, before they part: about a line of 12px text on its 96px
+const CLOSE_LABELS = 18;
+
+// A date under the daily chart every so often, today last: each day over a week, each week over a month, each fortnight beyond. Where more than six would crowd, every other one is marked to go on a phone.
+function ticksHtml(days: readonly { readonly day: string }[]): string {
+	const n = days.length;
+	const step = n <= 7 ? 1 : n <= 31 ? 7 : 14;
+	const crowded = n / step > 6;
+	const ticks: string[] = [];
+	for (let k = 0, i = n - 1; i >= 0; k += 1, i -= step) {
+		const day = days[i];
+		if (day === undefined) continue;
+		// today sits under its column where the columns are wide, else at the chart's right end, so it never runs past the edge
+		const place =
+			k === 0 && n > 7
+				? ' data-end="true"'
+				: ` style="left:${String(Math.round(((i + 0.5) / n) * 1000) / 10)}%"${crowded && k % 2 === 1 ? ' data-minor="true"' : ''}`;
+		ticks.push(`<span${place}>${k === 0 ? 'today' : dayWords(day.day)}</span>`);
+	}
+	return ticks.reverse().join('');
+}
+
+// Each day's spend as a column, the Daily limit as a dashed rule, labelled on the left with the costliest day and the limit, and dated underneath; a day over the limit takes Waiting on you's amber and the run header's plus mark above it, as the run header's spend does. A screen reader reads the hidden table instead, each day over the limit saying so.
 function dailyHtml(m: Money): string {
 	const limit = m.dailyUsd;
-	const top = Math.max(limit ?? 0, ...m.daily.map((d) => d.usd));
+	const tallest = Math.max(0, ...m.daily.map((d) => d.usd));
+	const top = Math.max(limit ?? 0, tallest);
 	if (top === 0)
 		return '<div class="daily"><h4>Each day</h4><p class="empty">nothing spent</p></div>';
+	const isOver = (usd: number) => limit !== null && usd > limit;
 	const cols = m.daily
 		.map((d) => {
-			const over = limit !== null && d.usd > limit;
+			const over = isOver(d.usd);
 			const h = d.usd === 0 ? 0 : Math.max(2, Math.round((d.usd / top) * 100));
 			return `<li${over ? ' data-over="true"' : ''} title="${escape(`${dayWords(d.day)}: ${dollars(d.usd)}${over ? ', over the Daily limit' : ''}`)}"><i style="block-size:${String(h)}%"></i></li>`;
 		})
@@ -533,13 +608,20 @@ function dailyHtml(m: Money): string {
 		limit === null
 			? ''
 			: `<span class="dlimit" style="inset-block-end:${String(Math.round((limit / top) * 100))}%"></span>`;
-	const over = limit === null ? 0 : m.daily.filter((d) => d.usd > limit).length;
-	const first = m.daily[0];
-	const last = m.daily.at(-1);
+	const over = m.daily.filter((d) => isOver(d.usd)).length;
 	const rows = m.daily
-		.map((d) => `<tr><th scope="row">${dayWords(d.day)}</th><td>${dollars(d.usd)}</td></tr>`)
+		.map(
+			(d) =>
+				`<tr><th scope="row">${dayWords(d.day)}</th><td>${dollars(d.usd)}${isOver(d.usd) ? ', over the Daily limit' : ''}</td></tr>`
+		)
 		.join('');
-	return `<div class="daily"><h4>Each day <small>up to ${dollars(top)}${limit === null ? '' : `; the dashed line is the Daily limit, ${dollars(limit)}`}${over > 0 ? `; <i class="over-mark" aria-hidden="true"></i>${plural(over, 'day')} over it` : ''}</small></h4><div class="columns" aria-hidden="true"><ol>${cols}</ol>${rule}</div><p class="ends" aria-hidden="true"><small>${first === undefined ? '' : dayWords(first.day)}</small><small>${last === undefined ? '' : 'today'}</small></p><table class="sr"><caption>Spend each day</caption><tbody>${rows}</tbody></table></div>`;
+	const said = [
+		...(limit === null ? [] : [`the dashed line is the Daily limit, ${dollars(limit)}`]),
+		...(over > 0
+			? [`<i class="over-mark" aria-hidden="true"></i>${plural(over, 'day')} over it`]
+			: [])
+	].join('; ');
+	return `<div class="daily"><h4>Each day${said === '' ? '' : ` <small>${said}</small>`}</h4><div class="chart" aria-hidden="true"><div class="scale">${scaleHtml(top, tallest, limit)}</div><div class="columns"><ol>${cols}</ol>${rule}</div><div class="ticks">${ticksHtml(m.daily)}</div></div><table class="sr"><caption>Spend each day</caption><tbody>${rows}</tbody></table></div>`;
 }
 
 function moneyHtml(w: WindowMeasures): string {
@@ -638,10 +720,14 @@ export function measuresTab(view: MeasuresView | undefined): string {
 			`<button type="button" data-window="${String(d)}" aria-pressed="${String(d === DEFAULT_WINDOW)}">${String(d)} days</button>`
 	).join('');
 	const empty = windows.every((w) => w.now.sessions === 0 && w.before === null);
+	// before the first Session there is no period to pick, so the switch waits for one
+	const periods = empty
+		? ''
+		: `<div class="windows" role="group" aria-label="Period">${switcher}</div>`;
 	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
 	const read =
 		view.readAt === null ? '' : ` <small>merges read ${clock(view.readAt)}, once an hour</small>`;
-	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="windows" role="group" aria-label="Period">${switcher}</div></div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note, view.readAt)).join('')}</div>`;
+	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2>${periods}</div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note, view.readAt)).join('')}</div>`;
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost and reworked first, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.

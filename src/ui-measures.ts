@@ -78,10 +78,11 @@ export function measuresView(
 	const fault = known.fault ?? cache?.fault;
 	let note: string | null = null;
 	if (result.autonomy.kind === 'unavailable' && known.reader === 'nohost') {
-		note = 'Autonomy is not shown: this page has no Code host to ask which pull requests merged.';
+		note =
+			'Merges, Autonomy and the cost per merged pull request are not shown: this page has no Code host to ask which pull requests merged.';
 	} else if (result.autonomy.kind === 'unavailable') {
 		note =
-			'Autonomy is not shown: this Code host cannot say which pull requests merged (it has no pullState).';
+			'Merges, Autonomy and the cost per merged pull request are not shown: this Code host cannot say which pull requests merged.';
 	} else if (fault !== undefined) {
 		note = `Autonomy may be out of date: could not read the Code host: ${fault}`;
 	}

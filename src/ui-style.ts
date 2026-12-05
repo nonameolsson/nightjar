@@ -8,7 +8,7 @@ export const STYLE = `
 @media (prefers-color-scheme: dark) {
 :root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
-:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); }
+:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
 * { box-sizing: border-box; }
 body { background-color: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); font-feature-settings: 'tnum' 1; margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; --gut: 24px; }
 ::selection { background: var(--accent-bg); }
@@ -41,6 +41,8 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
 #cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
+/* the Overview's Measures line sets its link to the tab on the stats' baseline, not centred in its 24px reach */
+#measures-line .stats { align-items: baseline; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
 .empty { margin: 8px 0; }
@@ -294,6 +296,13 @@ tr[hidden] { display: none; }
 .figure dd { margin: 0; }
 .figure dd b { font-size: 14px; font-weight: 600; margin-right: 2px; }
 .figure dd small { text-wrap: pretty; }
+/* a figure's definition: its name with a dotted underline, as the Cost fold's dollars have, opening a line under it; its reach, 24px to a pointer and 44px to a finger, is a box around it, so the figure does not move and the focus ring keeps to the name */
+.define > summary { cursor: pointer; display: inline-block; list-style: none; position: relative; text-decoration: underline dotted; text-underline-offset: 3px; }
+.define > summary::after { content: ""; inset: -4px 0; position: absolute; }
+.define > summary::-webkit-details-marker { display: none; }
+.define > summary:hover, .define[open] > summary { color: var(--ink); }
+.define > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.define p { color: var(--ink); font-size: 12.5px; font-weight: 400; margin: 4px 0 2px; max-width: 40ch; text-wrap: pretty; }
 .delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: 12px; gap: 5px; text-wrap: pretty; }
 .arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
 .arrow[data-way="down"] { transform: rotate(180deg); }
@@ -316,8 +325,9 @@ tr[hidden] { display: none; }
 .lost .amount b { font-weight: 600; }
 .lost .share { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
 .lost summary .delta { justify-self: start; }
-.lostbar { display: block; grid-column: 2; grid-row: 2; height: 3px; }
-.lostbar i, .meter i { background: color-mix(in oklab, var(--ink) 45%, var(--bg)); border-radius: 2px; display: block; height: 100%; }
+/* as long as the row's share of the window's spend; the bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
+.lostbar { display: block; grid-column: 2; grid-row: 2; height: 4px; }
+.lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
 .lost .body { padding: 0 8px 12px 28px; }
 .lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 75ch; text-wrap: pretty; }
 .lost .fix code { white-space: nowrap; }
@@ -347,16 +357,24 @@ tr[hidden] { display: none; }
 .ranked .val { text-align: right; white-space: nowrap; }
 .ranked .val b { font-weight: 500; }
 .daily { margin-top: 14px; max-width: 60rem; }
-.columns { block-size: 96px; border-bottom: 1px solid var(--pending); margin-top: 14px; position: relative; }
-.columns ol { align-items: stretch; display: flex; gap: 2px; height: 100%; margin: 0; }
+/* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
+.chart { column-gap: 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 14px; }
+.scale { block-size: 96px; color: var(--muted); display: grid; font-size: 12px; grid-template-rows: minmax(0, 1fr); justify-items: end; }
+.scale span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
+.scale span[data-place="above"] { transform: none; }
+.scale span[data-place="below"] { transform: translateY(100%); }
+.columns { block-size: 96px; border-bottom: 1px solid var(--bar); position: relative; }
+.columns ol { align-items: stretch; display: flex; gap: clamp(1px, 0.25%, 2px); height: 100%; margin: 0; }
 .columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
-.columns li i { background: color-mix(in oklab, var(--ink) 45%, var(--bg)); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
+.columns li i { background: var(--bar); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
 .columns li:hover i { background: var(--ink); }
 /* a day over the Daily limit: Waiting on you's amber, and the run header's plus mark above it */
 .columns li[data-over] i { background: var(--ask); }
 .columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
 .dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
-.ends { display: flex; justify-content: space-between; margin: 2px 0 0; }
+.ticks { block-size: 18px; color: var(--muted); font-size: 12px; grid-column: 2; position: relative; }
+.ticks span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks span[data-end] { right: 0; transform: none; }
 .stages { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
 .stage { align-items: baseline; display: inline-flex; gap: 6px; }
 .stage b { font-size: 14px; font-weight: 600; }
@@ -384,11 +402,12 @@ tr[hidden] { display: none; }
 .flow .sessions { margin: 10px 0 0; }
 /* the window's close: what to change first, each linked to its row */
 .first ol { list-style: none; margin: 0; max-width: 60rem; padding: 0; }
-.first li { border-top: 1px solid var(--line); padding: 6px 0 10px; }
+/* the link and its dollars 8px apart, the dollars kept beside the link where it wraps, and the fix line under both */
+.first li { align-items: baseline; border-top: 1px solid var(--line); column-gap: 8px; display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; padding: 6px 0 10px; }
 .first li:last-child { border-bottom: 1px solid var(--line); }
 .first li > a { font-weight: 500; }
-.first li > b { font-weight: 600; margin-left: 6px; }
-.first .fix { font-size: 12.5px; margin: 0; max-width: 75ch; text-wrap: pretty; }
+.first li > b { font-weight: 600; white-space: nowrap; }
+.first .fix { font-size: 12.5px; grid-column: 1 / -1; margin: 0; max-width: 75ch; text-wrap: pretty; }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { max-width: 75ch; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
@@ -1001,6 +1020,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary, .lost .rest > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
+	.define > summary::after { inset-block: -14px; }
 	.tab { min-height: 44px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
@@ -1038,6 +1058,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.ranked li { grid-template-columns: minmax(6.5rem, 8rem) minmax(2rem, 1fr) minmax(0, 11rem); }
 	.ranked .val { white-space: normal; }
 	.ranked .val small { display: block; }
+	/* a bar's dollars, wrapped over two or three lines, stay on its name's line */
+	.ranked li { align-items: baseline; padding-block: 2px; }
+	/* where the dates would crowd, every other one goes */
+	.ticks span[data-minor] { display: none; }
 }
 /* last, so it outranks every rule that moves */
 @media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }

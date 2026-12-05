@@ -47,6 +47,23 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws the Measures bars, columns and baseline in one Ink mix strong enough for a graphic on Paper in both schemes', () => {
+		// 55% Ink measures 3.49:1 on light Paper and 4.03:1 on dark, over WCAG 1.4.11's 3:1
+		expect(STYLE).toContain('--bar: color-mix(in oklab, var(--ink) 55%, var(--bg));');
+		expect(STYLE).toContain('.lostbar i, .meter i { background: var(--bar);');
+		expect(STYLE).toContain('.columns li i { background: var(--bar);');
+		expect(STYLE).toMatch(/\.columns \{[^}]*border-bottom: 1px solid var\(--bar\);/);
+		expect(STYLE).not.toMatch(/color-mix\(in oklab, var\(--ink\) 45%/);
+	});
+
+	it('reaches a figure’s definition by a box around its name, so the figure does not move and the focus ring keeps to the name', () => {
+		expect(STYLE).toContain(
+			'.define > summary::after { content: ""; inset: -4px 0; position: absolute; }'
+		);
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain('.define > summary::after { inset-block: -14px; }');
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {

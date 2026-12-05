@@ -38,6 +38,11 @@ const NIGHTJAR = 'Build #1 A\n\nFactory-Ticket: #1';
 
 // a Code host that was opened and has pullState
 const NO_HOST_YET = { reader: 'has', fault: null } as const;
+// A headline figure whose name opens its definition, then what follows the name: matched whatever the definition says
+const term = (name: string, after: string) =>
+	new RegExp(
+		`>${name}</summary><p>[^<]*</p></details></dt>${after.replace(/[$.*+?()[\]{}|^\\]/g, '\\$&')}`
+	);
 
 // Two pull requests Nightjar opened: the first with commits that are all its own, the second with a commit a person made.
 async function opened(host: FakeCodeHost): Promise<{ one: Pull; two: Pull }> {
@@ -124,7 +129,9 @@ describe('watchMeasures', () => {
 		expect(watch.known()).toEqual({ reader: 'none', fault: null });
 		const view = measuresView(root, watch.known(), at);
 		expect(view.measures.autonomy).toEqual({ kind: 'unavailable' });
-		expect(view.note).toContain('no pullState');
+		expect(view.note).toBe(
+			'Merges, Autonomy and the cost per merged pull request are not shown: this Code host cannot say which pull requests merged.'
+		);
 		expect(host.stateReads.size).toBe(0);
 		watch.stop();
 	});
@@ -254,13 +261,13 @@ describe('the Measures tab as renderPanels draws it', () => {
 		);
 		expect(tab(html).match(/<section class="mwin"/g)).toHaveLength(3);
 		const w = thirty(html);
-		expect(w).toContain('<dt>Merged pull requests</dt><dd><b>2</b> <small>of 2 drafts</small>');
-		expect(w).toContain('<dt>Autonomy</dt><dd><b>50%</b>');
-		expect(w).toContain(
-			'<dt>Cost per pull request</dt><dd><b>$1.50</b> <small>median of 2 drafts</small>'
+		expect(w).toMatch(term('Merged pull requests', '<dd><b>2</b> <small>of 2 drafts</small>'));
+		expect(w).toMatch(term('Autonomy', '<dd><b>50%</b>'));
+		expect(w).toMatch(
+			term('Cost per pull request', '<dd><b>$1.50</b> <small>median of 2 drafts</small>')
 		);
-		expect(w).toContain(
-			'<dt>Cost per merged pull request</dt><dd><b>$1.50</b> <small>$3.00 spent ÷ 2 merged</small>'
+		expect(w).toMatch(
+			term('Cost per merged pull request', '<dd><b>$1.50</b> <small>$3.00 spent ÷ 2 merged</small>')
 		);
 		// the claim was half an hour before the draft pull request
 		expect(w).toContain('<dt>Time to pull request</dt><dd><b>30 min</b>');
@@ -348,8 +355,8 @@ describe('the Measures tab as renderPanels draws it', () => {
 		const host = new FakeCodeHost();
 		await opened(host);
 		const w = thirty(panels(NO_HOST_YET));
-		expect(w).toContain(
-			'<dt>Autonomy</dt><dd><b>-</b> <small>not read from the Code host yet</small>'
+		expect(w).toMatch(
+			term('Autonomy', '<dd><b>-</b> <small>not read from the Code host yet</small>')
 		);
 		expect(w).toContain('<small>no merges yet</small>');
 	});
@@ -358,12 +365,14 @@ describe('the Measures tab as renderPanels draws it', () => {
 		const host = new FakeCodeHost();
 		await opened(host);
 		const w = thirty(panels(NO_PULL_STATE));
-		expect(w).not.toContain('<dt>Autonomy</dt>');
-		expect(w).not.toContain('<dt>Cost per merged pull request</dt>');
+		expect(w).not.toContain('>Autonomy</');
+		expect(w).not.toContain('>Cost per merged pull request</');
 		expect(w).toContain('<dt>Draft pull requests</dt><dd><b>2</b>');
+		// no code name reaches the page
 		expect(w).toContain(
-			'<p class="empty">Autonomy is not shown: this Code host cannot say which pull requests merged (it has no pullState).</p>'
+			'<p class="empty">Merges, Autonomy and the cost per merged pull request are not shown: this Code host cannot say which pull requests merged.</p>'
 		);
+		expect(w).not.toContain('pullState');
 		expect(w).toContain('<b>30 min</b>');
 		expect(w).toContain('<b>$1.50</b>');
 	});
@@ -414,11 +423,11 @@ describe('the Measures tab of nightjar ui', () => {
 			codeHost: () => Promise.resolve(host)
 		});
 		await vi.waitFor(async () => {
-			expect(await get('/')).toContain('<dt>Autonomy</dt><dd><b>50%</b>');
+			expect(await get('/')).toMatch(term('Autonomy', '<dd><b>50%</b>'));
 		});
 		const page = await get('/');
 		expect(page).toContain('<a href="#measures" data-view="measures">Measures</a>');
-		expect(page).toContain('<dt>Cost per merged pull request</dt><dd><b>$1.50</b>');
+		expect(page).toMatch(term('Cost per merged pull request', '<dd><b>$1.50</b>'));
 		expect(page).toMatch(/<dt>Time to pull request<\/dt><dd><b>30 min<\/b>/);
 		expect(page).toContain('<b>2 Sessions</b>: 2 done.');
 	});
@@ -434,11 +443,11 @@ describe('the Measures tab of nightjar ui', () => {
 			codeHost: () => Promise.resolve({})
 		});
 		await vi.waitFor(async () => {
-			expect(await get('/')).toContain('no pullState');
+			expect(await get('/')).toContain('this Code host cannot say which pull requests merged');
 		});
 		const page = await get('/');
-		expect(page).not.toContain('<dt>Autonomy</dt>');
-		expect(page).toMatch(/<dt>Cost per pull request<\/dt><dd><b>\$1\.50<\/b>/);
+		expect(page).not.toContain('>Autonomy</summary>');
+		expect(page).toMatch(term('Cost per pull request', '<dd><b>$1.50</b>'));
 	});
 
 	it('shows the tab, without autonomy, when the page is given no Code host', async () => {
@@ -447,7 +456,7 @@ describe('the Measures tab of nightjar ui', () => {
 		ui = await startUi({ root, port: 0, now: () => at, alive: () => true });
 		const page = await get('/');
 		expect(page).toContain('<div class="measures">');
-		expect(page).not.toContain('<dt>Autonomy</dt>');
+		expect(page).not.toContain('>Autonomy</summary>');
 		expect(page).toContain('this page has no Code host');
 		expect(measuresView(root, NO_CODE_HOST, at).note).toContain('no Code host');
 		expect(measuresView(root, NO_CODE_HOST, at).note).not.toContain('pullState');
