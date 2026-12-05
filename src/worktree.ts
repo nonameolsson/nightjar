@@ -246,8 +246,7 @@ export interface Worktree {
 	built(): Promise<Set<string>>;
 	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
 	assumptions(): Promise<TicketAssumptions[]>;
-	// One commit of everything the session left, or false when it left nothing; the Ticket's Assumptions go in its message.
-	// One commit of everything the session left, or false when it left nothing; a Take's commit names the Take in its trailers.
+	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, and a Take's names the Take in its trailers.
 	commitTicket(
 		id: string,
 		title: string,
