@@ -25,7 +25,7 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
-import { MOVES_SCRIPT } from './ui-session.js';
+import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
 import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
 import {
@@ -3365,19 +3365,19 @@ describe('nightjar ui Session page', () => {
 		return sessionPage(found);
 	};
 
-	// the timeline, the pane, and one Move's line and detail
+	// the timeline, the pane, and one Tool call's line and detail
 	const timelineOf = (page: string) =>
-		(page.split('<section class="mv-timeline"')[1] ?? '').split('</section>')[0] ?? '';
+		(page.split('<section class="tx-timeline"')[1] ?? '').split('</section>')[0] ?? '';
 	const paneOf = (page: string) =>
-		(page.split('<section id="move-pane"')[1] ?? '').split('</section>')[0] ?? '';
+		(page.split('<section id="tx-pane"')[1] ?? '').split('</section>')[0] ?? '';
 	const lineOf = (page: string, n: number) =>
-		(page.split(`<li id="move-${String(n)}"`)[1] ?? '').split('</li>')[0] ?? '';
+		(page.split(`<li id="call-${String(n)}"`)[1] ?? '').split('</li>')[0] ?? '';
 	const detailOf = (page: string, n: number) =>
-		(page.split(`<article class="mv-detail" data-move="${String(n)}"`)[1] ?? '').split(
+		(page.split(`<article class="tx-detail" data-at="call-${String(n)}"`)[1] ?? '').split(
 			'</article>'
 		)[0] ?? '';
 
-	it('shows the Session as its Moves: a numbered line each in the timeline, and each whole in the pane', () => {
+	it('shows the Transcript as Passages: the words, then a numbered line per Tool call in the timeline, and each whole in the pane', () => {
 		const long = `${'y'.repeat(3000)}\nthe end`;
 		transcript('sess-1', [
 			assistant(
@@ -3419,78 +3419,85 @@ describe('nightjar ui Session page', () => {
 		]);
 		const page = rendered('sess-1');
 		const timeline = timelineOf(page);
-		// one line per Move, in order, with its number, kind, target and how it came out
-		expect(timeline.match(/<li id="move-\d+"/g)).toEqual([
-			'<li id="move-1"',
-			'<li id="move-2"',
-			'<li id="move-3"',
-			'<li id="move-4"'
+		// the Coding agent's words lead their Passage, then one line per Tool call, in order, with its number, kind, target and how it came out
+		expect(timeline.match(/<li id="(passage|call)-\d+"/g)).toEqual([
+			'<li id="passage-1"',
+			'<li id="call-1"',
+			'<li id="call-2"',
+			'<li id="call-3"'
 		]);
+		expect(timeline).toContain(
+			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span dir="auto">Reading &#60;the&#62; spec\nand the module.</span></a></p>'
+		);
 		expect(lineOf(page, 1)).toContain(
-			'<span class="mv-n">1</span><span class="mv-kind">words</span><span class="mv-target" title="Reading &#60;the&#62; spec">Reading &#60;the&#62; spec</span></a>'
+			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">src/x.ts</span><span class="tx-came">done</span>'
 		);
+		expect(lineOf(page, 2)).toContain('data-failed="true"');
 		expect(lineOf(page, 2)).toContain(
-			'<span class="mv-kind">read</span><span class="mv-target" title="src/x.ts">src/x.ts</span><span class="mv-came">done</span>'
+			'<span class="tx-came failed"><i class="tx-fail"></i>failed</span><span class="tx-spent">2.4s</span>'
 		);
-		expect(lineOf(page, 3)).toContain('data-errored="true"');
-		expect(lineOf(page, 3)).toContain(
-			'<span class="mv-came errored"><i class="mv-err"></i>errored</span><span class="mv-spent">2.4s</span>'
+		expect(lineOf(page, 3)).toContain('<span class="tx-kind">subagent</span>');
+		// a Tool call failed, so its Passage is marked so
+		expect(timeline).toContain('<li id="passage-1" class="tx-passage failed">');
+		// each line is a link to its own words or Tool call, which the pane shows
+		expect(lineOf(page, 1)).toContain(
+			'<a href="#call-1" data-at="call-1" aria-controls="tx-pane">'
 		);
-		expect(lineOf(page, 4)).toContain('<span class="mv-kind">subagent</span>');
-		// each line is a link to its own Move, which the pane shows
-		expect(lineOf(page, 2)).toContain('<a href="#move-2" data-move="2" aria-controls="move-pane">');
-		// the pane holds every Move whole, the first shown and the rest hidden until chosen
+		// the pane holds the words and every Tool call whole, the words shown and the rest hidden until chosen
 		const pane = paneOf(page);
-		expect(pane.match(/<article class="mv-detail"/g)).toHaveLength(4);
-		expect(detailOf(page, 1)).not.toContain(' hidden');
-		expect(detailOf(page, 2).startsWith(' aria-labelledby="move-2-h" hidden>')).toBe(true);
+		expect(pane.match(/<article class="tx-detail"/g)).toHaveLength(4);
+		const words = (pane.split('<article class="tx-detail" data-at="passage-1"')[1] ?? '').split(
+			'</article>'
+		)[0];
+		expect(words).not.toContain(' hidden');
+		expect(detailOf(page, 1).startsWith(' aria-labelledby="call-1-h" hidden>')).toBe(true);
 		// the words in full, with their thinking folded under them
-		expect(detailOf(page, 1)).toContain(
-			'<details class="mv-thinking" data-key="thinking-1"><summary>Thinking <small>1 line</small></summary><div class="mv-prose">Which spec?</div></details>'
+		expect(words).toContain(
+			'<details class="tx-thinking" data-key="thinking-passage-1"><summary>Thinking <small>1 line</small></summary><div class="tx-prose" dir="auto">Which spec?</div></details>'
 		);
-		expect(detailOf(page, 1)).toContain(
-			'<div class="mv-prose">Reading &#60;the&#62; spec\nand the module.</div>'
+		expect(words).toContain(
+			'<div class="tx-prose" dir="auto">Reading &#60;the&#62; spec\nand the module.</div>'
 		);
 		// a result whole, not cut to 2,000 characters
-		expect(detailOf(page, 2)).toContain(`<pre>${long}</pre>`);
-		// a command as a terminal log, and that it errored
-		expect(detailOf(page, 3)).toContain('<pre class="mv-term">$ npm run build</pre>');
-		expect(detailOf(page, 3)).toContain('<pre class="mv-term">tsc: 1 error</pre>');
-		expect(detailOf(page, 3)).toContain('errored</span> · 2.4s</p>');
+		expect(detailOf(page, 1)).toContain(`<pre>${long}</pre>`);
+		// a command as a terminal log, and that it failed
+		expect(detailOf(page, 2)).toContain('<pre class="tx-term">$ npm run build</pre>');
+		expect(detailOf(page, 2)).toContain('<pre class="tx-term">tsc: 1 error</pre>');
+		expect(detailOf(page, 2)).toContain('failed</span> · 2.4s</p>');
 		// a subagent's prompt and its answer
-		expect(detailOf(page, 4)).toContain(
-			'<h3>Prompt</h3><div class="mv-prose">Where is &#60;the&#62; ledger?</div><h3>Answer</h3><div class="mv-prose">In src/ledger.ts</div>'
+		expect(detailOf(page, 3)).toContain(
+			'<h3>Prompt</h3><div class="tx-prose" dir="auto">Where is &#60;the&#62; ledger?</div><h3>Answer</h3><div class="tx-prose" dir="auto">In src/ledger.ts</div>'
 		);
 	});
 
 	it('puts the timeline first in the source and the pane after it, which a narrow page stacks under it', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		const page = rendered('sess-1');
-		expect(page.indexOf('<section class="mv-timeline"')).toBeLessThan(
-			page.indexOf('<section id="move-pane"')
+		expect(page.indexOf('<section class="tx-timeline"')).toBeLessThan(
+			page.indexOf('<section id="tx-pane"')
 		);
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		const wide = style.split('@media (min-width: 900px) {')[1]?.split('\n}')[0] ?? '';
-		expect(wide).toContain('.mv-view { align-items: start; grid-template-columns:');
-		expect(style).toContain('.mv-view { display: grid; gap: 16px; }');
+		expect(wide).toContain('.tx-view { align-items: start; grid-template-columns:');
+		expect(style).toContain('.tx-view { display: grid; gap: 16px; }');
 	});
 
-	it('puts Follow under the Moves of a running Session, kept in view as the page scrolls, and none under an ended one', () => {
+	it('puts Follow under the Transcript of a running Session, kept in view as the page scrolls, and none under an ended one', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		const found = readSession(root, 'sess-1');
 		if (found === null) throw new Error('no transcript for sess-1');
 		const live = sessionPage(found, NO_LINKS, { live: true });
-		expect(live.indexOf('<div id="session-moves">')).toBeLessThan(
-			live.indexOf('<p class="mv-follow" id="follow-bar">')
+		expect(live.indexOf('<div id="session-view" class="live">')).toBeLessThan(
+			live.indexOf('<p class="tx-follow" id="follow-bar">')
 		);
 		const style = live.split('<style>')[1]?.split('</style>')[0] ?? '';
-		expect(style).toMatch(/\.mv-follow \{[^}]*bottom: 0;[^}]*position: sticky;/);
-		expect(style).toContain('.mv-follow[hidden] { display: none; }');
-		expect(style.split('@media (pointer: coarse)')[1]).toContain('.mv-follow button');
+		expect(style).toMatch(/\.tx-follow \{[^}]*bottom: 0;[^}]*position: sticky;/);
+		expect(style).toContain('.tx-follow[hidden] { display: none; }');
+		expect(style.split('@media (pointer: coarse)')[1]).toContain('.tx-follow button');
 		const ended = sessionPage(found);
 		expect(ended).not.toContain('id="follow"');
-		expect(ended).not.toContain('id="session-moves"');
-		expect(ended).toContain('<li id="move-1" class="mv" data-kind="words">');
+		expect(ended).not.toContain('id="session-view"');
+		expect(ended).toContain('<li id="passage-1" class="tx-passage">');
 	});
 
 	it('splits the timeline at each resume, under the name the ledger gives it', () => {
@@ -3511,15 +3518,15 @@ describe('nightjar ui Session page', () => {
 			...timeline.matchAll(/<h3 id="resume-(\d)">([^<]*) <small>([^<]*)<\/small><\/h3>/g)
 		];
 		expect(heads.map((h) => [h[1], h[2], h[3]])).toEqual([
-			['1', 'Build', 'built · 1 Move'],
-			['2', 'Fix round', 'round 1 · 2 Moves'],
+			['1', 'Build', 'built · 1 Passage'],
+			['2', 'Fix round', 'round 1 · 2 Passages'],
 			// a resume the ledger has no line for yet
-			['3', 'Resume 3', 'no ledger line · 1 Move']
+			['3', 'Resume 3', 'no ledger line · 1 Passage']
 		]);
 		const where = (s: string) => timeline.indexOf(s);
-		expect(where('id="resume-2"')).toBeLessThan(where('id="move-2"'));
-		expect(where('id="move-3"')).toBeLessThan(where('id="resume-3"'));
-		expect(timeline).toContain('<ol class="mv-list" aria-labelledby="resume-2">');
+		expect(where('id="resume-2"')).toBeLessThan(where('id="passage-2"'));
+		expect(where('id="passage-3"')).toBeLessThan(where('id="resume-3"'));
+		expect(timeline).toContain('<ol class="tx-list" aria-labelledby="resume-2">');
 	});
 
 	it("calls a command running the repo's check a check, from factory.json", async () => {
@@ -3540,12 +3547,12 @@ describe('nightjar ui Session page', () => {
 		);
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
-		expect(lineOf(page, 1)).toContain('<span class="mv-kind">check</span>');
-		expect(lineOf(page, 2)).toContain('<span class="mv-kind">check</span>');
-		expect(lineOf(page, 3)).toContain('<span class="mv-kind">command</span>');
+		expect(lineOf(page, 1)).toContain('<span class="tx-kind">check</span>');
+		expect(lineOf(page, 2)).toContain('<span class="tx-kind">check</span>');
+		expect(lineOf(page, 3)).toContain('<span class="tx-kind">command</span>');
 	});
 
-	it('folds runs of reads and a repeated command into closed lines that open to their Moves, and leaves the rest', () => {
+	it('folds runs of reads and a repeated command into closed lines that open to their Tool calls, and leaves the rest', () => {
 		const call = (id: string, name: string, input: object, out = 'ok') => [
 			assistant({ type: 'tool_use', id, name, input }),
 			{
@@ -3565,31 +3572,31 @@ describe('nightjar ui Session page', () => {
 		const page = rendered('sess-1');
 		const timeline = timelineOf(page);
 		expect(timeline).toContain(
-			'<details data-key="fold-2"><summary><span class="mv-n">2–4</span><span class="mv-kind">reads</span><span class="mv-target">read 1 file, 1 search, 1 command</span></summary>'
+			'<details data-key="fold-1"><summary><span class="tx-n">1–3</span><span class="tx-kind">reads</span><span class="tx-target">read 1 file, 1 search, 1 command</span></summary>'
 		);
 		expect(timeline).toContain(
-			'<details data-key="fold-6"><summary><span class="mv-n">6–7</span><span class="mv-kind">repeat</span>'
+			'<details data-key="fold-5"><summary><span class="tx-n">5–6</span><span class="tx-kind">repeat</span>'
 		);
-		// every Move keeps its own line and link, whether in a fold or out of one
-		expect(timeline.match(/<li id="move-\d+"/g)).toHaveLength(7);
-		// each fold is closed, and holds only the Moves it counts; the words and the edit stand outside
+		// every Tool call keeps its own line and link, whether in a fold or out of one
+		expect(timeline.match(/<li id="call-\d+"/g)).toHaveLength(6);
+		// each fold is closed, and holds only the Tool calls it counts; the words and the edit stand outside
 		const fold = (first: number) =>
 			(timeline.split(`<details data-key="fold-${String(first)}">`)[1] ?? '').split(
 				'</details>'
 			)[0] ?? '';
-		expect(fold(2).match(/<li id="move-(\d+)"/g)).toEqual([
-			'<li id="move-2"',
-			'<li id="move-3"',
-			'<li id="move-4"'
+		expect(fold(1).match(/<li id="call-(\d+)"/g)).toEqual([
+			'<li id="call-1"',
+			'<li id="call-2"',
+			'<li id="call-3"'
 		]);
-		expect(fold(6).match(/<li id="move-(\d+)"/g)).toEqual(['<li id="move-6"', '<li id="move-7"']);
+		expect(fold(5).match(/<li id="call-(\d+)"/g)).toEqual(['<li id="call-5"', '<li id="call-6"']);
 		expect(timeline).not.toMatch(/<details[^>]* open/);
-		expect(timeline.indexOf('id="move-1"')).toBeLessThan(timeline.indexOf('fold-2'));
-		expect(timeline.indexOf('id="move-5"')).toBeGreaterThan(timeline.indexOf('</details>'));
-		// the pane still holds every Move whole
-		expect(paneOf(page).match(/<article class="mv-detail"/g)).toHaveLength(7);
-		expect(detailOf(page, 3)).toContain(
-			'<h2 id="move-3-h">Move 3 <small>search · Grep</small></h2>'
+		expect(timeline.indexOf('id="passage-1"')).toBeLessThan(timeline.indexOf('fold-1'));
+		expect(timeline.indexOf('id="call-4"')).toBeGreaterThan(timeline.indexOf('</details>'));
+		// the pane still holds the words and every Tool call whole
+		expect(paneOf(page).match(/<article class="tx-detail"/g)).toHaveLength(7);
+		expect(detailOf(page, 2)).toContain(
+			'<h2 id="call-2-h">Tool call 2 <small>search · Grep</small></h2>'
 		);
 	});
 
@@ -3605,12 +3612,12 @@ describe('nightjar ui Session page', () => {
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
 		expect(timelineOf(page)).toContain(
-			'<details data-key="fold-1"><summary><span class="mv-n">1–3</span><span class="mv-kind">reads</span><span class="mv-target">read 3 files</span></summary>'
+			'<details data-key="fold-1"><summary><span class="tx-n">1–3</span><span class="tx-kind">reads</span><span class="tx-target">read 3 files</span></summary>'
 		);
-		expect(lineOf(page, 3)).toContain('<a href="#move-3" data-move="3"');
+		expect(lineOf(page, 3)).toContain('<a href="#call-3" data-at="call-3"');
 	});
 
-	it('serves the bar of jumps and loops above the timeline, and marks the loops’ Moves and the fold that holds one', async () => {
+	it('serves the bar of jumps and loops above the timeline, and marks the loops’ Tool calls and the fold that holds one', async () => {
 		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
 			assistant({ type: 'tool_use', id, name, input }),
 			{
@@ -3638,47 +3645,47 @@ describe('nightjar ui Session page', () => {
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
 		const timeline = timelineOf(page);
-		const bar = (timeline.split('<nav class="mv-bar"')[1] ?? '').split('</nav>')[0] ?? '';
-		expect(timeline.indexOf('<nav class="mv-bar"')).toBeLessThan(timeline.indexOf('fold-1'));
+		const bar = (timeline.split('<nav class="tx-bar"')[1] ?? '').split('</nav>')[0] ?? '';
+		expect(timeline.indexOf('<nav class="tx-bar"')).toBeLessThan(timeline.indexOf('fold-1'));
 		expect(bar).toContain(
-			'<a href="#move-4" data-jump="4">First error <small>Move 4</small></a> <a href="#move-3" data-jump="3">First loop <small>Move 3</small></a>'
+			'<a href="#call-4" data-jump="call-4">First failure <small>Tool call 4</small></a> <a href="#call-3" data-jump="call-3">First loop <small>Tool call 3</small></a>'
 		);
 		expect(bar).toContain('src/a.ts · edited back to what it was, 2 edits');
 		expect(bar).toContain('make · failed 2 times with the same output');
-		expect(lineOf(page, 3)).toContain('<span class="mv-loop">loop 1</span>');
-		expect(lineOf(page, 6)).toContain('<span class="mv-loop">loop 2</span>');
-		expect(lineOf(page, 1)).not.toContain('mv-loop');
+		expect(lineOf(page, 3)).toContain('<span class="tx-loop">loop 1</span>');
+		expect(lineOf(page, 6)).toContain('<span class="tx-loop">loop 2</span>');
+		expect(lineOf(page, 1)).not.toContain('tx-loop');
 		// the reads fold holds no loop, so it shows no mark
-		expect(timeline).toContain('<li class="mv-fold" data-fold="reads"><details data-key="fold-1">');
+		expect(timeline).toContain('<li class="tx-fold" data-fold="reads"><details data-key="fold-1">');
 
 		transcript('sess-2', [...call('a', 'Read', { file_path: 'src/a.ts' })]);
 		const calm = timelineOf((await get('/sessions/sess-2')).text);
 		expect(calm).toContain(
-			'<p class="mv-jumps"><span class="mv-none">No Move errored.</span> <span class="mv-none">No loop.</span></p>'
+			'<p class="tx-jumps"><span class="tx-none">No Tool call failed.</span> <span class="tx-none">No loop.</span></p>'
 		);
 	});
 
-	it('opens at the Move its address names, selected, and works the timeline and the pane from the keyboard', async () => {
+	it('opens at the line its address names, selected, and works the timeline and the pane from the keyboard', async () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
-		// the first Move is selected until the script reads the address
-		expect(lineOf(page, 1)).toContain('aria-current="true"');
+		// the first line is selected until the script reads the address
+		expect(page).toContain('data-at="passage-1" aria-controls="tx-pane" aria-current="true"');
 		expect(page).toContain(
-			'<section id="move-pane" class="mv-pane" role="region" aria-label="The selected Move" tabindex="0">'
+			'<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0">'
 		);
 		// the page's own script, before the Key's, which every page runs last
 		const script = page.split('<script>').at(-2)?.split('</script>')[0] ?? '';
-		expect(script).toBe(MOVES_SCRIPT);
+		expect(script).toBe(TRANSCRIPT_SCRIPT);
 		expect(() => new Script(script)).not.toThrow();
-		// `#move-<n>` selects and scrolls to its Move; a click or Enter selects one, the arrows, Home and End move through them, Escape comes back
-		expect(script).toContain('/^#move-(\\d+)$/.exec(location.hash)');
+		// `#passage-<n>` or `#call-<n>` selects and scrolls to its line; a click or Enter selects one, the arrows, Home and End move through them, Escape comes back
+		expect(script).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
 		for (const key of ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'])
 			expect(script).toContain(`'${key}'`);
 		expect(script).toContain("a.setAttribute('aria-current', 'true')");
 		expect(script).toContain('a.tabIndex = on ? 0 : -1');
 		expect(script).toContain("addEventListener('hashchange'");
-		expect(page).toContain('Up and Down move through the Moves, Enter opens one');
+		expect(page).toContain('Up and Down move through the Transcript, Enter opens a line');
 	});
 
 	it('says what the ledger has of the Session: Feature, Ticket, kind, outcome, cost and duration', () => {
@@ -3829,7 +3836,7 @@ describe('nightjar ui Session page', () => {
 		);
 	});
 
-	it('hides every secret it knows, on the page and in the text a Move copies, and leaves the transcript as it was', async () => {
+	it('hides every secret it knows, on the page and in the text a line copies, and leaves the transcript as it was', async () => {
 		// made up, and put together here so no scanner takes it for a real one
 		const token = `ghp_${'a1B2'.repeat(9)}`;
 		const own = 'my-own-deploy-secret';
@@ -3868,18 +3875,18 @@ describe('nightjar ui Session page', () => {
 		// a marker says what was hidden, naming the variable where it knows it
 		expect(detailOf(page, 1)).toContain('The token is [secret hidden: a GitHub token].');
 		expect(detailOf(page, 1)).toContain(
-			'<pre class="mv-term">[secret hidden: a GitHub token]\n[secret hidden: $DEPLOY_TOKEN]</pre>'
+			'<pre class="tx-term">[secret hidden: a GitHub token]\n[secret hidden: $DEPLOY_TOKEN]</pre>'
 		);
 		expect(lineOf(page, 1)).toContain(
 			'curl -H &#34;Authorization: [secret hidden: $DEPLOY_TOKEN]&#34; https://example.test'
 		);
-		// the copied text names the Move, its Session, Ticket and Feature, hidden as the page is
+		// the copied text names the Tool call, its Session, Ticket and Feature, hidden as the page is
 		const copied = (page.split('<template data-copy-text>')[1] ?? '').split('</template>')[0];
-		expect(copied).toContain('Move 1 of Session sess-1, Ticket #266 of Feature #261\n');
+		expect(copied).toContain('Tool call 1 of Session sess-1, Ticket #266 of Feature #261\n');
 		expect(copied).toContain('Thinking:\nThe token is [secret hidden: a GitHub token].');
 		expect(copied).toContain('[secret hidden: $DEPLOY_TOKEN]');
-		expect(detailOf(page, 2)).toContain(
-			'<template data-copy-text>Move 2 of Session sess-1, Ticket #266 of Feature #261\nwords: Done with [secret hidden: a GitHub token]'
+		expect(page).toContain(
+			'<template data-copy-text>Passage 2 of Session sess-1, Ticket #266 of Feature #261\nThe Coding agent&#39;s words\n\nDone with [secret hidden: a GitHub token]'
 		);
 		// the transcript on disk is as the Coding agent wrote it
 		expect(readFileSync(file, 'utf8')).toBe(before);
@@ -3919,11 +3926,11 @@ describe('nightjar ui Session page', () => {
 		const edit = detailOf(page, 1);
 		expect(edit).toContain('<p class="meta">src/x.ts</p><h3>Change</h3>');
 		expect(edit).toContain(
-			'<pre class="mv-diff">' +
-				'<span class="mv-remove">- const a = &#60;1&#62;;</span>' +
-				'<span class="mv-remove">- const t = &#34;old&#34;;</span>' +
-				'<span class="mv-add">+ const a = &#60;2&#62;;</span>' +
-				'<span class="mv-add">+ const t = &#34;[secret hidden: a GitHub token]&#34;;</span></pre>'
+			'<pre class="tx-diff">' +
+				'<span class="tx-remove">- const a = &#60;1&#62;;</span>' +
+				'<span class="tx-remove">- const t = &#34;old&#34;;</span>' +
+				'<span class="tx-add">+ const a = &#60;2&#62;;</span>' +
+				'<span class="tx-add">+ const t = &#34;[secret hidden: a GitHub token]&#34;;</span></pre>'
 		);
 		expect(edit).toContain('<h3>Result</h3><pre>ok</pre>');
 		// the diff stands for the input, which the pane no longer prints
@@ -3931,19 +3938,19 @@ describe('nightjar ui Session page', () => {
 		// a MultiEdit: one diff each, in order
 		const multi = detailOf(page, 2);
 		expect(multi).toContain(
-			'<h3>Edit 1 of 2</h3><pre class="mv-diff"><span class="mv-remove">- one</span><span class="mv-add">+ uno</span></pre>' +
-				'<h3>Edit 2 of 2</h3><pre class="mv-diff"><span class="mv-remove">- two</span><span class="mv-add">+ dos</span></pre>'
+			'<h3>Edit 1 of 2</h3><pre class="tx-diff"><span class="tx-remove">- one</span><span class="tx-add">+ uno</span></pre>' +
+				'<h3>Edit 2 of 2</h3><pre class="tx-diff"><span class="tx-remove">- two</span><span class="tx-add">+ dos</span></pre>'
 		);
 		// a write: its content as added lines, and that the old content is unknown
 		const written = detailOf(page, 3);
 		expect(written).toContain(
 			'<h3>Written</h3><p class="meta">What the file held before is not recorded.</p>' +
-				'<pre class="mv-diff"><span class="mv-add">+ first</span><span class="mv-add">+ second</span></pre>'
+				'<pre class="tx-diff"><span class="tx-add">+ first</span><span class="tx-add">+ second</span></pre>'
 		);
 		// the lines tell removed from added by their sign, not by colour alone
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
-		expect(style).toContain('.mv-diff .mv-add {');
-		expect(style).toContain('.mv-diff .mv-remove {');
+		expect(style).toContain('.tx-diff .tx-add {');
+		expect(style).toContain('.tx-diff .tx-remove {');
 	});
 
 	describe('a copy in Claude Code', () => {
@@ -4056,21 +4063,21 @@ describe('nightjar ui Session page', () => {
 			);
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
-			// the Session as its Moves, in a box the stream fills again, with Follow under it
-			expect(page).toContain('<div id="session-moves"><div class="mv-view">');
-			expect(page).toContain('<li id="move-1" class="mv" data-kind="words">');
+			// the Transcript, in a box the stream fills again and marked live, with Follow under it
+			expect(page).toContain('<div id="session-view" class="live"><div class="tx-view">');
+			expect(page).toContain('<li id="passage-1" class="tx-passage">');
 			expect(page).toContain(
-				'<p class="mv-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the newest Move.</span></p>'
+				'<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>'
 			);
-			// the Moves script, then the follow script
-			expect(page).toContain("panels.addEventListener('moves-drawn'");
+			// the Transcript's script, then the follow script
+			expect(page).toContain("panels.addEventListener('transcript-drawn'");
 			expect(page).toContain('new EventSource(panels.dataset.events)');
-			expect(page.indexOf("panels.addEventListener('moves-drawn'")).toBeLessThan(
+			expect(page.indexOf("panels.addEventListener('transcript-drawn'")).toBeLessThan(
 				page.indexOf('new EventSource(panels.dataset.events)')
 			);
 		});
 
-		it('sends the whole Moves view as the transcript grows, and ends when the ledger has its line', async () => {
+		it('sends the whole Transcript view as it grows, and ends when the ledger has its line', async () => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			building();
 			await open();
@@ -4078,7 +4085,7 @@ describe('nightjar ui Session page', () => {
 			expect(events.headers.get('content-type')).toBe('text/event-stream');
 			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
 			const first = await next(reader);
-			expect(first?.view).toContain('<li id="move-1" class="mv" data-kind="words">');
+			expect(first?.view).toContain('<li id="passage-1" class="tx-passage">');
 			expect(first?.view).toContain('hello');
 			expect(first?.head).toContain('running');
 			expect(first?.done).toBe(false);
@@ -4086,16 +4093,16 @@ describe('nightjar ui Session page', () => {
 			grow(assistant({ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'npm test' } }));
 			grow(result('3 passed\n1 failed'));
 			const more = await next(reader);
-			// the whole view again: the Move it had, and the new one
-			expect(more?.view).toContain('<li id="move-1"');
+			// the whole view again: the words it had, and the new Tool call in their Passage
+			expect(more?.view).toContain('<li id="passage-1"');
 			// a test run is a check
-			expect(more?.view).toContain('<li id="move-2" class="mv" data-kind="check">');
+			expect(more?.view).toContain('<li id="call-1" class="tx-call" data-kind="check">');
 			expect(more?.view).toContain('3 passed\n1 failed');
 			expect(more?.done).toBe(false);
 
 			grow(assistant({ type: 'text', text: 'all green' }));
 			const last = await next(reader);
-			expect(last?.view).toContain('<li id="move-3" class="mv" data-kind="words">');
+			expect(last?.view).toContain('<li id="passage-2" class="tx-passage">');
 
 			logged({ step: 'build', outcome: 'built' });
 			const ended = await next(reader);
@@ -4115,7 +4122,7 @@ describe('nightjar ui Session page', () => {
 			await next(reader);
 			grow(assistant({ type: 'text', text: `token ghp_${'a'.repeat(36)}` }));
 			const more = await next(reader);
-			expect(more?.view).toContain('<li id="move-2"');
+			expect(more?.view).toContain('<li id="passage-2"');
 			expect(more?.view).not.toContain(`ghp_${'a'.repeat(36)}`);
 			await reader.cancel();
 		});
@@ -4154,8 +4161,8 @@ describe('nightjar ui Session page', () => {
 			expect(page).not.toContain('EventSource');
 			expect(page).not.toContain('<span class="state"');
 			expect(page).toContain('<dt>Outcome</dt><dd>round 2</dd>');
-			// its Moves, with nothing to follow
-			expect(page).toContain('<li id="move-1" class="mv" data-kind="words">');
+			// its Transcript, with nothing to follow
+			expect(page).toContain('<li id="passage-1" class="tx-passage">');
 			expect(page).not.toContain('id="follow"');
 			expect(page).not.toContain('Follow</button>');
 			// nor does a Session of a run that is not going
@@ -4208,7 +4215,7 @@ describe('nightjar ui Session page', () => {
 			expect((await get('/sessions/sess-1/events', 'POST')).status).toBe(405);
 		});
 
-		// The page's scripts, run in one context as a browser runs them (so a name two of them declare fails here as it would there), over stand-ins for the elements they use. The Moves box reads its Moves and folds from the HTML it is given; the Moves script's selection is stood in for by the `moves-drawn` it is sent, and the person's by a `move-chosen`.
+		// The page's scripts, run in one context as a browser runs them (so a name two of them declare fails here as it would there), over stand-ins for the elements they use. The Transcript's box reads its lines and folds from the HTML it is given; the Transcript's script's selection is stood in for by the `transcript-drawn` it is sent, and the person's by a `line-chosen`.
 		const browse = (hash = '') => {
 			transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 			const found = readSession(root, 'sess-1');
@@ -4218,17 +4225,17 @@ describe('nightjar ui Session page', () => {
 				.split('<script>')
 				.slice(1)
 				.map((s) => s.split('</script>')[0] ?? '');
-			// the shell's, the Moves script, the follow script and the Key's
+			// the shell's, the Transcript's script, the follow script and the Key's
 			expect(scripts).toHaveLength(4);
-			// a view of Moves 1 to n, with a fold at Move 1
+			// a view of Tool calls 1 to n, with a fold at Tool call 1
 			const view = (n: number) =>
-				`<details data-key="fold-1"></details>${Array.from({ length: n }, (_, i) => `<a data-move="${String(i + 1)}"></a>`).join('')}`;
+				`<details data-key="fold-1"></details>${Array.from({ length: n }, (_, i) => `<a data-at="call-${String(i + 1)}"></a>`).join('')}`;
 			let message: ((e: { data: string }) => void) | undefined;
 			let failed: (() => void) | undefined;
 			const urls: string[] = [];
 			let closed = 0;
-			// the Move the page shows selected, as the Moves script leaves it
-			let current = '1';
+			// the line the page shows selected, as the Transcript's script leaves it
+			let current = 'call-1';
 			const drawnAt: string[] = [];
 			const opened = new Set<string>();
 			const listeners = new Map<string, ((e: unknown) => void)[]>();
@@ -4242,7 +4249,7 @@ describe('nightjar ui Session page', () => {
 			};
 			const pane = { scrollTop: 0 };
 			const dispatch = (e: { type: string; detail?: unknown }) => {
-				if (e.type === 'moves-drawn') {
+				if (e.type === 'transcript-drawn') {
 					current = String(e.detail);
 					drawnAt.push(current);
 					pane.scrollTop = 0;
@@ -4251,22 +4258,29 @@ describe('nightjar ui Session page', () => {
 				return true;
 			};
 			let html = view(2);
-			const moves = {
+			// whether the view is marked live, as a running Session's is
+			let live = true;
+			const transcriptBox = {
+				classList: {
+					remove: (name: string) => {
+						if (name === 'live') live = false;
+					}
+				},
 				get innerHTML() {
 					return html;
 				},
 				set innerHTML(to: string) {
 					html = to;
-					// the Moves drawn again close every fold, and the page grows
+					// the Transcript drawn again closes every fold, and the page grows
 					opened.clear();
 					scroller.scrollHeight += 100;
 				},
 				contains: () => false,
 				querySelector: () => null,
 				querySelectorAll: (selector: string) => {
-					if (selector === '.mv-list a[data-move]')
-						return [...html.matchAll(/data-move="(\d+)"/g)].map((m) => ({
-							dataset: { move: m[1] },
+					if (selector === '.tx-list a[data-at]')
+						return [...html.matchAll(/data-at="([^"]+)"/g)].map((m) => ({
+							dataset: { at: m[1] },
 							getAttribute: () => (m[1] === current ? 'true' : null)
 						}));
 					if (selector === 'details[open]') return [...opened].map((key) => ({ dataset: { key } }));
@@ -4292,13 +4306,13 @@ describe('nightjar ui Session page', () => {
 					dataset: { events: '/sessions/sess-1/events' },
 					addEventListener: on,
 					dispatchEvent: dispatch,
-					// the Moves script finds no Move of its own here: the stand-in selects for it
+					// the Transcript's script finds no line of its own here: the stand-in selects for it
 					querySelectorAll: () => []
 				},
 				scroll: scroller,
 				'session-head': head,
-				'session-moves': moves,
-				'move-pane': pane,
+				'session-view': transcriptBox,
+				'tx-pane': pane,
 				'follow-bar': bar,
 				'follow-said': said,
 				follow: {
@@ -4354,7 +4368,16 @@ describe('nightjar ui Session page', () => {
 				view,
 				send,
 				scroll,
-				state: () => ({ current, drawnAt, opened, said: said.textContent, bar, head, closed }),
+				state: () => ({
+					current,
+					drawnAt,
+					opened,
+					said: said.textContent,
+					bar,
+					head,
+					closed,
+					live
+				}),
 				scroller,
 				pane,
 				urls,
@@ -4364,47 +4387,47 @@ describe('nightjar ui Session page', () => {
 				follow: () => follow?.(),
 				choose: (n: string) => {
 					current = n;
-					dispatch({ type: 'move-chosen' });
+					dispatch({ type: 'line-chosen' });
 				},
 				dispatch
 			};
 		};
 
-		it('follows the newest Move: it selects it and keeps to the end as Moves arrive', () => {
+		it('follows the end of the Transcript: it selects the newest line and keeps to the end as lines arrive', () => {
 			const page = browse();
 			expect(page.urls).toEqual(['/sessions/sess-1/events']);
-			// on load: the newest Move, and the end of the page
-			expect(page.state().drawnAt).toEqual(['2']);
-			expect(page.state().said).toBe('Following the newest Move.');
+			// on load: the newest line, and the end of the page
+			expect(page.state().drawnAt).toEqual(['call-2']);
+			expect(page.state().said).toBe('Following the end of the Transcript.');
 			expect(page.scroller.scrollTop).toBe(1000);
 			page.send({ view: page.view(3) });
 			expect(page.state().head.innerHTML).toBe('H');
-			expect(page.state().drawnAt).toEqual(['2', '3']);
+			expect(page.state().drawnAt).toEqual(['call-2', 'call-3']);
 			expect(page.scroller.scrollTop).toBe(1100);
 			// the same view again draws nothing again
 			page.send({ view: page.view(3) });
-			expect(page.state().drawnAt).toEqual(['2', '3']);
+			expect(page.state().drawnAt).toEqual(['call-2', 'call-3']);
 		});
 
-		it('keeps the open folds and the selected Move across a push, and pauses while the person reads', () => {
+		it('keeps the open folds and the selected line across a push, and pauses while the person reads', () => {
 			const page = browse();
 			page.state().opened.add('fold-1');
-			// the person selects Move 1 and reads down its pane
-			page.choose('1');
-			expect(page.state().said).toBe('Paused. Follow goes back to the newest Move.');
+			// the person selects Tool call 1 and reads down its pane
+			page.choose('call-1');
+			expect(page.state().said).toBe('Paused. Follow goes back to the end of the Transcript.');
 			page.pane.scrollTop = 300;
 			page.scroller.scrollTop = 200;
 			page.send({ view: page.view(4) });
-			expect(page.state().drawnAt).toEqual(['2', '1']);
-			expect(page.state().current).toBe('1');
+			expect(page.state().drawnAt).toEqual(['call-2', 'call-1']);
+			expect(page.state().current).toBe('call-1');
 			expect([...page.state().opened]).toEqual(['fold-1']);
 			expect(page.pane.scrollTop).toBe(300);
 			// paused: the page stays where the person is
 			expect(page.scroller.scrollTop).toBe(200);
-			// Follow goes back to the newest Move, at the end
+			// Follow goes back to the newest line, at the end
 			page.follow();
-			expect(page.state().said).toBe('Following the newest Move.');
-			expect(page.state().current).toBe('4');
+			expect(page.state().said).toBe('Following the end of the Transcript.');
+			expect(page.state().current).toBe('call-4');
 			expect(page.scroller.scrollTop).toBe(page.scroller.scrollHeight);
 		});
 
@@ -4412,35 +4435,38 @@ describe('nightjar ui Session page', () => {
 			const page = browse();
 			// the page's own move to the end
 			page.scroll(page.scroller.scrollHeight);
-			expect(page.state().said).toBe('Following the newest Move.');
+			expect(page.state().said).toBe('Following the end of the Transcript.');
 			// up, away from the end
 			page.scroll(100);
-			expect(page.state().said).toBe('Paused. Follow goes back to the newest Move.');
+			expect(page.state().said).toBe('Paused. Follow goes back to the end of the Transcript.');
 			page.send({ view: page.view(3) });
-			expect(page.state().current).toBe('2');
+			expect(page.state().current).toBe('call-2');
 			expect(page.scroller.scrollTop).toBe(100);
 			page.follow();
-			expect(page.state().current).toBe('3');
+			expect(page.state().current).toBe('call-3');
 		});
 
-		it('opens paused at the Move its address names, and Follow clears the address', () => {
-			const page = browse('#move-1');
+		it('opens paused at the line its address names, and Follow clears the address', () => {
+			const page = browse('#call-1');
 			expect(page.state().drawnAt).toEqual([]);
-			expect(page.state().said).toBe('Paused. Follow goes back to the newest Move.');
+			expect(page.state().said).toBe('Paused. Follow goes back to the end of the Transcript.');
 			expect(page.scroller.scrollTop).toBe(0);
 			page.follow();
 			expect(page.replaced).toEqual(['/sessions/sess-1']);
-			expect(page.state().current).toBe('2');
+			expect(page.state().current).toBe('call-2');
 		});
 
-		it('asks for the stream again when it drops, and hides Follow once the Session has ended', () => {
+		it('asks for the stream again when it drops, and hides Follow and the Building mark once the Session has ended', () => {
 			const page = browse();
 			page.fail();
 			page.timers[0]?.();
 			expect(page.urls).toEqual(['/sessions/sess-1/events', '/sessions/sess-1/events']);
 			expect(page.state().bar.hidden).toBe(false);
+			expect(page.state().live).toBe(true);
 			page.send({ done: true });
 			expect(page.state().bar.hidden).toBe(true);
+			// no Passage is the one the Coding agent is on any more
+			expect(page.state().live).toBe(false);
 			expect(page.state().closed).toBe(2);
 			// a close after the last event is not asked for again
 			page.fail();
@@ -5147,7 +5173,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			session: (await get('/sessions/sess-1')).text,
 			logbook: (await get('/features/261')).text
 		};
-		expect(found.session).toContain('<li id="move-1" class="mv" data-kind="words">');
+		expect(found.session).toContain('<li id="passage-1" class="tx-passage">');
 		expect(found.logbook).toContain('<li class="decision handed">');
 		expect(found.logbook).toContain('<li class="live">');
 		for (const page of Object.values(found)) {
@@ -5172,7 +5198,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 					return names[0] === 'decision' ? names.filter((n) => n === 'handed') : names;
 				})
 			);
-			expect(classes).toContain(page === found.logbook ? 'handed' : 'mv-detail');
+			expect(classes).toContain(page === found.logbook ? 'handed' : 'tx-detail');
 			for (const c of classes) {
 				if (byParent.includes(c)) continue;
 				expect(styleOf(page), c).toMatch(new RegExp(`\\.${c}(?![\\w-])`));

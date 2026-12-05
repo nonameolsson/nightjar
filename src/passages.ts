@@ -1,62 +1,77 @@
-// A Session's transcript (the Coding agent's stream-json) as its Moves (GLOSSARY.md): each stretch of the agent's own words, and each call of a tool with what came back. Known secrets are hidden in each line before any Move is made, so no Move holds one; the transcript itself is never changed.
+// A Session's Transcript (the Coding agent's stream-json) as its Passages (GLOSSARY.md): each stretch of the Coding agent's words, then the Tool calls it made before it next spoke, each with what came back. Known secrets are hidden in each line before any Passage is made, so none holds one; the Transcript itself is never changed.
 import { relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Env } from './git.js';
 import { lineDiff, type DiffLine } from './line-diff.js';
 import { elapsed, idText, tokens as tokenCount } from './view-text.js';
 
-export type MoveKind =
-	'words' | 'read' | 'search' | 'edit' | 'write' | 'command' | 'check' | 'subagent' | 'other';
+export type CallKind =
+	'read' | 'search' | 'edit' | 'write' | 'command' | 'check' | 'subagent' | 'other';
 
-// The tokens of the assistant message a Move came in; input counts the cached tokens as well.
-export interface MoveTokens {
+// The tokens of the assistant message the words or a Tool call came in; input counts the cached tokens as well.
+export interface Tokens {
 	readonly input: number;
 	readonly output: number;
 }
 
 // One change an edit made: its lines, and whether it changed every match of its old text.
-export interface MoveDiff {
+export interface CallDiff {
 	readonly lines: readonly DiffLine[];
 	readonly replaceAll: boolean;
 }
 
-export interface Move {
-	// 1 for the first Move of the Session; a transcript only grows, so a Move keeps its number
+export interface ToolCall {
+	// 1 for the Session's first Tool call; a Transcript only grows, so a Tool call keeps its number
 	readonly n: number;
+	// the Passage it is in
+	readonly passage: number;
 	// the resume it belongs to, 1 for the Session's first process
 	readonly resume: number;
-	readonly kind: MoveKind;
-	// the tool's name; empty for the agent's words
+	readonly kind: CallKind;
+	// the tool's name
 	readonly tool: string;
-	// what it acted on, in one line: a file, a command, a pattern; the words' first line
+	// what it acted on, in one line: a file, a command, a pattern
 	readonly target: string;
-	// the agent's whole text for words; the tool's whole input, as JSON, for a call
+	// the tool's whole input, as JSON
 	readonly input: string;
-	// what came back, whole; empty for words, and for a call nothing has answered yet
+	// what came back, whole; empty for a call nothing has answered yet
 	readonly result: string;
-	// what the agent thought before it, where the transcript records it
+	// what the Coding agent thought before it, where the Transcript records it
 	readonly thinking: string;
-	// the tool result's error flag
-	readonly errored: boolean;
+	// the tool result's error flag: the Tool call failed
+	readonly failed: boolean;
 	readonly durationMs?: number;
-	readonly tokens?: MoveTokens;
-	// what an Edit, a MultiEdit (one change per edit, in order) or a Write changed, from the call's own text; a Write has only added lines, as what the file held before is not recorded. Absent for any other Move, and for an edit whose input has no text to compare.
-	readonly diff?: readonly MoveDiff[];
+	readonly tokens?: Tokens;
+	// what an Edit, a MultiEdit (one change per edit, in order) or a Write changed, from the call's own text; a Write has only added lines, as what the file held before is not recorded. Absent for any other Tool call, and for an edit whose input has no text to compare.
+	readonly diff?: readonly CallDiff[];
+}
+
+export interface Passage {
+	// 1 for the Session's first Passage
+	readonly n: number;
+	readonly resume: number;
+	// what the Coding agent said, whole; empty for Tool calls made before it spoke in a resume
+	readonly words: string;
+	// what it thought before it spoke
+	readonly thinking: string;
+	readonly tokens?: Tokens;
+	// its Tool calls, in order
+	readonly calls: readonly ToolCall[];
 }
 
 export interface Resume {
 	readonly n: number;
 }
 
-// A run of back-to-back Moves the timeline folds into one line. `first` to `last` are Move numbers, and a fold never crosses a resume. An edit, a write, a check, the agent's words and any Move that errored are in no fold, and end the run.
+// A run of back-to-back Tool calls the timeline folds into one line. `first` to `last` are Tool call numbers, and a fold never crosses a Passage. An edit, a write, a check and any Tool call that failed are in no fold, and end the run.
 interface FoldRange {
 	readonly first: number;
 	readonly last: number;
-	// how many Moves it holds
+	// how many Tool calls it holds
 	readonly count: number;
 }
 
-// Moves that only read, two or more in a row: how many of each kind of read they hold.
+// Tool calls that only read, two or more in a row: how many of each kind of read they hold.
 export interface ReadsFold extends FoldRange {
 	readonly kind: 'reads';
 	readonly files: number;
@@ -71,41 +86,43 @@ export interface RepeatFold extends FoldRange {
 
 export type Fold = ReadsFold | RepeatFold;
 
-// How the Coding agent went round in circles: `same-call`, one tool called with the same input three times or more anywhere in the Session; `edit-back`, an edit to a file whose old and new text reverse an earlier edit's on that file; `same-error`, one command erroring with the same output twice or more.
+// How the Coding agent went round in circles: `same-call`, one tool called with the same input three times or more anywhere in the Session; `edit-back`, an edit to a file whose old and new text reverse an earlier edit's on that file; `same-error`, one command failing with the same output twice or more.
 export type LoopKind = 'same-call' | 'edit-back' | 'same-error';
 
-// A loop, worked out from the transcript alone. It is only ever shown: the build loop never reads one.
+// A loop, worked out from the Transcript alone. It is only ever shown: the build loop never reads one.
 export interface Loop {
 	readonly kind: LoopKind;
-	// the Move numbers in it, in order; a Move may be in more than one loop
-	readonly moves: readonly number[];
+	// the Tool call numbers in it, in order; a Tool call may be in more than one loop
+	readonly calls: readonly number[];
 }
 
-// Where the page can jump to: the first Move that errored, and the first Move of the loop that starts earliest; null where the Session has none.
+// Where the page can jump to: the first Tool call that failed, and the first Tool call of the loop that starts earliest; null where the Session has none.
 export interface Jumps {
-	readonly error: number | null;
+	readonly failed: number | null;
 	readonly loop: number | null;
 }
 
-export interface SessionMoves {
-	// one per process start in the transcript, in order, including one that made no Move
+export interface SessionPassages {
+	// one per process start in the Transcript, in order, including one that made no Passage
 	readonly resumes: readonly Resume[];
-	readonly moves: readonly Move[];
-	// the runs of Moves that fold, in order, each Move in at most one
+	readonly passages: readonly Passage[];
+	// every Passage's Tool calls, in order
+	readonly calls: readonly ToolCall[];
+	// the runs of Tool calls that fold, in order, each Tool call in at most one
 	readonly folds: readonly Fold[];
 	// in the order they start
 	readonly loops: readonly Loop[];
 	readonly jumps: Jumps;
 }
 
-export interface MovesOptions {
+export interface PassagesOptions {
 	// the machine's environment, whose secret-named values are hidden wherever they appear
 	readonly env: Env;
 	// the repo's check and quick commands: a command that runs either is a check
 	readonly check: readonly string[];
 }
 
-const KIND_OF_TOOL: Readonly<Record<string, MoveKind>> = {
+const KIND_OF_TOOL: Readonly<Record<string, CallKind>> = {
 	Read: 'read',
 	NotebookRead: 'read',
 	LS: 'read',
@@ -222,7 +239,7 @@ function resultText(content: unknown): string {
 	return blocks.success ? blocks.data.map((b) => b.text ?? '').join('\n') : '';
 }
 
-function tokensOf(usage: Record<string, unknown> | undefined): MoveTokens | undefined {
+function tokensOf(usage: Record<string, unknown> | undefined): Tokens | undefined {
 	if (usage === undefined) return undefined;
 	return {
 		input:
@@ -261,7 +278,7 @@ function targetOf(input: Record<string, unknown>, cwd: string | null): string {
 	return '';
 }
 
-function kindOf(tool: string, input: Record<string, unknown>, check: readonly string[]): MoveKind {
+function kindOf(tool: string, input: Record<string, unknown>, check: readonly string[]): CallKind {
 	const kind = KIND_OF_TOOL[tool] ?? 'other';
 	if (kind !== 'command') return kind;
 	const command = typeof input.command === 'string' ? input.command : '';
@@ -276,12 +293,12 @@ const EditPart = z.looseObject({
 });
 
 // What a call changed, from its input, which is hidden already: an Edit's old and new text, each edit of a MultiEdit, a Write's content as added lines. An edit with no text to compare is left out of a MultiEdit's diff.
-function diffOf(tool: string, input: Record<string, unknown>): readonly MoveDiff[] | undefined {
-	const change = (before: string, after: string, replaceAll: boolean): MoveDiff => ({
+function diffOf(tool: string, input: Record<string, unknown>): readonly CallDiff[] | undefined {
+	const change = (before: string, after: string, replaceAll: boolean): CallDiff => ({
 		lines: lineDiff(before, after),
 		replaceAll
 	});
-	let diff: MoveDiff[] = [];
+	let diff: CallDiff[] = [];
 	if (tool === 'Edit') {
 		const got = EditPart.safeParse(input);
 		if (got.success)
@@ -296,21 +313,6 @@ function diffOf(tool: string, input: Record<string, unknown>): readonly MoveDiff
 		diff = [change('', input.content, false)];
 	}
 	return diff.length === 0 ? undefined : diff;
-}
-
-interface Draft {
-	n: number;
-	resume: number;
-	kind: MoveKind;
-	tool: string;
-	target: string;
-	input: string;
-	result: string;
-	thinking: string;
-	errored: boolean;
-	durationMs?: number;
-	tokens?: MoveTokens;
-	diff?: readonly MoveDiff[];
 }
 
 // Programs that only print what they are asked about.
@@ -358,57 +360,57 @@ function printsOnly(command: string): boolean {
 	return prints;
 }
 
-// A Move that only reads, so a run of them folds: a Read, a search, or a command that only prints. One that errored never does.
-const readsOnly = (move: Move): boolean =>
-	!move.errored &&
-	(move.kind === 'read' ||
-		move.kind === 'search' ||
-		(move.kind === 'command' && printsOnly(moveField(move, 'command') ?? '')));
+// A Tool call that only reads, so a run of them folds: a Read, a search, or a command that only prints. One that failed never does.
+const readsOnly = (call: ToolCall): boolean =>
+	!call.failed &&
+	(call.kind === 'read' ||
+		call.kind === 'search' ||
+		(call.kind === 'command' && printsOnly(callField(call, 'command') ?? '')));
 
-// The runs of Moves that fold. A run of Moves that only read folds first, so a print command repeated inside one stays in it; the commands left over fold when the same one comes back to back with the same input and the same result. A run is two Moves or more, and ends at a resume.
-function foldMoves(moves: readonly Move[]): Fold[] {
+// The runs of Tool calls that fold. A run of Tool calls that only read folds first, so a print command repeated inside one stays in it; the commands left over fold when the same one comes back to back with the same input and the same result. A run is two Tool calls or more, and ends with its Passage.
+function foldCalls(calls: readonly ToolCall[]): Fold[] {
 	const folds: Fold[] = [];
-	const runFrom = (at: number, joins: (next: Move) => boolean): number => {
+	const runFrom = (at: number, joins: (next: ToolCall) => boolean): number => {
 		let end = at;
 		for (;;) {
-			const next = moves[end + 1];
-			if (next === undefined || next.resume !== moves[at]?.resume || !joins(next)) return end;
+			const next = calls[end + 1];
+			if (next === undefined || next.passage !== calls[at]?.passage || !joins(next)) return end;
 			end += 1;
 		}
 	};
-	for (let at = 0; at < moves.length;) {
-		const move = moves[at];
-		if (move === undefined) break;
+	for (let at = 0; at < calls.length;) {
+		const call = calls[at];
+		if (call === undefined) break;
 		let end = at;
-		if (readsOnly(move)) {
+		if (readsOnly(call)) {
 			end = runFrom(at, readsOnly);
 			if (end > at) {
-				const run = moves.slice(at, end + 1);
-				const countOf = (kind: MoveKind) => run.filter((m) => m.kind === kind).length;
+				const run = calls.slice(at, end + 1);
+				const countOf = (kind: CallKind) => run.filter((m) => m.kind === kind).length;
 				folds.push({
 					kind: 'reads',
-					first: move.n,
-					last: run.at(-1)?.n ?? move.n,
+					first: call.n,
+					last: run.at(-1)?.n ?? call.n,
 					count: run.length,
 					files: countOf('read'),
 					searches: countOf('search'),
 					commands: countOf('command')
 				});
 			}
-		} else if (move.kind === 'command' && !move.errored) {
+		} else if (call.kind === 'command' && !call.failed) {
 			end = runFrom(
 				at,
 				(next) =>
 					next.kind === 'command' &&
-					!next.errored &&
-					next.input === move.input &&
-					next.result === move.result
+					!next.failed &&
+					next.input === call.input &&
+					next.result === call.result
 			);
 			if (end > at)
 				folds.push({
 					kind: 'repeat',
-					first: move.n,
-					last: moves[end]?.n ?? move.n,
+					first: call.n,
+					last: calls[end]?.n ?? call.n,
 					count: end - at + 1
 				});
 		}
@@ -417,8 +419,8 @@ function foldMoves(moves: readonly Move[]): Fold[] {
 	return folds;
 }
 
-// A fold in one line, from its first Move: "read 14 files, 3 searches", or the command and how often it ran.
-export function foldText(fold: Fold, first: Move): string {
+// A fold in one line, from its first Tool call: "read 14 files, 3 searches", or the command and how often it ran.
+export function foldText(fold: Fold, first: ToolCall): string {
 	const times = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 	if (fold.kind === 'repeat')
 		return `${first.target} · ran ${String(fold.count)} times, same result`;
@@ -433,17 +435,17 @@ export function foldText(fold: Fold, first: Move): string {
 
 const MultiEditParts = z.looseObject({ edits: z.array(z.unknown()) });
 
-// The old and new text of each change an Edit or a MultiEdit made; none for any other Move, or one that errored and so changed nothing.
-function editsOf(move: Move): { before: string; after: string }[] {
-	if (move.errored || (move.tool !== 'Edit' && move.tool !== 'MultiEdit')) return [];
+// The old and new text of each change an Edit or a MultiEdit made; none for any other Tool call, or one that failed and so changed nothing.
+function editsOf(call: ToolCall): { before: string; after: string }[] {
+	if (call.failed || (call.tool !== 'Edit' && call.tool !== 'MultiEdit')) return [];
 	let input: unknown;
 	try {
-		input = JSON.parse(move.input);
+		input = JSON.parse(call.input);
 	} catch {
 		return [];
 	}
 	const multi = MultiEditParts.safeParse(input);
-	const parts: unknown[] = move.tool === 'Edit' ? [input] : multi.success ? multi.data.edits : [];
+	const parts: unknown[] = call.tool === 'Edit' ? [input] : multi.success ? multi.data.edits : [];
 	return parts.flatMap((part) => {
 		const got = EditPart.safeParse(part);
 		return got.success && got.data.old_string !== got.data.new_string
@@ -452,24 +454,22 @@ function editsOf(move: Move): { before: string; after: string }[] {
 	});
 }
 
-// The loops of a Session, by the three rules of `LoopKind`, in the order they start (a tie in the order of the rules). Each rule groups Moves by a key; a group big enough is a loop of every Move in it.
-function findLoops(moves: readonly Move[]): Loop[] {
+// The loops of a Session, by the three rules of `LoopKind`, in the order they start (a tie in the order of the rules). Each rule groups Tool calls by a key; a group big enough is a loop of every Tool call in it.
+function findLoops(calls: readonly ToolCall[]): Loop[] {
 	const loops: Loop[] = [];
-	const groups = (keys: (move: Move) => readonly string[]) => {
+	const groups = (keys: (call: ToolCall) => readonly string[]) => {
 		const found = new Map<string, number[]>();
-		for (const move of moves)
-			for (const key of keys(move)) {
+		for (const call of calls)
+			for (const key of keys(call)) {
 				const ns = found.get(key) ?? [];
-				if (ns.at(-1) !== move.n) ns.push(move.n);
+				if (ns.at(-1) !== call.n) ns.push(call.n);
 				found.set(key, ns);
 			}
 		return found;
 	};
 
-	for (const ns of groups((m) =>
-		m.tool === '' ? [] : [JSON.stringify([m.tool, m.input])]
-	).values())
-		if (ns.length >= 3) loops.push({ kind: 'same-call', moves: ns });
+	for (const ns of groups((m) => [JSON.stringify([m.tool, m.input])]).values())
+		if (ns.length >= 3) loops.push({ kind: 'same-call', calls: ns });
 
 	// an edit and one that undoes it share a key, the file and its two texts in either order; the direction tells them apart
 	const directions = new Map<string, Set<boolean>>();
@@ -485,52 +485,91 @@ function findLoops(moves: readonly Move[]): Loop[] {
 		})
 	);
 	for (const [key, ns] of edits)
-		if (directions.get(key)?.size === 2) loops.push({ kind: 'edit-back', moves: ns });
+		if (directions.get(key)?.size === 2) loops.push({ kind: 'edit-back', calls: ns });
 
 	for (const ns of groups((m) =>
-		m.tool === 'Bash' && m.errored
-			? [JSON.stringify([moveField(m, 'command') ?? m.input, m.result])]
+		m.tool === 'Bash' && m.failed
+			? [JSON.stringify([callField(m, 'command') ?? m.input, m.result])]
 			: []
 	).values())
-		if (ns.length >= 2) loops.push({ kind: 'same-error', moves: ns });
+		if (ns.length >= 2) loops.push({ kind: 'same-error', calls: ns });
 
-	return loops.sort((a, b) => (a.moves[0] ?? 0) - (b.moves[0] ?? 0));
+	return loops.sort((a, b) => (a.calls[0] ?? 0) - (b.calls[0] ?? 0));
 }
 
-// A loop in one line, from its first Move: what went round, and how often.
-export function loopText(loop: Loop, first: Move): string {
-	const times = `${String(loop.moves.length)} times`;
+// A loop in one line, from its first Tool call: what went round, and how often.
+export function loopText(loop: Loop, first: ToolCall): string {
+	const times = `${String(loop.calls.length)} times`;
 	if (loop.kind === 'same-call')
 		return `${[first.tool, first.target].filter((p) => p !== '').join(' ')} · called ${times} with the same input`;
 	if (loop.kind === 'edit-back')
-		return `${first.target} · edited back to what it was, ${String(loop.moves.length)} edits`;
+		return `${first.target} · edited back to what it was, ${String(loop.calls.length)} edits`;
 	return `${first.target} · failed ${times} with the same output`;
 }
 
-// The Session as its Moves, in the order they happened. A line that does not parse, or a kind this does not know, is skipped; so is a subagent's own line, which belongs to the subagent Move that started it.
-export function sessionMoves(lines: readonly string[], options: MovesOptions): SessionMoves {
-	const moves: Draft[] = [];
-	const byCall = new Map<string, Draft>();
+interface CallDraft {
+	n: number;
+	passage: number;
+	resume: number;
+	kind: CallKind;
+	tool: string;
+	target: string;
+	input: string;
+	result: string;
+	thinking: string;
+	failed: boolean;
+	durationMs?: number;
+	tokens?: Tokens;
+	diff?: readonly CallDiff[];
+}
+
+interface PassageDraft {
+	n: number;
+	resume: number;
+	words: string;
+	thinking: string;
+	tokens?: Tokens;
+	calls: CallDraft[];
+}
+
+// The Session as its Passages, in the order they happened. The Coding agent's words start a Passage; a Tool call joins the Passage it spoke last in that resume, or starts one with no words. A line that does not parse, or a kind this does not know, is skipped; so is a subagent's own line, which belongs to the Tool call that started it.
+export function sessionPassages(
+	lines: readonly string[],
+	options: PassagesOptions
+): SessionPassages {
+	const passages: PassageDraft[] = [];
+	const calls: CallDraft[] = [];
+	const byCall = new Map<string, CallDraft>();
 	// the calls nothing has answered yet, oldest first: a result whose id names no call goes to the first
-	const unanswered: Draft[] = [];
-	// the messages whose tokens a Move already carries, as each of a message's blocks may come on a line of its own
+	const unanswered: CallDraft[] = [];
+	// the messages whose tokens the words or a Tool call already carry, as each of a message's blocks may come on a line of its own
 	const counted = new Set<string>();
 	let resumes = 0;
 	let cwd: string | null = null;
 	let thinking: string[] = [];
+	// the Passage a Tool call joins; none at the start of a resume
+	let current: PassageDraft | null = null;
 	const hide = secretHider(options.env);
 
-	const add = (move: Omit<Draft, 'n' | 'resume' | 'thinking'>) => {
-		if (resumes === 0) resumes = 1;
-		const draft: Draft = {
-			...move,
-			n: moves.length + 1,
-			resume: resumes,
-			thinking: thinking.join('\n\n')
-		};
+	const thought = () => {
+		const said = thinking.join('\n\n');
 		thinking = [];
-		moves.push(draft);
-		return draft;
+		return said;
+	};
+	// the thinking before the words is theirs; a Passage with no words has none, as it goes to its first Tool call
+	const startPassage = (words: string, tokens: { tokens?: Tokens }) => {
+		if (resumes === 0) resumes = 1;
+		const passage: PassageDraft = {
+			n: passages.length + 1,
+			resume: resumes,
+			words,
+			thinking: words === '' ? '' : thought(),
+			...tokens,
+			calls: []
+		};
+		passages.push(passage);
+		current = passage;
+		return passage;
 	};
 
 	lines.forEach((raw, index) => {
@@ -547,6 +586,7 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 			resumes += 1;
 			cwd = line.cwd ?? cwd;
 			thinking = [];
+			current = null;
 			// a new process answers none of the calls an earlier one left open
 			unanswered.length = 0;
 			return;
@@ -557,8 +597,8 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 
 		if (line.type === 'assistant') {
 			const message = line.message?.id ?? `line ${String(index)}`;
-			// the message's tokens go on its first Move only, so a sum over Moves counts them once
-			const tokens = () => {
+			// the message's tokens go on the first of its words or Tool calls only, so a sum counts them once
+			const tokens = (): { tokens?: Tokens } => {
 				if (counted.has(message)) return {};
 				const got = tokensOf(line.message?.usage);
 				if (got === undefined) return {};
@@ -573,33 +613,32 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 				} else if (block.type === 'text') {
 					const got = Text.safeParse(block);
 					if (!got.success || got.data.text.trim() === '') continue;
-					const text = got.data.text.trim();
-					add({
-						kind: 'words',
-						tool: '',
-						target: oneLine(text.split('\n')[0] ?? ''),
-						input: text,
-						result: '',
-						errored: false,
-						...tokens()
-					});
+					startPassage(got.data.text.trim(), tokens());
 				} else if (block.type === 'tool_use') {
 					const got = ToolUse.safeParse(block);
 					if (!got.success) continue;
 					const input = got.data.input ?? {};
 					const diff = diffOf(got.data.name, input);
-					const move = add({
+					const spent = tokens();
+					const passage: PassageDraft = current ?? startPassage('', {});
+					const call: CallDraft = {
+						n: calls.length + 1,
+						passage: passage.n,
+						resume: passage.resume,
 						kind: kindOf(got.data.name, input, options.check),
 						tool: got.data.name,
 						target: targetOf(input, cwd),
 						input: JSON.stringify(input, null, 2),
 						result: '',
-						errored: false,
+						thinking: thought(),
+						failed: false,
 						...(diff === undefined ? {} : { diff }),
-						...tokens()
-					});
-					if (got.data.id !== undefined) byCall.set(got.data.id, move);
-					unanswered.push(move);
+						...spent
+					};
+					calls.push(call);
+					passage.calls.push(call);
+					if (got.data.id !== undefined) byCall.set(got.data.id, call);
+					unanswered.push(call);
 				}
 			}
 		} else if (line.type === 'user') {
@@ -608,58 +647,62 @@ export function sessionMoves(lines: readonly string[], options: MovesOptions): S
 				const got = ToolResult.safeParse(block);
 				if (!got.success) continue;
 				const id = got.data.tool_use_id;
-				const move = (id === undefined ? undefined : byCall.get(id)) ?? unanswered[0];
-				if (move === undefined) continue;
-				const at = unanswered.indexOf(move);
+				const call = (id === undefined ? undefined : byCall.get(id)) ?? unanswered[0];
+				if (call === undefined) continue;
+				const at = unanswered.indexOf(call);
 				if (at >= 0) unanswered.splice(at, 1);
-				move.result = resultText(got.data.content);
-				move.errored = got.data.is_error === true;
+				call.result = resultText(got.data.content);
+				call.failed = got.data.is_error === true;
 				const took = durationOf(line.tool_use_result);
-				if (took !== undefined) move.durationMs = took;
+				if (took !== undefined) call.durationMs = took;
 			}
 		}
 	});
 
-	const loops = findLoops(moves);
+	const loops = findLoops(calls);
 	return {
 		resumes: Array.from({ length: resumes }, (_, i) => ({ n: i + 1 })),
-		moves,
-		folds: foldMoves(moves),
+		passages,
+		calls,
+		folds: foldCalls(calls),
 		loops,
 		jumps: {
-			error: moves.find((m) => m.errored)?.n ?? null,
+			failed: calls.find((c) => c.failed)?.n ?? null,
 			loop: loops.reduce<number | null>((at, l) => {
-				const first = l.moves[0];
+				const first = l.calls[0];
 				return first === undefined || (at !== null && at <= first) ? at : first;
 			}, null)
 		}
 	};
 }
 
-// A Move's kind in a word; a Move of no kind of its own is named by its tool.
-export const moveKindText = (move: Move): string =>
-	move.kind === 'other' && move.tool !== '' ? move.tool : move.kind;
+// A Tool call's kind in a word; a Tool call of no kind of its own is named by its tool.
+export const callKindText = (call: ToolCall): string =>
+	call.kind === 'other' ? call.tool : call.kind;
 
-export const moveDuration = (ms: number): string =>
+export const duration = (ms: number): string =>
 	ms < 1000
 		? `${String(Math.round(ms))}ms`
 		: ms < 60_000
 			? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`
 			: elapsed(ms);
 
-// What a Move took, where the transcript says: its duration and its message's tokens.
-export function moveSpent(move: Move): string {
+// What the words or a Tool call took, where the Transcript says: its duration and its message's tokens.
+export function spentText(item: {
+	readonly durationMs?: number;
+	readonly tokens?: Tokens;
+}): string {
 	const parts: string[] = [];
-	if (move.durationMs !== undefined) parts.push(moveDuration(move.durationMs));
-	if (move.tokens !== undefined)
-		parts.push(`${tokenCount(move.tokens.input)} in, ${tokenCount(move.tokens.output)} out`);
+	if (item.durationMs !== undefined) parts.push(duration(item.durationMs));
+	if (item.tokens !== undefined)
+		parts.push(`${tokenCount(item.tokens.input)} in, ${tokenCount(item.tokens.output)} out`);
 	return parts.join(' · ');
 }
 
-// A field of a call's input, where it is text.
-export function moveField(move: Move, key: string): string | null {
+// A field of a Tool call's input, where it is text.
+export function callField(call: ToolCall, key: string): string | null {
 	try {
-		const input: unknown = JSON.parse(move.input);
+		const input: unknown = JSON.parse(call.input);
 		if (typeof input !== 'object' || input === null) return null;
 		const value = (input as Record<string, unknown>)[key];
 		return typeof value === 'string' ? value : null;
@@ -668,8 +711,8 @@ export function moveField(move: Move, key: string): string | null {
 	}
 }
 
-// Where a Move was made, for its copied text: the Session, and the Feature and Ticket the ledger gives it.
-export interface MoveAbout {
+// Where the words or a Tool call were, for its copied text: the Session, and the Feature and Ticket the ledger gives it.
+export interface About {
 	readonly session: string;
 	// null when the ledger has no line for the Session yet
 	readonly feature: string | null;
@@ -677,35 +720,49 @@ export interface MoveAbout {
 	readonly ticket: string | null;
 }
 
-// A Move as plain text, to paste into an issue or a review where a link to this machine would not open. Its fields are hidden already, so the text holds no secret the page would not show.
-export function moveText(move: Move, about: MoveAbout): string {
-	const n = String(move.n);
-	const where =
-		about.feature === null
-			? ''
-			: about.ticket === null
-				? `, Feature ${idText(about.feature)}`
-				: `, Ticket ${idText(about.ticket)} of Feature ${idText(about.feature)}`;
-	const what =
-		move.tool === '' || move.kind === 'other' ? moveKindText(move) : `${move.kind} (${move.tool})`;
-	const came = move.kind === 'words' ? '' : move.errored ? 'errored' : 'done';
-	const facts = [came, moveSpent(move)].filter((f) => f !== '').join(' · ');
-	const part = (name: string, body: string) => `${name}:\n${body === '' ? '(nothing)' : body}`;
-	const result = move.result === '' ? 'Nothing came back.' : move.result;
+const whereText = (about: About) =>
+	about.feature === null
+		? ''
+		: about.ticket === null
+			? `, Feature ${idText(about.feature)}`
+			: `, Ticket ${idText(about.ticket)} of Feature ${idText(about.feature)}`;
+
+const part = (name: string, body: string) => `${name}:\n${body === '' ? '(nothing)' : body}`;
+
+// A Tool call as plain text, to paste into an issue or a review where a link to this machine would not open. Its fields are hidden already, so the text holds no secret the page would not show.
+export function callText(call: ToolCall, about: About): string {
+	const what = call.kind === 'other' ? call.tool : `${call.kind} (${call.tool})`;
+	const facts = [call.failed ? 'failed' : 'done', spentText(call)]
+		.filter((f) => f !== '')
+		.join(' · ');
+	const result = call.result === '' ? 'Nothing came back.' : call.result;
 	let body: string[];
-	if (move.kind === 'words') body = [move.input];
-	else if (move.kind === 'command' || move.kind === 'check')
-		body = [part('Command', `$ ${moveField(move, 'command') ?? ''}`), part('Output', result)];
-	else if (move.kind === 'subagent')
-		body = [part('Prompt', moveField(move, 'prompt') ?? move.input), part('Answer', result)];
-	else body = [part('Input', move.input), part('Result', result)];
+	if (call.kind === 'command' || call.kind === 'check')
+		body = [part('Command', `$ ${callField(call, 'command') ?? ''}`), part('Output', result)];
+	else if (call.kind === 'subagent')
+		body = [part('Prompt', callField(call, 'prompt') ?? call.input), part('Answer', result)];
+	else body = [part('Input', call.input), part('Result', result)];
 	return [
 		[
-			`Move ${n} of Session ${about.session}${where}`,
-			`${what}${move.target === '' ? '' : `: ${move.target}`}`,
-			...(facts === '' ? [] : [facts])
+			`Tool call ${String(call.n)} of Session ${about.session}${whereText(about)}`,
+			`${what}${call.target === '' ? '' : `: ${call.target}`}`,
+			facts
 		].join('\n'),
-		...(move.thinking === '' ? [] : [part('Thinking', move.thinking)]),
+		...(call.thinking === '' ? [] : [part('Thinking', call.thinking)]),
 		...body
+	].join('\n\n');
+}
+
+// A Passage's words as plain text, as `callText` gives a Tool call.
+export function wordsText(passage: Passage, about: About): string {
+	const spent = spentText(passage);
+	return [
+		[
+			`Passage ${String(passage.n)} of Session ${about.session}${whereText(about)}`,
+			"The Coding agent's words",
+			...(spent === '' ? [] : [spent])
+		].join('\n'),
+		...(passage.thinking === '' ? [] : [part('Thinking', passage.thinking)]),
+		passage.words
 	].join('\n\n');
 }

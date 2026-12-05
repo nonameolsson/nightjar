@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+	callField,
+	callText,
 	foldText,
 	loopText,
-	moveField,
-	moveText,
-	sessionMoves,
+	sessionPassages,
+	wordsText,
 	type Loop,
-	type Move
-} from './moves.js';
+	type Passage,
+	type ToolCall
+} from './passages.js';
 
 const init = (cwd = '/work/app') => JSON.stringify({ type: 'system', subtype: 'init', cwd });
 const assistant = (content: object[], message: object = {}) =>
@@ -25,13 +27,13 @@ const result = (id: string, content: unknown, isError = false) => ({
 });
 
 const options = { env: {}, check: ['npm run check', 'npm run typecheck'] };
-const movesOf = (lines: string[], check = options.check) =>
-	sessionMoves(lines, { env: {}, check }).moves;
+const callsOf = (lines: string[], check = options.check) =>
+	sessionPassages(lines, { env: {}, check }).calls;
 
-describe('sessionMoves', () => {
-	it('gives each Move its number, kind, target, whole input and result, in order', () => {
+describe('sessionPassages', () => {
+	it('gives each Tool call its number, kind, target, whole input and result, in order, in the Passage of the words before it', () => {
 		const long = 'y'.repeat(5000);
-		const { moves } = sessionMoves(
+		const { calls, passages } = sessionPassages(
 			[
 				init(),
 				assistant([text('Reading the\nmarks module.')]),
@@ -56,33 +58,58 @@ describe('sessionMoves', () => {
 			],
 			options
 		);
-		expect(moves.map((m) => [m.n, m.kind, m.tool, m.target])).toEqual([
-			[1, 'words', '', 'Reading the'],
-			[2, 'read', 'Read', 'src/marks.ts'],
-			[3, 'search', 'Grep', 'marks'],
-			[4, 'edit', 'Edit', 'src/x.ts'],
-			[5, 'write', 'Write', '/elsewhere/y.ts'],
-			[6, 'command', 'Bash', 'ls -la src'],
-			[7, 'subagent', 'Task', 'Find the ledger'],
-			[8, 'other', 'TodoWrite', ''],
-			[9, 'search', 'Glob', '**/*.ts']
+		expect(calls.map((m) => [m.n, m.passage, m.kind, m.tool, m.target])).toEqual([
+			[1, 1, 'read', 'Read', 'src/marks.ts'],
+			[2, 1, 'search', 'Grep', 'marks'],
+			[3, 1, 'edit', 'Edit', 'src/x.ts'],
+			[4, 1, 'write', 'Write', '/elsewhere/y.ts'],
+			[5, 1, 'command', 'Bash', 'ls -la src'],
+			[6, 1, 'subagent', 'Task', 'Find the ledger'],
+			[7, 1, 'other', 'TodoWrite', ''],
+			[8, 1, 'search', 'Glob', '**/*.ts']
 		]);
-		// the words whole, the result not cut to 2,000 characters, the input whole as JSON
-		expect(moves[0]?.input).toBe('Reading the\nmarks module.');
-		expect(moves[1]?.result).toBe(long);
-		expect(moves[2]?.result).toBe('src/a.ts\nsrc/b.ts');
-		expect(JSON.parse(moves[3]?.input ?? '')).toEqual({
+		// the words whole, with the Tool calls made before the Coding agent next spoke
+		expect(passages).toHaveLength(1);
+		expect(passages[0]?.words).toBe('Reading the\nmarks module.');
+		expect(passages[0]?.calls).toEqual(calls);
+		// the result not cut to 2,000 characters, the input whole as JSON
+		expect(calls[0]?.result).toBe(long);
+		expect(calls[1]?.result).toBe('src/a.ts\nsrc/b.ts');
+		expect(JSON.parse(calls[2]?.input ?? '')).toEqual({
 			file_path: '/work/app/src/x.ts',
 			old_string: 'a',
 			new_string: 'b'
 		});
-		expect(moves[6]?.result).toBe('It is in src/ledger.ts');
+		expect(calls[5]?.result).toBe('It is in src/ledger.ts');
 		// a call nothing has answered yet
-		expect(moves[4]?.result).toBe('');
+		expect(calls[3]?.result).toBe('');
+	});
+
+	it('starts a Passage at each of the words, and one with no words for Tool calls made before the Coding agent spoke in a resume', () => {
+		const { passages } = sessionPassages(
+			[
+				init(),
+				assistant([tool('a', 'Read', { file_path: 'a' })]),
+				assistant([text('First.'), tool('b', 'Read', { file_path: 'b' })]),
+				assistant([text('Second.')]),
+				assistant([text('Third.'), tool('c', 'Bash', { command: 'ls' })]),
+				init(),
+				assistant([tool('d', 'Bash', { command: 'ls' })])
+			],
+			options
+		);
+		expect(passages.map((p) => [p.n, p.resume, p.words, p.calls.map((c) => c.n)])).toEqual([
+			[1, 1, '', [1]],
+			[2, 1, 'First.', [2]],
+			[3, 1, 'Second.', []],
+			[4, 1, 'Third.', [3]],
+			// a resume never continues the Passage the process before it was in
+			[5, 2, '', [4]]
+		]);
 	});
 
 	it("calls a command that runs the repo's check or quick command, or a test run, a check", () => {
-		const moves = movesOf([
+		const calls = callsOf([
 			assistant([tool('a', 'Bash', { command: 'npm run check 2>&1 | tail -40' })]),
 			assistant([tool('b', 'Bash', { command: 'npm run typecheck' })]),
 			assistant([tool('c', 'Bash', { command: 'npx vitest run src/x.spec.ts' })]),
@@ -90,7 +117,7 @@ describe('sessionMoves', () => {
 			assistant([tool('e', 'Bash', { command: 'git status' })]),
 			assistant([tool('f', 'Bash', { command: 'cat latest.txt' })])
 		]);
-		expect(moves.map((m) => m.kind)).toEqual([
+		expect(calls.map((m) => m.kind)).toEqual([
 			'check',
 			'check',
 			'check',
@@ -99,24 +126,24 @@ describe('sessionMoves', () => {
 			'command'
 		]);
 		expect(
-			movesOf([assistant([tool('a', 'Bash', { command: 'make lint' })])], ['make lint'])
+			callsOf([assistant([tool('a', 'Bash', { command: 'make lint' })])], ['make lint'])
 		).toEqual([expect.objectContaining({ kind: 'check' })]);
 	});
 
 	it('takes the error flag from the tool result', () => {
-		const moves = movesOf([
+		const calls = callsOf([
 			assistant([tool('a', 'Bash', { command: 'false' }), tool('b', 'Read', { file_path: 'x' })]),
 			user([result('a', 'Exit code 1', true)]),
 			user([result('b', 'ok')])
 		]);
-		expect(moves.map((m) => [m.n, m.errored, m.result])).toEqual([
+		expect(calls.map((m) => [m.n, m.failed, m.result])).toEqual([
 			[1, true, 'Exit code 1'],
 			[2, false, 'ok']
 		]);
 	});
 
 	it('gives a result by its call id, else to the oldest call nothing has answered', () => {
-		const moves = movesOf([
+		const calls = callsOf([
 			assistant([tool('a', 'Read', { file_path: 'a' }), tool('b', 'Read', { file_path: 'b' })]),
 			user([result('b', 'of b')]),
 			assistant([{ type: 'tool_use', name: 'Read', input: { file_path: 'c' } }]),
@@ -127,7 +154,7 @@ describe('sessionMoves', () => {
 			init(),
 			user([result('t', 'of nothing')])
 		]);
-		expect(moves.map((m) => [m.target, m.result])).toEqual([
+		expect(calls.map((m) => [m.target, m.result])).toEqual([
 			['a', 'of a'],
 			['b', 'of b'],
 			['c', 'of c'],
@@ -135,14 +162,19 @@ describe('sessionMoves', () => {
 		]);
 	});
 
-	it('folds the thinking recorded before a Move into that Move', () => {
-		const moves = movesOf([
-			assistant([thinking('Which file?'), thinking('The marks one.')]),
-			assistant([tool('a', 'Read', { file_path: 'src/marks.ts' })]),
-			assistant([text('Done.')]),
-			assistant([thinking('   ')])
-		]);
-		expect(moves.map((m) => m.thinking)).toEqual(['Which file?\n\nThe marks one.', '']);
+	it('folds the thinking recorded before the words or a Tool call into them', () => {
+		const { calls, passages } = sessionPassages(
+			[
+				assistant([thinking('Which file?'), thinking('The marks one.')]),
+				assistant([tool('a', 'Read', { file_path: 'src/marks.ts' })]),
+				assistant([thinking('All read.')]),
+				assistant([text('Done.')]),
+				assistant([thinking('   ')])
+			],
+			options
+		);
+		expect(calls.map((m) => m.thinking)).toEqual(['Which file?\n\nThe marks one.']);
+		expect(passages.map((p) => p.thinking)).toEqual(['', 'All read.']);
 	});
 
 	it('gives duration and tokens only where the transcript records them, tokens once per message', () => {
@@ -152,32 +184,36 @@ describe('sessionMoves', () => {
 			cache_creation_input_tokens: 200,
 			output_tokens: 42
 		};
-		const moves = movesOf([
-			// one message whose blocks come on lines of their own, each repeating its usage
-			assistant([text('Looking.')], { id: 'm1', usage }),
-			assistant([tool('a', 'Grep', { pattern: 'x' })], { id: 'm1', usage }),
-			user([result('a', 'none')], { tool_use_result: { durationMs: 31, numFiles: 0 } }),
-			assistant([tool('b', 'Task', { description: 'look', prompt: 'p' })], {
-				id: 'm2',
-				usage: { input_tokens: 5, output_tokens: 7 }
-			}),
-			user([result('b', 'found')], { tool_use_result: { totalDurationMs: 9000 } }),
-			// a line with no usage and a result that says no time
-			assistant([tool('c', 'Bash', { command: 'ls' })]),
-			user([result('c', 'a b')], { tool_use_result: { stdout: 'a b', stderr: '' } })
+		const { calls, passages } = sessionPassages(
+			[
+				// one message whose blocks come on lines of their own, each repeating its usage
+				assistant([text('Looking.')], { id: 'm1', usage }),
+				assistant([tool('a', 'Grep', { pattern: 'x' })], { id: 'm1', usage }),
+				user([result('a', 'none')], { tool_use_result: { durationMs: 31, numFiles: 0 } }),
+				assistant([tool('b', 'Task', { description: 'look', prompt: 'p' })], {
+					id: 'm2',
+					usage: { input_tokens: 5, output_tokens: 7 }
+				}),
+				user([result('b', 'found')], { tool_use_result: { totalDurationMs: 9000 } }),
+				// a line with no usage and a result that says no time
+				assistant([tool('c', 'Bash', { command: 'ls' })]),
+				user([result('c', 'a b')], { tool_use_result: { stdout: 'a b', stderr: '' } })
+			],
+			options
+		);
+		expect(passages[0]?.tokens).toEqual({ input: 1210, output: 42 });
+		// the words came first in message m1, so its tokens are theirs
+		expect(calls.map((m) => [m.n, m.tokens, m.durationMs])).toEqual([
+			[1, undefined, 31],
+			[2, { input: 5, output: 7 }, 9000],
+			[3, undefined, undefined]
 		]);
-		expect(moves.map((m) => [m.n, m.tokens, m.durationMs])).toEqual([
-			[1, { input: 1210, output: 42 }, undefined],
-			[2, undefined, 31],
-			[3, { input: 5, output: 7 }, 9000],
-			[4, undefined, undefined]
-		]);
-		expect('durationMs' in (moves[3] ?? {})).toBe(false);
-		expect('tokens' in (moves[3] ?? {})).toBe(false);
+		expect('durationMs' in (calls[2] ?? {})).toBe(false);
+		expect('tokens' in (calls[2] ?? {})).toBe(false);
 	});
 
-	it('splits the Moves at each process start, keeping a resume that made no Move', () => {
-		const { resumes, moves } = sessionMoves(
+	it('splits the Passages at each process start, keeping a resume that made no Passage', () => {
+		const { resumes, passages } = sessionPassages(
 			[
 				init(),
 				assistant([text('Building.')]),
@@ -189,31 +225,31 @@ describe('sessionMoves', () => {
 			options
 		);
 		expect(resumes).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
-		expect(moves.map((m) => [m.n, m.resume])).toEqual([
-			[1, 1],
-			[2, 1],
-			[3, 3]
+		expect(passages.map((p) => [p.n, p.resume, p.calls.map((c) => c.resume)])).toEqual([
+			[1, 1, [1]],
+			[2, 3, []]
 		]);
 	});
 
 	it('counts a transcript that starts with no process start as its first resume', () => {
-		const { resumes, moves } = sessionMoves(
+		const { resumes, passages } = sessionPassages(
 			[assistant([text('a')]), init(), assistant([text('b')])],
 			options
 		);
 		expect(resumes).toEqual([{ n: 1 }, { n: 2 }]);
-		expect(moves.map((m) => m.resume)).toEqual([1, 2]);
-		expect(sessionMoves([], options)).toEqual({
+		expect(passages.map((p) => p.resume)).toEqual([1, 2]);
+		expect(sessionPassages([], options)).toEqual({
 			resumes: [],
-			moves: [],
+			passages: [],
+			calls: [],
 			folds: [],
 			loops: [],
-			jumps: { error: null, loop: null }
+			jumps: { failed: null, loop: null }
 		});
 	});
 
-	it("leaves a subagent's own lines to the subagent Move that started them", () => {
-		const moves = movesOf([
+	it("leaves a subagent's own lines to the subagent Tool call that started them", () => {
+		const calls = callsOf([
 			assistant([tool('t', 'Task', { description: 'look', prompt: 'p' })]),
 			JSON.stringify({
 				type: 'assistant',
@@ -222,35 +258,39 @@ describe('sessionMoves', () => {
 			}),
 			user([result('t', 'answer')])
 		]);
-		expect(moves.map((m) => [m.kind, m.result])).toEqual([['subagent', 'answer']]);
+		expect(calls.map((m) => [m.kind, m.result])).toEqual([['subagent', 'answer']]);
 	});
 
 	it('skips a line that does not parse, and a kind it does not know', () => {
-		const moves = movesOf([
-			'{"type":"assistant","message":',
-			'not json',
-			'',
-			JSON.stringify({ type: 'rate_limit_event' }),
-			JSON.stringify({ type: 'user', message: { content: 'a prompt as a string' } }),
-			user([result('nobody', 'a result for no call')]),
-			assistant([{ type: 'image' }, text('  '), text('kept')]),
-			JSON.stringify({ type: 'result', result: 'done' })
-		]);
-		expect(moves.map((m) => [m.n, m.kind, m.input])).toEqual([[1, 'words', 'kept']]);
+		const { calls, passages } = sessionPassages(
+			[
+				'{"type":"assistant","message":',
+				'not json',
+				'',
+				JSON.stringify({ type: 'rate_limit_event' }),
+				JSON.stringify({ type: 'user', message: { content: 'a prompt as a string' } }),
+				user([result('nobody', 'a result for no call')]),
+				assistant([{ type: 'image' }, text('  '), text('kept')]),
+				JSON.stringify({ type: 'result', result: 'done' })
+			],
+			options
+		);
+		expect(calls).toEqual([]);
+		expect(passages.map((p) => [p.n, p.words])).toEqual([[1, 'kept']]);
 	});
 });
 
-describe('sessionMoves folds', () => {
+describe('sessionPassages folds', () => {
 	// a call and its answer, as two transcript lines
 	const ran = (id: string, name: string, input: object, out = 'ok', isError = false) => [
 		assistant([tool(id, name, input)]),
 		user([result(id, out, isError)])
 	];
 	const read = (id: string) => ran(id, 'Read', { file_path: `src/${id}.ts` }, 'text');
-	const foldsOf = (lines: string[]) => sessionMoves(lines, options).folds;
+	const foldsOf = (lines: string[]) => sessionPassages(lines, options).folds;
 	const range = (lines: string[]) => foldsOf(lines).map((f) => [f.kind, f.first, f.last, f.count]);
 
-	it('folds back-to-back Moves that only read into one run that counts its reads, searches and commands', () => {
+	it('folds back-to-back Tool calls that only read into one run that counts its reads, searches and commands', () => {
 		const lines = [
 			assistant([text('Looking.')]),
 			...ran('a', 'Read', { file_path: 'src/a.ts' }),
@@ -263,9 +303,9 @@ describe('sessionMoves folds', () => {
 		];
 		const folds = foldsOf(lines);
 		expect(folds).toEqual([
-			{ kind: 'reads', first: 2, last: 6, count: 5, files: 2, searches: 2, commands: 1 }
+			{ kind: 'reads', first: 1, last: 5, count: 5, files: 2, searches: 2, commands: 1 }
 		]);
-		expect(foldText(folds[0] as (typeof folds)[number], movesOf(lines)[1] as Move)).toBe(
+		expect(foldText(folds[0] as (typeof folds)[number], callsOf(lines)[0] as ToolCall)).toBe(
 			'read 2 files, 2 searches, 1 command'
 		);
 	});
@@ -273,17 +313,17 @@ describe('sessionMoves folds', () => {
 	it('counts the files and searches of a longer run, and names only what it holds', () => {
 		const files = Array.from({ length: 14 }, (_, i) => read(`f${String(i)}`)).flat();
 		const searches = ['x', 'y', 'z'].flatMap((p) => ran(p, 'Grep', { pattern: p }));
-		const both = sessionMoves([...files, ...searches], options);
+		const both = sessionPassages([...files, ...searches], options);
 		expect(both.folds).toEqual([
 			{ kind: 'reads', first: 1, last: 17, count: 17, files: 14, searches: 3, commands: 0 }
 		]);
 		const [fold] = both.folds;
-		expect(foldText(fold as NonNullable<typeof fold>, both.moves[0] as Move)).toBe(
+		expect(foldText(fold as NonNullable<typeof fold>, both.calls[0] as ToolCall)).toBe(
 			'read 14 files, 3 searches'
 		);
-		const only = sessionMoves(searches, options);
+		const only = sessionPassages(searches, options);
 		expect(
-			foldText(only.folds[0] as NonNullable<(typeof only.folds)[0]>, only.moves[0] as Move)
+			foldText(only.folds[0] as NonNullable<(typeof only.folds)[0]>, only.calls[0] as ToolCall)
 		).toBe('3 searches');
 	});
 
@@ -299,7 +339,7 @@ describe('sessionMoves folds', () => {
 		).toEqual([]);
 	});
 
-	it('never folds an edit, a write, a check, the agent’s words or a Move that errored, and each ends a run', () => {
+	it('never folds an edit, a write, a check or a Tool call that failed, and each ends a run, as the Coding agent’s words do', () => {
 		expect(
 			range([
 				...read('a'),
@@ -329,8 +369,9 @@ describe('sessionMoves folds', () => {
 			['reads', 7, 8, 2],
 			['reads', 10, 11, 2],
 			['reads', 13, 14, 2],
+			// the words start a Passage, and a fold never crosses one
 			['reads', 16, 17, 2],
-			['reads', 19, 20, 2]
+			['reads', 18, 19, 2]
 		]);
 	});
 
@@ -379,17 +420,17 @@ describe('sessionMoves folds', () => {
 			...ran('e', 'Bash', { command: 'make build' }, 'built differently'),
 			...ran('f', 'Bash', { command: 'make build' }, 'built differently')
 		];
-		const { folds, moves } = sessionMoves(lines, options);
+		const { folds, calls } = sessionPassages(lines, options);
 		expect(folds).toEqual([
 			{ kind: 'repeat', first: 1, last: 3, count: 3 },
 			{ kind: 'repeat', first: 5, last: 6, count: 2 }
 		]);
-		expect(foldText(folds[0] as NonNullable<(typeof folds)[0]>, moves[0] as Move)).toBe(
+		expect(foldText(folds[0] as NonNullable<(typeof folds)[0]>, calls[0] as ToolCall)).toBe(
 			'npm install · ran 3 times, same result'
 		);
 	});
 
-	it('does not fold a command that came back with another result, another input, or after another Move', () => {
+	it('does not fold a command that came back with another result, another input, or after another Tool call', () => {
 		expect(
 			range([
 				...ran('a', 'Bash', { command: 'make build' }, 'one'),
@@ -405,7 +446,7 @@ describe('sessionMoves folds', () => {
 		).toEqual([]);
 	});
 
-	it('never folds a repeated check, or a repeated command that errored', () => {
+	it('never folds a repeated check, or a repeated command that failed', () => {
 		expect(
 			range([
 				...ran('a', 'Bash', { command: 'npm run check' }, 'ok'),
@@ -426,7 +467,7 @@ describe('sessionMoves folds', () => {
 		).toEqual([['reads', 1, 3, 3]]);
 	});
 
-	it('ends a fold at a resume, so no fold holds Moves of two resumes', () => {
+	it('ends a fold at a resume, so no fold holds Tool calls of two resumes', () => {
 		expect(range([init(), ...read('a'), ...read('b'), init(), ...read('c'), ...read('d')])).toEqual(
 			[
 				['reads', 1, 2, 2],
@@ -448,7 +489,7 @@ describe('sessionMoves folds', () => {
 	});
 });
 
-describe('sessionMoves loops and jumps', () => {
+describe('sessionPassages loops and jumps', () => {
 	const ran = (id: string, name: string, input: object, out = 'ok', isError = false) => [
 		assistant([tool(id, name, input)]),
 		user([result(id, out, isError)])
@@ -462,8 +503,8 @@ describe('sessionMoves loops and jumps', () => {
 			out !== 'edited'
 		);
 	const loopsOf = (lines: string[]) =>
-		sessionMoves(lines, options).loops.map((l) => [l.kind, ...l.moves]);
-	const jumpsOf = (lines: string[]) => sessionMoves(lines, options).jumps;
+		sessionPassages(lines, options).loops.map((l) => [l.kind, ...l.calls]);
+	const jumpsOf = (lines: string[]) => sessionPassages(lines, options).jumps;
 
 	it('finds the same tool with the same input three times anywhere in the Session, not only back to back', () => {
 		const lines = [
@@ -475,9 +516,9 @@ describe('sessionMoves loops and jumps', () => {
 			init(),
 			...ran('e', 'Read', { file_path: 'src/a.ts' }, 'other text')
 		];
-		expect(loopsOf(lines)).toEqual([['same-call', 1, 4, 6]]);
-		const { loops, moves } = sessionMoves(lines, options);
-		expect(loopText(loops[0] as Loop, moves[0] as Move)).toBe(
+		expect(loopsOf(lines)).toEqual([['same-call', 1, 3, 5]]);
+		const { loops, calls } = sessionPassages(lines, options);
+		expect(loopText(loops[0] as Loop, calls[0] as ToolCall)).toBe(
 			'Read src/a.ts · called 3 times with the same input'
 		);
 	});
@@ -503,13 +544,13 @@ describe('sessionMoves loops and jumps', () => {
 			...edit('b', 'let y = 1;', 'let y = 2;'),
 			// the same texts on another file undo nothing here
 			...edit('c', 'let x = 2;', 'let x = 1;', 'src/other.ts'),
-			// one that errored changed nothing
+			// one that failed changed nothing
 			...edit('d', 'let y = 2;', 'let y = 1;', 'src/a.ts', 'old_string not found'),
 			...edit('e', 'let x = 2;', 'let x = 1;')
 		];
 		expect(loopsOf(lines)).toEqual([['edit-back', 1, 5]]);
-		const { loops, moves } = sessionMoves(lines, options);
-		expect(loopText(loops[0] as Loop, moves[0] as Move)).toBe(
+		const { loops, calls } = sessionPassages(lines, options);
+		expect(loopText(loops[0] as Loop, calls[0] as ToolCall)).toBe(
 			'src/a.ts · edited back to what it was, 2 edits'
 		);
 	});
@@ -539,14 +580,14 @@ describe('sessionMoves loops and jumps', () => {
 			...ran('e', 'Bash', { command: 'make' }, 'tsc: 1 error')
 		];
 		expect(loopsOf(lines)).toEqual([['same-error', 1, 4]]);
-		const { loops, moves } = sessionMoves(lines, options);
-		expect(loopText(loops[0] as Loop, moves[0] as Move)).toBe(
+		const { loops, calls } = sessionPassages(lines, options);
+		expect(loopText(loops[0] as Loop, calls[0] as ToolCall)).toBe(
 			'npm run build · failed 2 times with the same output'
 		);
 		expect(loopsOf(lines.slice(0, 2))).toEqual([]);
 	});
 
-	it('puts a Move in each loop it is in, and lists the loops in the order they start', () => {
+	it('puts a Tool call in each loop it is in, and lists the loops in the order they start', () => {
 		const check = (id: string) =>
 			ran(id, 'Bash', { command: 'npm run check' }, 'FAIL x.spec.ts', true);
 		expect(
@@ -564,7 +605,7 @@ describe('sessionMoves loops and jumps', () => {
 		]);
 	});
 
-	it('jumps to the first Move that errored and to the first Move of the loop that starts earliest', () => {
+	it('jumps to the first Tool call that failed and to the first Tool call of the loop that starts earliest', () => {
 		expect(
 			jumpsOf([
 				assistant([text('Starting.')]),
@@ -574,27 +615,27 @@ describe('sessionMoves loops and jumps', () => {
 				...ran('d', 'Bash', { command: 'make' }, 'Exit 2', true),
 				...ran('e', 'Bash', { command: 'ls' })
 			])
-		).toEqual({ error: 3, loop: 2 });
+		).toEqual({ failed: 2, loop: 1 });
 	});
 
 	it('gives no jump where the Session has no error, or no loop', () => {
 		expect(jumpsOf([...ran('a', 'Read', { file_path: 'a' }), ...edit('b', 'A', 'B')])).toEqual({
-			error: null,
+			failed: null,
 			loop: null
 		});
 		expect(jumpsOf([...ran('a', 'Bash', { command: 'make' }, 'Exit 2', true)])).toEqual({
-			error: 1,
+			failed: 1,
 			loop: null
 		});
 	});
 });
 
-describe('sessionMoves gives an edit its diff', () => {
-	const shown = (diff: Move['diff']) =>
+describe('sessionPassages gives an edit its diff', () => {
+	const shown = (diff: ToolCall['diff']) =>
 		diff?.map((d) => d.lines.map((l) => `${{ add: '+', remove: '-', same: ' ' }[l.op]}${l.text}`));
 
 	it('gives an Edit the lines its old text lost and its new text gained, with the lines between kept as they stood', () => {
-		const [move] = movesOf([
+		const [call] = callsOf([
 			assistant([
 				tool('a', 'Edit', {
 					file_path: '/work/app/src/x.ts',
@@ -604,14 +645,14 @@ describe('sessionMoves gives an edit its diff', () => {
 			]),
 			user([result('a', 'updated')])
 		]);
-		expect(shown(move?.diff)).toEqual([
+		expect(shown(call?.diff)).toEqual([
 			[' const a = 1;', '-const b = 2;', '+const b = 20;', '+const b2 = 21;', ' const c = 3;']
 		]);
-		expect(move?.diff?.[0]?.replaceAll).toBe(false);
+		expect(call?.diff?.[0]?.replaceAll).toBe(false);
 	});
 
 	it('shows an Edit that only adds, or only removes, and says when it changed every match', () => {
-		const [added, removed] = movesOf([
+		const [added, removed] = callsOf([
 			assistant([tool('a', 'Edit', { file_path: 'x', old_string: '', new_string: 'new\nlines' })]),
 			assistant([
 				tool('b', 'Edit', { file_path: 'x', old_string: 'gone', new_string: '', replace_all: true })
@@ -623,7 +664,7 @@ describe('sessionMoves gives an edit its diff', () => {
 	});
 
 	it('gives a MultiEdit one diff for each of its edits, in order', () => {
-		const [move] = movesOf([
+		const [call] = callsOf([
 			assistant([
 				tool('a', 'MultiEdit', {
 					file_path: 'x',
@@ -635,16 +676,16 @@ describe('sessionMoves gives an edit its diff', () => {
 				})
 			])
 		]);
-		expect(shown(move?.diff)).toEqual([
+		expect(shown(call?.diff)).toEqual([
 			['-one', '+uno'],
 			['-two', '+dos'],
 			['-three', '+tres']
 		]);
-		expect(move?.diff?.map((d) => d.replaceAll)).toEqual([false, true, false]);
+		expect(call?.diff?.map((d) => d.replaceAll)).toEqual([false, true, false]);
 	});
 
 	it('leaves out an edit of a MultiEdit that has no text to compare, and the diff of one that has none', () => {
-		const moves = movesOf([
+		const calls = callsOf([
 			assistant([
 				tool('a', 'MultiEdit', {
 					file_path: 'x',
@@ -655,33 +696,33 @@ describe('sessionMoves gives an edit its diff', () => {
 			assistant([tool('c', 'Edit', { file_path: 'x' })]),
 			assistant([tool('d', 'NotebookEdit', { notebook_path: 'n.ipynb', new_source: 'x' })])
 		]);
-		expect(shown(moves[0]?.diff)).toEqual([['-one', '+uno']]);
-		expect(moves[1]?.diff).toBeUndefined();
-		expect(moves[2]?.diff).toBeUndefined();
-		expect(moves[3]?.diff).toBeUndefined();
+		expect(shown(calls[0]?.diff)).toEqual([['-one', '+uno']]);
+		expect(calls[1]?.diff).toBeUndefined();
+		expect(calls[2]?.diff).toBeUndefined();
+		expect(calls[3]?.diff).toBeUndefined();
 	});
 
 	it('gives a Write its content as added lines, and no removed ones, as what was there is not recorded', () => {
-		const [move, empty] = movesOf([
+		const [call, empty] = callsOf([
 			assistant([tool('a', 'Write', { file_path: 'x.ts', content: 'line 1\n\nline 3\n' })]),
 			assistant([tool('b', 'Write', { file_path: 'empty.ts', content: '' })])
 		]);
-		expect(shown(move?.diff)).toEqual([['+line 1', '+', '+line 3']]);
+		expect(shown(call?.diff)).toEqual([['+line 1', '+', '+line 3']]);
 		expect(empty?.diff).toEqual([{ lines: [], replaceAll: false }]);
 	});
 
-	it('gives no diff to a Move that is not an edit or a write', () => {
-		const moves = movesOf([
+	it('gives no diff to a Tool call that is not an edit or a write', () => {
+		const calls = callsOf([
 			assistant([text('Editing.')]),
 			assistant([tool('a', 'Read', { file_path: 'x', old_string: 'a', new_string: 'b' })]),
 			assistant([tool('b', 'Bash', { command: 'sed -i s/a/b/ x' })])
 		]);
-		expect(moves.map((m) => m.diff)).toEqual([undefined, undefined, undefined]);
+		expect(calls.map((m) => m.diff)).toEqual([undefined, undefined]);
 	});
 
 	it('hides a secret in an edit in its diff, as in its input', () => {
 		const sessionKey = 'my-own-deploy-secret';
-		const { moves } = sessionMoves(
+		const { calls } = sessionPassages(
 			[
 				assistant([
 					tool('a', 'Edit', {
@@ -698,14 +739,14 @@ describe('sessionMoves gives an edit its diff', () => {
 			],
 			{ env: { DEPLOY_SECRET: sessionKey }, check: [] }
 		);
-		expect(shown(moves[0]?.diff)).toEqual([
+		expect(shown(calls[0]?.diff)).toEqual([
 			['-token = "[secret hidden: a GitHub token]"', '+token = "[secret hidden: $DEPLOY_SECRET]"']
 		]);
-		expect(shown(moves[1]?.diff)).toEqual([['-a', '+[secret hidden: an AWS access key id]']]);
-		expect(shown(moves[2]?.diff)).toEqual([
+		expect(shown(calls[1]?.diff)).toEqual([['-a', '+[secret hidden: an AWS access key id]']]);
+		expect(shown(calls[2]?.diff)).toEqual([
 			['+KEY=[secret hidden: $DEPLOY_SECRET]', '+[secret hidden: a private key]']
 		]);
-		const everything = JSON.stringify(moves);
+		const everything = JSON.stringify(calls);
 		for (const secret of [fake.github, fake.aws, sessionKey, 'BEGIN OPENSSH'])
 			expect(everything).not.toContain(secret);
 	});
@@ -725,10 +766,10 @@ const fake = {
 	].join('\n')
 };
 
-describe('sessionMoves hides secrets', () => {
+describe('sessionPassages hides secrets', () => {
 	const hidden = (what: string) => `[secret hidden: ${what}]`;
 
-	it('hides each known shape in a Move’s input, its result and its thinking, with a marker', () => {
+	it('hides each known shape in a Tool call’s input, its result and its thinking, and in the Coding agent’s words, with a marker', () => {
 		const shapes: [string, string][] = [
 			[fake.github, 'a GitHub token'],
 			[fake.githubPat, 'a GitHub token'],
@@ -738,30 +779,33 @@ describe('sessionMoves hides secrets', () => {
 			[fake.key, 'a private key']
 		];
 		for (const [secret, what] of shapes) {
-			const moves = movesOf([
-				assistant([
-					thinking(`It printed ${secret} there.`),
-					tool('a', 'Bash', { command: `echo ${secret}` })
-				]),
-				user([result('a', `token=${secret}\nok`)]),
-				assistant([text(`Found ${secret}.`)])
-			]);
-			const [call, words] = moves;
+			const found = sessionPassages(
+				[
+					assistant([
+						thinking(`It printed ${secret} there.`),
+						tool('a', 'Bash', { command: `echo ${secret}` })
+					]),
+					user([result('a', `token=${secret}\nok`)]),
+					assistant([text(`Found ${secret}.`)])
+				],
+				options
+			);
+			const [call] = found.calls;
 			expect(call?.thinking, what).toBe(`It printed ${hidden(what)} there.`);
-			expect(moveField(call as Move, 'command'), what).toBe(`echo ${hidden(what)}`);
+			expect(callField(call as ToolCall, 'command'), what).toBe(`echo ${hidden(what)}`);
 			expect(call?.target, what).toBe(`echo ${hidden(what)}`);
 			expect(call?.result, what).toBe(`token=${hidden(what)}\nok`);
-			expect(words?.input, what).toBe(`Found ${hidden(what)}.`);
-			expect(JSON.stringify(moves), what).not.toContain(secret);
+			expect(found.passages[1]?.words, what).toBe(`Found ${hidden(what)}.`);
+			expect(JSON.stringify(found), what).not.toContain(secret);
 		}
 	});
 
 	it('hides a private key block that has no end line to the end of its text', () => {
-		const [move] = movesOf([
+		const [call] = callsOf([
 			assistant([tool('a', 'Read', { file_path: 'id_rsa' })]),
 			user([result('a', 'before\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA')])
 		]);
-		expect(move?.result).toBe(`before\n${hidden('a private key')}`);
+		expect(call?.result).toBe(`before\n${hidden('a private key')}`);
 	});
 
 	it('hides the value of a secret-named variable wherever it appears, naming the variable', () => {
@@ -774,7 +818,7 @@ describe('sessionMoves hides secrets', () => {
 			// a known shape under a secret name is named by the variable
 			GH_TOKEN: fake.github
 		};
-		const { moves } = sessionMoves(
+		const { calls } = sessionPassages(
 			[
 				assistant([
 					thinking('The token is plain-value-1234.'),
@@ -786,12 +830,12 @@ describe('sessionMoves hides secrets', () => {
 			],
 			{ env, check: [] }
 		);
-		const [move] = moves;
-		expect(move?.thinking).toBe(`The token is ${hidden('$MY_SERVICE_TOKEN')}.`);
-		expect(moveField(move as Move, 'command')).toBe(
+		const [call] = calls;
+		expect(call?.thinking).toBe(`The token is ${hidden('$MY_SERVICE_TOKEN')}.`);
+		expect(callField(call as ToolCall, 'command')).toBe(
 			`curl -u me:${hidden('$DB_PASSWORD')} -H "x: ${hidden('$AZURE_DEVOPS_EXT_PAT')}" ${hidden('$api_key')}`
 		);
-		expect(move?.result).toBe(
+		expect(call?.result).toBe(
 			`${hidden('$CLIENT_SECRET')} ${hidden('$GH_TOKEN')} ${hidden('$MY_SERVICE_TOKEN')}`
 		);
 	});
@@ -806,25 +850,30 @@ describe('sessionMoves hides secrets', () => {
 			UNSET_KEY: undefined
 		};
 		const said = 'short12 /usr/local/bin:/usr/bin /work/app/src/x.ts /home/someone';
-		const { moves } = sessionMoves([assistant([text(said)])], { env, check: [] });
-		expect(moves[0]?.input).toBe(said);
+		const { passages } = sessionPassages([assistant([text(said)])], { env, check: [] });
+		expect(passages[0]?.words).toBe(said);
 	});
 
 	it('leaves the transcript lines it was given as they were', () => {
 		const lines = [assistant([text(`A ${fake.github}`)])];
 		const before = [...lines];
-		expect(movesOf(lines)[0]?.input).toBe(`A ${hidden('a GitHub token')}`);
+		expect(sessionPassages(lines, options).passages[0]?.words).toBe(
+			`A ${hidden('a GitHub token')}`
+		);
 		expect(lines).toEqual(before);
 	});
 });
 
-describe('moveText', () => {
+describe('callText and wordsText', () => {
 	const about = { session: 'sess-1', feature: '261', ticket: '266' };
 
-	it('gives a Move as text with its Session, Ticket, Feature and number, its secrets hidden as the page hides them', () => {
-		const { moves } = sessionMoves(
+	it('gives a Tool call as text with its Session, Ticket, Feature and number, its secrets hidden as the page hides them', () => {
+		const { calls, passages } = sessionPassages(
 			[
-				assistant([text('Building.')]),
+				assistant([text('Building.')], {
+					id: 'm1',
+					usage: { input_tokens: 900, output_tokens: 12 }
+				}),
 				assistant(
 					[
 						thinking(`Run it with ${fake.anthropic}.`),
@@ -838,12 +887,12 @@ describe('moveText', () => {
 			],
 			{ env: { SOME_KEY: 'plain-value-1234' }, check: [] }
 		);
-		const [words, command] = moves;
-		expect(moveText(command as Move, about)).toBe(
+		const [command] = calls;
+		expect(callText(command as ToolCall, about)).toBe(
 			[
-				'Move 2 of Session sess-1, Ticket #266 of Feature #261',
+				'Tool call 1 of Session sess-1, Ticket #266 of Feature #261',
 				'command (Bash): npm run build',
-				'errored · 2.4s · 1.2k in, 34 out',
+				'failed · 2.4s · 1.2k in, 34 out',
 				'',
 				'Thinking:',
 				'Run it with [secret hidden: an Anthropic key].',
@@ -856,21 +905,21 @@ describe('moveText', () => {
 				'KEY=[secret hidden: $SOME_KEY]'
 			].join('\n')
 		);
-		expect(moveText(words as Move, about)).toBe(
-			'Move 1 of Session sess-1, Ticket #266 of Feature #261\nwords: Building.\n\nBuilding.'
+		expect(wordsText(passages[0] as Passage, about)).toBe(
+			"Passage 1 of Session sess-1, Ticket #266 of Feature #261\nThe Coding agent's words\n900 in, 12 out\n\nBuilding."
 		);
 	});
 
 	it('names the Feature alone for a Session over the whole Feature, and neither where the ledger has no line', () => {
-		const [move] = movesOf([
+		const [call] = callsOf([
 			assistant([tool('a', 'Task', { description: 'Look', prompt: 'Where?' })])
 		]);
-		expect(moveText(move as Move, { ...about, ticket: null })).toBe(
-			'Move 1 of Session sess-1, Feature #261\nsubagent (Task): Look\ndone\n\nPrompt:\nWhere?\n\nAnswer:\nNothing came back.'
+		expect(callText(call as ToolCall, { ...about, ticket: null })).toBe(
+			'Tool call 1 of Session sess-1, Feature #261\nsubagent (Task): Look\ndone\n\nPrompt:\nWhere?\n\nAnswer:\nNothing came back.'
 		);
-		const other = movesOf([assistant([tool('b', 'TodoWrite', { todos: [] })])])[0] as Move;
-		expect(moveText(other, { session: 'sess-1', feature: null, ticket: null })).toBe(
-			'Move 1 of Session sess-1\nTodoWrite\ndone\n\nInput:\n{\n  "todos": []\n}\n\nResult:\nNothing came back.'
+		const other = callsOf([assistant([tool('b', 'TodoWrite', { todos: [] })])])[0] as ToolCall;
+		expect(callText(other, { session: 'sess-1', feature: null, ticket: null })).toBe(
+			'Tool call 1 of Session sess-1\nTodoWrite\ndone\n\nInput:\n{\n  "todos": []\n}\n\nResult:\nNothing came back.'
 		);
 	});
 });

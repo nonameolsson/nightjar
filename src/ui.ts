@@ -162,8 +162,8 @@ import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 import type { Env } from './git.js';
-import { sessionMoves, type MovesOptions } from './moves.js';
-import { MOVES_SCRIPT, movesHtml } from './ui-session.js';
+import { sessionPassages, type PassagesOptions } from './passages.js';
+import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -3080,30 +3080,30 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the whole Moves view, which replaces the one drawn; the selected Move, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest Move is selected and the page keeps to the end; the person selecting a Move (MOVES_SCRIPT's `move-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+// The Session page's own script: it follows a running Session. Each event brings the head again and the whole Transcript view, which replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (TRANSCRIPT_SCRIPT's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
 const SESSION_SCRIPT = `{
 const panels = document.getElementById('panels');
 const scroller = document.getElementById('scroll');
 const head = document.getElementById('session-head');
-const moves = document.getElementById('session-moves');
+const view = document.getElementById('session-view');
 const bar = document.getElementById('follow-bar');
 const said = document.getElementById('follow-said');
 let shown = head.innerHTML;
-let drawn = moves.innerHTML;
+let drawn = view.innerHTML;
 let ended = false;
-// an address that names a Move is the person's choice: the page opens there, paused
-let following = !/^#move-\\d+$/.test(location.hash);
+// an address that names a line is the person's choice: the page opens there, paused
+let following = !/^#(passage|call)-\\d+$/.test(location.hash);
 // the box that scrolls: the region, or the page itself where the region does not (a short or narrow window)
 const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : document.scrollingElement);
 const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
 const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
-const lines = () => Array.from(moves.querySelectorAll('.mv-list a[data-move]'));
-const newest = () => { const all = lines(); return all.length === 0 ? null : all[all.length - 1].dataset.move; };
-const selected = () => { const on = lines().find((a) => a.getAttribute('aria-current') === 'true'); return on ? on.dataset.move : null; };
-// the Moves script selects it, as the page's choice and not the person's
-const pick = (n) => { if (n !== null) panels.dispatchEvent(new CustomEvent('moves-drawn', { detail: n })); };
+const lines = () => Array.from(view.querySelectorAll('.tx-list a[data-at]'));
+const newest = () => { const all = lines(); return all.length === 0 ? null : all[all.length - 1].dataset.at; };
+const selected = () => { const on = lines().find((a) => a.getAttribute('aria-current') === 'true'); return on ? on.dataset.at : null; };
+// the Transcript's script selects it, as the page's choice and not the person's
+const pick = (at) => { if (at !== null) panels.dispatchEvent(new CustomEvent('transcript-drawn', { detail: at })); };
 const tell = () => {
-	said.textContent = following ? 'Following the newest Move.' : 'Paused. Follow goes back to the newest Move.';
+	said.textContent = following ? 'Following the end of the Transcript.' : 'Paused. Follow goes back to the end of the Transcript.';
 };
 const follow = () => {
 	following = true;
@@ -3116,10 +3116,10 @@ const pause = () => {
 	following = false;
 	tell();
 };
-panels.addEventListener('move-chosen', pause);
+panels.addEventListener('line-chosen', pause);
 document.getElementById('follow').addEventListener('click', () => {
-	// the address no longer names the Move the person chose
-	if (/^#move-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+	// the address no longer names the line the person chose
+	if (/^#(passage|call)-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
 	follow();
 });
 // scrolling up, away from the end, pauses; the page's own move to the end goes down and does not
@@ -3131,31 +3131,31 @@ const scrolled = () => {
 };
 scroller.addEventListener('scroll', scrolled);
 addEventListener('scroll', scrolled);
-// what has focus inside the Moves, as a selector that finds it again in the view drawn next
+// what has focus inside the Transcript, as a selector that finds it again in the view drawn next
 const focusKey = (el) => {
-	if (!el || !moves.contains(el)) return null;
-	if (el.id === 'move-pane') return '#move-pane';
-	if (el.matches('.mv-list a[data-move]')) return '.mv-list a[data-move="' + el.dataset.move + '"]';
+	if (!el || !view.contains(el)) return null;
+	if (el.id === 'tx-pane') return '#tx-pane';
+	if (el.matches('.tx-list a[data-at]')) return '.tx-list a[data-at="' + el.dataset.at + '"]';
 	if (el.matches('a[data-jump]')) return 'a[data-jump="' + el.dataset.jump + '"]';
 	if (el.matches('summary') && el.parentNode.dataset.key) return 'details[data-key="' + el.parentNode.dataset.key + '"] > summary';
-	const detail = el.closest('.mv-detail');
-	if (detail && el.matches('[data-copy-move]')) return '.mv-detail[data-move="' + detail.dataset.move + '"] [data-copy-move]';
+	const detail = el.closest('.tx-detail');
+	if (detail && el.matches('[data-copy-line]')) return '.tx-detail[data-at="' + detail.dataset.at + '"] [data-copy-line]';
 	return null;
 };
-const redraw = (view) => {
-	const opened = Array.from(moves.querySelectorAll('details[open]')).map((d) => d.dataset.key);
+const redraw = (html) => {
+	const opened = Array.from(view.querySelectorAll('details[open]')).map((d) => d.dataset.key);
 	const was = selected();
-	const pane = document.getElementById('move-pane');
+	const pane = document.getElementById('tx-pane');
 	const read = pane ? pane.scrollTop : 0;
 	const back = focusKey(document.activeElement);
-	moves.innerHTML = view;
-	drawn = view;
-	for (const d of moves.querySelectorAll('details[data-key]')) if (opened.includes(d.dataset.key)) d.open = true;
-	const n = following ? newest() : was;
-	pick(n);
-	const now = document.getElementById('move-pane');
-	if (now && n !== null && n === was) now.scrollTop = read;
-	const again = back === null ? null : moves.querySelector(back);
+	view.innerHTML = html;
+	drawn = html;
+	for (const d of view.querySelectorAll('details[data-key]')) if (opened.includes(d.dataset.key)) d.open = true;
+	const at = following ? newest() : was;
+	pick(at);
+	const now = document.getElementById('tx-pane');
+	if (now && at !== null && at === was) now.scrollTop = read;
+	const again = back === null ? null : view.querySelector(back);
 	if (again) again.focus({ preventScroll: true });
 	if (following) toEnd();
 };
@@ -3168,8 +3168,9 @@ const listen = () => {
 		if (got.done) {
 			ended = true;
 			source.close();
-			// an ended Session has nothing more to follow
+			// an ended Session has nothing more to follow, and no Passage the Coding agent is on
 			bar.hidden = true;
+			view.classList.remove('live');
 		}
 	};
 	// a dropped stream is asked for again, and brings the whole view
@@ -3359,44 +3360,44 @@ function sessionHead(session: SessionView, links: Links, live: boolean): string 
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }
 
-// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), and `moves` what its Moves are read with.
+// How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), and `passages` what its Passages are read with.
 export interface SessionPageOptions {
 	readonly live?: boolean;
 	readonly copy?: string | null;
-	readonly moves?: MovesOptions;
+	readonly passages?: PassagesOptions;
 }
 
-// The Session as its Moves: the timeline and the pane, which a running Session's page draws again on each push.
-const sessionMovesHtml = (session: SessionView, moves: MovesOptions) =>
-	movesHtml(sessionMoves(session.transcript, moves), session.runs, session.id);
+// The Session's Transcript: the timeline and the pane, which a running Session's page draws again on each push.
+const sessionView = (session: SessionView, passages: PassagesOptions) =>
+	transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id);
 
-// Follow, under the Moves of a running Session and kept in view as the page scrolls: it says whether the page follows the newest Move, and brings it back to following once paused.
+// Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR =
-	'<p class="mv-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the newest Move.</span></p>';
+	'<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>';
 
-// `/sessions/<id>`: what the ledger says of the Session, and the Session as its Moves. A live Session's page opens its own events, which bring the head and the Moves again as the transcript grows, and follows the newest Move.
+// `/sessions/<id>`: what the ledger says of the Session, and its Transcript as Passages. A live Session's page opens its own events, which bring the head and the Transcript again as it grows, and follows its end.
 export function sessionPage(
 	session: SessionView,
 	links: Links = NO_LINKS,
-	{ live = false, copy = null, moves = { env: {}, check: [] } }: SessionPageOptions = {}
+	{ live = false, copy = null, passages = { env: {}, check: [] } }: SessionPageOptions = {}
 ): string {
 	const open =
 		copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`;
 	const head = sessionHead(session, links, live);
-	const view = sessionMovesHtml(session, moves);
+	const view = sessionView(session, passages);
 	if (!live)
 		return sessionShell(
 			`nightjar: Session ${session.id}`,
 			`${head}${open}${view}`,
 			links,
-			MOVES_SCRIPT
+			TRANSCRIPT_SCRIPT
 		);
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
-		`<div id="session-head">${head}</div>${open}<div id="session-moves">${view}</div>${FOLLOW_BAR}`,
+		`<div id="session-head">${head}</div>${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`,
 		links,
-		{ events: `/sessions/${session.id}/events`, scripts: [MOVES_SCRIPT, SESSION_SCRIPT] }
+		{ events: `/sessions/${session.id}/events`, scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT] }
 	);
 }
 
@@ -3410,7 +3411,7 @@ function checkCommands(root: string): string[] {
 	}
 }
 
-// What one event of a followed Session brings: its head, its whole Moves view (a new Move can change a fold or a loop already drawn), and whether the Session has ended, after which nothing more is sent.
+// What one event of a followed Session brings: its head, its whole Transcript view (a new Tool call can change a fold or a loop already drawn), and whether the Session has ended, after which nothing more is sent.
 export interface SessionUpdate {
 	readonly head: string;
 	readonly view: string;
@@ -3421,7 +3422,7 @@ export interface SessionUpdate {
 export function sessionUpdate(
 	followed: Followed | null,
 	links: Links = NO_LINKS,
-	moves: MovesOptions = { env: {}, check: [] }
+	passages: PassagesOptions = { env: {}, check: [] }
 ): SessionUpdate {
 	if (followed === null) {
 		return {
@@ -3433,7 +3434,7 @@ export function sessionUpdate(
 	const live = followed.state === 'going';
 	return {
 		head: sessionHead(followed.session, links, live),
-		view: sessionMovesHtml(followed.session, moves),
+		view: sessionView(followed.session, passages),
 		done: !live
 	};
 }
@@ -3979,12 +3980,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 		}
 	};
-	// The Moves are read with the machine's environment, whose secrets they hide, and the repo's check commands.
-	const movesOptions = (at: string): MovesOptions => ({
+	// The Passages are read with the machine's environment, whose secrets they hide, and the repo's check commands.
+	const passagesOptions = (at: string): PassagesOptions => ({
 		env: o.env ?? process.env,
 		check: checkCommands(at)
 	});
-	// A followed Session's stream: its head and whole Moves view as the transcript grows, sent only when they change, and then nothing once the ledger has its line or the run has stopped. Each stream says when it is over, so its key is its own.
+	// A followed Session's stream: its head and whole Transcript view as it grows, sent only when they change, and then nothing once the ledger has its line or the run has stopped. Each stream says when it is over, so its key is its own.
 	let followers = 0;
 	// the links of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
 	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
@@ -3995,11 +3996,11 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		let cursor: FollowCursor | null = null;
 		let previous = '';
 		let done = false;
-		const moves = movesOptions(at);
+		const passages = passagesOptions(at);
 		const render = () => {
 			if (done) return previous;
 			const followed = followSession(at, id, cursor, pidIsAlive);
-			const update = sessionUpdate(followed, linksAt(at), moves);
+			const update = sessionUpdate(followed, linksAt(at), passages);
 			if (followed !== null) cursor = followed.cursor;
 			done = update.done;
 			previous = JSON.stringify(update);
@@ -4244,7 +4245,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				page = sessionPage(followed.session, links, {
 					live,
 					copy: copyCommandForSession(at, followed.session),
-					moves: movesOptions(at)
+					passages: passagesOptions(at)
 				});
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {

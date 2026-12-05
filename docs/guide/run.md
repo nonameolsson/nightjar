@@ -78,7 +78,7 @@ Each Ticket may spend up to $15 and 60 minutes. A whole day in one repo is cappe
 nightjar logbook 42
 ```
 
-prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
+prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript. A Session's page shows its Transcript as Passages, the Coding agent's words and then its Tool calls, with a jump to the first failed Tool call and to any loop it went round; select a line to read it whole beside the timeline.
 
 More detail: [README: Run](../../README.md#run), [README: What you get](../../README.md#what-you-get) and [README: Limits](../../README.md#limits).
 

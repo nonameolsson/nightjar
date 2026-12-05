@@ -202,7 +202,7 @@ export interface SessionView {
 	readonly runs: readonly SessionRun[];
 	// the Coding agent's text, each Tool call, and each tool result
 	readonly lines: readonly SessionLine[];
-	// the transcript's lines as written, which the page reads as Moves
+	// the Transcript's lines as written, which the page reads as Passages
 	readonly transcript: readonly string[];
 }
 
