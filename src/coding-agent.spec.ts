@@ -21,7 +21,7 @@ import {
 	type Settled
 } from './session.js';
 import { pauseWords } from './limit.js';
-import { RETRO_SCHEMA } from './prompt.js';
+import { CUT_PROMPT, RETRO_SCHEMA } from './prompt.js';
 import {
 	BUILD_TOOLS,
 	REVIEW_TOOLS,
@@ -131,6 +131,20 @@ describe('a build', () => {
 			fakeSession(done({ outcome: 'built', summary: 'Built it' })).session
 		).build(buildRequest());
 		expect(none).not.toHaveProperty('models');
+	});
+
+	it('resumes a Session the usage limit cut off, saying only to go on, under the build’s settings, schema and budget', async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		const got = await codingAgent(SETUP, session).build({ ...buildRequest(), cut: 'cut-1' });
+		const req = sent[0];
+		expect(req?.resume).toBe('cut-1');
+		expect(req?.sessionId).toBe('cut-1');
+		expect(req?.prompt).toBe(CUT_PROMPT);
+		expect(req?.log).toBe('/repo/.factory/logs/cut-1.jsonl');
+		expect(req?.tools).toEqual(BUILD_TOOLS);
+		expect(req?.budgetUsd).toBe(15);
+		expect(sessionArgs(req as SessionRequest)).toContain('--resume');
+		expect(got).toMatchObject({ kind: 'built', summary: 'Built it', sessionId: 'cut-1' });
 	});
 
 	it('starts a new Session in the worktree on the Ticket, with the build tools and settings', async () => {

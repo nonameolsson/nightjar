@@ -8674,13 +8674,13 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 				const run = { ...deps(world), say: (l: string) => said.push(l), pauseMs: HALF_HOUR };
 				await buildFeature(run, setup(world), '1');
 
-				const work = { feature: '1', ticket: '2', kept: false };
+				const work = { feature: '1', ticket: '2', kept: true };
 				const words = pauseWords({ ...limit, reset, work }, NOW);
 				expect(words).toContain("Claude's five-hour usage limit was reached");
 				expect(words).toContain("your Claude login's");
 				expect(words).toContain('your own use of Claude spends against it too');
 				expect(words).toContain('Feature #1, Ticket #2');
-				expect(words).toContain('set aside');
+				expect(words).toContain('its work is kept');
 				expect(said).toContain(`paused: ${words}`);
 				expect(headlineOf(world.tracker.note('1'))).toBe(
 					`**Paused** until ${untilText(reset)}: ${words}`
@@ -8703,7 +8703,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 				world.settle = (req) => (req.kind === 'build' ? cutOff() : undefined);
 				const got = await buildFeature(deps(world), setup(world), '1');
 
-				const work = { feature: '1', ticket: '2', kept: false };
+				const work = { feature: '1', ticket: '2', kept: true };
 				expect(got).toEqual({
 					kind: 'paused',
 					why: pauseWords({ ...limit, reset, work }, NOW),
@@ -9315,5 +9315,242 @@ describe('Quick rounds', () => {
 				{ step: 'feedback', outcome: 'quick round 1' }
 			]);
 		});
+	});
+});
+
+describe('a Session the usage limit cut off is resumed after the reset', () => {
+	const NOW = new Date(2026, 9, 30, 9);
+	const limit = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+	// the usage limit cutting a running Session off, after it spent $1.50
+	const usageCut = (sessionId: string): Ending => ({
+		kind: 'paused',
+		why: 'made by the Coding agent',
+		resetsAt: (NOW.getTime() + 3 * 3_600_000) / 1000,
+		limit,
+		sessionId,
+		costUsd: 1.5
+	});
+	// one run's seams, its Sessions named after the run, so the second run's are told apart from the first's
+	const runOf = (world: World, name: string): Deps => {
+		let n = 0;
+		return { ...deps(world), newId: () => `${name}-${String((n += 1))}` };
+	};
+	const ofSession = (world: World, session: string) =>
+		(world.logbook.read('1') ?? []).filter((e) => e.session === session).map((e) => e.kind);
+	const ticketCommitted = (world: World, id: string) =>
+		world.trees.messages(tree()).some((m) => m.includes(`Factory-Ticket: #${id}`));
+
+	// the first run, cut off in Ticket #2's build
+	async function cutInBuild(world: World) {
+		world.settle = (req) => {
+			if (req.kind !== 'build' || req.ticket.id !== '2' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'ticket-2.txt');
+			return usageCut(req.sessionId);
+		};
+		const got = await buildFeature(runOf(world, 'a'), setup(world), '1');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+		return got;
+	}
+
+	it("leaves the Ticket's worktree as it was, and says its work is kept", async () => {
+		const world = makeWorld();
+		const got = await cutInBuild(world);
+
+		expect(got).toMatchObject({ kind: 'paused', work: { feature: '1', ticket: '2', kept: true } });
+		expect(left(world)).toEqual(['ticket-2.txt']);
+		expect(world.trees.sides.size).toBe(0);
+		expect(loggedOf(world, 'thrownAway')).toEqual([]);
+	});
+
+	it('resumes that Session as the Ticket’s, under what is left of its cap, and builds the Ticket', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		const [resumed] = askedOf(world, 'build');
+		expect(resumed).toMatchObject({
+			sessionId: 'a-1',
+			cut: 'a-1',
+			budgetUsd: LIMITS.ticketUsd - 1.5
+		});
+		expect(ticketCommitted(world, '2')).toBe(true);
+		expect(ticketCommitted(world, '3')).toBe(true);
+		expect(world.trees.sides.size).toBe(0);
+		expect(ledger(world).filter((e) => e.session === 'a-1')).toMatchObject([
+			{ ticket: '2', step: 'build', outcome: expect.stringMatching(/^paused: /) as unknown },
+			{ ticket: '2', step: 'build', outcome: 'built' }
+		]);
+	});
+
+	it('shows the Pause in the Logbook between the two halves of the Session', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		const kinds = ofSession(world, 'a-1');
+		const paused = kinds.indexOf('paused');
+		expect(paused).toBeGreaterThanOrEqual(0);
+		expect(kinds.indexOf('sessionResumed')).toBeGreaterThan(paused);
+	});
+
+	it('resumes a fix round the limit cut off, spending no fix round, retry or attempt for it', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		world.settle = (req) =>
+			req.kind === 'fix' && req.round === 1 ? usageCut(req.resume) : undefined;
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(left(world)).toEqual(['ticket-2.txt']);
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(askedOf(world, 'build')[0]).toMatchObject({ sessionId: 'a-1', cut: 'a-1' });
+		// the cut round was round 1 of 3, so the rounds go on at 2
+		expect(askedOf(world, 'fix').map((f) => [f.resume, f.round])).toEqual([
+			['a-1', 2],
+			['a-1', 3]
+		]);
+		expect(world.tries).toEqual({});
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('resumes a Quick round the limit cut off, going on from the Quick rounds before it', async () => {
+		const world = makeWorld();
+		world.quickOk = [false, false, false];
+		world.settle = (req) =>
+			req.kind === 'fix' && req.quick !== undefined && req.round === 1
+				? usageCut(req.resume)
+				: undefined;
+		await buildFeature(runOf(world, 'a'), quickSetup(world), '1');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), quickSetup(world), '1');
+		expect(askedOf(world, 'build')[0]).toMatchObject({ sessionId: 'a-1', cut: 'a-1' });
+		expect(askedOf(world, 'fix')[0]).toMatchObject({
+			resume: 'a-1',
+			round: 2,
+			quick: QUICK
+		});
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('throws the work onto an attempt branch and builds the Ticket again when the Session can no longer be resumed', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		world.goneSessions.add('a-1');
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		const [build] = askedOf(world, 'build');
+		expect(build?.cut).toBeUndefined();
+		expect(build?.sessionId).toBe('b-1');
+		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
+			'ticket-2.txt'
+		]);
+		expect(loggedOf(world, 'thrownAway')).toContainEqual(
+			expect.objectContaining({
+				ticket: '2',
+				session: 'a-1',
+				why: expect.stringContaining('can no longer be resumed') as unknown
+			})
+		);
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('throws the work away when the Ticket it was cut on is no longer the next to build', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		const ticket = world.tracker.items.get('2');
+		if (ticket) world.tracker.items.set('2', { ...ticket, signals: [] });
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(askedOf(world, 'build').filter((r) => r.cut !== undefined)).toEqual([]);
+		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
+			'ticket-2.txt'
+		]);
+	});
+
+	it('resumes a Step round the limit cut off, in place of a new Session for the Step', async () => {
+		const world = makeWorld();
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		const flow: WorkflowConfig = {
+			steps: [{ name: 'critique', prompt: '/critique', point: 'afterAllTickets' }]
+		};
+		const s = setup(world, { workflows: { w: flow } });
+		world.settle = (req) => {
+			if (req.kind !== 'step' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'critique.txt');
+			return usageCut(req.sessionId);
+		};
+		const first = await buildFeature(runOf(world, 'a'), s, '1');
+		expect(first).toMatchObject({ kind: 'pull', pause: { work: { kept: true } } });
+		expect(left(world)).toEqual(['critique.txt']);
+		const cutSession = askedOf(world, 'step')[0]?.sessionId;
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), s, '1');
+		expect(askedOf(world, 'build')).toEqual([]);
+		expect(askedOf(world, 'step')).toMatchObject([{ sessionId: cutSession, cut: cutSession }]);
+		expect(world.trees.messages(tree())[0]).toContain('w/critique');
+		expect(left(world)).toEqual([]);
+	});
+
+	it('resumes a Review round the limit cut off, with no Review before it', async () => {
+		const world = makeWorld();
+		let reviews = 0;
+		world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+		world.settle = (req) => {
+			if (req.kind !== 'reviewRound' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'review-fix.txt');
+			return usageCut(req.sessionId);
+		};
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(left(world)).toEqual(['review-fix.txt']);
+		const [round] = askedOf(world, 'reviewRound');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(world.asked.map((r) => r.kind)).toEqual(['reviewRound', 'review']);
+		expect(askedOf(world, 'reviewRound')[0]).toMatchObject({
+			sessionId: round?.sessionId,
+			cut: round?.sessionId,
+			issues: round?.issues
+		});
+		expect(world.trees.messages(tree())[0]).toContain('Factory-Review');
+	});
+
+	it('resumes a Feedback round the limit cut off, answering the same feedback', async () => {
+		const world = makeWorld();
+		const d = runOf(world, 'a');
+		await buildFeature(d, setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		const id = world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true
+		});
+		world.settle = (req) => {
+			if (req.kind !== 'feedback' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'feedback-fix.txt');
+			return usageCut(req.sessionId);
+		};
+		await buildFeature(d, setup(world), '1');
+		expect(left(world)).toEqual(['feedback-fix.txt']);
+		const [round] = askedOf(world, 'feedback');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(askedOf(world, 'feedback')).toMatchObject([
+			{ sessionId: round?.sessionId, cut: round?.sessionId }
+		]);
+		expect(world.trees.messages(tree())[0]).toContain(`Factory-Feedback: ${id}`);
 	});
 });

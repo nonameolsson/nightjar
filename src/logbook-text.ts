@@ -119,6 +119,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'paused':
 			return { line: `Paused${why(entry.why)}` };
+		case 'sessionResumed':
+			return {
+				line: 'Session resumed after the usage limit reset, its work as the Pause left it'
+			};
 		case 'feedbackRound': {
 			const commit = entry.commit === undefined ? '' : ` in commit ${entry.commit}`;
 			const line = `Feedback round ${FEEDBACK_END[entry.end]}${commit}${why(entry.why)}: ${String(entry.answered.length)} answered, ${String(entry.left.length)} left`;

@@ -43,6 +43,7 @@ import {
 } from './feedback-round.js';
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
+import { cutState, cutText, keepsWork, readCut, type Cut, type CutState } from './cut.js';
 import {
 	DAILY_LIMIT,
 	isoOf,
@@ -581,7 +582,8 @@ async function startFeature(
 		base?.branch ?? setup.baseBranch,
 		setup.env
 	);
-	await catchUpMerged(deps, tree, id);
+	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
+	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -898,6 +900,10 @@ class FeatureRun {
 	private readonly signals: FeatureSignals;
 	// the Ticket a pause cut off, whose work was set aside; none when the pause came between Tickets or in a round that is no Ticket's
 	private cutOff: ItemId | null = null;
+	// the Session a run before kept when the usage limit cut it off, which this build resumes in place of the Session it would start for that piece of work; null once taken, thrown away, or when there was none
+	private held: Cut | null = null;
+	// the Session the usage limit cut off in this run, kept for the next build, and its Ticket when it was a Ticket's
+	private kept: { readonly session: string; readonly ticket: ItemId | null } | null = null;
 
 	constructor(
 		private readonly deps: Deps,
@@ -951,7 +957,19 @@ class FeatureRun {
 		const first = await this.runPreflight();
 		if (first.kind === 'preflight') return this.stopForPreflight(first.answer);
 		let last: Step = first;
-		while (last.kind === 'next' && !this.aborted) {
+		// a Session a run before kept takes the build straight to its piece of work: what came before it in that run is done or was tried
+		const held = await this.takeHeld();
+		const at = held?.work === 'step' && held.ticket === null ? 'allSteps' : (held?.work ?? null);
+		if (held?.work === 'step' && held.ticket !== null && last.kind === 'next' && !this.aborted) {
+			// an afterEachTicket Step runs after its Ticket's commit, so no Ticket the loop builds reaches it
+			const after = this.tickets.find((t) => t.id === held.ticket) ?? null;
+			if (this.steps !== null && after !== null) last = await this.runSteps(this.steps, after);
+			if (last.kind === 'next' && this.held !== null) {
+				await this.dropHeld('its Step did not run again');
+			}
+		}
+		const later = at === 'allSteps' || at === 'feedback' || at === 'reviewRound';
+		while (!later && last.kind === 'next' && !this.aborted) {
 			const paused = this.dailyPause();
 			if (paused !== null) {
 				last = { kind: 'paused', why: paused, limit: DAILY_LIMIT };
@@ -960,17 +978,99 @@ class FeatureRun {
 			const ticket = nextTicket(this.tickets, this.built);
 			if (ticket === null) break;
 			last = await this.buildTicket(ticket);
-			// a Ticket the pause cut off has had its work set aside by now
-			if (last.kind === 'paused') this.cutOff = ticket.id;
+			// a Ticket the pause cut off has had its work set aside by now, unless the usage limit cut its Session off and it was kept
+			if (last.kind === 'paused' && this.kept?.ticket !== ticket.id) this.cutOff = ticket.id;
 			if (last.kind === 'next') last = this.repeated(ticket, last);
 		}
 		// the Steps of "all Tickets" run on a Feature whose Tickets are all built
 		const whole = this.built.size > 0 && waiting(this.tickets, this.built).length === 0;
-		if (last.kind === 'next' && !this.aborted && whole && this.steps !== null) {
+		const stepsDue = at !== 'feedback' && at !== 'reviewRound';
+		if (last.kind === 'next' && !this.aborted && whole && this.steps !== null && stepsDue) {
 			last = await this.runSteps(this.steps, null);
 		}
-		if (last.kind === 'next' && !this.aborted) last = await this.answerFeedback();
+		if (at === 'allSteps' && last.kind === 'next' && this.held !== null) {
+			await this.dropHeld('its Step did not run again');
+		}
+		if (last.kind === 'next' && !this.aborted && at !== 'reviewRound') {
+			last = await this.answerFeedback();
+			if (at === 'feedback' && last.kind === 'next' && this.held !== null) {
+				await this.dropHeld('its pull request has no feedback left to answer');
+			}
+		}
 		return this.finish(last);
+	}
+
+	// The Session a run before kept when the usage limit cut it off, held for this build to resume. One this build cannot resume is thrown away first, onto an attempt branch, so its work never joins another's: its note cannot be read, the Coding agent no longer has the Session on this machine, or its piece of work is not where the build goes next.
+	private async takeHeld(): Promise<Cut | null> {
+		const text = await this.tree.cutNote();
+		if (text === null) return null;
+		const cut = readCut(text);
+		this.held = cut;
+		if (cut === null) {
+			await this.dropHeld('its note could not be read', 'cut');
+			return null;
+		}
+		const unbuilt = nextTicket(this.tickets, this.built);
+		const whole = this.built.size > 0 && waiting(this.tickets, this.built).length === 0;
+		const reached = (() => {
+			switch (cut.work) {
+				case 'ticket':
+					return unbuilt?.id === cut.ticket;
+				case 'step':
+					return this.steps !== null && (cut.ticket === null ? whole : this.built.has(cut.ticket));
+				case 'feedback':
+					return true;
+				case 'reviewRound':
+					return whole && this.setup.review?.enabled !== false;
+			}
+		})();
+		if (!this.deps.sessionExists(cut.session)) {
+			await this.dropHeld('its Session can no longer be resumed on this machine');
+		} else if (!reached) {
+			await this.dropHeld('its piece of work is no longer where the build goes next');
+		}
+		return this.held;
+	}
+
+	// The held Session, for the piece of work `of` matches, taken: its note is removed, and the Logbook says it goes on. Null when the build holds none for it.
+	private async resuming(of: (cut: Cut) => boolean): Promise<Cut | null> {
+		const cut = this.held;
+		if (cut === null || !of(cut)) return null;
+		this.held = null;
+		await this.tree.writeCutNote(null);
+		this.note({
+			kind: 'sessionResumed',
+			session: cut.session,
+			...(cut.ticket === null ? {} : { ticket: cut.ticket })
+		});
+		return cut;
+	}
+
+	// A held Session this build will not resume: what it left goes onto an attempt branch, which the Logbook names with why, and the piece of work runs again from its start.
+	private async dropHeld(why: string, name?: string): Promise<void> {
+		const cut = this.held;
+		this.held = null;
+		const attempt = name ?? cut?.ticket ?? cut?.work ?? 'cut';
+		const head = await this.tree.head();
+		const side = await this.tree.discard(head, attempt);
+		const said = `the Session the usage limit cut off was not resumed: ${why}`;
+		if (side !== null) {
+			this.note({
+				kind: 'thrownAway',
+				branch: side,
+				why: said,
+				...(cut === null ? {} : { session: cut.session }),
+				...(cut === null || cut.ticket === null ? {} : { ticket: cut.ticket })
+			});
+		}
+		this.deps.say(`${hash(this.feature.id)}: ${said}`);
+		await this.tree.writeCutNote(null);
+	}
+
+	// Keeps a Session the usage limit cut off: the work it left stays in the worktree as it is, and the note beside it tells the next build to resume it.
+	private async keepCut(cut: Cut): Promise<void> {
+		await this.tree.writeCutNote(cutText(cut));
+		this.kept = { session: cut.session, ticket: cut.work === 'ticket' ? cut.ticket : null };
 	}
 
 	// The Preflight, when factory.json switches it on, before the Feature's first Ticket: a rebuild with a Ticket built on the branch goes straight to building. The day's limit holds it as it holds any Session. It fails open: one that gives no answer lets the build go on, and the run's Status note line and pull request say why. Questions and out of reach stop the build: the run says which, for `stopForPreflight`.
@@ -1070,6 +1170,8 @@ class FeatureRun {
 			log: (entry) => this.log(entry),
 			note: this.note,
 			building: (session) => this.building(null, 'feedback', session, NO_ROUND),
+			resume: () => this.resuming((c) => c.work === 'feedback'),
+			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
 			...(this.started === undefined ? {} : { asked: this.started.asked })
 		});
 		switch (end.kind) {
@@ -1171,7 +1273,14 @@ class FeatureRun {
 				this.building(ticket, 'step', session, rounds, attempt),
 			dailyPause: () => this.dailyPause(),
 			allowance: allowanceOf(this.deps),
-			aborted: () => this.aborted
+			aborted: () => this.aborted,
+			heldStep: () => (this.held?.work === 'step' ? (this.held.step?.key ?? null) : null),
+			resume: async (key) => {
+				const cut = await this.resuming((c) => c.work === 'step' && c.step?.key === key);
+				return cut?.step === undefined ? null : { ...cutState(cut), round: cut.step.round };
+			},
+			keep: (key, after, { round, ...state }) =>
+				this.keepCut({ work: 'step', ticket: after, ...state, step: { key, round } })
 		});
 	}
 
@@ -1335,15 +1444,22 @@ class FeatureRun {
 			round: questionRounds(ticketComments) + 1,
 			rounds: this.setup.limits.questionRounds + 1
 		};
+		// the Session the usage limit cut off on this Ticket, in its build, a Quick round or a fix round: it goes on as the Ticket's Session, under what is left of the Ticket's cap
+		const resumed = await this.resuming((c) => c.work === 'ticket' && c.ticket === ticket.id);
+		const cap = this.setup.limits.ticketUsd;
+		// a try of a resumed Session that fails for a passing reason starts again from the work the cut left
+		const mark = resumed === null ? null : await this.tree.snapshot();
 		const { outcome: got, earlierUsd } = await retryPassing<BuildOutcome>({
-			budgetUsd: this.setup.limits.ticketUsd,
+			budgetUsd: resumed === null ? cap : allowanceOf(this.deps)(cap, resumed.spent).usd,
 			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
-			reset: () => this.tree.revert(before),
+			reset: () => (mark === null ? this.tree.revert(before) : this.tree.restore(mark)),
 			sleep: this.deps.sleep,
 			signal: this.setup.signal,
 			run: (budgetUsd, attempt) => {
-				const sessionId = this.deps.newId();
-				this.deps.say(`${hash(ticket.id)} ${ticket.title}: session ${sessionId}`);
+				const sessionId = resumed?.session ?? this.deps.newId();
+				this.deps.say(
+					`${hash(ticket.id)} ${ticket.title}: ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`
+				);
 				this.building(ticket.id, 'build', sessionId, rounds, attempt);
 				return this.deps.codingAgent.build({
 					kind: 'build',
@@ -1356,6 +1472,7 @@ class FeatureRun {
 					built: this.tickets.filter((t) => this.built.has(t.id)),
 					...(workflow === null ? {} : { workflow }),
 					...this.output,
+					...(resumed === null ? {} : { cut: resumed.session }),
 					budgetUsd
 				});
 			},
@@ -1390,10 +1507,25 @@ class FeatureRun {
 				this.log({ ...entry, outcome: 'stopped by a person' });
 				await this.throwAway(before, ticket.id, STOPPED);
 				return { kind: 'aborted' };
-			case 'paused':
-				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
+			case 'paused': {
+				const halt = { kind: 'paused' as const, why: got.why, ...resetOf(got) };
+				if (keepsWork(halt, resumed !== null)) {
+					await this.keepCut({
+						work: 'ticket',
+						ticket: ticket.id,
+						session: sessionId,
+						spent: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
+						rounds: resumed?.rounds ?? 0,
+						quickRounds: resumed?.quickRounds ?? 0,
+						summaries: resumed?.summaries ?? [],
+						...(resumed?.test === undefined ? {} : { test: resumed.test })
+					});
+				} else {
+					await this.throwAway(before, ticket.id, `paused: ${got.why}`);
+				}
 				this.log({ ...entry, outcome: `paused: ${got.why}` });
-				return { kind: 'paused', why: got.why, ...resetOf(got) };
+				return halt;
+			}
 			case 'failed': {
 				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
 				if (got.failure === 'lasting') this.lastFailure = got.why;
@@ -1419,16 +1551,19 @@ class FeatureRun {
 				await this.askAbout(ticket, before, got.questions, round, sessionId);
 				return NEXT;
 			}
-			case 'built':
+			case 'built': {
 				this.log({ ...entry, outcome: 'built' });
-				return this.checkAndCommit(
-					ticket,
-					before,
+				const test = got.test ?? resumed?.test;
+				return this.checkAndCommit(ticket, before, {
 					sessionId,
-					got.summary,
-					got.costUsd + earlierUsd,
-					got.test
-				);
+					summaries: [...(resumed?.summaries ?? []), got.summary],
+					cost: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
+					...(test === undefined ? {} : { test }),
+					...(resumed === null
+						? {}
+						: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
+				});
+			}
 		}
 	}
 
@@ -1471,28 +1606,47 @@ class FeatureRun {
 		);
 	}
 
-	// The quick command and its Quick rounds while it fails, the repo's check, the fix rounds while it fails, and the Ticket's one commit.
+	// The quick command and its Quick rounds while it fails, the repo's check, the fix rounds while it fails, and the Ticket's one commit. `summaries` are its Session's, before a cut too; `cost` is what the Ticket spent so far; `resumed` the rounds that began before a cut its Session was resumed from.
 	private async checkAndCommit(
 		ticket: Ticket,
 		before: string,
-		sessionId: string,
-		built: string,
-		cost: number,
-		test?: string
+		o: {
+			readonly sessionId: string;
+			readonly summaries: readonly string[];
+			readonly cost: number;
+			readonly test?: string;
+			readonly resumed?: FixWork['resumed'];
+		}
 	): Promise<Step> {
+		const { sessionId, test } = o;
 		// the quick command and its Quick rounds, then the check, come first in the fix rounds' own hands, as after every Session
 		const fixed = await this.fixUntilGreen({
 			ticket: ticket.id,
 			name: hash(ticket.id),
 			sessionId,
 			cap: this.setup.limits.ticketUsd,
-			spent: cost,
-			of: { kind: 'build' as const, ...this.output }
+			spent: o.cost,
+			of: { kind: 'build' as const, ...this.output },
+			...(o.resumed === undefined ? {} : { resumed: o.resumed })
 		});
 		const { check } = fixed;
-		const summary = [built, ...fixed.summaries].join('\n\n');
+		const summaries = [...o.summaries, ...fixed.summaries];
+		const summary = summaries.join('\n\n');
 		if (fixed.halt !== undefined) {
-			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
+			if (keepsWork(fixed.halt, o.resumed !== undefined)) {
+				await this.keepCut({
+					work: 'ticket',
+					ticket: ticket.id,
+					session: sessionId,
+					spent: fixed.spent,
+					rounds: fixed.rounds ?? 0,
+					quickRounds: fixed.quickRounds ?? 0,
+					summaries,
+					...(test === undefined ? {} : { test })
+				});
+			} else {
+				await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
+			}
 			return fixed.halt;
 		}
 		if (!(await this.tree.commitTicket(ticket.id, ticket.title, summary, sessionId))) {
@@ -1653,7 +1807,26 @@ class FeatureRun {
 		let open: ReviewLeftOpen | null = null;
 		let declined: readonly Declined[] = [];
 		let reviewSessions: readonly ReviewSession[] | 'off' = 'off';
-		if (this.setup.review?.enabled !== false) {
+		// a Review round a run before kept goes on where it was cut, with the issues of the Review that asked for it; no Review runs before it
+		const cutRound =
+			left.length === 0 && red === null && paused === null
+				? await this.resuming((c) => c.work === 'reviewRound')
+				: null;
+		if (this.held?.work === 'reviewRound' && paused === null) {
+			await this.dropHeld('the Feature no longer goes on to its Review rounds');
+		}
+		if (cutRound !== null) {
+			const rounds = await this.reviewRounds(null, done, cutRound);
+			review = rounds.review;
+			open = rounds.open;
+			declined = rounds.declined;
+			reviewSessions = rounds.sessions;
+			if (rounds.stopped) return this.stopped();
+			if (rounds.paused !== null) {
+				paused = this.withWork(rounds.paused);
+				await this.pause(paused);
+			}
+		} else if (this.setup.review?.enabled !== false) {
 			const got = await this.review(done);
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
@@ -1683,8 +1856,9 @@ class FeatureRun {
 		const of = { feature: id, note: this.note, signals: this.signals };
 		const pushed = await pushBranch(this.deps, this.setup, this.tree, of, carries);
 		if (pushed.kind === 'diverged') {
-			// a pause put the Go back, and the Feature is now with a person
+			// a pause put the Go back, and the Feature is now with a person, whose branch no kept Session goes on in
 			await tracker.removeSignal(id, 'go');
+			await this.tree.writeCutNote(null);
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
@@ -1927,9 +2101,11 @@ class FeatureRun {
 	}
 
 	// On a complete Feature, while the Review says changes: a Review round, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, or rounds that ran out on changes.
+	// `cut` is a Review round the usage limit cut off in a run before: the rounds go on from it, its Session resumed, with the issues and declines it had.
 	private async reviewRounds(
 		first: Review | null,
-		done: readonly Ticket[]
+		done: readonly Ticket[],
+		cut?: Cut
 	): Promise<{
 		readonly review: Review | null;
 		readonly sessions: readonly ReviewSession[];
@@ -1942,15 +2118,24 @@ class FeatureRun {
 	}> {
 		const { deps } = this;
 		const rounds = this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS;
-		let declined: readonly Declined[] = [];
-		let review = first;
+		const from = cut?.review;
+		let declined: readonly Declined[] = from?.declined ?? [];
+		// a cut round's Review ran in the run before, so this run's list starts with the round
+		let review: Review | null =
+			from === undefined ? first : { verdict: 'changes', summary: '', issues: from.issues };
 		let ran = 0;
-		const sessions: ReviewSession[] = [{ kind: 'review', review }];
-		for (let round = 1; round <= rounds && review?.verdict === 'changes'; round += 1) {
+		const sessions: ReviewSession[] = from === undefined ? [{ kind: 'review', review }] : [];
+		let resumed: CutState | undefined = cut === undefined ? undefined : cutState(cut);
+		for (
+			let round = from?.round ?? 1;
+			round <= rounds && review?.verdict === 'changes';
+			round += 1
+		) {
 			if (this.aborted)
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			this.place = { kind: 'reviewRound', round };
 			const before = this.costs.length;
+			const given = { round, issues: review.issues, declined };
 			const end = await reviewRound({
 				codingAgent: deps.codingAgent,
 				newId: deps.newId,
@@ -1966,8 +2151,17 @@ class FeatureRun {
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
 				log: (entry) => this.log(entry),
-				building: (session) => this.building(null, 'reviewRound', session, { round, rounds })
+				building: (session) => this.building(null, 'reviewRound', session, { round, rounds }),
+				...(resumed === undefined ? {} : { resumed }),
+				keep: (state) =>
+					this.keepCut({
+						work: 'reviewRound',
+						ticket: null,
+						...state,
+						review: { ...given, issues: [...given.issues], declined: [...given.declined] }
+					})
 			});
+			resumed = undefined;
 			if (end.kind === 'paused') {
 				return {
 					review,
@@ -2078,7 +2272,14 @@ class FeatureRun {
 	// The Go back, so a later run goes on from the branch, and the Status note says Paused and why; a pause notifies no one.
 	private async pause(pause: Pause): Promise<void> {
 		const { why } = pause;
-		this.note({ kind: 'paused', why });
+		// a Session the usage limit cut off and kept is named, so the Logbook shows the Pause between its two halves
+		const kept = this.kept;
+		this.note({
+			kind: 'paused',
+			why,
+			...(kept === null ? {} : { session: kept.session }),
+			...(kept === null || kept.ticket === null ? {} : { ticket: kept.ticket })
+		});
 		await this.signals.on('go');
 		this.deps.say(`paused: ${why}`);
 		this.deps.status.doing({ kind: 'paused', why, until: null, ...pauseDetail(pause) });
@@ -2091,7 +2292,7 @@ class FeatureRun {
 		if (pause.limit === undefined) return pause;
 		const work: PauseWork = {
 			feature: this.feature.id,
-			ticket: this.cutOff,
+			ticket: this.cutOff ?? this.kept?.ticket ?? null,
 			kept: this.cutOff === null
 		};
 		const now = this.deps.now();
@@ -2223,8 +2424,8 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const summaries: string[] = [];
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'fix';
 	let { spent } = o;
-	// the Quick rounds that began on this piece of work, which its limit counts
-	let quickRounds = 0;
+	// the Quick rounds that began on this piece of work, which its limit counts; a resumed piece of work goes on from those before its cut
+	let quickRounds = o.resumed?.quickRounds ?? 0;
 	// the quick command's last output, when its Quick rounds left it red and the check ran anyway: the next fix round's report starts with it
 	let lead: string | undefined;
 	// the quick command and its Quick rounds, then the check
@@ -2242,27 +2443,28 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	} else {
 		const first = await quickThenCheck();
 		if (first.halt !== undefined) {
-			return { check: first.check, spent, summaries, rounds: 0, halt: first.halt };
+			const rounds = o.resumed?.rounds ?? 0;
+			return { check: first.check, spent, summaries, rounds, quickRounds, halt: first.halt };
 		}
 		check = first.check;
 	}
-	// the fix rounds that began, one that gave up too
-	let rounds = 0;
+	// the fix rounds that began, one that gave up too; a resumed piece of work goes on from those before its cut
+	let rounds = o.resumed?.rounds ?? 0;
 	// the limit that ended them with the check red, when one did
 	let cause: FixStop['cause'] | undefined;
 	// a failure outside the Feature's change may be a flake: the check runs once more before any round is spent
 	const reran = await rerunBeforeFixing(ctx, o, check);
 	if (reran.halt !== undefined) {
-		return { check: reran.check, spent, summaries, rounds, halt: reran.halt };
+		return { check: reran.check, spent, summaries, rounds, quickRounds, halt: reran.halt };
 	}
 	if (reran.flaky !== undefined) {
-		return { check: reran.check, spent, summaries, rounds, flaky: reran.flaky };
+		return { check: reran.check, spent, summaries, rounds, quickRounds, flaky: reran.flaky };
 	}
 	check = reran.check;
 	// the failing tests outside the Feature's change that stayed red on the re-run, for the Session to fix only if its change caused them
 	const { outside } = reran;
 	// a check that could not run gets no fix round: no Session can mend the machine
-	for (let round = 1; !check.ok && check.broken !== true; round += 1) {
+	for (let round = rounds + 1; !check.ok && check.broken !== true; round += 1) {
 		if (round > limits.fixRounds) {
 			cause = 'round count';
 			break;
@@ -2341,6 +2543,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 				spent,
 				summaries,
 				rounds,
+				quickRounds,
 				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
 			};
 		}
@@ -2355,14 +2558,16 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			work
 		);
 		if (got.kind === 'aborted') {
-			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+			return { check, spent, summaries, rounds, quickRounds, halt: { kind: 'aborted' } };
 		}
 		if (got.kind !== 'fixed') break;
 		summaries.push(got.summary);
 		const before = check;
 		// the fix round's own work gets the quick command first, as the work it follows did
 		const after = await quickThenCheck();
-		if (after.halt !== undefined) return { check, spent, summaries, rounds, halt: after.halt };
+		if (after.halt !== undefined) {
+			return { check, spent, summaries, rounds, quickRounds, halt: after.halt };
+		}
 		check = after.check;
 		// a round that leaves the failure the round before left changed nothing a further round could build on
 		if (sameFailure(before, check)) {
@@ -2372,9 +2577,9 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	}
 	// a stop during the check, which no Session reports
 	if (setup.signal?.aborted === true) {
-		return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+		return { check, spent, summaries, rounds, quickRounds, halt: { kind: 'aborted' } };
 	}
-	if (cause === undefined) return { check, spent, summaries, rounds };
+	if (cause === undefined) return { check, spent, summaries, rounds, quickRounds };
 	// the limit that ended the rounds is one value, told alike to the Logbook here and, through the end, to the draft and the Status note
 	const stop: FixStop = { cause, rounds, limit: limits.fixRounds, spent, cap: o.cap };
 	ctx.note({
@@ -2383,7 +2588,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		...(o.ticket === null ? {} : { ticket: o.ticket }),
 		session: o.sessionId
 	});
-	return { check, spent, summaries, rounds, stop };
+	return { check, spent, summaries, rounds, quickRounds, stop };
 }
 
 // What the Quick rounds work on: a piece of work's Session, which a Session's work or a fix round has just changed.

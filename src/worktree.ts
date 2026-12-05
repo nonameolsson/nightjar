@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -14,6 +15,9 @@ import { firstLine, run, type Env } from './git.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
+
+// The file in git's folder for a worktree that holds the note of a Session the usage limit cut off.
+const CUT_NOTE = 'nightjar-cut';
 
 // Names the Ticket a commit built, so a later run on the branch knows what is done.
 export const TICKET_TRAILER = 'Factory-Ticket';
@@ -186,6 +190,10 @@ export interface Worktree {
 	setupStatus(): Promise<SetupStatus>;
 	// A note that setup ran, with the ignored folders it left and a fingerprint of the files it installs from, which `setupStatus` compares later.
 	markSetUp(): Promise<void>;
+	// The note the build keeps of a Session Claude's usage limit cut off (src/cut.ts), in git's own folder for the worktree; null when there is none. While it is there, the worktree is opened as it stands, so the work the Session left waits for it.
+	cutNote(): Promise<string | null>;
+	// Writes that note, or removes it when `text` is null.
+	writeCutNote(text: string | null): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
 	// how many commits the branch holds that its base does not
@@ -338,6 +346,26 @@ export class GitWorktree implements Worktree {
 			.map((l) => l.slice(0, -1));
 		const marker: SetupMarker = { left, inputs: this.setupInputs() };
 		writeFileSync(await this.setupMarker(), `${JSON.stringify(marker)}\n`);
+	}
+
+	async cutNote(): Promise<string | null> {
+		try {
+			return readFileSync(await this.cutPath(), 'utf8');
+		} catch {
+			return null;
+		}
+	}
+
+	async writeCutNote(text: string | null): Promise<void> {
+		const path = await this.cutPath();
+		if (text === null) rmSync(path, { force: true });
+		else writeFileSync(path, text);
+	}
+
+	// In git's own folder for the worktree, as the setup marker is.
+	private async cutPath(): Promise<string> {
+		const path = (await this.git(['rev-parse', '--git-path', CUT_NOTE])).trim();
+		return resolve(this.at.folder, path);
 	}
 
 	// One hash of each `SETUP_INPUTS` file at the worktree's root, by name and content; a file added or removed changes it too.
@@ -735,7 +763,7 @@ function inRoot(root: string, args: readonly string[], env: Env) {
 const hasRef = async (root: string, ref: string, env: Env) =>
 	(await inRoot(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env)).ok;
 
-// Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned.
+// Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {
 	const must = async (args: readonly string[]) => {
 		const got = await inRoot(root, args, env);
@@ -752,6 +780,7 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	const base = `origin/${baseBranch}`;
 	const folder = folderFor(worktrees, branch);
 	const tree = new GitWorktree({ branch, folder, base }, env);
+	if (existsSync(folder) && (await tree.cutNote()) !== null) return tree;
 	if (existsSync(folder)) {
 		await tree.git(['reset', '-q', '--hard']);
 		await tree.git(['clean', '-q', '-fd']);

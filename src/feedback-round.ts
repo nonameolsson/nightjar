@@ -1,6 +1,7 @@
 // A Feedback round: one Session that answers the trusted feedback on a Feature's open draft pull request, the check and its fix rounds, and one commit whose trailer names what it answered.
 import type { ChangeRequest, CodeHost, Feedback, OpenPull, Pull, PullCommit } from './code-host.js';
 import type { CodingAgent } from './coding-agent.js';
+import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
 import type { WaitingComment } from './status-note.js';
@@ -64,6 +65,10 @@ export interface FeedbackRoundContext {
 	readonly building: (session: string) => void;
 	// the id of the request for changes that started a round with no Go, which its commit names
 	readonly asked?: string;
+	// the round's Session a run before kept when the usage limit cut it off, taken as the round starts it: it goes on in place of a new one; null for none
+	readonly resume?: () => Promise<CutState | null>;
+	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
+	readonly keep?: (state: CutState) => Promise<void>;
 }
 
 const NONE: FeedbackRoundEnd = { kind: 'none' };
@@ -92,9 +97,12 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();
-	const sessionId = ctx.newId();
+	const resumed = (await ctx.resume?.()) ?? null;
+	const sessionId = resumed?.session ?? ctx.newId();
 	const name = `#${feature.id} Feedback round`;
-	ctx.say(`${name}: ${String(todo.length)} unanswered on ${pull.url}, session ${sessionId}`);
+	ctx.say(
+		`${name}: ${String(todo.length)} unanswered on ${pull.url}, ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`
+	);
 	ctx.building(sessionId);
 	const got = await ctx.codingAgent.feedback({
 		kind: 'feedback',
@@ -103,8 +111,10 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		feature,
 		feedback: todo,
 		diff: await tree.diff(DIFF_CHARS),
-		budgetUsd: cap
+		...(resumed === null ? {} : { cut: resumed.session }),
+		budgetUsd: resumed === null ? cap : ctx.allowance(cap, resumed.spent).usd
 	});
+	const earlier = resumed?.summaries ?? [];
 	const entry = { ticket: null, step: 'feedback' as const, session: got.sessionId };
 	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
 		ctx.log({ ...entry, costUsd: got.costUsd, ...modelsOf(got), outcome, ...extra });
@@ -147,10 +157,16 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		record('thrownAway', { left, why });
 		return { kind: 'failed', pull, why, left, side };
 	};
-	const halted = async (halt: Halt): Promise<FeedbackRoundEnd> => {
-		const side = await tree.discard(before, 'feedback');
+	// `state` is what the round keeps when the usage limit cut its Session off: the work stays for the next build to resume, work a cut kept through any Pause
+	const halted = async (halt: Halt, state?: CutState): Promise<FeedbackRoundEnd> => {
 		const why = halt.kind === 'paused' ? `paused: ${halt.why}` : 'stopped by a person';
-		if (side !== null) ctx.note({ kind: 'thrownAway', branch: side, why, session: got.sessionId });
+		if (state !== undefined && ctx.keep !== undefined && keepsWork(halt, resumed !== null)) {
+			await ctx.keep(state);
+		} else {
+			const side = await tree.discard(before, 'feedback');
+			if (side !== null)
+				ctx.note({ kind: 'thrownAway', branch: side, why, session: got.sessionId });
+		}
 		record(halt.kind === 'paused' ? 'paused' : 'stopped', {
 			left: todo.map((f) => ({ feedback: f, why })),
 			why
@@ -160,7 +176,13 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 
 	if (got.kind === 'paused') {
 		log(`paused: ${got.why}`);
-		return halted(got);
+		return halted(got, {
+			session: got.sessionId,
+			spent: (resumed?.spent ?? 0) + got.costUsd,
+			rounds: resumed?.rounds ?? 0,
+			quickRounds: resumed?.quickRounds ?? 0,
+			summaries: earlier
+		});
 	}
 	if (got.kind === 'aborted') {
 		log('stopped by a person');
@@ -184,10 +206,22 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		name,
 		sessionId: got.sessionId,
 		cap,
-		spent: got.costUsd,
-		of: { kind: 'feedback' }
+		spent: (resumed?.spent ?? 0) + got.costUsd,
+		of: { kind: 'feedback' },
+		...(resumed === null
+			? {}
+			: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
 	});
-	if (fixed.halt !== undefined) return halted(fixed.halt);
+	const summaries = [...earlier, got.summary, ...fixed.summaries];
+	if (fixed.halt !== undefined) {
+		return halted(fixed.halt, {
+			session: got.sessionId,
+			spent: fixed.spent,
+			rounds: fixed.rounds ?? 0,
+			quickRounds: fixed.quickRounds ?? 0,
+			summaries
+		});
+	}
 	if (!fixed.check.ok) {
 		return failed(
 			ctx.allowance(cap, fixed.spent).enough
@@ -195,7 +229,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 				: `it reached its cap of $${cap.toFixed(2)}`
 		);
 	}
-	const summary = [got.summary, ...fixed.summaries].join('\n\n');
+	const summary = summaries.join('\n\n');
 	const ids = yes.map((f) => f.id);
 	const commit = await tree.commitFeedback(ids, summary, got.sessionId, ctx.asked);
 	if (commit === null) return failed('it said it answered feedback but changed no file');

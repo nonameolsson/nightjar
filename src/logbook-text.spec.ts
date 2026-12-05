@@ -71,6 +71,10 @@ describe('decisionText', () => {
 				'Thrown away, leaving nothing: no change'
 			],
 			[
+				{ kind: 'sessionResumed' },
+				'Session resumed after the usage limit reset, its work as the Pause left it'
+			],
+			[
 				{
 					kind: 'stepVerdict',
 					workflow: 'default',

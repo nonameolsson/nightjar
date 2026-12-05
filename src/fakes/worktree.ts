@@ -53,6 +53,8 @@ interface Folder {
 	merge: PendingMerge | null;
 	// the merge commits on the base of the merged pull requests the branch took in
 	caughtUp: Set<string>;
+	// the note of a Session the usage limit cut off, while the worktree keeps one
+	cut: string | null;
 }
 
 // One commit of a base branch: the files it writes.
@@ -106,7 +108,8 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 				setUp: 'none',
 				forkedAt: null,
 				merge: null,
-				caughtUp: new Set()
+				caughtUp: new Set(),
+				cut: null
 			};
 			folders.set(folder, got);
 		}
@@ -120,9 +123,11 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 			base: `origin/${baseBranch}`
 		};
 		const folder = state(at.folder);
-		// a worktree a stopped run left dirty, or in a merge, is cleaned, as the real one is
-		folder.dirty.clear();
-		folder.merge = null;
+		// a worktree a stopped run left dirty, or in a merge, is cleaned, as the real one is; one that keeps a cut Session is left as it stands
+		if (folder.cut === null) {
+			folder.dirty.clear();
+			folder.merge = null;
+		}
 		const base = baseOf(baseBranch);
 		folder.forkedAt ??= base.length;
 		return Promise.resolve(new MemoryWorktree(at, folder, sides, remote, base));
@@ -180,6 +185,13 @@ class MemoryWorktree implements Worktree {
 
 	markSetUp = () => {
 		this.folder.setUp = 'done';
+		return Promise.resolve();
+	};
+
+	cutNote = () => Promise.resolve(this.folder.cut);
+
+	writeCutNote = (text: string | null) => {
+		this.folder.cut = text;
 		return Promise.resolve();
 	};
 

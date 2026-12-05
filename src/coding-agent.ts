@@ -7,6 +7,7 @@ import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } fr
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	CUT_PROMPT,
 	FEEDBACK_SCHEMA,
 	PREFLIGHT_SCHEMA,
 	RETRO_SCHEMA,
@@ -114,6 +115,8 @@ export function ticketLine(body: string, name: string): string | undefined {
 interface Work {
 	readonly at: FeatureBranch;
 	readonly budgetUsd: number;
+	// the Session Claude's usage limit cut off on this piece of work, which this request resumes after the reset (docs/adr/0019): it goes on with CUT_PROMPT in place of the request's own prompt, under the request's settings, schema and budget
+	readonly cut?: string;
 }
 
 export interface BuildRequest extends Work {
@@ -383,24 +386,31 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		effort: setup.effort ?? own.effort ?? setup.defaults?.effort
 	});
 
+	// A request with a `cut` resumes that Session, whose transcript it goes on writing, and says only CUT_PROMPT.
 	const request = (
-		work: Pick<Work, 'budgetUsd'> & { readonly at: Pick<FeatureBranch, 'folder'> },
+		work: Pick<Work, 'budgetUsd' | 'cut'> & { readonly at: Pick<FeatureBranch, 'folder'> },
 		over: Pick<SessionRequest, 'prompt' | 'sessionId'> & Partial<SessionRequest>
-	): SessionRequest => ({
-		cwd: work.at.folder,
-		schema: BUILD_SCHEMA,
-		tools: BUILD_TOOLS,
-		settings: buildSettings(setup.allowedCommands),
-		budgetUsd: work.budgetUsd,
-		minutes: setup.limits.ticketMinutes,
-		log: join(logsPath(setup.root), `${over.sessionId}.jsonl`),
-		plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
-		allowApiKey: setup.allowApiKey,
-		env: envOf(setup),
-		signal: setup.signal,
-		...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
-		...over
-	});
+	): SessionRequest => {
+		const cut =
+			work.cut === undefined ? {} : { prompt: CUT_PROMPT, sessionId: work.cut, resume: work.cut };
+		const id = work.cut ?? over.sessionId;
+		return {
+			cwd: work.at.folder,
+			schema: BUILD_SCHEMA,
+			tools: BUILD_TOOLS,
+			settings: buildSettings(setup.allowedCommands),
+			budgetUsd: work.budgetUsd,
+			minutes: setup.limits.ticketMinutes,
+			log: join(logsPath(setup.root), `${id}.jsonl`),
+			plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
+			allowApiKey: setup.allowApiKey,
+			env: envOf(setup),
+			signal: setup.signal,
+			...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
+			...over,
+			...cut
+		};
+	};
 
 	// Starts one Session and says what its end means; `read` is null for an answer in a shape not known.
 	async function outcomeOf<T>(

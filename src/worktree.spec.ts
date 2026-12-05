@@ -618,6 +618,21 @@ describe('the git worktree setup', () => {
 		writeFileSync(join(tree.at.folder, dir, 'pkg'), 'x\n');
 	};
 
+	it('opens a worktree that keeps a cut Session as it stands, and cleans it again once the note is gone', async () => {
+		const { open, tree } = await opened();
+		writeFileSync(join(tree.at.folder, 'half-done.txt'), 'work\n');
+		await tree.writeCutNote('{"session":"s1"}\n');
+
+		const kept = await open();
+		expect(await kept.cutNote()).toBe('{"session":"s1"}\n');
+		expect(await kept.changed()).toEqual(['half-done.txt']);
+
+		await kept.writeCutNote(null);
+		const cleaned = await open();
+		expect(await cleaned.cutNote()).toBeNull();
+		expect(await cleaned.changed()).toEqual([]);
+	});
+
 	it('says the setup is lost when a folder it left is gone from a reused worktree, and done again once it is back', async () => {
 		const { open, tree } = await opened();
 		install(tree, 'node_modules');
