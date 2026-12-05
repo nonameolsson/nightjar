@@ -3,7 +3,7 @@ import { resetOf, type CodingAgent } from './coding-agent.js';
 import { DEFAULT_PREFLIGHT } from './config.js';
 import type { Note } from './logbook.js';
 import type { PreflightAnswer } from './prompt.js';
-import { modelsOf, type Entry, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Entry, type LogEntry } from './spend.js';
 import type { Comment, Feature, Ticket } from './tracker.js';
 import type { Halt, WorkflowConfig } from './workflow.js';
 import type { Worktree } from './worktree.js';
@@ -96,7 +96,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 			step: 'preflight',
 			session: got.sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got),
+			...sessionFactsOf(got),
 			outcome,
 			...extra
 		});
