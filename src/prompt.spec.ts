@@ -17,6 +17,7 @@ import {
 	quickSection,
 	readBuildAnswer,
 	readConflictsAnswer,
+	readCriteria,
 	readReview,
 	joinAxes,
 	SKIPPED_TEXT,
@@ -109,6 +110,38 @@ describe('readReview', () => {
 		expect(REVIEW_SCHEMA.required).toEqual(['summary', 'issues']);
 		expect(REVIEW_SCHEMA.properties.issues.items.required).toContain('fix');
 		expect(REVIEW_SCHEMA.properties.issues.items.properties.fix.enum).toEqual(['agent', 'person']);
+	});
+});
+
+describe('readCriteria', () => {
+	const met = { ticket: 1, criterion: 'c', status: 'met', evidence: 'a.ts:1' };
+
+	it('keeps well-formed criteria and drops malformed ones', () => {
+		expect(
+			readCriteria({
+				criteria: [met, { ...met, status: 'maybe' }, { criterion: 'no ticket' }]
+			})
+		).toEqual([met]);
+	});
+
+	it('reads an answer without criteria as an empty list', () => {
+		expect(readCriteria({ summary: 's', issues: [] })).toEqual([]);
+	});
+});
+
+describe('joinAxes criteria', () => {
+	const unmet = { ticket: 1, criterion: 'c', status: 'not met', evidence: 'a.ts:1' } as const;
+	const clean = { kind: 'reviewed', summary: 's', issues: [] } as const;
+
+	it('asks for changes when the Spec axis left a criterion not met, with no issue listed', () => {
+		const review = joinAxes({ standards: clean, spec: { ...clean, criteria: [unmet] } });
+		expect(review?.verdict).toBe('changes');
+		expect(review?.criteria).toEqual([unmet]);
+	});
+
+	it('approves when every criterion is met or unverified', () => {
+		const spec = { ...clean, criteria: [{ ...unmet, status: 'unverified' }] } as const;
+		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
 	});
 });
 
