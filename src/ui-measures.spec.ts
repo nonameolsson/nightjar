@@ -104,7 +104,7 @@ describe('watchMeasures', () => {
 		expect(reads()).toEqual([1, 2]);
 
 		const view = measuresView(root, watch.known(), new Date(clock));
-		// the second has a commit of a person's
+		// the second has a commit by a person
 		const { autonomy } = view.measures;
 		expect(autonomy).toEqual({ kind: 'share', share: 0.5, merged: 2, autonomous: 1 });
 		watch.stop();
@@ -232,7 +232,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		await merged();
 		const html = panels(NO_HOST_YET);
 		expect(tab(html)).toContain(
-			'<div class="windows" role="group" aria-label="Window"><button type="button" data-window="7" aria-pressed="false">7 days</button><button type="button" data-window="30" aria-pressed="true">30 days</button><button type="button" data-window="90" aria-pressed="false">90 days</button></div>'
+			'<div class="windows" role="group" aria-label="Period"><button type="button" data-window="7" aria-pressed="false">7 days</button><button type="button" data-window="30" aria-pressed="true">30 days</button><button type="button" data-window="90" aria-pressed="false">90 days</button></div>'
 		);
 		expect(tab(html).match(/<section class="mwin"/g)).toHaveLength(3);
 		const w = thirty(html);
@@ -294,11 +294,14 @@ describe('the Measures tab as renderPanels draws it', () => {
 		);
 	});
 
-	it('says nothing was lost or reworked when nothing was', async () => {
+	it('says nothing was lost or reworked once, in the lead, and the empty list only that no friction happened either', async () => {
 		await merged();
-		expect(thirty(panels(NO_HOST_YET))).toContain(
-			'<p class="empty">Nothing lost or reworked in the last 30 days.</p>'
+		const w = thirty(panels(NO_HOST_YET));
+		expect(w.match(/lost or reworked/g)).toHaveLength(1);
+		expect(w).toContain(
+			'<section class="lostlist"><h3>Lost and reworked</h3><p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p></section>'
 		);
+		expect(w).not.toContain('<p class="lede">Spend on Builds');
 	});
 
 	it('keeps a line of the 30 days on the Overview, under the last seven days, named as the tab names them, with the way to the tab', async () => {

@@ -311,6 +311,17 @@ describe('windowMeasures: Lost and reworked', () => {
 });
 
 describe('windowMeasures: the money, the flow and the Sessions', () => {
+	it('says what of each kind of work was spent in Builds that did not land, which Lost and reworked counts with those Builds', () => {
+		const got = measure();
+		const step = (s: string) => got.money.bySteps.find((x) => x.step === s);
+		// #2's fix round ($1) reworked a Build that opened its draft; #3's ($1) was inside its failed Build
+		expect(step('fix')).toEqual({ step: 'fix', usd: 2, sessions: 2, unlandedUsd: 1 });
+		expect(got.lost.find((r) => r.kind === 'fixRounds')?.usd).toBe(1);
+		// #3's build Session ($3) is in its failed Build too; #1's, #2's and #4's are not
+		expect(step('build')?.unlandedUsd).toBe(3);
+		expect(step('reviewRound')?.unlandedUsd).toBe(0);
+	});
+
 	it('splits the spend by kind of work and by model, with the share read from the cache', () => {
 		const models = [
 			{
@@ -340,8 +351,8 @@ describe('windowMeasures: the money, the flow and the Sessions', () => {
 			dailyUsd: 8
 		});
 		expect(got.money.bySteps).toEqual([
-			{ step: 'build', usd: 1, sessions: 1 },
-			{ step: 'review', usd: 0.5, sessions: 1 }
+			{ step: 'build', usd: 1, sessions: 1, unlandedUsd: 0 },
+			{ step: 'review', usd: 0.5, sessions: 1, unlandedUsd: 0 }
 		]);
 		expect(got.money.byModel).toEqual([
 			{ model: 'big', usd: 0.9, cacheShare: 0.8 },

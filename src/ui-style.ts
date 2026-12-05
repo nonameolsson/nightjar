@@ -339,7 +339,7 @@ tr[hidden] { display: none; }
 .columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
 .columns li i { background: color-mix(in oklab, var(--ink) 45%, var(--bg)); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
 .columns li:hover i { background: var(--ink); }
-/* a day over the Daily limit: Waiting on you's amber, and the run header's cross above it */
+/* a day over the Daily limit: Waiting on you's amber, and the run header's plus mark above it */
 .columns li[data-over] i { background: var(--ask); }
 .columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
 .dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
@@ -1021,7 +1021,9 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.figure:nth-child(even) { padding-inline: 12px 0; }
 	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
 	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
-	.ranked li { grid-template-columns: minmax(0, 8rem) minmax(2rem, 1fr) auto; }
+	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name */
+	.ranked li { grid-template-columns: minmax(6.5rem, 8rem) minmax(2rem, 1fr) minmax(0, 11rem); }
+	.ranked .val { white-space: normal; }
 	.ranked .val small { display: block; }
 }
 /* last, so it outranks every rule that moves */

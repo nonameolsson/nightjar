@@ -34,7 +34,7 @@ export interface Headline {
 	readonly costPerPullUsd: number | null;
 	// everything the period's Sessions cost, failed work included, over the pull requests that merged; null with none merged, or when the Code host cannot say
 	readonly costPerMergedUsd: number | null;
-	// the median from the claim to the draft; null with none to measure
+	// the median from the start of a draft's Build to the draft; null with none to measure
 	readonly timeToPullMs: number | null;
 	// what every Session of the period cost
 	readonly spentUsd: number;
@@ -103,6 +103,8 @@ export interface StepSpend {
 	readonly step: Entry['step'];
 	readonly usd: number;
 	readonly sessions: number;
+	// of `usd`, what Sessions inside a Build that failed, was handed back or was stopped cost, which Lost and reworked counts with that Build and not by its kind
+	readonly unlandedUsd: number;
 }
 
 export interface ModelSpend {
@@ -121,7 +123,7 @@ export interface DaySpend {
 export interface Money {
 	// by the kind of work, the costliest first
 	readonly bySteps: readonly StepSpend[];
-	// by model, the costliest first, from the Sessions whose ledger line names its models
+	// by model, the costliest first, from the Sessions that recorded their models
 	readonly byModel: readonly ModelSpend[];
 	// the Sessions that named their models, and all of them, so the page can say what the split is read from
 	readonly modelled: number;
@@ -152,7 +154,7 @@ export interface Flow {
 export interface SessionsSummary {
 	readonly outcomes: readonly OutcomeCount[];
 	readonly total: number;
-	// the median a Session ran, from those whose ledger line says; null with none
+	// the median a Session ran, from those that recorded how long they ran; null with none
 	readonly medianMs: number | null;
 	readonly timed: number;
 }
@@ -275,6 +277,9 @@ const REWORK: Partial<Record<Entry['step'], LostKind>> = {
 	pullChecks: 'pullChecks',
 	conflicts: 'conflicts'
 };
+
+// Whether a kind of work is rework, with a row of its own in Lost and reworked when its Build landed.
+export const isRework = (step: Entry['step']) => REWORK[step] !== undefined;
 
 const LOST_STATES: ReadonlySet<Build['state']> = new Set(['failed', 'handedBack', 'stopped']);
 
@@ -423,12 +428,13 @@ function lostIn(
 
 function money(
 	entries: readonly Entry[],
+	builds: ReadonlyMap<ItemId, readonly Build[]>,
 	p: Period,
 	days: WindowDays,
 	now: Date,
 	dailyUsd: number | null
 ): Money {
-	const steps = new Map<Entry['step'], { usd: number; sessions: number }>();
+	const steps = new Map<Entry['step'], { usd: number; sessions: number; unlandedUsd: number }>();
 	const models = new Map<string, { usd: number; read: number; input: number }>();
 	const daily = new Map<string, number>();
 	let modelled = 0;
@@ -439,9 +445,11 @@ function money(
 		const t = timeOf(e.at);
 		if (t === null || !within(t, p)) continue;
 		sessions += 1;
-		const s = steps.get(e.step) ?? { usd: 0, sessions: 0 };
+		const s = steps.get(e.step) ?? { usd: 0, sessions: 0, unlandedUsd: 0 };
 		s.usd += e.costUsd;
 		s.sessions += 1;
+		const build = e.feature === '' ? null : buildOf(builds, e);
+		if (build !== null && LOST_STATES.has(build.state)) s.unlandedUsd += e.costUsd;
 		steps.set(e.step, s);
 		const day = dayKey(t);
 		daily.set(day, (daily.get(day) ?? 0) + e.costUsd);
@@ -470,7 +478,12 @@ function money(
 	}
 	return {
 		bySteps: [...steps]
-			.map(([step, v]) => ({ step, usd: v.usd, sessions: v.sessions }))
+			.map(([step, v]) => ({
+				step,
+				usd: v.usd,
+				sessions: v.sessions,
+				unlandedUsd: v.unlandedUsd
+			}))
 			.sort((a, b) => b.usd - a.usd || b.sessions - a.sessions),
 		byModel: [...models]
 			.map(([model, v]) => ({
@@ -615,7 +628,7 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 		lost: shown,
 		quiet: lost.filter((r) => r.count === 0),
 		changeFirst: changeFirst(shown),
-		money: money(entries, current, days, now, o.dailyUsd ?? null),
+		money: money(entries, grouped, current, days, now, o.dailyUsd ?? null),
 		flow: flow(builds, opened, pullStates, current),
 		sessions: sessionsOf(entries, current)
 	};

@@ -91,6 +91,9 @@ const STATES: PullStates = new Map([
 	[url('1'), { merged: true, mergedAt: ago(9), commits: [ours] }]
 ]);
 
+const clock = (at: Date | number) =>
+	new Date(at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
 const view = (
 	o: { entries?: Entry[]; pullStates?: PullStates; readAt?: string | null } = {}
 ): MeasuresView => {
@@ -140,7 +143,150 @@ describe('measuresTab', () => {
 		for (const days of WINDOW_DAYS) {
 			expect(html).toContain(`<section class="mwin" data-window="${String(days)}"`);
 		}
-		expect(html).toContain('Code host read');
+		// the hourly read of merges, named apart from the run header's read of the open pull requests
+		expect(html).toContain(
+			`<h2>Measures <small>merges read ${clock(NOW)}, once an hour</small></h2>`
+		);
+		expect(html).not.toContain('Code host read');
+		// heard as a choice of period, not of a window on the screen
+		expect(html).toContain('<div class="windows" role="group" aria-label="Period">');
+	});
+
+	it('says how many drafts the Code host has not been asked about yet, and when it next is', () => {
+		// #1's draft opened after the last read, so only #9's state is known
+		const html = measuresTab(
+			view({ pullStates: new Map([...STATES].filter(([u]) => u === url('9'))) })
+		);
+		const next = clock(NOW.getTime() + 60 * 60_000);
+		expect(windowOf(html, 30)).toContain(
+			`<small>of 1 draft opened, 1 not read from the Code host yet; next read ${next}</small>`
+		);
+		expect(html).not.toContain('not read yet');
+	});
+
+	it('says its figures plainly, with no word of the ledger or of a claim', () => {
+		const win = windowOf(measuresTab(view()), 30);
+		expect(win).toContain('<small>1 of 1 merged with no commit by a person</small>');
+		expect(win).toContain("<small>median, from its Build's start to the draft</small>");
+		expect(win).not.toContain('ledger line');
+		expect(win).not.toContain('claim');
+		expect(win).not.toContain("commit of a person's");
+	});
+
+	it('says why its figures and its rows differ: each Session counted once, a round in a Build that did not land with that Build', () => {
+		const html = measuresTab(view());
+		const win = windowOf(html, 30);
+		expect(win).toContain(
+			'Each Session is counted in one row only: a round inside a Build that did not land counts with that Build.'
+		);
+		// every Session by its kind of work; a kind of rework says what of it was in Builds that did not land, so its row in Lost and reworked and its bar reconcile
+		const entries = [
+			...ENTRIES,
+			line('3', ago(6, 20), 0.5, { step: 'reviewRound' }),
+			line('1', ago(10, 40), 0.25, { step: 'reviewRound' })
+		];
+		const html2 = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries,
+					logbooks: BOOKS,
+					builds: BUILDS,
+					pullStates: STATES,
+					now: NOW,
+					days
+				})
+			)
+		});
+		const win2 = windowOf(html2, 30);
+		expect(win2).toContain(
+			'<span class="name">Review rounds</span><span class="meter" aria-hidden="true"><i style="inline-size:13%"></i></span><span class="val"><b>$0.75</b> <small>2 Sessions, $0.50 of it in Builds that did not land</small></span>'
+		);
+		expect(win2).toContain(
+			'<span class="what">Review rounds</span><span class="amount"><b>$0.25</b> <small>1 Session</small></span>'
+		);
+		// a kind with no row of its own in Lost and reworked needs no such note
+		expect(win2).toContain('<b>$6.00</b> <small>2 Sessions</small>');
+	});
+
+	it('names each kind of work so none reads as a count or as another', () => {
+		const html = measuresTab(
+			view({
+				entries: [
+					line('1', ago(1), 2),
+					line('1', ago(1, 10), 1, { step: 'review' }),
+					line('1', ago(1, 20), 0.5, { step: 'reviewRound' })
+				],
+				pullStates: null
+			})
+		);
+		expect(html).toContain('<span class="name">Building Tickets</span>');
+		expect(html).toContain('<span class="name">Reviewing the diff</span>');
+		expect(html).toContain('<span class="name">Review rounds</span>');
+		expect(html).not.toContain('<span class="name">Tickets</span>');
+		expect(html).not.toContain('<span class="name">Review</span>');
+	});
+
+	it('says how many Sessions recorded their models, when not all did', () => {
+		const models = [
+			{
+				model: 'big',
+				inputTokens: 1,
+				outputTokens: 1,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				costUsd: 1
+			}
+		];
+		const html = measuresTab(
+			view({ entries: [line('1', ago(1), 1, { models }), line('1', ago(2), 1)], pullStates: null })
+		);
+		expect(windowOf(html, 7)).toContain(
+			'<p class="meta">1 of 2 Sessions recorded their models; the split by model is read from those.</p>'
+		);
+	});
+
+	it('says a share under half a percent as under 1%, never as 0%', () => {
+		// a $0.01 fix round of the $10.01 spent
+		const html = measuresTab(
+			view({
+				entries: [line('1', ago(1), 10), line('1', ago(1, 10), 0.01, { step: 'fix' })],
+				pullStates: null
+			})
+		);
+		const week = windowOf(html, 7);
+		expect(week).toContain('&lt;1% of spend');
+		expect(week).toContain('<b>&lt;1%</b> of the $10.01 spent');
+		expect(week).not.toContain('>0% of spend');
+	});
+
+	it('heads the Flow with the Builds that began in the window, and says why its count of drafts differs from the figures above', () => {
+		const html = measuresTab(view());
+		const win = windowOf(html, 30);
+		expect(win).toContain('<b>2</b> Builds began from the Go in these 30 days</li>');
+		// both drafts in the 30 days came from Builds that began in them, so the counts agree
+		expect(win).not.toContain('above counts the');
+		// #1's Build began 31 days back and its draft opened in the window
+		const late = measuresTab({
+			...view(),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries: ENTRIES,
+					logbooks: BOOKS,
+					builds: [
+						build('9', 'draftOpened', ago(40), { pullUrl: url('9') }),
+						build('1', 'draftOpened', ago(31), { pullUrl: url('1') }),
+						build('3', 'failed', ago(6))
+					],
+					pullStates: STATES,
+					now: NOW,
+					days
+				})
+			)
+		});
+		expect(windowOf(late, 30)).toContain(
+			'<p class="meta">Merged pull requests above counts the 1 draft opened in these days, whenever its Build began.</p>'
+		);
 	});
 
 	it('says what an arrow compares with, or that the ledger reaches no further back', () => {
@@ -184,9 +330,13 @@ describe('measuresTab', () => {
 		expect(far).not.toContain('class="since"');
 	});
 
-	it('says nothing was lost, or nothing spent, in place of a total of nothing', () => {
+	it('says nothing was lost, or nothing spent, in place of a total of nothing, and says it once', () => {
 		const calm = measuresTab(view({ entries: [line('1', ago(3), 2)], pullStates: null }));
 		expect(calm).toContain('<p><b>Nothing</b> lost or reworked of the $2.00 spent</p>');
+		expect(windowOf(calm, 7).match(/lost or reworked/g)).toHaveLength(1);
+		expect(windowOf(calm, 7)).toContain(
+			'<p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p>'
+		);
 		const idle = measuresTab(view({ entries: [line('1', ago(20), 2)], pullStates: null }));
 		expect(idle).toContain('<p>Nothing spent in the last 7 days</p>');
 	});
@@ -241,7 +391,7 @@ describe('measuresTab', () => {
 		const html = measuresTab(view({ pullStates: null, readAt: null }));
 		expect(html).toContain('Draft pull requests');
 		expect(html).not.toContain('<dt>Autonomy');
-		expect(html).not.toContain('Code host read');
+		expect(html).not.toContain('merges read');
 	});
 
 	it('says how the numbers fill in, before any Session is recorded', () => {
