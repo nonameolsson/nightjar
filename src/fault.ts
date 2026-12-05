@@ -126,6 +126,12 @@ const HEADLINE_CHARS = 200;
 const short = (line: string) =>
 	line.length <= HEADLINE_CHARS ? line : `${line.slice(0, HEADLINE_CHARS - 1).trimEnd()}…`;
 
+// The fault's first line, without its stack trace or a closing full stop, cut to what a headline holds.
+export const faultLine = (fault: unknown): string => {
+	const [first = ''] = withoutStack(why(fault)).trim().split('\n');
+	return short(first.trim().replace(/\.$/, ''));
+};
+
 // What the comment that asks a person, and the Status note, say of a fault: the place and the fault's first line in the headline, then whether giving the Go again is likely to help. The rest of what the fault said is quoted only when no pull request is there to point to.
 export function faultAsk(o: {
 	readonly fault: unknown;
@@ -133,15 +139,20 @@ export function faultAsk(o: {
 	readonly place: FaultPlace | null;
 	readonly pull: string | null;
 	readonly next: NextStep;
+	// the tries the run made, each stopped on a passing fault, when they ran out (docs/adr/0027)
+	readonly ranOut?: number;
 }): Omit<WaitingComment, 'logbook'> {
-	const [first = '', ...more] = withoutStack(why(o.fault)).trim().split('\n');
-	const reason = short(first.trim().replace(/\.$/, ''));
+	const reason = faultLine(o.fault);
 	const where = o.place === null ? '' : ` ${placeText(o.place)}`;
 	const fix = revisitFix(o.place?.kind);
 	const again = fix === null ? 'giving the Go again' : `another ${fix}`;
-	const cause = passingFault(o.fault)
-		? `This looks like a passing fault, such as the network or a service being down for a moment, so ${again} is likely to work.`
-		: `This fault will probably happen again, so fix what it names before ${again}.`;
+	const cause =
+		o.ranOut !== undefined
+			? `This looks like a passing fault, such as the network or a service being down, but the tries ran out: Nightjar tried this Feature ${String(o.ranOut)} times in a row, and each stopped on one. Once the network or the service is back, ${again} is likely to work.`
+			: passingFault(o.fault)
+				? `This looks like a passing fault, such as the network or a service being down for a moment, so ${again} is likely to work.`
+				: `This fault will probably happen again, so fix what it names before ${again}.`;
+	const more = withoutStack(why(o.fault)).trim().split('\n').slice(1);
 	const rest = more.join('\n').trim();
 	return {
 		sentence: `Nightjar stopped on a fault${where}${reason === '' ? '' : `: ${reason}`}.`,

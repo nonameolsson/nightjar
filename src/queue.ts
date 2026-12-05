@@ -20,9 +20,18 @@ import {
 import { RateLimit } from './rate-limit.js';
 import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-host.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
-import { BuildFault, faultAsk, faultCause, passingFault, revisitFix } from './fault.js';
+import {
+	BuildFault,
+	faultAsk,
+	faultCause,
+	faultLine,
+	passingFault,
+	placeText,
+	revisitFix
+} from './fault.js';
 import { FOOTER } from './footer.js';
-import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
+import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
+import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
@@ -37,7 +46,13 @@ import {
 	type RepoReach
 } from './repo-line.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal, type SignalNames } from './signals.js';
-import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
+import {
+	readStatusNote,
+	retryCommentText,
+	strandedSentence,
+	untilText,
+	type NoteState
+} from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { lastRunOf, strandedOf, type LoggedRun } from './stranded.js';
 import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
@@ -252,11 +267,13 @@ const noteOf = (deps: Pick<QueueDeps, 'logbook' | 'now'>, feature: ItemId): Note
 
 // Hands a Feature back to a person after a fault: the Status note and a new comment naming where the fault happened, from a BuildFault, and whether giving the Go again is likely to help, needs info on, and the Go and the claim off, working last. A write the Tracker refuses is owed: the Logbook says so and the run makes it on its next tick. The stack trace is in the Logbook, never here.
 // The Go comes off, so a fault on a Feature that carries it is not built again on every pass.
+// `ranOut`, when given, is the tries the run made in a row, each stopped on a passing fault, which ran out (docs/adr/0027); the comment says so.
 export async function handBack(
 	deps: QueueDeps,
 	feature: Named,
 	fault: unknown,
-	startedAt?: string
+	startedAt?: string,
+	ranOut?: number
 ): Promise<void> {
 	const { id, title } = feature;
 	const reason = why(fault);
@@ -288,7 +305,8 @@ export async function handBack(
 				fault,
 				place: at?.place ?? null,
 				pull: at?.pull ?? null,
-				next: next ?? []
+				next: next ?? [],
+				...(ranOut === undefined ? {} : { ranOut })
 			}),
 			cause,
 			tickets: at?.tickets ?? [],
@@ -299,10 +317,90 @@ export async function handBack(
 	);
 }
 
+// A build that stopped on a passing fault, tried again (docs/adr/0027): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the Go back on, and a comment naming the Cause, the fault, the try and the time of the next, working off last, as a Pause lets go. A write the Tracker refuses is owed, as a hand-back's is.
+export async function retryLater(
+	deps: QueueDeps,
+	feature: Named,
+	fault: unknown,
+	next: Extract<PassingNext, { readonly kind: 'retry' }>
+): Promise<void> {
+	const { id } = feature;
+	const at = fault instanceof BuildFault ? fault : null;
+	const reason = faultLine(fault);
+	const where = at === null ? '' : ` ${placeText(at.place)}`;
+	const attempt = `try ${String(next.attempt)} of ${String(next.of)}`;
+	const step = retryStep(deps.signals ?? DEFAULT_SIGNAL_NAMES, {
+		at: untilText(next.until),
+		attempt: next.attempt,
+		of: next.of
+	});
+	deps.say(
+		`#${id} stopped on a passing fault (${attempt}): ${reason}; the Go is back on, and the run tries it again at ${clock(new Date(next.until))}`
+	);
+	const note = noteOf(deps, id);
+	try {
+		note?.({
+			kind: 'retry',
+			why: why(fault),
+			attempt: next.attempt,
+			of: next.of,
+			until: next.until
+		});
+	} catch (error) {
+		deps.say(`#${id}: could not write its next try to the Logbook: ${why(error)}`);
+	}
+	const sentence = `Nightjar stopped on a passing fault${where} (${attempt})${reason === '' ? '' : `: ${reason}`}.`;
+	const session = at?.session ?? null;
+	const pull = at?.pull ?? null;
+	await letGo(
+		deps,
+		{ id },
+		{
+			signal: 'go',
+			note: {
+				state: 'paused',
+				until: next.until,
+				sentence,
+				cause: 'passing',
+				tickets: at?.tickets ?? [],
+				pull: pull === null ? null : { url: pull },
+				next: step,
+				session
+			},
+			comment: retryCommentText({
+				sentence,
+				until: next.until,
+				next: step,
+				...(pull === null ? {} : { pull }),
+				logbook: { feature: id, session }
+			})
+		},
+		note,
+		{ owesRateLimit: true }
+	);
+}
+
+// A build stopped on a fault: one that looks passing is tried again while it has tries left (`retryLater`), and handed back as any fault is once they ran out. With no Logbook to keep the count in, the Feature is handed back at once, as before.
+async function stoppedOnFault(
+	deps: QueueDeps,
+	feature: Named,
+	fault: unknown,
+	startedAt: string
+): Promise<void> {
+	const { logbook } = deps;
+	if (logbook === undefined || !passingFault(fault)) {
+		await handBack(deps, feature, fault, startedAt);
+		return;
+	}
+	const next = passingNext(logbook.read(feature.id) ?? [], deps.now());
+	if (next.kind === 'retry') await retryLater(deps, feature, fault, next);
+	else await handBack(deps, feature, fault, startedAt, next.of);
+}
+
 // What the Status note of a Feature lists when a Rate limit stopped its build before the build knew its Tickets.
 const NOTHING_LISTED: PausedNote = { tickets: [], session: null, pull: null };
 
-// One Feature; a fault after the claim leaves it with the person, not stuck as being worked on. A Rate limit is no fault: the build pauses, and nothing is written while it holds.
+// One Feature; a fault after the claim leaves it with the person, not stuck as being worked on, unless it looks passing and the build has tries left, when the Go goes back on for the run to try it again (docs/adr/0027). A Rate limit is no fault: the build pauses, and nothing is written while it holds.
 export async function buildOne(
 	deps: QueueDeps,
 	feature: Named,
@@ -315,7 +413,7 @@ export async function buildOne(
 		if (fault instanceof RateLimit) {
 			return { kind: 'paused', ...rateLimitPause(fault), owed: NOTHING_LISTED };
 		}
-		await handBack(deps, feature, fault, startedAt);
+		await stoppedOnFault(deps, feature, fault, startedAt);
 		return null;
 	}
 }
@@ -1032,6 +1130,20 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const skipped = new Set<string>();
 	// the Features in a Slot, each with a promise that settles once its work ended and was told
 	const running = new Map<ItemId, Promise<void>>();
+	// the Features this run said wait for their next try, with its time, so a tick does not say it again
+	const waitingTry = new Set<string>();
+	// Whether the Feature waits for its next try after a passing fault (docs/adr/0027), as its local Logbook says, so a restarted run holds it too; said once per try.
+	const waitsForTry = (f: Named): boolean => {
+		const until = nextTryOf(deps.logbook?.read(f.id) ?? [], deps.now());
+		if (until === null) return false;
+		if (!waitingTry.has(`${f.id} ${until}`)) {
+			waitingTry.add(`${f.id} ${until}`);
+			deps.say(
+				`#${f.id} ${f.title} waits for its next try at ${clock(new Date(until))}, after a passing fault`
+			);
+		}
+		return true;
+	};
 	// the Queue last read, less the Features in a Slot
 	let queued: Named[] = [];
 
@@ -1074,9 +1186,10 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
 			(f) => !busy.has(f.id)
 		);
-		const next = features[0];
+		// a Feature waiting for its next try after a passing fault keeps its place in the Queue, and is not taken before then
+		const next = features.find((f) => !waitsForTry(f));
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build
-		queued = features.slice(1).map(named);
+		queued = features.filter((f) => f !== next).map(named);
 		await waiting.read(queued);
 		waiting.tell(queued);
 		if (next !== undefined) {

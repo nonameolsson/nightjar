@@ -67,7 +67,7 @@ One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to 
 _Avoid_: label, tag, status (when the generic mark is meant)
 
 **Go**:
-The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in one place only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003).
+The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in two places only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003); and a build that stopped on a passing fault puts back the Go a person gave, as a Pause does, for a Retry (docs/adr/0027-a-passing-fault-puts-the-go-back-on.md).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Hand back**:
@@ -87,7 +87,7 @@ A Feature whose last run on this machine started and never ended, that no live p
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
-Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service), Stranded, and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
+Why Nightjar handed a Feature, or a Ticket, to a person: one of a fixed list, each with a label and a one-sentence move, that the build records where it hands the Feature back, from what it knows there, and never reads from the reason's text afterwards. It goes on the `needs-info` event in `status.json`, on the Logbook's `handed` and `fault` entries, and in the Status note, and the page shows its label as a Waiting on you card's headline. The values: question to answer (the Preflight's questions, a Ticket's), out of reach (the Preflight's answer, a Feature or Ticket Nightjar cannot build as it stands, a Session's budget), Review not satisfied, check failed (the repo's check still red after its fix rounds), Pull checks red, merge conflict (also a branch a person pushed to first), changes requested, note to read (a Workflow's note), machine problem (setup, a git or signing error, a check that could not run, a Session's lasting failure), passing fault (the network, an overloaded or unreachable service; a build's only once its Retries ran out), Stranded, and unknown, for a hand-back from before Causes were or a fault Nightjar cannot place. `src/cause.ts` holds each one's words, which `@nonameolsson/nightjar/run` exports.
 _Avoid_: reason (the recorded text), category, kind
 
 ### Limits
@@ -111,6 +111,10 @@ _Avoid_: quota, throttling, API limit, usage limit (that is the Claude login's)
 **Pause**:
 The whole run waiting, taking no new work, until a limit it reached resets. Sessions already running finish, and a Feature keeps its Go. A Pause is neither a failure nor a hand-back to a person, and it always says which limit, whose, and when it goes on.
 _Avoid_: stop, stopped, blocked, waiting, throttled
+
+**Retry**:
+A build that stopped on a passing fault (the network, an overloaded or unreachable service), tried again by the run on its own: the Go goes back on, the Status note says Paused until the next try with the Cause passing fault, a comment says which try it was (`1 of 3`) and when the next one is, and the run takes the Feature again no sooner than that. The waits grow (5, then 15 minutes). The third passing fault in a row hands the Feature back with needs info and the Cause passing fault; a build that ends any other way starts the count again. The count and the next try are kept in the Feature's local Logbook, so a restarted run on the same machine keeps them (docs/adr/0027-a-passing-fault-puts-the-go-back-on.md). Only the one Feature waits, not the run, so it is no Pause; a Session's own tries inside a build are not Retries either.
+_Avoid_: re-run, backoff, Pause (the whole run waits in one)
 
 ### The page
 

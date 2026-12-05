@@ -1,4 +1,7 @@
 // --once, --watch and --dry-run over the in-memory Tracker, with the build loop scripted.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	conflictsHandedOver,
@@ -18,7 +21,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
 import { BuildFault } from './fault.js';
-import type { Decision, Place } from './logbook.js';
+import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { faultStep, nextStepText, pausedStep, strandedStep } from './next-step.js';
 import type { Waiting } from './plan.js';
 import {
@@ -228,6 +231,152 @@ describe('queue --once', () => {
 		expect(comment).toContain('fix what it names before giving the Go again');
 		expect(comment).toContain('session session-4');
 		expect(w.tracker.said('2')).toHaveLength(1);
+	});
+});
+
+describe('a build stopped on a passing fault (docs/adr/0027)', () => {
+	const START = new Date(2026, 9, 30, 9);
+	const minutes = (n: number) => n * 60_000;
+
+	// one Feature with the Go, #2, over a Logbook; each build takes it as the build loop does, writing working to the Logbook, then ends as `ends` says, in turn: on a passing fault, or well
+	function retrying(logbook: Logbook = memoryLogbook()) {
+		const w = world();
+		void w.tracker.removeSignal('4', 'go');
+		const clock = { now: START };
+		const ends: ('passing' | 'built')[] = [];
+		const build: QueueDeps['build'] = async ({ id }) => {
+			w.built.push(id);
+			const note = noteFor(logbook, id, () => clock.now);
+			await w.tracker.addSignal(id, 'working');
+			note({ kind: 'signal', signal: 'working', on: true, pid: 1 });
+			await w.tracker.removeSignal(id, 'go');
+			if (ends.shift() === 'built') {
+				await w.tracker.removeSignal(id, 'working');
+				note({ kind: 'signal', signal: 'working', on: false });
+				return { kind: 'nothing', waiting: [] };
+			}
+			throw new BuildFault(
+				new Error('dial tcp 4.225.11.201:443: connect: network is unreachable'),
+				{
+					place: { kind: 'review' },
+					tickets: [],
+					session: 'session-4',
+					pull: null
+				}
+			);
+		};
+		const deps = (): QueueDeps => ({
+			...w.deps,
+			logbook,
+			build,
+			now: () => clock.now,
+			signals: DEFAULT_SIGNAL_NAMES
+		});
+		// one --once run, `after` minutes after the start
+		const runAt = async (after: number, end: 'passing' | 'built' = 'passing') => {
+			clock.now = new Date(START.getTime() + minutes(after));
+			ends.push(end);
+			return queue(deps(), true);
+		};
+		const retries = () => (logbook.read('2') ?? []).filter((e) => e.kind === 'retry');
+		return { w, clock, deps, runAt, retries, logbook };
+	}
+
+	it('puts the Go back on with no needs info, and its Status note and comment name the Cause, the try and the next one', async () => {
+		const r = retrying();
+		await r.runAt(0);
+		const until = new Date(START.getTime() + minutes(5)).toISOString();
+		expect(r.w.tracker.signalsOf('2')).toEqual(['go']);
+		const note = r.w.tracker.note('2') ?? '';
+		const headline = `**Paused** until ${untilText(until)}: Nightjar stopped on a passing fault in the Review (try 1 of 3): dial tcp 4.225.11.201:443: connect: network is unreachable.`;
+		expect(note.split('\n')[1]).toBe(headline);
+		expect(note).toContain('**Cause**: Passing fault');
+		const comments = r.w.tracker.said('2');
+		expect(comments).toHaveLength(1);
+		expect(comments[0]?.startsWith(headline)).toBe(true);
+		expect(comments[0]).toContain('**Cause**: Passing fault');
+		expect(comments[0]).toContain(`tries it again by itself at ${untilText(until)}`);
+		expect(comments[0]).toContain('session session-4');
+		// nothing was handed back, so Your move has nothing new
+		expect(r.w.happened).toEqual([]);
+		expect(r.retries()).toMatchObject([{ attempt: 1, of: 3, until }]);
+	});
+
+	it('does not take the Feature again before its next try, and takes it once that time has passed', async () => {
+		const r = retrying();
+		await r.runAt(0);
+		await r.runAt(4);
+		expect(r.w.built).toEqual(['2']);
+		expect(r.w.lines).toContain(
+			`#2 Older waits for its next try at ${new Date(START.getTime() + minutes(5)).toTimeString().slice(0, 5)}, after a passing fault`
+		);
+		await r.runAt(5);
+		expect(r.w.built).toEqual(['2', '2']);
+	});
+
+	it('waits longer after each passing fault in a row', async () => {
+		const r = retrying();
+		await r.runAt(0);
+		await r.runAt(5);
+		expect(r.retries()).toMatchObject([
+			{ attempt: 1, until: new Date(START.getTime() + minutes(5)).toISOString() },
+			{ attempt: 2, until: new Date(START.getTime() + minutes(5 + 15)).toISOString() }
+		]);
+		expect(r.w.tracker.note('2')).toContain('(try 2 of 3)');
+		await r.runAt(19);
+		expect(r.w.built).toEqual(['2', '2']);
+	});
+
+	it('hands the Feature back with needs info and the Cause passing fault on the third in a row, saying the tries ran out', async () => {
+		const r = retrying();
+		await r.runAt(0);
+		await r.runAt(5);
+		await r.runAt(20);
+		expect(r.w.tracker.signalsOf('2')).toEqual(['needsInfo']);
+		expect(r.retries()).toHaveLength(2);
+		expect(r.w.happened).toMatchObject([{ kind: 'failed', feature: '2', cause: 'passing' }]);
+		const note = r.w.tracker.note('2') ?? '';
+		expect(note.split('\n')[1]).toMatch(/^\*\*Waiting on you\*\*: Nightjar stopped on a fault/);
+		expect(note).toContain('**Cause**: Passing fault');
+		const comments = r.w.tracker.said('2');
+		expect(comments).toHaveLength(3);
+		expect(comments[2]).toContain('the tries ran out');
+		expect(comments[2]).toContain('tried this Feature 3 times in a row');
+	});
+
+	it('starts the count again after a build that ends any other way', async () => {
+		const r = retrying();
+		await r.runAt(0);
+		await r.runAt(5, 'built');
+		await r.w.tracker.addSignal('2', 'go');
+		await r.runAt(6);
+		expect(r.w.tracker.signalsOf('2')).toEqual(['go']);
+		expect(r.retries().map((e) => e.attempt)).toEqual([1, 1]);
+		expect(r.w.tracker.note('2')).toContain('(try 1 of 3)');
+	});
+
+	it('keeps the count and the time of the next try for a restarted run on the same machine', async () => {
+		const root = mkdtempSync(join(tmpdir(), 'nightjar-retry-'));
+		try {
+			const first = retrying(fileLogbook(root));
+			await first.runAt(0);
+			// a new run, with a Logbook read afresh from the same folder
+			const again = retrying(fileLogbook(root));
+			await again.runAt(4);
+			expect(again.w.built).toEqual([]);
+			await again.runAt(5);
+			expect(again.w.built).toEqual(['2']);
+			expect(again.retries().map((e) => e.attempt)).toEqual([1, 2]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it('hands a passing fault back at once when the run keeps no Logbook', async () => {
+		const w = world();
+		w.failWith(new Error('the network went away'));
+		await queue(w.deps, true);
+		expect(w.tracker.signalsOf('2')).toEqual(['needsInfo']);
 	});
 });
 

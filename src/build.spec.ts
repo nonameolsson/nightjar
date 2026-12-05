@@ -9938,6 +9938,41 @@ describe('a run lets go of a Feature, working last', () => {
 			expect(world.tracker.said('1')).toHaveLength(1);
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		});
+
+		// docs/adr/0027
+		it('puts the Go back on a build stopped on a passing fault, with a Paused note and a comment naming the Cause and the next try, and counts the try from the Logbook', async () => {
+			const world = makeWorld();
+			world.settle = (req) => {
+				if (req.kind === 'review') throw new Error('read ECONNRESET');
+				return undefined;
+			};
+			const writes = watched(world);
+			const build = () =>
+				buildFeature({ ...deps(world), tracker: writes.tracker }, setup(world), '1');
+			await buildOne(queueOf(world, writes.tracker), { id: '1', title: 'One escape' }, build);
+
+			expect(lastWrites(writes.writes, 4)).toEqual(['note', '+go', 'comment', '-working']);
+			expect(world.tracker.signalsOf('1')).toEqual(['go']);
+			const note = world.tracker.note('1') ?? '';
+			expect(note.split('\n')[1]).toMatch(
+				/^\*\*Paused\*\* until .* UTC: Nightjar stopped on a passing fault in the Review \(try 1 of 3\): read ECONNRESET\.$/
+			);
+			expect(note).toContain('**Cause**: Passing fault');
+			const [comment = ''] = world.tracker.said('1');
+			expect(comment).toContain('(try 1 of 3)');
+			expect(comment).toContain('**Cause**: Passing fault');
+			expect(world.logbook.read('1')?.filter((e) => e.kind === 'retry')).toMatchObject([
+				{ attempt: 1, of: 3, why: 'read ECONNRESET' }
+			]);
+
+			// the second build, once its wait is over, is its second try
+			await buildOne(
+				{ ...queueOf(world, writes.tracker), now: () => new Date(NOW.getTime() + 6 * 60_000) },
+				{ id: '1', title: 'One escape' },
+				build
+			);
+			expect(world.tracker.note('1')).toContain('(try 2 of 3)');
+		});
 	});
 });
 

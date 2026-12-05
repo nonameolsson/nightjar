@@ -157,22 +157,24 @@ describe('nightjar FEATURE', () => {
 		expect(pull).not.toContain('\u001b');
 	});
 
-	it('hands the Feature back, claim off and reason said, when a step fails', () => {
+	// a 502 is a passing fault, so the first one is a Retry (docs/adr/0027), not a hand-back
+	it('puts the Go back on, claim off and reason said, when a step fails on a passing fault', () => {
 		const { root, nightjar, calls } = world();
 		const run = nightjar(['1'], { FAKE_GH_FAIL_TICKETS: '1' });
 		expect(run.stdout).toContain(
-			'nightjar: #1 failed: gh could not list the sub-issues of #1: gh: Bad Gateway (HTTP 502)'
+			'nightjar: #1 stopped on a passing fault (try 1 of 3): gh could not list the sub-issues of #1: gh: Bad Gateway (HTTP 502); the Go is back on'
 		);
 		expect(run.status).toBe(1);
 		expect(calls()).toMatch(/-X DELETE repos\/o\/r\/issues\/1\/labels\/agent-working/);
-		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels -f labels\[\]=needs-info/);
+		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels -f labels\[\]=factory-go/);
+		expect(calls()).not.toMatch(/labels\[\]=needs-info/);
 		expect(calls()).toMatch(
-			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Waiting on you\*\*: Nightjar stopped on a fault while setting up the Feature: gh could not list the sub-issues/
+			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Paused\*\* until .* UTC: Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
 		);
 		const status = JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')) as {
-			recent: unknown[];
+			recent: { kind: string }[];
 		};
-		expect(status.recent).toMatchObject([{ kind: 'failed', feature: '1' }]);
+		expect(status.recent.filter((e) => e.kind === 'failed')).toEqual([]);
 	});
 });
 

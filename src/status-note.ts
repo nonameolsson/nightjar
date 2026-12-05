@@ -49,7 +49,7 @@ export interface StatusNote {
 	readonly until?: string;
 	// one sentence that says what the state means for this Feature now
 	readonly sentence: string;
-	// why the Feature waits on a person (cause.ts), on a Waiting on you note; left out on any other, and on one written before Causes were
+	// why the Feature waits on a person (cause.ts), on a Waiting on you note, or why the run tries it again, on a Paused note after a passing fault (docs/adr/0027); left out on any other, and on one written before Causes were
 	readonly cause?: Cause;
 	// a Lone issue is its own Ticket, so it lists none
 	readonly tickets: readonly NoteTicket[];
@@ -179,6 +179,21 @@ export function waitingCommentText(c: WaitingComment): string {
 	}
 	if (c.next.length > 0) parts.push(nextStepText(c.next));
 	parts.push(logbookLine(c.logbook));
+	return `${parts.join('\n\n')}${FOOTER}`;
+}
+
+// The comment on a build a passing fault stopped, which the run tries again by itself (docs/adr/0027). It stands on its own, as a waiting comment does: Paused until the next try, the Cause, the pull request when there is one, the Next step and where the Logbook is.
+export function retryCommentText(c: {
+	readonly sentence: string;
+	// when the run tries the Feature again, as an ISO date
+	readonly until: string;
+	readonly next: NextStep;
+	readonly pull?: string;
+	readonly logbook: LogbookPointer;
+}): string {
+	const parts = [headline('paused', c.sentence, c.until), causeText('passing')];
+	if (c.pull !== undefined) parts.push(`The pull request: ${c.pull}`);
+	parts.push(nextStepText(c.next), logbookLine(c.logbook));
 	return `${parts.join('\n\n')}${FOOTER}`;
 }
 
