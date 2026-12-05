@@ -96,6 +96,7 @@ import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './u
 import { STYLE } from './ui-style.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
+import { requestWake } from './stop-request.js';
 import {
 	actionOf,
 	fromAnotherSite,
@@ -103,6 +104,7 @@ import {
 	performAction,
 	stillOffered,
 	stopBuild,
+	wakeRoots,
 	type FleetAction,
 	type SignalAction
 } from './ui-fleet-actions.js';
@@ -4046,6 +4048,19 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.then((writer) => performAction(writer, action, id))
 				.then(
 					() => {
+						// the run that builds in the row's repo looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
+						if (action === 'giveGo') {
+							for (const root of wakeRoots(
+								[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
+								id
+							)) {
+								try {
+									requestWake(root);
+								} catch {
+									// the Go is on the Feature all the same
+								}
+							}
+						}
 						// the Queue and Waiting on you now show the Signal, rather than a minute from now
 						tracker?.refresh();
 						say(200, { ok: true });

@@ -268,7 +268,7 @@ What is yours rather than the repo's lives outside it, in `config.json` under `$
 | Key        | Default                | What it does                                                                                                                                                |
 | ---------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dailyUsd` | `60`                   | The estimated spend per local day in a repo, from its `.factory/runs.jsonl`, at which a run pauses. `--watch` looks again after 30 minutes.                                          |
-| `pollSeconds` | `120`               | How often `--watch` looks again when idle, at least `30`. `--poll` beats it. |
+| `pollSeconds` | `120`               | How often `--watch` looks again when idle, at least `30`. `--poll` beats it. Give the Go on a Fleet row of `nightjar ui` wakes a running `--watch` at once, so it need not wait for this. |
 | `parallel` | `1`                    | How many Slots a run holds: how many Features `--watch` or `--once` builds at once, a whole number from `1` to `8`. `--parallel N` beats it. |
 | `stuckMinutes` | `10`               | How many minutes a Building Build may write no Logbook entry and no Transcript line before `nightjar ui`'s Fleet shows it as Stuck. Above `0`. |
 | `costlyShare` | `0.8`               | The share of its cap the running work (a Ticket's tries and rounds, the Session in flight estimated from its Transcript) may pass before the Fleet shows its Build as Costly: above `0`, at most `1`. |
@@ -661,7 +661,7 @@ nightjar doctor
 | `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](docs/ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
 | `retro [--create]`     | Reads the sessions of the last 30 days that failed or were handed back, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](#learn-from-failures-nightjar-retro). |
 | `--once`               | Builds the oldest Feature assigned to you with the Go, then exits.                                     |
-| `--watch`              | Builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`. |
+| `--watch`              | Builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`, or at once when Give the Go is pressed on a Fleet row of `nightjar ui`. |
 | `--poll SECONDS`       | With `--watch` only: looks again after this many seconds (at least 30); beats `pollSeconds`.           |
 | `--parallel N`         | With `--watch` or `--once` only: holds N Slots (1 to 8); beats `parallel`. `doctor` shows the number. |
 | `build <id>`           | Builds that Feature now, by its id on the Tracker (`nightjar build 42`, `#42`, or `nightjar build PROJ-123` from a Tracker module); `build --once` and `build --watch` say the same as `--once` and `--watch`. The bare `nightjar 42` still works. It refuses a Feature not assigned to you, without the Go, or already carrying the working Signal. |

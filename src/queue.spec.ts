@@ -36,6 +36,7 @@ import {
 	queue,
 	slotSay,
 	takeInStranded,
+	wakeSource,
 	type PortEnv,
 	type QueueDeps
 } from './queue.js';
@@ -223,6 +224,108 @@ describe('queue --watch', () => {
 		const w = world();
 		await queue({ ...w.deps, pollMs: 45_000 }, false);
 		expect(w.sleeps).toEqual([45_000, 45_000]);
+	});
+
+	describe('a wake from the page', () => {
+		it('ends the idle wait, and several wakes cause one poll', async () => {
+			const w = world();
+			const wake = wakeSource();
+			await queue(
+				{
+					...w.deps,
+					wake,
+					// a sleep that ends only on its signal: the first is woken twice, the second stops the run
+					sleep: (ms, signal) => {
+						w.sleeps.push(ms);
+						return new Promise<void>((done) => {
+							signal?.addEventListener('abort', () => done());
+							if (w.sleeps.length === 1) {
+								wake.fire();
+								wake.fire();
+							} else w.stop.abort();
+						});
+					}
+				},
+				false
+			);
+			expect(w.sleeps).toEqual([120_000, 120_000]);
+		});
+
+		it('polls at once on a wake taken between polls, after that poll read the Tracker, and only once', async () => {
+			const w = world();
+			await w.tracker.removeSignal('2', 'go');
+			await w.tracker.removeSignal('4', 'go');
+			const wake = wakeSource();
+			let looks = 0;
+			await queue(
+				{
+					...w.deps,
+					wake,
+					// the Go given on the page while the run checks for newer code, after its poll found no work: the wake comes with no sleep to end
+					newer: async () => {
+						looks += 1;
+						if (looks === 1) {
+							await w.tracker.addSignal('4', 'go');
+							wake.fire();
+							wake.fire();
+						}
+						return null;
+					},
+					sleep: (ms) => {
+						w.sleeps.push(ms);
+						w.trail.push('sleep');
+						if (w.sleeps.length >= 2) w.stop.abort();
+						return Promise.resolve();
+					}
+				},
+				false
+			);
+			// the Feature is built before any sleep, and the next idle wait sleeps its full length
+			expect(w.trail.filter((t) => !t.startsWith('refresh'))).toEqual([
+				'build 4',
+				'sleep',
+				'sleep'
+			]);
+			expect(w.sleeps).toEqual([120_000, 120_000]);
+		});
+
+		it.each(['the daily limit was reached', 'the plan usage limit was reached'])(
+			'leaves a pause at its full length: %s',
+			async (why) => {
+				const w = world();
+				const wake = wakeSource();
+				// whether a wake fired during each sleep ended it
+				const cut: boolean[] = [];
+				await queue(
+					{
+						...w.deps,
+						wake,
+						build: async ({ id }) => {
+							w.built.push(id);
+							await w.tracker.removeSignal(id, 'go');
+							await w.tracker.addSignal(id, 'go');
+							return {
+								kind: 'pull',
+								pull: { id: 1, url: 'https://example.test/pull/1' },
+								built: [],
+								waiting: [],
+								pause: { why }
+							};
+						},
+						sleep: (ms, signal) => {
+							w.sleeps.push(ms);
+							wake.fire();
+							cut.push(signal?.aborted === true);
+							if (w.sleeps.length >= 2) w.stop.abort();
+							return Promise.resolve();
+						}
+					},
+					false
+				);
+				expect(w.sleeps).toEqual([30 * 60_000, 30 * 60_000]);
+				expect(cut).toEqual([false, false]);
+			}
+		);
 	});
 
 	// a paused build that had commits to push ends as a pull request, with the pause beside it
@@ -1072,6 +1175,27 @@ describe('queue with several Slots', () => {
 		s.stop.abort();
 		await s.end('2');
 		await s.end('10');
+		expect(await run).toBe(130);
+	});
+
+	it('looks again at once on a wake while a Slot is free beside a running one, not after the poll', async () => {
+		const w = world();
+		await w.tracker.removeSignal('4', 'go');
+		const s = slotted(w, 2);
+		const wake = wakeSource();
+		w.deps = { ...w.deps, wake };
+		const run = queue(w.deps, false);
+		await settle();
+		expect(s.running()).toEqual(['2']);
+		expect(s.naps.map((n) => n.ms)).toEqual([120_000]);
+		// the Go given on the page, then its wake: the free Slot's sleep ends without its tick
+		await w.tracker.addSignal('4', 'go');
+		wake.fire();
+		await settle();
+		expect(s.running()).toEqual(['2', '4']);
+		s.stop.abort();
+		await s.end('2');
+		await s.end('4');
 		expect(await run).toBe(130);
 	});
 

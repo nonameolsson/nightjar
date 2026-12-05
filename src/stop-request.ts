@@ -118,15 +118,47 @@ export function answerStops(
 	}
 }
 
-// Looks for requests under `roots()` (read afresh each time, as the repos a run builds in grow) every STOP_LOOK_MS until the returned function is called. The timer never keeps the process alive on its own.
+const wakePath = (root: string) => join(root, '.factory', `wake${SUFFIX}`);
+
+// The page's half of a wake: asks the run that builds in `root` to look for work now, as Give the Go does once its Go is written. One file per repo, written whole; the run removes it. A request that cannot be written is thrown: the caller says it never fails its own action, as the run finds the Go on its next look.
+export function requestWake(root: string, now: () => Date = () => new Date()): void {
+	writeWhole(wakePath(root), { id: randomUUID(), at: now().toISOString() });
+}
+
+// The run's half of a wake, one look: removes the wake request under the .factory/ of each of `roots` and says true when one of them was fresh. A request past the Stop's life is removed without waking the run, so a run started later never acts on it.
+export function takeWakes(roots: Iterable<string>, now: () => Date = () => new Date()): boolean {
+	let woke = false;
+	for (const root of new Set(roots)) {
+		const path = wakePath(root);
+		const request = readRequest(path);
+		if (request === null) {
+			// a file that is there but is no request is removed, so it is not read again
+			try {
+				readFileSync(path);
+			} catch {
+				continue;
+			}
+			rmSync(path, { force: true });
+			continue;
+		}
+		rmSync(path, { force: true });
+		if (now().getTime() - Date.parse(request.at) < STOP_LIFE_MS) woke = true;
+	}
+	return woke;
+}
+
+// Looks for requests under `roots()` (read afresh each time, as the repos a run builds in grow) every STOP_LOOK_MS until the returned function is called, and calls `wake` when the look found a fresh wake request. The timer never keeps the process alive on its own.
 export function watchStops(
 	roots: () => Iterable<string>,
 	stop: (feature: ItemId) => boolean,
-	everyMs: number = STOP_LOOK_MS
+	everyMs: number = STOP_LOOK_MS,
+	wake?: () => void
 ): () => void {
 	const timer = setInterval(() => {
 		try {
-			answerStops(roots(), stop);
+			const all = [...roots()];
+			answerStops(all, stop);
+			if (takeWakes(all)) wake?.();
 		} catch {
 			// a look that fails is tried again on the next
 		}
