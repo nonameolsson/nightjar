@@ -15,6 +15,8 @@ export interface LimitFacts {
 	readonly fill: number | null;
 	// the daily limit's amount in dollars; left out for a limit that is no dollar amount
 	readonly usd?: number;
+	// the Usage reserve in percent, on a Pause on the reserve: what the person keeps of the window
+	readonly reserve?: number;
 }
 
 // The daily limit's Pause: no window, no fill. Its amount and its reset (the next local midnight) are added where the Pause is settled.
@@ -119,6 +121,8 @@ export interface PauseData {
 	readonly work: PauseWork | null;
 	// the daily limit's amount in dollars, on a Pause on the daily limit; a file from before Nightjar wrote it has none
 	readonly usd?: number | null;
+	// the Usage reserve in percent, on a Pause on the reserve; a file from before Nightjar wrote it has none
+	readonly reserve?: number | null;
 }
 
 const NAMES: Readonly<Record<PauseWindow, string>> = {
@@ -186,12 +190,15 @@ export function workWords(work: PauseWork): string {
 		: `${what} was in flight; its work was set aside and the Ticket is built again.`;
 }
 
+const SHORT: Readonly<Record<PauseWindow, string>> = { fiveHour: 'five-hour', weekly: 'weekly' };
+
 const limitWords = ({
 	limit,
 	window,
 	fill,
-	usd
-}: Pick<PauseData, 'limit' | 'window' | 'fill' | 'usd'>): string => {
+	usd,
+	reserve
+}: Pick<PauseData, 'limit' | 'window' | 'fill' | 'usd' | 'reserve'>): string => {
 	const used = fill !== null && fill < 100 ? ` The window was ${String(fill)}% used.` : '';
 	switch (limit) {
 		case 'daily': {
@@ -202,8 +209,13 @@ const limitWords = ({
 			return "Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too.";
 		}
 		case 'reserve': {
-			const name = window === null ? "Claude's usage limit" : NAMES[window];
-			return `Your Usage reserve on ${name} was reached.${used} Nightjar starts no new work, so the rest of the window stays yours.`;
+			const name = window === null ? 'Claude usage' : `${SHORT[window]} usage`;
+			const at = fill === null ? '' : ` is at ${String(fill)}%`;
+			const keep =
+				reserve === undefined || reserve === null
+					? 'you keep the rest'
+					: `you keep ${String(reserve)}%`;
+			return `Your ${name}${at}, ${keep}: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours.`;
 		}
 		case 'usage': {
 			const name = window === null ? "Claude's usage limit" : NAMES[window];

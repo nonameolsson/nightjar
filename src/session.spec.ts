@@ -8,6 +8,7 @@ import {
 	runSession,
 	sessionArgs,
 	sessionExists,
+	readingOf,
 	settle,
 	warningOf,
 	type SessionRequest,
@@ -200,6 +201,31 @@ describe('settle', () => {
 		expect(warningOf({ type: 'result' })).toBeNull();
 	});
 
+	it("reads a window's fill from any limit event that is no rejection, for the Usage reserve", () => {
+		const reading = { window: 'fiveHour', fill: 62, resetsAt: 1793390400 };
+		const info = { resetsAt: 1793390400, rateLimitType: 'five_hour', utilization: 0.62 };
+		expect(readingOf(limitLine({ status: 'allowed', ...info }))).toEqual(reading);
+		expect(readingOf(limitLine({ status: 'allowed_warning', ...info }))).toEqual(reading);
+		// a window of an `allowed` event is read from `unifiedWindows` when the event gives no fill of its own
+		expect(
+			readingOf(
+				limitLine({
+					status: 'allowed',
+					rateLimitType: 'seven_day',
+					unifiedWindows: { seven_day: { utilization: 0.4, resetsAt: 1793390400 } }
+				})
+			)
+		).toEqual({ window: 'weekly', fill: 40, resetsAt: 1793390400 });
+		// a rejection stops the Session as it is, and an event with no window or no fill gives nothing to hold a reserve to
+		expect(readingOf(limitLine({ status: 'rejected', ...info }))).toBeNull();
+		expect(readingOf(limitLine({ status: 'allowed' }))).toBeNull();
+		expect(readingOf(limitLine({ status: 'allowed', rateLimitType: 'five_hour' }))).toBeNull();
+		expect(
+			readingOf(limitLine({ status: 'allowed', rateLimitType: 'overage', utilization: 0.9 }))
+		).toBeNull();
+		expect(readingOf({ type: 'result' })).toBeNull();
+	});
+
 	it('names the stop of a result that is an error, or that has no structured output', () => {
 		expect(
 			settle(
@@ -298,6 +324,38 @@ describe('runSession', () => {
 			sessionId: '11111111-2222-4333-8444-555555555555'
 		});
 		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2);
+	});
+
+	it("hands each window reading of the Session's limit events to onReading, and a warning to onLimit as well", async () => {
+		const five = { rateLimitType: 'five_hour', resetsAt: 1793390400 };
+		const event = (info: Record<string, unknown>) => ({
+			type: 'rate_limit_event',
+			rate_limit_info: info
+		});
+		const command = fake([
+			init(),
+			event({ status: 'allowed', utilization: 0.5, ...five }),
+			event({ status: 'allowed_warning', utilization: 0.91, ...five }),
+			event({ status: 'allowed' }),
+			result()
+		]);
+		const readings: unknown[] = [];
+		const warnings: unknown[] = [];
+		const got = await runSession(
+			request({
+				cwd: dir,
+				log: join(dir, 'run.jsonl'),
+				onReading: (r) => readings.push(r),
+				onLimit: (r) => warnings.push(r)
+			}),
+			command
+		);
+		expect(got.kind).toBe('done');
+		expect(readings).toEqual([
+			{ window: 'fiveHour', fill: 50, resetsAt: 1793390400 },
+			{ window: 'fiveHour', fill: 91, resetsAt: 1793390400 }
+		]);
+		expect(warnings).toEqual([{ window: 'fiveHour', fill: 91, resetsAt: 1793390400 }]);
 	});
 
 	it('runs every session with a one-hour prompt cache', async () => {

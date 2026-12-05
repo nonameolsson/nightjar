@@ -1415,6 +1415,24 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 	});
 
+	it("pauses on the person's Usage reserve a Session was refused for, naming the reserve in the words and the limit facts", async () => {
+		const limit = { limit: 'reserve', window: 'weekly', fill: 82, reserve: 20 } as const;
+		const settled: Settled = { kind: 'rate-limited', resetsAt: 1793390400, ...limit };
+		const paused = await ended(settled, clocked);
+		expect(paused).toEqual({
+			kind: 'paused',
+			why: pauseWords({ ...limit, reset: '2026-10-30T20:00:00.000Z', work: null }, NOW),
+			resetsAt: 1793390400,
+			limit,
+			sessionId,
+			costUsd: 0
+		});
+		expect(paused).toHaveProperty(
+			'why',
+			expect.stringContaining('Your weekly usage is at 82%, you keep 20%')
+		);
+	});
+
 	it('pauses on a Session the day had no room for beside the other Slots, as the daily limit', async () => {
 		const why = 'the day is full';
 		expect(await ended({ kind: 'day-over', why })).toEqual({

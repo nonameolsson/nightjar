@@ -166,6 +166,8 @@ export interface Status {
 	readonly pid: number;
 	readonly spentTodayUsd: number;
 	readonly dailyUsd: number;
+	// the person's Usage reserve in percent, written when one is kept; older files and runs with none lack it
+	readonly usageReserve?: number;
 	// the run's number of Slots; older files lack it
 	readonly slots?: number;
 	// the oldest build when any Slot is busy, so a reader of an older file still reads a newer one; else the run's own state

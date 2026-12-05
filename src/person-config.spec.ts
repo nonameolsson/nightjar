@@ -65,6 +65,19 @@ describe('loadPersonConfig', () => {
 		});
 	});
 
+	it('keeps no Usage reserve when usageReserve is left out, reads a whole percent from 0 to 99, and refuses the rest naming the field', () => {
+		write(join(dir, '.config'), { dailyUsd: 10 });
+		expect('usageReserve' in loadPersonConfig({ HOME: dir })).toBe(false);
+		for (const good of [0, 20, 99]) {
+			write(join(dir, '.config'), { usageReserve: good });
+			expect(loadPersonConfig({ HOME: dir }).usageReserve).toBe(good);
+		}
+		for (const bad of [-1, 100, 12.5, '20']) {
+			write(join(dir, '.config'), { usageReserve: bad });
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/usageReserve: /);
+		}
+	});
+
 	it('reads the poll interval and refuses one under 30 seconds', () => {
 		write(join(dir, '.config'), { pollSeconds: 45 });
 		expect(loadPersonConfig({ HOME: dir }).pollSeconds).toBe(45);

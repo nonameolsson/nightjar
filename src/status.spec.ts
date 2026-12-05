@@ -55,6 +55,24 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
 	});
 
+	it('writes the Usage reserve the run keeps on every rewrite, and none when it keeps none', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			usageReserve: 20
+		});
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.usageReserve).toBe(20);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.usageReserve).toBe(20);
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('usageReserve');
+	});
+
 	it('writes an id of null as null, so a client can compare by name', () => {
 		const path = join(dir, 'status.json');
 		const trackerAccount = { name: 'ann@contoso.com', id: null };

@@ -9,6 +9,7 @@ import {
 	loginPausePath,
 	readLoginPause,
 	readerPausePath,
+	reservePauseOf,
 	type LoginPause
 } from './login-pause.js';
 
@@ -142,5 +143,83 @@ describe('the Pause to store for a Session that reached a limit', () => {
 		const daily = { limit: 'daily', window: null, fill: null } as const;
 		expect(loginPauseOf({ resetsAt: 1, limit: daily }, now, look)).toBeNull();
 		expect(loginPauseOf({ resetsAt: 1 }, now, look)).toBeNull();
+	});
+});
+
+describe('the Pause the Usage reserve asks for', () => {
+	const look = 30 * 60_000;
+	const resetsAt = later(180).getTime() / 1000;
+	const reading = (fill: number | null, window: 'fiveHour' | 'weekly' | null = 'weekly') => ({
+		window,
+		fill,
+		resetsAt
+	});
+
+	it('is none while the window has more than the reserve left', () => {
+		expect(reservePauseOf(reading(79), 20, now, look)).toBeNull();
+		expect(reservePauseOf(reading(0), 99, now, look)).toBeNull();
+	});
+
+	it('is a Pause on the reserve until that window resets once it is as full as 100 minus the reserve, with the reserve kept', () => {
+		expect(reservePauseOf(reading(80), 20, now, look)).toEqual({
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 80,
+			reserve: 20,
+			reset: later(180).toISOString(),
+			until: later(180).toISOString(),
+			at: now.toISOString()
+		});
+		// a window fuller than the reserve allows is paused all the same
+		expect(reservePauseOf(reading(93, 'fiveHour'), 20, now, look)).toMatchObject({
+			window: 'fiveHour',
+			fill: 93,
+			reserve: 20
+		});
+	});
+
+	it('is a Pause for a reserve of 0 only once the window is full', () => {
+		expect(reservePauseOf(reading(99), 0, now, look)).toBeNull();
+		expect(reservePauseOf(reading(100), 0, now, look)).not.toBeNull();
+	});
+
+	it('lasts a look when the reading gave no reset still ahead', () => {
+		const none = { window: 'weekly', fill: 90, resetsAt: null } as const;
+		expect(reservePauseOf(none, 20, now, look)?.until).toBe(later(30).toISOString());
+		expect(
+			reservePauseOf({ ...none, resetsAt: later(-5).getTime() / 1000 }, 20, now, look)?.until
+		).toBe(later(30).toISOString());
+	});
+
+	it('is none for a reading that names no window or no fill', () => {
+		expect(reservePauseOf(reading(95, null), 20, now, look)).toBeNull();
+		expect(reservePauseOf(reading(null), 20, now, look)).toBeNull();
+	});
+
+	it('is stored and read back with the reserve, and a file from before the reserve reads without one', () => {
+		const file = join(folder(), 'nightjar-pause.json');
+		const store = fileLoginPauses(file);
+		const stored = reservePauseOf(reading(80), 20, now, look);
+		if (stored === null) throw new Error('no Pause');
+		store.write(stored, now);
+		expect(store.read(now)).toEqual(stored);
+		writeFileSync(
+			file,
+			JSON.stringify({
+				limit: 'reserve',
+				window: 'weekly',
+				fill: 80,
+				reset: null,
+				until: later(60).toISOString()
+			})
+		);
+		expect(store.read(now)).toEqual({
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 80,
+			reset: null,
+			until: later(60).toISOString(),
+			at: later(60).toISOString()
+		});
 	});
 });

@@ -33,6 +33,8 @@ export interface SessionRequest {
 	readonly signal?: AbortSignal;
 	// called with each `allowed_warning` limit event the Session reads, the latest reading of a window
 	readonly onLimit?: (reading: LimitReading) => void;
+	// called with the reading of each usage window a Session reads in any limit event that is not a rejection and gives the window and its fill: the latest reading the Usage reserve is held to
+	readonly onReading?: (reading: LimitReading) => void;
 }
 
 // Why a Session failed: `passing` may go away on its own, `budget` is its budget or time limit, `lasting` is anything else.
@@ -54,13 +56,14 @@ export type Settled =
 			readonly failure: Failure;
 	  }
 	| { readonly kind: 'api-key' }
-	// the limit rejected it: which, the window and its fill where the event said, and when it resets (epoch seconds) where it said
+	// the limit rejected it: which, the window and its fill where the event said, and when it resets (epoch seconds) where it said; `reserve` is the Usage reserve held, where the Session never started because the person's reserve was reached
 	| {
 			readonly kind: 'rate-limited';
 			readonly resetsAt: number | null;
-			readonly limit: 'usage' | 'overage';
+			readonly limit: 'usage' | 'overage' | 'reserve';
 			readonly window: PauseWindow | null;
 			readonly fill: number | null;
+			readonly reserve?: number;
 	  }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
@@ -220,6 +223,14 @@ export function warningOf(line: unknown): LimitReading | null {
 	return event?.status === 'allowed_warning' && event.limit === 'usage' ? event.reading : null;
 }
 
+// The reading of a usage window in any limit event but a rejection, which already stops the Session: the window and its fill; null for any other line, or an event that names no window or no fill.
+export function readingOf(line: unknown): LimitReading | null {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return null;
+	const event = limitEvent(line.rate_limit_info);
+	if (event === null || event.status === 'rejected' || event.limit !== 'usage') return null;
+	return event.reading.window === null || event.reading.fill === null ? null : event.reading;
+}
+
 const TAIL = 2000;
 
 // A last line naming an overload, a 5xx error or a network fault; a fault that stops a build is sorted by it too (fault.ts).
@@ -288,6 +299,8 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			}
 			const warned = warningOf(line);
 			if (warned !== null) req.onLimit?.(warned);
+			const read = readingOf(line);
+			if (read !== null) req.onReading?.(read);
 			const now = settle(line, req.allowApiKey);
 			if (now === null) return;
 			// the result is not always the last line, so a session that settled is let finish

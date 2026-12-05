@@ -144,6 +144,8 @@ export class StatusFile implements StatusReport {
 			readonly now: () => Date;
 			readonly pid: number;
 			readonly dailyUsd: number;
+			// the person's Usage reserve in percent, from `usageReserve`; left out when none is kept
+			readonly usageReserve?: number;
 			// the run's number of Slots, from `parallel`
 			readonly slots?: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
@@ -277,6 +279,7 @@ export class StatusFile implements StatusReport {
 			pid: this.o.pid,
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
+			...(this.o.usageReserve === undefined ? {} : { usageReserve: this.o.usageReserve }),
 			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,

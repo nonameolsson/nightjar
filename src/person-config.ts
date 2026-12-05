@@ -15,6 +15,8 @@ export const MIN_POLL_SECONDS = 30;
 export const DEFAULT_PARALLEL = 1;
 export const MAX_PARALLEL = 8;
 
+export const MAX_USAGE_RESERVE = 99;
+
 const PersonConfigSchema = z.strictObject({
 	dailyUsd: z.number().positive('a dollar amount above 0').optional(),
 	pollSeconds: z
@@ -28,7 +30,13 @@ const PersonConfigSchema = z.strictObject({
 		.max(MAX_PARALLEL, `a whole number from 1 to ${String(MAX_PARALLEL)}`)
 		.optional(),
 	assignee: z.string().regex(/\S/, 'a login on the Tracker').optional(),
-	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional()
+	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional(),
+	usageReserve: z
+		.number()
+		.int(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
+		.min(0, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
+		.max(MAX_USAGE_RESERVE, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
+		.optional()
 });
 
 export interface PersonConfig {
@@ -42,6 +50,8 @@ export interface PersonConfig {
 	readonly assignee?: string;
 	// the Claude login of the sessions: a name, a path, or `default`; left out, the terminal's own
 	readonly profile?: string;
+	// the Usage reserve: the percent of each usage limit window (five-hour and weekly) Nightjar leaves for the person's own use of Claude, 0 to 99; left out, none is kept
+	readonly usageReserve?: number;
 }
 
 export function personConfigPath(env: Env): string {
@@ -83,13 +93,15 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		pollSeconds = DEFAULT_POLL_SECONDS,
 		parallel = DEFAULT_PARALLEL,
 		assignee,
-		profile
+		profile,
+		usageReserve
 	} = parsed.data;
 	return {
 		dailyUsd,
 		pollSeconds,
 		parallel,
 		...(assignee === undefined ? {} : { assignee }),
-		...(profile === undefined ? {} : { profile })
+		...(profile === undefined ? {} : { profile }),
+		...(usageReserve === undefined ? {} : { usageReserve })
 	};
 }

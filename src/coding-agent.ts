@@ -373,6 +373,7 @@ const pauseWhy = (
 					limit: result.limit,
 					window: result.window,
 					fill: result.fill,
+					...(result.reserve === undefined ? {} : { reserve: result.reserve }),
 					reset: isoOf(result.resetsAt),
 					work: null
 				},
@@ -429,12 +430,12 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		}
 		if (result.kind === 'api-key') return { kind: 'paused', why: pauseWhy(result), ...ended };
 		if (result.kind === 'rate-limited') {
-			const { limit, window, fill, resetsAt } = result;
+			const { limit, window, fill, resetsAt, reserve } = result;
 			return {
 				kind: 'paused',
 				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }),
 				...(resetsAt === null ? {} : { resetsAt }),
-				limit: { limit, window, fill },
+				limit: { limit, window, fill, ...(reserve === undefined ? {} : { reserve }) },
 				...ended
 			};
 		}

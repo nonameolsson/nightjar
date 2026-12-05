@@ -1398,6 +1398,52 @@ describe('queue with several Slots', () => {
 				]);
 			});
 
+			it("takes no work while the login's Usage reserve Pause holds, says it is the reserve with the day and time it goes on, and goes on once that window has reset", async () => {
+				const { store } = login();
+				store.write(
+					{
+						limit: 'reserve',
+						window: 'weekly',
+						fill: 80,
+						reserve: 20,
+						reset: at(3000).toISOString(),
+						until: at(3000).toISOString(),
+						at: at(0).toISOString()
+					},
+					at(0)
+				);
+				const w = world();
+				const c = clock(at(10));
+				const s = slotted(w, 1);
+				w.deps = { ...w.deps, login: store, now: c.now };
+				const run = queue(w.deps, false);
+				await settle();
+				expect(w.built).toEqual([]);
+				expect(s.running()).toEqual([]);
+				expect(w.lines).toHaveLength(1);
+				expect(w.lines[0]).toContain(
+					'paused: Your weekly usage is at 80%, you keep 20%: that is your Usage reserve.'
+				);
+				expect(w.lines[0]).toContain('It resets at Sun 1 Nov 11:00');
+				expect(w.doing.at(-1)).toMatchObject({
+					kind: 'paused',
+					limit: 'reserve',
+					window: 'weekly',
+					fill: 80,
+					until: at(3000).toISOString()
+				});
+				// the whole wait, with no Session started to look again
+				expect(s.naps.map((n) => n.ms)).toEqual([at(3000).getTime() - at(10).getTime()]);
+
+				c.time.at = at(3001);
+				s.naps[0]?.wake();
+				await settle();
+				expect(w.built).toEqual(['2']);
+				s.stop.abort();
+				await s.end('2');
+				await run;
+			});
+
 			it('forgets a Pause whose reset has passed, and builds', async () => {
 				const { store } = login();
 				store.write(

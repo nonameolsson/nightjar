@@ -94,7 +94,8 @@ describe('readRun', () => {
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null,
 			warnings: [],
-			loginPause: null
+			loginPause: null,
+			usageReserve: null
 		});
 	});
 
@@ -125,7 +126,8 @@ describe('readRun', () => {
 			configuration: github(),
 			trackerAccount: null,
 			warnings: [],
-			loginPause: null
+			loginPause: null,
+			usageReserve: null
 		});
 	});
 
@@ -141,7 +143,8 @@ describe('readRun', () => {
 			configuration: github(),
 			trackerAccount: null,
 			warnings: [],
-			loginPause: null
+			loginPause: null,
+			usageReserve: null
 		});
 	});
 
@@ -225,6 +228,24 @@ describe('readRun', () => {
 			});
 		});
 
+		it('reads the Usage reserve a run keeps, and what it keeps on a Pause on it, as data', () => {
+			expect(pauseOf('paused-reserve-kept')).toMatchObject({
+				until: '2026-12-03T09:00:00.000Z',
+				limit: 'reserve',
+				window: 'weekly',
+				fill: 80,
+				reserve: 20,
+				reset: '2026-12-03T09:00:00.000Z'
+			});
+			expect(
+				supported(readRun(fixture('paused-reserve-kept'), { alive: live, now })).usageReserve
+			).toBe(20);
+			// a file from before the reserve, and a run that keeps none, read as none
+			expect(
+				supported(readRun(fixture('paused-reserve'), { alive: live, now })).usageReserve
+			).toBeNull();
+		});
+
 		it('reads a Pause on paid overage, whose reset is not known', () => {
 			expect(pauseOf('paused-overage')).toMatchObject({
 				until: null,
@@ -247,8 +268,12 @@ describe('readRun', () => {
 			expect(usage).toBe(
 				"Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then. Feature #7, Ticket #9 was in flight; its work was set aside and the Ticket is built again."
 			);
+			// a file from before Nightjar wrote the reserve says what it knows, never a number it does not have
 			expect(pauseWords(data('paused-reserve'), at, 'UTC')).toBe(
-				"Your Usage reserve on Claude's weekly usage limit was reached. The window was 80% used. Nightjar starts no new work, so the rest of the window stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then."
+				'Your weekly usage is at 80%, you keep the rest: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
+			);
+			expect(pauseWords(data('paused-reserve-kept'), at, 'UTC')).toBe(
+				'Your weekly usage is at 80%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
 			);
 			expect(pauseWords(data('paused-overage'), at, 'UTC')).toBe(
 				"Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too. The limit did not say when it resets, so Nightjar looks again later. Feature #7, Ticket #9 was in flight; its work is kept."
@@ -595,6 +620,32 @@ describe("the Claude login's Pause", () => {
 			]);
 		}
 		expect(reads[0]?.loginPause).toEqual(reads[1]?.loginPause);
+	});
+
+	it('shows a Pause on the Usage reserve with the reserve it keeps, in the words every surface says it in, and the day and time it goes on', () => {
+		storePause(login, {
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 82,
+			reserve: 20,
+			reset: '2026-12-03T09:00:00.000Z',
+			until: '2026-12-03T09:00:00.000Z',
+			at: '2026-11-30T11:50:00.000Z'
+		});
+		const read = supported(readRun(fixture('never'), READS));
+		expect(read.loginPause).toMatchObject({
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 82,
+			reserve: 20,
+			reset: '2026-12-03T09:00:00.000Z'
+		});
+		expect(runBanners(read, at, 'UTC')).toEqual([
+			{
+				kind: 'pause',
+				text: 'Your weekly usage is at 82%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
+			}
+		]);
 	});
 
 	it("is another login's no Pause", () => {

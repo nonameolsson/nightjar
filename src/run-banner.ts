@@ -25,6 +25,8 @@ export interface RunPause {
 	readonly work: PauseWork | null;
 	// the daily limit's amount in dollars, on a Pause on the daily limit; left out of a Pause that has none and of a file from before Nightjar wrote it
 	readonly usd?: number;
+	// the Usage reserve in percent, on a Pause on the reserve; left out of any other Pause and of a file from before Nightjar wrote it
+	readonly reserve?: number;
 }
 
 // Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
@@ -57,7 +59,8 @@ export function lifeOf(view: FactoryView): RunLife {
 				fill: pause?.fill ?? null,
 				reset: pause?.reset ?? null,
 				work: pause?.work ?? null,
-				...(typeof pause?.usd === 'number' ? { usd: pause.usd } : {})
+				...(typeof pause?.usd === 'number' ? { usd: pause.usd } : {}),
+				...(typeof pause?.reserve === 'number' ? { reserve: pause.reserve } : {})
 			}
 		};
 	return { state: own, wroteAt };
@@ -74,7 +77,8 @@ export function loginPauseOfView(view: FactoryView): RunPause | null {
 		window: stored.window,
 		fill: stored.fill,
 		reset: stored.reset,
-		work: null
+		work: null,
+		...(stored.reserve === undefined ? {} : { reserve: stored.reserve })
 	};
 }
 
@@ -113,7 +117,8 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 				fill: pause.fill,
 				reset: pause.reset,
 				work: pause.work,
-				...(pause.usd === undefined ? {} : { usd: pause.usd })
+				...(pause.usd === undefined ? {} : { usd: pause.usd }),
+				...(pause.reserve === undefined ? {} : { reserve: pause.reserve })
 			},
 			now,
 			zone

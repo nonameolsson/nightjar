@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { profileEnv } from './account.js';
 import type { Env } from './git.js';
-import type { LimitFacts, PauseData, PauseWindow } from './limit.js';
+import type { LimitFacts, LimitReading, PauseData, PauseWindow } from './limit.js';
 import { loadPersonConfig } from './person-config.js';
 
 // The limits that belong to a login: Claude's usage limit, the Usage reserve kept on it, and paid overage past the plan.
@@ -16,6 +16,8 @@ export interface LoginPause {
 	readonly window: PauseWindow | null;
 	// how full the window was, in percent
 	readonly fill: number | null;
+	// the Usage reserve in percent, on a Pause on the reserve; a file from before Nightjar wrote it has none
+	readonly reserve?: number;
 	// the limit's own reset, an ISO time; null where it gave none
 	readonly reset: string | null;
 	// when the Pause is forgotten and a run goes on: the reset, else a look later (an ISO time)
@@ -56,6 +58,7 @@ function parse(value: unknown): LoginPause | null {
 		limit: v.limit,
 		window: v.window === 'fiveHour' || v.window === 'weekly' ? v.window : null,
 		fill: typeof v.fill === 'number' ? v.fill : null,
+		...(typeof v.reserve === 'number' ? { reserve: v.reserve } : {}),
 		reset: iso(v.reset),
 		until,
 		at: iso(v.at) ?? until
@@ -117,10 +120,30 @@ export function loginPauseOf(
 		limit: facts.limit,
 		window: facts.window,
 		fill: facts.fill,
+		...(facts.reserve === undefined ? {} : { reserve: facts.reserve }),
 		reset: reset === null ? null : reset.toISOString(),
 		until: (ahead ? reset : new Date(now.getTime() + lookMs)).toISOString(),
 		at: now.toISOString()
 	};
+}
+
+// The Pause the Usage reserve asks for, from a Session's latest reading of a window: once the window is as full as 100 minus the reserve, the run goes on at that window's reset (a look later when the reading gave none). Null while the window has more than the reserve left, or a reading names no window or no fill.
+export function reservePauseOf(
+	reading: LimitReading,
+	reserve: number,
+	now: Date,
+	lookMs: number
+): LoginPause | null {
+	if (reading.window === null || reading.fill === null) return null;
+	if (reading.fill < 100 - reserve) return null;
+	return loginPauseOf(
+		{
+			...(reading.resetsAt === null ? {} : { resetsAt: reading.resetsAt }),
+			limit: { limit: 'reserve', window: reading.window, fill: reading.fill, reserve }
+		},
+		now,
+		lookMs
+	);
 }
 
 // The Pause as the data its words are made from (`pauseWords`): it names no work, which belongs to one repo's run.
@@ -128,6 +151,7 @@ export const loginPauseData = (pause: LoginPause): PauseData => ({
 	limit: pause.limit,
 	window: pause.window,
 	fill: pause.fill,
+	...(pause.reserve === undefined ? {} : { reserve: pause.reserve }),
 	reset: pause.reset,
 	work: null
 });

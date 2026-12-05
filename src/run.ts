@@ -140,6 +140,8 @@ export interface RunView {
 	readonly warnings: readonly LimitWarning[];
 	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.
 	readonly loginPause: RunPause | null;
+	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
+	readonly usageReserve: number | null;
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -292,6 +294,7 @@ function project(
 		run: lifeOf(view),
 		warnings: warningsOf(status?.warnings),
 		loginPause: loginPauseOfView(view),
+		usageReserve: typeof status?.usageReserve === 'number' ? status.usageReserve : null,
 		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {

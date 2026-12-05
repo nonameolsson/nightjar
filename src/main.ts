@@ -54,6 +54,7 @@ import {
 	type Say
 } from './queue.js';
 import { slotsFor } from './person-config.js';
+import { reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
 import { runRetroCommand } from './retro.js';
@@ -229,6 +230,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		now: () => new Date(),
 		pid: process.pid,
 		dailyUsd: ready.person.dailyUsd,
+		...(ready.person.usageReserve === undefined ? {} : { usageReserve: ready.person.usageReserve }),
 		slots: slotsFor(args.parallel, ready.person),
 		...(trackerAccount === undefined ? {} : { trackerAccount })
 	});
@@ -294,13 +296,27 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		},
 		signal: stop.signal
 	};
+	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
+	const login = fileLoginPauses(loginPausePath(ready.env));
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
-	const session: Session = heldSession(
+	const spending: Session = heldSession(
 		(req) => runSession(req),
 		spend,
 		() => new Date(),
 		setup.limits.dailyUsd
 	);
+	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
+	const { usageReserve } = ready.person;
+	const session: Session =
+		usageReserve === undefined
+			? spending
+			: reservedSession(spending, {
+					reserve: usageReserve,
+					login,
+					now: () => new Date(),
+					lookMs: PAUSE_MS,
+					say: runSay
+				});
 	const deps: Deps = {
 		tracker: adapters.tracker,
 		codeHost: adapters.codeHost,
@@ -364,8 +380,6 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const feedback = feedbackPass(adapters.codeHost, (feature, asked, say, portEnv) =>
 		build(feature, say, portEnv, { asked })
 	);
-	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
-	const login = fileLoginPauses(loginPausePath(ready.env));
 	const queueDeps: QueueDeps = {
 		tracker: adapters.tracker,
 		person: ready.assignee,

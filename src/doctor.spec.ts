@@ -183,6 +183,23 @@ describe('nightjar doctor', () => {
 		expect(out.join('\n')).toMatch(/config\.json: .*, 3 Slots,/);
 	});
 
+	it("shows the Usage reserve the person's config.json keeps, and says nothing of one when there is none", async () => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).not.toContain('usageReserve');
+		out.length = 0;
+		mkdirSync(join(m.env.HOME ?? '', '.config', 'nightjar'), { recursive: true });
+		writeFileSync(
+			join(m.env.HOME ?? '', '.config', 'nightjar', 'config.json'),
+			JSON.stringify({ usageReserve: 20 })
+		);
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).toMatch(
+			/config\.json: .*, keeping 20% of each usage window for you \(usageReserve\)/
+		);
+	});
+
 	it('refuses a repo with no check command, reaching no Tracker', async () => {
 		m = machine();
 		const { check: _check, ...without } = GITHUB;

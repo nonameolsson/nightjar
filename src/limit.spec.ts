@@ -65,11 +65,44 @@ describe('pauseWords', () => {
 			'Your daily limit for this repo was reached.'
 		);
 		expect(
-			pauseWords(pause({ limit: 'reserve', window: 'weekly', fill: 80 }), NOW, 'UTC')
-		).toContain("Your Usage reserve on Claude's weekly usage limit was reached.");
+			pauseWords(pause({ limit: 'reserve', window: 'weekly', fill: 80, reserve: 20 }), NOW, 'UTC')
+		).toContain('Your weekly usage is at 80%, you keep 20%: that is your Usage reserve.');
 		expect(pauseWords(pause({ limit: 'overage', window: null, fill: null }), NOW, 'UTC')).toContain(
 			"Claude's paid overage on your login was reached."
 		);
+	});
+
+	it('says a Pause on the Usage reserve as the reserve, with the fill, what the person keeps and the day and time it goes on', () => {
+		const words = pauseWords(
+			pause({
+				limit: 'reserve',
+				window: 'weekly',
+				fill: 85,
+				reserve: 20,
+				reset: '2026-12-03T09:00:00.000Z'
+			}),
+			NOW,
+			'UTC'
+		);
+		expect(words).toBe(
+			'Your weekly usage is at 85%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
+		);
+		const fiveHour = pauseWords(
+			pause({ limit: 'reserve', window: 'fiveHour', fill: 70, reserve: 30 }),
+			NOW,
+			'UTC'
+		);
+		expect(fiveHour).toContain('Your five-hour usage is at 70%, you keep 30%');
+	});
+
+	it('says what it does not know of a Pause on the reserve, never undefined or null', () => {
+		const words = pauseWords(
+			pause({ limit: 'reserve', window: null, fill: null, reset: null }),
+			NOW,
+			'UTC'
+		);
+		expect(words).toContain('Your Claude usage, you keep the rest: that is your Usage reserve.');
+		expect(words).not.toMatch(/null|undefined|NaN/);
 	});
 
 	it("says the daily limit's amount and, like a usage limit, when it resets in local time and how long from now", () => {
