@@ -221,7 +221,7 @@ const personCheck = check({
 		const person = loadPersonConfig(o.env);
 		return {
 			found: { person },
-			detail: `$${String(person.dailyUsd)} a day, polling every ${String(person.pollSeconds)}s, ${String(person.parallel)} ${person.parallel === 1 ? 'Slot' : 'Slots'}, building for ${person.assignee ?? 'the signed-in person'}${person.usageReserve === undefined ? '' : `, keeping ${String(person.usageReserve)}% of each usage window for you (usageReserve)`}`,
+			detail: `$${String(person.dailyUsd)} a day, polling every ${String(person.pollSeconds)}s, ${String(person.parallel)} ${person.parallel === 1 ? 'Slot' : 'Slots'}, building for ${person.assignee ?? 'the signed-in person'}${person.usageReserve === undefined ? '' : `, keeping ${String(person.usageReserve)}% of each usage window for you (usageReserve)`}${person.useOverage === true ? ', may spend past your plan into paid overage (useOverage)' : ''}`,
 			summary: null
 		};
 	}

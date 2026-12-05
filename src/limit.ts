@@ -48,6 +48,8 @@ export interface LimitEvent {
 	readonly status: LimitStatus;
 	// `overage` when the event is about paid overage, else `usage`
 	readonly limit: 'usage' | 'overage';
+	// whether the event says the login moves into paid overage, past the plan: `isUsingOverage`, an overage `rateLimitType`, or a refused window whose `overageStatus` lets it go on. A refusal of paid overage itself (`rateLimitType` `overage`, rejected) is no move into it: nothing is left to go on with.
+	readonly intoOverage: boolean;
 	readonly reading: LimitReading;
 }
 
@@ -95,13 +97,24 @@ export function limitEvent(info: unknown): LimitEvent | null {
 	if (status !== 'allowed' && status !== 'allowed_warning' && status !== 'rejected') return null;
 	const type = typeof info.rateLimitType === 'string' ? info.rateLimitType : null;
 	const entry = windowEntry(info.unifiedWindows, type);
+	const refused = status === 'rejected';
+	const overageAllowed =
+		info.overageStatus === 'allowed' || info.overageStatus === 'allowed_warning';
+	const intoOverage =
+		!(refused && type === 'overage') &&
+		(info.isUsingOverage === true ||
+			(refused ? overageAllowed : type === 'overage' || type === 'seven_day_overage_included'));
 	return {
 		status,
 		limit: type === 'overage' ? 'overage' : 'usage',
+		intoOverage,
 		reading: {
 			window: type === null ? null : (WINDOWS[type] ?? null),
 			fill: percent(info.utilization) ?? percent(entry?.utilization),
-			resetsAt: epoch(info.resetsAt) ?? epoch(entry?.resetsAt)
+			resetsAt:
+				epoch(info.resetsAt) ??
+				epoch(entry?.resetsAt) ??
+				(intoOverage ? epoch(info.overageResetsAt) : null)
 		}
 	};
 }
@@ -206,7 +219,7 @@ const limitWords = ({
 			return `Your daily limit for this repo${amount} was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it.`;
 		}
 		case 'overage': {
-			return "Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too.";
+			return "Your Claude login's plan limit is used up, and going on would spend past your plan into paid overage, which is billed. Nightjar pauses instead; set useOverage to true in your own config to allow it. It is your Claude login's, so your own use of Claude spends against it too.";
 		}
 		case 'reserve': {
 			const name = window === null ? 'Claude usage' : `${SHORT[window]} usage`;
@@ -245,6 +258,26 @@ export function warningWords(warning: LimitWarning, now: Date, zone?: string): s
 			: `, resets at ${localTime(new Date(warning.resetsAt * 1000), now, zone)}`;
 	const age = span(now.getTime() - Date.parse(warning.readAt));
 	return `${name} is ${fill}${reset}; read ${age === null ? 'just now' : `${age} ago`}.`;
+}
+
+// How long a reading of paid overage that names no reset stands: the shortest window, five hours.
+const OVERAGE_STANDS_MS = 5 * 3_600_000;
+
+// Whether a run still spends past the plan by this reading: until the window it moved past resets, or with no reset given, for five hours after the reading.
+export function overageStands(reading: LimitWarning, now: Date): boolean {
+	if (reading.resetsAt !== null) return reading.resetsAt * 1000 > now.getTime();
+	return Date.parse(reading.readAt) + OVERAGE_STANDS_MS > now.getTime();
+}
+
+// Spending past the plan in words, for a run that goes on into paid overage because `useOverage` is set: what it spends, when the window resets, and how old the reading is.
+export function overageWords(reading: LimitWarning, now: Date, zone?: string): string {
+	const name = reading.window === null ? "Claude's usage limit" : NAMES[reading.window];
+	const reset =
+		reading.resetsAt === null
+			? ''
+			: ` ${name} resets at ${localTime(new Date(reading.resetsAt * 1000), now, zone)}.`;
+	const age = span(now.getTime() - Date.parse(reading.readAt));
+	return `Spending past your plan into paid overage, as useOverage in your own config allows.${reset} Read ${age === null ? 'just now' : `${age} ago`}.`;
 }
 
 // An epoch second as an ISO time; null where there is none.

@@ -168,6 +168,10 @@ export interface Status {
 	readonly dailyUsd: number;
 	// the person's Usage reserve in percent, written when one is kept; older files and runs with none lack it
 	readonly usageReserve?: number;
+	// true when the person's `useOverage` lets the run spend past the plan into paid overage; older files and runs without it lack it
+	readonly useOverage?: boolean;
+	// the latest reading of a limit event that said the run spends past the plan, while `useOverage` lets it; the run drops it once the window resets. Older files lack it.
+	readonly spendingOverage?: LimitWarning;
 	// the run's number of Slots; older files lack it
 	readonly slots?: number;
 	// the oldest build when any Slot is busy, so a reader of an older file still reads a newer one; else the run's own state

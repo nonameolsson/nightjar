@@ -95,6 +95,10 @@ export interface AgentSetup {
 	readonly now?: () => Date;
 	// told each warning reading of a usage window a Session reads, for the status file
 	readonly onLimit?: (reading: LimitReading) => void;
+	// the person's `useOverage`: true lets a Session go on into paid overage, past the plan; else a Session that moves into it ends and the run pauses
+	readonly useOverage?: boolean;
+	// told each reading of spending past the plan a Session reads, for the status file
+	readonly onOverage?: (reading: LimitReading) => void;
 }
 
 // What every session and command of the run sees: the machine's environment and the reserved ports.
@@ -408,6 +412,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			env: envOf(setup),
 			signal: setup.signal,
 			...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
+			...(setup.useOverage === true ? { useOverage: true } : {}),
+			...(setup.onOverage === undefined ? {} : { onOverage: setup.onOverage }),
 			...over,
 			...cut
 		};

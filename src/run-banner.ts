@@ -2,6 +2,8 @@
 import {
 	fromNow,
 	localTime,
+	overageStands,
+	overageWords,
 	pauseWords,
 	warningWords,
 	type LimitWarning,
@@ -100,7 +102,11 @@ export function warningsOf(value: unknown): readonly LimitWarning[] {
 	});
 }
 
-// One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, the run goes on).
+// The reading a file holds of the run spending past the plan, as written; null for none, or one that is not a reading with a time it was read.
+export const spendingOverageOf = (value: unknown): LimitWarning | null =>
+	warningsOf([value])[0] ?? null;
+
+// One thing a run says first: a Pause (the run holds still) or a warning (a window is nearly full, or the run spends past the plan, and it goes on).
 export interface RunBanner {
 	readonly kind: 'pause' | 'warning';
 	// in Nightjar's words, ending in a full stop; the times are in the client's local time
@@ -138,6 +144,8 @@ export function runBanners(
 		readonly warnings: readonly LimitWarning[];
 		// the login's Pause, which stands with no run going; one that has passed its time is not shown
 		readonly loginPause?: RunPause | null;
+		// the run's latest reading of spending past the plan into paid overage, which `useOverage` allows; said while it stands
+		readonly spendingOverage?: LimitWarning | null;
 	},
 	now: Date,
 	zone?: string
@@ -149,6 +157,9 @@ export function runBanners(
 	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
 	if (login !== null && !lapsed && own?.limit !== login.limit)
 		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
+	const over = read.spendingOverage ?? null;
+	if (over !== null && overageStands(over, now))
+		banners.push({ kind: 'warning', text: overageWords(over, now, zone) });
 	for (const warning of read.warnings) {
 		// a window that has reset has no reading to warn by
 		if (warning.resetsAt !== null && warning.resetsAt * 1000 <= now.getTime()) continue;
@@ -163,7 +174,8 @@ export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly
 		{
 			run: lifeOf(view),
 			warnings: warningsOf(view.status?.warnings),
-			loginPause: loginPauseOfView(view)
+			loginPause: loginPauseOfView(view),
+			spendingOverage: view.stopped ? null : spendingOverageOf(view.status?.spendingOverage)
 		},
 		now,
 		zone

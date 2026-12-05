@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
 import {
 	heldSession,
+	overageOf,
 	runSession,
 	sessionArgs,
 	sessionExists,
@@ -226,6 +227,40 @@ describe('settle', () => {
 		expect(readingOf({ type: 'result' })).toBeNull();
 	});
 
+	it('stops on a limit event that moves the login into paid overage, as the overage limit, unless the person allows overage', () => {
+		const five = { rateLimitType: 'five_hour', resetsAt: 1793390400, utilization: 1 };
+		const using = limitLine({ status: 'allowed', isUsingOverage: true, ...five });
+		expect(settle(using, false)).toEqual({
+			kind: 'rate-limited',
+			resetsAt: 1793390400,
+			limit: 'overage',
+			window: 'fiveHour',
+			fill: 100
+		});
+		expect(settle(using, false, false)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
+		expect(settle(using, false, true)).toBeNull();
+		// a refused window the plan lets go on into overage is the same move, not a plain usage limit
+		const refused = limitLine({ status: 'rejected', overageStatus: 'allowed', ...five });
+		expect(settle(refused, false)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
+		expect(settle(refused, false, true)).toBeNull();
+		// the paid overage itself refused is the end of it, whatever the person allows
+		const spent = limitLine({ status: 'rejected', rateLimitType: 'overage', resetsAt: 1793390400 });
+		expect(settle(spent, false, true)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
+	});
+
+	it('reads the limit events that say the login moves into paid overage', () => {
+		const using = limitLine({
+			status: 'allowed',
+			isUsingOverage: true,
+			rateLimitType: 'seven_day',
+			utilization: 1,
+			resetsAt: 1793390400
+		});
+		expect(overageOf(using)).toEqual({ window: 'weekly', fill: 100, resetsAt: 1793390400 });
+		expect(overageOf(limitLine({ status: 'allowed', rateLimitType: 'five_hour' }))).toBeNull();
+		expect(overageOf({ type: 'result' })).toBeNull();
+	});
+
 	it('names the stop of a result that is an error, or that has no structured output', () => {
 		expect(
 			settle(
@@ -356,6 +391,54 @@ describe('runSession', () => {
 			{ window: 'fiveHour', fill: 91, resetsAt: 1793390400 }
 		]);
 		expect(warnings).toEqual([{ window: 'fiveHour', fill: 91, resetsAt: 1793390400 }]);
+	});
+
+	describe('a limit event that moves the login into paid overage', () => {
+		const using = {
+			type: 'rate_limit_event',
+			rate_limit_info: {
+				status: 'allowed',
+				isUsingOverage: true,
+				rateLimitType: 'five_hour',
+				utilization: 1,
+				resetsAt: 1793390400
+			}
+		};
+
+		it('ends the Session as the overage limit, with its reset, unless useOverage lets it go on', async () => {
+			const command = fake([init(), using, result()], 5);
+			const told: unknown[] = [];
+			const got = await runSession(
+				request({ cwd: dir, log: join(dir, 'run.jsonl'), onOverage: (r) => told.push(r) }),
+				command
+			);
+			expect(got).toEqual({
+				kind: 'rate-limited',
+				resetsAt: 1793390400,
+				limit: 'overage',
+				window: 'fiveHour',
+				fill: 100,
+				sessionId: '11111111-2222-4333-8444-555555555555'
+			});
+			// nothing is spent past the plan, so nothing is said of spending
+			expect(told).toEqual([]);
+		});
+
+		it('goes on with useOverage, and tells onOverage each reading of spending past the plan', async () => {
+			const command = fake([init(), using, result()]);
+			const told: unknown[] = [];
+			const got = await runSession(
+				request({
+					cwd: dir,
+					log: join(dir, 'run.jsonl'),
+					useOverage: true,
+					onOverage: (r) => told.push(r)
+				}),
+				command
+			);
+			expect(got.kind).toBe('done');
+			expect(told).toEqual([{ window: 'fiveHour', fill: 100, resetsAt: 1793390400 }]);
+		});
 	});
 
 	it('runs every session with a one-hour prompt cache', async () => {

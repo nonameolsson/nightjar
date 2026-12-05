@@ -249,6 +249,7 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			check: config.check,
 			allowedCommands: config.allowedCommands,
 			allowApiKey: args.useApiKey,
+			...(ready.person.useOverage === true ? { useOverage: true } : {}),
 			env: ready.env,
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),

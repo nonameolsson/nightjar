@@ -73,6 +73,58 @@ describe('StatusFile', () => {
 		expect(readStatus(path)).not.toHaveProperty('usageReserve');
 	});
 
+	it('writes that the run may spend past the plan, and the latest reading of it doing so until the window resets', () => {
+		const path = join(dir, 'status.json');
+		let now = at;
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => now,
+			pid: 42,
+			dailyUsd: 60,
+			useOverage: true
+		});
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.useOverage).toBe(true);
+		expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		const resetsAt = at.getTime() / 1000 + 3 * 3600;
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt });
+		expect(readStatus(path)?.spendingOverage).toEqual({
+			window: 'fiveHour',
+			fill: 100,
+			resetsAt,
+			readAt: at.toISOString()
+		});
+		// a later write keeps it; a restarted run reads it back; the reset ends it
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.spendingOverage).toMatchObject({ resetsAt });
+		new StatusFile({ path, spend, now: () => at, pid: 43, dailyUsd: 60, useOverage: true }).doing({
+			kind: 'off'
+		});
+		expect(readStatus(path)?.spendingOverage).toMatchObject({ resetsAt });
+		now = new Date(at.getTime() + 4 * 3_600_000);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		expect(readStatus(path)?.useOverage).toBe(true);
+	});
+
+	it('writes no useOverage for a run that may not spend past the plan, and drops a reading a run that may not left in the file', () => {
+		const path = join(dir, 'status.json');
+		const allowed = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			useOverage: true
+		});
+		allowed.overageRead({ window: 'fiveHour', fill: 100, resetsAt: at.getTime() / 1000 + 3600 });
+		file(path).doing({ kind: 'off' });
+		const written = readStatus(path);
+		expect(written).not.toHaveProperty('useOverage');
+		expect(written).not.toHaveProperty('spendingOverage');
+	});
+
 	it('writes an id of null as null, so a client can compare by name', () => {
 		const path = join(dir, 'status.json');
 		const trackerAccount = { name: 'ann@contoso.com', id: null };

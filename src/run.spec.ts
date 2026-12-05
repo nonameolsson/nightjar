@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	readRun,
 	runBanners,
+	overageWords,
 	pauseWords,
 	warningWords,
 	watchRun,
@@ -95,7 +96,9 @@ describe('readRun', () => {
 			trackerAccount: null,
 			warnings: [],
 			loginPause: null,
-			usageReserve: null
+			usageReserve: null,
+			useOverage: false,
+			spendingOverage: null
 		});
 	});
 
@@ -127,7 +130,9 @@ describe('readRun', () => {
 			trackerAccount: null,
 			warnings: [],
 			loginPause: null,
-			usageReserve: null
+			usageReserve: null,
+			useOverage: false,
+			spendingOverage: null
 		});
 	});
 
@@ -144,7 +149,9 @@ describe('readRun', () => {
 			trackerAccount: null,
 			warnings: [],
 			loginPause: null,
-			usageReserve: null
+			usageReserve: null,
+			useOverage: false,
+			spendingOverage: null
 		});
 	});
 
@@ -276,7 +283,7 @@ describe('readRun', () => {
 				'Your weekly usage is at 80%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
 			);
 			expect(pauseWords(data('paused-overage'), at, 'UTC')).toBe(
-				"Claude's paid overage on your login was reached. It is your Claude login's, so your own use of Claude spends against it too. The limit did not say when it resets, so Nightjar looks again later. Feature #7, Ticket #9 was in flight; its work is kept."
+				"Your Claude login's plan limit is used up, and going on would spend past your plan into paid overage, which is billed. Nightjar pauses instead; set useOverage to true in your own config to allow it. It is your Claude login's, so your own use of Claude spends against it too. The limit did not say when it resets, so Nightjar looks again later. Feature #7, Ticket #9 was in flight; its work is kept."
 			);
 			expect(pauseWords(data('paused-daily'), at, 'UTC')).toContain(
 				'Your daily limit for this repo was reached.'
@@ -325,6 +332,49 @@ describe('readRun', () => {
 			expect(supported(readRun(fixture('paused-usage'), { alive: live, now })).warnings).toEqual(
 				[]
 			);
+		});
+	});
+
+	describe('spending past the plan, which useOverage allows', () => {
+		const at = new Date('2026-11-30T11:55:00.000Z');
+
+		it('reads that the person allows overage and the latest reading of the run spending past the plan, as data', () => {
+			const read = supported(readRun(fixture('spending-overage'), { alive: live, now }));
+			expect(read.useOverage).toBe(true);
+			expect(read.spendingOverage).toEqual({
+				window: 'fiveHour',
+				fill: 100,
+				resetsAt: 1796050800,
+				readAt: '2026-11-30T11:45:00.000Z'
+			});
+		});
+
+		it('says it as a warning banner, in the words overageWords gives', () => {
+			const read = supported(readRun(fixture('spending-overage'), { alive: live, now }));
+			expect(runBanners(read, at, 'UTC')).toEqual([
+				{
+					kind: 'warning',
+					text: "Spending past your plan into paid overage, as useOverage in your own config allows. Claude's five-hour usage limit resets at 15:00. Read 10 min ago."
+				}
+			]);
+			if (read.spendingOverage === null) throw new Error('no reading');
+			expect(runBanners(read, at, 'UTC')[0]?.text).toBe(
+				overageWords(read.spendingOverage, at, 'UTC')
+			);
+		});
+
+		it('stops saying it once the window it moved past has reset, or the run has stopped', () => {
+			const read = supported(readRun(fixture('spending-overage'), { alive: live, now }));
+			expect(runBanners(read, new Date('2026-11-30T15:30:00.000Z'), 'UTC')).toEqual([]);
+			const stopped = supported(readRun(fixture('spending-overage'), { alive: dead, now }));
+			expect(stopped.spendingOverage).toBeNull();
+			expect(runBanners(stopped, at, 'UTC')).toEqual([]);
+		});
+
+		it('reads none from a run that does not allow overage', () => {
+			const read = supported(readRun(fixture('paused-usage'), { alive: live, now }));
+			expect(read.useOverage).toBe(false);
+			expect(read.spendingOverage).toBeNull();
 		});
 	});
 

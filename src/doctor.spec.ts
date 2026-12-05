@@ -200,6 +200,23 @@ describe('nightjar doctor', () => {
 		);
 	});
 
+	it("shows that the person's config.json lets Nightjar spend past the plan into paid overage, and says nothing of it otherwise", async () => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).not.toContain('useOverage');
+		out.length = 0;
+		mkdirSync(join(m.env.HOME ?? '', '.config', 'nightjar'), { recursive: true });
+		writeFileSync(
+			join(m.env.HOME ?? '', '.config', 'nightjar', 'config.json'),
+			JSON.stringify({ useOverage: true })
+		);
+		expect(await start()).toBe(0);
+		expect(out.join('\n')).toMatch(
+			/config\.json: .*, may spend past your plan into paid overage \(useOverage\)/
+		);
+	});
+
 	it('refuses a repo with no check command, reaching no Tracker', async () => {
 		m = machine();
 		const { check: _check, ...without } = GITHUB;

@@ -4,7 +4,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
 import type { LimitWarning } from './limit.js';
-import { lifeOf, loginPauseOfView, warningsOf, type RunLife, type RunPause } from './run-banner.js';
+import {
+	lifeOf,
+	loginPauseOfView,
+	spendingOverageOf,
+	warningsOf,
+	type RunLife,
+	type RunPause
+} from './run-banner.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
@@ -13,7 +20,7 @@ import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
 // A Pause and a warning in Nightjar's words, from the data the view holds (docs/adr/0019): the terminal, the Status note, the Logbook and `nightjar ui` say them with these, so a client says them the same.
-export { pauseWords, warningWords } from './limit.js';
+export { overageWords, pauseWords, warningWords } from './limit.js';
 // What a run says first, a Pause and the warnings before a limit, in those words: the banner `nightjar ui` shows at the top of Today, from the view's `run` and `warnings`.
 export { runBanners } from './run-banner.js';
 export type { RunBanner, RunLife, RunPause } from './run-banner.js';
@@ -142,6 +149,10 @@ export interface RunView {
 	readonly loginPause: RunPause | null;
 	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
 	readonly usageReserve: number | null;
+	// whether the person's `useOverage` lets the run spend past the plan into paid overage; false when it does not, and in a file from before Nightjar wrote it
+	readonly useOverage: boolean;
+	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
+	readonly spendingOverage: LimitWarning | null;
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -295,6 +306,9 @@ function project(
 		warnings: warningsOf(status?.warnings),
 		loginPause: loginPauseOfView(view),
 		usageReserve: typeof status?.usageReserve === 'number' ? status.usageReserve : null,
+		useOverage: status?.useOverage === true,
+		// a run that has stopped spends nothing
+		spendingOverage: view.stopped ? null : spendingOverageOf(status?.spendingOverage),
 		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {

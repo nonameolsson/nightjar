@@ -4,6 +4,8 @@ import {
 	limitEvent,
 	localMidnightAfter,
 	localTime,
+	overageStands,
+	overageWords,
 	pauseWords,
 	warningWords,
 	workWords,
@@ -68,7 +70,7 @@ describe('pauseWords', () => {
 			pauseWords(pause({ limit: 'reserve', window: 'weekly', fill: 80, reserve: 20 }), NOW, 'UTC')
 		).toContain('Your weekly usage is at 80%, you keep 20%: that is your Usage reserve.');
 		expect(pauseWords(pause({ limit: 'overage', window: null, fill: null }), NOW, 'UTC')).toContain(
-			"Claude's paid overage on your login was reached."
+			'going on would spend past your plan into paid overage, which is billed. Nightjar pauses instead; set useOverage to true in your own config to allow it.'
 		);
 	});
 
@@ -185,8 +187,44 @@ describe('limitEvent', () => {
 		).toEqual({
 			status: 'allowed_warning',
 			limit: 'usage',
+			intoOverage: false,
 			reading: { window: 'weekly', fill: 90, resetsAt: 1796374800 }
 		});
+	});
+
+	it('says an event moves the login into paid overage when it says it is using overage, names an overage type, or refuses a window whose overage is allowed', () => {
+		const into = (info: Record<string, unknown>) => limitEvent(info)?.intoOverage;
+		expect(into({ status: 'allowed', rateLimitType: 'overage' })).toBe(true);
+		expect(into({ status: 'allowed', rateLimitType: 'seven_day_overage_included' })).toBe(true);
+		expect(into({ status: 'allowed', rateLimitType: 'five_hour', isUsingOverage: true })).toBe(
+			true
+		);
+		expect(into({ status: 'rejected', rateLimitType: 'five_hour', overageStatus: 'allowed' })).toBe(
+			true
+		);
+		// a window that is merely warned of, or an overage that is on offer but not used, is no move into it
+		expect(into({ status: 'allowed', rateLimitType: 'five_hour', overageStatus: 'allowed' })).toBe(
+			false
+		);
+		expect(into({ status: 'allowed_warning', rateLimitType: 'seven_day' })).toBe(false);
+		// a refusal of paid overage itself, and a refusal whose overage is no option, are the limit reached
+		expect(into({ status: 'rejected', rateLimitType: 'overage' })).toBe(false);
+		expect(
+			into({ status: 'rejected', rateLimitType: 'five_hour', overageStatus: 'rejected' })
+		).toBe(false);
+		expect(into({ status: 'rejected', rateLimitType: 'seven_day_overage_included' })).toBe(false);
+	});
+
+	it("takes the overage's own reset when the event gives no other", () => {
+		const event = limitEvent({
+			status: 'allowed',
+			isUsingOverage: true,
+			overageResetsAt: 1796374800
+		});
+		expect(event?.reading.resetsAt).toBe(1796374800);
+		expect(limitEvent({ status: 'allowed', overageResetsAt: 1796374800 })?.reading.resetsAt).toBe(
+			null
+		);
 	});
 
 	it('reads an event with no known status as none, and one with nothing else as unknown facts', () => {
@@ -195,6 +233,7 @@ describe('limitEvent', () => {
 		expect(limitEvent({ status: 'rejected' })).toEqual({
 			status: 'rejected',
 			limit: 'usage',
+			intoOverage: false,
 			reading: { window: null, fill: null, resetsAt: null }
 		});
 	});
@@ -206,6 +245,39 @@ describe('limitEvent', () => {
 		expect(fill(87)).toBe(87);
 		expect(fill(250)).toBe(100);
 		expect(fill(-1)).toBeNull();
+	});
+});
+
+describe('overageWords and overageStands', () => {
+	const reading = {
+		window: 'fiveHour' as const,
+		fill: 100,
+		resetsAt: 1796050800,
+		readAt: '2026-11-30T11:40:00.000Z'
+	};
+
+	it('says the run spends past the plan because the person allows it, when the window resets and how old the reading is', () => {
+		expect(overageWords(reading, NOW, 'UTC')).toBe(
+			"Spending past your plan into paid overage, as useOverage in your own config allows. Claude's five-hour usage limit resets at 15:00. Read 15 min ago."
+		);
+	});
+
+	it('says what it does not know, never undefined or null', () => {
+		const words = overageWords(
+			{ window: null, fill: null, resetsAt: null, readAt: NOW.toISOString() },
+			NOW
+		);
+		expect(words).toBe(
+			'Spending past your plan into paid overage, as useOverage in your own config allows. Read just now.'
+		);
+	});
+
+	it('stands until the window resets, or for five hours after a reading that named no reset', () => {
+		expect(overageStands(reading, NOW)).toBe(true);
+		expect(overageStands(reading, new Date('2026-11-30T15:00:00.000Z'))).toBe(false);
+		const unknown = { ...reading, resetsAt: null };
+		expect(overageStands(unknown, new Date('2026-11-30T16:30:00.000Z'))).toBe(true);
+		expect(overageStands(unknown, new Date('2026-11-30T16:41:00.000Z'))).toBe(false);
 	});
 });
 

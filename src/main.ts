@@ -231,6 +231,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		pid: process.pid,
 		dailyUsd: ready.person.dailyUsd,
 		...(ready.person.usageReserve === undefined ? {} : { usageReserve: ready.person.usageReserve }),
+		...(ready.person.useOverage === true ? { useOverage: true } : {}),
 		slots: slotsFor(args.parallel, ready.person),
 		...(trackerAccount === undefined ? {} : { trackerAccount })
 	});
@@ -286,6 +287,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		env: ready.env,
 		now: () => new Date(),
 		onLimit: status.limitRead,
+		...(ready.person.useOverage === true
+			? { useOverage: true, onOverage: status.overageRead }
+			: {}),
 		...(args.model === undefined ? {} : { model: args.model }),
 		...(args.effort === undefined ? {} : { effort: args.effort }),
 		limits: {

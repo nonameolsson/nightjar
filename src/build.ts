@@ -296,6 +296,9 @@ export interface Setup extends WorkflowSettings {
 	// the clock a Pause's words count "from now" by, and where a Session's warning of a usage window is told; as `AgentSetup` has them
 	readonly now?: () => Date;
 	readonly onLimit?: (reading: LimitReading) => void;
+	// the person's `useOverage`, and where a Session's reading of spending past the plan is told; as `AgentSetup` has them
+	readonly useOverage?: boolean;
+	readonly onOverage?: (reading: LimitReading) => void;
 }
 
 export type FeatureOutcome =

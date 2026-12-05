@@ -35,6 +35,10 @@ export interface SessionRequest {
 	readonly onLimit?: (reading: LimitReading) => void;
 	// called with the reading of each usage window a Session reads in any limit event that is not a rejection and gives the window and its fill: the latest reading the Usage reserve is held to
 	readonly onReading?: (reading: LimitReading) => void;
+	// the person's `useOverage`: true lets the Session go on into paid overage, past the plan; else it ends the moment a limit event says it has moved into overage, as the usage limit ends it
+	readonly useOverage?: boolean;
+	// called with the reading of each limit event that says the Session spends past the plan, when `useOverage` lets it
+	readonly onOverage?: (reading: LimitReading) => void;
 }
 
 // Why a Session failed: `passing` may go away on its own, `budget` is its budget or time limit, `lasting` is anything else.
@@ -177,7 +181,7 @@ function usageOf(line: Record<string, unknown>): { readonly models?: readonly Mo
 }
 
 // What one stream-json line settles, or null while the session goes on.
-export function settle(line: unknown, allowApiKey: boolean): Settled | null {
+export function settle(line: unknown, allowApiKey: boolean, useOverage = false): Settled | null {
 	if (!isObject(line)) return null;
 	// a key in use bills per token, beside the person's plan, unless --use-api-key chose it
 	if (line.type === 'system' && line.subtype === 'init') {
@@ -185,8 +189,13 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 	}
 	if (line.type === 'rate_limit_event') {
 		const event = limitEvent(line.rate_limit_info);
-		if (event?.status !== 'rejected') return null;
+		if (event === null) return null;
 		const { resetsAt, window, fill } = event.reading;
+		// a Session that moves past the plan into paid overage ends as the usage limit ends it, unless the person allows overage: the work it has is kept and goes on after the reset
+		if (event.intoOverage) {
+			return useOverage ? null : { kind: 'rate-limited', resetsAt, limit: 'overage', window, fill };
+		}
+		if (event.status !== 'rejected') return null;
 		return { kind: 'rate-limited', resetsAt, limit: event.limit, window, fill };
 	}
 	if (line.type !== 'result') return null;
@@ -229,6 +238,13 @@ export function readingOf(line: unknown): LimitReading | null {
 	const event = limitEvent(line.rate_limit_info);
 	if (event === null || event.status === 'rejected' || event.limit !== 'usage') return null;
 	return event.reading.window === null || event.reading.fill === null ? null : event.reading;
+}
+
+// The reading of a limit event that says the login moves into paid overage, past the plan; null for any other line.
+export function overageOf(line: unknown): LimitReading | null {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return null;
+	const event = limitEvent(line.rate_limit_info);
+	return event?.intoOverage === true ? event.reading : null;
 }
 
 const TAIL = 2000;
@@ -301,7 +317,11 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			if (warned !== null) req.onLimit?.(warned);
 			const read = readingOf(line);
 			if (read !== null) req.onReading?.(read);
-			const now = settle(line, req.allowApiKey);
+			if (req.useOverage === true) {
+				const over = overageOf(line);
+				if (over !== null) req.onOverage?.(over);
+			}
+			const now = settle(line, req.allowApiKey, req.useOverage === true);
 			if (now === null) return;
 			// the result is not always the last line, so a session that settled is let finish
 			if (now.kind === 'done' || now.kind === 'stopped') settled = now;

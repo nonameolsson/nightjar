@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { needsAPerson } from './plan.js';
-import type { LimitReading, LimitWarning } from './limit.js';
+import { overageStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
 import type {
 	Building,
@@ -132,6 +132,8 @@ export class StatusFile implements StatusReport {
 	private paused: PauseState | null = null;
 	// the latest warning reading of each usage window, until that window resets
 	private warnings: LimitWarning[];
+	// the latest reading that said the run spends past the plan, while it still does
+	private overage: LimitWarning | null;
 	private moved: string | null = null;
 	private recent: Event[];
 	private handedBack: HandBack[];
@@ -146,6 +148,8 @@ export class StatusFile implements StatusReport {
 			readonly dailyUsd: number;
 			// the person's Usage reserve in percent, from `usageReserve`; left out when none is kept
 			readonly usageReserve?: number;
+			// whether the person's `useOverage` lets the run spend past the plan; left out when it does not
+			readonly useOverage?: boolean;
 			// the run's number of Slots, from `parallel`
 			readonly slots?: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
@@ -161,7 +165,15 @@ export class StatusFile implements StatusReport {
 		// a file edited by hand may hold anything under `warnings`
 		const kept: unknown = last?.warnings;
 		this.warnings = Array.isArray(kept) ? kept.filter(isWarning) : [];
+		const over: unknown = last?.spendingOverage;
+		this.overage = this.o.useOverage === true && isWarning(over) ? over : null;
 	}
+
+	// A Session read that the run spends past the plan into paid overage, as `useOverage` allows: it stands, with the time it was read, until the window resets.
+	readonly overageRead = (reading: LimitReading) => {
+		this.overage = { ...reading, readAt: this.o.now().toISOString() };
+		this.write();
+	};
 
 	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
 	readonly limitRead = (reading: LimitReading) => {
@@ -266,6 +278,7 @@ export class StatusFile implements StatusReport {
 		this.warnings = this.warnings.filter(
 			(w) => w.resetsAt === null || w.resetsAt * 1000 > now.getTime()
 		);
+		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
 		const builds = [...this.builds.values()];
 		const oldest = builds[0];
 		let run: RunState = this.rest.kind;
@@ -280,6 +293,8 @@ export class StatusFile implements StatusReport {
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
 			...(this.o.usageReserve === undefined ? {} : { usageReserve: this.o.usageReserve }),
+			...(this.o.useOverage === true ? { useOverage: true } : {}),
+			...(this.overage === null ? {} : { spendingOverage: this.overage }),
 			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,

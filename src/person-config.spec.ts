@@ -78,6 +78,19 @@ describe('loadPersonConfig', () => {
 		}
 	});
 
+	it('pauses before paid overage unless useOverage is true, reads a true or false and refuses anything else naming the field', () => {
+		write(join(dir, '.config'), { dailyUsd: 10 });
+		expect('useOverage' in loadPersonConfig({ HOME: dir })).toBe(false);
+		for (const good of [true, false]) {
+			write(join(dir, '.config'), { useOverage: good });
+			expect(loadPersonConfig({ HOME: dir }).useOverage).toBe(good);
+		}
+		for (const bad of ['yes', 1, null]) {
+			write(join(dir, '.config'), { useOverage: bad });
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/useOverage: /);
+		}
+	});
+
 	it('reads the poll interval and refuses one under 30 seconds', () => {
 		write(join(dir, '.config'), { pollSeconds: 45 });
 		expect(loadPersonConfig({ HOME: dir }).pollSeconds).toBe(45);

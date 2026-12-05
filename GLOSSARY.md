@@ -88,6 +88,10 @@ _Avoid_: rate limit, quota, tokens, 5-hour window, daily limit
 The part of each Usage limit window a person keeps for their own use of Claude, which Nightjar pauses before it spends. None unless the person sets one.
 _Avoid_: headroom, buffer, margin, reserve (alone)
 
+**Overage**:
+What a Claude login is billed past its plan once a Usage limit window is full, where the plan allows it. Nightjar pauses before it spends there unless the person's own config says `useOverage: true`, and the page says so while it does.
+_Avoid_: extra usage, pay-as-you-go, overflow
+
 **Pause**:
 The whole run waiting, taking no new work, until a limit it reached resets. Sessions already running finish, and a Feature keeps its Go. A Pause is neither a failure nor a hand-back to a person, and it always says which limit, whose, and when it goes on.
 _Avoid_: stop, stopped, blocked, waiting, throttled

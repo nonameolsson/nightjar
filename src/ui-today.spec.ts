@@ -10,7 +10,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
-import { pauseWords, warningWords } from './run.js';
+import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { escapeHtml } from './markdown.js';
 import { readFactory } from './status-reader.js';
@@ -255,6 +255,31 @@ describe('Today', () => {
 			expect(warningWords(warning, at)).toContain('82% used');
 			expect(warningWords(warning, at)).toContain('read just now');
 			// no Pause is said while only a warning stands
+			expect(todayOf(html)).not.toContain('data-notice="pause"');
+		});
+
+		it('says the run is spending past the plan, in the core’s words, while useOverage lets it and the window has not reset', async () => {
+			const resetsAt = Math.floor(at.getTime() / 1000) + 3 * 3600;
+			const file = new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: fileSpend(ledgerPath(root)),
+				now: () => at,
+				pid: 42,
+				dailyUsd: 8,
+				useOverage: true
+			});
+			file.overageRead({ window: 'fiveHour', fill: 100, resetsAt });
+			const html = await page();
+			expect(notices(html)).toEqual(['warning']);
+			const reading = {
+				window: 'fiveHour',
+				fill: 100,
+				resetsAt,
+				readAt: at.toISOString()
+			} as const;
+			const words = overageWords(reading, at);
+			expect(words).toContain('Spending past your plan into paid overage');
+			expect(todayOf(html)).toContain(escapeHtml(words));
 			expect(todayOf(html)).not.toContain('data-notice="pause"');
 		});
 

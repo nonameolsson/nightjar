@@ -36,7 +36,8 @@ const PersonConfigSchema = z.strictObject({
 		.int(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.min(0, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.max(MAX_USAGE_RESERVE, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
-		.optional()
+		.optional(),
+	useOverage: z.boolean('true or false').optional()
 });
 
 export interface PersonConfig {
@@ -52,6 +53,8 @@ export interface PersonConfig {
 	readonly profile?: string;
 	// the Usage reserve: the percent of each usage limit window (five-hour and weekly) Nightjar leaves for the person's own use of Claude, 0 to 99; left out, none is kept
 	readonly usageReserve?: number;
+	// whether Nightjar may spend past the plan into paid overage, which is billed; left out or false, a run pauses where Claude moves the login into overage
+	readonly useOverage?: boolean;
 }
 
 export function personConfigPath(env: Env): string {
@@ -94,7 +97,8 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		parallel = DEFAULT_PARALLEL,
 		assignee,
 		profile,
-		usageReserve
+		usageReserve,
+		useOverage
 	} = parsed.data;
 	return {
 		dailyUsd,
@@ -102,6 +106,7 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		parallel,
 		...(assignee === undefined ? {} : { assignee }),
 		...(profile === undefined ? {} : { profile }),
-		...(usageReserve === undefined ? {} : { usageReserve })
+		...(usageReserve === undefined ? {} : { usageReserve }),
+		...(useOverage === undefined ? {} : { useOverage })
 	};
 }
