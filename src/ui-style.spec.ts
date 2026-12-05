@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { STYLE } from './ui-style.js';
 
@@ -44,5 +45,30 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toContain(
 			'.band:is([data-band="yours"], [data-band="done"]) .eggcell, .band[data-band="done"] .entry > details.cost { display: none; }'
 		);
+	});
+
+	it('holds the same colours as DESIGN.md, which is derived from it', () => {
+		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
+		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {
+			const root =
+				STYLE.match(new RegExp(`^:root \\{ color-scheme: ${scheme};(.*)\\}$`, 'm'))?.[1] ?? '';
+			return Object.fromEntries(
+				[...root.matchAll(/--([\w-]+): (#[0-9a-f]+|rgba\([^)]*\));/gi)].map(
+					([, k = '', v = '']) => [k, v]
+				)
+			);
+		};
+		// DESIGN.md's frontmatter `colors:`, by scheme: `    key: "value"` under `  light:` and `  dark:`
+		const front =
+			readFileSync(new URL('../DESIGN.md', import.meta.url), 'utf8').split('\n---')[0] ?? '';
+		const colors = (scheme: 'light' | 'dark'): Record<string, string> => {
+			const block = front.split(`\n  ${scheme}:\n`)[1]?.split(/\n(?! {4})/)[0] ?? '';
+			return Object.fromEntries(
+				[...block.matchAll(/^ {4}([\w-]+): "([^"]+)"$/gm)].map(([, k = '', v = '']) => [k, v])
+			);
+		};
+		expect(colors('light')).toEqual(tokens('light'));
+		expect(colors('dark')).toEqual(tokens('dark'));
+		expect(Object.keys(tokens('light')).length).toBeGreaterThan(10);
 	});
 });

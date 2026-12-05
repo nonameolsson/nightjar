@@ -1,4 +1,4 @@
-// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0021).
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -15,7 +15,6 @@ import {
 	isSessionId,
 	listLogbooks,
 	readLogbook,
-	readSession,
 	sessionsOfItems,
 	sessionSummary,
 	type FeatureTotal,
@@ -59,7 +58,15 @@ import {
 } from './ui-fleet.js';
 import { copyCommandForSession } from './session-copy.js';
 import { NO_WEEK } from './last-week.js';
-import { readFactory, type BuildView, type Completed, type FactoryView } from './status-reader.js';
+import {
+	pidAlive,
+	readFactory,
+	unendedRuns,
+	type BuildView,
+	type Completed,
+	type FactoryView
+} from './status-reader.js';
+import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
 	Doing,
 	FeaturePull,
@@ -70,7 +77,7 @@ import type {
 	WaitingItem,
 	WaitingOnYou
 } from './status-shape.js';
-import { featureStart, sessionGoing } from './status.js';
+import { featureStart } from './status.js';
 import type { Measures } from './measures.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
 import {
@@ -88,18 +95,23 @@ import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
 import { pageStepLine } from './next-step.js';
+import { strandedOf, type Stranded } from './stranded.js';
 import {
 	actionOf,
 	fromAnotherSite,
+	NOT_OFFERED,
 	performAction,
+	stillOffered,
 	stopBuild,
-	type FleetAction
+	type FleetAction,
+	type SignalAction
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
 import {
 	watchTracker,
 	type FeatureDetail,
+	type Taken,
 	type SignalWriter,
 	type TrackerLists,
 	type Upcoming
@@ -145,12 +157,19 @@ import {
 	standingOf as partStandingOf,
 	type EntriesHtml
 } from './ui-logbook-map.js';
+import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
+
+// What lets the browser install the page as an app (`ui-app.ts`), and the colour of that window's bar in each scheme
+const APP_HEAD =
+	`<link rel="manifest" href="${MANIFEST_PATH}">` +
+	'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">' +
+	'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191919">';
 
 export interface Ui {
 	readonly address: string;
@@ -168,7 +187,8 @@ export interface UiOptions {
 	// whether a pid is alive; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
 	// reads the Queue and Waiting on you from the Tracker; left out, the page knows them only from a run's status.json
-	readonly tracker?: () => Promise<Upcoming>;
+	// `candidates` are the Features a run took on this machine and left unended, which the read says what the Tracker shows of
+	readonly tracker?: (candidates: readonly ItemId[]) => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Code host, read-only (docs/adr/0014): its open pull requests once a minute with the Tracker, for Pull request, and whether one that left that list merged, for Merged; and the Measures' pull states, at most once an hour. Left out, or without `openPulls` or `pullState`, the page knows a pull request only from a Logbook, and the Measures show no Autonomy
@@ -181,7 +201,7 @@ export interface UiOptions {
 	readonly repos?: () => readonly RecordedRepo[];
 	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
 	readonly limits?: FleetLimits;
-	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
+	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
@@ -223,6 +243,8 @@ type Lists =
 			readonly at: string | undefined;
 			// whether a Feature's drawer also reads its spec and Tickets from the Tracker
 			readonly opens: boolean;
+			// what the Tracker shows of the Features a run took here and left unended, which neither the Queue nor Waiting on you holds; undefined with no Tracker read
+			readonly taken: ReadonlyMap<string, Taken> | undefined;
 	  }
 	// what the page says in their place
 	| { readonly known: false; readonly empty: string };
@@ -248,7 +270,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			shelf: last.shelf,
 			person: last.person,
 			at: last.at,
-			opens
+			opens,
+			taken: last.taken
 		};
 	}
 	if (on) {
@@ -259,7 +282,8 @@ function listsOf(view: FactoryView, tracker: TrackerLists | undefined, opens: bo
 			shelf: undefined,
 			person: undefined,
 			at: status?.refreshedAt,
-			opens
+			opens,
+			taken: undefined
 		};
 	}
 	if (tracker === undefined) return { known: false, empty: OFF };
@@ -314,12 +338,13 @@ function header(
 	const doing = view.status?.doing;
 	const after = pollAfter(view);
 	const pause = pauseOf(view);
+	const held = heldBy(view);
 	const poll =
 		after !== null
 			? ` <span>next poll after ${escape(after)}</span>`
 			: doing?.kind === 'idle' && running(view)
 				? ` <span>next poll <time data-until="${escape(doing.nextPollAt)}"></time></span>`
-				: pause !== null && running(view)
+				: pause !== null && running(view) && held === null
 					? ` <span>${escape(pause.why)}${pause.until === null ? '' : ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`}</span>`
 					: '';
 	// the Tracker account the run builds as; nothing while it is not known, as in a file from an older Nightjar
@@ -328,37 +353,52 @@ function header(
 		typeof account?.name === 'string' && account.name !== ''
 			? ` <span class="account">signed in as ${escape(account.name)}</span>`
 			: '';
-	return `<header><h1>${escape(repo)}</h1> <span class="state">${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>`;
+	return `<header><h1>${escape(repo)}</h1> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${signedIn}${trackerRead(tracker)}${pullsRead(code)}</header>${heldHtml(held)}`;
 }
 
-// The Features that stand in Waiting on you, and the Tickets of a building Feature that wait on the person; '-' while neither the list nor a failure is known
-function waitingCount(all: Features): number | undefined {
-	const tickets = all.building.reduce((n, b) => n + b.waitingTickets.length, 0);
-	return all.waitingRead || all.waiting.length > 0 ? all.waiting.length + tickets : undefined;
-}
+// What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
+type Held = 'off' | 'stopped' | 'dailyLimit';
 
-function cards(view: FactoryView, all: Features): string {
+function heldBy(view: FactoryView): Held | null {
+	const state = runState(view);
+	if (state === 'off' || state === 'stopped') return state;
 	const status = view.status;
-	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at"; the pause itself is the header's to say
+	return state === 'paused' && status !== null && status.spentTodayUsd >= status.dailyUsd
+		? 'dailyLimit'
+		: null;
+}
+
+// The run header's line for a run held until the person acts, in Waiting on you's amber and diamond, with what they do to start it again; nothing for a run that goes on by itself
+function heldHtml(held: Held | null): string {
+	if (held === null) return '';
+	const start = `In this repo, run ${copyable('nightjar --watch')}`;
+	const said =
+		held === 'off'
+			? `<b>Nightjar is off, so nothing is built until you start it.</b> ${start}`
+			: held === 'stopped'
+				? `<b>Nightjar stopped, so nothing is built until you start it again.</b> ${start}`
+				: `<b>Paused on your Daily limit, so no new build starts before tomorrow.</b> To spend more today, raise <code>dailyUsd</code> in <code>~/.config/nightjar/config.json</code>, then stop Nightjar and start it again.`;
+	return `<p class="held"><i class="held-mark" aria-hidden="true"></i><span>${said}</span></p>`;
+}
+
+// What is the person's move, one count for the run header, the tab's title and Today's first band: each Feature in Waiting on you, and each pull request that asks the person for more than a review. Not known (a hyphen) while the page has read nothing of what waits and holds none of it.
+function yourMoveCount(all: Features, lists: Lists): number | undefined {
+	const count = all.waiting.length + all.pull.filter(asksOfYou).length;
+	return (lists.known && all.waitingRead) || count > 0 ? count : undefined;
+}
+
+function cards(view: FactoryView, all: Features, lists: Lists): string {
+	const status = view.status;
+	// at or past the daily limit (the run's own rule, `dayOver`), the stat takes the amber of Waiting on you with a mark of its own shape, and says "over" or "at" the Daily limit; the pause itself is the header's to say
 	const limit = status !== null && status.spentTodayUsd >= status.dailyUsd;
 	const spent =
 		status === null
 			? 'no spend recorded'
 			: limit
-				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} ${dollars(status.dailyUsd)}`
+				? `<i class="over-mark" aria-hidden="true"></i><b>${dollars(status.spentTodayUsd)}</b>, ${status.spentTodayUsd > status.dailyUsd ? 'over' : 'at'} the Daily limit of ${dollars(status.dailyUsd)}`
 				: `${dollars(status.spentTodayUsd)} of ${dollars(status.dailyUsd)}`;
-	const waiting = waitingCount(all);
-	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>waiting on you</span> <b>${waiting === undefined ? '-' : String(waiting)}</b></div></section>`;
-}
-
-// The run header's last line: each Feature in Waiting on you, its title opening the drawer as on its card, with its Answer; nothing while none waits
-function yourMove(all: Features, links: Links): string {
-	if (all.waiting.length === 0) return '';
-	const item = (c: WaitingCard) => {
-		const answer = actionLink(unblock(c, links), links);
-		return `<li>${c.id === '' ? '' : idHtml(c.id, links)} ${titleHtml(c)}${answer === '' ? '' : ` ${answer}`}</li>`;
-	};
-	return `<section id="yours" aria-labelledby="yours-head"><h2 id="yours-head">Your move</h2><ul>${all.waiting.map(item).join('')}</ul></section>`;
+	const moves = yourMoveCount(all, lists);
+	return `<section id="cards"><div class="stat${limit ? ' limit' : ''}"><span>spent today</span> ${spent}</div><div class="stat"><span>built today</span> <b>${String(view.builtToday)}</b></div><div class="stat"><span>your move</span> <b data-moves="${String(moves ?? 0)}">${moves === undefined ? '-' : String(moves)}</b></div></section>`;
 }
 
 // What the Table can be filtered to, in the words of its buttons; the page script reads the keys from here
@@ -376,10 +416,10 @@ function week(view: FactoryView): string {
 	const count = (n: number, pick: (typeof OUTCOMES)[number][0], what: string, shows: string) =>
 		`<li><a class="count" href="#panels" data-goto="${pick}"><b>${String(n)}</b> ${n === 1 ? 'Feature' : 'Features'} ${what}<span class="sr">, show ${shows} in the Table</span></a></li>`;
 	return (
-		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from the ledger, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
+		'<section id="week"><h2 title="Features counted from their Logbooks, dollars from what each Session cost, by local day. A count opens the Table filtered by its outcome, of any day.">Last seven days</h2><ul class="week">' +
 		count(w.completed, 'completed', 'completed', 'every completed Feature') +
 		count(w.failed, 'failed', 'failed', 'every failed Feature') +
-		count(w.handed, 'waiting', 'handed to a person', 'the Features that need a person now') +
+		count(w.handed, 'waiting', 'handed back', 'the Features that need a person now') +
 		`<li><b>${dollars(w.spentUsd)}</b> spent</li></ul></section>`
 	);
 }
@@ -443,7 +483,7 @@ function ticketItems(tickets: readonly TicketProgress[], links: Links): string {
 function current(view: FactoryView, links: Links): string {
 	const builds = running(view) ? buildViews(view) : [];
 	const paused = pauseOf(view) !== null;
-	// one block per busy Slot, oldest first, each with its own Session tail
+	// one block per busy Slot, oldest first, each with the end of its own Session's Transcript
 	const one = ({ build: doing, tail, costUsd }: BuildView) => {
 		const progress = ticketItems(doing.tickets ?? [], links);
 		const lines = tail.map(escape).join('\n');
@@ -462,12 +502,20 @@ function current(view: FactoryView, links: Links): string {
 // A reason, after a comma; nothing without one
 const andWhy = (back: HandBack | undefined) => (back === undefined ? '' : `, ${escape(back.why)}`);
 
+// What a waiting Feature says of itself with its reason after `join`. A Stranded Feature's sentence ends in a full stop, so its reason follows as a sentence of its own.
+const waitingSaid = (card: WaitingCard, join: string) =>
+	card.handBack === undefined
+		? card.why
+		: card.answer?.stranded === undefined
+			? `${card.why}${join}${card.handBack.why}`
+			: `${card.why} Last recorded: ${card.handBack.why}`;
+
 // Each Feature that waits, with why, and each of its Tickets that waits, with why Nightjar handed it back
 function overviewWaiting(all: Features, lists: Lists, links: Links): string {
 	const ticket = (t: WaitingTicket) =>
 		`<li>${idHtml(t.id, links)} ${escape(t.title)}: ${escape(t.why)}${andWhy(t.handBack)}</li>`;
 	const item = (c: WaitingCard) =>
-		overviewItem(c, links, `: ${escape(c.why)}${andWhy(c.handBack)}${notesText(c)}`) +
+		overviewItem(c, links, `: ${escape(waitingSaid(c, ', '))}${notesText(c)}`) +
 		c.waitingTickets.map(ticket).join('');
 	const items = all.waiting.map(item).join('');
 	let note = '';
@@ -659,7 +707,7 @@ const estimateHtml = (ms: number | null) =>
 interface BuildingCard extends FeatureCard {
 	readonly state: 'building';
 	readonly doing: Building;
-	// the build's own Session tail and cost
+	// the end of the build's own Session's Transcript, and its cost
 	readonly tail: readonly string[];
 	readonly costUsd: number;
 	readonly cost?: BuildCost;
@@ -709,6 +757,8 @@ interface WaitingCard extends FeatureCard {
 }
 // The words on a Feature whose last build failed
 const LAST_FAILED = 'last build failed';
+// The words on a Stranded Feature (docs/adr/0024): the run that took it ended without an outcome. The next run takes it in, or the Go again sends it on.
+const STRANDED = 'Stranded: the next run repairs it, or give the Go again.';
 
 interface PullCard extends FeatureCard {
 	readonly state: 'pull';
@@ -913,7 +963,7 @@ function stepsBar(card: FeatureCard, caption = false): string {
 	return `<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${STAGE_TEXT[running.stage]}, ${STATE_TEXT.running}</span></div>`;
 }
 
-const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per stage:</span>${(
+const STEPS_LEGEND = `<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${(
 	['passed', 'retried', 'failed', 'running', 'stopped', 'notReached', 'notNeeded'] as const
 )
 	.map((s) => `<span><i class="seg ${s}"></i>${STATE_TEXT[s]}</span>`)
@@ -1136,8 +1186,18 @@ function features(
 	for (const q of queue ?? []) signals.set(q.id, 'go');
 	// needs info or needs a person comes first, as the rule puts Waiting on you before the Queue
 	for (const w of waiting) signals.set(w.id, 'waiting');
+	// a Feature a run took here and left unended, which the Tracker still shows as taken, is Stranded: the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, so only the rest are judged
+	const stranded = new Map<string, Stranded>();
+	if (lists.known)
+		for (const [id, lastRun] of view.unended ?? []) {
+			const seen = signals.has(id) ? undefined : lists.taken?.get(id);
+			if (seen === undefined) continue;
+			// the reader kept only runs no live process holds
+			const found = strandedOf({ lastRun, alive: () => false, tracker: seen });
+			if (found !== null) stranded.set(id, found);
+		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
-	// the Tracker's lists hold every open Feature of the person's, so one on none of them is closed or someone else's
+	// the Tracker's lists hold the person's open Features, save one that keeps a Signal other than the Go (the Shelf leaves it out); one on none of them is closed, someone else's, or such a Feature, so the rule shows it only for an open pull request of the person's or a recent merge
 	const whole =
 		found !== undefined &&
 		!found.trackerCannotList &&
@@ -1167,12 +1227,14 @@ function features(
 	const answers = new Map<string, StandingAnswer>();
 	const ids = new Set([
 		...held.keys(),
+		...stranded.keys(),
 		...signals.keys(),
 		...shelfIds,
 		...histories.keys(),
 		...facts.keys()
 	]);
 	for (const id of ids) {
+		const strandedHere = stranded.get(id);
 		const answer = standingOf({
 			held: held.get(id) ?? null,
 			signal: signals.get(id) ?? null,
@@ -1181,7 +1243,8 @@ function features(
 			pause,
 			pull: facts.get(id),
 			pullWork: pullWork(facts.get(id)),
-			...(code === undefined ? {} : { now: code.now.toISOString() })
+			...(code === undefined ? {} : { now: code.now.toISOString() }),
+			...(strandedHere === undefined ? {} : { stranded: strandedHere })
 		});
 		if (answer !== null) answers.set(id, answer);
 	}
@@ -1196,9 +1259,18 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
+	// the titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
+	const pullTitles = new Map<string, string>();
+	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
+		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
+			pullTitles.set(p.feature, p.title);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
-		const title = shelfCards?.find((c) => c.id === id)?.title ?? titles.get(id);
+		const title =
+			shelfCards?.find((c) => c.id === id)?.title ??
+			titles.get(id) ??
+			pullTitles.get(id) ??
+			(lists.known ? lists.taken?.get(id)?.title : undefined);
 		return { ...(title === undefined ? {} : { title }), ...opens };
 	};
 	const failedCard = (id: string, answer: StandingAnswer): WaitingCard => {
@@ -1226,6 +1298,17 @@ function features(
 			answer
 		};
 	};
+	// a Stranded Feature waits on the person, though no Signal says so: its card says what the next run does and the last thing the run that took it recorded
+	const strandedCard = (id: string, answer: StandingAnswer, s: Stranded): WaitingCard => ({
+		state: 'waiting',
+		id,
+		...own(id),
+		why: STRANDED,
+		handBack: { feature: id, ticket: null, why: s.reason, at: s.startedAt },
+		waitingTickets: [],
+		progress: null,
+		answer
+	});
 	const pullCard = (id: string, answer: StandingAnswer, pull: PullOf): PullCard => {
 		const run = latest.get(id);
 		const done = run?.done.event.kind === 'pull' ? run.done : undefined;
@@ -1261,7 +1344,10 @@ function features(
 	const merges: MergedCard[] = [];
 	for (const [id, answer] of answers) {
 		if (answer.standing === 'waiting' && !listedWaiting.has(id)) {
-			failed.push(failedCard(id, answer));
+			const stranding = stranded.get(id);
+			failed.push(
+				stranding === undefined ? failedCard(id, answer) : strandedCard(id, answer, stranding)
+			);
 		}
 		if (answer.standing === 'pull' && answer.pull !== undefined) {
 			pulls.push(pullCard(id, answer, answer.pull));
@@ -1292,7 +1378,8 @@ function features(
 			: 'unavailable';
 	// the latest run first: by its time, then by its place in the recent events
 	const runs = [...latest.keys()];
-	const lastAt = (c: FeatureCard) => Date.parse(histories.get(c.id)?.last?.at ?? '') || 0;
+	const lastAt = (c: FeatureCard) =>
+		Date.parse(histories.get(c.id)?.last?.at ?? stranded.get(c.id)?.startedAt ?? '') || 0;
 	const newest = (a: FeatureCard, b: FeatureCard) =>
 		lastAt(b) - lastAt(a) || runs.indexOf(b.id) - runs.indexOf(a.id);
 	const shelf = shelfCards?.filter(standsIn('shelf'));
@@ -1317,13 +1404,16 @@ function features(
 	};
 }
 
+const UNTITLED = '<span class="untitled">title not read yet</span>';
+
 // A Feature's title; one the page has a drawer for is a button, so a mouse and a keyboard both reach it. `data-read` marks a Feature whose spec and Tickets the drawer also reads from the Tracker.
 function titleHtml(card: FeatureCard): string {
 	const { id, title } = card;
 	const reads = card.opens === true;
 	if (id === '' || (!reads && card.answer === undefined))
 		return title === undefined ? '' : escape(title);
-	const text = escape(title ?? idText(id));
+	// the id already heads the card, so a Feature whose title the page has not read says so rather than repeat it
+	const text = title === undefined ? UNTITLED : escape(title);
 	const shows = reads ? 'its spec and Tickets' : 'where it is';
 	return `<button type="button" class="open" data-feature="${escape(id)}"${reads ? ' data-read' : ''} aria-haspopup="dialog" aria-controls="feature" title="Show ${escape(idText(id))}: ${shows}">${text}</button>`;
 }
@@ -1331,16 +1421,26 @@ function titleHtml(card: FeatureCard): string {
 const feature = (card: FeatureCard, links: Links) =>
 	`<b>${card.id === '' ? '' : idHtml(card.id, links)}</b> ${titleHtml(card)}`;
 
-// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key`. A line that points at the comment's own layout ("above", "here") is worded for the card, which folds the reason under Details when `details`.
-function nextStepHtml(back: HandBack | undefined, key: string, details = false): string {
+// A Next step as the Tracker comment numbers it, a Signal's `name` set as code: its first line in view, so the person's move is on the card, and the rest folded shut beneath it, kept open across a live swap by `key` (`rest` 'fold'), left to the drawer ('none') or listed open, as the drawer lists it ('open'). A line that points at the comment's own layout ("above", "here") is worded for the page, which shows the reason over the step when `shown`.
+function nextStepHtml(
+	back: HandBack | undefined,
+	key: string,
+	shown = false,
+	rest: 'fold' | 'none' | 'open' = 'fold'
+): string {
 	if (back?.next === undefined || back.next.length === 0) return '';
 	const line = (l: string) =>
-		escape(pageStepLine(l, { details })).replace(/`([^`]*)`/g, '<code>$1</code>');
-	const [first = '', ...rest] = back.next;
+		escape(pageStepLine(l, { shown })).replace(/`([^`]*)`/g, '<code>$1</code>');
+	const [first = '', ...later] = back.next;
+	const items = (from: number, ls: readonly string[]) =>
+		`<ol${from === 1 ? '' : ` start="${String(from)}"`}>${ls.map((l) => `<li>${line(l)}</li>`).join('')}</ol>`;
+	// listed open, every line is numbered under the heading, as the comment numbers them
+	if (rest === 'open' && later.length > 0)
+		return `<div class="nexts"><p class="first"><span>Next step</span></p>${items(1, back.next)}</div>`;
 	const more =
-		rest.length === 0
+		later.length === 0 || rest === 'none'
 			? ''
-			: `<details class="next" data-key="next-${escape(key)}"><summary>${rest.length === 1 ? '1 more step' : `${String(rest.length)} more steps`}</summary><ol start="2">${rest.map((l) => `<li>${line(l)}</li>`).join('')}</ol></details>`;
+			: `<details class="next" data-key="next-${escape(key)}"><summary>${later.length === 1 ? '1 more step' : `${String(later.length)} more steps`}</summary>${items(2, later)}</details>`;
 	return `<div class="nexts"><p class="first"><span>Next step</span> ${line(first)}</p>${more}</div>`;
 }
 
@@ -1349,19 +1449,44 @@ const waitingTicketsHtml = (card: FeatureCard, links: Links) =>
 		? ''
 		: `<ul class="tickets">${card.waitingTickets.map((t) => `<li class="waiting">${idHtml(t.id, links)} ${escape(t.title)} <small>${escape(t.why)}</small>${t.handBack === undefined ? '' : ` <span class="reason">${escape(t.handBack.why)}</span>`}${nextStepHtml(t.handBack, `${card.id}-${t.id}`)}</li>`).join('')}</ul>`;
 
-// A Feature that waits on a person. It leads, under its title, with one plain sentence of what happened and the person's move; the recorded reason, often a raw error, folds under Details beneath it, kept open across a live swap. Its own Next step comes last, as it speaks of the Tickets above
+// The longest first line of a recorded reason a Waiting card shows; a longer one is cut, and the whole folds beneath it
+const CAUSE_MAX = 160;
+
+// What a waiting Feature stopped on, as its card leads with it: the recorded reason's first line in Ink (a Stranded Feature's as what its run last recorded), and the whole reason, often a raw log, folded under it when that line does not hold it all; nothing when no reason is recorded
+function causeHtml(card: WaitingCard): string {
+	const raw = (card.handBack?.why ?? '').trim();
+	if (raw === '') return '';
+	const head = raw.split('\n')[0]?.trim() ?? '';
+	const line = head.length > CAUSE_MAX ? `${head.slice(0, CAUSE_MAX - 1).trimEnd()}…` : head;
+	const said = card.answer?.stranded === undefined ? line : `Last recorded: ${line}`;
+	const whole =
+		line === raw
+			? ''
+			: `<details class="raw" data-key="why-${escape(card.id)}"><summary>Full reason</summary><p>${escape(raw)}</p></details>`;
+	return `<p class="cause">${escape(said)}</p>${whole}`;
+}
+
+// The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
+function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): string {
+	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
+}
+
+// A Feature that waits on a person. It leads, under its title, with what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
 // `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
 function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
 	const u = unblock(card, links);
-	const raw = back?.why ?? '';
+	const cause = causeHtml(card);
 	const why =
-		raw !== ''
-			? `<details class="raw" data-key="why-${escape(card.id)}"><summary>Details</summary><p>${escape(raw)}</p></details>`
-			: known
-				? ''
-				: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
+		cause !== '' || known
+			? cause
+			: '<p class="meta">no reason recorded; see its comments on the Tracker</p>';
+	const step = nextStepHtml(back, card.id, cause !== '', 'none');
+	const move =
+		step !== '' || card.answer?.stranded !== undefined
+			? step
+			: `<p class="plain">${remedyText(card, u)}</p>`;
 	return nest(
 		card.why === LAST_FAILED ? 'waiting failed' : 'waiting',
 		card,
@@ -1372,13 +1497,18 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): string {
 			notesHtml(card) +
 			pullHtml(card) +
 			earlierHtml(card),
-		actionLink(u, links) + runClock(card.done),
+		waitingAction(card, u, links) + runClock(card.done),
 		helpHtml(card, u, links, place) + runFold(card.id, card.done),
-		`<p class="plain">${remedyText(u)}</p>` +
-			why +
-			waitingTicketsHtml(card, links) +
-			nextStepHtml(back, card.id, raw !== '')
+		why + waitingTicketsHtml(card, links) + move
 	);
+}
+
+// What the drawer's move box says of a waiting Feature after its plain sentence: the whole recorded reason, then every line of its Next step, so nothing its card leaves out is lost
+function waitingMore(card: WaitingCard): string {
+	const raw = (card.handBack?.why ?? '').trim();
+	const said = card.answer?.stranded === undefined ? raw : `Last recorded: ${raw}`;
+	const reason = raw === '' ? '' : `<p class="cause">${escape(said)}</p>`;
+	return reason + nextStepHtml(card.handBack, card.id, raw !== '', 'open');
 }
 
 // Where the Feature's last build stopped, as a line under its reason
@@ -1418,12 +1548,15 @@ function nest(
 function buildingCard(card: BuildingCard, links: Links): string {
 	const { doing } = card;
 	const tickets = doing.tickets ?? [];
+	// the Ticket being built, by its title, as its id says nothing of what it is
+	const named = tickets.find((t) => t.id === doing.ticket)?.title ?? '';
+	const ticket = named === '' ? '' : `<p class="ticket-title">${escape(named)}</p>`;
 	return nest(
 		'building',
 		card,
 		links,
 		card.progress === null ? '' : progressHtml(card.progress, tickets),
-		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${earlierHtml(card)}`,
+		`<p class="label">${card.progress === null ? '' : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${ticket}${earlierHtml(card)}`,
 		`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)
@@ -1454,7 +1587,7 @@ function moveAction(card: FeatureCard, links: Links): string {
 	if (a === undefined) return '';
 	switch (a.standing) {
 		case 'shelf':
-			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card as ShelfCard, links)}`;
+			return `<p>Nothing builds until the Go is given on the Tracker.</p>${giveTheGo(card, links)}`;
 		case 'queue': {
 			if (a.paused !== undefined)
 				return '<p>Waits for the pause to end, then Nightjar builds it.</p>';
@@ -1464,8 +1597,11 @@ function moveAction(card: FeatureCard, links: Links): string {
 		case 'building':
 			return '<p>Nightjar is building it now.</p>';
 		case 'waiting': {
-			const u = unblock(card as WaitingCard, links);
-			return `<p>${remedyText(u)}</p>${actionLink(u, links)}`;
+			const waiting = card as WaitingCard;
+			const u = unblock(waiting, links);
+			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
+			const label = a.stranded === undefined ? '' : `<p>${escape(STRANDED)}</p>`;
+			return `${label}<p>${remedyText(waiting, u)}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
 		}
 		case 'pull': {
 			const p = card as PullCard;
@@ -1570,13 +1706,13 @@ function costFold(cost: BuildCost | undefined, key: string, summary: string): st
 		note = `<p class="empty">Models were not recorded for ${sessionsText(unrecorded.sessions)}, ${dollars(unrecorded.usd)}.</p>`;
 	return (
 		`<details class="cost" data-key="${key}"><summary data-fold="${key}">${summary}</summary><div class="split">` +
-		`<p class="split-head">By stage</p><dl>${stages}</dl>` +
+		`<p class="split-head">By part of the build</p><dl>${stages}</dl>` +
 		`<p class="split-head">By model</p>${models === '' ? '' : `<dl>${models}</dl>`}${note}` +
 		'</div></details>'
 	);
 }
 
-const SPLIT_SUMMARY = 'Cost by stage and model';
+const SPLIT_SUMMARY = 'Cost by part of the build and by model';
 
 // A Feature in the Queue: its Ticket count, `k of N` built (closed, or on its open pull request) and its eggs; "?" and no eggs when the count failed; nothing when the Tracker cannot count.
 function queuedCard(card: QueuedCard, links: Links): string {
@@ -1655,7 +1791,7 @@ const updatedHtml = (iso: string) =>
 		: `updated <time datetime="${escape(iso)}">${new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time>`;
 
 // The Shelf card's action: a link to the Feature on the Tracker, where the Go is given (the page never gives it); none for a Tracker the page cannot link to
-function giveTheGo(card: ShelfCard, links: Links): string {
+function giveTheGo(card: FeatureCard, links: Links): string {
 	const href = card.id === '' ? null : links.issue(card.id);
 	if (href === null) return '';
 	return `<a class="act ext" href="${escape(href)}" ${EXTERNAL} aria-label="Give the Go to ${escape(idText(card.id))} on ${onTracker(links)}">Give the Go</a>`;
@@ -1758,22 +1894,41 @@ function unblock(card: WaitingCard, links: Links): Unblock | null {
 const onTracker = (links: Links) => links.tracker ?? 'the Tracker';
 
 // What happened to a waiting Feature and the person's move, in one plain sentence: a Waiting card leads with it and the drawer's move box says the same. Only what the page already knows: the kind of help a Signal asks for, else the failed build
-function remedyText(u: Unblock | null): string {
+function remedyText(card: WaitingCard, u: Unblock | null): string {
+	// the card's label says what the next run does; this says why
+	if (card.answer?.stranded !== undefined)
+		return 'The run that took it ended without saying how the Feature stands.';
 	if (u === null) return 'Look into why the last build failed, then give the Go again.';
 	return u.kind === 'info'
 		? 'Nightjar could not go on without an answer: answer what it asked, then give the Go again.'
 		: 'Nightjar reached something only a person can do: do it, then give the Go again.';
 }
 
-// The Answer the Board's Waiting card gives a Feature, for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
+// The action the Board's Waiting card gives a Feature (Answer, or Give the Go for a Stranded one), for its Logbook page's Waiting on you line; none where the card has none (a failed build, or a Tracker not read)
 export function answerOf(
 	feature: string,
 	view: FactoryView,
 	links: Links,
 	tracker?: TrackerLists
 ): string {
-	const card = features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
-	return card === undefined ? '' : actionLink(unblock(card, links), links);
+	const card = waitingCardOf(feature, view, tracker);
+	return card === undefined ? '' : waitingAction(card, unblock(card, links), links);
+}
+
+// The Board's Waiting on you card of a Feature, when it has one
+function waitingCardOf(
+	feature: string,
+	view: FactoryView,
+	tracker?: TrackerLists
+): WaitingCard | undefined {
+	return features(view, listsOf(view, tracker, false)).waiting.find((c) => c.id === feature);
+}
+
+// What a Stranded Feature's Logbook page says of it: the sentence its Board card says, and the last thing the run that took it recorded; nothing for a Feature that is not Stranded
+function strandedLine(feature: string, view: FactoryView, tracker?: TrackerLists): string {
+	const card = waitingCardOf(feature, view, tracker);
+	if (card?.answer?.stranded === undefined) return '';
+	return escape(waitingSaid(card, ': '));
 }
 
 function actionLink(u: Unblock | null, links: Links): string {
@@ -1876,7 +2031,7 @@ function todayYours(all: Features, lists: Lists, links: Links): string {
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = '<p class="empty">not read yet</p>';
 	else if (cards === '') note = '<p class="empty">Nothing needs you.</p>';
-	const count = lists.known && all.waitingRead ? all.waiting.length + asks.length : null;
+	const count = yourMoveCount(all, lists) ?? null;
 	return `<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead('yours', 'Your move', count)}<div class="lines">${note}${cards}</div></section>`;
 }
 
@@ -1925,15 +2080,15 @@ function todayDone(all: Features, links: Links): string {
 // What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
 function runSaid(view: FactoryView, builds: number): string {
 	const state = runState(view);
-	const start = hint(`Start it in this repo: ${copyable('nightjar --watch')}`);
-	if (state === 'off')
-		return `<p class="said">Nightjar is off, so nothing is being built.${start}</p>`;
+	// how to start it again is the run header's to say, on every view
+	if (state === 'off') return '<p class="said">Nightjar is off, so nothing is being built.</p>';
 	if (state === 'stopped')
-		return `<p class="said">Nightjar stopped, so nothing is being built.${start}</p>`;
+		return '<p class="said">Nightjar stopped, so nothing is being built.</p>';
 	const pause = pauseOf(view);
 	if (pause !== null) {
+		// a Pause on the Daily limit looks again at `until` but goes on only tomorrow, as the run header says
 		const until =
-			pause.until === null
+			pause.until === null || heldBy(view) === 'dailyLimit'
 				? ''
 				: ` until <time datetime="${escape(pause.until)}">${clock(pause.until)}</time>`;
 		const then = builds > 0 ? 'the builds in flight finish, and' : '';
@@ -2095,8 +2250,7 @@ function table(all: Features, lists: Lists, links: Links): string {
 		};
 	};
 	for (const card of all.waiting) {
-		const why = card.handBack === undefined ? card.why : `${card.why}: ${card.handBack.why}`;
-		const said = [why, ...notesOf(card)].join(', ');
+		const said = [waitingSaid(card, ': '), ...notesOf(card)].join(', ');
 		rows.push({
 			card,
 			state: 'waiting',
@@ -2330,6 +2484,39 @@ function fleetRepos(
 	return repos;
 }
 
+// The lists and the one list of Features, each in its one Standing, which every view reads
+function placedFeatures(
+	root: string,
+	view: FactoryView,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined
+) {
+	const lists = listsOf(view, tracker, opens);
+	const all = features(view, lists, code, {
+		publishes: publishes(root),
+		totals: featureTotals(root)
+	});
+	return { lists, all };
+}
+
+// The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
+function fleetNow(
+	root: string,
+	view: FactoryView,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+): { repos: FleetRepo[]; goes: Set<string> } {
+	const { all } = placedFeatures(root, view, tracker, opens, code);
+	return {
+		repos: fleetRepos(root, view, all, links, tracker, fleet),
+		goes: new Set((all.queue ?? []).map((c) => c.id))
+	};
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
 // `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
@@ -2342,12 +2529,7 @@ export function renderPanels(
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): string {
-	const lists = listsOf(view, tracker, opens);
-	// one list of Features, each in its one Standing, which every view reads
-	const all = features(view, lists, code, {
-		publishes: publishes(root),
-		totals: featureTotals(root)
-	});
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = [
 		week(view),
 		// what needs the person first, as the stacked Board (PERSON_FIRST)
@@ -2364,8 +2546,7 @@ export function renderPanels(
 	const repos = fleetRepos(root, view, all, links, tracker, fleet);
 	return [
 		header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
-		cards(view, all),
-		yourMove(all, links),
+		cards(view, all, lists),
 		MAIN,
 		today(view, all, lists, links),
 		board(view, all, lists, links),
@@ -2375,6 +2556,8 @@ export function renderPanels(
 			repos,
 			standingWords: STANDING_WORDS,
 			links,
+			// a Build that recorded no title is named as the Board names its Feature, from the Tracker where the run did not say
+			titles: titlesOf(view, tracker?.last ?? null),
 			now: fleet.now,
 			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS,
 			...(fleet.sweeps === undefined ? {} : { sweeps: fleet.sweeps }),
@@ -2425,6 +2608,7 @@ const PAGE = (panels: string, links: Links) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_HEAD}
 <title>nightjar</title>
 <style>${STYLE}</style>
 </head>
@@ -2674,10 +2858,11 @@ function tick() {
 	for (const t of document.querySelectorAll('time[data-until]')) t.textContent = countdown(Date.parse(t.dataset.until) - now);
 }
 new EventSource('/events').onmessage = (e) => {
-	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
+	// a swap drops the focused sort header, chip, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'fchip', 'fgroup', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	// a Fleet switch carries its data attribute with no value, so presence alone names it
+	const key = ['sort', 'chip', 'pick', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -2724,7 +2909,7 @@ setInterval(tick, 1000);
 
 // The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
 const GLANCE_SCRIPT = `
-// The tab says how many Features wait on the person, in its title and as an amber dot on its icon, drawn in the page's own tokens.
+// The tab says how many things are the person's move (the run header's count, as Today's Your move counts them), in its title and as an amber dot on its icon, drawn in the page's own tokens.
 const windowStart = ${String(windowStart)};
 const sinceText = ${String(sinceText)};
 const doneText = ${String(doneText)};
@@ -2737,7 +2922,8 @@ const statesNow = () => new Map(Array.from(document.querySelectorAll('tr[data-id
 const CARDS = ':is(.mat, .band) article.entry[data-id]';
 let iconWas = '';
 function applyTab() {
-	const waiting = document.querySelectorAll('tr[data-state="waiting"]').length;
+	const moves = document.querySelector('#cards [data-moves]');
+	const waiting = moves ? Number(moves.dataset.moves) || 0 : 0;
 	document.title = tabTitle(waiting, repoName());
 	const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);
@@ -2889,7 +3075,7 @@ tick();
 setInterval(tick, 1000);
 `;
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+// The Session page's own script: it follows a running Session. Each event brings the head again and the Transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
 const SESSION_SCRIPT = `{
 const panels = document.getElementById('panels');
 const scroller = document.getElementById('scroll');
@@ -2904,17 +3090,54 @@ const box = () => (scroller.scrollHeight > scroller.clientHeight ? scroller : do
 const atEnd = () => { const b = box(); return b.scrollHeight - b.scrollTop - b.clientHeight < 48; };
 const toEnd = () => { const b = box(); b.scrollTop = b.scrollHeight; };
 if (next > 0) toEnd();
+// a fold's count of its calls, as the server's tallyHtml writes it
+const tally = (fold) => {
+	const counts = new Map();
+	for (const call of fold.querySelectorAll('li.call')) counts.set(call.dataset.tool, (counts.get(call.dataset.tool) || 0) + 1);
+	let n = 0;
+	const each = [];
+	for (const [name, c] of counts) { n += c; each.push(c === 1 ? name : name + ' ×' + c); }
+	const summary = fold.querySelector('summary');
+	const failed = fold.querySelectorAll('li.out.failed').length;
+	summary.textContent = n === 0 ? 'Output' : n + ' tool ' + (n === 1 ? 'call' : 'calls') + ' ';
+	if (n > 0) {
+		const small = document.createElement('small');
+		small.textContent = each.join(', ');
+		summary.append(small);
+	}
+	if (failed > 0) {
+		const em = document.createElement('em');
+		em.textContent = failed + ' failed';
+		summary.append(' ', em);
+	}
+};
+// a Passage's mark, as the server's passageMark gives it
+const mark = (passage) => {
+	passage.classList.toggle('failed', passage.querySelector('li.out.failed') !== null);
+	passage.classList.toggle('changed', !passage.classList.contains('failed') && passage.querySelector('li.call.change') !== null);
+};
+// Tool calls that came before the Coding agent next spoke belong to the Passage already on the page
+const join = (before) => {
+	const cont = before ? before.nextElementSibling : null;
+	if (!cont || !cont.classList.contains('cont')) return;
+	const work = cont.querySelector('details.calls');
+	const into = before.querySelector('details.calls');
+	if (into) { into.querySelector('ol').append(...work.querySelector('ol').children); tally(into); }
+	else before.append(work);
+	cont.remove();
+	mark(before);
+};
 const follow = () => {
 	const source = new EventSource(panels.dataset.events + '?from=' + next);
 	source.onmessage = (e) => {
 		const got = JSON.parse(e.data);
 		const stay = atEnd();
 		if (got.head !== shown) { head.innerHTML = got.head; shown = got.head; }
-		if (got.items !== '') log.insertAdjacentHTML('beforeend', got.items);
+		if (got.items !== '') { const before = log.lastElementChild; log.insertAdjacentHTML('beforeend', got.items); join(before); }
 		next = got.next;
 		none.hidden = log.children.length > 0;
 		if (stay) toEnd();
-		if (got.done) { ended = true; source.close(); }
+		if (got.done) { ended = true; log.classList.remove('live'); source.close(); }
 	};
 	// a dropped stream is asked for again from the line the page has reached, never from the one it was drawn with
 	source.onerror = () => {
@@ -2949,6 +3172,7 @@ function shell(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_HEAD}
 <title>${escape(title)}</title>
 <style>${STYLE}</style>
 </head>
@@ -2984,7 +3208,14 @@ ${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}
 const sessionShell = (title: string, main: string, links: Links) =>
 	shell(title, 'Session', main, links);
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was.
+function refusedField(refused: readonly string[] | undefined): string {
+	if (refused === undefined || refused.length === 0) return '';
+	const calls = refused.map((c) => `<code>${escape(c)}</code>`).join(' ');
+	return `<div class="refused"><dt>Refused</dt><dd>${calls}${hint("Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>")}</dd></div>`;
+}
+
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused, what it cost and how long it ran.
 function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 	let about = '';
@@ -3003,21 +3234,87 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
+		refusedField(run.refused) +
 		'</dl>' +
 		book +
 		'</section>'
 	);
 }
 
-// The list items of transcript lines in the shared rendering: the Coding agent's text, a line per tool call, and each tool result folded until opened.
+// A Tool call's line is `Tool: argument` (src/session-render.ts); the tool's name is set apart so an Edit stands out from a run of Bash.
+function toolName(text: string): string {
+	const at = text.indexOf(': ');
+	return at === -1 ? text : text.slice(0, at);
+}
+
+// The tools whose call changes a file in the worktree: a Passage with one is marked as Done's green disc.
+const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+
+// How a Passage is marked in the Transcript's gutter, in the Logbook's marks: a red ring with a cross where a Tool call failed, a green disc where it changed a file, else a grey dot. The Passage the Coding agent is on while the Session runs gets Building's half ring from the stylesheet. SESSION_SCRIPT marks a followed page's the same way.
+function passageMark(calls: readonly SessionView['lines'][number][]): string {
+	if (calls.some((c) => c.failed === true)) return ' failed';
+	if (calls.some((c) => c.kind === 'tool' && CHANGING_TOOLS.has(toolName(c.text))))
+		return ' changed';
+	return '';
+}
+
+// What a fold of Tool calls says while closed: how many, then each tool and its count in the order first used, then how many failed ("3 Tool calls · Bash ×2, Edit · 1 failed"; the dots are the stylesheet's). SESSION_SCRIPT counts a followed page's the same way.
+function tallyHtml(calls: readonly SessionView['lines'][number][]): string {
+	const counts = new Map<string, number>();
+	for (const call of calls) {
+		if (call.kind !== 'tool') continue;
+		const name = toolName(call.text);
+		counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	const n = [...counts.values()].reduce((a, b) => a + b, 0);
+	const failed = calls.filter((c) => c.failed === true).length;
+	const bad = failed === 0 ? '' : ` <em>${String(failed)} failed</em>`;
+	if (n === 0) return `Output${bad}`;
+	const each = [...counts]
+		.map(([name, c]) => escape(c === 1 ? name : `${name} ×${String(c)}`))
+		.join(', ');
+	return `${String(n)} tool ${n === 1 ? 'call' : 'calls'} <small>${each}</small>${bad}`;
+}
+
+function callItem(line: SessionView['lines'][number]): string {
+	if (line.kind === 'tool') {
+		const name = toolName(line.text);
+		const rest = line.text.slice(name.length + 2);
+		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
+		// a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed
+		const refused = line.refused === true ? ' refused' : '';
+		const tag = line.refused === true ? ' <span class="tag">refused</span>' : '';
+		return `<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}${tag}</li>`;
+	}
+	// a failure that printed nothing has nothing to unfold
+	if (line.text === '')
+		return '<li class="out failed"><span>Failed <small>no output</small></span></li>';
+	const count = line.text.split('\n').length;
+	const lines = `<small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small>`;
+	if (line.failed === true) {
+		return `<li class="out failed"><details><summary>Failed ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
+	}
+	return `<li class="out"><details><summary>Output ${lines}</summary><pre dir="auto">${escape(line.text)}</pre></details></li>`;
+}
+
+// The list items of Transcript lines in the shared rendering, one per Passage: what the Coding agent said, then the Tool calls it made before it next spoke, folded under a count of them, each result folded again. The words say what the Session was doing; the calls are how. Tool calls before any words are a Passage with none (`cont`), which a followed page joins to the Passage before it.
 function transcriptItems(lines: SessionView['lines']): string {
-	return lines
-		.map((line) => {
-			const text = escape(line.text);
-			if (line.kind === 'text') return `<li class="text"><p>${text}</p></li>`;
-			if (line.kind === 'tool') return `<li class="tool">${text}</li>`;
-			const count = line.text.split('\n').length;
-			return `<li class="result"><details><summary>Result <small>${String(count)} ${count === 1 ? 'line' : 'lines'}</small></summary><pre>${text}</pre></details></li>`;
+	const passages: { text: string | null; calls: SessionView['lines'][number][] }[] = [];
+	for (const line of lines) {
+		const last = passages.at(-1);
+		if (line.kind === 'text') passages.push({ text: line.text, calls: [] });
+		else if (last === undefined) passages.push({ text: null, calls: [line] });
+		else last.calls.push(line);
+	}
+	return passages
+		.map(({ text, calls }) => {
+			// the Coding agent may answer in a right-to-left language: its words take their own direction
+			const said = text === null ? '' : `<p dir="auto">${escape(text)}</p>`;
+			const work =
+				calls.length === 0
+					? ''
+					: `<details class="calls"><summary>${tallyHtml(calls)}</summary><ol>${calls.map(callItem).join('')}</ol></details>`;
+			return `<li class="say${text === null ? ' cont' : ''}${passageMark(calls)}">${said}${work}</li>`;
 		})
 		.join('');
 }
@@ -3027,32 +3324,19 @@ function transcriptHtml(lines: SessionView['lines']): string {
 	return `<ol class="log" aria-label="Transcript">${transcriptItems(lines)}</ol>`;
 }
 
-const NO_TRANSCRIPT_TEXT = 'The transcript has nothing to show yet.';
+const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// A Session is followed while the run is going, a build's step in status.json names it, and the ledger has no line for it from that step's start on: a fix round resumes a Session the ledger already has a line for, and a Session no build names (a run killed mid-Session and started again) has ended.
-export function sessionFollowing(session: SessionView | null, view: FactoryView): boolean {
-	return (
-		session !== null &&
-		running(view) &&
-		sessionGoing(
-			view.status,
-			session.id,
-			session.runs.map((r) => Date.parse(r.at))
-		)
-	);
-}
-
-// What `/sessions/<id>` shows above the transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
+// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, and the ledger's lines for it.
 function sessionHead(session: SessionView, links: Links, live: boolean): string {
 	let runs: string;
 	if (session.runs.length > 0) runs = session.runs.map((r) => sessionRun(r, links)).join('');
-	else if (live) runs = '<p class="empty">The ledger has no line for this Session yet.</p>';
-	else runs = '<p class="empty">The ledger has no line for this Session.</p>';
+	else if (live) runs = '<p class="empty">Its outcome and cost are recorded once it ends.</p>';
+	else runs = '<p class="empty">No outcome or cost was recorded for this Session.</p>';
 	const state = live ? ' <span class="state" role="status">running</span>' : '';
 	return `<header><h1>Session</h1> <span>${escape(session.id)}</span>${state}</header>${runs}`;
 }
 
-// `/sessions/<id>`: the whole transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
+// `/sessions/<id>`: the whole Transcript and what the ledger says of the Session. `live` is a Session still being written: the page then opens its own events, which bring the lines added since the page was drawn.
 export function sessionPage(
 	session: SessionView,
 	links: Links = NO_LINKS,
@@ -3070,7 +3354,7 @@ export function sessionPage(
 			links
 		);
 	}
-	const log = `<ol class="log" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
+	const log = `<ol class="log live" id="log" aria-label="Transcript">${transcriptItems(session.lines)}</ol><p class="empty" id="none"${session.lines.length === 0 ? '' : ' hidden'}>${NO_TRANSCRIPT_TEXT}</p>`;
 	return shell(
 		`nightjar: Session ${session.id}`,
 		'Session',
@@ -3084,7 +3368,7 @@ export function sessionPage(
 	);
 }
 
-// What one event of a followed Session brings: its head again when it changed, the transcript lines from `from` on (`next` is how many the transcript has now), and whether the Session has ended, after which nothing more is sent.
+// What one event of a followed Session brings: its head again when it changed, the Transcript lines from `from` on (`next` is how many the Transcript has now), and whether the Session has ended, after which nothing more is sent.
 export interface SessionUpdate {
 	readonly head: string;
 	readonly from: number;
@@ -3093,37 +3377,36 @@ export interface SessionUpdate {
 	readonly done: boolean;
 }
 
-// The update for a followed Session from line `from`; `session` null is a transcript that is no longer on this machine.
+// The update for a followed Session, whose lines are those added since line `from`; `followed` null is a Transcript that is no longer on this machine. Whether the Session goes on is `followSession`'s (src/session-follow.ts).
 export function sessionUpdate(
-	session: SessionView | null,
-	view: FactoryView,
+	followed: Followed | null,
 	from: number,
 	links: Links = NO_LINKS
 ): SessionUpdate {
-	if (session === null) {
+	if (followed === null) {
 		return {
-			head: '<header><h1>Session not found</h1></header><p class="empty">There is no transcript for this Session on this machine.</p>',
+			head: '<header><h1>Session not found</h1></header><p class="empty">There is no Transcript for this Session on this machine.</p>',
 			from,
 			items: '',
 			next: from,
 			done: true
 		};
 	}
-	const live = sessionFollowing(session, view);
+	const live = followed.state === 'going';
 	return {
-		head: sessionHead(session, links, live),
+		head: sessionHead(followed.session, links, live),
 		from,
-		items: transcriptItems(session.lines.slice(from)),
-		next: session.lines.length,
+		items: transcriptItems(followed.lines),
+		next: followed.cursor.given,
 		done: !live
 	};
 }
 
-// A Session id with no transcript on this machine
+// A Session id with no Transcript on this machine
 export function noSessionPage(id: string, links: Links = NO_LINKS): string {
 	return sessionShell(
 		'nightjar: no such Session',
-		`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no transcript for this Session on this machine.</p>`,
+		`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no Transcript for this Session on this machine.</p>`,
 		links
 	);
 }
@@ -3134,7 +3417,7 @@ const fold = (key: string, label: string, body: string) =>
 
 const linesText = (n: number) => (n === 1 ? '1 line' : `${String(n)} lines`);
 
-// One Session in a Logbook: its kind, Ticket, outcome, cost and duration, a link to its page, and its summary folded. `summary` null is the Feature detail panel's entry, which holds no summary: the link to the whole transcript, in a tab of its own, is how it opens.
+// One Session in a Logbook: its kind, Ticket, outcome, cost and duration, a link to its page, and its summary folded. `summary` null is the Feature detail panel's entry, which holds no summary: the link to the whole Transcript, in a tab of its own, is how it opens.
 function logbookSession(
 	session: LoggedSession,
 	key: string,
@@ -3155,7 +3438,7 @@ function logbookSession(
 		const label = `Summary <small>${linesText(summary.length)}</small>`;
 		shown =
 			summary.length === 0
-				? '<p class="empty">No transcript of this Session on this machine.</p>'
+				? '<p class="empty">No Transcript of this Session on this machine.</p>'
 				: fold(key, label, transcriptHtml(summary));
 	}
 	return (
@@ -3167,11 +3450,12 @@ function logbookSession(
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
+		refusedField(session.refused) +
 		`</dl>${shown}</section></li>`
 	);
 }
 
-// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
+// One Review in a Logbook: how it came out, then a line for each axis (its outcome and cost, "Standards: 2 issues"), with the axis's summary, its issues folded, and its Sessions, each with its own link, cost and Transcript summary. `summaryOf` null is the Feature detail panel's, which holds no summaries.
 function logbookReview(
 	pass: ReviewPass,
 	key: string,
@@ -3324,7 +3608,8 @@ export function logbookMain(
 		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
 		(entry) => decisionLine(entry, links),
 		doing === null ? '' : ticketsRing(doing.tickets ?? []),
-		answerOf(book.feature, view, links, tracker)
+		answerOf(book.feature, view, links, tracker),
+		strandedLine(book.feature, view, tracker)
 	);
 	return (
 		head +
@@ -3506,6 +3791,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			? null
 			: watchTracker({
 					read,
+					// the Features no live process holds a run of, which a Tracker read says are Stranded or not
+					strayed: () => [...unendedRuns(o.root, o.alive).keys()],
 					changed: () => refresh(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
@@ -3576,6 +3863,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		for (const watch of otherWatches.values()) watch.stop();
 		otherWatches.clear();
 	};
+	const fleetOptions = (): FleetOptions => ({
+		repos: o.repos?.() ?? [],
+		...(sweeps === null ? {} : { sweeps: sweeps.known() }),
+		now: clockNow(),
+		actions: o.signals !== undefined,
+		linksOf,
+		...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
+		...(o.alive === undefined ? {} : { alive: o.alive }),
+		...(o.limits === undefined ? {} : { limits: o.limits })
+	});
 	const panelsNow = () =>
 		renderPanels(
 			o.root,
@@ -3585,16 +3882,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			measuresNow(),
 			pullsNow(),
-			{
-				repos: o.repos?.() ?? [],
-				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
-				now: clockNow(),
-				actions: o.signals !== undefined,
-				linksOf,
-				...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
-				...(o.alive === undefined ? {} : { alive: o.alive }),
-				...(o.limits === undefined ? {} : { limits: o.limits })
-			}
+			fleetOptions()
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(
@@ -3658,20 +3946,23 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 	// A followed Session's stream: the lines added since it last sent, from line `from` on, and then nothing once the ledger has its line or the run has stopped. Each stream keeps its own place, so its key is its own.
 	let followers = 0;
-	// the links and run state of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
+	// the links of the repo whose .factory/ holds a Session: the Home repo's, or another repo's the run builds in
 	const linksAt = (at: string) => (at === o.root ? linksFor(o.root, origin) : linksOf(at));
-	const viewAt = (at: string) => (at === o.root ? factoryNow() : factoryAt(at));
-	const followSession = (res: ServerResponse, id: string, from: number, at = o.root) => {
-		let sent = from;
+	// whether the run's process is alive, which a followed Session asks; the machine's own answer unless a spec passes one
+	const pidIsAlive = o.alive ?? pidAlive;
+	const streamSession = (res: ServerResponse, id: string, from: number, at = o.root) => {
+		// the lines the page was drawn up to; the step's start is fixed by the first read that finds a build naming the Session
+		let cursor: FollowCursor = { start: null, given: from };
 		let previous = '';
 		let shown: string | null = null;
 		let done = false;
 		const render = () => {
 			if (done) return previous;
-			const update = sessionUpdate(readSession(at, id), viewAt(at), sent, linksAt(at));
+			const followed = followSession(at, id, cursor, pidIsAlive);
+			const update = sessionUpdate(followed, cursor.given, linksAt(at));
+			if (followed !== null) cursor = followed.cursor;
 			// nothing new: the line sent last again, which is not sent twice
 			if (!update.done && update.items === '' && update.head === shown) return previous;
-			sent = update.next;
 			shown = update.head;
 			done = update.done;
 			previous = JSON.stringify(update);
@@ -3683,10 +3974,33 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		res.writeHead(status, {
 			'content-type': 'text/html; charset=utf-8',
 			'cache-control': 'no-store',
-			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:`
+			'content-security-policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src data:; manifest-src 'self'`
 		});
+	// the app's manifest and icons, drawn once
+	const icons = new Map<string, Buffer>();
+	const icon = (path: string) => {
+		const size = ICON_SIZES.find((s) => iconPath(s) === path);
+		if (size === undefined) return null;
+		const drawn = icons.get(path) ?? appIcon(size);
+		icons.set(path, drawn);
+		return drawn;
+	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
+	// Whether the Fleet, read afresh as it is drawn, offers the Signal action on the Feature's line now: the page's lines are as old as the last read of the Tracker, so a press is checked again as it is posted
+	const offeredNow = (action: SignalAction, feature: string) => {
+		const { repos, goes } = fleetNow(
+			o.root,
+			factoryNow(),
+			linksFor(o.root, origin),
+			tracker?.lists(),
+			o.feature !== undefined,
+			pullsNow(),
+			fleetOptions()
+		);
+		return stillOffered(action, feature, repos, goes);
+	};
+
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -3723,6 +4037,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
 		} else if (id === null) {
 			say(400, { ok: false, why: 'not a Feature id' });
+		} else if (!offeredNow(action, id)) {
+			// the row the press was made on is out of date, or the press was made by hand
+			say(409, { ok: false, why: NOT_OFFERED });
 		} else {
 			void o
 				.signals()
@@ -3747,6 +4064,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerAction(req, res, action, port);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
+		} else if (pathOf(req.url) === MANIFEST_PATH) {
+			res.writeHead(200, {
+				'content-type': 'application/manifest+json',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : appManifest());
+		} else if (icon(pathOf(req.url)) !== null) {
+			res.writeHead(200, {
+				'content-type': 'image/png',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : icon(pathOf(req.url)));
 		} else if (req.url === '/events') {
 			listen(res, '/', panelsNow);
 		} else if (o.feature !== undefined && pathOf(req.url) === FEATURE_PATH) {
@@ -3840,7 +4171,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
 		} else if (req.url?.startsWith('/sessions/')) {
-			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a transcript
+			// `<id>` or `<id>/events`; the id is taken as it is, never decoded: only letters, digits, `-` and `_` name a Transcript
 			const path = req.url.slice('/sessions/'.length).split(/[?#]/)[0] ?? '';
 			const [id = '', events, ...more] = path.split('/');
 			if (!isSessionId(id)) {
@@ -3854,30 +4185,37 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			}
 			// a Session of the Home repo, else of another repo the run builds in, whose Logbook links to it; a Session id is the run's own and names one Session wherever it ran
 			let at = o.root;
-			let session = readSession(o.root, id);
-			for (const r of session === null ? (o.repos?.() ?? []) : []) {
+			let followed = followSession(o.root, id, null, pidIsAlive);
+			for (const r of followed === null ? (o.repos?.() ?? []) : []) {
 				if (r.root === o.root) continue;
-				session = readSession(r.root, id);
-				if (session === null) continue;
+				followed = followSession(r.root, id, null, pidIsAlive);
+				if (followed === null) continue;
 				at = r.root;
 				break;
 			}
 			if (events !== undefined) {
-				if (session === null) {
+				if (followed === null) {
 					res.writeHead(404).end();
 				} else {
 					// the line the page was drawn up to, from which the stream goes on
 					const from = Number(searchOf(req.url).get('from'));
-					followSession(res, id, Number.isInteger(from) && from > 0 ? from : 0, at);
+					streamSession(res, id, Number.isInteger(from) && from > 0 ? from : 0, at);
 				}
 				return;
 			}
 			const links = linksAt(at);
-			const live = sessionFollowing(session, viewAt(at));
-			html(res, session === null ? 404 : 200, live);
+			const live = followed?.state === 'going';
+			html(res, followed === null ? 404 : 200, live);
 			let page: string;
-			if (session === null) page = noSessionPage(id, links);
-			else page = sessionPage(session, links, live, copyCommandForSession(at, session));
+			if (followed === null) page = noSessionPage(id, links);
+			else {
+				page = sessionPage(
+					followed.session,
+					links,
+					live,
+					copyCommandForSession(at, followed.session)
+				);
+			}
 			res.end(req.method === 'HEAD' ? undefined : page);
 		} else {
 			res.writeHead(404).end();

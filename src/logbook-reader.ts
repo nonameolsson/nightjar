@@ -1,4 +1,4 @@
-// The one reader of a Feature's Logbook, for the page and the CLI: its decisions from .factory/logbook/, joined with its Sessions from the ledger, each with its transcript's path.
+// The one reader of a Feature's Logbook, for the page and the CLI: its decisions from .factory/logbook/, joined with its Sessions from the ledger, each with its Transcript's path.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
@@ -27,6 +27,8 @@ export interface LoggedSession {
 	readonly axis?: ReviewAxis;
 	// how a Session that failed failed, as the ledger line says; absent for one that did not fail, and in an older line
 	readonly failure?: Entry['failure'];
+	// each tool call the Session's settings refused, as one line (`Bash: npm test`); absent when none was, and in an older line
+	readonly refused?: readonly string[];
 }
 
 // One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
@@ -80,7 +82,8 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	...(e.durationMs === undefined ? {} : { durationMs: e.durationMs }),
 	transcript: join(logsPath(root), `${e.session}.jsonl`),
 	...(e.axis === undefined ? {} : { axis: e.axis }),
-	...(e.failure === undefined ? {} : { failure: e.failure })
+	...(e.failure === undefined ? {} : { failure: e.failure }),
+	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.
@@ -195,31 +198,42 @@ export interface SessionRun extends LoggedSession {
 	readonly feature: ItemId;
 }
 
-// One Session, whole: what the ledger says of it and its transcript as the views show it.
+// One Session, whole: what the ledger says of it and its Transcript as the views show it.
 export interface SessionView {
 	readonly id: string;
 	// the ledger's lines for it, oldest first; a fix round resumes the Session it fixes, so a Session may have several, and none when the ledger has no line for it
 	readonly runs: readonly SessionRun[];
-	// the Coding agent's text, each tool call, and each tool result
+	// the Coding agent's text, each Tool call, and each tool result
 	readonly lines: readonly SessionLine[];
 }
 
-// A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no transcript.
+// A Session from what was read of it: the ledger's entries (of any Session; the Session's own are kept) and its Transcript's rendered lines.
+export function sessionFromReads(
+	root: string,
+	id: string,
+	entries: readonly Entry[],
+	lines: readonly SessionLine[]
+): SessionView {
+	return {
+		id,
+		runs: entries
+			.filter((e) => e.session === id)
+			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
+		lines
+	};
+}
+
+// A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no Transcript. The ledger is read before the Transcript, so a line written as the Session ends is not missed.
 export function readSession(root: string, id: string): SessionView | null {
 	if (!isSessionId(id)) return null;
+	const entries = readEntries(ledgerPath(root));
 	let text: string;
 	try {
 		text = readFileSync(join(logsPath(root), `${id}.jsonl`), 'utf8');
 	} catch {
 		return null;
 	}
-	return {
-		id,
-		runs: readEntries(ledgerPath(root))
-			.filter((e) => e.session === id)
-			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
-		lines: renderSession(text.split('\n'), 'full')
-	};
+	return sessionFromReads(root, id, entries, renderSession(text.split('\n'), 'full'));
 }
 
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.
@@ -235,7 +249,7 @@ export function readLogbook(root: string, feature: ItemId): LogbookView {
 	};
 }
 
-// A Session's transcript in the summary rendering: the Coding agent's text and one line per tool call; none when it has no transcript on this machine.
+// A Session's Transcript in the summary rendering: the Coding agent's text and one line per Tool call; none when it has no Transcript on this machine.
 export function sessionSummary(session: LoggedSession): SessionLine[] {
 	try {
 		return renderSession(readFileSync(session.transcript, 'utf8').split('\n'), 'summary');

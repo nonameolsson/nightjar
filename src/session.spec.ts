@@ -115,6 +115,48 @@ describe('settle', () => {
 		});
 	});
 
+	it('names each refused tool call, in order, for a done and a stopped Session', () => {
+		const permission_denials = [
+			{
+				tool_name: 'Bash',
+				tool_use_id: 'toolu_1',
+				tool_input: { command: 'npm test -- src/a.spec.ts', description: 'Run a spec' }
+			},
+			{ tool_name: 'WebFetch', tool_use_id: 'toolu_2', tool_input: { url: 'https://x.io' } }
+		];
+		const refused = ['Bash: npm test -- src/a.spec.ts', 'WebFetch: https://x.io'];
+		expect(settle(result({ permission_denials }), false)).toEqual({
+			kind: 'done',
+			costUsd: 1.25,
+			refused,
+			output: { outcome: 'built' }
+		});
+		const failed = result({ permission_denials, is_error: true, subtype: 'error_max_turns' });
+		expect(settle(failed, false)).toMatchObject({ kind: 'stopped', refused });
+		const unanswered = result({ permission_denials, structured_output: undefined });
+		expect(settle(unanswered, false)).toMatchObject({ kind: 'stopped', refused });
+	});
+
+	it('gives no refused calls when permission_denials is missing, empty or not a list', () => {
+		for (const permission_denials of [undefined, [], 'Bash', { tool_name: 'Bash' }]) {
+			expect(settle(result({ permission_denials }), false)).not.toHaveProperty('refused');
+		}
+	});
+
+	it('skips a denial that is not an object with a string tool_name', () => {
+		const permission_denials = [
+			'Bash',
+			null,
+			{ tool_name: 3 },
+			{ tool_use_id: 'toolu_1' },
+			{ tool_name: 'Edit', tool_input: 'not an object' }
+		];
+		expect(settle(result({ permission_denials }), false)).toMatchObject({ refused: ['Edit'] });
+		expect(
+			settle(result({ permission_denials: [null, { tool_name: 1 }] }), false)
+		).not.toHaveProperty('refused');
+	});
+
 	it('stops on a rejected usage limit, with when it resets', () => {
 		const line = {
 			type: 'rate_limit_event',
@@ -234,8 +276,8 @@ describe('runSession', () => {
 		expect(readFileSync(join(dir, 'ttl.txt'), 'utf8').trim()).toBe('1h');
 	});
 
-	// The first real run died here: its log's open error escaped every catch and left the Feature agent-working.
-	it('makes the folder of its log', async () => {
+	// The first real run died here: its Transcript's open error escaped every catch and left the Feature agent-working.
+	it('makes the folder of its Transcript', async () => {
 		const command = fake([init(), result()]);
 		const log = join(dir, '.factory', 'logs', 'run.jsonl');
 		const got = await runSession(request({ cwd: dir, log }), command);

@@ -16,10 +16,10 @@ From GitHub (`gh api`, see `issue-tracker.md`):
 Only on the person's machine:
 
 - **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each gate report a fix round got, each Review's issues, each Signal.
-- **The Session transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
+- **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
 - **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
 
-When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot.
+When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot. A Session whose summary says a tool or command was denied had it refused by its settings: `nightjar logbook <id>` prints a `refused: <call>` line under it (the **Refused** field in `nightjar ui`), which names the command `allowedCommands` did not allow.
 
 ## Where each command runs
 
@@ -35,7 +35,7 @@ Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). 
 
 ## A Session's command was refused
 
-A Session that says Bash was denied, or that it could not run the specs, had a command refused. Its settings (`src/settings.ts`, `defaultMode: dontAsk`) allow `factory.json`'s `allowedCommands`, the Workflow's own, and git's read commands; everything else is refused with nobody to ask. Find the refused command in the Session's transcript (`nightjar logbook --session <id>`) and hold it against the list:
+A Session that says Bash was denied, or that it could not run the specs, had a command refused. Its settings (`src/settings.ts`, `defaultMode: dontAsk`) allow `factory.json`'s `allowedCommands`, the Workflow's own, and git's read commands; everything else is refused with nobody to ask. Find the refused command in the Session's Transcript (`nightjar logbook --session <id>`) and hold it against the list:
 
 - A pattern without `*` matches that exact command: `npm test` refuses `npm test -- src/a.spec.ts`. The fix is a pattern ending in ` *` beside it, and `nightjar doctor` names one for a known test runner.
 - A call chained with `;` or `&&`, or piped into another tool, runs only when every command in it is listed.

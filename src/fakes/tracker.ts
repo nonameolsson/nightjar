@@ -1,6 +1,6 @@
 // A Tracker kept in memory, for the build loop's specs and for anyone testing against the seam.
 import { repoOf, reposOf } from '../repo-line.js';
-import type { Signal } from '../signals.js';
+import { featureSignals, type Signal } from '../signals.js';
 import type {
 	Comment,
 	Feature,
@@ -200,7 +200,7 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 					i.open &&
 					this.parentOf(i.id) === undefined &&
 					i.assignees.includes(person) &&
-					i.signals.length === 0
+					featureSignals(i.signals).length === 0
 			)
 			.map((i) => ({ item: i, updated: i.updated ?? '' }))
 			.sort(
@@ -322,6 +322,18 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 		if (found === undefined) return this.comment(id, body).then(() => undefined);
 		const comments = item.comments.with(at, { ...found, body });
 		this.put({ ...item, comments });
+		return Promise.resolve();
+	};
+
+	// closes the Feature as done; one already closed stays so, as on a real Tracker
+	closeFeature = (id: ItemId): Promise<void> => {
+		if (this.get(id).open) this.close(id);
+		return Promise.resolve();
+	};
+
+	// rewrites the title and body in place, and nothing else
+	rewriteFeature = (id: ItemId, { title, body }: ItemText): Promise<void> => {
+		this.put({ ...this.get(id), title, body });
 		return Promise.resolve();
 	};
 

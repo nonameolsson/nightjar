@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise it
 
 ## Use a shipped Workflow
 
-Nightjar ships two. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships three. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -44,6 +44,14 @@ Then write `**Workflow:** bug` in the Feature.
 For "how should we…?" work. Each Ticket writes a note under `docs/research/` with the question, the findings, the sources and a recommendation. The draft pull request holds the note, and the Feature comes back to you to read it.
 
 Copy it from [`templates/workflows/exploration.json`](../../templates/workflows/exploration.json), and pick it with `**Workflow:** exploration`.
+
+### `docs`: bring the docs in line with the Feature
+
+Two Steps run once every Ticket is built. `find` reads the Feature's diff and your docs and lists, in the notes folder, each place the diff made wrong or left out. `update` fixes each one, in the doc's own words, and changes only docs. It repeats (up to 3 rounds) until the list is empty or only things a person must decide remain.
+
+It is the shipped example of Steps that runs on every machine: no skill, no `serve`, no `localNetwork`. It does not replace the review, which holds the diff to your rules and to the Feature's Tickets; this catches docs that no Ticket named.
+
+Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.json), and pick it with `**Workflow:** docs`.
 
 ## Write your own
 

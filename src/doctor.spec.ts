@@ -1,6 +1,6 @@
 // `nightjar doctor` by its output, over a machine of stand-ins for gh, az and claude.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -783,6 +783,19 @@ describe('nightjar doctor over Workflows', () => {
 			gh: github.gh
 		});
 		expect(Object.keys(checked.ready?.workflowProblems ?? {})).toEqual(['mixed']);
+	});
+
+	it('finds nothing wrong with the docs Workflow Nightjar ships, as a repo copies it', async () => {
+		m = machine();
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		m.writeConfig({ ...GITHUB, workflows: { docs } });
+		expect(await start()).toBe(0);
+		expect(out).toContain('  ok    Workflow docs: 2 Steps');
+		expect(err.join('\n')).not.toMatch(/Workflow docs/);
+		// no skill named, so no headless claude session to list skills
+		expect(m.calls('claude')).not.toMatch(/^-p /m);
 	});
 
 	it('does not start a claude session when no Step names a skill', async () => {
