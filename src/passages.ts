@@ -336,14 +336,14 @@ const PRINTERS = new Set([
 ]);
 const GIT_PRINTS = new Set(['status', 'diff', 'log', 'show', 'ls-files', 'rev-parse']);
 // `find` can delete, run or write
-const FIND_ACTS = /(^|\s)-(delete|exec|execdir|ok|okdir|fprint|fprintf|fls)(\s|$)/;
+const FIND_ACTS = /(^|\s)-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(\s|$)/;
 
-// Whether a command only prints: every program in it (on either side of a pipe, `&&`, `||` or `;`) prints, and it has no redirection to a file nor command substitution. `cd` changes no file, so it may lead one. `2>&1` and a discard to /dev/null write nothing.
+// Whether a command only prints: every program in it (on either side of a pipe, `&&`, `||`, `;` or a lone `&`, which runs the part before it in the background) prints, and it has no redirection to a file nor command substitution. `cd` changes no file, so it may lead one. `2>&1` and a discard to /dev/null write nothing.
 function printsOnly(command: string): boolean {
 	const bare = command.replace(/\d*>&\d+|\d*>>?\s*\/dev\/null/g, '');
 	if (/>|`|\$\(/.test(bare)) return false;
 	let prints = false;
-	for (const part of bare.split(/&&|\|\||[|;\n]/)) {
+	for (const part of bare.split(/&&|\|\||[|;&\n]/)) {
 		const words = part
 			.trim()
 			.replace(/^(\w+=\S*\s+)+/, '')
