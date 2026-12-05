@@ -1,0 +1,146 @@
+// A Claude login's stored Pause: where it lives, who reads it, and when it is forgotten (docs/adr/0019).
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+	fileLoginPauses,
+	loginPauseOf,
+	loginPausePath,
+	readLoginPause,
+	readerPausePath,
+	type LoginPause
+} from './login-pause.js';
+
+const folders: string[] = [];
+afterEach(() => {
+	for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+const folder = () => {
+	const made = mkdtempSync(join(tmpdir(), 'nightjar-login-pause-'));
+	folders.push(made);
+	return made;
+};
+
+const now = new Date('2026-11-30T11:55:00.000Z');
+const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+const pause = (minutes: number): LoginPause => ({
+	limit: 'usage',
+	window: 'fiveHour',
+	fill: 100,
+	reset: later(minutes).toISOString(),
+	until: later(minutes).toISOString(),
+	at: now.toISOString()
+});
+
+describe('where a login keeps its Pause', () => {
+	it("is in the login's own config folder, the one `CLAUDE_CONFIG_DIR` names", () => {
+		expect(loginPausePath({ CLAUDE_CONFIG_DIR: '/srv/claude', HOME: '/home/ann' })).toBe(
+			'/srv/claude/nightjar-pause.json'
+		);
+	});
+
+	it('is ~/.claude with no `CLAUDE_CONFIG_DIR`, under the HOME it is given', () => {
+		expect(loginPausePath({ HOME: '/home/ann' })).toBe('/home/ann/.claude/nightjar-pause.json');
+	});
+
+	it('is the profile’s folder when a profile picks the login, as the Sessions are given it', () => {
+		const env = { CLAUDE_CONFIG_DIR: '/srv/claude', HOME: '/home/ann' };
+		expect(loginPausePath(env, 'work')).toBe('/home/ann/.claude-work/nightjar-pause.json');
+		expect(loginPausePath(env, 'default')).toBe('/home/ann/.claude/nightjar-pause.json');
+	});
+
+	it("is the person's own `profile` for a reader, who has no `--profile` to go by", () => {
+		const config = folder();
+		const env = { XDG_CONFIG_HOME: config, CLAUDE_CONFIG_DIR: '/srv/claude', HOME: '/home/ann' };
+		// no config.json: the terminal's login
+		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');
+		mkdirSync(join(config, 'nightjar'));
+		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": "work" }');
+		expect(readerPausePath(env)).toBe('/home/ann/.claude-work/nightjar-pause.json');
+		// a config.json that does not read leaves the terminal's login, never a fault
+		writeFileSync(join(config, 'nightjar', 'config.json'), '{ "profile": ');
+		expect(readerPausePath(env)).toBe('/srv/claude/nightjar-pause.json');
+	});
+});
+
+describe('the file store', () => {
+	it('stores a Pause that another store on the same file reads, until its time has passed', () => {
+		const file = join(folder(), 'nightjar-pause.json');
+		fileLoginPauses(file).write(pause(180), now);
+		expect(fileLoginPauses(file).read(later(60))).toEqual(pause(180));
+		expect(fileLoginPauses(file).read(later(180))).toBeNull();
+		expect(readLoginPause(file, later(181))).toBeNull();
+	});
+
+	it('creates the login’s folder when it is not there yet', () => {
+		const file = join(folder(), 'not', 'yet', 'nightjar-pause.json');
+		fileLoginPauses(file).write(pause(30), now);
+		expect(readLoginPause(file, now)).toEqual(pause(30));
+	});
+
+	it('keeps the longer Pause when a shorter one is written, and takes a longer one over', () => {
+		const file = join(folder(), 'nightjar-pause.json');
+		const store = fileLoginPauses(file);
+		store.write(pause(300), now);
+		store.write(pause(30), now);
+		expect(store.read(now)).toEqual(pause(300));
+		store.write(pause(600), now);
+		expect(store.read(now)).toEqual(pause(600));
+	});
+
+	it('forgets the file once its Pause has passed, and not before', () => {
+		const file = join(folder(), 'nightjar-pause.json');
+		const store = fileLoginPauses(file);
+		store.write(pause(30), now);
+		store.forget(later(10));
+		expect(existsSync(file)).toBe(true);
+		store.forget(later(31));
+		expect(existsSync(file)).toBe(false);
+		// nothing to forget is no fault
+		store.forget(later(32));
+	});
+
+	it('reads a file that is no Pause as none', () => {
+		const file = join(folder(), 'nightjar-pause.json');
+		for (const text of [
+			'',
+			'{',
+			'[]',
+			'{"limit":"daily","until":"2026-12-01T00:00:00.000Z"}',
+			'{"limit":"usage"}'
+		]) {
+			writeFileSync(file, text);
+			expect(readLoginPause(file, now)).toBeNull();
+		}
+	});
+});
+
+describe('the Pause to store for a Session that reached a limit', () => {
+	const look = 30 * 60_000;
+	const weekly = { limit: 'usage', window: 'weekly', fill: 100 } as const;
+
+	it('is the limit’s facts, its reset and, as when the run goes on, the same time', () => {
+		const resetsAt = later(120).getTime() / 1000;
+		expect(loginPauseOf({ resetsAt, limit: weekly }, now, look)).toEqual({
+			...weekly,
+			reset: later(120).toISOString(),
+			until: later(120).toISOString(),
+			at: now.toISOString()
+		});
+	});
+
+	it('lasts a look when the limit gave no reset, or one that has passed', () => {
+		for (const given of [{}, { resetsAt: later(-5).getTime() / 1000 }]) {
+			const stored = loginPauseOf({ ...given, limit: weekly }, now, look);
+			expect(stored?.until).toBe(later(30).toISOString());
+		}
+		expect(loginPauseOf({ limit: weekly }, now, look)?.reset).toBeNull();
+	});
+
+	it("is none for the daily limit's Pause, which is the repo's, and for a Pause that is no limit's", () => {
+		const daily = { limit: 'daily', window: null, fill: null } as const;
+		expect(loginPauseOf({ resetsAt: 1, limit: daily }, now, look)).toBeNull();
+		expect(loginPauseOf({ resetsAt: 1 }, now, look)).toBeNull();
+	});
+});

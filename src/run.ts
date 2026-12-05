@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
 import type { LimitWarning } from './limit.js';
-import { lifeOf, warningsOf, type RunLife } from './run-banner.js';
+import { lifeOf, loginPauseOfView, warningsOf, type RunLife, type RunPause } from './run-banner.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
@@ -138,6 +138,8 @@ export interface RunView {
 	readonly trackerAccount: TrackerAccount | null;
 	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
 	readonly warnings: readonly LimitWarning[];
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.
+	readonly loginPause: RunPause | null;
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -155,6 +157,8 @@ export interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default
+	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 // The run state of the repo at `root`, the folder that holds factory.json and .factory/, read whether or not a run is up. It never throws.
@@ -192,7 +196,7 @@ export function watchRun(
 		last = read;
 		onChange(read);
 	};
-	const watch = watchFactory(root, look);
+	const watch = watchFactory(root, look, options.env);
 	try {
 		look();
 	} catch (fault) {
@@ -287,6 +291,7 @@ function project(
 	return {
 		run: lifeOf(view),
 		warnings: warningsOf(status?.warnings),
+		loginPause: loginPauseOfView(view),
 		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {

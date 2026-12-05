@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { fileLoginPauses, loginPausePath } from './login-pause.js';
 import { pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { escapeHtml } from './markdown.js';
@@ -22,13 +23,20 @@ import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 
 let root: string;
 let ui: Ui | null;
+// the Claude login the page reads a Pause of: a folder of the spec's own, so the machine's own login never reaches a page
+let login: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-today-'));
+	login = mkdtempSync(join(tmpdir(), 'nightjar-today-login-'));
+	vi.stubEnv('CLAUDE_CONFIG_DIR', login);
+	vi.stubEnv('XDG_CONFIG_HOME', login);
 	ui = null;
 });
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await ui?.close();
 	rmSync(root, { recursive: true, force: true });
+	rmSync(login, { recursive: true, force: true });
 });
 
 const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
@@ -258,6 +266,59 @@ describe('Today', () => {
 				resetsAt: Math.floor(at.getTime() / 1000) + 2 * 24 * 3600
 			});
 			expect(notices(await page())).toEqual(['pause', 'warning']);
+		});
+
+		describe("the Claude login's Pause, with no run going", () => {
+			// stored as a run does, in the login the page reads
+			const store = (reset: Date) =>
+				fileLoginPauses(loginPausePath(process.env)).write(
+					{
+						limit: 'usage',
+						window: 'weekly',
+						fill: 100,
+						reset: reset.toISOString(),
+						until: reset.toISOString(),
+						at: at.toISOString()
+					},
+					at
+				);
+			const weekly = new Date(at.getTime() + 2 * 24 * 3600_000);
+
+			it('says the Pause in the core’s words with no status.json at all, on every page of that login', async () => {
+				store(weekly);
+				const html = await page();
+				expect(notices(html)).toEqual(['pause']);
+				const words = pauseWords(
+					{ limit: 'usage', window: 'weekly', fill: 100, reset: weekly.toISOString(), work: null },
+					at
+				);
+				expect(words).toContain("Claude's weekly usage limit");
+				expect(words).toContain('your own use of Claude spends against it too');
+				expect(todayOf(html)).toContain(escapeHtml(words));
+			});
+
+			it('says it beside an idle run, and once only when a run waits on it as its own Pause', async () => {
+				store(weekly);
+				const file = status();
+				file.doing({ kind: 'idle', nextPollAt: hoursAgo(-0.05) });
+				expect(notices(await page())).toEqual(['pause']);
+				file.doing({
+					kind: 'paused',
+					why: 'waiting on the login',
+					until: weekly.toISOString(),
+					limit: 'usage',
+					window: 'weekly',
+					fill: 100,
+					reset: weekly.toISOString(),
+					work: null
+				});
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('says nothing once its reset has passed', async () => {
+				store(new Date(at.getTime() - 60_000));
+				expect(notices(await page())).toEqual([]);
+			});
 		});
 
 		it('says nothing while nothing is paused and no warning stands', async () => {

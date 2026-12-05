@@ -16,6 +16,8 @@ import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-ho
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
+import { pauseWords } from './limit.js';
+import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { markPublished, readyToPublish } from './publish.js';
@@ -73,6 +75,44 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// the Claude login's Pause (docs/adr/0019), shared by every run on the login: a Pause on a limit that is the login's is stored here when a Session reaches it, and a run that finds one still ahead takes no work until it passes
+	readonly login?: LoginPauses;
+}
+
+// A Pause the login's store holds, as the run takes it on: its words, its limit and the reset it gave.
+function pauseOfLogin(stored: LoginPause, now: Date): Pause {
+	return {
+		why: pauseWords(loginPauseData(stored), now),
+		...(stored.reset === null ? {} : { resetsAt: Date.parse(stored.reset) / 1000 }),
+		limit: { limit: stored.limit, window: stored.window, fill: stored.fill }
+	};
+}
+
+// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A store that fails is said and the run goes on.
+export function rememberPause(
+	login: LoginPauses | undefined,
+	paused: Pause,
+	now: Date,
+	say: Say
+): void {
+	if (login === undefined) return;
+	const stored = loginPauseOf(paused, now, PAUSE_MS);
+	if (stored === null) return;
+	try {
+		login.write(stored, now);
+	} catch (error) {
+		say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
+	}
+}
+
+// What a run says and does on starting, or on looking for work, when the login holds a Pause still ahead: its words, the Pause itself, and how long it waits. Null when the login holds none.
+export function loginHold(
+	login: LoginPauses | undefined,
+	now: Date
+): { readonly pause: Pause; readonly waitMs: number } | null {
+	const stored = login?.read(now) ?? null;
+	if (stored === null) return null;
+	return { pause: pauseOfLogin(stored, now), waitMs: Date.parse(stored.until) - now.getTime() };
 }
 
 export interface PublishPass {
@@ -680,11 +720,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		await deps.sleep(pollMs, stop);
 	};
 	// Every Slot waits out one pause together: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS.
-	const pause = async (paused: Pause) => {
+	// A Pause the login's store gave waits until the store forgets it (`waitMs`), which is the reset or a look later.
+	const pause = async (paused: Pause, waitMs?: number) => {
 		const { why: reason, resetsAt } = paused;
 		const now = deps.now().getTime();
 		const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
-		const ms = reset > 0 ? reset : PAUSE_MS;
+		const ms = waitMs ?? (reset > 0 ? reset : PAUSE_MS);
 		deps.status.doing({
 			kind: 'paused',
 			why: reason,
@@ -801,17 +842,40 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
-	const pauseAll = (why: Pause) => {
+	// --once: whether a Slot found no block of ports, which ends a run that took nothing, and whether the login's Pause held the run
+	const blocked = { ports: false, login: false };
+
+	const forgetLogin = () => {
+		try {
+			deps.login?.forget(deps.now());
+		} catch {
+			// a file that stays is read as passed anyway
+		}
+	};
+
+	const pauseAll = (why: Pause, waitMs?: number) => {
 		if (run.pausing !== null) return;
-		run.pausing = pause(why).then(() => {
+		run.pausing = pause(why, waitMs).then(() => {
 			run.pausing = null;
+			// the Pause the login held has passed: its file goes
+			if (waitMs !== undefined) forgetLogin();
 		});
+	};
+
+	// While the login holds a Pause still ahead, no Slot takes work: --watch waits it out and says so, --once says so and ends with 1. True while the run is held.
+	const heldByLogin = (): boolean => {
+		const held = loginHold(deps.login, deps.now());
+		if (held === null) return false;
+		deps.say(`paused: ${held.pause.why}`);
+		if (once) {
+			takesMore = false;
+			blocked.login = true;
+		} else pauseAll(held.pause, held.waitMs);
+		return true;
 	};
 
 	// the Features whose Slot found no block of ports, so the line saying why comes once, not on every tick
 	const portless = new Set<ItemId>();
-	// --once: whether a Slot found no block of ports, which ends a run that took nothing
-	const blocked = { ports: false };
 
 	const start = (work: Work, lease: PortLease | null) => {
 		taken += 1;
@@ -827,6 +891,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
+					rememberPause(deps.login, end.paused, deps.now(), deps.say);
 					if (once) takesMore = false;
 					else {
 						await tellPaused(work.feature, end.paused);
@@ -881,6 +946,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 
 	// Free Slots take work until none waits. A Tracker fault ends --once, and --watch says it and looks again on the next tick.
 	const fill = async () => {
+		// the login's Pause comes before any pick: a Tracker read or a build would only find the limit again
+		if (mayTake() && heldByLogin()) return;
 		while (mayTake()) {
 			let work: Work | null;
 			try {
@@ -931,6 +998,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	if (!once) return 130;
 	if (taken > 0) return code;
 	if (stop?.aborted === true) return 130;
+	// the login's Pause was said, as a pause ends --once with 1
+	if (blocked.login) return 1;
 	// the line saying why came when the Slot found no block; nothing was built
 	if (blocked.ports) return 2;
 	deps.say(none(deps));

@@ -9,6 +9,7 @@ import {
 	type PauseWindow,
 	type PauseWork
 } from './limit.js';
+import { loginPauseData } from './login-pause.js';
 import type { FactoryView } from './status-reader.js';
 import { pauseOf } from './view-text.js';
 
@@ -62,6 +63,21 @@ export function lifeOf(view: FactoryView): RunLife {
 	return { state: own, wroteAt };
 }
 
+// The Pause the Claude login holds, as a run's Pause is given: shared by every run and repo on the login and read with no run going, so it is no one run's `RunLife`. `why` says it as at the time it was stored, so it changes only when the Pause does; the words a client shows are made again from the data with its own clock. Null when the login holds none.
+export function loginPauseOfView(view: FactoryView): RunPause | null {
+	const stored = view.loginPause;
+	if (stored === undefined) return null;
+	return {
+		why: pauseWords(loginPauseData(stored), new Date(stored.at)),
+		until: stored.until,
+		limit: stored.limit,
+		window: stored.window,
+		fill: stored.fill,
+		reset: stored.reset,
+		work: null
+	};
+}
+
 // The warnings a file holds, each as written; one that is not a reading with a time it was read is left out, never a fault.
 export function warningsOf(value: unknown): readonly LimitWarning[] {
 	if (!Array.isArray(value)) return [];
@@ -110,15 +126,24 @@ function pauseText(pause: RunPause, now: Date, zone: string | undefined): string
 	return `${said} The run goes on at ${localTime(until, now, zone)} (${fromNow(until.getTime() - now.getTime())}).`;
 }
 
-// What a run says first, Pause before warnings: its Pause, if it is paused, then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
+// What a run says first, Pause before warnings: its Pause, if it is paused, then the Claude login's Pause when it holds one the run's own does not say (a run waiting on it says it as its own), then the latest reading of each window that is nearly full and has not reset. Nothing while nothing is paused and no warning stands. `now` dates "from now" and "read … ago"; `zone` is an IANA time zone, the machine's by default.
 export function runBanners(
-	read: { readonly run: RunLife; readonly warnings: readonly LimitWarning[] },
+	read: {
+		readonly run: RunLife;
+		readonly warnings: readonly LimitWarning[];
+		// the login's Pause, which stands with no run going; one that has passed its time is not shown
+		readonly loginPause?: RunPause | null;
+	},
 	now: Date,
 	zone?: string
 ): readonly RunBanner[] {
 	const banners: RunBanner[] = [];
-	if (read.run.state === 'paused')
-		banners.push({ kind: 'pause', text: pauseText(read.run.pause, now, zone) });
+	const own = read.run.state === 'paused' ? read.run.pause : null;
+	if (own !== null) banners.push({ kind: 'pause', text: pauseText(own, now, zone) });
+	const login = read.loginPause ?? null;
+	const lapsed = login !== null && login.until !== null && Date.parse(login.until) <= now.getTime();
+	if (login !== null && !lapsed && own?.limit !== login.limit)
+		banners.push({ kind: 'pause', text: pauseText(login, now, zone) });
 	for (const warning of read.warnings) {
 		// a window that has reset has no reading to warn by
 		if (warning.resetsAt !== null && warning.resetsAt * 1000 <= now.getTime()) continue;
@@ -129,4 +154,12 @@ export function runBanners(
 
 // The banners of a page's own view of `.factory/`, through the same projection `readRun` gives a client, so the page shows what a client shows.
 export const bannersOf = (view: FactoryView, now: Date, zone?: string): readonly RunBanner[] =>
-	runBanners({ run: lifeOf(view), warnings: warningsOf(view.status?.warnings) }, now, zone);
+	runBanners(
+		{
+			run: lifeOf(view),
+			warnings: warningsOf(view.status?.warnings),
+			loginPause: loginPauseOfView(view)
+		},
+		now,
+		zone
+	);

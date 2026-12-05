@@ -24,6 +24,7 @@ import { decisionText } from './logbook-text.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escapeHtml as escape } from './markdown.js';
 import { copyCommandForSession } from './session-copy.js';
+import type { Env } from './git.js';
 import { bannersOf, type RunBanner } from './run-banner.js';
 import { EXTERNAL, idHtml, linksFor, NO_LINKS, type Links } from './ui-links.js';
 import { NO_WEEK } from './last-week.js';
@@ -122,6 +123,8 @@ export interface UiOptions {
 	readonly now?: () => Date;
 	// whether a pid is alive; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
+	// the environment that names the Claude login whose Pause the core reads for the banner; the process's own unless a spec passes one
+	readonly env?: Env;
 	// reads the Queue and Waiting on you from the Tracker; left out, the page knows them only from a run's status.json
 	readonly tracker?: () => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
@@ -3257,7 +3260,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const factoryNow = () =>
 		readFactory(o.root, {
 			...(o.alive === undefined ? {} : { alive: o.alive }),
-			...(o.now === undefined ? {} : { now: o.now })
+			...(o.now === undefined ? {} : { now: o.now }),
+			...(o.env === undefined ? {} : { env: o.env })
 		});
 	// The Tracker is read on open and once a minute, never on a file change; each read pushes the panels when they changed.
 	const read = o.tracker;
@@ -3511,7 +3515,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	});
 
 	// The file change brings the event; the slow look also catches what no file says, a run whose process died. The watch is the one `watchRun` uses.
-	const watcher = watchFactory(o.root, refresh);
+	const watcher = watchFactory(o.root, refresh, o.env);
 
 	return new Promise((done, fail) => {
 		// a port that is taken leaves nothing running behind it

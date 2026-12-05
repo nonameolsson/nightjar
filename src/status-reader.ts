@@ -23,7 +23,9 @@ import {
 	spends,
 	type Spent
 } from './ledger.js';
+import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
+import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
 import { renderSession } from './session-render.js';
 import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
@@ -89,6 +91,8 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
+	// the Pause the Claude login holds (docs/adr/0019), read whether or not a run is going and shared by every repo on the login; absent when there is none or it has reset
+	readonly loginPause?: LoginPause;
 }
 
 export interface ReadOptions {
@@ -96,6 +100,8 @@ export interface ReadOptions {
 	// how many lines of the session to keep
 	readonly tail?: number;
 	readonly now?: () => Date;
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read; the process's own by default
+	readonly env?: Env;
 }
 
 const TAIL_LINES = 20;
@@ -212,9 +218,11 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const oldest = builds[0];
 	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
+	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	return {
 		status,
 		builds,
+		...(loginPause === null ? {} : { loginPause }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		marks: marksOf(books, spent),
 		featureCostUsd: oldest?.costUsd ?? 0,

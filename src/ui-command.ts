@@ -59,6 +59,8 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		const ui = await startUi({
 			root,
 			port,
+			// names the Claude login whose Pause the banner shows
+			env,
 			// read-only: the page never writes to the Tracker (docs/adr/0009)
 			tracker: listsFrom(page),
 			feature: detailFrom(page),

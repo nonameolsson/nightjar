@@ -32,6 +32,7 @@ import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
+import { fileLoginPauses, loginPausePath } from './login-pause.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -41,9 +42,11 @@ import {
 	feedbackPass,
 	fixNamed,
 	handBack,
+	loginHold,
 	PAUSE_MS,
 	publishPass,
 	pullChecksPass,
+	rememberPause,
 	revisitExit,
 	queue,
 	type PortEnv,
@@ -361,9 +364,12 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	const feedback = feedbackPass(adapters.codeHost, (feature, asked, say, portEnv) =>
 		build(feature, say, portEnv, { asked })
 	);
+	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
+	const login = fileLoginPauses(loginPausePath(ready.env));
 	const queueDeps: QueueDeps = {
 		tracker: adapters.tracker,
 		person: ready.assignee,
+		login,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
 		...(claimBlock === undefined ? {} : { claimPorts: claimBlock }),
 		...(feedback === null ? {} : { feedback }),
@@ -416,9 +422,18 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				runSay(`ports ${lease.ports}`);
 			}
 			try {
+				// a login that is paused starts no Session: the run says so and ends, as --once does
+				const held = loginHold(login, new Date());
+				if (held !== null) {
+					runSay(`paused: ${held.pause.why}`);
+					return ended(1);
+				}
 				// a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
-				if (fixed !== null) return ended(revisitExit(fixed));
+				if (fixed !== null) {
+					if (fixed.kind === 'paused') rememberPause(login, fixed, new Date(), runSay);
+					return ended(revisitExit(fixed));
+				}
 				let refusal: string | null;
 				try {
 					refusal = await cannotClaim(queueDeps, args.feature);
@@ -437,6 +452,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 					live?.stop();
 					console.error(`nightjar: ${why(fault)}`);
 					return ended(2);
+				}
+				const done: FeatureOutcome | null = outcome;
+				if (done?.kind === 'paused') rememberPause(login, done, new Date(), runSay);
+				else if (done?.kind === 'pull' && done.pause !== undefined) {
+					rememberPause(login, done.pause, new Date(), runSay);
 				}
 				return { code: featureExit(outcome), outcome };
 			} finally {

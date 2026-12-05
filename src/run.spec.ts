@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	readRun,
 	runBanners,
@@ -30,7 +30,16 @@ const live = () => true;
 const dead = () => false;
 
 const roots: string[] = [];
+// The Claude login a read looks at: an empty folder of the spec's own, so the machine's own login and its Pause never reach a read. `CLAUDE_CONFIG_DIR` names the login, and `XDG_CONFIG_HOME` keeps the person's own config.json (which may pick a profile) out of it.
+let login = '';
+beforeEach(() => {
+	login = mkdtempSync(join(tmpdir(), 'nightjar-login-'));
+	roots.push(login);
+	vi.stubEnv('CLAUDE_CONFIG_DIR', login);
+	vi.stubEnv('XDG_CONFIG_HOME', login);
+});
 afterEach(() => {
+	vi.unstubAllEnvs();
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -84,7 +93,8 @@ describe('readRun', () => {
 			completed: [],
 			configuration: NEVER_CONFIGURATION,
 			trackerAccount: null,
-			warnings: []
+			warnings: [],
+			loginPause: null
 		});
 	});
 
@@ -114,7 +124,8 @@ describe('readRun', () => {
 			],
 			configuration: github(),
 			trackerAccount: null,
-			warnings: []
+			warnings: [],
+			loginPause: null
 		});
 	});
 
@@ -129,7 +140,8 @@ describe('readRun', () => {
 			completed: [],
 			configuration: github(),
 			trackerAccount: null,
-			warnings: []
+			warnings: [],
+			loginPause: null
 		});
 	});
 
@@ -543,6 +555,84 @@ describe('readRun', () => {
 	});
 });
 
+// The Pause a login holds, as a run stores it in the login's config folder (docs/adr/0019).
+const PAUSE_FILE = 'nightjar-pause.json';
+const usagePause = (until: string) => ({
+	limit: 'usage',
+	window: 'fiveHour',
+	fill: 100,
+	reset: until,
+	until,
+	at: '2026-11-30T11:50:00.000Z'
+});
+const storePause = (folder: string, pause: Record<string, unknown>) =>
+	writeFileSync(join(folder, PAUSE_FILE), `${JSON.stringify(pause)}\n`);
+
+describe("the Claude login's Pause", () => {
+	const at = new Date('2026-11-30T11:55:00.000Z');
+	const READS = { alive: live, now };
+
+	it('shows with no run going, in the words every surface says it in, for any repo on the login', () => {
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		const reads = [fixture('never'), fixture('format-1-with-slots')].map((root) =>
+			supported(readRun(root, READS))
+		);
+		for (const read of reads) {
+			expect(read.run.state).not.toBe('paused');
+			expect(read.loginPause).toMatchObject({
+				limit: 'usage',
+				window: 'fiveHour',
+				fill: 100,
+				reset: '2026-11-30T14:50:00.000Z',
+				until: '2026-11-30T14:50:00.000Z',
+				work: null
+			});
+			expect(runBanners(read, at, 'UTC')).toEqual([
+				{
+					kind: 'pause',
+					text: "Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then."
+				}
+			]);
+		}
+		expect(reads[0]?.loginPause).toEqual(reads[1]?.loginPause);
+	});
+
+	it("is another login's no Pause", () => {
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-other-login-'));
+		roots.push(other);
+		const read = supported(
+			readRun(fixture('never'), { ...READS, env: { CLAUDE_CONFIG_DIR: other } })
+		);
+		expect(read.loginPause).toBeNull();
+	});
+
+	it('is forgotten once its reset has passed', () => {
+		storePause(login, usagePause('2026-11-30T11:54:59.000Z'));
+		const read = supported(readRun(fixture('never'), READS));
+		expect(read.loginPause).toBeNull();
+		expect(runBanners(read, at, 'UTC')).toEqual([]);
+	});
+
+	it('reads a file that is no Pause as none, never a fault', () => {
+		writeFileSync(join(login, PAUSE_FILE), '{ "limit": ');
+		expect(supported(readRun(fixture('never'), READS)).loginPause).toBeNull();
+		storePause(login, { limit: 'daily', until: '2026-11-30T14:50:00.000Z' });
+		expect(supported(readRun(fixture('never'), READS)).loginPause).toBeNull();
+	});
+
+	it("shows beside a run's own Pause on another limit, and once when the run says it as its own", () => {
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		const daily = supported(readRun(fixture('paused-daily'), READS));
+		expect(runBanners(daily, at, 'UTC').map((b) => b.text.slice(0, 20))).toEqual([
+			'Your daily limit for',
+			"Claude's five-hour u"
+		]);
+		const same = supported(readRun(fixture('paused-usage'), READS));
+		expect(runBanners(same, at, 'UTC')).toHaveLength(1);
+	});
+});
+
 describe('watchRun', () => {
 	const watches: RunWatch[] = [];
 	afterEach(() => {
@@ -626,6 +716,20 @@ describe('watchRun', () => {
 		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
 		expect(spentOf(reads[2])).toBe(7);
 	}, 10_000);
+
+	it("calls onChange when the Claude login's Pause is written and when it is cleared, with no run going", async () => {
+		const root = fixture('never');
+		const { reads } = watching(root);
+		const paused = (read: RunRead | undefined) => (read?.supported ? read.loginPause : undefined);
+		expect(paused(reads[0])).toBeNull();
+		await sleep(300);
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+		expect(paused(reads[1])).toMatchObject({ limit: 'usage', window: 'fiveHour' });
+		rmSync(join(login, PAUSE_FILE));
+		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
+		expect(paused(reads[2])).toBeNull();
+	});
 
 	it('calls onChange no more after close, not for a file change and not for a dead process', async () => {
 		const root = fixture('format-1-with-slots');

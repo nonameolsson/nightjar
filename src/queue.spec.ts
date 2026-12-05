@@ -1,5 +1,9 @@
 // --once, --watch and --dry-run over the in-memory Tracker, with the build loop scripted.
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fileLoginPauses } from './login-pause.js';
 import {
 	featureMarker,
 	featureOfBody,
@@ -1309,6 +1313,148 @@ describe('queue with several Slots', () => {
 			expect(await run).toBe(1);
 			expect(w.built).toEqual(['2', '4']);
 			expect(s.naps).toEqual([]);
+		});
+
+		describe('stored per Claude login, across repos (docs/adr/0019)', () => {
+			const FIVE_HOUR = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+			const folders: string[] = [];
+			afterEach(() => {
+				for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+			});
+			// one login's folder, and a clock each run reads that a spec moves
+			function login() {
+				const folder = mkdtempSync(join(tmpdir(), 'nightjar-login-'));
+				folders.push(folder);
+				const file = join(folder, 'nightjar-pause.json');
+				return { file, store: fileLoginPauses(file) };
+			}
+			const clock = (start: Date) => {
+				const time = { at: start };
+				return { time, now: () => time.at };
+			};
+
+			it('stores a usage-limit Pause, and a second run on the login in another repo waits on it without starting a Session', async () => {
+				const { file, store } = login();
+				const first = world();
+				const one = clock(at(0));
+				const a = slotted(first, 1);
+				first.deps = { ...first.deps, login: store, now: one.now };
+				const runA = queue(first.deps, false);
+				await settle();
+				await a.end('2', { kind: 'paused', why: LIMIT, resetsAt: epoch(45), limit: FIVE_HOUR });
+				expect(existsSync(file)).toBe(true);
+
+				// the other repo's run starts before the reset
+				const second = world();
+				const two = clock(at(10));
+				const b = slotted(second, 1);
+				second.deps = { ...second.deps, login: store, now: two.now };
+				const runB = queue(second.deps, false);
+				await settle();
+				expect(second.built).toEqual([]);
+				expect(b.running()).toEqual([]);
+				expect(second.lines).toEqual([
+					"paused: Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 09:45 (in 35 min), and the run goes on then."
+				]);
+				expect(second.doing.at(-1)).toMatchObject({
+					kind: 'paused',
+					...FIVE_HOUR,
+					reset: at(45).toISOString(),
+					until: at(45).toISOString()
+				});
+				expect(b.naps.map((n) => n.ms)).toEqual([35 * 60_000]);
+
+				// the reset passes: the Pause is forgotten and the run goes on
+				two.time.at = at(46);
+				b.naps[0]?.wake();
+				await settle();
+				expect(existsSync(file)).toBe(false);
+				expect(second.built).toEqual(['2']);
+				b.stop.abort();
+				await b.end('2');
+				await runB;
+				one.time.at = at(46);
+				a.stop.abort();
+				await runA;
+			});
+
+			it('--once says it is paused, takes no work and ends with 1', async () => {
+				const { store } = login();
+				store.write(
+					{
+						...FIVE_HOUR,
+						reset: at(45).toISOString(),
+						until: at(45).toISOString(),
+						at: at(0).toISOString()
+					},
+					at(0)
+				);
+				const w = world();
+				w.deps = { ...w.deps, login: store };
+				expect(await queue(w.deps, true)).toBe(1);
+				expect(w.built).toEqual([]);
+				expect(w.lines.map((l) => l.slice(0, 40))).toEqual([
+					"paused: Claude's five-hour usage limit w"
+				]);
+			});
+
+			it('forgets a Pause whose reset has passed, and builds', async () => {
+				const { store } = login();
+				store.write(
+					{
+						...FIVE_HOUR,
+						reset: at(-5).toISOString(),
+						until: at(-5).toISOString(),
+						at: at(-60).toISOString()
+					},
+					at(-60)
+				);
+				const w = world();
+				w.deps = { ...w.deps, login: store };
+				expect(await queue(w.deps, true)).toBe(0);
+				expect(w.built).toEqual(['2']);
+			});
+
+			it("stores the daily limit's Pause nowhere: it is the repo's", async () => {
+				const { file, store } = login();
+				const w = world();
+				const s = slotted(w, 1);
+				w.deps = { ...w.deps, login: store };
+				const run = queue(w.deps, false);
+				await settle();
+				await s.end('2', {
+					kind: 'paused',
+					why: 'the daily limit was reached',
+					resetsAt: epoch(45),
+					limit: { limit: 'daily', window: null, fill: null }
+				});
+				expect(existsSync(file)).toBe(false);
+				s.stop.abort();
+				await run;
+			});
+
+			it('keeps the longer of two Pauses', () => {
+				const { store } = login();
+				const week = {
+					limit: 'usage',
+					window: 'weekly',
+					fill: 100,
+					reset: at(5000).toISOString(),
+					until: at(5000).toISOString(),
+					at: at(0).toISOString()
+				} as const;
+				store.write(week, at(0));
+				store.write(
+					{
+						...FIVE_HOUR,
+						reset: at(45).toISOString(),
+						until: at(45).toISOString(),
+						at: at(1).toISOString()
+					},
+					at(1)
+				);
+				expect(store.read(at(2))).toEqual(week);
+			});
 		});
 	});
 
