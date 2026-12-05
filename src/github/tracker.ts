@@ -1,7 +1,8 @@
 // GitHub Issues as a Tracker: a Feature is an issue with sub-issues; blocking links are issue dependencies.
 import { z } from 'zod';
 import { firstLine } from '../git.js';
-import { featureSignals, SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, signalsFrom, type Signal, type SignalNames } from '../signals.js';
+import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
 	Comment,
@@ -98,8 +99,10 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 	}
 
 	private signalsOf(raw: RawIssue): Signal[] {
-		const labels = raw.labels.map((l) => l.name);
-		return SIGNALS.filter((s) => labels.includes(this.names[s]));
+		return signalsFrom(
+			raw.labels.map((l) => l.name),
+			this.names
+		);
 	}
 
 	async me(): Promise<string> {
@@ -294,16 +297,13 @@ export class GitHubTracker implements Tracker, FeatureWriter {
 		);
 		// a lone issue is its own Ticket, ready by being given the Go
 		if (isLone(self)) {
-			const signals = this.signalsOf(self);
 			return [
-				{
-					id: n,
-					title: self.title,
-					body: self.body ?? '',
-					open: self.state === 'open',
-					signals: signals.includes('ready') ? signals : [...signals, 'ready'],
-					blockedBy: await this.blockedBy(n)
-				}
+				loneTicket(
+					{ id: n, title: self.title, body: self.body ?? '' },
+					this.signalsOf(self),
+					await this.blockedBy(n),
+					self.state === 'open'
+				)
 			];
 		}
 		const children = await this.api.parse(
