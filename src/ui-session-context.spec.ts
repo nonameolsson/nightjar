@@ -24,14 +24,14 @@ describe('contextHtml', () => {
 
 	it('says what the Transcript lacks, each apart', () => {
 		expect(contextHtml({ prompt: null, tools: ['Read'] })).toContain(
-			'The Transcript does not hold its prompt.'
+			'The prompt this Session was given was not recorded: its Transcript is older than Nightjar’s record of it.'
 		);
 		expect(contextHtml({ prompt: 'p', tools: null })).toContain(
 			'The Transcript does not name its tools.'
 		);
 		expect(contextHtml({ prompt: 'p', tools: [] })).toContain('It was allowed no tool.');
 		expect(contextHtml({ prompt: null, tools: null })).toContain(
-			'The Transcript holds neither the prompt this Session was given nor its tools.'
+			'Neither the prompt this Session was given nor its tools were recorded in its Transcript.'
 		);
 	});
 });
