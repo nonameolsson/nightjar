@@ -60,7 +60,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // FAKE_CLAUDE_RETRO_NOTHING proposes nothing. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
 // meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
-// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials.
+// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired: it says so on stderr, as Claude Code
+// does, and ends with an error result that names no reason.
 const CLAUDE = String.raw`#!/bin/bash
 echo "$* [dir=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN]" >> "$FAKE_CLAUDE_CALLS"
 case "$*" in
@@ -74,6 +75,11 @@ case "$*" in
     echo "{\"type\":\"system\",\"subtype\":\"init\",\"apiKeySource\":\"none\",\"skills\":[$skills]}"
     case "$*" in
       *--session-id*|*--resume*)
+        if [ -n "$FAKE_CLAUDE_EXPIRED" ]; then
+          echo 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again' >&2
+          echo '{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0}'
+          exit 1
+        fi
         if [ -n "$FAKE_CLAUDE_LIMITED_IN" ] && [[ "$PWD" == *"$FAKE_CLAUDE_LIMITED_IN"* ]]; then
           echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":@{FAKE_CLAUDE_RESETS_AT:-0}}}"
           exit 0

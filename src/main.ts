@@ -47,6 +47,7 @@ import {
 	pullChecksPass,
 	revisitExit,
 	queue,
+	wakeSource,
 	type DraftsPass,
 	type FeedbackPass,
 	type PortEnv,
@@ -536,7 +537,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				answer
 			}
 		: homeFeedback;
+	// the page's Give the Go wakes the Queue's poll sleep (docs/adr/0021)
+	const wakes = wakeSource();
 	const queueDeps: QueueDeps = {
+		wake: wakes,
 		tracker: adapters.tracker,
 		person: ready.assignee,
 		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
@@ -600,7 +604,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	});
 
 	// the requests to stop a Build, under the .factory/ of each repo the run builds in
-	const unwatchStops = watchStops(() => roots.values(), stopSlot);
+	const unwatchStops = watchStops(() => roots.values(), stopSlot, undefined, wakes.fire);
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
 			// the one Feature holds one block of ports, as a Slot's work does

@@ -101,6 +101,7 @@ import {
 	openBaseWorktree,
 	openWorktree,
 	takeBranch,
+	ticketAssumptionsOf,
 	type OpenWorktree
 } from './worktree.js';
 import { baseRuns, type BaseRuns } from './base-run.js';
@@ -204,6 +205,8 @@ interface World {
 	readonly tries: Record<string, number>;
 	// the test the scripted agent says shows a Ticket's bug, by Ticket
 	tests: Record<string, string>;
+	// the Assumptions the scripted agent names when it builds a Ticket, by Ticket
+	assumed: Record<string, string[]>;
 	// an end to give a piece of work in place of the scripted agent's answer
 	settle: (req: Work) => Ending | undefined;
 	// what every Session reports of the models it ran on, when set
@@ -417,6 +420,7 @@ function worldOf(o: {
 		waits: [],
 		tries: {},
 		tests: {},
+		assumed: {},
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
@@ -503,10 +507,12 @@ function deps(world: World): Deps {
 						};
 					}
 					const test = world.tests[n];
+					const assumptions = world.assumed[n];
 					return {
 						kind: 'built',
 						summary: `Built #${n}`,
 						...(test === undefined ? {} : { test }),
+						...(assumptions === undefined ? {} : { assumptions }),
 						sessionId,
 						costUsd: 3
 					};
@@ -1154,6 +1160,18 @@ describe('the Preflight', () => {
 		expect(got).toMatchObject({ kind: 'paused' });
 		expect(world.asked).toEqual([]);
 		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+	});
+
+	it('pauses, building nothing and changing no Signal, when its Session is signed out', async () => {
+		const world = makeWorld();
+		const why = "the Sessions' Claude Code login failed to authenticate; sign in again";
+		world.preflightAgent = () => ({ kind: 'paused', why, sessionId: 's-pre', costUsd: 0 });
+		const got = await buildFeature(deps(world), on(world), '1');
+		expect(got).toEqual({ kind: 'paused', why });
+		expect(askedOf(world, 'build')).toEqual([]);
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+		expect(preflights(world).map((e) => e.outcome)).toEqual([`paused: ${why}`]);
 	});
 
 	describe('that gives no answer, logs it and lets the build go on, the pull request and the Status note saying why', () => {
@@ -3120,9 +3138,12 @@ describe('a Workflow whose output is a note', () => {
 describe('a Session that cannot go on', () => {
 	const LIMIT_WHY = "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z";
 	const KEY_WHY = 'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
+	const SIGNED_OUT_WHY =
+		"the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`";
 	const cases = [
 		['rate-limited', LIMIT_WHY],
-		['billing an API key', KEY_WHY]
+		['billing an API key', KEY_WHY],
+		['signed out', SIGNED_OUT_WHY]
 	] as const;
 	const paused = (why: string): Ending => ({
 		kind: 'paused',
@@ -7885,6 +7906,31 @@ describe('a Review round', () => {
 			expect(body(world)).not.toContain('Still open');
 		});
 
+		it('lists each acceptance criterion the Review answered, ticked when met, and keeps a not met one a change request', async () => {
+			const world = makeWorld();
+			world.reviewAgent = (req) => ({
+				...reviewed(req, 'changes'),
+				review: {
+					verdict: 'changes',
+					summary: 'One criterion fails.',
+					issues: [{ file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' }],
+					criteria: [
+						{ ticket: 1, criterion: 'it escapes once', status: 'met', evidence: 'src/marks.ts:3' },
+						{
+							ticket: 1,
+							criterion: 'it keeps marks',
+							status: 'not met',
+							evidence: 'src/marks.ts:9'
+						}
+					]
+				}
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(body(world)).toContain('- [x] #1 it escapes once (src/marks.ts:3)');
+			expect(body(world)).toContain('- [ ] #1 not met: it keeps marks (src/marks.ts:9)');
+		});
+
 		it('lists no issues as open when the last Review raised none', async () => {
 			const world = makeWorld();
 			world.reviewAgent = (req) => reviewed(req, 'approve', []);
@@ -10238,6 +10284,135 @@ describe('Quick rounds', () => {
 		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
 	});
 
+	it('keeps a Ticket’s Assumptions in its commit: the build’s, then the Quick round’s, with a repeat once', async () => {
+		const world = makeWorld();
+		world.quickOk = [false];
+		world.assumed['2'] = ['Used the older helper.', 'Kept the old name.'];
+		world.fixAgent = (req) => ({
+			kind: 'fixed',
+			summary: 'Fixed the types',
+			assumptions: ['Kept the old name.', 'Put the type in src/a.ts.'],
+			sessionId: req.resume,
+			costUsd: 1
+		});
+		await buildFeature(deps(world), quickSetup(world), '1');
+
+		const messages = world.trees.messages(tree());
+		const of = (id: string) => messages.find((m) => m.includes(`Factory-Ticket: #${id}\n`));
+		expect(of('2')).toContain(
+			'Built #2\n\nFixed the types\n\nAssumptions:\n- Used the older helper.\n- Kept the old name.\n- Put the type in src/a.ts.\n\nFactory-Ticket: #2'
+		);
+		// a Ticket that named none has no such paragraph
+		expect(of('3')).not.toContain('Assumptions');
+		expect(ticketAssumptionsOf(messages.reverse())).toEqual([
+			{
+				ticket: '2',
+				assumptions: ['Used the older helper.', 'Kept the old name.', 'Put the type in src/a.ts.']
+			},
+			{ ticket: '3', assumptions: [] }
+		]);
+	});
+
+	it('adds the Assumptions of the fix rounds after the build’s', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.assumed['2'] = ['From the build.'];
+		let rounds = 0;
+		world.fixAgent = (req) =>
+			(rounds += 1) === 1
+				? {
+						kind: 'fixed',
+						summary: 'Fixed the lint',
+						assumptions: ['From the fix.', 'From the build.'],
+						sessionId: req.resume,
+						costUsd: 1
+					}
+				: { kind: 'gaveUp', sessionId: req.resume, costUsd: 1 };
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(world.trees.messages(tree())[0]).toContain(
+			'Fixed the lint\n\nAssumptions:\n- From the build.\n- From the fix.\n\nFactory-Ticket: #2'
+		);
+	});
+
+	describe('in the draft pull request', () => {
+		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+		const OPENING =
+			'## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.';
+
+		it('lists each Ticket’s Assumptions right after Built, in build order, and leaves out a Ticket with none', async () => {
+			const world = makeWorld();
+			world.assumed['3'] = ['Put it in src/b.ts.'];
+			world.assumed['2'] = ['Used the older helper.', 'Kept the old name.'];
+			await buildFeature(deps(world), setup(world), '1');
+
+			const body = bodyOf(world);
+			expect(body).toContain(
+				`## Built\n\n- #2 Share the function\n- #3 Use it in marks\n\n${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n- Kept the old name.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.\n\n`
+			);
+		});
+
+		it('leaves a Ticket that named none out, and the whole section out when none did', async () => {
+			const some = makeWorld();
+			some.assumed['3'] = ['Put it in src/b.ts.'];
+			await buildFeature(deps(some), setup(some), '1');
+			expect(bodyOf(some)).toContain(`${OPENING}\n\n#3 Use it in marks\n\n- Put it in src/b.ts.`);
+			expect(bodyOf(some)).not.toContain('#2 Share the function\n\n-');
+
+			const none = makeWorld();
+			await buildFeature(deps(none), setup(none), '1');
+			expect(bodyOf(none)).not.toContain('Assumptions');
+		});
+
+		it('comes after the note of a Workflow whose output is a note', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Why the build is slow',
+				body: '**Workflow:** exploration\n\nWhy is the build slow?\n\n### Acceptance criteria\n\n- [ ] a note says why',
+				assignees: ['ann'],
+				signals: ['go']
+			});
+			world.asked.length = 0;
+			world.assumed['9'] = ['Read only the build loop.'];
+			await buildFeature(
+				deps(world),
+				setup(world, {
+					workflows: { exploration: { prompt: 'Find out.', output: 'note', steps: [] } }
+				}),
+				'9'
+			);
+
+			const body = bodyOf(world);
+			expect(body.indexOf('## Built')).toBeLessThan(body.indexOf('## A note, not code'));
+			expect(body.indexOf('## A note, not code')).toBeLessThan(body.indexOf('## Assumptions'));
+			expect(body).toContain('#9 Why the build is slow\n\n- Read only the build loop.');
+		});
+
+		it('lists the Assumptions of the Tickets an earlier run built, read from the branch’s commits', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			world.assumed['2'] = ['Used the older helper.'];
+			await buildFeature(deps(world), setup(world), '1');
+			expect(bodyOf(world)).toContain('#2 Share the function\n\n- Used the older helper.');
+
+			world.acts['3'] = 'build';
+			world.assumed['2'] = ['Not what the first run said.'];
+			world.assumed['3'] = ['Put it in src/b.ts.'];
+			await world.tracker.addSignal('3', 'ready');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+
+			// the second run built only #3
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3', '3']);
+			const body = bodyOf(world);
+			expect(body).toContain(
+				`${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.`
+			);
+			expect(body).not.toContain('Not what the first run said.');
+		});
+	});
+
 	it('runs no quick command and no Quick round with no quickCheck', async () => {
 		const world = makeWorld();
 		world.quickOk = [false, false, false];
@@ -10868,6 +11043,35 @@ describe('Takes', () => {
 		expect(existsSync(join(tree(), 'extra.txt'))).toBe(false);
 	});
 
+	it('keeps each Take’s Assumptions in its own commit: the build’s, then its fix rounds’, with a repeat once', async () => {
+		const world = makeWorld();
+		withTakes(world, '2');
+		world.assumed['2'] = ['Kept the old name.'];
+		world.fixAgent = (req) => ({
+			kind: 'fixed',
+			summary: 'Fixed the lint',
+			assumptions: ['Kept the old name.', 'Put the type in src/a.ts.'],
+			sessionId: req.resume,
+			costUsd: 1
+		});
+		judgeNames(world, 2);
+		// Take 1 is green at once; Take 2 is red, and its fix round makes it green
+		await buildFeature(checksIn(deps(world), [true, false]), setup(world), '1');
+		expect(takes(world).map((e) => [e.outcome, e.rounds])).toEqual([
+			['green', 0],
+			['green', 1]
+		]);
+		expect(commitOf2(world)).toContain(
+			'Fixed the lint\n\nAssumptions:\n- Kept the old name.\n- Put the type in src/a.ts.\n\nFactory-Ticket: #2'
+		);
+		expect(commitOf2(world)).toContain('Factory-Take: 2/2');
+		expect(world.trees.keptMessages(side(1))?.[0]).toContain(
+			'Assumptions:\n- Kept the old name.\n\nFactory-Ticket: #2'
+		);
+		// the draft pull request lists the winner's
+		expect(body(world)).toContain('- Put the type in src/a.ts.');
+	});
+
 	it('runs one Take on each model a Takes line lists, in order, and --model wins over the list', async () => {
 		const world = makeWorld();
 		withTakes(world, 'opus, sonnet');
@@ -11138,5 +11342,62 @@ describe('Takes', () => {
 		]);
 		expect(notes[1]).toMatch(/Ticket \d of 2, take 2 of 3: Share the function/);
 		expect(world.tracker.note('1')).not.toContain('take ');
+	});
+});
+
+describe('the tests and check files no Ticket asked to change', () => {
+	const HEADING = '## Tests and check files no Ticket asked to change';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	// the base holds a spec and package.json; the Session building #2 also writes the files given
+	const touching = (...files: string[]) => {
+		const world = makeWorld();
+		world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'package.json', '{}\n');
+		world.settle = (req) => {
+			if (req.kind === 'build' && req.ticket.id === '2')
+				for (const file of files) write(world, req.at.folder, file);
+			return undefined;
+		};
+		return world;
+	};
+
+	it('lists a test and a check file the branch changed that no Ticket names, after Assumptions', async () => {
+		const world = touching('src/a.spec.ts', 'package.json');
+		world.assumed['2'] = ['Used the older helper.'];
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain(
+			`${HEADING}\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`package.json\` (a file the check reads)\n- \`src/a.spec.ts\` (a test)`
+		);
+		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
+		// flagged, not refused: the build ends in its draft and the Review approves
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
+	});
+
+	it('leaves out a test a Ticket names, and a test the branch only adds', async () => {
+		const world = touching('src/a.spec.ts', 'src/b.spec.ts', 'src/new.spec.ts');
+		world.tracker.add({
+			id: '3',
+			title: 'Use it in marks',
+			signals: ['ready'],
+			blockedBy: ['2'],
+			body: 'Update `b.spec.ts` to match.\n\n### Acceptance criteria\n\n- [ ] it works'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('- `src/a.spec.ts` (a test)');
+		expect(body).not.toContain('b.spec.ts` (a test)');
+		expect(body).not.toContain('new.spec.ts');
+	});
+
+	it('shows no such heading when the Feature touches none', async () => {
+		const world = touching();
+		await buildFeature(deps(world), setup(world), '1');
+		expect(bodyOf(world)).toContain('## Built');
+		expect(bodyOf(world)).not.toContain(HEADING);
 	});
 });

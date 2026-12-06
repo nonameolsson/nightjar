@@ -93,7 +93,7 @@ What is yours rather than the repo's lives in `~/.config/nightjar/config.json`. 
 | ------------- | ------- | -------------------------------------------------------------------- |
 | `dailyUsd`    | `60`    | The most Nightjar may spend per day in one repo. Then it pauses.     |
 | `parallel`    | `1`     | How many Features one run builds at once, from 1 to 8.               |
-| `pollSeconds` | `120`   | How often `--watch` looks for new work when idle.                    |
+| `pollSeconds` | `120`   | How often `--watch` looks for new work when idle. Give the Go in `nightjar ui` starts the Build at once. |
 | `assignee`    | you     | Whose Features to build, if not the signed-in person's.              |
 
 ## Everything else

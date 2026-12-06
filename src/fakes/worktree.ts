@@ -15,6 +15,7 @@ import {
 	pullFixCommitMessage,
 	reviewCommitMessage,
 	stepCommitMessage,
+	ticketAssumptionsOf,
 	ticketCommitMessage,
 	trailersOf,
 	type CatchUp,
@@ -266,8 +267,18 @@ class MemoryWorktree implements Worktree {
 		return true;
 	}
 
-	commitTicket(id: string, title: string, summary: string, session: string, take?: TakeOf) {
-		const message = ticketCommitMessage(id, title, summary, session, take);
+	assumptions = () =>
+		Promise.resolve(ticketAssumptionsOf(this.folder.commits.map((c) => c.message)));
+
+	commitTicket(
+		id: string,
+		title: string,
+		summary: string,
+		session: string,
+		take?: TakeOf,
+		assumptions: readonly string[] = []
+	) {
+		const message = ticketCommitMessage(id, title, summary, session, take, assumptions);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
 
@@ -498,6 +509,15 @@ class MemoryWorktree implements Worktree {
 				])
 			].sort()
 		);
+
+	// a file the branch's own commits write that a base commit it forked from or took in wrote too
+	branchEdits = () => {
+		const onBase = new Set(this.base.slice(0, this.holdsOfBase()).flatMap((c) => [...c.keys()]));
+		const own = this.folder.commits.filter((c) => c.mergedBase === undefined);
+		return Promise.resolve(
+			[...new Set(own.flatMap((c) => [...c.files.keys()]))].filter((f) => onBase.has(f)).sort()
+		);
+	};
 
 	discard(before: string, ticket: string) {
 		const kept = [

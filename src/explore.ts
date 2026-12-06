@@ -1,4 +1,4 @@
-// `nightjar explore <id>`: an Exploration. One Session investigates an issue in a worktree thrown away after it, and Nightjar posts what it found as one comment, building nothing (docs/adr/0030).
+// `nightjar explore <id>`: an Exploration. One Session investigates an issue in a worktree thrown away after it, and Nightjar posts what it found as one comment, building nothing (docs/adr/0032).
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import type { Args } from './args.js';

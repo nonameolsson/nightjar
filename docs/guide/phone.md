@@ -1,0 +1,55 @@
+# Open the page on your phone
+
+See your Fleet, and give the Go, from your phone.
+
+`nightjar ui` listens on 127.0.0.1, so only the machine it runs on can open it. `--allow-host` lets one more name in, and Tailscale carries your phone to that name. Nightjar still listens on 127.0.0.1 only.
+
+## Before you start
+
+- Nightjar and your phone are both signed in to the same Tailscale network (a **tailnet**).
+- HTTPS is turned on for your tailnet (Tailscale admin console, DNS page).
+- The page has **no sign-in**. Anyone Tailscale lets through can read the Fleet and **give the Go**, which starts builds that spend money. Keep it to your own devices.
+
+## Steps
+
+1. **Find the machine's name** on the machine that runs Nightjar:
+
+   ```bash
+   tailscale status --self --json | grep -m1 '"DNSName"'
+   ```
+
+   It looks like `my-mac.tail1234.ts.net.` Drop the trailing dot: `my-mac.tail1234.ts.net`.
+
+2. **Start the page with that name:**
+
+   ```bash
+   nightjar ui --allow-host my-mac.tail1234.ts.net
+   ```
+
+3. **Serve it on your tailnet**, in a second terminal:
+
+   ```bash
+   tailscale serve --bg 4545
+   ```
+
+   Use the port `nightjar ui` printed if you gave `--port`.
+
+4. **Open `https://my-mac.tail1234.ts.net` on your phone.**
+
+## Keep it private
+
+- Use `tailscale serve`, never `tailscale funnel`: Funnel opens the page to the whole internet.
+- If other people or shared devices are on your tailnet, limit who may reach this machine with Tailscale's access rules.
+- To stop sharing, run `tailscale serve reset`, and stop `nightjar ui`.
+
+## If the page does not open
+
+| You see                              | Because                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| A blank page, or `403`               | The name in the address is not the one you gave `--allow-host`. They must match exactly.  |
+| The page loads but a button says "the request came from another site" | The address is not `https://` plus the name you gave `--allow-host`, with nothing else. |
+| Nothing loads                        | `nightjar ui` or `tailscale serve` is not running, or the phone is off the tailnet.       |
+
+`nightjar ui` says what it also answers when it starts. More: [README: Run](../../README.md#run) and ADR 0031.
+
+Next: [Configure](configure.md)
