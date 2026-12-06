@@ -2775,6 +2775,13 @@ if (panels.addEventListener) panels.addEventListener('toggle', applyOpenAll, tru
 function pickWindow(w) {
 	panels.dataset.window = w;
 	applyWindow();
+	// its bars drawn from nothing, so the eye reads the new period's money as new; taken off first so a second pick draws it again, and gone with the next live swap, which redraws none
+	const win = document.querySelector && document.querySelector('.mwin[data-window="' + w + '"]');
+	if (win && win.setAttribute) {
+		win.removeAttribute('data-drawn');
+		void win.offsetWidth;
+		win.setAttribute('data-drawn', '');
+	}
 	const url = '#measures/' + w;
 	try {
 		if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);

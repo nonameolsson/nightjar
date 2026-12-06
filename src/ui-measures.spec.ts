@@ -306,7 +306,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(w).toContain('<p class="meta sessions"><b>2 Sessions</b>: 2 done.');
 		// nothing lost, of what was spent: the lead says so, and nothing is compared
 		expect(w).toContain(
-			'<div class="lead"><p><b>Nothing</b> lost or reworked of the $3.00 spent</p></div>'
+			'<div class="lead" data-lost="none"><p><b>Nothing</b> lost or reworked of the $3.00 spent</p></div>'
 		);
 	});
 

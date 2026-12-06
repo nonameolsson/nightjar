@@ -264,7 +264,9 @@ function leadHtml(w: WindowMeasures): string {
 					said: true,
 					compare: w.compare.lost
 				})}${w.compare.lost.kind === 'compare' ? shareThen : ''}</p>`;
-	return `<div class="lead"><p>${total}</p>${since}</div>`;
+	// a window that lost nothing is not washed in Fault Red
+	const none = now.sessions === 0 || now.lostUsd === 0 ? ' data-lost="none"' : '';
+	return `<div class="lead"${none}><p>${total}</p>${since}</div>`;
 }
 
 const autonomyShare = (a: Autonomy) => (a.kind === 'share' ? a.share : null);
@@ -656,10 +658,15 @@ function faultHtml(fault: string | null): string {
 	return `<p class="fault"><span>${escape(said)} Check the Code host's sign-in: ${code('nightjar doctor')} says what is wrong, and for GitHub, ${code('gh auth status')}.</span></p>`;
 }
 
-// A ranked list of bars, one hue, each with its value beside it, so the bars need no axis; each as long as its share of the window's spend, as a Lost row's is.
+// A ranked list of bars, each with its value beside it, a kind of rework's in Fault Red and the rest in one ink, so the bars need no axis; each as long as its share of the window's spend, as a Lost row's is.
 function barsHtml(
 	label: string,
-	rows: readonly { readonly name: string; readonly usd: number; readonly note: string }[],
+	rows: readonly {
+		readonly name: string;
+		readonly usd: number;
+		readonly note: string;
+		readonly rework?: boolean;
+	}[],
 	spent: number,
 	empty = 'nothing spent'
 ): string {
@@ -671,10 +678,14 @@ function barsHtml(
 	const items = rows
 		.map(
 			(r) =>
-				`<li><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${meter(r.usd)}</span><span class="val"><b>${dollars(r.usd)}</b>${r.note === '' ? '' : ` <small>${r.note}</small>`}</span></li>`
+				`<li${r.rework === true ? ' data-rework="true"' : ''}><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${meter(r.usd)}</span><span class="val"><b>${dollars(r.usd)}</b>${r.note === '' ? '' : ` <small>${r.note}</small>`}</span></li>`
 		)
 		.join('');
-	return `<div class="ranked"><h4>${label}</h4>${rows.length === 0 ? `<p class="empty">${empty}</p>` : `<ul aria-label="${escape(label)}">${items}</ul>`}</div>`;
+	// a list with a rework bar says what its Fault Red bar is, so the hue never tells it alone
+	const key = rows.some((r) => r.rework === true)
+		? ` <small><i class="rework-key" aria-hidden="true"></i>rework, counted in Lost or reworked</small>`
+		: '';
+	return `<div class="ranked"><h4>${label}${key}</h4>${rows.length === 0 ? `<p class="empty">${empty}</p>` : `<ul aria-label="${escape(label)}">${items}</ul>`}</div>`;
 }
 
 const dayWords = (day: string) => {
@@ -767,7 +778,8 @@ function moneyHtml(w: WindowMeasures): string {
 		m.bySteps.map((s) => ({
 			name: STEP_WORDS[s.step],
 			usd: s.usd,
-			note: `${plural(s.sessions, 'Session')}${isRework(s.step) && s.unlandedUsd > 0 ? `, ${dollars(s.unlandedUsd)} of it in Builds that did not land` : ''}`
+			note: `${plural(s.sessions, 'Session')}${isRework(s.step) && s.unlandedUsd > 0 ? `, ${dollars(s.unlandedUsd)} of it in Builds that did not land` : ''}`,
+			rework: isRework(s.step)
 		})),
 		w.now.spentUsd
 	);
