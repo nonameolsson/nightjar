@@ -135,7 +135,7 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
-	// --watch only: one Exploration of the issue `id` (docs/adr/0032), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
+	// --watch only: one Exploration of the issue `id` (docs/adr/0033), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
 	readonly explore?: (id: ItemId, say: Say, portEnv?: PortEnv) => Promise<ExploreEnd>;
 	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
 	readonly alive?: (pid: number) => boolean;

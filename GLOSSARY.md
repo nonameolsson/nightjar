@@ -83,7 +83,7 @@ The Signal by which a person tells Nightjar to build a Feature assigned to them.
 _Avoid_: ready-for-agent (on a Feature), start, trigger
 
 **Explore**:
-The Signal by which a person tells Nightjar to investigate an open issue assigned to them, Feature or not, instead of building it. `factory-explore` by default. Its own mark, never shared with another Signal or a triage role. It starts an Exploration under the same claim as the Go: the issue is assigned to the machine's person and carries the Signal (docs/adr/0032).
+The Signal by which a person tells Nightjar to investigate an open issue assigned to them, Feature or not, instead of building it. `factory-explore` by default. Its own mark, never shared with another Signal or a triage role. It starts an Exploration under the same claim as the Go: the issue is assigned to the machine's person and carries the Signal (docs/adr/0033).
 _Avoid_: investigate label, agent:explore
 
 **Exploration**:
