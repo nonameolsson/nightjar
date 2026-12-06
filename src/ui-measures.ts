@@ -79,10 +79,10 @@ export function measuresView(
 	let note: string | null = null;
 	if (result.autonomy.kind === 'unavailable' && known.reader === 'nohost') {
 		note =
-			'Merges, Autonomy and the cost per merged pull request are not shown: this page has no Code host to ask which pull requests merged.';
+			'Merges, Autonomy and the spend per merged pull request are not shown: this page has no Code host to ask which pull requests merged.';
 	} else if (result.autonomy.kind === 'unavailable') {
 		note =
-			'Merges, Autonomy and the cost per merged pull request are not shown: this Code host cannot say which pull requests merged.';
+			'Merges, Autonomy and the spend per merged pull request are not shown: this Code host cannot say which pull requests merged.';
 	} else if (fault !== undefined) {
 		note = `Autonomy may be out of date: could not read the Code host: ${fault}`;
 	}

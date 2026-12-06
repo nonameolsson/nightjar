@@ -185,7 +185,7 @@ describe('windowMeasures: the headline', () => {
 		expect(measure(90).before).toBeNull();
 	});
 
-	it('leaves the merged count and the cost per merged pull request out when the Code host cannot say', () => {
+	it('leaves the merged count and the spend per merged pull request out when the Code host cannot say', () => {
 		const { now } = measure(30, { pullStates: null });
 		expect(now.merged).toBeNull();
 		expect(now.costPerMergedUsd).toBeNull();
@@ -201,7 +201,7 @@ describe('windowMeasures: the headline', () => {
 	});
 });
 
-describe('windowMeasures: Lost and reworked', () => {
+describe('windowMeasures: Lost or reworked', () => {
 	it('counts a Build that failed once, with every Session of it, its fix round too', () => {
 		const unlanded = measure().lost.find((r) => r.kind === 'unlanded');
 		expect(unlanded).toMatchObject({ usd: 4, count: 1, before: { usd: 0, count: 0 } });
@@ -414,7 +414,7 @@ describe('comparisons: which figures are compared with the window before', () =>
 		);
 	});
 
-	it('draws no change on one merge: Autonomy and the cost per merged pull request are too few to compare', () => {
+	it('draws no change on one merge: Autonomy and the spend per merged pull request are too few to compare', () => {
 		const got = comparisons(head({ merged: 1 }), head({}));
 		expect(got.autonomy).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
 		expect(got.costPerMerged).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
@@ -455,7 +455,7 @@ describe('comparisons: which figures are compared with the window before', () =>
 		});
 	});
 
-	it("keeps comparing Lost and reworked's dollars, unless the window before spent nothing", () => {
+	it("keeps comparing Lost or reworked's dollars, unless the window before spent nothing", () => {
 		expect(comparisons(head({ merged: 1, pulls: 1 }), head({})).lost).toEqual({ kind: 'compare' });
 		expect(comparisons(head({}), head({ spentUsd: 0 })).lost).toEqual({ kind: 'unspent' });
 	});
@@ -471,7 +471,7 @@ describe('comparisons: which figures are compared with the window before', () =>
 });
 
 describe('windowMeasures: the money, the flow and the Sessions', () => {
-	it('says what of each kind of work was spent in Builds that did not land, which Lost and reworked counts with those Builds', () => {
+	it('says what of each kind of work was spent in Builds that did not land, which Lost or reworked counts with those Builds', () => {
 		const got = measure();
 		const step = (s: string) => got.money.bySteps.find((x) => x.step === s);
 		// #2's fix round ($1) reworked a Build that opened its draft; #3's ($1) was inside its failed Build

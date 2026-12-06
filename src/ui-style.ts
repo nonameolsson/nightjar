@@ -274,6 +274,9 @@ tr[hidden] { display: none; }
 .mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
 .mhead h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 16px; font-weight: 600; gap: 2px 10px; }
 .mhead h2 small { font-weight: 400; }
+.mtools { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.mtools .guide { color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+.mtools .guide:hover { color: var(--ink); }
 .windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: 2px; padding: 2px; }
 .windows button { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
 .windows button:hover { color: var(--ink); }
@@ -311,6 +314,9 @@ tr[hidden] { display: none; }
 .measures h4 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 10px 0 4px; }
 .measures h4 small { font-weight: 400; }
 .measures .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; max-width: 75ch; text-wrap: pretty; }
+/* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
+.lede > p, .lede > .define { display: inline; }
+.lede > p { margin: 0; }
 .lost { border-top: 1px solid var(--line); }
 .lost:last-child { border-bottom: 1px solid var(--line); }
 .lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 1fr) 9.5rem 6.5rem minmax(9rem, 17rem); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }

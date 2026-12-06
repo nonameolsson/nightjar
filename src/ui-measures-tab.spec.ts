@@ -5,7 +5,7 @@ import { measures, type Logbooks, type PullStates } from './measures.js';
 import { WINDOW_DAYS, windowMeasures } from './measures-window.js';
 import type { Entry } from './spend.js';
 import type { MeasuresView } from './ui-measures.js';
-import { measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
+import { MEASURES_GUIDE, measuresLine, measuresTab, spanText } from './ui-measures-tab.js';
 
 const NOW = new Date('2026-11-26T12:00:00.000Z');
 const DAY = 86_400_000;
@@ -162,15 +162,14 @@ describe('measuresTab', () => {
 		expect(html).toContain('<div class="windows" role="group" aria-label="Period">');
 	});
 
-	it('says how many drafts the Code host has not been asked about yet, and when it next is', () => {
+	it('says how many drafts the Code host has not been asked about yet, and leaves when it next is to the heading', () => {
 		// #1's draft opened after the last read, so only #9's state is known
 		const html = measuresTab(
 			view({ pullStates: new Map([...STATES].filter(([u]) => u === url('9'))) })
 		);
-		const next = clock(NOW.getTime() + 60 * 60_000);
-		expect(windowOf(html, 30)).toContain(
-			`<small>of 1 draft, 1 not read yet; next read ${next}</small>`
-		);
+		expect(windowOf(html, 30)).toContain('<small>of 1 draft, 1 not read yet</small>');
+		expect(html).not.toContain('next read');
+		expect(html).toContain(`<small>merges read ${clock(NOW)}, once an hour</small>`);
 		// the figure's definition says what is read, and from where
 		expect(windowOf(html, 30)).toContain(
 			'<p>Of the drafts opened in these days, those the Code host says merged. It is asked once an hour.</p>'
@@ -189,10 +188,12 @@ describe('measuresTab', () => {
 	it('says why its figures and its rows differ: each Session counted once, a round in a Build that did not land with that Build', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);
+		// the lede says only how to read the rows; how a Session is counted folds under it, as a figure's definition does
 		expect(win).toContain(
-			'Each Session is counted in one row only: a round inside a Build that did not land counts with that Build.'
+			'<div class="lede"><p>Costliest first. Open a row for what is behind it and what to change.</p> <details class="define" data-key="define-30-lost"><summary data-fold="define-30-lost">How each Session is counted</summary><p>In one row only: a round inside a Build that did not land counts with that Build. The rows of dollars add up to the total above.</p></details></div>'
 		);
-		// every Session by its kind of work; a kind of rework says what of it was in Builds that did not land, so its row in Lost and reworked and its bar reconcile
+		expect(windowOf(html, 7)).toContain('data-key="define-7-lost"');
+		// every Session by its kind of work; a kind of rework says what of it was in Builds that did not land, so its row in Lost or reworked and its bar reconcile
 		const entries = [
 			...ENTRIES,
 			line('3', ago(6, 20), 0.5, { step: 'reviewRound' }),
@@ -218,7 +219,7 @@ describe('measuresTab', () => {
 		expect(win2).toContain(
 			'<span class="what">Review rounds</span><span class="amount"><b>$0.25</b> <small>1 Session</small></span>'
 		);
-		// a kind with no row of its own in Lost and reworked needs no such note
+		// a kind with no row of its own in Lost or reworked needs no such note
 		expect(win2).toContain('<b>$6.00</b> <small>2 Sessions</small>');
 	});
 
@@ -282,11 +283,11 @@ describe('measuresTab', () => {
 		for (const figure of ['merged', 'cost-per-pull', 'cost-per-merged']) {
 			expect(win).toContain(`<details class="define" data-key="define-30-${figure}">`);
 		}
-		expect(figureOf(win, 'Cost per pull request')).toContain(
-			'<p>What the Sessions behind a typical draft cost, from its Build&#39;s start through the rounds on the draft.</p>'
+		expect(figureOf(win, 'Median cost per pull request')).toContain(
+			'<p>The middle of what each draft cost: the Sessions behind it, from its Build&#39;s start through the rounds on the draft.</p>'
 		);
-		expect(figureOf(win, 'Cost per merged pull request')).toContain(
-			'<p>Everything these days spent, failed work included, over the pull requests that merged.</p>'
+		expect(figureOf(win, 'Spend per merged pull request')).toContain(
+			'<p>Everything these days spent, failed work included, divided by the pull requests that merged.</p>'
 		);
 		// each window keeps its own folds
 		expect(windowOf(html, 7)).toContain('data-key="define-7-autonomy"');
@@ -385,12 +386,16 @@ describe('measuresTab', () => {
 		expect(ticks(90).match(/data-minor/g)).toHaveLength(3);
 	});
 
-	it('heads the Flow with the Builds that began in the window, and says why its count of drafts differs from the figures above', () => {
+	it('heads the Flow with the Builds that began in the window, so its count of drafts reads as a set apart from the figures above', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);
-		expect(win).toContain('<b>2</b> Builds began from the Go in these 30 days</li>');
-		// both drafts in the 30 days came from Builds that began in them, so the counts agree
-		expect(win).not.toContain('above counts the');
+		expect(win).toContain(
+			'<h3>Flow <small>of the Builds that began from the Go in these 30 days</small></h3>'
+		);
+		expect(win).toContain('<b>2</b> Builds began</li>');
+		expect(win).toContain(
+			'<i class="shape" aria-hidden="true"></i>of them, <b>1</b> opened a draft</li>'
+		);
 		// #1's Build began 31 days back and its draft opened in the window
 		const late = measuresTab({
 			...view(),
@@ -409,15 +414,17 @@ describe('measuresTab', () => {
 				})
 			)
 		});
-		expect(windowOf(late, 30)).toContain(
-			'<p class="meta">Merged pull requests above counts the 1 draft opened in these days, whenever its Build began.</p>'
-		);
+		// the figures count the draft opened in the window; the Flow, none, as no Build that began in it opened one, and no line has to reconcile them
+		expect(windowOf(late, 30)).toContain('<small>of 1 draft</small>');
+		expect(windowOf(late, 30)).toContain('of them, <b>0</b> opened a draft</li>');
+		expect(late).not.toContain('above counts the');
 	});
 
-	it('says what an arrow compares with, or that the ledger reaches no further back', () => {
+	it('says what an arrow compares with, or that no Session is recorded before the window', () => {
 		const html = measuresTab(view());
 		expect(html).toContain('Each arrow compares with the 30 days before');
-		expect(html).toContain('The ledger reaches no further back than these 90 days');
+		expect(html).toContain('No Session is recorded before these 90 days, so nothing is compared.');
+		expect(html).not.toContain('ledger');
 	});
 
 	it('draws no change on a figure that rests on too few merges or drafts, and says so in words', () => {
@@ -427,17 +434,17 @@ describe('measuresTab', () => {
 		expect(fig('Autonomy')).toContain(
 			'<dd><span class="delta">1 merge, too few to compare</span></dd>'
 		);
-		expect(fig('Cost per merged pull request')).toContain('1 merge, too few to compare');
-		expect(fig('Cost per pull request')).toContain('1 draft, too few to compare');
+		expect(fig('Spend per merged pull request')).toContain('1 merge, too few to compare');
+		expect(fig('Median cost per pull request')).toContain('1 draft, too few to compare');
 		expect(fig('Time to pull request')).toContain('1 draft, too few to compare');
 		expect(fig('Merged pull requests')).toContain('1 draft, too few to compare');
 		const headline = win.split('<dl class="headline">')[1]?.split('</dl>')[0] ?? '';
 		expect(headline).not.toContain('class="arrow"');
 		// the window's line names the rule once
 		expect(win).toContain(
-			'Each arrow compares with the 30 days before; a figure gets none while it rests on fewer than 3 merges or drafts, or on fewer merges than drafts not read yet.'
+			'Each arrow compares with the 30 days before; none is drawn on fewer than 3 merges or drafts, or on more drafts not read yet than merges.'
 		);
-		// Lost and reworked's dollars over the whole window keep their arrow
+		// Lost or reworked's dollars over the whole window keep their arrow
 		expect(win).toContain('<p class="since"><span class="delta"><i class="arrow" data-way="up"');
 	});
 
@@ -463,17 +470,17 @@ describe('measuresTab', () => {
 		const win = windowOf(html, 30);
 		const fig = (name: string) => figureOf(win, name);
 		// the Merged figure says how many are not read, so its change only says it is too soon
-		expect(fig('Merged pull requests')).toContain('<small>of 7 drafts, 4 not read yet; next read');
+		expect(fig('Merged pull requests')).toContain('<small>of 7 drafts, 4 not read yet</small>');
 		expect(fig('Merged pull requests')).toContain(
 			'<dd><span class="delta">too soon to compare</span></dd>'
 		);
 		expect(fig('Autonomy')).toContain('4 drafts not read yet, too soon to compare');
-		expect(fig('Cost per merged pull request')).toContain(
+		expect(fig('Spend per merged pull request')).toContain(
 			'4 drafts not read yet, too soon to compare'
 		);
 		// the figures on drafts compare
-		expect(fig('Cost per pull request')).toContain('the same');
-		expect(fig('Cost per pull request')).not.toContain('to compare');
+		expect(fig('Median cost per pull request')).toContain('the same');
+		expect(fig('Median cost per pull request')).not.toContain('to compare');
 	});
 
 	it('says nothing was spent before in place of a change in what was lost, when the window before spent nothing', () => {
@@ -599,14 +606,77 @@ describe('measuresTab', () => {
 	it('leads with both costs, the merged one over all the spend', () => {
 		const html = measuresTab(view());
 		expect(html).toContain('Merged pull requests');
-		expect(html).toContain('Cost per pull request');
-		expect(html).toContain('Cost per merged pull request');
+		expect(html).toContain('Median cost per pull request');
+		expect(html).toContain('Spend per merged pull request');
 		expect(html).toContain('$6.00 spent ÷ 1 merged');
+	});
+
+	it('says in each row what to change, or that there is nothing to change, and names its rounds as the money list does', () => {
+		// on #1, whose draft opened: a Quick round, a Fix round, a Session that failed on an overloaded model and was tried again, a flaky test and a Pause
+		const entries = [
+			...ENTRIES,
+			line('1', ago(10, 40), 0.3, { step: 'quick' }),
+			line('1', ago(10, 45), 0.2, { step: 'fix' }),
+			line('1', ago(10, 50), 0.1, { outcome: 'failed: overloaded', failure: 'passing' })
+		];
+		const logbooks: Logbooks = new Map([
+			...BOOKS,
+			[
+				'1',
+				[
+					...(BOOKS.get('1') ?? []),
+					{ at: ago(10, 55), feature: '1', kind: 'flaky', tests: ['src/a.spec.ts > waits'] },
+					{ at: ago(9), feature: '1', kind: 'paused', why: 'Daily limit: resets at midnight' }
+				]
+			]
+		]);
+		const win = windowOf(
+			measuresTab({
+				...view(),
+				windows: WINDOW_DAYS.map((days) =>
+					windowMeasures({ entries, logbooks, builds: BUILDS, pullStates: STATES, now: NOW, days })
+				)
+			}),
+			30
+		);
+		const fixOf = (name: string) =>
+			win
+				.split(`<span class="what">${name}</span>`)[1]
+				?.split('<p class="fix">')[1]
+				?.split('</p>')[0] ?? '';
+		// one Lost row holds both kinds of round the money list splits, named after them both
+		expect(win).toContain('<span class="name">Quick rounds</span>');
+		expect(win).toContain('<span class="name">Fix rounds</span>');
+		expect(win).toContain(
+			'<span class="what">Fix and Quick rounds</span><span class="amount"><b>$0.50</b> <small>2 Sessions</small></span>'
+		);
+		expect(win).not.toContain('after a red check');
+		expect(fixOf('Sessions that failed and were tried again')).toBe(
+			"A passing fault, such as an overloaded model, needs nothing. A Session that reached its budget had too much to do: split such Tickets smaller. A lasting fault is in the Session's Transcript; open it to see what broke."
+		);
+		expect(fixOf('Flaky tests')).toBe(
+			"Fix or quarantine each test named here, or name it in the repo's guidance so Sessions do not chase it. Each ran the check again, though no Fix round was spent."
+		);
+		expect(fixOf('Pauses')).toBe(
+			'A Pause on the Daily limit: raise <code>dailyUsd</code> in your own settings, or give the Go to fewer Features a day. One on a Rate limit or a Usage limit is set outside Nightjar: nothing to change.'
+		);
+		// the retro reads the last 30 days whichever period is picked, so the row says so rather than "these"
+		expect(fixOf('Builds that failed, were handed back or were stopped')).toContain(
+			"it reads the last 30 days' failed and handed-back Sessions and proposes changes"
+		);
+	});
+
+	it('links how these are counted, beside the period switch, to the guide', () => {
+		const html = measuresTab(view());
+		expect(html).toContain(
+			`<div class="mtools"><a class="ext guide" href="${MEASURES_GUIDE}" target="_blank" rel="noreferrer noopener">How these are counted</a><div class="windows" role="group" aria-label="Period">`
+		);
+		expect(MEASURES_GUIDE).toMatch(/\/docs\/guide\/run\.md#see-how-the-factory-is-doing$/);
 	});
 
 	it('lists what was lost, opening to the Feature behind it, with no code name on show', () => {
 		const html = measuresTab(view());
-		expect(html).toContain('Lost and reworked');
+		expect(html).toContain('Lost or reworked');
 		expect(html).toContain('data-key="lost-30-unlanded"');
 		expect(html).toContain('data-key="lost-30-refused"');
 		expect(html).toContain('/features/3');
@@ -705,20 +775,20 @@ describe('measuresTab', () => {
 });
 
 describe('measuresLine', () => {
-	it("keeps the last 30 days' Lost and reworked first, then the merges and both costs, named as the tab names them, with the way to the tab", () => {
+	it("keeps the last 30 days' Lost or reworked first, then the merges and both costs, named as the tab names them, with the way to the tab", () => {
 		const html = measuresLine(view());
 		expect(html).toContain('<section id="measures-line"');
 		expect(html).toContain(
-			'<div class="stats"><div class="stat"><span>Lost or reworked</span> <b>$4.00</b> <small>67% of spend</small></div>'
+			'<div class="stats"><div class="stat"><span>Lost or reworked</span> <b>$4.00</b> <small>67% of $6.00</small></div>'
 		);
 		expect(html).toContain('<span>Merged pull requests</span> <b>1</b> <small>of 1</small>');
 		expect(html).toContain('<span>Autonomy</span> <b>100%</b>');
-		expect(html).toContain('<span>Cost per pull request</span>');
-		expect(html).toContain('<span>Cost per merged pull request</span>');
+		expect(html).toContain('<span>Median cost per pull request</span>');
+		expect(html).toContain('<span>Spend per merged pull request</span>');
 		expect(html).toContain('href="#measures"');
 	});
 
-	it('leaves Lost and reworked out of the line in a month that spent nothing', () => {
+	it('leaves Lost or reworked out of the line in a month that spent nothing', () => {
 		const html = measuresLine(view({ entries: [line('1', ago(40), 2)], pullStates: null }));
 		expect(html).not.toContain('Lost or reworked');
 		expect(html).toContain('<span>Draft pull requests</span> <b>0</b>');

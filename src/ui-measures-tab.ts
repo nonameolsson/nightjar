@@ -1,7 +1,6 @@
-// The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, led by what was lost and reworked. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
+// The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, led by what was lost or reworked. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
 import { escapeHtml as escape } from './markdown.js';
 import type { Autonomy } from './measures.js';
-import { PULL_STATES_EVERY_MS } from './measures-cache.js';
 import {
 	DEFAULT_WINDOW,
 	isRework,
@@ -19,7 +18,7 @@ import {
 	type WindowMeasures
 } from './measures-window.js';
 import type { Entry } from './spend.js';
-import { featureHref } from './ui-links.js';
+import { EXTERNAL, featureHref } from './ui-links.js';
 import type { MeasuresView } from './ui-measures.js';
 import { dollars, idText } from './view-text.js';
 
@@ -63,17 +62,17 @@ const STEP_WORDS: Readonly<Record<Entry['step'], string>> = {
 	retro: 'Retros'
 };
 
-// Each kind of Lost and reworked: its name, what one of it is called, and the change it points at.
+// Each kind of Lost or reworked: its name, what one of it is called, and the change it points at.
 const LOST: Readonly<
 	Record<LostKind, { readonly name: string; readonly unit: string; readonly fix: string }>
 > = {
 	unlanded: {
 		name: 'Builds that failed, were handed back or were stopped',
 		unit: 'Build',
-		fix: `Run ${code('nightjar retro')}: it reads these Sessions and proposes changes to the repo's guidance. Each Build's Logbook says why it ended; every Session of these Builds is counted here.`
+		fix: `Run ${code('nightjar retro')}: it reads the last 30 days' failed and handed-back Sessions and proposes changes to the repo's guidance. Each Build's Logbook says why it ended; every Session of these Builds is counted here.`
 	},
 	fixRounds: {
-		name: 'Fix and Quick rounds after a red check',
+		name: 'Fix and Quick rounds',
 		unit: 'Session',
 		fix: `The check went red on what a Session built. A ${code('quickCheck')} in factory.json catches the cheap failures before the full check; a failure that repeats belongs in the repo's guidance.`
 	},
@@ -100,7 +99,7 @@ const LOST: Readonly<
 	retried: {
 		name: 'Sessions that failed and were tried again',
 		unit: 'Session',
-		fix: 'Failed Sessions inside Builds that still opened their draft, by why they failed.'
+		fix: "A passing fault, such as an overloaded model, needs nothing. A Session that reached its budget had too much to do: split such Tickets smaller. A lasting fault is in the Session's Transcript; open it to see what broke."
 	},
 	refused: {
 		name: 'Tool calls the sandbox refused',
@@ -110,7 +109,7 @@ const LOST: Readonly<
 	flaky: {
 		name: 'Flaky tests',
 		unit: 'time',
-		fix: 'These tests failed, then passed on a re-run of the same commit. No fix round was spent, but each ran the check again.'
+		fix: "Fix or quarantine each test named here, or name it in the repo's guidance so Sessions do not chase it. Each ran the check again, though no Fix round was spent."
 	},
 	setup: {
 		name: 'Setup commands that failed',
@@ -120,7 +119,7 @@ const LOST: Readonly<
 	paused: {
 		name: 'Pauses',
 		unit: 'pause',
-		fix: 'The run waited out a Rate limit or the Daily limit.'
+		fix: `A Pause on the Daily limit: raise ${code('dailyUsd')} in your own settings, or give the Go to fewer Features a day. One on a Rate limit or a Usage limit is set outside Nightjar: nothing to change.`
 	}
 };
 
@@ -229,6 +228,10 @@ function autonomyValue(a: Autonomy): { value: string; small: string } | null {
 	}
 }
 
+// A name that opens its definition under it, keyed by its window so it stays open across a swap.
+const definition = (name: string, define: { readonly key: string; readonly text: string }) =>
+	`<details class="define" data-key="${define.key}"><summary data-fold="${define.key}">${name}</summary><p>${escape(define.text)}</p></details>`;
+
 // A figure's name, and where it needs one, its definition: a fold under the name, with a dotted underline as the Cost fold has, so a keyboard, a finger and a screen reader reach what a hover alone would hide. Its key holds the window, so it stays open across a swap.
 const figure = (
 	name: string,
@@ -237,10 +240,7 @@ const figure = (
 	delta: string,
 	define?: { readonly key: string; readonly text: string }
 ) => {
-	const term =
-		define === undefined
-			? name
-			: `<details class="define" data-key="${define.key}"><summary data-fold="${define.key}">${name}</summary><p>${escape(define.text)}</p></details>`;
+	const term = define === undefined ? name : definition(name, define);
 	return `<div class="figure"><dt>${term}</dt><dd><b>${value}</b> <small>${small}</small></dd><dd>${delta}</dd></div>`;
 };
 // a definition's key: its window and its figure
@@ -251,18 +251,11 @@ const defined = (days: number, figure: string, text: string) => ({
 
 const medianOf = (n: number, what: string) => `median of ${plural(n, what)}`;
 
-// What the Merged figure says of the drafts the Code host has not been asked about yet, and when it next is.
-function unreadText(unread: number, readAt: string | null): string {
-	if (unread === 0) return '';
-	const next =
-		readAt === null || Number.isNaN(Date.parse(readAt))
-			? ''
-			: `; next read ${clock(Date.parse(readAt) + PULL_STATES_EVERY_MS)}`;
-	return `, ${String(unread)} not read yet${next}`;
-}
+// What the Merged figure says of the drafts the Code host has not been asked about yet; when it next is, the tab's heading says once.
+const unreadText = (unread: number) => (unread === 0 ? '' : `, ${String(unread)} not read yet`);
 
 // The five numbers at the top: merged pull requests, Autonomy, both costs, and the time to a draft.
-function headlineHtml(w: WindowMeasures, readAt: string | null): string {
+function headlineHtml(w: WindowMeasures): string {
 	const { now, before, days } = w;
 	const known = before !== null;
 	const n = (x: number) => String(x);
@@ -273,7 +266,7 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 			figure(
 				'Merged pull requests',
 				n(now.merged),
-				`of ${plural(now.pulls, 'draft')}${unreadText(now.unread, readAt)}`,
+				`of ${plural(now.pulls, 'draft')}${unreadText(now.unread)}`,
 				change(now.merged, before?.merged ?? null, {
 					days,
 					format: n,
@@ -340,9 +333,9 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 	}
 	parts.push(
 		figure(
-			'Cost per pull request',
+			'Median cost per pull request',
 			now.costPerPullUsd === null ? '-' : dollars(now.costPerPullUsd),
-			now.costPerPullUsd === null ? 'no draft opened' : medianOf(now.pulls, 'draft'),
+			now.costPerPullUsd === null ? 'no draft opened' : `of ${plural(now.pulls, 'draft')}`,
 			change(now.costPerPullUsd, before?.costPerPullUsd ?? null, {
 				days,
 				format: dollars,
@@ -354,14 +347,14 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 			defined(
 				days,
 				'cost-per-pull',
-				"What the Sessions behind a typical draft cost, from its Build's start through the rounds on the draft."
+				"The middle of what each draft cost: the Sessions behind it, from its Build's start through the rounds on the draft."
 			)
 		)
 	);
 	if (now.merged !== null) {
 		parts.push(
 			figure(
-				'Cost per merged pull request',
+				'Spend per merged pull request',
 				now.costPerMergedUsd === null ? '-' : dollars(now.costPerMergedUsd),
 				now.costPerMergedUsd === null
 					? 'no merges yet'
@@ -377,7 +370,7 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 				defined(
 					days,
 					'cost-per-merged',
-					'Everything these days spent, failed work included, over the pull requests that merged.'
+					'Everything these days spent, failed work included, divided by the pull requests that merged.'
 				)
 			)
 		);
@@ -506,11 +499,20 @@ function quietHtml(w: WindowMeasures): string {
 
 // The window's lead already says when nothing was lost or reworked, so an empty list says only what the lead does not: that no friction happened either.
 function lostHtml(w: WindowMeasures): string {
+	// how a Session is counted folds under the lede, as a figure's definition does, so it is not read on every visit
+	const rule = definition(
+		'How each Session is counted',
+		defined(
+			w.days,
+			'lost',
+			'In one row only: a round inside a Build that did not land counts with that Build. The rows of dollars add up to the total above.'
+		)
+	);
 	const body =
 		w.lost.length === 0
 			? '<p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p>'
-			: `<p class="lede">Spend on Builds that did not land, and on work done again, the costliest first; then what cost no Session of its own. Each Session is counted in one row only: a round inside a Build that did not land counts with that Build. Open a row for what is behind it and what to change.</p>${w.lost.map((r) => lostRowHtml(r, w)).join('')}`;
-	return `<section class="lostlist"><h3>Lost and reworked</h3>${body}${quietHtml(w)}</section>`;
+			: `<div class="lede"><p>Costliest first. Open a row for what is behind it and what to change.</p> ${rule}</div>${w.lost.map((r) => lostRowHtml(r, w)).join('')}`;
+	return `<section class="lostlist"><h3>Lost or reworked</h3>${body}${quietHtml(w)}</section>`;
 }
 
 // The window's close: the one or two rows to change first, each with what to change and a link to its row.
@@ -651,9 +653,9 @@ function moneyHtml(w: WindowMeasures): string {
 	return `<section class="money"><h3>Where the money went <small>${dollars(w.now.spentUsd)} over ${plural(w.now.sessions, 'Session')}</small></h3><div class="mspend">${steps}${models}</div>${from}${dailyHtml(m)}</section>`;
 }
 
-// A stage after the first leads with its chevron, so a narrow window never strands the chevron at the end of a line or the start of the next one.
-const stage = (shape: string, n: number | string, words: string, then = false) =>
-	`<li class="stage" data-shape="${shape}">${then ? '<i class="then" aria-hidden="true"></i>' : ''}<i class="shape" aria-hidden="true"></i><b>${typeof n === 'number' ? String(n) : n}</b> ${words}</li>`;
+// A stage after the first leads with its chevron, so a narrow window never strands the chevron at the end of a line or the start of the next one; words before its count, such as "of them,", say which Builds it counts.
+const stage = (shape: string, n: number | string, words: string, then = false, before = '') =>
+	`<li class="stage" data-shape="${shape}">${then ? '<i class="then" aria-hidden="true"></i>' : ''}<i class="shape" aria-hidden="true"></i>${before === '' ? '' : `${before} `}<b>${typeof n === 'number' ? String(n) : n}</b> ${words}</li>`;
 
 // How the window's Sessions ended, and how long one ran at the median, as one line under the Flow.
 function sessionsLine(s: SessionsSummary): string {
@@ -666,23 +668,14 @@ function sessionsLine(s: SessionsSummary): string {
 	return `<p class="meta sessions"><b>${plural(s.total, 'Session')}</b>: ${outcomes}.${time}</p>`;
 }
 
-// The headline counts the drafts opened in the window, whenever their Build began; the Flow follows the Builds that began in it. Where the two counts of drafts differ, a line says why.
-function draftsLine(f: Flow, h: Headline): string {
-	if (h.pulls === f.drafted) return '';
-	const figure = h.merged === null ? 'Draft pull requests' : 'Merged pull requests';
-	return `<p class="meta">${figure} above counts the ${plural(h.pulls, 'draft')} opened in these days, whenever ${h.pulls === 1 ? 'its Build' : 'their Builds'} began.</p>`;
-}
-
-function flowHtml(f: Flow, s: SessionsSummary, h: Headline, days: number): string {
+// The headline counts the drafts opened in the window, whenever their Build began; the Flow follows the Builds that began in it, and its heading and its stages say so, so the two counts read as different sets.
+function flowHtml(f: Flow, s: SessionsSummary, days: number): string {
+	const head = `<h3>Flow <small>of the Builds that began from the Go in these ${String(days)} days</small></h3>`;
 	if (f.began === 0)
-		return `<section class="flow"><h3>Flow</h3><p class="empty">No Build began from the Go in the last ${String(days)} days.</p>${sessionsLine(s)}</section>`;
+		return `<section class="flow">${head}<p class="empty">No Build began from the Go in the last ${String(days)} days.</p>${sessionsLine(s)}</section>`;
 	const main = [
-		stage(
-			'began',
-			f.began,
-			`${f.began === 1 ? 'Build began' : 'Builds began'} from the Go in these ${String(days)} days`
-		),
-		stage('pull', f.drafted, 'opened a draft', true),
+		stage('began', f.began, f.began === 1 ? 'Build began' : 'Builds began'),
+		stage('pull', f.drafted, 'opened a draft', true, 'of them,'),
 		...(f.merged === null ? [] : [stage('merged', f.merged, 'merged', true)])
 	].join('');
 	const off = [
@@ -695,21 +688,25 @@ function flowHtml(f: Flow, s: SessionsSummary, h: Headline, days: number): strin
 		f.timeToMergeMs === null
 			? ''
 			: `<p class="meta">From a draft to its merge: <b>${spanText(f.timeToMergeMs)}</b> ${medianOf(f.mergeTimed, 'merge')}. That is time waiting on a review, yours.</p>`;
-	return `<section class="flow"><h3>Flow</h3><ol class="stages">${main}</ol>${off === '' ? '' : `<ul class="stages off" aria-label="Ended short">${off}</ul>`}${draftsLine(f, h)}${merge}${sessionsLine(s)}</section>`;
+	return `<section class="flow">${head}<ol class="stages">${main}</ol>${off === '' ? '' : `<ul class="stages off" aria-label="Ended short">${off}</ul>`}${merge}${sessionsLine(s)}</section>`;
 }
 
-function windowHtml(w: WindowMeasures, note: string | null, readAt: string | null): string {
+function windowHtml(w: WindowMeasures, note: string | null): string {
 	const noted = note === null ? '' : `<p class="empty">${escape(note)}</p>`;
 	const few = Object.values(w.compare).some((c) => c.kind === 'few' || c.kind === 'unread');
 	const compared =
 		w.before === null
-			? `The ledger reaches no further back than these ${String(w.days)} days, so nothing is compared.`
-			: `Each arrow compares with the ${String(w.days)} days before${few ? `; a figure gets none while it rests on fewer than ${String(FEWEST_TO_COMPARE)} merges or drafts, or on fewer merges than drafts not read yet` : ''}.`;
-	return `<section class="mwin" data-window="${String(w.days)}" aria-label="The last ${String(w.days)} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${headlineHtml(w, readAt)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.now, w.days)}${changeFirstHtml(w)}</section>`;
+			? `No Session is recorded before these ${String(w.days)} days, so nothing is compared.`
+			: `Each arrow compares with the ${String(w.days)} days before${few ? `; none is drawn on fewer than ${String(FEWEST_TO_COMPARE)} merges or drafts, or on more drafts not read yet than merges` : ''}.`;
+	return `<section class="mwin" data-window="${String(w.days)}" aria-label="The last ${String(w.days)} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${headlineHtml(w)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.days)}${changeFirstHtml(w)}</section>`;
 }
 
+// Where the user's guide says what each measure counts, opened beside the period switch.
+export const MEASURES_GUIDE =
+	'https://github.com/nonameolsson/nightjar/blob/main/docs/guide/run.md#see-how-the-factory-is-doing';
+
 const FIRST_RUN =
-	'<p class="empty firstrun">No Session is recorded yet. The numbers fill in as Nightjar builds: the first draft pull request gives the cost and the time to a pull request, and the first merge gives Autonomy and the cost per merged pull request.</p>';
+	'<p class="empty firstrun">No Session is recorded yet. The numbers fill in as Nightjar builds: the first draft pull request gives the median cost and time to a pull request, and the first merge gives Autonomy and the spend per merged pull request.</p>';
 
 // The Measures tab: the window switch, then one section per window, the picked one shown.
 export function measuresTab(view: MeasuresView | undefined): string {
@@ -727,10 +724,11 @@ export function measuresTab(view: MeasuresView | undefined): string {
 	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
 	const read =
 		view.readAt === null ? '' : ` <small>merges read ${clock(view.readAt)}, once an hour</small>`;
-	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2>${periods}</div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note, view.readAt)).join('')}</div>`;
+	const guide = `<a class="ext guide" href="${MEASURES_GUIDE}" ${EXTERNAL}>How these are counted</a>`;
+	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="mtools">${guide}${periods}</div></div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note)).join('')}</div>`;
 }
 
-// The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost and reworked first, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.
+// The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost or reworked first, with its share of that month's spend, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.
 export function measuresLine(view: MeasuresView): string {
 	const w = view.windows.find((x) => x.days === DEFAULT_WINDOW);
 	const h: Headline | undefined = w?.now;
@@ -745,21 +743,20 @@ export function measuresLine(view: MeasuresView): string {
 						: stat(
 								'Lost or reworked',
 								dollars(h.lostUsd),
-								h.lostShare === null ? '' : `${percent(h.lostShare)} of spend`
+								h.lostShare === null ? '' : `${percent(h.lostShare)} of ${dollars(h.spentUsd)}`
 							),
 					h.merged === null
 						? stat('Draft pull requests', String(h.pulls))
 						: stat('Merged pull requests', String(h.merged), `of ${String(h.pulls)}`),
 					h.autonomy.kind === 'share' ? stat('Autonomy', percent(h.autonomy.share)) : '',
 					stat(
-						'Cost per pull request',
-						h.costPerPullUsd === null ? '-' : dollars(h.costPerPullUsd),
-						'median'
+						'Median cost per pull request',
+						h.costPerPullUsd === null ? '-' : dollars(h.costPerPullUsd)
 					),
 					h.merged === null
 						? ''
 						: stat(
-								'Cost per merged pull request',
+								'Spend per merged pull request',
 								h.costPerMergedUsd === null ? '-' : dollars(h.costPerMergedUsd)
 							)
 				].join('');
