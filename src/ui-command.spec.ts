@@ -1,6 +1,7 @@
 // `nightjar ui` as a command: its arguments, the repo root it finds, and a port that is taken.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,6 +163,82 @@ describe('nightjar ui', () => {
 			expect(await runNightjar(['ui', ...argv], host(dir))).toBe(2);
 			expect(err.join('\n')).toContain('nightjar ui');
 		}
+	});
+
+	it('refuses an --allow-host that is not a lowercase DNS name, and serves nothing', async () => {
+		for (const name of [
+			'localhost',
+			'127.0.0.1',
+			'10.0.0.1',
+			'*.ts.net',
+			'https://box.ts.net',
+			'box.ts.net:443',
+			'Box.ts.net',
+			'box'
+		]) {
+			err = [];
+			expect(await runNightjar(['ui', '--allow-host', name], host(dir))).toBe(2);
+			expect(err.join('\n')).toContain('--allow-host needs a lowercase DNS name');
+		}
+		err = [];
+		expect(await runNightjar(['ui', '--allow-host'], host(dir))).toBe(2);
+		expect(err.join('\n')).toContain('--allow-host needs a value');
+	});
+
+	it('answers the one --allow-host name and no other, and still listens on 127.0.0.1', async () => {
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0', '--allow-host', 'box.tail1.ts.net'], {
+			...host(dir),
+			stop: stop.signal
+		});
+		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		expect(out.join('\n')).toContain('also answers https://box.tail1.ts.net');
+		const port = servedPort();
+		const get = (hostHeader: string) =>
+			new Promise<number>((answer, fail) => {
+				const req = request(
+					{ host: '127.0.0.1', port, path: '/', headers: { host: hostHeader } },
+					(res) => {
+						res.resume();
+						answer(res.statusCode ?? 0);
+					}
+				);
+				req.on('error', fail);
+				req.end();
+			});
+		expect(await get('box.tail1.ts.net')).toBe(200);
+		expect(await get('box.tail1.ts.net:8443')).toBe(200);
+		expect(await get(`127.0.0.1:${String(port)}`)).toBe(200);
+		expect(await get('other.tail1.ts.net')).toBe(403);
+		expect(await get('evil.box.tail1.ts.net')).toBe(403);
+		expect(await get('box.tail1.ts.net:x')).toBe(403);
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
+	it('without --allow-host refuses any Host but this machine', async () => {
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], { ...host(dir), stop: stop.signal });
+		await vi.waitFor(() => expect(servedPort()).toBeGreaterThan(0));
+		const status = await new Promise<number>((answer, fail) => {
+			const req = request(
+				{
+					host: '127.0.0.1',
+					port: servedPort(),
+					path: '/',
+					headers: { host: 'box.tail1.ts.net' }
+				},
+				(res) => {
+					res.resume();
+					answer(res.statusCode ?? 0);
+				}
+			);
+			req.on('error', fail);
+			req.end();
+		});
+		expect(status).toBe(403);
+		stop.abort();
+		expect(await done).toBe(0);
 	});
 
 	it('refuses a wrong Stuck time or Costly share in the person’s own config, naming the file and the field, and serves nothing', async () => {

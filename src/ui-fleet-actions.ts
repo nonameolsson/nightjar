@@ -224,14 +224,20 @@ export async function stopBuild(
 }
 
 // Whether a request names another site than this page: browsers send `Sec-Fetch-Site` and `Origin` on every write, so a page of another site that makes the person's browser post here shows itself by either. A client that sends neither (curl, a spec) is on this machine and no browser the person is signed in on, which the Host check already holds to this machine.
-export function fromAnotherSite(headers: IncomingHttpHeaders, port: number): boolean {
+// `allowHost` is the one extra name `nightjar ui --allow-host` took (docs/adr/0031): a write from `https://<name>` is this page's own.
+export function fromAnotherSite(
+	headers: IncomingHttpHeaders,
+	port: number,
+	allowHost?: string
+): boolean {
 	const site = headers['sec-fetch-site'];
 	if (site !== undefined && site !== 'same-origin') return true;
 	const origin = headers.origin;
 	return (
 		origin !== undefined &&
 		origin !== `http://127.0.0.1:${String(port)}` &&
-		origin !== `http://localhost:${String(port)}`
+		origin !== `http://localhost:${String(port)}` &&
+		(allowHost === undefined || origin !== `https://${allowHost}`)
 	);
 }
 

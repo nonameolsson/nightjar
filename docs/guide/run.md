@@ -22,7 +22,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
    nightjar ui
    ```
 
-   This opens a page at <http://127.0.0.1:4545>. It shows what is building, your Queue, what is **waiting on you**, and your Shelf. It reads your Tracker itself, so it works even when Nightjar is not running.
+   This opens a page at <http://127.0.0.1:4545>. It shows what is building, your Queue, what is **waiting on you**, and your Shelf. It reads your Tracker itself, so it works even when Nightjar is not running. To open it on your phone, see [Phone](phone.md).
 
 4. **Review the draft pull request** when it opens.
 
