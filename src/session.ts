@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Env } from './git.js';
 import { call } from './session-render.js';
+import { withoutSecrets } from './say.js';
 import type { Spend } from './spend.js';
 import type { ModelUsage } from './spend.js';
 
@@ -184,14 +185,21 @@ function refusedOf(line: Record<string, unknown>): { readonly refused?: readonly
 // The first words of what Claude Code says, on stderr or in a result, when its login failed to authenticate.
 const SIGNED_OUT = /^\s*Failed to authenticate\b/m;
 
-// Why a result that is an error ended: its own first line, or only that it was an error; its subtype says `success` even then.
-function errorWhy(line: Record<string, unknown>): string {
-	const said = typeof line.result === 'string' ? (line.result.trim().split('\n')[0] ?? '') : '';
-	if (said !== '') return `it ended with an error: ${said}`;
-	if (typeof line.subtype === 'string' && line.subtype.startsWith('error'))
-		return `it ended with ${line.subtype}`;
-	return 'it ended with an error';
+// The most of an error `result` line's text a reason holds.
+const ERROR_CHARS = 200;
+
+// What an error `result` line's text says, on one line, its credentials hidden, cut to ERROR_CHARS; empty when it says nothing.
+function errorText(text: unknown): string {
+	if (typeof text !== 'string') return '';
+	const said = withoutSecrets(text).replace(/\s+/g, ' ').trim();
+	return said.length <= ERROR_CHARS ? said : `${said.slice(0, ERROR_CHARS - 1).trimEnd()}…`;
 }
+
+// The reason of an error `result` line with no text: its subtype, unless that is missing or "success", which Claude Code also sends with `is_error`.
+const endedWith = (subtype: unknown): string =>
+	typeof subtype === 'string' && subtype !== '' && subtype !== 'success'
+		? `it ended with ${subtype}`
+		: 'it ended with an error and gave no reason';
 
 // What one stream-json line settles, or null while the session goes on.
 export function settle(line: unknown, allowApiKey: boolean): Settled | null {
@@ -219,11 +227,20 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		return { kind: 'stopped', costUsd, ...facts, why: 'it reached its budget', failure: 'budget' };
 	}
 	if (line.is_error === true) {
-		const said = typeof line.result === 'string' ? line.result : '';
-		if (line.api_error_type === 'authentication_error' || SIGNED_OUT.test(said)) {
+		if (
+			line.api_error_type === 'authentication_error' ||
+			(typeof line.result === 'string' && SIGNED_OUT.test(line.result))
+		) {
 			return { kind: 'signed-out' };
 		}
-		return { kind: 'stopped', costUsd, ...facts, why: errorWhy(line), failure: 'lasting' };
+		const said = errorText(line.result);
+		return {
+			kind: 'stopped',
+			costUsd,
+			...facts,
+			why: said === '' ? endedWith(line.subtype) : `it ended with an error: ${said}`,
+			failure: said !== '' && PASSING_LINE.test(said) ? 'passing' : 'lasting'
+		};
 	}
 	if (!isObject(line.structured_output)) {
 		return {

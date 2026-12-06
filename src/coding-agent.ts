@@ -14,6 +14,7 @@ import {
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
+	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
@@ -30,6 +31,7 @@ import {
 	readJudgeAnswer,
 	readPreflightAnswer,
 	readRetroAnswer,
+	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
@@ -866,12 +868,12 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		preflight,
 		retro,
 		review: async (req) => {
-			const ask = (prompt: string) =>
+			const ask = (prompt: string, spec = false) =>
 				outcomeOf(
 					request(req, {
 						prompt,
 						sessionId: req.sessionId,
-						schema: REVIEW_SCHEMA,
+						schema: spec ? SPEC_REVIEW_SCHEMA : REVIEW_SCHEMA,
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
 						minutes: setup.limits.reviewMinutes,
@@ -879,12 +881,18 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					}),
 					(output) => {
 						const review = readReview(output);
-						return review === null ? null : { kind: 'reviewed' as const, review };
+						if (review === null) return null;
+						// only the Spec axis answers the acceptance criteria
+						const criteria = spec ? readCriteria(output) : [];
+						return {
+							kind: 'reviewed' as const,
+							review: criteria.length === 0 ? review : { ...review, criteria }
+						};
 					}
 				);
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
-				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined));
+				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined), true);
 			}
 			// Standards' rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
 			let rules: string | null;

@@ -27,6 +27,7 @@ import {
 	type FaultRun
 } from './fault.js';
 import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
+import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
@@ -2425,8 +2426,13 @@ class FeatureRun {
 					: null);
 		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
 		const assumptions = await this.tree.assumptions();
+		const unasked = unaskedChanges(await this.tree.branchFiles(), await this.tree.branchEdits(), [
+			this.feature.body,
+			...done.map((t) => t.body)
+		]);
 		const body = pullBody({
 			assumptions,
+			unasked,
 			// the line the Status note opens with at the end of this run
 			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
 			tracker,
@@ -4587,7 +4593,12 @@ async function reviewAxis(o: {
 			const verdict = verdictOf(issues);
 			log({ ...entry, outcome: verdict });
 			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
-			return { kind: 'reviewed', summary, issues };
+			return {
+				kind: 'reviewed',
+				summary,
+				issues,
+				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
+			};
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
@@ -4719,6 +4730,8 @@ function assumptionsSection(
 function pullBody(p: {
 	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
 	assumptions: readonly TicketAssumptions[];
+	// the tests and check files the branch changed that no Ticket names
+	unasked: readonly Unasked[];
 	// the state word and sentence the body opens with, which the Status note opens with too
 	headline: string;
 	tracker: Tracker;
@@ -4768,6 +4781,8 @@ function pullBody(p: {
 	}
 	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
 	if (assumed !== null) parts.push(assumed);
+	const flagged = unaskedSection(p.unasked);
+	if (flagged !== null) parts.push(flagged);
 	if (p.red?.broken === true) {
 		parts.push(
 			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``

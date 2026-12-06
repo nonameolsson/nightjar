@@ -42,6 +42,7 @@ Then it runs a review of the whole change, fixes what the review found, pushes t
 - One **draft** pull request. It closes the Feature and its Tickets when you merge it.
 - The review's summary as the pull request's first comment.
 - An **Assumptions** section in the pull request body, near the top: the small choices each Ticket's Session made where the Ticket left the answer open, listed by Ticket. Read it first: it is where you check what the agent guessed.
+- A **Tests and check files no Ticket asked to change** section, when the branch edited an existing test or changed a file the check reads without a Ticket naming it. Nothing was refused: look at each to make sure the test was not loosened to pass.
 
 Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).
 
@@ -106,6 +107,10 @@ nightjar logbook 42
 ```
 
 prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
+
+## See how the factory is doing
+
+The **Measures** tab of `nightjar ui` (`/#measures`) shows the last 7, 30 or 90 days beside the days before them; the period stays in the URL, so `/#measures/90` opens the last 90 days and can be bookmarked, and on the tab the keys 7, 3 and 9 switch between them. Each window opens on what it lost or reworked: the dollars spent on Builds that did not land and on work done again, their share of everything spent, how much of it is yours to fix (all but the Builds that were stopped or failed on a passing fault, such as an overloaded model), and the change from the days before. Straight under it, **Change first** links the one or two rows with the most to fix; each opens its row, which says what to change. Then how many pull requests merged, how many of those needed no commit of yours (Autonomy), the median cost per pull request and the spend per merged pull request (all the spend, failed work included, over the merges), how long a draft takes, and how long a draft then waits on your review to merge; open a figure's name for what it counts. A figure that rests on fewer than three merges or drafts, in either period, gets no arrow: it says "1 merge, too few to compare" instead. Under them, **Lost or reworked** lists, the costliest first, the money spent on Builds that did not land and on work done again, and the frictions behind it, such as tool calls the sandbox refused, with the commands you can allow ready to copy into `allowedCommands`. Open a row to see what is behind it, such as the Builds that did not land grouped by why they ended, each with its Features, and what to change, or that there is nothing to change, or open them all at once; **Flow** follows the Builds that began in the period, how many of them opened a draft and how many merged. The Overview keeps the same total with its share of that month's spend ("$38.77, 52% of $73.88"), with the merges and both costs, under its Last seven days. The tab's "How these are counted" link opens this section. More detail: [README: Run](../../README.md#run).
 
 More detail: [README: Run](../../README.md#run), [README: What you get](../../README.md#what-you-get) and [README: Limits](../../README.md#limits).
 

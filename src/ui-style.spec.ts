@@ -47,6 +47,84 @@ describe('the page stylesheet', () => {
 		);
 	});
 
+	it('draws the Measures bars, columns and baseline in one Ink mix strong enough for a graphic on Paper in both schemes', () => {
+		// 55% Ink measures 3.49:1 on light Paper and 4.03:1 on dark, over WCAG 1.4.11's 3:1
+		expect(STYLE).toContain('--bar: color-mix(in oklab, var(--ink) 55%, var(--bg));');
+		expect(STYLE).toContain('.lostbar i, .meter i { background: var(--bar);');
+		expect(STYLE).toContain('.columns li i { background: var(--bar);');
+		expect(STYLE).toMatch(/\.columns \{[^}]*border-bottom: 1px solid var\(--bar\);/);
+		expect(STYLE).not.toMatch(/color-mix\(in oklab, var\(--ink\) 45%/);
+	});
+
+	it('reaches a figure’s definition by a box around its name, so the figure does not move and the focus ring keeps to the name', () => {
+		expect(STYLE).toContain(
+			'.define > summary::after { content: ""; inset: -4px 0; position: absolute; }'
+		);
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain('.define > summary::after { inset-block: -14px; }');
+	});
+
+	it('marks the picked period as the Table’s chips mark a pressed one, with an edge of at least 3:1 and no outline that would hide the focus ring', () => {
+		// Muted on Surface 3 measures 5.0:1 light and 5.5:1 dark; on the switch's Surface 2, 5.5:1 and 6.1:1
+		const pressed = STYLE.match(/^\.windows button\[aria-pressed="true"\] \{([^}]*)\}/m)?.[1] ?? '';
+		expect(pressed).toContain('background: var(--surface-3);');
+		expect(pressed).toContain('border-color: var(--muted);');
+		expect(pressed).not.toContain('outline');
+		// every period button keeps a 1px edge, so pressing one does not move the others
+		expect(STYLE).toMatch(/^\.windows button \{[^}]*border: 1px solid transparent;/m);
+		expect(STYLE).not.toMatch(/\.windows button[^{]*\{[^}]*outline/);
+	});
+
+	it('runs every Measures section to one right edge, its prose at a readable measure inside it', () => {
+		expect(STYLE).toContain('.measures { max-width: 76rem; }');
+		const measures = STYLE.slice(STYLE.indexOf('.measures {'), STYLE.indexOf('.entry > .who {'));
+		expect(measures).not.toContain('60rem');
+		// about 70 characters of 12.5px text a line
+		expect(measures).toMatch(/\.measures \.lede \{[^}]*max-width: 34em;/);
+		expect(measures).toMatch(/\.lost \.fix \{[^}]*max-width: 34em;/);
+	});
+
+	it('caps a Lost row’s name, and ends its items’ dollars where its amount ends', () => {
+		expect(STYLE).toContain(
+			'grid-template-columns: 12px minmax(0, 21rem) 9.5rem 6.5rem minmax(9rem, 1fr);'
+		);
+		expect(STYLE).toContain(
+			'.lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }'
+		);
+		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		// a phone has no amount column to end under, so the items take the row's width rather than a few letters of it
+		expect(phone).toContain('.lost .body > .items, .lost .rest { max-width: none; }');
+		// a phone drops a bar under 5% rather than draw a stray tick
+		expect(phone).toContain('.lostbar[data-small], .meter i[data-small] { display: none; }');
+		// and a ranked bar goes under its name, as wide as the name's column, not a 40px track beside it
+		expect(phone).toContain('.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }');
+	});
+
+	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
+		expect(STYLE).toMatch(/^\.figure \{[^}]*grid-row: span 4; grid-template-rows: subgrid;/m);
+		expect(STYLE).toMatch(/^\.figure dt \{[^}]*align-self: end;/m);
+	});
+
+	it('keeps Change first’s rules to the Measures, so Today’s next step keeps its own margins', () => {
+		// Today's next step is a p.first too; a bare .first rule reached it
+		expect(STYLE).not.toMatch(/^\.first[ {]/m);
+		expect(STYLE).toContain('.measures .first { margin: 0 0 24px; }');
+	});
+
+	it('shows a figure’s definition under its change, so opening it leaves the value in place', () => {
+		expect(STYLE).toMatch(/^\.figure > \.def \{[^}]*display: none;/m);
+		expect(STYLE).toContain('.figure:has(.define[open]) > .def { display: block; }');
+	});
+
+	it('reaches a Lost item’s short link 44px wide to a finger, and the daily table’s fold 44px tall', () => {
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(touch).toContain(
+			'.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }'
+		);
+		expect(touch).toMatch(/\.days > summary \{ min-height: 44px; \}/);
+		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
+	});
+
 	it('holds the same colours as DESIGN.md, which is derived from it', () => {
 		// a colour token on :root: a hex or rgba value, not a mix, a share, a shadow or a font
 		const tokens = (scheme: 'light' | 'dark'): Record<string, string> => {

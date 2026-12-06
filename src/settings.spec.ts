@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { NOTES_FOLDER, buildSettings, noteSettings, reviewSettings } from './settings.js';
+import {
+	NOTES_FOLDER,
+	buildSettings,
+	noteSettings,
+	reviewSettings,
+	staysDenied
+} from './settings.js';
 
 interface Permissions {
 	readonly permissions: { readonly allow: string[]; readonly deny: string[] };
@@ -225,5 +231,27 @@ describe('reviewSettings', () => {
 
 	it('sandboxes the review with no network, as every Session', () => {
 		expect(reviewSettings()).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
+	});
+});
+
+describe('staysDenied', () => {
+	it('names why a refused call stays refused whatever allowedCommands lists, from the deny rules', () => {
+		expect(staysDenied('Bash: git push')).toBe('git');
+		expect(staysDenied('Bash: git commit -m "x"')).toBe('git');
+		expect(staysDenied('Bash: curl https://registry.example.com/pkg')).toBe('network');
+		expect(staysDenied('Bash: gh pr list')).toBe('network');
+		expect(staysDenied('WebFetch: https://example.com')).toBe('network');
+		expect(staysDenied('Read: /home/u/.ssh/id_rsa')).toBe('tool');
+		expect(staysDenied('Edit')).toBe('tool');
+	});
+
+	it('leaves a command allowedCommands could allow, a part of a chain that is denied keeping the chain denied', () => {
+		expect(staysDenied('Bash: npm run e2e')).toBeNull();
+		expect(staysDenied('Bash: docker compose up -d')).toBeNull();
+		// git's read commands and a word that only begins like a denied one are not held
+		expect(staysDenied('Bash: git status')).toBeNull();
+		expect(staysDenied('Bash: curlie x')).toBeNull();
+		expect(staysDenied('Bash: cd web && curl https://x')).toBe('network');
+		expect(staysDenied('Bash: npm test | tee out; git push')).toBe('git');
 	});
 });
