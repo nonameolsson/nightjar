@@ -92,6 +92,63 @@ describe('settle', () => {
 		});
 	});
 
+	it('names what an error result says, not its subtype, when Claude Code sends is_error with success', () => {
+		const refused = result({
+			is_error: true,
+			subtype: 'success',
+			result: '  API Error: 400 {"type":"error","error":{"message":"prompt is too long"}}\n'
+		});
+		expect(settle(refused, false)).toEqual({
+			kind: 'stopped',
+			costUsd: 1.25,
+			why: 'it ended with an error: API Error: 400 {"type":"error","error":{"message":"prompt is too long"}}',
+			failure: 'lasting'
+		});
+	});
+
+	it('hides credentials in an error result, and cuts a long one', () => {
+		const said = result({
+			is_error: true,
+			subtype: 'success',
+			result: `Invalid API key sk-ant-api03-${'a'.repeat(40)} with Authorization: Bearer abcdefghijklmnop ${'x'.repeat(300)}`
+		});
+		const why = (settle(said, false) as { why: string }).why;
+		expect(why).toMatch(
+			/^it ended with an error: Invalid API key \[hidden\] with Authorization: Bearer \[hidden\] x+…$/
+		);
+		expect(why).not.toContain('sk-ant');
+		expect(why.length).toBeLessThan(260);
+	});
+
+	it('falls back to the subtype for an error result with no text, but never to success', () => {
+		for (const text of [undefined, '', '   ']) {
+			expect(
+				settle(result({ is_error: true, subtype: 'success', result: text }), false)
+			).toMatchObject({
+				kind: 'stopped',
+				why: 'it ended with an error and gave no reason',
+				failure: 'lasting'
+			});
+			expect(
+				settle(result({ is_error: true, subtype: 'error_during_execution', result: text }), false)
+			).toMatchObject({ why: 'it ended with error_during_execution' });
+		}
+	});
+
+	it('counts an error result that names an overload or the network as a passing fault', () => {
+		for (const text of [
+			'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+			'API Error: Connection error. (fetch failed)'
+		]) {
+			expect(
+				settle(result({ is_error: true, subtype: 'success', result: text }), false)
+			).toMatchObject({
+				why: `it ended with an error: ${text}`,
+				failure: 'passing'
+			});
+		}
+	});
+
 	it('gives no models for a result without modelUsage, or with one it cannot read', () => {
 		const unreadable = [undefined, {}, 'none', { 'model-a': 'x' }];
 		for (const modelUsage of unreadable) {
