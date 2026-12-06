@@ -3437,7 +3437,7 @@ describe('nightjar ui Session page', () => {
 			'<li id="call-3"'
 		]);
 		expect(timeline).toContain(
-			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span dir="auto">Reading &#60;the&#62; spec\nand the module.</span></a></p>'
+			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec\nand the module.</span>'
 		);
 		expect(lineOf(page, 1)).toContain(
 			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">src/x.ts</span><span class="tx-came">done</span>'

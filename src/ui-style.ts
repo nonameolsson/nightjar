@@ -440,8 +440,8 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-passage { --mk-top: 18px; overflow-wrap: anywhere; padding-block: 6px; }
 .tx-passage + .tx-passage { border-top: 1px solid var(--line); }
 .tx-words { margin: 0; }
-.tx-list .tx-words a { color: var(--ink); display: block; line-height: 1.5; padding: 2px 8px; }
-.tx-words span { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; max-width: 72ch; overflow: hidden; text-align: match-parent; text-wrap: pretty; }
+.tx-list .tx-words a { color: var(--ink); line-height: 1.5; }
+.tx-said { flex: 1; min-width: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; max-width: 72ch; overflow: hidden; text-align: match-parent; text-wrap: pretty; }
 .tx-calls { margin: 0; }
 .tx-list a { align-items: baseline; border-radius: 6px; display: flex; gap: 8px; min-height: 24px; padding: 2px 8px; text-decoration: none; }
 .tx-fold summary { align-items: baseline; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; list-style: none; min-height: 24px; padding: 2px 8px; }

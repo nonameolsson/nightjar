@@ -77,6 +77,17 @@ export function callSummary(call: ToolCall, mine: readonly number[]): string {
 	);
 }
 
+// What a Passage's words line says: its number, the words cut to three lines, and what its message spent, which sits on the words as the first block of that message.
+// The Coding agent may answer in a right-to-left language: its words take their own direction.
+export function wordsSummary(passage: Passage): string {
+	const cost = spent(passage);
+	return (
+		`<span class="tx-n">${String(passage.n)}</span>` +
+		`<span class="tx-said" dir="auto">${escape(passage.words)}</span>` +
+		(cost === '' ? '' : `<span class="tx-spent">${escape(cost)}</span>`)
+	);
+}
+
 // One Tool call's line in the timeline.
 function callLine(call: ToolCall, first: string, loops: InLoops): string {
 	const mine = loops.get(call.n) ?? [];
@@ -138,11 +149,10 @@ function passageItem(
 ): string {
 	const n = String(passage.n);
 	const at = `passage-${n}`;
-	// the Coding agent may answer in a right-to-left language: its words take their own direction
 	const words =
 		passage.words === ''
 			? ''
-			: `<p class="tx-words">${lineLink(at, at === first, `<span dir="auto">${escape(passage.words)}</span>`)}</p>`;
+			: `<p class="tx-words">${lineLink(at, at === first, wordsSummary(passage))}</p>`;
 	const calls =
 		passage.calls.length === 0
 			? ''

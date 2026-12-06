@@ -349,9 +349,11 @@ describe('transcriptView Passages', () => {
 			...call('b', 'Bash', { command: 'npm run lint' })
 		]);
 		expect(page).toContain(
-			'<li id="passage-1" class="tx-passage"><p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span dir="auto">Reading &#60;the&#62; spec</span></a></p><ol class="tx-calls" aria-label="Tool calls of Passage 1"><li id="call-1" class="tx-call" data-kind="read">'
+			'<li id="passage-1" class="tx-passage"><p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec</span></a></p><ol class="tx-calls" aria-label="Tool calls of Passage 1"><li id="call-1" class="tx-call" data-kind="read">'
 		);
-		expect(passageOf(page, 2)).toContain('<span dir="auto">Running the specs</span>');
+		expect(passageOf(page, 2)).toContain(
+			'<span class="tx-n">2</span><span class="tx-said" dir="auto">Running the specs</span>'
+		);
 		expect(passageOf(page, 2)).toContain('<li id="call-2" class="tx-call" data-kind="command">');
 		expect(page).toContain(
 			'<h2 class="part" id="transcript-h">Transcript <small>2 Passages · 2 Tool calls</small></h2>'
@@ -386,7 +388,25 @@ describe('transcriptView Passages', () => {
 		expect(page).toContain('<li id="passage-3" class="tx-passage">');
 		// words with no Tool call after them are a Passage of their own, with no list
 		expect(page).toContain(
-			'<li id="passage-4" class="tx-passage"><p class="tx-words"><a href="#passage-4" data-at="passage-4" aria-controls="tx-pane"><span dir="auto">Done.</span></a></p></li>'
+			'<li id="passage-4" class="tx-passage"><p class="tx-words"><a href="#passage-4" data-at="passage-4" aria-controls="tx-pane"><span class="tx-n">4</span><span class="tx-said" dir="auto">Done.</span></a></p></li>'
+		);
+	});
+
+	it('gives the words line its tokens where its message recorded them, and the Tool calls of that message none', () => {
+		const page = drawn([
+			assistant(
+				[{ type: 'text', text: 'Reading the spec' }, tool('a', 'Read', { file_path: 'a.ts' })],
+				{ id: 'm1', usage: { input_tokens: 1200, output_tokens: 34 } }
+			),
+			user([result('a', 'ok')]),
+			text('Done.')
+		]);
+		expect(page).toContain(
+			'<span class="tx-n">1</span><span class="tx-said" dir="auto">Reading the spec</span><span class="tx-spent">1.2k in, 34 out</span></a>'
+		);
+		expect(lineOf(page, 1)).not.toContain('in, 34 out');
+		expect(page).toContain(
+			'<span class="tx-n">2</span><span class="tx-said" dir="auto">Done.</span></a></p></li>'
 		);
 	});
 

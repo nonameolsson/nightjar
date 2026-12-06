@@ -18,6 +18,7 @@ import {
 	passageMark,
 	passagesText,
 	resumeHeading,
+	wordsSummary,
 	type InLoops
 } from './ui-transcript.js';
 import { dollars, elapsed } from './view-text.js';
@@ -76,7 +77,7 @@ function passageItem(
 	const words =
 		passage.words === ''
 			? ''
-			: `<p class="tx-words"><a href="/sessions/${session}#passage-${String(passage.n)}"><span dir="auto">${escape(passage.words)}</span></a></p>`;
+			: `<p class="tx-words"><a href="/sessions/${session}#passage-${String(passage.n)}">${wordsSummary(passage)}</a></p>`;
 	let calls = '';
 	for (let at = 0; at < passage.calls.length;) {
 		const call = passage.calls[at];
