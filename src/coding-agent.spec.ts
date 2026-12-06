@@ -1642,6 +1642,7 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		expect(await ended({ kind: 'signed-out' })).toEqual({
 			kind: 'paused',
 			why: "the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from `claude setup-token`",
+			signedOut: true,
 			sessionId,
 			costUsd: 0
 		});
@@ -1659,6 +1660,12 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		expect(await ended({ kind: 'signed-out' }, profile)).toMatchObject({
 			kind: 'paused',
 			why: "the Sessions' Claude Code login failed to authenticate; sign in again with `CLAUDE_CONFIG_DIR=/home/ann/.claude-work claude auth login`"
+		});
+		// a token beside a config folder wins over it, so the token is what was refused
+		const both = { ...SETUP, env: { ...profile.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
+			kind: 'paused',
+			why: expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused') as unknown
 		});
 	});
 
