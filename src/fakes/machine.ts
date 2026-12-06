@@ -59,7 +59,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, or with
 // FAKE_CLAUDE_RETRO_NOTHING proposes nothing. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
-// meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing.
+// meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
+// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials.
 const CLAUDE = String.raw`#!/bin/bash
 echo "$* [dir=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN]" >> "$FAKE_CLAUDE_CALLS"
 case "$*" in
@@ -106,7 +107,9 @@ case "$*" in
             echo "@{CLAUDE_CONFIG_DIR:-none} @{CLAUDE_CODE_OAUTH_TOKEN:-notoken}" > login.txt
             out='{"outcome":"built","summary":"Shared it.","questions":[]}' ;;
         esac
-        echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":$out}" ;;
+        denials=""
+        if [ -n "$FAKE_CLAUDE_REFUSED" ]; then denials=",\"permission_denials\":[{\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\",\"tool_input\":{\"command\":\"$FAKE_CLAUDE_REFUSED\"}}]"; fi
+        echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5$denials,\"structured_output\":$out}" ;;
     esac ;;
 esac`;
 

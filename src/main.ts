@@ -47,6 +47,7 @@ import {
 	pullChecksPass,
 	revisitExit,
 	queue,
+	wakeSource,
 	type DraftsPass,
 	type FeedbackPass,
 	type PortEnv,
@@ -73,7 +74,9 @@ import { readStatus, StatusFile, statusPath, type Named } from './status.js';
 import { pidAlive } from './status-reader.js';
 import { watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
-import { branchPushed, openWorktree, worktreesFor } from './worktree.js';
+import { branchPushed, openBaseWorktree, openWorktree, worktreesFor } from './worktree.js';
+import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
+import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
 import { startLive } from './live.js';
@@ -303,9 +306,25 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		clock,
 		ready.person.dailyUsd
 	);
+	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
+	const bases: BaseRuns[] = [];
+	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
+	const reports: BaseReport[] = [];
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
+		const based = baseRuns(baseRunsPath(parts.root));
+		bases.push(based);
+		reports.push(
+			reportBaseRuns(based, {
+				tracker: adapters.tracker,
+				codeHost: parts.codeHost,
+				repo: parts.repo,
+				branch: parts.baseBranch,
+				base: gitBaseBranch(parts.root, parts.baseBranch, env),
+				say: runSay
+			})
+		);
 		roots.set(parts.repo, parts.root);
 		const setup: Setup = {
 			root: parts.root,
@@ -357,6 +376,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// written on a terminal or not, as the ledger is
 			logbook: fileLogbook(parts.root),
 			openWorktree,
+			openBaseWorktree,
+			baseRuns: based,
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),
@@ -514,7 +535,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				answer
 			}
 		: homeFeedback;
+	// the page's Give the Go wakes the Queue's poll sleep (docs/adr/0021)
+	const wakes = wakeSource();
 	const queueDeps: QueueDeps = {
+		wake: wakes,
 		tracker: adapters.tracker,
 		person: ready.assignee,
 		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
@@ -561,7 +585,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	});
 
 	// the requests to stop a Build, under the .factory/ of each repo the run builds in
-	const unwatchStops = watchStops(() => roots.values(), stopSlot);
+	const unwatchStops = watchStops(() => roots.values(), stopSlot, undefined, wakes.fire);
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
 			// the one Feature holds one block of ports, as a Slot's work does
@@ -607,6 +631,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(await queue(queueDeps, args.mode === 'once'));
 	} finally {
 		unwatchStops();
+		// a report still being written ends before the run does
+		await Promise.all(reports.map((r) => r.settled()));
+		for (const based of bases) based.drop();
 		// the redraws would keep the process alive; the block ends on "stopped"
 		status.doing({ kind: 'off' });
 		live?.stop();

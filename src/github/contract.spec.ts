@@ -11,6 +11,7 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	commitChecksContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
@@ -21,6 +22,7 @@ import {
 	feedbackContract,
 	shelfContract,
 	statusNoteContract,
+	closeFeatureContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract,
@@ -305,6 +307,15 @@ describe('GitHubTracker meets the statusNote contract', () => {
 	}
 });
 
+describe('GitHubTracker meets the closeFeature contract', () => {
+	for (const trust of ['write access', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of closeFeatureContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
 describe('GitHubCodeHost meets the Code host contract', () => {
 	for (const c of codeHostContract) it(c.name, () => c.run(gitHubCodeHost));
 });
@@ -335,4 +346,8 @@ describe('GitHubCodeHost meets the pullState contract', () => {
 
 describe('GitHubCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the commitChecks contract', () => {
+	for (const c of commitChecksContract) it(c.name, () => c.run(gitHubCodeHost));
 });

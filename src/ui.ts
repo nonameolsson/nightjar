@@ -1,4 +1,4 @@
-// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Retry and Hand back put a Signal on a Feature when the person presses them (docs/adr/0021).
+// `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
@@ -96,12 +96,17 @@ import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './u
 import { STYLE } from './ui-style.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
+import { requestWake } from './stop-request.js';
 import {
 	actionOf,
 	fromAnotherSite,
+	NOT_OFFERED,
 	performAction,
+	stillOffered,
 	stopBuild,
-	type FleetAction
+	wakeRoots,
+	type FleetAction,
+	type SignalAction
 } from './ui-fleet-actions.js';
 import { why } from './say.js';
 import { watchSweeps, type SweepRead, type SweepsKnown } from './ui-sweeps.js';
@@ -198,7 +203,7 @@ export interface UiOptions {
 	readonly repos?: () => readonly RecordedRepo[];
 	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
 	readonly limits?: FleetLimits;
-	// what Retry and Hand back put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
+	// what Give the Go and Take over put a Signal on a Feature with (docs/adr/0021), opened when the person presses one; left out, the Fleet offers neither and the page writes nothing
 	readonly signals?: () => Promise<SignalWriter>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
@@ -1194,7 +1199,7 @@ function features(
 			if (found !== null) stranded.set(id, found);
 		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
-	// the Tracker's lists hold every open Feature of the person's, so one on none of them is closed or someone else's
+	// the Tracker's lists hold the person's open Features, save one that keeps a Signal other than the Go (the Shelf leaves it out); one on none of them is closed, someone else's, or such a Feature, so the rule shows it only for an open pull request of the person's or a recent merge
 	const whole =
 		found !== undefined &&
 		!found.trackerCannotList &&
@@ -2481,6 +2486,39 @@ function fleetRepos(
 	return repos;
 }
 
+// The lists and the one list of Features, each in its one Standing, which every view reads
+function placedFeatures(
+	root: string,
+	view: FactoryView,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined
+) {
+	const lists = listsOf(view, tracker, opens);
+	const all = features(view, lists, code, {
+		publishes: publishes(root),
+		totals: featureTotals(root)
+	});
+	return { lists, all };
+}
+
+// The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
+function fleetNow(
+	root: string,
+	view: FactoryView,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+): { repos: FleetRepo[]; goes: Set<string> } {
+	const { all } = placedFeatures(root, view, tracker, opens, code);
+	return {
+		repos: fleetRepos(root, view, all, links, tracker, fleet),
+		goes: new Set((all.queue ?? []).map((c) => c.id))
+	};
+}
+
 // The panels, which the page replaces whole each time an event brings new ones.
 // `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
@@ -2493,12 +2531,7 @@ export function renderPanels(
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): string {
-	const lists = listsOf(view, tracker, opens);
-	// one list of Features, each in its one Standing, which every view reads
-	const all = features(view, lists, code, {
-		publishes: publishes(root),
-		totals: featureTotals(root)
-	});
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = [
 		week(view),
 		// what needs the person first, as the stacked Board (PERSON_FIRST)
@@ -2827,10 +2860,11 @@ function tick() {
 	for (const t of document.querySelectorAll('time[data-until]')) t.textContent = countdown(Date.parse(t.dataset.until) - now);
 }
 new EventSource('/events').onmessage = (e) => {
-	// a swap drops the focused sort header, chip, help, copy or Feature button, fold or link; put focus back on its twin
+	// a swap drops the focused sort header, chip, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
-	const key = ['sort', 'chip', 'pick', 'fchip', 'fgroup', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	// a Fleet switch carries its data attribute with no value, so presence alone names it
+	const key = ['sort', 'chip', 'pick', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -3176,7 +3210,14 @@ ${events === null ? '' : scripts.map((s) => `<script>${s}</script>\n`).join('')}
 const sessionShell = (title: string, main: string, links: Links) =>
 	shell(title, 'Session', main, links);
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was.
+function refusedField(refused: readonly string[] | undefined): string {
+	if (refused === undefined || refused.length === 0) return '';
+	const calls = refused.map((c) => `<code>${escape(c)}</code>`).join(' ');
+	return `<div class="refused"><dt>Refused</dt><dd>${calls}${hint("Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>")}</dd></div>`;
+}
+
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused, what it cost and how long it ran.
 function sessionRun(run: SessionView['runs'][number], links: Links): string {
 	const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 	let about = '';
@@ -3195,6 +3236,7 @@ function sessionRun(run: SessionView['runs'][number], links: Links): string {
 		field('Outcome', escape(run.outcome)) +
 		field('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : field('Duration', elapsed(run.durationMs))) +
+		refusedField(run.refused) +
 		'</dl>' +
 		book +
 		'</section>'
@@ -3241,7 +3283,10 @@ function callItem(line: SessionView['lines'][number]): string {
 		const name = toolName(line.text);
 		const rest = line.text.slice(name.length + 2);
 		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
-		return `<li class="call${change}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
+		// a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed
+		const refused = line.refused === true ? ' refused' : '';
+		const tag = line.refused === true ? ' <span class="tag">refused</span>' : '';
+		return `<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}${tag}</li>`;
 	}
 	// a failure that printed nothing has nothing to unfold
 	if (line.text === '')
@@ -3407,6 +3452,7 @@ function logbookSession(
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
+		refusedField(session.refused) +
 		`</dl>${shown}</section></li>`
 	);
 }
@@ -3819,6 +3865,16 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		for (const watch of otherWatches.values()) watch.stop();
 		otherWatches.clear();
 	};
+	const fleetOptions = (): FleetOptions => ({
+		repos: o.repos?.() ?? [],
+		...(sweeps === null ? {} : { sweeps: sweeps.known() }),
+		now: clockNow(),
+		actions: o.signals !== undefined,
+		linksOf,
+		...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
+		...(o.alive === undefined ? {} : { alive: o.alive }),
+		...(o.limits === undefined ? {} : { limits: o.limits })
+	});
 	const panelsNow = () =>
 		renderPanels(
 			o.root,
@@ -3828,16 +3884,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			o.feature !== undefined,
 			measuresNow(),
 			pullsNow(),
-			{
-				repos: o.repos?.() ?? [],
-				...(sweeps === null ? {} : { sweeps: sweeps.known() }),
-				now: clockNow(),
-				actions: o.signals !== undefined,
-				linksOf,
-				...(otherPulls === undefined ? {} : { pullsOf: otherPulls }),
-				...(o.alive === undefined ? {} : { alive: o.alive }),
-				...(o.limits === undefined ? {} : { limits: o.limits })
-			}
+			fleetOptions()
 		);
 	const logbookNow = (feature: string) =>
 		logbookMain(
@@ -3941,7 +3988,21 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		return drawn;
 	};
 
-	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Retry or Hand back. Retry and Hand back put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. A request that shows another site is refused before anything is read or written.
+	// Whether the Fleet, read afresh as it is drawn, offers the Signal action on the Feature's line now: the page's lines are as old as the last read of the Tracker, so a press is checked again as it is posted
+	const offeredNow = (action: SignalAction, feature: string) => {
+		const { repos, goes } = fleetNow(
+			o.root,
+			factoryNow(),
+			linksFor(o.root, origin),
+			tracker?.lists(),
+			o.feature !== undefined,
+			pullsNow(),
+			fleetOptions()
+		);
+		return stillOffered(action, feature, repos, goes);
+	};
+
+	// The page's one write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
 	const answerAction = (
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -3978,12 +4039,28 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			say(404, { ok: false, why: 'this page writes nothing to the Tracker' });
 		} else if (id === null) {
 			say(400, { ok: false, why: 'not a Feature id' });
+		} else if (!offeredNow(action, id)) {
+			// the row the press was made on is out of date, or the press was made by hand
+			say(409, { ok: false, why: NOT_OFFERED });
 		} else {
 			void o
 				.signals()
 				.then((writer) => performAction(writer, action, id))
 				.then(
 					() => {
+						// the run that builds in the row's repo looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
+						if (action === 'giveGo') {
+							for (const root of wakeRoots(
+								[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
+								id
+							)) {
+								try {
+									requestWake(root);
+								} catch {
+									// the Go is on the Feature all the same
+								}
+							}
+						}
 						// the Queue and Waiting on you now show the Signal, rather than a minute from now
 						tracker?.refresh();
 						say(200, { ok: true });

@@ -27,6 +27,8 @@ export interface LoggedSession {
 	readonly axis?: ReviewAxis;
 	// how a Session that failed failed, as the ledger line says; absent for one that did not fail, and in an older line
 	readonly failure?: Entry['failure'];
+	// each tool call the Session's settings refused, as one line (`Bash: npm test`); absent when none was, and in an older line
+	readonly refused?: readonly string[];
 }
 
 // One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
@@ -80,7 +82,8 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	...(e.durationMs === undefined ? {} : { durationMs: e.durationMs }),
 	transcript: join(logsPath(root), `${e.session}.jsonl`),
 	...(e.axis === undefined ? {} : { axis: e.axis }),
-	...(e.failure === undefined ? {} : { failure: e.failure })
+	...(e.failure === undefined ? {} : { failure: e.failure }),
+	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.

@@ -19,7 +19,7 @@ Only on the person's machine:
 - **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
 - **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
 
-When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot.
+When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot. A Session whose summary says a tool or command was denied had it refused by its settings: `nightjar logbook <id>` prints a `refused: <call>` line under it (the **Refused** field in `nightjar ui`), which names the command `allowedCommands` did not allow.
 
 ## Where each command runs
 

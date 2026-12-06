@@ -12,9 +12,9 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 
    | Command           | What it does                                                     |
    | ----------------- | ---------------------------------------------------------------- |
-   | `nightjar 42`     | Builds Feature 42 now.                                           |
+   | `nightjar build 42` | Builds Feature 42 now.                                           |
    | `nightjar --once` | Builds the oldest Feature in your Queue, then stops.             |
-   | `nightjar --watch`| Builds your Queue, oldest first, and keeps looking every 2 minutes. Leave it running overnight. |
+   | `nightjar --watch`| Builds your Queue, oldest first, and keeps looking every 2 minutes, or at once when you press Give the Go in `nightjar ui`. Leave it running overnight. |
 
 3. **Follow along**, if you like:
 
@@ -31,7 +31,7 @@ Give a Feature the Go, have Nightjar build it, and follow along.
 For each Ticket, in Build order:
 
 1. Starts a Session of Claude Code in a sandbox with no network.
-2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it.
+2. Runs your check. If it fails, the agent gets up to 3 rounds to fix it. A test that fails outside the Feature's files is run again first, and then checked on your base branch: one that fails there too is not the Feature's, and costs no round (see [the README](../../README.md#a-red-check-the-flake-re-run-and-the-base-run)). When the base is red, Nightjar tells you once per repo, as one Feature on your Tracker marked `<!-- nightjar:base-red -->`: it names the failing tests and the base commit, says whether your Code host's checks pass there (then the cause is your machine), and is closed when the base runs green again, unless you gave it the Go to have Nightjar fix the base (see [the report Feature](../../README.md#the-report-feature)).
 3. Commits the Ticket.
 
 Then it runs a review of the whole change, fixes what the review found, pushes the branch and opens a **draft** pull request. It keeps a **Status note** comment on the Feature up to date throughout.
@@ -41,6 +41,7 @@ Then it runs a review of the whole change, fixes what the review found, pushes t
 - One branch per Feature, `factory/42-add-a-dark-mode-toggle`, with one commit per Ticket.
 - One **draft** pull request. It closes the Feature and its Tickets when you merge it.
 - The review's summary as the pull request's first comment.
+- An **Assumptions** section in the pull request body, near the top: the small choices each Ticket's Session made where the Ticket left the answer open, listed by Ticket. Read it first: it is where you check what the agent guessed.
 
 Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).
 
@@ -48,7 +49,7 @@ Nightjar never merges and never takes a pull request out of draft unless you tur
 
 If Nightjar can't finish a Ticket, it says so on the Tracker with a comment that ends in a **Next step**, and puts on one of two Signals:
 
-- **`needs-info`**: it has a question, or the check stayed red.
+- **`needs-info`**: it has a question, or the check stayed red. A check red only on tests your base branch fails too gets no `needs-info`: the draft lists them under "Red on the base too" and is not complete until the base is fixed.
 - **`ready-for-human`**: a person must decide or finish this.
 
 To hand it back:

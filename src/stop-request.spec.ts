@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { answerStops, requestStop, stopsFolder, watchStops } from './stop-request.js';
+import {
+	answerStops,
+	requestStop,
+	requestWake,
+	stopsFolder,
+	takeWakes,
+	watchStops
+} from './stop-request.js';
 
 let root: string;
 let unwatch: (() => void) | null;
@@ -17,6 +24,40 @@ afterEach(() => {
 });
 
 const requests = () => (existsSync(stopsFolder(root)) ? readdirSync(stopsFolder(root)) : []);
+
+describe('a wake between the page and the run', () => {
+	const file = () => join(root, '.factory', 'wake.json');
+	const now = new Date('2026-05-01T12:00:00Z');
+
+	it('wakes the run once, and the run removes the request', () => {
+		requestWake(root, () => now);
+		requestWake(root, () => now);
+		expect(takeWakes([root], () => now)).toBe(true);
+		expect(existsSync(file())).toBe(false);
+		expect(takeWakes([root], () => now)).toBe(false);
+	});
+
+	it('removes a request older than a Stop’s life without waking the run', () => {
+		requestWake(root, () => new Date(now.getTime() - 31_000));
+		expect(takeWakes([root], () => now)).toBe(false);
+		expect(existsSync(file())).toBe(false);
+	});
+
+	it('wakes the run from its look for Stops', async () => {
+		let woke = 0;
+		unwatch = watchStops(
+			() => [root],
+			() => false,
+			10,
+			() => {
+				woke += 1;
+			}
+		);
+		requestWake(root);
+		await new Promise((done) => setTimeout(done, 100));
+		expect(woke).toBe(1);
+	});
+});
 
 describe('a Stop between the page and the run', () => {
 	it('gives the page the run’s answer, and leaves no request behind', async () => {

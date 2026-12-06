@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { builtOn, fileSpend, record, spends } from './ledger.js';
+import { builtOn, fileSpend, readEntries, record, spends } from './ledger.js';
 import type { Entry } from './spend.js';
 
 let dir: string;
@@ -160,6 +160,23 @@ describe('fileSpend', () => {
 		const [read] = fileSpend(path).entries();
 		expect(read?.costUsd).toBe(2);
 		expect(read?.models).toBeUndefined();
+	});
+
+	it('reads back a line with its refused calls, one without, and still counts one whose refused calls are not in the shape', () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		const refused: Entry = { ...entry(morning, 2), refused: ['Bash: npm test -- src/a.spec.ts'] };
+		const older = entry(morning, 1);
+		record(path, refused);
+		record(path, older);
+		appendFileSync(path, `${JSON.stringify({ ...entry(morning, 0.5), refused: [3] })}\n`);
+		const [withRefused, without, malformed] = readEntries(path);
+		expect(withRefused).toEqual(refused);
+		expect(without).toEqual(older);
+		expect(without).not.toHaveProperty('refused');
+		expect(malformed?.refused).toBeUndefined();
+		expect(malformed?.costUsd).toBe(0.5);
+		expect(fileSpend(path).today(morning)).toBe(3.5);
 	});
 
 	it('counts a line written when ids were numbers', () => {

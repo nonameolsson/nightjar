@@ -2,11 +2,12 @@
 
 import type { PreflightAnswer, ReviewAxis } from './prompt.js';
 
-// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket.
+// The kinds of a build's work: 'quick' is a Quick round, which like a fix round resumes the Session of the work; 'pullChecks' is a Pull-check fix round, 'conflicts' a Conflict fix, 'feedback' a Feedback round and 'reviewRound' a Review round, each with its check's own fix rounds; 'preflight' is the Preflight, before the first Ticket; 'judge' is the judge that picks among a Ticket's green Takes (docs/adr/0027).
 type BuildStep =
 	| 'build'
 	| 'quick'
 	| 'fix'
+	| 'judge'
 	| 'review'
 	| 'step'
 	| 'pullChecks'
@@ -25,11 +26,14 @@ export interface ModelUsage {
 	readonly costUsd: number;
 }
 
-// The `models` a ledger line gets from a Session's outcome, when the Session had them.
-export const modelsOf = (from: {
+// The `models` and `refused` a ledger line gets from a Session's outcome, each only when the Session had it.
+export const sessionFactsOf = (from: {
 	readonly models?: readonly ModelUsage[] | undefined;
-}): { readonly models?: readonly ModelUsage[] } =>
-	from.models === undefined ? {} : { models: from.models };
+	readonly refused?: readonly string[] | undefined;
+}): { readonly models?: readonly ModelUsage[]; readonly refused?: readonly string[] } => ({
+	...(from.models === undefined ? {} : { models: from.models }),
+	...(from.refused === undefined ? {} : { refused: from.refused })
+});
 
 // One Session's line in the ledger.
 export interface Entry {
@@ -49,6 +53,8 @@ export interface Entry {
 	readonly durationMs?: number;
 	// the models the session ran on, one entry each; older lines lack it, and so does a session that reported none
 	readonly models?: readonly ModelUsage[];
+	// each tool call the session's settings refused, as one line (`Bash: npm test`); absent when none was, and in older lines
+	readonly refused?: readonly string[];
 	// what a Preflight answered, when it gave an answer; absent for one that gave none and for every other kind
 	readonly answer?: PreflightAnswer['answer'];
 	// the Review's axis, on a Review's line; older lines lack it

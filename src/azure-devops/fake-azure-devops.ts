@@ -1,4 +1,4 @@
-// Azure DevOps in memory behind the request seam; it throws on a call it does not know, and on any call that names a state.
+// Azure DevOps in memory behind the request seam; it throws on a call it does not know, and on any call that names a state but the two that close a work item: the states of its type, and its move to a completed one (docs/adr/0002).
 import type { AzureDevOpsCall, AzureDevOpsReply, AzureDevOpsRequest } from './api.js';
 import type { AzureDevOpsSignIn } from './sign-in.js';
 
@@ -204,6 +204,12 @@ interface Repository {
 	readonly name: string;
 }
 
+// A state of a work item type and the category Azure DevOps files it under; a process may name its states as it likes, but every one is in a category.
+export interface FakeState {
+	readonly name: string;
+	readonly category: 'Proposed' | 'InProgress' | 'Resolved' | 'Completed' | 'Removed';
+}
+
 export type SystemProcess = 'Agile' | 'Scrum' | 'Basic' | 'CMMI';
 
 // The project's process: a system one, one that inherits from a system one, or one uploaded as XML.
@@ -213,6 +219,49 @@ export type FakeProcess =
 	| { readonly custom: string };
 
 const SYSTEM_PROCESSES: readonly SystemProcess[] = ['Agile', 'Scrum', 'Basic', 'CMMI'];
+
+const states = (...named: readonly (readonly [string, FakeState['category']])[]): FakeState[] =>
+	named.map(([name, category]) => ({ name, category }));
+
+// The states a system process gives a work item type, as the process templates have them: the ones a spec reaches, not every type.
+function systemStates(system: SystemProcess, type: string): FakeState[] {
+	switch (system) {
+		case 'Basic':
+			return states(['To Do', 'Proposed'], ['Doing', 'InProgress'], ['Done', 'Completed']);
+		case 'CMMI':
+			return states(
+				['Proposed', 'Proposed'],
+				['Active', 'InProgress'],
+				['Resolved', 'Resolved'],
+				['Closed', 'Completed'],
+				['Removed', 'Removed']
+			);
+		case 'Scrum':
+			if (type === 'Product Backlog Item') {
+				return states(
+					['New', 'Proposed'],
+					['Approved', 'Proposed'],
+					['Committed', 'InProgress'],
+					['Done', 'Completed'],
+					['Removed', 'Removed']
+				);
+			}
+			return states(
+				['New', 'Proposed'],
+				['In Progress', 'InProgress'],
+				['Done', 'Completed'],
+				['Removed', 'Removed']
+			);
+		default:
+			return states(
+				['New', 'Proposed'],
+				['Active', 'InProgress'],
+				['Resolved', 'Resolved'],
+				['Closed', 'Completed'],
+				['Removed', 'Removed']
+			);
+	}
+}
 
 export interface Asked {
 	readonly method: AzureDevOpsCall['method'];
@@ -278,6 +327,8 @@ export class FakeAzureDevOps {
 	private readonly statuses = new Map<number, StoredStatus[]>();
 	private readonly policies = new Map<number, NewPolicy[]>();
 	private readonly builds = new Map<number, StoredBuild>();
+	// the states a spec gave a type, in place of its process's
+	private readonly stateSets = new Map<string, readonly FakeState[]>();
 	// Agile, as a new project has it, until a spec sets another
 	process: FakeProcess = { system: 'Agile' };
 
@@ -327,6 +378,32 @@ export class FakeAzureDevOps {
 		if (item.rank !== undefined) fields[item.rank.field] = item.rank.value;
 		this.items.set(id, { id, rev: 1, fields, markdown: item.html !== true, links: [] });
 		return id;
+	}
+
+	// The states of a work item type are `states`, in place of the ones its process gives it.
+	setStates(type: string, states: readonly FakeState[]): void {
+		this.stateSets.set(type, states);
+	}
+
+	// The states of a work item type: the ones a spec gave it, else its process's.
+	private statesOf(type: string): readonly FakeState[] {
+		const own = this.stateSets.get(type);
+		if (own !== undefined) return own;
+		const process = this.process;
+		const system: SystemProcess =
+			'system' in process ? process.system : 'inherited' in process ? process.from : 'Agile';
+		return systemStates(system, type);
+	}
+
+	// The state a work item is in.
+	stateOf(id: number): string | undefined {
+		const state = this.get(id).fields['System.State'];
+		return typeof state === 'string' ? state : undefined;
+	}
+
+	// Whether Azure DevOps has stamped the work item closed.
+	isClosed(id: number): boolean {
+		return this.get(id).fields['Microsoft.VSTS.Common.ClosedDate'] !== undefined;
 	}
 
 	// Rewrites a work item's description, as a person editing its spec does.
@@ -613,7 +690,8 @@ export class FakeAzureDevOps {
 
 	readonly request: AzureDevOpsRequest = (url, call) => {
 		const body = call.body === undefined ? undefined : (JSON.parse(call.body) as unknown);
-		if (STATE.test(url) || STATE.test(call.body ?? '')) {
+		// a change to a work item may name its state: `patch` allows only a move to a completed one
+		if (STATE.test(url) || (STATE.test(call.body ?? '') && call.method !== 'PATCH')) {
 			throw fault(`Nightjar never reads or sets a work item's state (docs/adr/0002): ${url}`);
 		}
 		this.asked.push({ method: call.method, url, body });
@@ -667,6 +745,18 @@ export class FakeAzureDevOps {
 				throw fault('a work item is patched with application/json-patch+json');
 			}
 			return this.patch(Number(one[1]), body);
+		}
+		const typeStates = new RegExp(`^${project}/_apis/wit/workitemtypes/([^/]+)/states$`, 'i').exec(
+			path
+		);
+		if (call.method === 'GET' && typeStates) {
+			this.query(url, { 'api-version': API });
+			const value = this.statesOf(decodeURIComponent(typeStates[1] ?? '')).map((s) => ({
+				name: s.name,
+				category: s.category,
+				color: '009ccc'
+			}));
+			return json(200, { count: value.length, value });
 		}
 		const thread = new RegExp(`^${project}/_apis/wit/workItems/(\\d+)/comments$`).exec(path);
 		if (thread) {
@@ -1486,13 +1576,15 @@ export class FakeAzureDevOps {
 		return json(200, { count: value.length, value });
 	}
 
-	// Only the tags, the assignee and dependency links are Nightjar's to write: any other patch is a fault.
+	// Only the tags, the assignee, dependency links and a move to a completed state are Nightjar's to write: any other patch is a fault.
 	private patch(id: number, body: unknown): AzureDevOpsReply {
 		const item = this.items.get(id);
 		if (item === undefined)
 			return refusal(404, `TF401232: Work item ${String(id)} does not exist.`);
 		if (!Array.isArray(body)) throw fault('a patch is a list of operations');
 		const fields = { ...item.fields };
+		let description: string | undefined;
+		let markdown = false;
 		for (const op of body as { op?: unknown; path?: unknown; value?: unknown }[]) {
 			const dependency = op.op === 'add' && op.path === '/relations/-' ? relation(op.value) : null;
 			if (dependency?.rel === PREDECESSOR) {
@@ -1517,11 +1609,57 @@ export class FakeAzureDevOps {
 				op.value !== ''
 			) {
 				fields['System.AssignedTo'] = this.identity(op.value);
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/fields/System.State' &&
+				typeof op.value === 'string'
+			) {
+				const type = String(fields['System.WorkItemType']);
+				const named = this.statesOf(type).find((s) => s.name === op.value);
+				if (named === undefined) {
+					return refusal(
+						400,
+						`TF401320: Rule Error for field State. Error code: InvalidListValue, ${op.value} is not a state of ${type}.`
+					);
+				}
+				if (named.category !== 'Completed') {
+					throw fault(`Nightjar moves a work item only to a completed state, not ${op.value}`);
+				}
+				fields['System.State'] = op.value;
+				// Azure DevOps stamps the date its own rules set when an item reaches a completed state
+				fields['Microsoft.VSTS.Common.ClosedDate'] ??= this.tick();
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/fields/System.Title' &&
+				typeof op.value === 'string' &&
+				op.value.trim() !== ''
+			) {
+				fields['System.Title'] = op.value;
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/fields/System.Description' &&
+				typeof op.value === 'string'
+			) {
+				description = op.value;
+			} else if (
+				(op.op === 'add' || op.op === 'replace') &&
+				op.path === '/multilineFieldsFormat/System.Description'
+			) {
+				markdown = typeof op.value === 'string' && op.value.toLowerCase() === 'markdown';
 			} else {
 				throw fault(`a patch Nightjar may not send: ${JSON.stringify(op)}`);
 			}
 		}
-		this.items.set(id, { ...this.get(id), rev: item.rev + 1, fields });
+		// a description is stored as its format says: Markdown is kept as Azure DevOps keeps it, else as it came
+		if (description !== undefined) {
+			fields['System.Description'] = markdown ? storedMarkdown(description) : description;
+		}
+		this.items.set(id, {
+			...this.get(id),
+			rev: item.rev + 1,
+			fields,
+			...(description === undefined ? {} : { markdown })
+		});
 		this.touch(id);
 		return json(200, this.render(this.get(id), undefined, false));
 	}
