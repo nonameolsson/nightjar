@@ -34,6 +34,10 @@
 			"types": "./dist/run.d.ts",
 			"default": "./dist/run.js"
 		},
+		"./tickets": {
+			"types": "./dist/tickets.d.ts",
+			"default": "./dist/tickets.js"
+		},
 		"./schema/factory.schema.json": "./schema/factory.schema.json"
 	},
 	"files": [

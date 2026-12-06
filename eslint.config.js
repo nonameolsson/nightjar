@@ -54,6 +54,24 @@ export default defineConfig(
 		}
 	},
 	{
+		// a client's check of Tickets, @nonameolsson/nightjar/tickets, loads no Adapter (docs/adr/0016); src/tickets.spec.ts follows its imports all the way down
+		files: ['src/tickets.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: '(^|/)(github|azure-devops)/|^\\./(index|adapters)\\.js$',
+							message:
+								'@nonameolsson/nightjar/tickets loads no Tracker or Code host Adapter (docs/adr/0016).'
+						}
+					]
+				}
+			]
+		}
+	},
+	{
 		// the page's scripts are classic scripts: what one declares at the top another page script may use, a stand-in element in a spec may lack what the page's own have (so the scripts check), and local storage may refuse (so its calls are wrapped in an empty catch)
 		files: ['src/browser/**/*.ts'],
 		languageOptions: { sourceType: 'script' },
