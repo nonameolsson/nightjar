@@ -164,6 +164,7 @@ const open = async (
 		alive: () => true,
 		stopWaitMs: 2000,
 		every: () => () => {},
+		env: {},
 		tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at),
 		...(signals === null ? {} : { signals: () => Promise.resolve(signals) }),
 		...extra

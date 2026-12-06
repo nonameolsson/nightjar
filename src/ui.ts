@@ -165,7 +165,7 @@ import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
 import type { Env } from './git.js';
-import { sessionPassages, type PassagesOptions } from './passages.js';
+import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
 import { sessionLogbookLink, whereHtml } from './ui-session-head.js';
@@ -3278,18 +3278,22 @@ function runningRun(running: RunningSession, links: Links): string {
 	);
 }
 
-// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was.
-function refusedField(refused: readonly string[] | undefined): string {
+// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was. `hide` hides a secret a refused call holds, as the Session page's timeline hides it.
+function refusedField(
+	refused: readonly string[] | undefined,
+	hide: (text: string) => string = (text) => text
+): string {
 	if (refused === undefined || refused.length === 0) return '';
-	const calls = refused.map((c) => `<code>${escape(c)}</code>`).join(' ');
+	const calls = refused.map((c) => `<code>${escape(hide(c))}</code>`).join(' ');
 	return `<div class="refused"><dt>Refused</dt><dd>${calls}${hint("Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>")}</dd></div>`;
 }
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused, what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
 function sessionRun(
 	run: SessionView['runs'][number],
 	links: Links,
-	where: SessionWhere | null
+	where: SessionWhere | null,
+	hide: (text: string) => string
 ): string {
 	let about = '';
 	let book = '';
@@ -3307,7 +3311,7 @@ function sessionRun(
 		headField('Outcome', escape(run.outcome)) +
 		headField('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : headField('Duration', elapsed(run.durationMs))) +
-		refusedField(run.refused) +
+		refusedField(run.refused, hide) +
 		'</dl>' +
 		book +
 		'</section>'
@@ -3405,6 +3409,8 @@ function sessionHead(
 	links: Links,
 	live: boolean,
 	where: SessionWhere | null,
+	// the environment whose secrets the refused calls hide, as the Passages hide them
+	env: PassagesOptions['env'],
 	// the heading's level: a page of one Session has it as its h1, one that holds two gives each an h2
 	heading: 'h1' | 'h2' = 'h1',
 	// the Fleet's actions on the Session's Build (`buildActions`); none on a compared side
@@ -3412,11 +3418,12 @@ function sessionHead(
 ): string {
 	let runs: string;
 	const last = session.runs.length - 1;
+	const hide = secretHider(env);
 	if (session.runs.length > 0)
 		runs = session.runs
 			// the Build is the newest line's: an older line of a resumed Session keeps the page's Logbook link
 			.map((r, i) =>
-				sessionRun(r, links, where === null || i === last ? where : { ...where, build: null })
+				sessionRun(r, links, where === null || i === last ? where : { ...where, build: null }, hide)
 			)
 			.join('');
 	else if (live) {
@@ -3474,7 +3481,7 @@ export function sessionPage(
 	const open =
 		(copy === null ? '' : `<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`) +
 		compareHtml(session.id, tries);
-	const head = sessionHead(session, links, live, where, 'h1', actions);
+	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
 	const view = sessionView(session, passages, book);
 	// a page that can write carries the place a press's result shows and the script that posts it
 	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
@@ -3517,7 +3524,7 @@ export function comparePage(
 	const [first, second] = sides;
 	const side = ({ session, live, where = null }: CompareSide) =>
 		`<section class="cmp-side" aria-label="Session ${escape(session.id)}">` +
-		`<div class="cmp-head">${sessionHead(session, links, live, where, 'h2')}</div>` +
+		`<div class="cmp-head">${sessionHead(session, links, live, where, passages.env, 'h2')}</div>` +
 		`<p class="more"><a class="open" href="/sessions/${session.id}">Open this Session on its own</a></p>` +
 		`<div class="cmp-scroll" role="region" aria-label="Transcript of Session ${escape(session.id)}" tabindex="0">` +
 		compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id) +
@@ -3571,7 +3578,7 @@ export function sessionUpdate(
 	}
 	const live = followed.state === 'going';
 	return {
-		head: sessionHead(followed.session, links, live, where, 'h1', actions),
+		head: sessionHead(followed.session, links, live, where, passages.env, 'h1', actions),
 		view: sessionView(followed.session, passages, book),
 		done: !live
 	};

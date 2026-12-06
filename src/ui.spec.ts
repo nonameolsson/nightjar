@@ -65,7 +65,7 @@ beforeEach(() => {
 	alive = true;
 });
 const open = async () => {
-	ui = await startUi({ root, port: 0, now: () => at, alive: () => alive });
+	ui = await startUi({ root, port: 0, now: () => at, alive: () => alive, env: {} });
 	return ui;
 };
 const get = async (path: string, method = 'GET') => {
@@ -714,7 +714,15 @@ describe('nightjar ui reads the Tracker', () => {
 		};
 	};
 	const openOn = async (tracker: () => Promise<Upcoming>) => {
-		ui = await startUi({ root, port: 0, now: () => at, alive: () => alive, tracker, every });
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			tracker,
+			every,
+			env: {}
+		});
 		return ui;
 	};
 	const page = async () => (await get('/')).text;
@@ -957,7 +965,7 @@ describe('nightjar ui reads the Tracker', () => {
 	});
 
 	it('says its read has ended at once when it has no Tracker', async () => {
-		ui = await startUi({ root, port: 0, now: () => at, alive: () => alive });
+		ui = await startUi({ root, port: 0, now: () => at, alive: () => alive, env: {} });
 		await ui.trackerRead();
 	});
 
@@ -1068,7 +1076,8 @@ describe('nightjar ui reads the Tracker', () => {
 				alive: () => alive,
 				tracker: listsFrom(page, () => at),
 				feature: detailFrom(page),
-				every
+				every,
+				env: {}
 			});
 			return ui;
 		};
@@ -3751,6 +3760,22 @@ describe('nightjar ui Session page', () => {
 		expect(rendered('sess-2')).not.toContain('<dt>Refused</dt>');
 	});
 
+	it('hides a secret in a refused tool call with the environment its Passages are read with', () => {
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ refused: [`Bash: curl ${token} my-own-deploy-secret`] });
+		const found = readSession(root, 'sess-1');
+		if (found === null) throw new Error('no transcript for sess-1');
+		const page = sessionPage(found, NO_LINKS, {
+			passages: { env: { DEPLOY_TOKEN: 'my-own-deploy-secret' }, check: [] }
+		});
+		expect(page).toContain(
+			'<dt>Refused</dt><dd><code>Bash: curl [secret hidden: a GitHub token] [secret hidden: $DEPLOY_TOKEN]</code>'
+		);
+		expect(page).not.toContain(token);
+		expect(page).not.toContain('my-own-deploy-secret');
+	});
+
 	it("tags a tool call the transcript's result line lists as refused, and no other", () => {
 		transcript('sess-1', [
 			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } }),
@@ -4275,6 +4300,26 @@ describe('nightjar ui Session page', () => {
 		// the transcript on disk is as the Coding agent wrote it
 		expect(readFileSync(file, 'utf8')).toBe(before);
 		expect(before).toContain(token);
+	});
+
+	it('hides a secret in a refused Tool call of the header as the timeline hides it', async () => {
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		const own = 'my-own-deploy-secret';
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ step: 'build', outcome: 'built', refused: [`Bash: curl ${token} ${own}`] });
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: { DEPLOY_TOKEN: own }
+		});
+		const page = (await get('/sessions/sess-1')).text;
+		expect(page).not.toContain(token);
+		expect(page).not.toContain(own);
+		expect(page).toContain(
+			'<dt>Refused</dt><dd><code>Bash: curl [secret hidden: a GitHub token] [secret hidden: $DEPLOY_TOKEN]</code>'
+		);
 	});
 
 	it('shows an edit as its diff in the pane, one for each edit of a MultiEdit, and a write as added lines', async () => {
