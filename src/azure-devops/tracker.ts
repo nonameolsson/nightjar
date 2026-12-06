@@ -10,6 +10,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	Standing,
 	Sweep,
@@ -20,15 +21,18 @@ import type {
 	Tracker
 } from '../tracker.js';
 import {
+	oldestFirst,
 	sourcedFrom,
 	statusNoteOf,
 	waitingFrom,
 	type SourcedFeature,
+	type WaitingExploration,
 	type WaitingFeature
 } from '../tracker.js';
 import { reposOf } from '../repo-line.js';
 import { markerSearch } from '../template.js';
 import { AzureDevOpsFailure, type AzureDevOpsApi } from './api.js';
+import { referencesIn } from './references.js';
 import { plainText } from './text.js';
 import { AzureTrust, IdentityRefSchema, same } from './trust.js';
 
@@ -115,11 +119,16 @@ const tagsOf = (item: Item): string[] =>
 		.filter((t) => t !== '');
 
 // The id a link names, from its address .../_apis/wit/workItems/<id>.
-const linked = (item: Item, rel: string): number[] =>
+const linksWhere = (item: Item, wanted: (rel: string) => boolean): number[] =>
 	(item.relations ?? []).flatMap((r) => {
-		const id = r.rel === rel ? /\/workItems\/(\d+)$/i.exec(r.url)?.[1] : undefined;
+		const id = wanted(r.rel) ? /\/workItems\/(\d+)$/i.exec(r.url)?.[1] : undefined;
 		return id === undefined ? [] : [Number(id)];
 	});
+
+const linked = (item: Item, rel: string): number[] => linksWhere(item, (r) => r === rel);
+
+// How many references are tried for each one asked for, so unreadable ones cost a bounded number of reads.
+const REFERENCE_TRIES = 4;
 
 // A team's process ranks its backlog by one of these; an item no one has ordered has neither.
 const RANKS = ['Microsoft.VSTS.Common.StackRank', 'Microsoft.VSTS.Common.BacklogPriority'];
@@ -247,13 +256,44 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		};
 	}
 
-	// Every work item of `featureType` assigned to `person`, open or closed, with its fields and links; `more` adds WIQL clauses.
-	private async assignedItems(person: string, what: string, more: string): Promise<Item[]> {
+	// The open work items assigned to `person` that carry the explore Signal and not the working Signal, oldest first. Any type will do: a Feature is explored as any work item is.
+	async explorations(person: string): Promise<WaitingExploration[]> {
+		const items = await this.assignedItems(
+			person,
+			`find the work items to explore, assigned with ${this.names.explore}`,
+			` AND [System.Tags] CONTAINS ${quoted(this.names.explore)}`,
+			false
+		);
+		return oldestFirst(
+			items
+				.filter((i) => {
+					const signals = this.signalsOf(i);
+					return (
+						i.fields[CLOSED_DATE] === undefined &&
+						signals.includes('explore') &&
+						!signals.includes('working')
+					);
+				})
+				.map((i) => ({
+					id: String(i.id),
+					title: text(i.fields['System.Title']),
+					createdAt: text(i.fields['System.CreatedDate'])
+				}))
+		);
+	}
+
+	// Every work item assigned to `person`, open or closed, with its fields and links: of `featureType` unless `onlyFeatures` is false; `more` adds WIQL clauses.
+	private async assignedItems(
+		person: string,
+		what: string,
+		more: string,
+		onlyFeatures = true
+	): Promise<Item[]> {
 		// @Me matches the signed-in person however the directory spells their name
 		const assignee = same(person, await this.me()) ? '@Me' : quoted(person);
 		const query =
 			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
-			` AND [System.WorkItemType] = ${quoted(this.settings.featureType)}` +
+			(onlyFeatures ? ` AND [System.WorkItemType] = ${quoted(this.settings.featureType)}` : '') +
 			` AND [System.AssignedTo] = ${assignee}` +
 			more +
 			' ORDER BY [System.Id]';
@@ -397,6 +437,39 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			});
 		}
 		return comments;
+	}
+
+	// The work items the item links to (all but its children, which a Feature has by the dozen) and those its description and comments refer to as `AB#12`, `#12` or a link, each read with its comments: the links first, then the texts, in the order they appear. Only these are read: what they refer to is not followed. A reference Azure DevOps gives no work item for is skipped, and the tries are capped, as anyone may write a thousand references.
+	async referenced(id: ItemId, max: number): Promise<ReferencedItem[]> {
+		const n = workItem(id);
+		const subject = await this.item(n);
+		const texts = [this.body(subject), ...(await this.comments(id)).map((c) => c.body)];
+		const candidates = [
+			...new Set([
+				...linksWhere(subject, (rel) => rel !== CHILD),
+				...texts.flatMap((t) => referencesIn(t, this.api.organization).map(Number))
+			])
+		]
+			.filter((ref) => ref !== n)
+			.slice(0, max * REFERENCE_TRIES);
+		if (candidates.length === 0) return [];
+		const found: ReferencedItem[] = [];
+		// one read for all of them, kept in the order they were referred to: an item Azure DevOps cannot show is left out, and the next takes its place
+		const read = new Map((await this.items(candidates, true)).map((i) => [i.id, i]));
+		for (const item of candidates.flatMap((ref) => read.get(ref) ?? [])) {
+			if (found.length >= max) break;
+			try {
+				found.push({
+					id: String(item.id),
+					title: text(item.fields['System.Title']),
+					body: this.body(item),
+					comments: await this.comments(String(item.id))
+				});
+			} catch {
+				// one whose comments cannot be read is left out too
+			}
+		}
+		return found;
 	}
 
 	trusts(person: string): Promise<boolean> {

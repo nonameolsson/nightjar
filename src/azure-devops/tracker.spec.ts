@@ -375,3 +375,130 @@ describe('AzureBoardsTracker', () => {
 		});
 	});
 });
+
+describe('AzureBoardsTracker explorations', () => {
+	it('shows the explore Signal as a tag, set and cleared as the other Signals are', async () => {
+		const { ado, tracker } = setUp();
+		const bug = ado.workItem({ type: 'Bug', title: 'Slow', assignedTo: ANN, tags: ['perf'] });
+		await tracker.addSignal(String(bug), 'explore');
+		expect(ado.tagsOf(bug)).toEqual(['perf', DEFAULT_SIGNAL_NAMES.explore]);
+		expect((await tracker.standing(String(bug))).signals).toEqual(['explore']);
+		await tracker.removeSignal(String(bug), 'explore');
+		expect(ado.tagsOf(bug)).toEqual(['perf']);
+	});
+
+	it('explores a work item of any type, not only the type that plays the Feature', async () => {
+		const { ado, tracker } = setUp();
+		const tagged = { assignedTo: ANN, tags: [DEFAULT_SIGNAL_NAMES.explore] };
+		const bug = ado.workItem({ type: 'Bug', title: 'A bug', ...tagged });
+		const task = ado.workItem({ type: 'Task', title: 'A task', ...tagged });
+		const pbi = ado.workItem({ type: 'Product Backlog Item', title: 'A PBI', ...tagged });
+		expect((await tracker.explorations(ANN)).map((e) => e.id)).toEqual(
+			[bug, task, pbi].map(String)
+		);
+	});
+
+	it('asks for the assigned items that carry the tag the name in factory.json gives', async () => {
+		const { ado, tracker } = setUp();
+		await tracker.explorations(ANN);
+		const query = JSON.stringify(ado.asked.at(-1)?.body);
+		expect(query).toContain(`[System.Tags] CONTAINS '${DEFAULT_SIGNAL_NAMES.explore}'`);
+		expect(query).toContain('[System.AssignedTo] = @Me');
+		expect(query).not.toContain('WorkItemType');
+	});
+
+	it('gives each its id, title and creation time, with the oldest first', async () => {
+		const { ado, tracker } = setUp();
+		const tagged = { type: 'Bug', assignedTo: ANN, tags: [DEFAULT_SIGNAL_NAMES.explore] };
+		const first = ado.workItem({ ...tagged, title: 'First' });
+		const second = ado.workItem({ ...tagged, title: 'Second' });
+		const found = await tracker.explorations(ANN);
+		expect(found.map(({ id, title }) => ({ id, title }))).toEqual([
+			{ id: String(first), title: 'First' },
+			{ id: String(second), title: 'Second' }
+		]);
+		expect(found.every((e) => !Number.isNaN(Date.parse(e.createdAt)))).toBe(true);
+	});
+});
+
+describe('AzureBoardsTracker referenced', () => {
+	const EDIT = 'https://dev.azure.com/contoso/Fabrikam/_workitems/edit';
+
+	// work item 1 is the subject, with the description given; items 2 to 7 follow
+	function world(subject: string) {
+		const { ado, tracker } = setUp();
+		ado.workItem({ type: 'Bug', title: 'Subject', description: subject });
+		for (let n = 2; n <= 7; n += 1) {
+			ado.workItem({ type: 'Bug', title: `Item ${String(n)}`, description: `Body ${String(n)}` });
+		}
+		// the ids of the work items read, in one call or more
+		const read = () =>
+			ado.asked.flatMap((c) => {
+				const ids = /\/workitems\?ids=([\d,]+)/i.exec(c.url)?.[1];
+				return ids === undefined ? [] : ids.split(',').map(Number);
+			});
+		return { ado, tracker, read };
+	}
+
+	it('reads each work item the description names, as AB#N, #N or a link of this organization', async () => {
+		const { tracker } = world(
+			`See AB#2, #3, ${EDIT}/4 and https://dev.azure.com/other/Fabrikam/_workitems/edit/5.`
+		);
+		expect((await tracker.referenced('1', 5)).map((r) => r.id)).toEqual(['2', '3', '4']);
+	});
+
+	it('reads a mention in a comment the web editor wrote as HTML', async () => {
+		const { ado, tracker } = world('Nothing here.');
+		ado.say(1, ANN, `<div>See <a href="${EDIT}/3" data-vss-mention="version:2.0,3">#3</a>.</div>`, {
+			html: true
+		});
+		expect((await tracker.referenced('1', 5)).map((r) => r.id)).toEqual(['3']);
+	});
+
+	it("reads the work items it links to, but not its children, before the texts' references", async () => {
+		const { ado, tracker } = world('Mentions #7.');
+		ado.relate(1, 4);
+		ado.addChild(1, 2);
+		ado.precede(3, 1);
+		ado.say(1, ANN, 'Also #5.');
+		expect((await tracker.referenced('1', 5)).map((r) => r.id)).toEqual(['4', '3', '7', '5']);
+	});
+
+	it('gives each its title, description and every comment, trusted or not', async () => {
+		const { ado, tracker } = world('See #2.');
+		ado.say(2, ANN, 'First.');
+		ado.say(2, 'stranger@contoso.com', 'Second.');
+		const [got] = await tracker.referenced('1', 5);
+		expect([got?.id, got?.title, got?.body]).toEqual(['2', 'Item 2', 'Body 2']);
+		expect(got?.comments.map((c) => [c.author, c.body, c.trusted])).toEqual([
+			[ANN, 'First.', true],
+			['stranger@contoso.com', 'Second.', false]
+		]);
+	});
+
+	it('reads at most as many as asked for, and follows no reference of what it reads', async () => {
+		const { ado, tracker } = world('See #2 #3 #4 #5 #6 #7.');
+		ado.say(2, ANN, 'Also #1 and #7.');
+		expect((await tracker.referenced('1', 2)).map((r) => r.id)).toEqual(['2', '3']);
+	});
+
+	it('skips a reference Azure DevOps gives no work item for, and reads the next in its place', async () => {
+		const { tracker } = world('See #99, #2 and #3.');
+		expect((await tracker.referenced('1', 2)).map((r) => r.id)).toEqual(['2', '3']);
+	});
+
+	it('tries only a few unreadable references for each one asked for', async () => {
+		const missing = Array.from({ length: 30 }, (_, i) => `#${String(100 + i)}`).join(' ');
+		const { tracker, read } = world(`${missing} #2`);
+		expect(await tracker.referenced('1', 2)).toEqual([]);
+		// the subject, then 2 * 4 tries
+		expect(read()).toHaveLength(1 + 8);
+	});
+
+	it('gives nothing for a work item that refers to nothing, and fails for one it cannot read', async () => {
+		const { tracker } = world('Nothing to see.');
+		expect(await tracker.referenced('1', 5)).toEqual([]);
+		await expect(tracker.referenced('77', 5)).rejects.toThrow();
+		await expect(tracker.referenced('PROJ-1', 5)).rejects.toThrow();
+	});
+});

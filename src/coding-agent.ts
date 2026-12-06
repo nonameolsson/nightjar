@@ -8,6 +8,7 @@ import { QUICK_ROUNDS } from './config.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	EXPLORE_SCHEMA,
 	FEEDBACK_SCHEMA,
 	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
@@ -18,6 +19,8 @@ import {
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
+	explorePrompt,
+	type EarlierWriteUp,
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
@@ -27,6 +30,7 @@ import {
 	quickPrompt,
 	readBuildAnswer,
 	readConflictsAnswer,
+	readExploreAnswer,
 	readFeedbackAnswer,
 	readJudgeAnswer,
 	readPreflightAnswer,
@@ -41,6 +45,7 @@ import {
 	standardsPrompt,
 	stepPrompt,
 	stepRoundPrompt,
+	type ExploreAnswer,
 	type FeedbackItem,
 	type JudgedTake,
 	type OnBase,
@@ -66,7 +71,7 @@ import {
 } from './settings.js';
 import { sessionFactsOf, type ModelUsage } from './spend.js';
 import { ticketSettings } from './ticket-contract.js';
-import type { Comment, Feature, Ticket } from './tracker.js';
+import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 import type { StepConfig, WorkflowConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
 
@@ -284,6 +289,28 @@ export interface RetroRequest {
 	readonly more: number;
 }
 
+// An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
+export interface ExploreRequest {
+	readonly kind: 'explore';
+	readonly sessionId: string;
+	readonly folder: string;
+	// the ref the worktree was made at, such as origin/main
+	readonly base: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	readonly issue: Feature;
+	// every comment on the issue, trusted or not: the prompt marks them all as untrusted data
+	readonly comments: readonly Comment[];
+	// the items the body and comments refer to, read by the Tracker: the agent has no network. Empty when the Tracker cannot read them.
+	readonly referenced: readonly ReferencedItem[];
+	// Nightjar's own earlier write-up of this issue, when there is one. It is not among `comments`; `seen` is how many of them came before it, so the rest are new.
+	readonly earlier?: EarlierWriteUp;
+	// factory.json's setup, which ran in the worktree before the Session
+	readonly setupCommand?: string;
+	// factory.json's explore.serve, running in the worktree: the Session may reach localhost
+	readonly serve?: string;
+}
+
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
@@ -385,6 +412,11 @@ export type RetroOutcome = Outcome<
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
 
+export type ExploreOutcome = Outcome<{
+	readonly kind: 'explored';
+	readonly answer: ExploreAnswer;
+}>;
+
 export interface CodingAgent {
 	build(req: BuildRequest): Promise<BuildOutcome>;
 	fix(req: FixRequest): Promise<FixOutcome>;
@@ -396,6 +428,7 @@ export interface CodingAgent {
 	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
+	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
 const API_KEY_PAUSE =
@@ -872,6 +905,40 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// An Exploration runs as a build does, with its tools and the repo's allowedCommands in the sandbox, on the build's defaults; with a serve command running, its commands reach localhost and nothing else.
+	const explore = (req: ExploreRequest) =>
+		outcomeOf(
+			request(
+				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+				{
+					prompt: explorePrompt({
+						issue: req.issue,
+						comments: req.comments,
+						referenced: req.referenced,
+						...(req.earlier === undefined ? {} : { earlier: req.earlier }),
+						allowed: setup.allowedCommands,
+						check: setup.check,
+						base: req.base,
+						...(setup.rules === undefined ? {} : { rules: setup.rules }),
+						...(req.setupCommand === undefined ? {} : { setup: req.setupCommand }),
+						...(req.serve === undefined ? {} : { serve: req.serve })
+					}),
+					sessionId: req.sessionId,
+					schema: EXPLORE_SCHEMA,
+					settings: buildSettings(
+						setup.allowedCommands,
+						req.serve === undefined ? {} : { localNetwork: true }
+					),
+					minutes: req.minutes,
+					...pick()
+				}
+			),
+			(output) => {
+				const answer = readExploreAnswer(output);
+				return answer === null ? null : { kind: 'explored' as const, answer };
+			}
+		);
+
 	return {
 		build,
 		fix,
@@ -882,6 +949,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		judge,
 		preflight,
 		retro,
+		explore,
 		review: async (req) => {
 			const ask = (prompt: string, spec = false) =>
 				outcomeOf(

@@ -66,7 +66,8 @@ const STEP_WORDS = {
 	feedback: 'Feedback rounds',
 	reviewRound: 'Review rounds',
 	preflight: 'Preflight',
-	retro: 'Retros'
+	retro: 'Retros',
+	explore: 'Explorations'
 } as const satisfies Readonly<Record<Entry['step'], string>>;
 
 // Each kind of Lost or reworked: its name, what one of it is called, and the change it points at.

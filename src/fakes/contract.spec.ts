@@ -4,12 +4,14 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	explorationsContract,
 	commitChecksContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	referencedContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
@@ -54,11 +56,19 @@ describe('FakeTracker meets the statusNote contract', () => {
 	for (const c of statusNoteContract) it(c.name, () => c.run(fakeTrackerHarness));
 });
 
+describe('FakeTracker meets the referenced contract', () => {
+	for (const c of referencedContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
+describe('FakeTracker meets the explorations contract', () => {
+	for (const c of explorationsContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
 describe('FakeTracker meets the closeFeature contract', () => {
 	for (const c of closeFeatureContract) it(c.name, () => c.run(fakeTrackerHarness));
 });
 
-describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, featuresFrom, assign, ticketCounts, shelf, statusNote and closeFeature contracts', () => {
+describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, featuresFrom, assign, ticketCounts, shelf, statusNote, referenced, explorations and closeFeature contracts', () => {
 	const keyed = keyedTrackerHarness('PROJ-');
 	for (const c of [
 		...trackerContract,
@@ -69,6 +79,8 @@ describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, fe
 		...ticketCountsContract,
 		...shelfContract,
 		...statusNoteContract,
+		...referencedContract,
+		...explorationsContract,
 		...closeFeatureContract
 	]) {
 		it(c.name, () => c.run(keyed));
