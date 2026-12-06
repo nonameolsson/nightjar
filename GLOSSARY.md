@@ -32,7 +32,7 @@ _Avoid_: decision, judgement call, note, caveat
 
 **Take**:
 One build of a Ticket among several from the same commit, each a build Session and its fix rounds, kept on a side branch of its own. A Ticket asks for them with its `**Takes:**` line; the green Take that wins the pick (docs/adr/0027) becomes the Ticket's commit, and each other Take stays on its side branch. Among two or more green Takes the judge picks: one read-only Session, run as the Review is, that sees each green Take only as its diff and names the winner with its reason; when it gives no such answer, a fixed rule picks.
-_Avoid_: attempt (a failed build's side branch), try (a retry after a passing fault), retry (a Fleet action), rival, candidate
+_Avoid_: attempt (a failed build's side branch), Try (one Session after a Passing fault), retry (a Fleet action), rival, candidate
 
 **Build order**:
 The order a Feature's Tickets are built in: their blocking links, then the Feature's own child order.
@@ -264,6 +264,10 @@ _Avoid_: bot, AI, model, worker
 One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job, trace
 
+**Passing fault**:
+How a Session ends when the fault says nothing of its work: the model overloaded, a server error or a network fault on the way to it, or the Coding agent failing to start. The work gets another **Try**, a Session of its own, from the same starting point after a wait, three Tries in all while its money and minutes allow; a Session that ran out of money, or failed any other way, gets none.
+_Avoid_: passing failure, passing reason, transient error, retry
+
 **Helper**:
 A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review and the Retro.
 _Avoid_: agent, subagent, worker, sub-session
@@ -285,7 +289,7 @@ The repo a run is started in, whose `factory.json` gives the run its Tracker, it
 _Avoid_: main repo, root repo, primary repo
 
 **Build**:
-One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Handed back (it ended with needs info or needs a person), Draft opened, Failed or Stopped; whether the draft was merged is the Feature's Standing, not the Build's. A Feature has many Builds over its life, counted per repo. Not the run, which is the `nightjar` process that holds the Slots.
+One piece of a run's work on one Feature in one repo, in one Slot: its build from the Go, or a Pull-check fix, Conflict fix or Feedback round the run starts on its own. Its kind is what started it, so a Feedback round inside a build from the Go is part of that Build. Its Sessions and the decisions between them are in the Feature's Logbook. It is Queued, Building, Draft opened, Handed back (it ended with needs info or needs a person, or a person pushed to its branch first), Failed, Stopped (a person stopped it, from the Fleet or the terminal, and nothing else) or Paused (a Pause ended it); whether the draft was merged is the Feature's Standing, not the Build's. Throwing away a Ticket's or a round's work never ends a Build by itself. When more than one thing ends it, a fault makes it Failed, then a Stop makes it Stopped, then the last of the others counts. A Build that started and never ended, with no live process holding it, is Failed until a run takes in its Stranded Feature, which makes it Handed back. A Feature has many Builds over its life, counted per repo. Not the run, which is the `nightjar` process that holds the Slots.
 _Avoid_: run, attempt, job, agent run, retry
 
 **Stuck**:

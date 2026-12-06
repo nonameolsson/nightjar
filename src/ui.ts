@@ -186,6 +186,8 @@ export interface UiOptions {
 	// the repo root, whose .factory/ the page reads
 	readonly root: string;
 	readonly port: number;
+	// one extra DNS name the page answers to, for a proxy that carries a private network to it (docs/adr/0031); the page still listens on 127.0.0.1 only
+	readonly allowHost?: string;
 	readonly now?: () => Date;
 	// whether a pid is alive; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
@@ -3764,9 +3766,14 @@ function featureId(raw: string): string | null {
 	return /^[^\u0000-\u001f\u007f]{1,128}$/.test(id) ? id : null;
 }
 
-// The Host header must name this machine, or a DNS name rebound to 127.0.0.1 could read the page from another site.
-const hostOk = (host: string | undefined, port: number) =>
-	host === `127.0.0.1:${String(port)}` || host === `localhost:${String(port)}`;
+// The Host header must name this machine, or a DNS name rebound to 127.0.0.1 could read the page from another site. `allowHost` is the one extra name the person typed (docs/adr/0031), with or without the proxy's port.
+const hostOk = (host: string | undefined, port: number, allowHost?: string) =>
+	host === `127.0.0.1:${String(port)}` ||
+	host === `localhost:${String(port)}` ||
+	(allowHost !== undefined &&
+		host !== undefined &&
+		(host === allowHost ||
+			(host.startsWith(`${allowHost}:`) && /^\d{1,5}$/.test(host.slice(allowHost.length + 1)))));
 
 // A request's path and query, read against this machine as the Host check has made sure it is; a target that does not read is no path the page serves.
 const urlOf = (url: string | undefined) => {
@@ -4064,7 +4071,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			res.end(JSON.stringify(body));
 		};
 		const id = featureId(encodeURIComponent(searchOf(req.url).get('feature') ?? ''));
-		if (fromAnotherSite(req.headers, port)) {
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
 			say(403, { ok: false, why: 'the request came from another site' });
 		} else if (action === 'stop') {
 			if (id === null) {
@@ -4118,7 +4125,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const server = createServer((req, res) => {
 		const { port } = server.address() as AddressInfo;
 		const action = req.method === 'POST' ? actionOf(pathOf(req.url)) : null;
-		if (!hostOk(req.headers.host, port)) {
+		if (!hostOk(req.headers.host, port, o.allowHost)) {
 			res.writeHead(403).end();
 		} else if (action !== null) {
 			answerAction(req, res, action, port);
