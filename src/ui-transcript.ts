@@ -23,11 +23,12 @@ const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 
 export const passagesText = (n: number) => count(n, 'Passage', 'Passages');
 export const callsText = (n: number) => count(n, 'Tool call', 'Tool calls');
 
-// How a Tool call came out.
+// How a Tool call came out; a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed.
 export const cameOut = (call: ToolCall) =>
-	call.failed
+	(call.failed
 		? '<span class="tx-came failed"><i class="tx-fail"></i>failed</span>'
-		: '<span class="tx-came">done</span>';
+		: '<span class="tx-came">done</span>') +
+	(call.refused === true ? '<span class="tx-refused">refused</span>' : '');
 
 // The tools whose call changes a file in the worktree, as the Logbook's summary marks them.
 const CHANGING_KINDS = new Set(['edit', 'write']);

@@ -3,6 +3,7 @@ import { relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { Env } from './git.js';
 import { lineDiff, type DiffLine } from './line-diff.js';
+import { refusedIds } from './session-render.js';
 import { elapsed, idText, tokens as tokenCount } from './view-text.js';
 
 export type CallKind =
@@ -40,6 +41,8 @@ export interface ToolCall {
 	readonly thinking: string;
 	// the tool result's error flag: the Tool call failed
 	readonly failed: boolean;
+	// a Tool call the Session's settings refused, as the Transcript's closing `result` line lists it in `permission_denials`; absent otherwise, and while the Session runs
+	readonly refused?: true;
 	readonly durationMs?: number;
 	readonly tokens?: Tokens;
 	// what an Edit, a MultiEdit (one change per edit, in order) or a Write changed, from the call's own text; a Write has only added lines, as what the file held before is not recorded. Absent for any other Tool call, and for an edit whose input has no text to compare.
@@ -514,6 +517,7 @@ interface CallDraft {
 	result: string;
 	thinking: string;
 	failed: boolean;
+	refused?: true;
 	durationMs?: number;
 	tokens?: Tokens;
 	diff?: readonly CallDiff[];
@@ -655,6 +659,10 @@ export function sessionPassages(
 		}
 	});
 
+	for (const id of refusedIds(lines)) {
+		const call = byCall.get(id);
+		if (call !== undefined) call.refused = true;
+	}
 	const loops = findLoops(calls);
 	return {
 		resumes: Array.from({ length: resumes }, (_, i) => ({ n: i + 1 })),
@@ -728,7 +736,11 @@ const part = (name: string, body: string) => `${name}:\n${body === '' ? '(nothin
 // A Tool call as plain text, to paste into an issue or a review where a link to this machine would not open. Its fields are hidden already, so the text holds no secret the page would not show.
 export function callText(call: ToolCall, about: About): string {
 	const what = call.kind === 'other' ? call.tool : `${call.kind} (${call.tool})`;
-	const facts = [call.failed ? 'failed' : 'done', spentText(call)]
+	const facts = [
+		call.failed ? 'failed' : 'done',
+		call.refused === true ? 'refused' : '',
+		spentText(call)
+	]
 		.filter((f) => f !== '')
 		.join(' · ');
 	const result = call.result === '' ? 'Nothing came back.' : call.result;

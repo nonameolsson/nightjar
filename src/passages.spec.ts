@@ -126,6 +126,34 @@ describe('sessionPassages', () => {
 		).toEqual([expect.objectContaining({ kind: 'check' })]);
 	});
 
+	it("marks a Tool call the Session's settings refused, as the closing result line lists it", () => {
+		const calls = callsOf([
+			assistant([tool('a', 'Bash', { command: 'npm test -- src/x.spec.ts' })]),
+			user([
+				result(
+					'a',
+					"Claude requested permissions to use Bash, but you haven't granted it yet.",
+					true
+				)
+			]),
+			assistant([tool('b', 'Bash', { command: 'npm test' })]),
+			user([result('b', 'ok')]),
+			JSON.stringify({
+				type: 'result',
+				permission_denials: [{ tool_name: 'Bash', tool_use_id: 'a', tool_input: {} }]
+			})
+		]);
+		expect(calls.map((c) => [c.n, c.failed, c.refused])).toEqual([
+			[1, true, true],
+			[2, false, undefined]
+		]);
+		const [first] = calls;
+		if (first === undefined) throw new Error('no Tool call');
+		expect(callText(first, { session: 's-1', feature: null, ticket: null })).toContain(
+			'failed · refused'
+		);
+	});
+
 	it('takes the error flag from the tool result', () => {
 		const calls = callsOf([
 			assistant([tool('a', 'Bash', { command: 'false' }), tool('b', 'Read', { file_path: 'x' })]),

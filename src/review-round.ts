@@ -1,7 +1,7 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer.
 import type { CodingAgent } from './coding-agent.js';
 import type { Declined, Review } from './prompt.js';
-import { modelsOf, type Allowance, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import type { Worktree } from './worktree.js';
@@ -70,7 +70,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			step: 'reviewRound',
 			session: got.sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got),
+			...sessionFactsOf(got),
 			outcome,
 			...extra
 		});

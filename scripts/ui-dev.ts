@@ -182,9 +182,11 @@ const ran = (
 	costUsd: number,
 	outcome: string,
 	failure?: Entry['failure'],
-	axis?: Entry['axis']
+	axis?: Entry['axis'],
+	refused?: Entry['refused']
 ) =>
 	record(ledger, {
+		...(refused === undefined ? {} : { refused }),
 		models: models(costUsd),
 		at: ago(minutes),
 		repo: 'o/app',
@@ -213,7 +215,9 @@ ran('270', 47, '1', 'fix', 's-270-1', 0.5, 'round 3 gave up', 'lasting');
 ran('271', 140, '1', 'build', 's-271-1a', 0.3, 'failed: overloaded', 'passing');
 ran('271', 135, '1', 'build', 's-271-1', 1.6, 'built');
 ran('271', 132, '1', 'fix', 's-271-1', 0.5, 'round 1');
-ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built');
+ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built', undefined, undefined, [
+	'Bash: npm test -- src/bulk-form.spec.ts'
+]);
 ran('271', 117, null, 'step', 's-271-polish-1', 0.6, 'Polish: round 1');
 ran('271', 114, null, 'step', 's-271-polish-2', 0.6, 'Polish: round 2');
 ran('271', 110, null, 'review', 's-271-r1', 0.8, 'changes');
@@ -286,29 +290,28 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed, its fourth that the command failed (left out, output that fails or errs is a failed result). A command `edit <file>` is an Edit of that file. Each list of steps after the id is a process of its own, as a resumed Session's fix rounds are.
-type Step = readonly [string, string, string?, boolean?];
+// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed, its fourth that the command failed (left out, output that fails or errs is a failed result), and a fifth `true` a call the Session's settings refused, which the closing `result` line lists in `permission_denials`. A command `edit <file>` is an Edit of that file. Each list of steps after the id is a process of its own, as a resumed Session's fix rounds are.
+type Step = readonly [string, string, string?, boolean?, boolean?];
 function transcript(id: string, ...rounds: readonly (readonly Step[])[]) {
 	let n = 0;
-	const lines = rounds.flatMap((steps) => [
+	const denials: object[] = [];
+	const lines: object[] = rounds.flatMap((steps) => [
 		...(rounds.length > 1 ? [{ type: 'system', subtype: 'init', cwd: root }] : []),
-		...steps.flatMap(([text, command, output = 'ok', failed]) => {
+		...steps.flatMap(([text, command, output = 'ok', failed, refused = false]) => {
 			n += 1;
-			const callId = `t${String(n)}`;
+			const callId = `${id}-t${String(n)}`;
 			const edit = command.startsWith('edit ') ? command.slice(5) : null;
 			const call =
 				edit === null
 					? { type: 'tool_use', id: callId, name: 'Bash', input: { command } }
 					: { type: 'tool_use', id: callId, name: 'Edit', input: { file_path: edit } };
+			if (refused)
+				denials.push({ tool_name: call.name, tool_use_id: callId, tool_input: call.input });
 			const result = {
 				type: 'tool_result',
 				tool_use_id: callId,
-				content:
-					edit === null
-						? `$ ${command}
-${output}`
-						: output,
-				is_error: failed ?? /FAIL|error|fatal/.test(output)
+				content: edit === null && !refused ? `$ ${command}\n${output}` : output,
+				is_error: refused || (failed ?? /FAIL|error|fatal/.test(output))
 			};
 			return [
 				{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
@@ -317,6 +320,7 @@ ${output}`
 			];
 		})
 	]);
+	if (denials.length > 0) lines.push({ type: 'result', permission_denials: denials });
 	const text = lines.map((l) => JSON.stringify(l)).join('\n');
 	writeFileSync(join(root, '.factory', 'logs', `${id}.jsonl`), text);
 }
@@ -358,8 +362,16 @@ transcript('s-271-1', [
 	['Running the table specs again.', 'npm test -- table', ' Tests  42 passed'],
 	['Committing Ticket 1.', 'git commit -m "Bulk edit: select rows"']
 ]);
+// one call of #271's second Ticket was refused, as `allowedCommands` listed `npm test` alone; its ledger line lists it too
 transcript('s-271-2', [
 	['Adding the bulk edit form.', 'npm run lint'],
+	[
+		'Running the form spec alone.',
+		'npm test -- src/bulk-form.spec.ts',
+		"Claude requested permissions to use Bash, but you haven't granted it yet.",
+		undefined,
+		true
+	],
 	['Lint is clean; running the whole suite.', 'npm test', ' Tests  57 passed (57)']
 ]);
 transcript('s-271-polish-1', [

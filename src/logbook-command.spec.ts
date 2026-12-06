@@ -203,6 +203,20 @@ describe('nightjar logbook FEATURE', () => {
 		);
 	});
 
+	it('prints a line under a Session for each tool call it had refused', async () => {
+		record(ledgerPath(dir), ran(4, { refused: ['Bash: npm test -- src/a.spec.ts', 'Bash: date'] }));
+		record(ledgerPath(dir), ran(6, { step: 'fix', session: 'session-2', outcome: 'round 1' }));
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+		expect(untimed(out.join('\n')).split('\n').slice(2)).toEqual([
+			'<time>  Session session-1: build, Ticket #2, built, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-1.jsonl')}`,
+			'    refused: Bash: npm test -- src/a.spec.ts',
+			'    refused: Bash: date',
+			'<time>  Session session-2: fix round, Ticket #2, round 1, $3.00, 1m 02s',
+			`    transcript: ${join(dir, '.factory', 'logs', 'session-2.jsonl')}`
+		]);
+	});
+
 	it('says a Feature built before the Logbook existed shows its Sessions only', async () => {
 		record(ledgerPath(dir), ran(4, {}));
 		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
@@ -254,6 +268,24 @@ describe('nightjar logbook --session ID', () => {
 			'',
 			'Reading the code',
 			'  Bash: npm test',
+			'  Edit: src/x.ts'
+		]);
+	});
+
+	it("ends a tool call the transcript's result line lists as refused with (refused), and the ledger's refused calls under its line", async () => {
+		transcript('session-1', [
+			assistant({ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'npm test' } }),
+			assistant({ type: 'tool_use', id: 'b', name: 'Edit', input: { file_path: 'src/x.ts' } }),
+			{ type: 'result', permission_denials: [{ tool_name: 'Bash', tool_use_id: 'a' }] }
+		]);
+		record(ledgerPath(dir), ran(4, { refused: ['Bash: npm test'] }));
+		expect(await runNightjar(['logbook', '--session', 'session-1'], host(dir))).toBe(0);
+		expect(untimed(out.join('\n')).split('\n')).toEqual([
+			'Session session-1',
+			'<time>  Feature #1: build, Ticket #2, built, $3.00, 1m 02s',
+			'    refused: Bash: npm test',
+			'',
+			'  Bash: npm test (refused)',
 			'  Edit: src/x.ts'
 		]);
 	});

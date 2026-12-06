@@ -33,6 +33,19 @@ describe('transcriptView', () => {
 		expect(page).not.toContain('tx-pane');
 	});
 
+	it("tags a Tool call the Session's settings refused, on its line and in the pane", () => {
+		const page = drawn([
+			assistant([tool('a', 'Bash', { command: 'npm test -- src/x.spec.ts' })]),
+			user([{ ...result('a', 'not granted'), is_error: true }]),
+			assistant([tool('b', 'Bash', { command: 'ls' })]),
+			user([result('b', 'ok')]),
+			JSON.stringify({ type: 'result', permission_denials: [{ tool_use_id: 'a' }] })
+		]);
+		expect(lineOf(page, 1)).toContain('<span class="tx-refused">refused</span>');
+		expect(detailOf(page, 1)).toContain('<span class="tx-refused">refused</span>');
+		expect(lineOf(page, 2)).not.toContain('tx-refused');
+	});
+
 	it('shows any other call with its input and result as code, named by its tool', () => {
 		const page = drawn([
 			assistant([tool('a', 'TodoWrite', { todos: [{ content: 'a <b>' }] })]),
@@ -245,7 +258,7 @@ describe('transcriptView', () => {
 			);
 			// each Tool call of a loop is marked on its line, in words, and one in two loops names both
 			expect(page).toContain(
-				'<li id="call-1" class="tx-call" data-kind="check" data-failed="true" data-loop="1 2">'
+				'<li id="call-1" class="tx-call" data-kind="command" data-failed="true" data-loop="1 2">'
 			);
 			expect(lineOf(page, 1)).toContain('<span class="tx-loop">loops 1, 2</span>');
 			expect(lineOf(page, 2)).not.toContain('tx-loop');

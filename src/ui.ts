@@ -96,6 +96,7 @@ import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './u
 import { STYLE } from './ui-style.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
+import { requestWake } from './stop-request.js';
 import {
 	actionOf,
 	buildActions,
@@ -104,6 +105,7 @@ import {
 	performAction,
 	stillOffered,
 	stopBuild,
+	wakeRoots,
 	type FleetAction,
 	type SignalAction
 } from './ui-fleet-actions.js';
@@ -3274,7 +3276,14 @@ function runningRun(running: RunningSession, links: Links): string {
 	);
 }
 
-// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was.
+function refusedField(refused: readonly string[] | undefined): string {
+	if (refused === undefined || refused.length === 0) return '';
+	const calls = refused.map((c) => `<code>${escape(c)}</code>`).join(' ');
+	return `<div class="refused"><dt>Refused</dt><dd>${calls}${hint("Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>")}</dd></div>`;
+}
+
+// One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused, what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there.
 function sessionRun(
 	run: SessionView['runs'][number],
 	links: Links,
@@ -3296,6 +3305,7 @@ function sessionRun(
 		headField('Outcome', escape(run.outcome)) +
 		headField('Cost', dollars(run.costUsd)) +
 		(run.durationMs === undefined ? '' : headField('Duration', elapsed(run.durationMs))) +
+		refusedField(run.refused) +
 		'</dl>' +
 		book +
 		'</section>'
@@ -3342,7 +3352,10 @@ function callItem(line: SessionView['lines'][number]): string {
 		const name = toolName(line.text);
 		const rest = line.text.slice(name.length + 2);
 		const change = CHANGING_TOOLS.has(name) ? ' change' : '';
-		return `<li class="call${change}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}</li>`;
+		// a call the Session's settings refused is tagged, so it reads apart from a call that ran and failed
+		const refused = line.refused === true ? ' refused' : '';
+		const tag = line.refused === true ? ' <span class="tag">refused</span>' : '';
+		return `<li class="call${change}${refused}" data-tool="${escape(name)}"><b>${escape(name)}</b>${rest === '' ? '' : ` ${escape(rest)}`}${tag}</li>`;
 	}
 	// a failure that printed nothing has nothing to unfold
 	if (line.text === '')
@@ -3610,6 +3623,7 @@ function logbookSession(
 		field('Outcome', escape(session.outcome)) +
 		field('Cost', dollars(session.costUsd)) +
 		(session.durationMs === undefined ? '' : field('Duration', elapsed(session.durationMs))) +
+		refusedField(session.refused) +
 		`</dl>${shown}</section></li>`
 	);
 }
@@ -4244,6 +4258,19 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.then((writer) => performAction(writer, action, id))
 				.then(
 					() => {
+						// the run that builds in the row's repo looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
+						if (action === 'giveGo') {
+							for (const root of wakeRoots(
+								[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
+								id
+							)) {
+								try {
+									requestWake(root);
+								} catch {
+									// the Go is on the Feature all the same
+								}
+							}
+						}
 						// the Queue and Waiting on you now show the Signal, rather than a minute from now
 						tracker?.refresh();
 						say(200, { ok: true });
