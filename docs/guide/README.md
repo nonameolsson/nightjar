@@ -23,6 +23,7 @@ Nightjar never merges, never closes your issues by hand, and never starts work y
 | [Your first Feature](first-feature.md)   | You want to see one build end to end                  |
 | [Write a Feature](write-a-feature.md)    | You are writing real work for Nightjar                |
 | [Run it](run.md)                         | You want Nightjar to build, and to follow along       |
+| [Phone](phone.md)                        | You want `nightjar ui` on your phone                  |
 | [Configure](configure.md)                | You want to change what `factory.json` says           |
 | [Workflows](workflows.md)                | You want extra Steps in a build, such as a bug repro  |
 | [Join a repo that uses Nightjar](joining.md) | Someone else already set it up                    |

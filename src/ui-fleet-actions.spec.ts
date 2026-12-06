@@ -15,7 +15,7 @@ import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
-import { NOT_OFFERED, STOP_ENDED, wakeRoots } from './ui-fleet-actions.js';
+import { fromAnotherSite, NOT_OFFERED, STOP_ENDED, wakeRoots } from './ui-fleet-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -348,6 +348,25 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			expect(answer.status).toBe(403);
 		}
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
+	});
+
+	it('takes the --allow-host name as this page’s own Origin, and no other, only when it is given', () => {
+		const same = { 'sec-fetch-site': 'same-origin' };
+		const from = (o: string, allow?: string) =>
+			fromAnotherSite({ ...same, origin: o }, 4545, allow);
+		expect(from('https://box.ts.net', 'box.ts.net')).toBe(false);
+		expect(from('https://box.ts.net')).toBe(true);
+		expect(from('http://box.ts.net', 'box.ts.net')).toBe(true);
+		expect(from('https://evil.box.ts.net', 'box.ts.net')).toBe(true);
+		expect(from('https://other.ts.net', 'box.ts.net')).toBe(true);
+		// the name does not loosen Sec-Fetch-Site
+		expect(
+			fromAnotherSite(
+				{ 'sec-fetch-site': 'cross-site', origin: 'https://box.ts.net' },
+				4545,
+				'box.ts.net'
+			)
+		).toBe(true);
 	});
 
 	it('takes a write the page makes itself: its own Origin and a same-origin fetch', async () => {
