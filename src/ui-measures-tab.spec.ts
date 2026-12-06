@@ -727,8 +727,11 @@ describe('measuresTab', () => {
 	it('links how these are counted, beside the period switch, to the guide', () => {
 		const html = measuresTab(view());
 		expect(html).toContain(
-			`<div class="mtools"><a class="ext guide" href="${MEASURES_GUIDE}" target="_blank" rel="noreferrer noopener">How these are counted</a><div class="windows" role="group" aria-label="Period">`
+			`<div class="mtools"><a class="ext guide" href="${MEASURES_GUIDE}" target="_blank" rel="noreferrer noopener">How these are counted</a><span class="keys" aria-hidden="true">Press <kbd>7</kbd>, <kbd>3</kbd> or <kbd>9</kbd></span><div class="windows" role="group" aria-label="Period">`
 		);
+		// the keys the buttons already name to a screen reader, shown to the eye; before the first Session there is no period to pick, so no hint either
+		const first = measuresTab(view({ entries: [], pullStates: null }));
+		expect(first).not.toContain('class="keys"');
 		expect(MEASURES_GUIDE).toMatch(/\/docs\/guide\/run\.md#see-how-the-factory-is-doing$/);
 	});
 
@@ -767,15 +770,16 @@ describe('measuresTab', () => {
 	it('says nothing was lost, or nothing spent, in place of a total of nothing, and says it once', () => {
 		const calm = measuresTab(view({ entries: [line('1', ago(3), 2)], pullStates: null }));
 		expect(calm).toContain('<p><b>Nothing</b> lost or reworked of the $2.00 spent</p>');
-		// a window that lost nothing is not washed in Fault Red
-		expect(calm).toContain('<div class="lead" data-lost="none"><p><b>Nothing</b>');
+		// a window that spent and lost nothing is the factory running clean: washed in Built Green, not Fault Red
+		expect(calm).toContain('<div class="lead" data-lost="clean"><p><b>Nothing</b>');
 		expect(windowOf(calm, 7).match(/lost or reworked/g)).toHaveLength(1);
 		expect(windowOf(calm, 7)).toContain(
 			'<p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p>'
 		);
 		const idle = measuresTab(view({ entries: [line('1', ago(20), 2)], pullStates: null }));
 		expect(idle).toContain('<p>Nothing spent in the last 7 days</p>');
-		expect(idle).toContain('<div class="lead" data-lost="none"><p>Nothing spent');
+		// one that spent nothing has nothing to praise: it stays on Paper Wash
+		expect(idle).toContain('<div class="lead" data-lost="idle"><p>Nothing spent');
 	});
 
 	it('folds the kinds with nothing this time, but something before, into one line', () => {

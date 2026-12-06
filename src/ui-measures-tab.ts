@@ -264,9 +264,10 @@ function leadHtml(w: WindowMeasures): string {
 					said: true,
 					compare: w.compare.lost
 				})}${w.compare.lost.kind === 'compare' ? shareThen : ''}</p>`;
-	// a window that lost nothing is not washed in Fault Red
-	const none = now.sessions === 0 || now.lostUsd === 0 ? ' data-lost="none"' : '';
-	return `<div class="lead"${none}><p>${total}</p>${since}</div>`;
+	// a window that spent and lost nothing ran clean, and says so in Built Green; one that spent nothing has nothing to praise
+	const state =
+		now.sessions === 0 ? ' data-lost="idle"' : now.lostUsd === 0 ? ' data-lost="clean"' : '';
+	return `<div class="lead"${state}><p>${total}</p>${since}</div>`;
 }
 
 const autonomyShare = (a: Autonomy) => (a.kind === 'share' ? a.share : null);
@@ -863,9 +864,10 @@ export function measuresTab(view: MeasuresView | undefined): string {
 	).join('');
 	const empty = windows.every((w) => w.now.sessions === 0 && w.before === null);
 	// before the first Session there is no period to pick, so the switch waits for one
+	// the keys each button names to a screen reader, shown to the eye; hidden from a screen reader, which has them already
 	const periods = empty
 		? ''
-		: `<div class="windows" role="group" aria-label="Period">${switcher}</div>`;
+		: `<span class="keys" aria-hidden="true">Press <kbd>7</kbd>, <kbd>3</kbd> or <kbd>9</kbd></span><div class="windows" role="group" aria-label="Period">${switcher}</div>`;
 	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
 	const read =
 		view.readAt === null ? '' : ` <small>merges read ${clock(view.readAt)}, once an hour</small>`;

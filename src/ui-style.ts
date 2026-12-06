@@ -280,6 +280,9 @@ tr[hidden] { display: none; }
 .mtools { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .mtools .guide { color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .mtools .guide:hover { color: var(--ink); }
+/* the period keys, shown where a keyboard is likely: each a small key cap in the mono that marks what is typed */
+.mtools .keys { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.mtools kbd { background: var(--surface-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; color: var(--ink); display: inline-block; font: 12px/1.4 var(--mono); min-width: 1.6em; padding: 0 4px; text-align: center; }
 .windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: 2px; padding: 2px; }
 .windows button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
 .windows button:hover { color: var(--ink); }
@@ -297,8 +300,10 @@ tr[hidden] { display: none; }
 .lead > p:first-child { font-size: 16px; }
 .lead b { font-weight: 600; }
 .lead > p:first-child > b:first-child { color: var(--fault); display: block; font-size: 32px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 4px; }
-.lead[data-lost] { background: var(--surface-2); border-color: var(--line); }
-.lead[data-lost] > p:first-child > b:first-child { color: var(--ink); }
+/* a window that spent and lost nothing ran clean: Built Green's wash and edge, its Nothing in Built Green; one that spent nothing sits on Paper Wash */
+.lead[data-lost="clean"] { background: color-mix(in oklab, var(--built) var(--wash-strong), var(--bg)); border-color: color-mix(in oklab, var(--built) var(--edge), var(--bg)); }
+.lead[data-lost="clean"] > p:first-child > b:first-child { color: var(--built); }
+.lead[data-lost="idle"] { background: var(--surface-2); border-color: var(--line); }
 .lead .since { margin-top: 6px; }
 .lead .delta { color: var(--ink); font-size: 13px; }
 .lead .since small { color: var(--ink); font-size: 13px; }
@@ -1095,6 +1100,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
+	.mtools .keys { display: none; }
 	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
 	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
 	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
