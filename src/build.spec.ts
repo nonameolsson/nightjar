@@ -1162,6 +1162,18 @@ describe('the Preflight', () => {
 		expect(world.tracker.signalsOf('1')).toEqual(['go']);
 	});
 
+	it('pauses, building nothing and changing no Signal, when its Session is signed out', async () => {
+		const world = makeWorld();
+		const why = "the Sessions' Claude Code login failed to authenticate; sign in again";
+		world.preflightAgent = () => ({ kind: 'paused', why, sessionId: 's-pre', costUsd: 0 });
+		const got = await buildFeature(deps(world), on(world), '1');
+		expect(got).toEqual({ kind: 'paused', why });
+		expect(askedOf(world, 'build')).toEqual([]);
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+		expect(preflights(world).map((e) => e.outcome)).toEqual([`paused: ${why}`]);
+	});
+
 	describe('that gives no answer, logs it and lets the build go on, the pull request and the Status note saying why', () => {
 		// a Preflight Session that fails as `why` says, at a cost of $0.30
 		function failing(why: string, failure: 'budget' | 'lasting') {
@@ -3125,9 +3137,12 @@ describe('a Workflow whose output is a note', () => {
 describe('a Session that cannot go on', () => {
 	const LIMIT_WHY = "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z";
 	const KEY_WHY = 'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
+	const SIGNED_OUT_WHY =
+		"the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`";
 	const cases = [
 		['rate-limited', LIMIT_WHY],
-		['billing an API key', KEY_WHY]
+		['billing an API key', KEY_WHY],
+		['signed out', SIGNED_OUT_WHY]
 	] as const;
 	const paused = (why: string): Ending => ({
 		kind: 'paused',

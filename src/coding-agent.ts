@@ -397,12 +397,32 @@ const API_KEY_PAUSE =
 const limitPause = (resetsAt: number | null) =>
 	`the plan's usage limit was reached${resetsAt ? `; it resets at ${new Date(resetsAt * 1000).toISOString()}` : ''}`;
 
+const SIGNED_OUT_PAUSE = "the Sessions' Claude Code login failed to authenticate";
+
+// How to sign the Sessions in again: under --profile in its folder, which no token reaches (account.ts); otherwise with a login or a token from `claude setup-token`.
+function signedOutPause(env: Env): string {
+	if (env.CLAUDE_CONFIG_DIR !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; sign in again with \`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} claude auth login\``;
+	}
+	if (env.CLAUDE_CODE_OAUTH_TOKEN !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; CLAUDE_CODE_OAUTH_TOKEN was refused: make a new one with \`claude setup-token\`, or unset it and sign in with \`claude auth login\``;
+	}
+	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
+}
+
 // Why a session that could not go on pauses the run.
 const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
 		| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
-) => (result.kind === 'api-key' ? API_KEY_PAUSE : limitPause(result.resetsAt));
+		| { readonly kind: 'signed-out' },
+	env: Env
+) =>
+	result.kind === 'api-key'
+		? API_KEY_PAUSE
+		: result.kind === 'signed-out'
+			? signedOutPause(env)
+			: limitPause(result.resetsAt);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	// A CLI flag, then the work's own setting, then the repo's defaults.
@@ -442,12 +462,16 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
 		if (result.kind === 'day-over') return { kind: 'paused', why: result.why, ...ended };
-		if (result.kind === 'api-key' || result.kind === 'rate-limited') {
+		if (
+			result.kind === 'api-key' ||
+			result.kind === 'rate-limited' ||
+			result.kind === 'signed-out'
+		) {
 			const resets =
 				result.kind === 'rate-limited' && result.resetsAt !== null
 					? { resetsAt: result.resetsAt }
 					: {};
-			return { kind: 'paused', why: pauseWhy(result), ...resets, ...ended };
+			return { kind: 'paused', why: pauseWhy(result, req.env), ...resets, ...ended };
 		}
 		if (result.kind === 'stopped')
 			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };

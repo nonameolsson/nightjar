@@ -666,7 +666,7 @@ nightjar doctor
 | `--parallel N`         | With `--watch` or `--once` only: holds N Slots (1 to 8); beats `parallel`. `doctor` shows the number. |
 | `build <id>`           | Builds that Feature now, by its id on the Tracker (`nightjar build 42`, `#42`, or `nightjar build PROJ-123` from a Tracker module); `build --once` and `build --watch` say the same as `--once` and `--watch`. The bare `nightjar 42` still works. It refuses a Feature not assigned to you, without the Go, or already carrying the working Signal. |
 | `--use-api-key`        | Lets the sessions bill `ANTHROPIC_API_KEY` instead of your Claude plan.                                |
-| `--profile <name>`     | Runs the sessions as that Claude login: `~/.claude-NAME`, a path as the folder itself, or `default` for `~/.claude`. It drops `CLAUDE_CODE_OAUTH_TOKEN`, which would win over the folder. `doctor` and every build name the account, organization, plan and config folder first. |
+| `--profile <name>`     | Runs the sessions as that Claude login: `~/.claude-NAME`, a path as the folder itself, or `default` for `~/.claude`. It drops `CLAUDE_CODE_OAUTH_TOKEN`, which would win over the folder, so a profile's login is renewed with `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. `doctor` and every build name the account, organization, plan and config folder first. |
 | `--model <model>`      | The model of every session, the review's included, over a Ticket's own line and `factory.json`.                               |
 | `--effort <level>`     | The effort of every session, the review's included, over a Ticket's own line and `factory.json`.       |
 
@@ -799,6 +799,14 @@ Built in; only the spend per day is yours to set, as `dailyUsd` in [your config.
 A Ticket still unclear after its question rounds goes to a person.
 
 A Session that fails for a passing reason (`claude` exits with no result and its last line names an overload, a 5xx error or a network fault, or `claude` cannot start) is tried again from the same starting point, after 30 seconds and then after 2 minutes, as long as the Ticket's budget has room for it. Each try is its own line in `.factory/runs.jsonl`. A budget or lasting failure is not retried.
+
+A Session that cannot go on for a reason outside the Feature **pauses** the run instead, and leaves the Signals as they were: the Ticket keeps the ready Signal and the Feature keeps the Go. The terminal and the Feature's Logbook say why it paused. Nightjar pauses on:
+
+- the plan's usage limit, until it resets;
+- a key that would bill per token (`ANTHROPIC_API_KEY` without `--use-api-key`);
+- a Claude login that failed to authenticate: expired, signed out, or a `CLAUDE_CODE_OAUTH_TOKEN` the API refused. Claude Code fails at once, at $0.00. The pause says how to fix it. Sign in again with `claude auth login` (under `--profile`, with `CLAUDE_CONFIG_DIR=<its folder> claude auth login`). For unattended runs, set `CLAUDE_CODE_OAUTH_TOKEN` to a long-lived token from `claude setup-token` ([Keep the login for unattended runs](docs/guide/run.md#keep-the-login-for-unattended-runs)). Then give the run again; a `--watch` run looks again after 30 minutes.
+
+The Preflight pauses the same way. It does not go on to the build as if it had not run.
 
 Also:
 
