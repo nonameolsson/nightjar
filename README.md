@@ -613,7 +613,7 @@ Nightjar builds a Feature that is **assigned to you** and carries the **Go** Sig
 
 1. Write the Feature as an issue, with its spec in the body.
 2. Add its Tickets as **sub-issues**. Each Ticket holds its acceptance criteria in the body.
-3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready (`ready-for-agent` by default) is on it and everything blocking it is closed or already built on the branch.
+3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready (`ready-for-agent` by default) is on it and everything blocking it is closed or already built on the branch. Only a Ticket's links are read: a **blocked by** link on the Feature itself holds nothing back (a Lone issue's does, as it is its own Ticket). When a Feature needs another Feature's work, put the link on the Ticket that needs it.
 4. Optionally, give a Ticket its own model and effort, in lines in the body:
 
    ```
