@@ -1,4 +1,4 @@
-// What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model and effort, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out, but for an effort a ledger line from before it was recorded, which says it is not recorded.
+// What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model and effort, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out, an effort a ledger line from before it was recorded included.
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_EFFORT } from './session.js';
 import type { SessionWhere } from './session-where.js';
@@ -43,16 +43,12 @@ function linksHtml(where: SessionWhere, links: Links): string {
 	return found.length === 0 ? '' : `<p class="more">${found.join(' ')}</p>`;
 }
 
-// The effort the ledger line names; a line from before effort was recorded says so, and a Session with no line yet shows none
+// The effort the ledger line names; a line from before effort was recorded, and a Session with no line yet, show none
 function effortField(effort: SessionWhere['effort']): string {
-	if (effort === null) return '';
+	if (effort === null || effort.value === null) return '';
 	return field(
 		'Effort',
-		effort.value === null
-			? 'not recorded'
-			: effort.value === DEFAULT_EFFORT
-				? "Claude Code's default"
-				: code(effort.value)
+		effort.value === DEFAULT_EFFORT ? "Claude Code's default" : code(effort.value)
 	);
 }
 

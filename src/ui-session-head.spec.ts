@@ -50,12 +50,12 @@ describe('where a Session sits, as the header says it', () => {
 		expect(whereHtml(nothing, links)).toBe('');
 	});
 
-	it('says the effort the ledger line names, Claude Code’s default by name, and that an older line has none', () => {
+	it('says the effort the ledger line names, Claude Code’s default by name, and leaves it out for an older line', () => {
 		const field = (effort: SessionWhere['effort']) =>
 			/<dt>Effort<\/dt><dd>(.*?)<\/dd>/.exec(whereHtml({ ...nothing, effort }, links))?.[1];
 		expect(field({ value: 'high' })).toBe('<code>high</code>');
 		expect(field({ value: 'default' })).toBe("Claude Code's default");
-		expect(field({ value: null })).toBe('not recorded');
+		expect(field({ value: null })).toBeUndefined();
 		expect(field(null)).toBeUndefined();
 	});
 

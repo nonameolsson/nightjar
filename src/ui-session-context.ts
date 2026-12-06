@@ -14,10 +14,10 @@ export function contextHtml(context: SessionContext): string {
 	const { prompt, tools } = context;
 	const head = '<h2 class="part" id="context-h">Context</h2>';
 	if (prompt === null && tools === null)
-		return `<section class="tx-context" aria-labelledby="context-h">${head}<p class="empty">The Transcript holds neither the prompt this Session was given nor its tools.</p></section>`;
+		return `<section class="tx-context" aria-labelledby="context-h">${head}<p class="empty">The starting prompt was not recorded in this Transcript, and it does not name the Session’s tools.</p></section>`;
 	const given =
 		prompt === null
-			? '<p class="empty">The Transcript does not hold its prompt.</p>'
+			? '<p class="empty">The starting prompt was not recorded in this Transcript.</p>'
 			: `<details class="tx-prompt" data-key="context-prompt"><summary>Prompt it was given <small>${lineCount(prompt)}</small></summary><div class="tx-prose" dir="auto">${escape(prompt)}</div></details>`;
 	let allowed: string;
 	if (tools === null) allowed = '<p class="empty">The Transcript does not name its tools.</p>';

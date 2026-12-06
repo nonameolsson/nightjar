@@ -3926,7 +3926,7 @@ describe('nightjar ui Session page', () => {
 			logged({ step: 'build', outcome: 'built' });
 			await open();
 			expect(contextOf((await get('/sessions/sess-1')).text)).toContain(
-				'The Transcript holds neither the prompt this Session was given nor its tools.'
+				'The starting prompt was not recorded in this Transcript, and it does not name the Session’s tools.'
 			);
 		});
 
