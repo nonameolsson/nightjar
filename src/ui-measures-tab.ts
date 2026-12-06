@@ -14,9 +14,12 @@ import {
 	type LostKind,
 	type LostRow,
 	type Money,
+	type NotYours,
 	type SessionsSummary,
-	type WindowMeasures
+	type WindowMeasures,
+	yoursOf
 } from './measures-window.js';
+import type { StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
 import { EXTERNAL, featureHref } from './ui-links.js';
 import type { MeasuresView } from './ui-measures.js';
@@ -132,6 +135,52 @@ const FAILURE_WORDS: Readonly<Record<string, string>> = {
 
 const STATE_WORDS = { failed: 'Failed', handedBack: 'Handed back', stopped: 'Stopped' } as const;
 
+// Why a refused call cannot be added to allowedCommands, as its item says it.
+const DENIED_WORDS: Readonly<Record<StaysDenied, string>> = {
+	network: 'stays denied: network',
+	git: 'stays denied: git writes',
+	tool: 'not a command'
+};
+
+// The commands a row's refused calls name that allowedCommands could allow, each once, as Bash permission patterns; a call cut short is left out, as its pattern would be wrong.
+export function addable(items: readonly LostItem[]): string[] {
+	const found = items.flatMap((i) =>
+		i.denied === undefined && i.text.startsWith('Bash: ') && !i.text.endsWith('…')
+			? [i.text.slice('Bash: '.length)]
+			: []
+	);
+	return [...new Set(found)];
+}
+
+const OUTSIDE = `Nightjar commits and pushes itself, and runs ${code('setup')} outside the sandbox, with the network.`;
+
+// What to change for a row, by what the window shows: Fix rounds in a repo that has a quick command point at its guidance, not at adding one; refused calls offer only the commands allowedCommands can allow, ready to copy into its list.
+function fixOf(row: LostRow, w: WindowMeasures): string {
+	if (row.kind === 'fixRounds' && w.quickCheck)
+		return `The check went red on what a Session built, and the repo's ${code('quickCheck')} already catches the cheap failures before it. What keeps failing the full check belongs in the repo's guidance, where the next Session reads it.`;
+	if (row.kind !== 'refused') return LOST[row.kind].fix;
+	const commands = addable(row.items);
+	const denied = row.items.some((i) => i.denied !== undefined);
+	if (commands.length === 0)
+		return `None of these can be added to ${code('allowedCommands')}: ${OUTSIDE} What Sessions keep reaching for belongs in the repo's guidance.`;
+	const list = commands.map((c) => JSON.stringify(c)).join(', ');
+	return `Add the commands Sessions need to ${code('allowedCommands')} in factory.json: <code class="paste">${escape(list)}</code> <button type="button" class="copy" data-copy="${escape(list)}" aria-label="Copy the commands for allowedCommands">copy</button>${denied ? ` The calls marked as staying denied cannot be added: ${OUTSIDE}` : ''}`;
+}
+
+// What of a row's dollars no change to the repo prevents, in words, such as "$14.00 of it stopped or failed on a passing fault"; empty when none of it is.
+function notYoursText(row: LostRow): string {
+	const by = row.notYours;
+	if (by === null) return '';
+	const why: Readonly<Record<NotYours, string>> = {
+		stopped: 'stopped',
+		passing: 'failed on a passing fault'
+	};
+	const parts = (['stopped', 'passing'] as const).filter((k) => by[k] > 1e-9);
+	if (parts.length === 0) return '';
+	const usd = parts.reduce((sum, k) => sum + by[k], 0);
+	return `${dollars(usd)} of it ${parts.map((k) => why[k]).join(' or ')}`;
+}
+
 // A change against the window before, as an arrow drawn in CSS and words that say which way (`up` and `down`), so the colour of nothing carries it.
 function change(
 	now: number | null,
@@ -182,6 +231,14 @@ function uncompared(c: Comparison, days: number, unreadSaid: boolean): string | 
 	}
 }
 
+// What of the lost total a change to the repo could save, after the total, when some of it is not: the rest was stopped or met a Passing fault.
+function yoursText(h: Headline): string {
+	if (h.lostUsd - h.yoursUsd < 0.005) return '';
+	return h.yoursUsd < 0.005
+		? '; none of it yours to fix'
+		: `; <b>${dollars(h.yoursUsd)}</b> of it yours to fix`;
+}
+
 // The window's first line, its weightiest: what was lost or reworked, its share of the spend, and its change.
 function leadHtml(w: WindowMeasures): string {
 	const { now, before, days } = w;
@@ -190,7 +247,7 @@ function leadHtml(w: WindowMeasures): string {
 			? `Nothing spent in the last ${String(days)} days`
 			: now.lostUsd === 0
 				? `<b>Nothing</b> lost or reworked of the ${dollars(now.spentUsd)} spent`
-				: `<b>${dollars(now.lostUsd)}</b> lost or reworked, <b>${percent(now.lostShare ?? 0)}</b> of the ${dollars(now.spentUsd)} spent`;
+				: `<b>${dollars(now.lostUsd)}</b> lost or reworked, <b>${percent(now.lostShare ?? 0)}</b> of the ${dollars(now.spentUsd)} spent${yoursText(now)}`;
 	const shareThen =
 		before?.lostShare == null || now.lostUsd === before.lostUsd
 			? ''
@@ -255,7 +312,13 @@ const defined = (days: number, figure: string, text: string) => ({
 	text
 });
 
-const medianOf = (n: number, what: string) => `median of ${plural(n, what)}`;
+// under FEWEST_TO_COMPARE a median says no more than the few it is of: one is itself, two are their average
+const medianOf = (n: number, what: string) =>
+	n >= FEWEST_TO_COMPARE
+		? `median of ${plural(n, what)}`
+		: n === 1
+			? `1 ${what}`
+			: `average of ${plural(n, what)}`;
 
 // What the Merged figure says of the drafts the Code host has not been asked about yet; when it next is, the tab's heading says once.
 const unreadText = (unread: number) => (unread === 0 ? '' : `, ${String(unread)} not read yet`);
@@ -451,7 +514,7 @@ function itemHtml(kind: LostKind, item: LostItem): string {
 		case 'retried':
 			return `<li><span class="said">${escape(FAILURE_WORDS[item.text] ?? item.text)}, ${plural(item.times, 'Session')}</span> ${sessionLink(item, `that failed: ${escape(FAILURE_WORDS[item.text] ?? item.text)}`)}${cost}</li>`;
 		case 'refused':
-			return `<li>${code(item.text)} <span class="said">${plural(item.times, 'time')}</span> ${sessionLink(item, `for ${escape(item.text)}`)}</li>`;
+			return `<li>${code(item.text)} <span class="said">${plural(item.times, 'time')}${item.denied === undefined ? '' : `, ${DENIED_WORDS[item.denied]}`}</span> ${sessionLink(item, `for ${escape(item.text)}`)}</li>`;
 		case 'flaky':
 			return `<li>${code(item.text)} <span class="said">${plural(item.times, 'time')}</span> ${featureLink(item)}</li>`;
 		case 'setup':
@@ -480,6 +543,9 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 		row.usd === null
 			? `<span class="amount">${plural(row.count, kind.unit)}</span>`
 			: `<span class="amount"><b>${dollars(row.usd)}</b> <small>${plural(row.count, kind.unit)}</small></span>`;
+	// what of it no change to the repo prevents, a small line of its own under the amount
+	const notYours = notYoursText(row);
+	const note = notYours === '' ? '' : `<small class="notyours">${notYours}</small>`;
 	// a row that cost nothing says so, rather than 0% of spend
 	const share =
 		row.usd === null || spent === 0
@@ -525,7 +591,7 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 	const back = w.changeFirst.includes(row.kind)
 		? `<a class="open back" href="#first-${String(w.days)}" data-back="${key}">Back to Change first</a>`
 		: '';
-	return `<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${kind.name}</span>${amount}${share}${before}${bar}</summary><div class="body"><p class="fix">${kind.fix}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
+	return `<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${kind.name}</span>${amount}${note}${share}${before}${bar}</summary><div class="body"><p class="fix">${fixOf(row, w)}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
 }
 
 // A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes
@@ -571,7 +637,12 @@ function changeFirstHtml(w: WindowMeasures): string {
 	const items = rows
 		.map((r) => {
 			const key = lostKey(w.days, r.kind);
-			const amount = r.usd === null ? plural(r.count, LOST[r.kind].unit) : dollars(r.usd);
+			// a row's dollars here are what a change to the repo could save, which is what ranks it
+			const yours = yoursOf(r);
+			const amount =
+				r.usd === null || yours === null
+					? plural(r.count, LOST[r.kind].unit)
+					: `${dollars(yours)}${r.usd - yours < 0.005 ? '' : '<small> yours to fix</small>'}`;
 			return `<li><a class="open" href="#${key}" data-lost="${key}">${LOST[r.kind].name}</a> <b>${amount}</b></li>`;
 		})
 		.join('');
@@ -773,9 +844,10 @@ const FIRST_RUN =
 export function measuresTab(view: MeasuresView | undefined): string {
 	if (view === undefined) return '';
 	const windows = view.windows;
+	// each period has a key, its first digit (7, 3, 9), which the page script takes on this view alone
 	const switcher = WINDOW_DAYS.map(
 		(d) =>
-			`<button type="button" data-window="${String(d)}" aria-pressed="${String(d === DEFAULT_WINDOW)}">${String(d)} days</button>`
+			`<button type="button" data-window="${String(d)}" aria-pressed="${String(d === DEFAULT_WINDOW)}" aria-keyshortcuts="${String(d).charAt(0)}" title="Key ${String(d).charAt(0)}">${String(d)} days</button>`
 	).join('');
 	const empty = windows.every((w) => w.now.sessions === 0 && w.before === null);
 	// before the first Session there is no period to pick, so the switch waits for one

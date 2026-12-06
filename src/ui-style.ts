@@ -335,12 +335,16 @@ tr[hidden] { display: none; }
 .lost .amount b { font-weight: 600; }
 .lost .share { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
 .lost summary .delta { justify-self: start; }
+/* what of a row's dollars no change to the repo prevents, under its amount */
+.lost .notyours { color: var(--muted); font-size: 12px; grid-column: 3; grid-row: 2; text-align: right; }
 /* as long as the row's share of the window's spend; the bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
 .lostbar { display: block; grid-column: 2; grid-row: 2; height: 4px; }
 .lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
 .lost .body { padding: 0 8px 12px 28px; }
 .lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 34em; text-wrap: pretty; }
 .lost .fix code { white-space: nowrap; }
+/* the commands to copy into allowedCommands, which may run long, wrap where they must */
+.measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
 /* an item's dollars end where the row's amount does: under a capped name, 21rem and a 16px gap past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
 .lost .items { margin: 0; }
 .lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }
@@ -429,6 +433,7 @@ tr[hidden] { display: none; }
 .first li { padding-block: 3px; text-wrap: pretty; }
 .first li > a { display: inline; font-weight: 500; }
 .first li > b { font-weight: 600; margin-left: 4px; white-space: nowrap; }
+.first li > b small { color: var(--muted); font-size: 12px; font-weight: 400; }
 /* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
 .mwin .fault { align-items: baseline; display: flex; font-size: 13px; gap: 8px; margin: 0 0 12px; max-width: 75ch; text-wrap: pretty; }
 .mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
@@ -1090,7 +1095,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
-	.lost .share, .lost summary .delta { grid-column: 2 / -1; text-align: left; }
+	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
+	.lost .notyours { grid-row: auto; }
 	.lostbar { grid-row: auto; }
 	.lost .body { padding-left: 0; }
 	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }

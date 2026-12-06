@@ -13,7 +13,8 @@ import {
 	type Headline,
 	type LostItem,
 	type LostRow,
-	type WindowDays
+	type WindowDays,
+	yoursOf
 } from './measures-window.js';
 import type { Entry } from './spend.js';
 
@@ -255,9 +256,10 @@ describe('windowMeasures: Lost or reworked', () => {
 		const lost = measure().lost;
 		const rows = new Map(lost.map((r) => [r.kind, r]));
 		expect(rows.get('refused')).toMatchObject({ usd: null, count: 3 });
-		expect(rows.get('refused')?.items.map((i) => [i.text, i.times])).toEqual([
-			['Bash: curl https://x', 2],
-			['Bash: npm run e2e', 1]
+		// a call allowedCommands cannot allow says why; one it could carries no mark
+		expect(rows.get('refused')?.items.map((i) => [i.text, i.times, i.denied])).toEqual([
+			['Bash: curl https://x', 2, 'network'],
+			['Bash: npm run e2e', 1, undefined]
 		]);
 		expect(rows.get('flaky')?.items).toMatchObject([{ text: 'src/a.spec.ts > waits', times: 2 }]);
 		expect(rows.get('setup')?.items).toMatchObject([{ text: 'npm ci', feature: '3', times: 1 }]);
@@ -279,7 +281,9 @@ describe('windowMeasures: Lost or reworked', () => {
 		// #3's failed Build $4, #2's fix round $1, #4's retried Session $0.80 and Review round $0.60, each line once
 		expect(now.lostUsd).toBeCloseTo(6.4);
 		expect(now.lostShare).toBeCloseTo(6.4 / 11.6);
-		expect(before).toMatchObject({ lostUsd: 0, lostShare: 0 });
+		// #4's Session failed on a Passing fault, which no change to the repo prevents
+		expect(now.yoursUsd).toBeCloseTo(5.6);
+		expect(before).toMatchObject({ lostUsd: 0, lostShare: 0, yoursUsd: 0 });
 		const week = measure(7);
 		expect(week.now.lostUsd).toBeCloseTo(5.4);
 		expect(week.before?.lostUsd).toBeCloseTo(1);
@@ -308,18 +312,83 @@ describe('windowMeasures: Lost or reworked', () => {
 		expect(measure().quiet).toEqual([]);
 	});
 
-	it('names the one or two rows to change first: the costliest rows of dollars, else the most frequent', () => {
+	it('names the one or two rows to change first: the most dollars a change to the repo could save, else the most frequent', () => {
 		expect(measure().changeFirst).toEqual(['unlanded', 'fixRounds']);
-		const row = (kind: LostRow['kind'], usd: number | null, count: number): LostRow => ({
+		const row = (
+			kind: LostRow['kind'],
+			usd: number | null,
+			count: number,
+			notYours = { stopped: 0, passing: 0 }
+		): LostRow => ({
 			kind,
 			usd,
 			count,
 			before: null,
-			items: []
+			items: [],
+			notYours: usd === null ? null : notYours
 		});
 		expect(changeFirst([row('retried', 0.5, 1), row('refused', null, 4)])).toEqual(['retried']);
 		expect(changeFirst([row('refused', null, 4), row('flaky', null, 1)])).toEqual(['refused']);
 		expect(changeFirst([])).toEqual([]);
+		// the costliest row, mostly stopped, ranks under one wholly the repo's; one wholly stopped is never named
+		expect(
+			changeFirst([
+				row('unlanded', 5, 3, { stopped: 4, passing: 0 }),
+				row('fixRounds', 2, 2),
+				row('retried', 1, 1, { stopped: 0, passing: 1 }),
+				row('refused', null, 4)
+			])
+		).toEqual(['fixRounds', 'unlanded']);
+		expect(
+			changeFirst([row('unlanded', 5, 3, { stopped: 4, passing: 1 }), row('refused', null, 4)])
+		).toEqual(['refused']);
+	});
+
+	it('knows the repo has a quick command when factory.json names one, or a Quick round ran in the window', () => {
+		expect(measure().quickCheck).toBe(false);
+		const input = {
+			logbooks: BOOKS,
+			builds: BUILDS,
+			pullStates: STATES,
+			now: NOW,
+			days: 30 as const
+		};
+		expect(windowMeasures({ ...input, entries: ENTRIES, quickCheck: true }).quickCheck).toBe(true);
+		const quick = line('2', ago(8, 25), 0.2, { step: 'quick', outcome: 'round 1' });
+		expect(windowMeasures({ ...input, entries: [...ENTRIES, quick] }).quickCheck).toBe(true);
+		// a Quick round before the window says nothing of this one
+		expect(windowMeasures({ ...input, entries: [...ENTRIES, quick], days: 7 }).quickCheck).toBe(
+			false
+		);
+	});
+
+	it('splits off what no change to the repo prevents: stopped Builds, and Builds and Sessions that met a Passing fault', () => {
+		const with3 = (over: Partial<Build>) =>
+			windowMeasures({
+				entries: ENTRIES,
+				logbooks: BOOKS,
+				builds: BUILDS.map((b) => (b.feature === '3' ? { ...b, ...over } : b)),
+				pullStates: STATES,
+				now: NOW,
+				days: 30
+			});
+		const rows = (w: ReturnType<typeof with3>) => new Map(w.lost.map((r) => [r.kind, r]));
+		// as it stands, #3 failed on what the repo can fix; only #4's overloaded Session is not
+		const failed = rows(measure());
+		expect(failed.get('unlanded')?.notYours).toEqual({ stopped: 0, passing: 0 });
+		expect(failed.get('retried')?.notYours).toEqual({ stopped: 0, passing: 0.8 });
+		expect(failed.get('refused')?.notYours).toBeNull();
+		// #3 stopped: its $4 is not the repo's to fix, and Change first passes over it
+		const stopped = with3({ state: 'stopped', reason: 'stopped by a person' });
+		expect(rows(stopped).get('unlanded')?.notYours).toEqual({ stopped: 4, passing: 0 });
+		expect(yoursOf(rows(stopped).get('unlanded') ?? { usd: null, notYours: null })).toBe(0);
+		expect(stopped.now.lostUsd).toBeCloseTo(6.4);
+		expect(stopped.now.yoursUsd).toBeCloseTo(1.6);
+		expect(stopped.changeFirst).toEqual(['fixRounds', 'reviewRounds']);
+		// #3 failed on a Passing fault, such as an overloaded model
+		const passing = with3({ reason: 'API Error: 529 overloaded', passingFault: true });
+		expect(rows(passing).get('unlanded')?.notYours).toEqual({ stopped: 0, passing: 4 });
+		expect(passing.now.yoursUsd).toBeCloseTo(1.6);
 	});
 
 	it('groups the Builds that did not land by how and why they ended, the costliest reason first', () => {
@@ -425,6 +494,7 @@ describe('comparisons: which figures are compared with the window before', () =>
 		sessions: 20,
 		lostUsd: 5,
 		lostShare: 5 / 30,
+		yoursUsd: 5,
 		...over
 	});
 
