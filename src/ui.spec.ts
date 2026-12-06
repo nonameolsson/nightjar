@@ -2061,14 +2061,21 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a></nav>'
+			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a><a href="#measures" data-view="measures">Measures</a></nav>'
 		);
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
 			const store: Record<string, string> = { 'nightjar-view': 'table' };
 			const panels = { dataset: {} as Record<string, string> };
+			const scroller = {
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				}
+			};
 			const links = ['today', 'board', 'table', 'overview'].map((view) => ({
 				dataset: { view },
+				textContent: `${view.charAt(0).toUpperCase()}${view.slice(1)}`,
 				attrs: new Map<string, string>(),
 				setAttribute(name: string, value: string) {
 					this.attrs.set(name, value);
@@ -2086,7 +2093,7 @@ describe('nightjar ui board', () => {
 					if (type === 'hashchange') moved = f;
 				},
 				document: {
-					getElementById: () => panels,
+					getElementById: (id: string) => (id === 'scroll' ? scroller : panels),
 					querySelectorAll: (sel: string) => (sel === '#views [data-view]' ? links : [])
 				},
 				localStorage: {
@@ -2099,12 +2106,14 @@ describe('nightjar ui board', () => {
 				setInterval: () => 0
 			});
 			const current = () => links.filter((l) => l.attrs.get('aria-current') === 'page');
-			return { panels, location, moved: () => moved?.(), current };
+			return { panels, location, moved: () => moved?.(), current, scroller };
 		};
 		// the URL names the view; the view a person last chose elsewhere does not
 		const named = load('#overview');
 		expect(named.panels.dataset['view']).toBe('overview');
 		expect(named.current().map((l) => l.dataset['view'])).toEqual(['overview']);
+		// the scrolling region is named for the view it holds, as its link names it
+		expect(named.scroller.attrs.get('aria-label')).toBe('Overview');
 		// a bare URL, or one that names no view, opens the first
 		expect(load('').panels.dataset['view']).toBe('today');
 		expect(load('#nothing').panels.dataset['view']).toBe('today');
@@ -2116,6 +2125,223 @@ describe('nightjar ui board', () => {
 		named.moved();
 		expect(named.panels.dataset['view']).toBe('table');
 		expect(named.current().map((l) => l.dataset['view'])).toEqual(['table']);
+		expect(named.scroller.attrs.get('aria-label')).toBe('Table');
+	});
+
+	it('switches the Measures tab between 7, 30 and 90 days, keeping the pick on the panels so a swap keeps it', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+			dataset: {}
+		};
+		const buttons = ['7', '30', '90'].map((w) => ({
+			dataset: { window: w },
+			attrs: new Map<string, string>(),
+			setAttribute(name: string, value: string) {
+				this.attrs.set(name, value);
+			},
+			closest(sel: string) {
+				return sel === 'button[data-window]' ? this : null;
+			}
+		}));
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			location: { hash: '#measures' },
+			addEventListener: () => {},
+			document: {
+				getElementById: () => panels,
+				querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		const pressed = () =>
+			buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+		// 30 days until one is picked
+		expect(pressed()).toEqual(['30']);
+		panels.onclick?.({ target: buttons[2] });
+		expect(panels.dataset['window']).toBe('90');
+		expect(pressed()).toEqual(['90']);
+	});
+
+	it('keeps the Measures period in the URL, so #measures/90 can be bookmarked, and the bar keeps the tab current', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const load = (hash: string, withHistory = true) => {
+			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+				dataset: {}
+			};
+			const attrs = () => ({
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				removeAttribute(name: string) {
+					this.attrs.delete(name);
+				}
+			});
+			const buttons = ['7', '30', '90'].map((w) => ({
+				dataset: { window: w },
+				...attrs(),
+				closest(sel: string) {
+					return sel === 'button[data-window]' ? this : null;
+				}
+			}));
+			const links = ['today', 'measures'].map((view) => ({ dataset: { view }, ...attrs() }));
+			const location = { hash };
+			const replaced: string[] = [];
+			let moved: (() => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				location,
+				...(withHistory
+					? { history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) } }
+					: {}),
+				addEventListener: (type: string, f: () => void) => {
+					if (type === 'hashchange') moved = f;
+				},
+				document: {
+					getElementById: () => panels,
+					querySelectorAll: (sel: string) =>
+						sel === 'button[data-window]' ? buttons : sel === '#views [data-view]' ? links : []
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			const pressed = () =>
+				buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+			const current = () =>
+				links.filter((l) => l.attrs.get('aria-current') === 'page').map((l) => l.dataset.view);
+			const tabHref = () => links[1]?.attrs.get('href');
+			const go = (to: string) => {
+				location.hash = to;
+				moved?.();
+			};
+			return { panels, buttons, location, replaced, pressed, current, tabHref, go };
+		};
+		// a bookmarked period opens on the Measures view, its button pressed, the bar's link current and carrying it
+		const ninety = load('#measures/90');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'measures', window: '90' });
+		expect(ninety.pressed()).toEqual(['90']);
+		expect(ninety.current()).toEqual(['measures']);
+		expect(ninety.tabHref()).toBe('#measures/90');
+		// #measures alone, or a period the tab does not offer, is 30 days
+		expect(load('#measures').panels.dataset).toMatchObject({ view: 'measures', window: '30' });
+		expect(load('#measures').tabHref()).toBe('#measures');
+		expect(load('#measures/45').panels.dataset).toMatchObject({ view: 'measures', window: '30' });
+		// a period picked writes the URL in place, so Back still returns to the view before
+		ninety.panels.onclick?.({ target: ninety.buttons[0] });
+		expect(ninety.panels.dataset['window']).toBe('7');
+		expect(ninety.replaced).toEqual(['#measures/7']);
+		expect(ninety.location.hash).toBe('#measures/90');
+		expect(ninety.tabHref()).toBe('#measures/7');
+		// another view keeps the period; Back to a period's URL shows it
+		ninety.go('#today');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'today', window: '7' });
+		expect(ninety.current()).toEqual(['today']);
+		ninety.go('#measures/90');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'measures', window: '90' });
+		expect(ninety.pressed()).toEqual(['90']);
+		// a link to a Lost row leaves the view and its period as they are
+		ninety.go('#lost-90-unlanded');
+		expect(ninety.panels.dataset).toMatchObject({ view: 'measures', window: '90' });
+		// with no history to write in place, the URL is set
+		const plain = load('#measures', false);
+		plain.panels.onclick?.({ target: plain.buttons[2] });
+		expect(plain.location.hash).toBe('#measures/90');
+	});
+
+	it('picks a Measures period by its first digit on the Measures view alone, as its button does, never while typing or with a modifier', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const load = (hash: string, o: { buttons?: boolean } = {}) => {
+			const panels: { dataset: Record<string, string> } = { dataset: {} };
+			const buttons = (o.buttons === false ? [] : ['7', '30', '90']).map((w) => ({
+				dataset: { window: w },
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				closest(sel: string) {
+					return sel === 'button[data-window]' ? this : null;
+				}
+			}));
+			const location = { hash };
+			const replaced: string[] = [];
+			let key: ((e: unknown) => void) | undefined;
+			let moved: (() => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				location,
+				history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) },
+				addEventListener: (type: string, f: (e?: unknown) => void) => {
+					if (type === 'keydown') key = f;
+					if (type === 'hashchange') moved = f;
+				},
+				document: {
+					getElementById: () => panels,
+					querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			let prevented = 0;
+			// a key pressed on the page's body, or in a field
+			const press = (k: string, more: Record<string, unknown> = {}) =>
+				key?.({
+					key: k,
+					target: { closest: () => null },
+					preventDefault: () => (prevented += 1),
+					...more
+				});
+			const pressed = () =>
+				buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+			const go = (to: string) => {
+				location.hash = to;
+				moved?.();
+			};
+			return { panels, replaced, press, pressed, go, prevented: () => prevented };
+		};
+		const tab = load('#measures');
+		tab.press('9');
+		expect(tab.panels.dataset['window']).toBe('90');
+		expect(tab.pressed()).toEqual(['90']);
+		expect(tab.replaced).toEqual(['#measures/90']);
+		tab.press('7');
+		expect(tab.pressed()).toEqual(['7']);
+		tab.press('3');
+		expect(tab.pressed()).toEqual(['30']);
+		expect(tab.prevented()).toBe(3);
+		// a digit that names no period, a modifier, a held key, or a field takes nothing
+		tab.press('1');
+		tab.press('9', { ctrlKey: true });
+		tab.press('9', { metaKey: true });
+		tab.press('9', { altKey: true });
+		tab.press('9', { repeat: true });
+		tab.press('9', { target: { closest: (sel: string) => (sel.includes('input') ? {} : null) } });
+		expect(tab.pressed()).toEqual(['30']);
+		expect(tab.prevented()).toBe(3);
+		// another view keeps its keys to itself
+		tab.go('#today');
+		tab.press('9');
+		expect(tab.panels.dataset).toMatchObject({ view: 'today', window: '30' });
+		// before the first Session there is no switch, so no period to pick
+		const first = load('#measures', { buttons: false });
+		first.press('9');
+		expect(first.panels.dataset['window']).toBe('30');
+		expect(first.replaced).toEqual([]);
 	});
 });
 
@@ -2955,6 +3181,166 @@ describe('nightjar ui audit fixes', () => {
 		});
 	});
 
+	it('opens the Measures row a Change first link names, brings it into view and lights it, leaving the URL on its view', async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const lit: string[] = [];
+		const summary = {
+			focused: false,
+			focus: () => (summary.focused = true),
+			offsetWidth: 0,
+			setAttribute: (k: string) => lit.push(`+${k}`),
+			removeAttribute: (k: string) => lit.push(`-${k}`)
+		};
+		const row = {
+			open: false,
+			shown: false,
+			scrollIntoView: () => (row.shown = true),
+			getBoundingClientRect: () => ({ top: 400 }),
+			querySelector: (s: string) => (s === 'summary' ? summary : null)
+		};
+		// the content's own scroller, 100px under the bar: the row lands 12px under its top, and the page itself never scrolls
+		const scroller = {
+			scrollTop: 0,
+			scrollHeight: 2000,
+			clientHeight: 600,
+			getBoundingClientRect: () => ({ top: 100 })
+		};
+		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+			dataset: {}
+		};
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			requestAnimationFrame: (f: () => void) => f(),
+			document: {
+				getElementById: (id: string) =>
+					id === 'panels'
+						? panels
+						: id === 'lost-30-unlanded'
+							? row
+							: id === 'scroll'
+								? scroller
+								: { dataset: {}, innerHTML: '', textContent: '' },
+				querySelectorAll: () => []
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		let prevented = false;
+		const link = { dataset: { lost: 'lost-30-unlanded' } };
+		panels.onclick?.({
+			target: { closest: (s: string) => (s === 'a[data-lost]' ? link : null) },
+			preventDefault: () => (prevented = true)
+		});
+		expect(row).toMatchObject({ open: true, shown: false });
+		expect(scroller.scrollTop).toBe(288);
+		expect(summary.focused).toBe(true);
+		expect(prevented).toBe(true);
+		// lit for a moment, taken off first so a second jump lights it again
+		expect(lit).toEqual(['-data-flash', '+data-flash']);
+		const { style: sheet } = await css();
+		expect(rule(sheet, '.lost > summary[data-flash]')).toContain('animation: flash');
+		expect(sheet).toContain('@keyframes flash { 0%, 25% { background: var(--accent-bg); } }');
+		// none under reduced motion
+		const still = sheet.split('@media (prefers-reduced-motion: reduce)')[1] ?? '';
+		expect(still).toContain('.lost > summary[data-flash] { animation: none; }');
+	});
+
+	// the page's script over two Lost rows of the 30 days, their Open all button, the Change first link to the first row, and the content's scroller
+	const lostPage = async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const rows = [{ open: false }, { open: false }];
+		const button = { dataset: { openall: '30' }, textContent: 'Open all' };
+		const first = { getBoundingClientRect: () => ({ top: 160 }) };
+		const link = {
+			dataset: { lost: 'lost-30-unlanded' },
+			focused: false,
+			focus: () => (link.focused = true),
+			closest: (s: string) => (s === '.first' ? first : null)
+		};
+		const scroller = {
+			scrollTop: 900,
+			scrollHeight: 2000,
+			clientHeight: 600,
+			getBoundingClientRect: () => ({ top: 100 })
+		};
+		const heard: Record<string, () => void> = {};
+		const panels: {
+			dataset: Record<string, string>;
+			onclick?: (e: unknown) => void;
+			addEventListener: (k: string, f: () => void) => void;
+		} = {
+			dataset: {},
+			addEventListener: (k, f) => (heard[k] = f)
+		};
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			requestAnimationFrame: (f: () => void) => f(),
+			document: {
+				getElementById: (id: string) =>
+					id === 'panels'
+						? panels
+						: id === 'scroll'
+							? scroller
+							: { dataset: {}, innerHTML: '', textContent: '' },
+				querySelectorAll: (sel: string) =>
+					sel === '.mwin[data-window="30"] details.lost'
+						? rows
+						: sel === 'button[data-openall]'
+							? [button]
+							: sel === 'a[data-lost]'
+								? [link]
+								: []
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		const click = (selector: string, el: unknown, prevent = () => {}) =>
+			panels.onclick?.({
+				target: { closest: (s: string) => (s === selector ? el : null) },
+				preventDefault: prevent
+			});
+		return { rows, button, link, scroller, heard, click };
+	};
+
+	it('takes a Change first row back to the link that named it, leaving the URL as it is', async () => {
+		const page = await lostPage();
+		let prevented = false;
+		page.click('a[data-back]', { dataset: { back: 'lost-30-unlanded' } }, () => (prevented = true));
+		// Change first lands 12px under the scroller's top
+		expect(page.scroller.scrollTop).toBe(948);
+		expect(page.link.focused).toBe(true);
+		expect(prevented).toBe(true);
+	});
+
+	it("opens every Lost row of a window with Open all, closes them once all are open, and keeps its words in step with the rows' folds", async () => {
+		const page = await lostPage();
+		page.click('button[data-openall]', page.button);
+		expect(page.rows.map((r) => r.open)).toEqual([true, true]);
+		expect(page.button.textContent).toBe('Close all');
+		page.click('button[data-openall]', page.button);
+		expect(page.rows.map((r) => r.open)).toEqual([false, false]);
+		expect(page.button.textContent).toBe('Open all');
+		// a row opened by hand: the button follows once every row is open, heard as each fold toggles
+		page.rows.forEach((r) => (r.open = true));
+		page.heard.toggle?.();
+		expect(page.button.textContent).toBe('Close all');
+		// one closed: Open all opens the rest
+		const [one] = page.rows;
+		if (one) one.open = false;
+		page.heard.toggle?.();
+		expect(page.button.textContent).toBe('Open all');
+		page.click('button[data-openall]', page.button);
+		expect(page.rows.map((r) => r.open)).toEqual([true, true]);
+	});
+
 	it('keeps the Table to one line per Feature, cutting the title and outcome short but never the action', async () => {
 		const { style } = await css();
 		expect(rule(style, 'th, td')).toContain('white-space: nowrap');
@@ -3204,9 +3590,12 @@ describe('nightjar ui audit fixes', () => {
 		expect(first.focus).not.toHaveBeenCalled();
 	});
 
-	it('offers a skip link to the panels', async () => {
+	it('offers a skip link to the panels, in words that suit every view', async () => {
 		const { page } = await css();
-		expect(page).toContain('<a class="skip" href="#panels">Skip to Features</a>');
+		expect(page).toContain('<a class="skip" href="#panels">Skip to content</a>');
+		// the region is named for the first view; the page script names it for each view it shows
+		expect(page).toContain('<div id="scroll" role="region" aria-label="Today" tabindex="0">');
+		expect(page).not.toContain('Skip to Features');
 		expect(page).toContain('<main id="panels" data-view="today" tabindex="-1">');
 	});
 });

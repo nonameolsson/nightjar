@@ -8,7 +8,7 @@ export const STYLE = `
 @media (prefers-color-scheme: dark) {
 :root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
-:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); }
+:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
 * { box-sizing: border-box; }
 body { background-color: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); font-feature-settings: 'tnum' 1; margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; --gut: 24px; }
 ::selection { background: var(--accent-bg); }
@@ -39,15 +39,17 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held button.copy { background: var(--bg); }
 .held button.copy:hover { background: var(--surface-2); }
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
-#cards, #measures .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
+#cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
+/* the Overview's Measures line sets its link to the tab on the stats' baseline, not centred in its 24px reach */
+#measures-line .stats { align-items: baseline; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
 .empty { margin: 8px 0; }
 .note { font-size: 12.5px; }
 ul, ol { list-style: none; margin: 4px 0; padding: 0; }
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); margin: 8px 0 0; max-height: 14rem; overflow: auto; padding: 8px 10px; white-space: pre-wrap; }
-#panels[data-view="today"] :is(.board, .table, .overview, .fleet), #panels[data-view="board"] :is(.today, .overview, .table, .fleet), #panels[data-view="table"] :is(.today, .overview, .board, .fleet), #panels[data-view="overview"] :is(.today, .board, .table, .fleet), #panels[data-view="fleet"] :is(.today, .board, .table, .overview) { display: none; }
+#panels[data-view="today"] :is(.board, .table, .overview, .fleet, .measures), #panels[data-view="board"] :is(.today, .table, .overview, .fleet, .measures), #panels[data-view="table"] :is(.today, .board, .overview, .fleet, .measures), #panels[data-view="overview"] :is(.today, .board, .table, .fleet, .measures), #panels[data-view="fleet"] :is(.today, .board, .table, .overview, .measures), #panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet) { display: none; }
 .egg, .slot:empty { border-radius: 50%; display: inline-block; flex: none; height: 14px; position: relative; vertical-align: middle; width: 14px; }
 .egg { background: var(--built); }
 .egg::after { border: solid var(--on-fill); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; left: 5px; position: absolute; top: 2.5px; transform: rotate(45deg); width: 3px; }
@@ -208,7 +210,8 @@ td.col-state .mover { margin-left: 10px; }
 .week b { color: var(--ink); font-size: 16px; font-weight: 600; margin-right: 4px; }
 a.count { align-items: center; color: var(--ink); display: inline-flex; min-height: 24px; text-decoration: none; }
 a.count:hover { text-decoration: underline; }
-.scroll { overflow-x: auto; }
+/* positioned, so a visually hidden span in a wide table is clipped with it rather than widening the page */
+.scroll { overflow-x: auto; position: relative; }
 .sr, .skip:not(:focus) { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .skip { background: var(--bg); color: var(--blue-ink); left: 8px; padding: 8px 12px; top: 8px; z-index: 4; }
 .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -266,6 +269,187 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
+/* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost or reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
+.measures { max-width: 76rem; }
+.mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
+.mhead h2 { align-items: baseline; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 600; gap: 2px 10px; }
+.mhead h2 small { font-weight: 400; }
+.mtools { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.mtools .guide { color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+.mtools .guide:hover { color: var(--ink); }
+.windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: 2px; padding: 2px; }
+.windows button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
+.windows button:hover { color: var(--ink); }
+/* the picked period as the Table's chips show a pressed one, on Surface 3, with a Muted edge at least 3:1 on both fills in both schemes; no outline of its own, so the page focus ring shows on it */
+.windows button[aria-pressed="true"] { background: var(--surface-3); border-color: var(--muted); color: var(--ink); font-weight: 500; }
+.mwin { display: none; }
+#panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: block; }
+.mwin .compared { margin: 0 0 10px; }
+/* the window's weightiest line, and the page's only 16px one (the tab's heading is 13px Muted), so the figures below read as its context; room above and below sets it apart */
+.lead { margin: 20px 0 16px; }
+.lead p { margin: 0; text-wrap: pretty; }
+.lead > p:first-child { font-size: 16px; }
+.lead b { font-weight: 600; }
+.lead .since { margin-top: 2px; }
+.lead .delta { color: var(--ink); font-size: 13px; }
+.lead .since small { font-size: 13px; }
+/* six figures, or three where the Code host cannot say what merged: three to a row, all on one row on a wide window, so no row is left with an empty, Hairline-filled cell. Each figure's name, value, change and definition sit on rows it shares with the figures beside it, so a name that wraps to two lines leaves every value on one line */
+.headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.figure { background: var(--bg); display: grid; grid-row: span 4; grid-template-rows: subgrid; padding: 10px 16px 12px 0; row-gap: 2px; }
+.figure + .figure { padding-left: 16px; }
+.figure dt { align-self: end; color: var(--muted); font-size: 12px; font-weight: 500; }
+.figure dd { margin: 0; }
+.figure dd b { font-size: 14px; font-weight: 600; margin-right: 2px; }
+.figure dd small { text-wrap: pretty; }
+/* a figure's definition: its name with a dotted underline, as the Cost fold's dollars have, opening a line under it; its reach, 24px to a pointer and 44px to a finger, is a box around it, so the figure does not move and the focus ring keeps to the name */
+.define > summary { cursor: pointer; display: inline-block; list-style: none; position: relative; text-decoration: underline dotted; text-underline-offset: 3px; }
+.define > summary::after { content: ""; inset: -4px 0; position: absolute; }
+.define > summary::-webkit-details-marker { display: none; }
+.define > summary:hover, .define[open] > summary { color: var(--ink); }
+.define > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the definition opens under the figure's change, so its value stays where it was; a screen reader hears it in the fold, where it opens */
+.figure > .def { color: var(--ink); display: none; font-size: 12.5px; margin: 4px 0 2px; max-width: 40ch; text-wrap: pretty; }
+.figure:has(.define[open]) > .def { display: block; }
+.delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: 12px; gap: 5px; text-wrap: pretty; }
+.arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
+.arrow[data-way="down"] { transform: rotate(180deg); }
+.measures h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 2px 10px; margin: 28px 0 4px; }
+.measures h3 small { font-weight: 400; }
+.measures h4 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 10px 0 4px; }
+.measures h4 small { font-weight: 400; }
+.measures .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; max-width: 34em; text-wrap: pretty; }
+/* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
+.measures .lede > p, .measures .lede > .define { display: inline; margin: 0; }
+.lost { border-top: 1px solid var(--line); }
+.lost:last-child { border-bottom: 1px solid var(--line); }
+.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 21rem) 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
+.lost > summary::-webkit-details-marker { display: none; }
+.lost > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; justify-self: center; transform: rotate(-45deg); width: 5px; }
+.lost[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost > summary:hover { background: var(--surface-2); }
+.lost > summary:hover::before { border-color: var(--ink); }
+.lost > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lost .what { font-weight: 500; }
+.lost .amount { text-align: right; white-space: nowrap; }
+.lost .amount b { font-weight: 600; }
+.lost .share { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.lost summary .delta { justify-self: start; }
+/* what of a row's dollars no change to the repo prevents, under its amount */
+.lost .notyours { color: var(--muted); font-size: 12px; grid-column: 3; grid-row: 2; text-align: right; }
+/* as long as the row's share of the window's spend; the bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
+.lostbar { display: block; grid-column: 2; grid-row: 2; height: 4px; }
+.lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
+.lost .body { padding: 0 8px 12px 28px; }
+.lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 34em; text-wrap: pretty; }
+.lost .fix code { white-space: nowrap; }
+/* the commands to copy into allowedCommands, which may run long, wrap where they must */
+.measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
+/* why the other refused calls cannot be added starts a line of its own, so the copy button ends the list it copies rather than sitting mid-sentence */
+.lost .fix .denied { display: block; margin-top: 4px; }
+/* an item's dollars end where the row's amount does: under a capped name, 21rem and a 16px gap past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
+.lost .items { margin: 0; }
+.lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }
+.lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 28px; padding: 2px 0; }
+.lost .items li > b { font-weight: 500; margin-left: auto; }
+.lost .items .said { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.lost .items code { overflow-wrap: anywhere; }
+.lost .items .reason { align-items: baseline; padding: 4px 0; }
+.lost .items .why { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.lost .items .why .said { margin-left: 6px; white-space: nowrap; }
+.lost .items .builds { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0 0 0 14px; }
+.lost .items .builds li { border-top: 0; gap: 0 6px; min-height: 24px; padding: 0; }
+.lost .items .builds small { color: var(--muted); }
+.lost .rest > summary { align-items: center; border-top: 1px solid var(--line); color: var(--muted); cursor: pointer; display: flex; font-size: 12.5px; gap: 8px; list-style: none; min-height: 28px; }
+.lost .rest > summary::-webkit-details-marker { display: none; }
+.lost .rest > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.lost .rest[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost .rest > summary:hover { color: var(--ink); }
+.lost .rest > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
+.ranked li { align-items: center; display: grid; gap: 2px 12px; grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
+.ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ranked .name code { background: none; padding: 0; }
+.meter { display: block; height: 8px; }
+.ranked .val { text-align: right; white-space: nowrap; }
+.ranked .val b { font-weight: 500; }
+.daily { margin-top: 14px; }
+/* every day's dollars as a table, in a fold under the chart, so a keyboard and a finger read a day the columns only show */
+.days > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 12.5px; gap: 8px; list-style: none; margin-top: 6px; min-height: 28px; }
+.days > summary::-webkit-details-marker { display: none; }
+.days > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.days[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.days > summary:hover { color: var(--ink); }
+.days > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.days table { font-size: 12.5px; width: auto; }
+.days tbody tr { height: 26px; }
+.days th { color: var(--muted); font-weight: 400; padding: 2px 32px 2px 0; }
+.days td { padding: 2px 0; text-align: right; }
+/* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
+.chart { column-gap: 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 14px; }
+.scale { block-size: 96px; color: var(--muted); display: grid; font-size: 12px; grid-template-rows: minmax(0, 1fr); justify-items: end; }
+.scale span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
+.scale span[data-place="above"] { transform: none; }
+.scale span[data-place="below"] { transform: translateY(100%); }
+.columns { block-size: 96px; border-bottom: 1px solid var(--bar); position: relative; }
+.columns ol { align-items: stretch; display: flex; gap: clamp(1px, 0.25%, 2px); height: 100%; margin: 0; }
+.columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
+.columns li i { background: var(--bar); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
+.columns li:hover i { background: var(--ink); }
+/* a day over the Daily limit: Waiting on you's amber, and the run header's plus mark above it */
+.columns li[data-over] i { background: var(--ask); }
+.columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
+.dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
+.ticks { block-size: 18px; color: var(--muted); font-size: 12px; grid-column: 2; position: relative; }
+.ticks span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks span[data-end] { right: 0; transform: none; }
+.stages { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+.stage { align-items: baseline; display: inline-flex; gap: 6px; }
+.stage b { font-size: 14px; font-weight: 600; }
+.stages.off { color: var(--muted); font-size: 12.5px; }
+.stages.off .stage b { color: var(--ink); font-size: 13px; font-weight: 500; }
+/* the chevron leads the stage it points at, 14px from the stage before it as the gap is */
+.then { align-self: center; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; flex: none; height: 6px; margin-right: 8px; transform: rotate(-45deg); width: 6px; }
+.shape { align-self: center; background: var(--h); flex: none; height: 10px; width: 10px; }
+.stage[data-shape="began"] { --h: var(--purple); }
+.stage[data-shape="began"] .shape { border-radius: 2px; }
+.stage[data-shape="building"] { --h: var(--blue); }
+.stage[data-shape="building"] .shape { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="pull"] { --h: var(--built); }
+.stage[data-shape="pull"] .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.stage[data-shape="merged"] { --h: var(--ink); }
+.stage[data-shape="merged"] .shape { border-radius: 50%; }
+.stage[data-shape="waiting"] { --h: var(--ask); }
+/* turned, the 8px diamond spans 11.3px: its margin keeps its points inside the column */
+.stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+.stage[data-shape="failed"] { --h: var(--fault); }
+.stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="stopped"] { --h: var(--gray); }
+.stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
+.lostlist .quiet { font-size: 12.5px; margin: 8px 0 0; text-wrap: pretty; }
+.flow .sessions { margin: 10px 0 0; }
+/* under the lead: what to change first, a line a row, its name linked to the row and its dollars 8px after it (the space and 4px), the dollars kept on the link's last line where it wraps on a phone; each line 24px tall, so the links stand a finger apart; what to change is in the row the link opens */
+.measures .first { margin: 0 0 24px; }
+.measures .first h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 0 0 2px; }
+.measures .first ol { list-style: none; margin: 0; padding: 0; }
+.measures .first li { padding-block: 3px; text-wrap: pretty; }
+.measures .first li > a { display: inline; font-weight: 500; }
+.measures .first li > b { font-weight: 600; margin-left: 4px; white-space: nowrap; }
+.measures .first li > b small { color: var(--muted); font-size: 12px; font-weight: 400; }
+/* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
+.mwin .fault { align-items: baseline; display: flex; font-size: 13px; gap: 8px; margin: 0 0 12px; max-width: 75ch; text-wrap: pretty; }
+.mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+.mwin .fault code { white-space: nowrap; }
+/* Lost or reworked's heading, with Open all at its right, a text button whose words follow the rows */
+.losthead { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 28px 0 4px; }
+.measures .losthead h3 { margin: 0; }
+.openall { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px; margin-right: -8px; min-height: 24px; padding: 0 8px; }
+.openall:hover { color: var(--ink); }
+.lost .back { font-size: 12.5px; margin-top: 6px; }
+/* a row a Change first link opened: its summary in Focus Blue's wash for a moment, so the eye finds it, then back to Paper */
+.lost > summary[data-flash] { animation: flash 1800ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes flash { 0%, 25% { background: var(--accent-bg); } }
+.measures .meta b { color: var(--ink); font-weight: 500; }
+.measures .firstrun { max-width: 75ch; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
 .entry > .who a.book-link { margin-left: 0; }
@@ -872,10 +1056,20 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (min-width: 900px) {
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
+@media (min-width: 761px) and (max-width: 1179px) {
+	.figure:nth-child(3n + 1) { padding-left: 0; }
+}
+@media (min-width: 1180px) {
+	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
+}
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
+	.define > summary::after { inset-block: -14px; }
+	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
+	.lost .items a.open { position: relative; }
+	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
@@ -891,13 +1085,38 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (max-width: 760px) {
 	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
-	#cards, #measures .stats { gap: 2px 14px; }
+	#cards, #measures-line .stats { gap: 2px 14px; }
 	.mark { margin-right: 12px; }
 	.bar { flex-wrap: wrap; }
+	/* six tabs fit one line at 390px; narrower, they wrap within the nav rather than push the page sideways */
+	#views { flex-wrap: wrap; min-width: 0; }
+	#views a { padding-inline: 8px; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
+	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
+	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
+	.lost .notyours { grid-row: auto; }
+	.lostbar { grid-row: auto; }
+	.lost .body { padding-left: 0; }
+	/* the desktop's cap ends an item's dollars under the row's amount column, which a phone does not have; here they end at the row's edge */
+	.lost .body > .items, .lost .rest { max-width: none; }
+	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.figure, .figure + .figure { padding-inline: 0 12px; }
+	.figure:nth-child(even) { padding-inline: 12px 0; }
+	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
+	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
+	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name, and the dollars, wrapped over two or three lines, stay on the name's line */
+	.ranked li { align-items: baseline; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); padding-block: 2px; }
+	/* the bar goes under its name, as wide as the name's column, so a small share draws more than a tick; the dollars stand beside both */
+	.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }
+	.ranked .val { grid-row: 1 / span 2; white-space: normal; }
+	.ranked .val small { display: block; }
+	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
+	.lostbar[data-small], .meter i[data-small] { display: none; }
+	/* where the dates would crowd, every other one goes */
+	.ticks span[data-minor] { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } }
 `;

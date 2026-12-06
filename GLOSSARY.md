@@ -150,6 +150,14 @@ _Avoid_: pipeline, progress bar, timeline, stepper
 One Workflow's drawing on its own page of `nightjar ui` (`/workflows/<name>`, opened from the Workflows page's ledger at `/workflows`): the fixed build loop in the order a build reaches it (Preflight, the Tickets, the Steps at their points, the Feedback round, the Review and its rounds, the draft pull request, then the Conflict fix, the Pull-check fix and Publish), with brackets that carry the Steps bar's stage names, and where a person comes in (the Go, a standing Go from a Source, a trusted request for changes at the Feedback round) and where the build hands the Feature back (needs info, needs a person), each exit with its causes. One per Workflow in the checkout's `factory.json`, the `defaultWorkflow` marked, and a "No Workflow" map when no `defaultWorkflow` is set. It shows what a build will do, never how one went.
 _Avoid_: pipeline, flowchart, diagram, catalog, timeline, build plan
 
+**Measures**:
+The view of `nightjar ui` that says how well the factory worked over the last 7, 30 or 90 days, each figure beside the same number of days before: what was lost or reworked first, then the merged pull requests, Autonomy, what a pull request cost and how long it took, where the money went, and how the Builds from the Go flowed. It reads `.factory/`, asks the Code host only which pull requests merged and whose commits they hold, and changes nothing. The Overview keeps one line of it.
+_Avoid_: metrics, stats, analytics, dashboard, insights
+
+**Autonomy**:
+The share of a period's merged pull requests whose commits are all Nightjar's. A commit is Nightjar's when its message carries a `Factory-` trailer, as every commit Nightjar makes does, so a merged pull request with even one commit a person added counts against it. It is read from the Code host, so it shows only where the Code host can say which pull requests merged.
+_Avoid_: automation rate, hands-off rate, success rate, merge rate
+
 ### Where things are
 
 **Tracker**:

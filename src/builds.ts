@@ -43,6 +43,8 @@ export interface Build {
 	readonly lastStep: string | null;
 	// why it Failed or was Handed back or Stopped, in one line
 	readonly reason: string | null;
+	// set on a Failed Build whose fault its Logbook marks as one that goes away by itself (GLOSSARY.md: Passing fault), which no change to the repo prevents
+	readonly passingFault?: true;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
@@ -73,7 +75,7 @@ interface Piece {
 	// the entries from its opening to the next piece's, for a build or a Feedback round, whose end is a decision of its own
 	readonly entries: LogbookEntry[];
 	// a fix round's end, which its one Logbook entry says
-	ended?: { state: Ended; at: string; reason: string | null };
+	ended?: { state: Ended; at: string; reason: string | null; passing?: true };
 	// how long its Session ran, where the ledger says
 	durationMs?: number;
 	base: string | null;
@@ -153,7 +155,12 @@ function piecesOf(entries: readonly LogbookEntry[], spent: readonly Spent[]): Pi
 		} else if (e.kind === 'fault' && FIX_FAULT.test(e.place)) {
 			// a fix round that faulted in its Session writes no entry of its own
 			const fix = FIX_FAULT.exec(e.place)?.[1] === 'Conflict fix' ? 'conflictFix' : 'pullCheckFix';
-			added(fix, Date.parse(e.at)).ended = { state: 'failed', at: e.at, reason: oneLine(e.why) };
+			added(fix, Date.parse(e.at)).ended = {
+				state: 'failed',
+				at: e.at,
+				reason: oneLine(e.why),
+				...(e.passing ? { passing: true as const } : {})
+			};
 			open = null;
 		} else if (open !== null) {
 			if (e.kind === 'pullOpened') {
@@ -169,7 +176,13 @@ function piecesOf(entries: readonly LogbookEntry[], spent: readonly Spent[]): Pi
 // How a build or a Feedback round ended, from its decisions: a fault is a failure; a Session or round a person stopped is stopped; else the last of a draft pull request, a hand-over to a person and a pause. Null when none of them is there yet.
 function endOf(piece: Piece): NonNullable<Piece['ended']> | null {
 	const fault = piece.entries.findLast((e) => e.kind === 'fault');
-	if (fault?.kind === 'fault') return { state: 'failed', at: fault.at, reason: oneLine(fault.why) };
+	if (fault?.kind === 'fault')
+		return {
+			state: 'failed',
+			at: fault.at,
+			reason: oneLine(fault.why),
+			...(fault.passing ? { passing: true as const } : {})
+		};
 	const stopped = piece.entries.findLast(
 		(e) =>
 			e.kind === 'stopped' ||
@@ -342,6 +355,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				branch: piece.branch,
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,
 				reason,
+				...(state === 'failed' && ended?.passing === true ? { passingFault: true as const } : {}),
 				pullUrl: piece.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,

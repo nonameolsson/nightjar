@@ -78,8 +78,9 @@ import type {
 	WaitingOnYou
 } from './status-shape.js';
 import { featureStart } from './status.js';
-import type { Measures } from './measures.js';
+import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
 import { measuresView, NO_CODE_HOST, watchMeasures, type MeasuresView } from './ui-measures.js';
+import { measuresLine, measuresTab } from './ui-measures-tab.js';
 import {
 	pullFacts,
 	pullsView,
@@ -316,6 +317,26 @@ function trackerRead(tracker: TrackerLists | undefined): string {
 }
 
 // When the page last read the Code host's pull requests; after a failed read, the lists it kept are marked with their age, as the Tracker's are.
+// The titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
+function pullTitlesOf(code: PullsView | undefined): Map<string, string> {
+	const titles = new Map<string, string>();
+	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
+		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
+			titles.set(p.feature, p.title);
+	return titles;
+}
+
+// Each Feature's title as the page knows it: from .factory/ and the Tracker's last read, else from its pull request.
+function featureTitles(
+	view: FactoryView,
+	listed: Upcoming | null,
+	code: PullsView | undefined
+): Map<string, string> {
+	const titles = pullTitlesOf(code);
+	for (const [id, title] of titlesOf(view, listed)) titles.set(id, title);
+	return titles;
+}
+
 function pullsRead(code: PullsView | undefined): string {
 	if (code === undefined) return '';
 	const { cache, known } = code;
@@ -1263,11 +1284,7 @@ function features(
 		const earlier = { runs: run.runs, done: run.done, progress: runProgress(run.done) };
 		return { ...card, ...(answer === undefined ? {} : { answer }), earlier };
 	};
-	// the titles of the Features' pull requests, which Nightjar sets to the Feature's: the one name the page has for a Feature that merged after its run left the recent events, as the Tracker no longer lists it
-	const pullTitles = new Map<string, string>();
-	for (const p of [...(code?.cache?.open ?? []), ...Object.values(code?.cache?.settled ?? {})])
-		if (p.feature !== undefined && p.title !== undefined && p.title !== '')
-			pullTitles.set(p.feature, p.title);
+	const pullTitles = pullTitlesOf(code);
 	// a card the rule moved off the Shelf keeps its title, and opens as every card does
 	const own = (id: string) => {
 		const title =
@@ -2325,37 +2342,6 @@ function table(all: Features, lists: Lists, links: Links): string {
 
 const sessionsText = (n: number) => (n === 1 ? '1 Session' : `${String(n)} Sessions`);
 
-const share = (s: Extract<Measures['autonomy'], { kind: 'share' }>) =>
-	`<div class="stat"><span>autonomy</span> <b>${String(Math.round(s.share * 100))}%</b> <small>${String(s.autonomous)} of ${String(s.merged)} merged</small></div>`;
-
-// Autonomy is left out, with the reason in the note, when the Code host cannot say which pull requests merged.
-function autonomyStat(autonomy: Measures['autonomy']): string {
-	switch (autonomy.kind) {
-		case 'share':
-			return share(autonomy);
-		case 'none merged':
-			return '<div class="stat"><span>autonomy</span> <b>-</b> <small>none merged yet</small></div>';
-		case 'not read':
-			return '<div class="stat"><span>autonomy</span> <b>-</b> <small>not read yet</small></div>';
-		case 'unavailable':
-			return '';
-	}
-}
-
-// How well the factory worked over the last days: Autonomy, Time to pull request, Cost per pull request and the Sessions by outcome.
-function measuresPanel(view: MeasuresView): string {
-	const { measures: m, note } = view;
-	const time = m.timeToPullMs === null ? '-' : elapsed(m.timeToPullMs);
-	const cost = m.costPerPullUsd === null ? '-' : dollars(m.costPerPullUsd);
-	const stats = `${autonomyStat(m.autonomy)}<div class="stat"><span>time to pull request</span> <b>${time}</b> <small>median</small></div><div class="stat"><span>cost per pull request</span> <b>${cost}</b> <small>median</small></div><div class="stat"><span>pull requests</span> <b>${String(m.pulls)}</b></div>`;
-	const outcomes =
-		m.sessions.length === 0
-			? '<p class="empty">no Session recorded</p>'
-			: `<ul class="outcomes">${m.sessions.map((s) => `<li>${escape(s.outcome)} <b>${String(s.count)}</b></li>`).join('')}</ul>`;
-	const noted = note === null ? '' : `<p class="empty">${escape(note)}</p>`;
-	return `<section id="measures"><h2>Measures <small>last ${String(m.days)} days</small></h2><div class="stats">${stats}</div>${noted}<h3>Sessions by outcome</h3>${outcomes}</section>`;
-}
-
 // Every Feature with a Logbook or ledger lines, the one touched last first, so a Feature off the Board stays reachable.
 function allLogbooks(
 	found: readonly LogbookListing[],
@@ -2522,7 +2508,7 @@ function fleetNow(
 }
 
 // The panels, which the page replaces whole each time an event brings new ones.
-// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures panel; left out, the page has none. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
+// `tracker` is what the page read of the Tracker; left out, the page reads no Tracker. `opens`: a Feature's drawer also reads its spec and Tickets from the Tracker. `measures`: the Measures tab and its line on the Overview; left out, the page has neither. `fleet`: the repos the Fleet lists besides this one; left out, it lists this one alone.
 export function renderPanels(
 	root: string,
 	view: FactoryView,
@@ -2536,6 +2522,8 @@ export function renderPanels(
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = [
 		week(view),
+		// the Measures' line sits under the week's counts, the two the Overview's own figures
+		...(measures === undefined ? [] : [measuresLine(measures)]),
 		// what needs the person first, as the stacked Board (PERSON_FIRST)
 		overviewWaiting(all, lists, links),
 		current(view, links),
@@ -2543,7 +2531,6 @@ export function renderPanels(
 		overviewQueue(all, lists, links),
 		overviewShelf(all, lists, links),
 		overviewMerged(all, links),
-		...(measures === undefined ? [] : [measuresPanel(measures)]),
 		allLogbooks(listLogbooks(root), titlesOf(view))
 	].join('\n');
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
@@ -2570,6 +2557,7 @@ export function renderPanels(
 				? { actions: { goes: new Set((all.queue ?? []).map((c) => c.id)) } }
 				: {})
 		}),
+		measuresTab(measures),
 		// the drawer's content for every Feature, after the views, so it takes no room from the columns
 		drawers(all, links)
 	].join('\n');
@@ -2588,13 +2576,14 @@ function elsewhere(links: Links, board = false): string {
 	return found === '' ? '' : `<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
 }
 
-// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
+// The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
 const VIEWS = [
 	['today', 'Today'],
 	['board', 'Board'],
 	['table', 'Table'],
 	['overview', 'Overview'],
-	['fleet', 'Fleet']
+	['fleet', 'Fleet'],
+	['measures', 'Measures']
 ] as const;
 type View = (typeof VIEWS)[number][0];
 const FIRST_VIEW: View = 'today';
@@ -2617,11 +2606,11 @@ ${APP_HEAD}
 <style>${STYLE}</style>
 </head>
 <body>
-<a class="skip" href="#panels">Skip to Features</a>
+<a class="skip" href="#panels">Skip to content</a>
 <p id="live" class="sr" role="status"></p>
 <div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View">${VIEW_LINKS}</nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
-<div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
+<div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
 <script>${FEATURE_SCRIPT}</script>
@@ -2648,6 +2637,8 @@ const elapsed = ${String(elapsed)};
 const countdown = ${String(countdown)};
 const VIEWS = ${JSON.stringify(VIEWS.map(([v]) => v))};
 const FIRST_VIEW = ${JSON.stringify(FIRST_VIEW)};
+const WINDOWS = ${JSON.stringify(WINDOW_DAYS.map(String))};
+const DEFAULT_WINDOW = ${JSON.stringify(String(DEFAULT_WINDOW))};
 const OUTCOMES = ${JSON.stringify(OUTCOMES.map(([k]) => k))};
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState = { sort: null, dir: 1, states: [], outcome: 'any' };
@@ -2756,9 +2747,97 @@ function copied(button) {
 	button.textContent = 'copied';
 	setTimeout(() => { button.textContent = was; }, 1500);
 }
+// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The bar's Measures link carries it too, so leaving the tab and coming back keeps it.
+function applyWindow() {
+	const w = panels.dataset.window || DEFAULT_WINDOW;
+	for (const b of document.querySelectorAll('button[data-window]')) attr(b, 'aria-pressed', String(b.dataset.window === w));
+	for (const a of document.querySelectorAll('#views [data-view]')) if (a.dataset && a.dataset.view === 'measures') attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
+}
+// on a wide window only the content scrolls, so move that alone, never the page with its bar; on a narrow one the page scrolls
+function bringIntoView(el) {
+	const box = document.getElementById('scroll');
+	if (box && box.scrollHeight > box.clientHeight && box.getBoundingClientRect && el.getBoundingClientRect)
+		box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+	else if (el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+}
+// a window's Lost or reworked rows, and its Open all button's words in step with them: Close all once every row is open
+const lostRows = (days) => Array.from(document.querySelectorAll('.mwin[data-window="' + days + '"] details.lost'));
+function applyOpenAll() {
+	for (const b of document.querySelectorAll('button[data-openall]')) {
+		const rows = lostRows(b.dataset.openall);
+		const words = rows.length > 0 && rows.every((d) => d.open) ? 'Close all' : 'Open all';
+		if (b.textContent !== words) b.textContent = words;
+	}
+}
+// a fold opened or closed by hand, by Open all or by a jump; toggle does not bubble, so it is heard on the way down
+if (panels.addEventListener) panels.addEventListener('toggle', applyOpenAll, true);
+// a period picked, by its button or its key: shown, and the URL follows it in place, so Back still returns to the view before, not to each period
+function pickWindow(w) {
+	panels.dataset.window = w;
+	applyWindow();
+	const url = '#measures/' + w;
+	try {
+		if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);
+		else location.hash = url;
+	} catch {}
+}
+// on the Measures view, a period's first digit picks it (7, 3, 9), as its button does; never while typing, with a modifier held, or before there is a period to pick
+const WINDOW_KEYS = Object.fromEntries(WINDOWS.map((w) => [w.charAt(0), w]));
+if (typeof addEventListener === 'function') addEventListener('keydown', (e) => {
+	const w = WINDOW_KEYS[e.key];
+	if (!w || panels.dataset.view !== 'measures' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+	const t = e.target && e.target.closest ? e.target : null;
+	if (t && (t.closest('input, textarea, select, [contenteditable], dialog') || t.isContentEditable)) return;
+	if (!document.querySelectorAll('button[data-window]').length) return;
+	if (e.preventDefault) e.preventDefault();
+	pickWindow(w);
+});
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
 	if (fleetClick(t)) return;
+	const win = t && t.closest('button[data-window]');
+	if (win) {
+		pickWindow(win.dataset.window);
+		return;
+	}
+	// a row the Measures' Change first names: opened, brought into view and lit for a moment, the URL left on its view
+	const jump = t && t.closest('a[data-lost]');
+	if (jump) {
+		const row = document.getElementById ? document.getElementById(jump.dataset.lost) : null;
+		if (!row) return;
+		if (e.preventDefault) e.preventDefault();
+		row.open = true;
+		bringIntoView(row);
+		const summary = row.querySelector('summary');
+		if (summary && summary.focus) summary.focus({ preventScroll: true });
+		// taken off and put back, so a second jump lights it again
+		if (summary && summary.setAttribute) {
+			summary.removeAttribute('data-flash');
+			void summary.offsetWidth;
+			summary.setAttribute('data-flash', '');
+		}
+		applyOpenAll();
+		return;
+	}
+	// the way back from a row Change first opened: to the link that named it, the URL left as it is
+	const back = t && t.closest('a[data-back]');
+	if (back) {
+		const link = Array.from(document.querySelectorAll('a[data-lost]')).find((a) => a.dataset.lost === back.dataset.back);
+		if (!link) return;
+		if (e.preventDefault) e.preventDefault();
+		bringIntoView((link.closest && link.closest('.first')) || link);
+		if (link.focus) link.focus({ preventScroll: true });
+		return;
+	}
+	// every Lost or reworked row of a window opened, or once all are open, closed
+	const all = t && t.closest('button[data-openall]');
+	if (all) {
+		const rows = lostRows(all.dataset.openall);
+		const open = rows.some((d) => !d.open);
+		for (const d of rows) d.open = open;
+		applyOpenAll();
+		return;
+	}
 	const sorter = t && t.closest('[data-sort]');
 	const chip = t && t.closest('[data-chip]');
 	const pick = t && t.closest('[data-pick]');
@@ -2807,22 +2886,32 @@ panels.onclick = (e) => {
 	applyTable();
 };
 panels.onchange = fleetChange;
-// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The choice lives on the panels element, so a refresh of its content keeps it.
-function viewOfUrl() {
+// Each view has its own URL, its name after the #: the bar's links set it, Back and Forward move between them, and a bare URL opens the first view. The Measures add their period after a slash (#measures/7, #measures/90; #measures alone is 30 days). The choice lives on the panels element, so a refresh of its content keeps it.
+function routeOfUrl() {
 	try {
-		const view = decodeURIComponent(location.hash.slice(1));
-		return VIEWS.includes(view) ? view : null;
+		const [view, period] = decodeURIComponent(location.hash.slice(1)).split('/');
+		if (!VIEWS.includes(view)) return null;
+		return { view, window: view === 'measures' ? (WINDOWS.includes(period) ? period : DEFAULT_WINDOW) : null };
 	} catch {
 		return null;
 	}
+}
+function follow(route) {
+	show(route.view);
+	if (route.window === null) return;
+	panels.dataset.window = route.window;
+	applyWindow();
 }
 function show(view) {
 	panels.dataset.view = view;
 	for (const b of document.querySelectorAll('#views [data-view]')) {
 		if (!b.dataset) continue;
 		b.dataset.on = String(b.dataset.view === view);
-		if (b.dataset.on === 'true') attr(b, 'aria-current', 'page');
-		else if (b.removeAttribute) b.removeAttribute('aria-current');
+		if (b.dataset.on === 'true') {
+			attr(b, 'aria-current', 'page');
+			// the scrolling region is named for the view it holds, as its link in the bar names it
+			if (b.textContent) attr(scroller, 'aria-label', b.textContent);
+		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}
 }
 // a view the page itself moves to, as a count on the Overview moves to the Table: its URL too, so Back returns
@@ -2832,11 +2921,11 @@ function showView(view) {
 		if (location.hash !== '#' + view) location.hash = view;
 	} catch {}
 }
-show(viewOfUrl() ?? FIRST_VIEW);
+follow(routeOfUrl() ?? { view: FIRST_VIEW, window: null });
 // a link to another part of the page (the skip link) leaves the view as it is
 if (typeof addEventListener === 'function') addEventListener('hashchange', () => {
-	const view = viewOfUrl();
-	if (view !== null) show(view);
+	const route = routeOfUrl();
+	if (route !== null) follow(route);
 });
 // inner scrollers a swap would reset, matched by position
 const SCROLLERS = ['.detail', '.scroll', 'pre'];
@@ -2862,11 +2951,11 @@ function tick() {
 	for (const t of document.querySelectorAll('time[data-until]')) t.textContent = countdown(Date.parse(t.dataset.until) - now);
 }
 new EventSource('/events').onmessage = (e) => {
-	// a swap drops the focused sort header, chip, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
+	// a swap drops the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
 	// a Fleet switch carries its data attribute with no value, so presence alone names it
-	const key = ['sort', 'chip', 'pick', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'window', 'openall', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -2896,6 +2985,8 @@ new EventSource('/events').onmessage = (e) => {
 	}
 	applyTable();
 	applyFleet();
+	applyWindow();
+	applyOpenAll();
 	announce();
 	applyHelp();
 	applyFolds();
@@ -2905,6 +2996,7 @@ new EventSource('/events').onmessage = (e) => {
 };
 applyTable();
 applyFleet();
+applyWindow();
 announce();
 applyFolds();
 tick();
@@ -3841,7 +3933,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					...(o.now === undefined ? {} : { now: o.now })
 				});
 	const clockNow = () => (o.now ?? (() => new Date()))();
-	const measuresNow = () => measuresView(o.root, pulls?.known() ?? NO_CODE_HOST, clockNow());
+	// the Measures name a Feature as the rest of the page does: by the title .factory/, the Tracker or its pull request gives
+	const measuresNow = (view: FactoryView, code: PullsView) =>
+		measuresView(
+			o.root,
+			pulls?.known() ?? NO_CODE_HOST,
+			clockNow(),
+			view,
+			featureTitles(view, tracker?.lists().last ?? null, code)
+		);
 	const pullsNow = () => pullsView(o.root, onCodeHost?.known() ?? NO_PULLS_HOST, clockNow());
 	// Each other repo's open pull requests, read as the Home repo's are by a watch of its own, begun the first time the Fleet draws that repo; each keeps its answers in that repo's .factory/pulls.json.
 	const otherWatches = new Map<string, PullsWatch>();
@@ -3882,17 +3982,20 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		...(o.alive === undefined ? {} : { alive: o.alive }),
 		...(o.limits === undefined ? {} : { limits: o.limits })
 	});
-	const panelsNow = () =>
-		renderPanels(
+	const panelsNow = () => {
+		const view = factoryNow();
+		const code = pullsNow();
+		return renderPanels(
 			o.root,
-			factoryNow(),
+			view,
 			linksFor(o.root, origin),
 			tracker?.lists(),
 			o.feature !== undefined,
-			measuresNow(),
-			pullsNow(),
+			measuresNow(view, code),
+			code,
 			fleetOptions()
 		);
+	};
 	const logbookNow = (feature: string) =>
 		logbookMain(
 			readLogbook(o.root, feature),
