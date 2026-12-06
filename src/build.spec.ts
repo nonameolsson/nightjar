@@ -11303,3 +11303,60 @@ describe('Takes', () => {
 		expect(world.tracker.note('1')).not.toContain('take ');
 	});
 });
+
+describe('the tests and check files no Ticket asked to change', () => {
+	const HEADING = '## Tests and check files no Ticket asked to change';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	// the base holds a spec and package.json; the Session building #2 also writes the files given
+	const touching = (...files: string[]) => {
+		const world = makeWorld();
+		world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'package.json', '{}\n');
+		world.settle = (req) => {
+			if (req.kind === 'build' && req.ticket.id === '2')
+				for (const file of files) write(world, req.at.folder, file);
+			return undefined;
+		};
+		return world;
+	};
+
+	it('lists a test and a check file the branch changed that no Ticket names, after Assumptions', async () => {
+		const world = touching('src/a.spec.ts', 'package.json');
+		world.assumed['2'] = ['Used the older helper.'];
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain(
+			`${HEADING}\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`package.json\` (a file the check reads)\n- \`src/a.spec.ts\` (a test)`
+		);
+		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
+		// flagged, not refused: the build ends in its draft and the Review approves
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
+	});
+
+	it('leaves out a test a Ticket names, and a test the branch only adds', async () => {
+		const world = touching('src/a.spec.ts', 'src/b.spec.ts', 'src/new.spec.ts');
+		world.tracker.add({
+			id: '3',
+			title: 'Use it in marks',
+			signals: ['ready'],
+			blockedBy: ['2'],
+			body: 'Update `b.spec.ts` to match.\n\n### Acceptance criteria\n\n- [ ] it works'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('- `src/a.spec.ts` (a test)');
+		expect(body).not.toContain('b.spec.ts` (a test)');
+		expect(body).not.toContain('new.spec.ts');
+	});
+
+	it('shows no such heading when the Feature touches none', async () => {
+		const world = touching();
+		await buildFeature(deps(world), setup(world), '1');
+		expect(bodyOf(world)).toContain('## Built');
+		expect(bodyOf(world)).not.toContain(HEADING);
+	});
+});

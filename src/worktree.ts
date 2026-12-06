@@ -323,6 +323,8 @@ export interface Worktree {
 	changed(): Promise<string[]>;
 	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
 	branchFiles(): Promise<string[]>;
+	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
+	branchEdits(): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -824,6 +826,14 @@ export class GitWorktree implements Worktree {
 		const committed = await this.git(['diff', '--name-only', `${this.at.base}...HEAD`], FILE_LIST);
 		const files = [...committed.split('\n').filter((l) => l !== ''), ...(await this.changed())];
 		return [...new Set(files)].sort();
+	}
+
+	async branchEdits(): Promise<string[]> {
+		const out = await this.git(
+			['diff', '--name-only', '--no-renames', '--diff-filter=MDT', `${this.at.base}...HEAD`],
+			FILE_LIST
+		);
+		return [...new Set(out.split('\n').filter((l) => l !== ''))].sort();
 	}
 
 	async changed(): Promise<string[]> {
