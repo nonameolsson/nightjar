@@ -12,6 +12,7 @@ import {
 	type PullStates
 } from './measures.js';
 import { hasTrailer } from './publish.js';
+import { staysDenied, type StaysDenied } from './settings.js';
 import type { Entry } from './spend.js';
 import type { ItemId } from './tracker.js';
 
@@ -43,6 +44,8 @@ export interface Headline {
 	readonly lostUsd: number;
 	// that share of `spentUsd`; null with nothing spent
 	readonly lostShare: number | null;
+	// of `lostUsd`, what a change to the repo or its settings could save: all of it but what no such change prevents (see NotYours)
+	readonly yoursUsd: number;
 }
 
 // The kinds of Lost and reworked: spend on Builds that did not land, work done again on Builds that did, and the frictions that cost no Session of their own.
@@ -70,6 +73,9 @@ export const DOLLAR_KINDS: readonly LostKind[] = [
 	'retried'
 ];
 
+// Lost spend no change to the repo prevents: Builds that were stopped (by a person, a Pause, a person's push or the run's end), and Builds that failed on a Passing fault, with the Sessions tried again after one.
+export type NotYours = 'stopped' | 'passing';
+
 // One thing behind a row: a Build, a Feature's rounds, a refused call, a flaky test, a setup command, a pause.
 export interface LostItem {
 	// what it is, in one line: the Build's reason, the refused call, the test's name
@@ -87,6 +93,8 @@ export interface LostItem {
 	readonly times: number;
 	// on an `unlanded` row, whose items are its reasons: each Build that ended for this reason, the costliest first
 	readonly builds?: readonly LostBuild[];
+	// on a `refused` row, why the call stays refused whatever allowedCommands lists; absent for one it could allow
+	readonly denied?: StaysDenied;
 }
 
 // One Build under a reason of the `unlanded` row.
@@ -107,7 +115,13 @@ export interface LostRow {
 	readonly before: { readonly usd: number | null; readonly count: number } | null;
 	// the costliest or most frequent first
 	readonly items: readonly LostItem[];
+	// of `usd`, what no change to the repo prevents, by why; null on a row that counts times
+	readonly notYours: Readonly<Record<NotYours, number>> | null;
 }
+
+// What of a row's dollars a change to the repo could save; null on a row that counts times.
+export const yoursOf = (row: Pick<LostRow, 'usd' | 'notYours'>): number | null =>
+	row.usd === null ? null : row.usd - (row.notYours?.stopped ?? 0) - (row.notYours?.passing ?? 0);
 
 export interface StepSpend {
 	readonly step: Entry['step'];
@@ -241,9 +255,11 @@ export interface WindowMeasures {
 	readonly compare: Readonly<Record<Figure, Comparison>>;
 	// the rows that have something in this window, dollar rows first, then the costliest or most frequent
 	readonly lost: readonly LostRow[];
+	// whether the repo has a quick command: factory.json names a quickCheck, or a Quick round ran in the window, which only one makes
+	readonly quickCheck: boolean;
 	// the kinds that had something in the window before and nothing in this one, in the same order
 	readonly quiet: readonly LostRow[];
-	// the one or two rows to change first: the costliest rows of dollars, else the most frequent row
+	// the one or two rows to change first: the rows with the most dollars a change to the repo could save, else the most frequent row
 	readonly changeFirst: readonly LostKind[];
 	readonly money: Money;
 	readonly flow: Flow;
@@ -262,6 +278,8 @@ export interface WindowInput {
 	readonly dailyUsd?: number | null;
 	// each Feature's title as the page knows it (the Tracker, the pull requests), for an item whose Builds recorded none
 	readonly titles?: ReadonlyMap<ItemId, string>;
+	// whether factory.json names a quickCheck
+	readonly quickCheck?: boolean;
 }
 
 interface Period {
@@ -329,21 +347,37 @@ function headline(
 		spentUsd,
 		sessions: lines.length,
 		lostUsd: 0,
-		lostShare: null
+		lostShare: null,
+		yoursUsd: 0
 	};
 }
 
 // A period's headline with what it lost or reworked, from that period's tallies.
 function withLost(h: Headline, tallies: ReadonlyMap<LostKind, Tally>): Headline {
 	let lostUsd = 0;
-	for (const [kind, t] of tallies) if (DOLLAR_KINDS.includes(kind)) lostUsd += t.usd;
-	return { ...h, lostUsd, lostShare: h.spentUsd === 0 ? null : lostUsd / h.spentUsd };
+	let notYours = 0;
+	for (const [kind, t] of tallies) {
+		if (!DOLLAR_KINDS.includes(kind)) continue;
+		lostUsd += t.usd;
+		notYours += t.notYours.stopped + t.notYours.passing;
+	}
+	return {
+		...h,
+		lostUsd,
+		lostShare: h.spentUsd === 0 ? null : lostUsd / h.spentUsd,
+		yoursUsd: Math.max(0, lostUsd - notYours)
+	};
 }
 
-// The rows to change first: the two costliest that cost dollars, else the one that happened most.
+// The rows to change first: the two with the most dollars a change to the repo could save, else the one that happened most of those that cost nothing it could save. A row spent wholly on Builds that were stopped or met a Passing fault is never one: nothing in the repo prevents it.
 export function changeFirst(lost: readonly LostRow[]): LostKind[] {
-	const costly = lost.filter((r) => r.usd !== null && r.usd > 0);
-	return (costly.length > 0 ? costly.slice(0, 2) : lost.slice(0, 1)).map((r) => r.kind);
+	const yours = (r: LostRow) => yoursOf(r) ?? 0;
+	const costly = lost.filter((r) => yours(r) > 1e-9).sort((a, b) => yours(b) - yours(a));
+	if (costly.length > 0) return costly.slice(0, 2).map((r) => r.kind);
+	return lost
+		.filter((r) => r.usd === null || r.usd <= 0)
+		.slice(0, 1)
+		.map((r) => r.kind);
 }
 
 const REWORK: Partial<Record<Entry['step'], LostKind>> = {
@@ -385,10 +419,20 @@ class Tally {
 	>();
 	usd = 0;
 	count = 0;
+	// of `usd`, what no change to the repo prevents
+	readonly notYours: Record<NotYours, number> = { stopped: 0, passing: 0 };
 	constructor(private readonly dollars: boolean) {}
-	add(key: string, item: Omit<LostItem, 'usd' | 'times'>, usd: number, at: number, count = 1) {
+	add(
+		key: string,
+		item: Omit<LostItem, 'usd' | 'times'>,
+		usd: number,
+		at: number,
+		count = 1,
+		notYours: NotYours | null = null
+	) {
 		this.usd += usd;
 		this.count += count;
+		if (notYours !== null) this.notYours[notYours] += usd;
 		const known = this.items.get(key);
 		if (known === undefined) this.items.set(key, { item, usd, times: count, last: at });
 		else {
@@ -429,13 +473,15 @@ function lostIn(
 		const t = timeOf(e.at);
 		if (t === null || !within(t, p)) continue;
 		for (const call of e.refused ?? []) {
+			const denied = staysDenied(oneLine(call));
 			tally('refused').add(
 				call,
 				{
 					text: clip(oneLine(call)),
 					feature: e.feature === '' ? null : e.feature,
 					title: e.feature === '' ? null : nameOf(e.feature, null),
-					session: e.session
+					session: e.session,
+					...(denied === null ? {} : { denied })
 				},
 				0,
 				t
@@ -456,7 +502,12 @@ function lostIn(
 				},
 				e.costUsd,
 				t,
-				unlanded.has(key) ? 0 : 1
+				unlanded.has(key) ? 0 : 1,
+				build.state === 'stopped'
+					? 'stopped'
+					: build.state === 'failed' && build.passingFault === true
+						? 'passing'
+						: null
 			);
 			unlanded.add(key);
 			continue;
@@ -481,7 +532,9 @@ function lostIn(
 				e.failure ?? 'other',
 				{ text: e.failure ?? 'other', feature: null, title: null, session: e.session },
 				e.costUsd,
-				t
+				t,
+				1,
+				e.failure === 'passing' ? 'passing' : null
 			);
 		}
 	}
@@ -722,7 +775,8 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 			count: t?.count ?? 0,
 			before:
 				lostBefore === null ? null : { usd: dollars ? (b?.usd ?? 0) : null, count: b?.count ?? 0 },
-			items: kind === 'unlanded' ? byReason(t?.list() ?? []) : (t?.list() ?? [])
+			items: kind === 'unlanded' ? byReason(t?.list() ?? []) : (t?.list() ?? []),
+			notYours: dollars ? { ...(t?.notYours ?? { stopped: 0, passing: 0 }) } : null
 		};
 	});
 	lost.sort((a, b) => {
@@ -736,15 +790,17 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 		lostBefore === null
 			? null
 			: withLost(headline(entries, opened, pullStates, earlier), lostBefore);
+	const spend = money(entries, grouped, current, days, now, o.dailyUsd ?? null);
 	return {
 		days,
 		now: head,
 		before: prior,
 		compare: comparisons(head, prior),
 		lost: shown,
+		quickCheck: o.quickCheck === true || spend.bySteps.some((s) => s.step === 'quick'),
 		quiet: lost.filter((r) => r.count === 0),
 		changeFirst: changeFirst(shown),
-		money: money(entries, grouped, current, days, now, o.dailyUsd ?? null),
+		money: spend,
 		flow: flow(builds, opened, pullStates, current),
 		sessions: sessionsOf(entries, current)
 	};

@@ -1,6 +1,7 @@
 // The Measures tab's data for `nightjar ui`: the ledger, the Logbooks and the pull states cached under .factory/, and the watch that keeps those pull states read, an hour apart at the most.
 import { readBuilds } from './builds.js';
 import type { CodeHost } from './code-host.js';
+import { loadConfig } from './config.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { everyLogbook } from './logbook-reader.js';
 import { measures, openedPulls, withinWindow, type Measures, type PullStates } from './measures.js';
@@ -45,7 +46,16 @@ export interface MeasuresView {
 	readonly readAt: string | null;
 }
 
-// The Measures at `now`, read from .factory/ alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here. `titles`: each Feature's title as the page knows it, for one whose Builds recorded none.
+// Whether the repo's factory.json names a quickCheck, so the page never advises adding one it has; false for a config that cannot be read.
+function hasQuickCheck(root: string): boolean {
+	try {
+		return loadConfig(root).quickCheck !== undefined;
+	} catch {
+		return false;
+	}
+}
+
+// The Measures at `now`, read from .factory/ and factory.json alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here. `titles`: each Feature's title as the page knows it, for one whose Builds recorded none.
 export function measuresView(
 	root: string,
 	known: CodeHostKnown,
@@ -63,6 +73,7 @@ export function measuresView(
 	const factory = view ?? readFactory(root, { now: () => now });
 	const builds = readBuilds(root, factory, {});
 	const result = measures({ entries, logbooks, pullStates, now });
+	const quickCheck = hasQuickCheck(root);
 	const windows = WINDOW_DAYS.map((days) =>
 		windowMeasures({
 			entries,
@@ -72,6 +83,7 @@ export function measuresView(
 			now,
 			days,
 			dailyUsd: factory.status?.dailyUsd ?? null,
+			quickCheck,
 			...(titles === undefined ? {} : { titles })
 		})
 	);

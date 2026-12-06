@@ -2753,19 +2753,33 @@ function applyWindow() {
 	for (const b of document.querySelectorAll('button[data-window]')) attr(b, 'aria-pressed', String(b.dataset.window === w));
 	for (const a of document.querySelectorAll('#views [data-view]')) if (a.dataset && a.dataset.view === 'measures') attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
+// a period picked, by its button or its key: shown, and the URL follows it in place, so Back still returns to the view before, not to each period
+function pickWindow(w) {
+	panels.dataset.window = w;
+	applyWindow();
+	const url = '#measures/' + w;
+	try {
+		if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);
+		else location.hash = url;
+	} catch {}
+}
+// on the Measures view, a period's first digit picks it (7, 3, 9), as its button does; never while typing, with a modifier held, or before there is a period to pick
+const WINDOW_KEYS = Object.fromEntries(WINDOWS.map((w) => [w.charAt(0), w]));
+if (typeof addEventListener === 'function') addEventListener('keydown', (e) => {
+	const w = WINDOW_KEYS[e.key];
+	if (!w || panels.dataset.view !== 'measures' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+	const t = e.target && e.target.closest ? e.target : null;
+	if (t && (t.closest('input, textarea, select, [contenteditable], dialog') || t.isContentEditable)) return;
+	if (!document.querySelectorAll('button[data-window]').length) return;
+	if (e.preventDefault) e.preventDefault();
+	pickWindow(w);
+});
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
 	if (fleetClick(t)) return;
 	const win = t && t.closest('button[data-window]');
 	if (win) {
-		panels.dataset.window = win.dataset.window;
-		applyWindow();
-		// the URL follows the period in place, so Back still returns to the view before, not to each period
-		const url = '#measures/' + win.dataset.window;
-		try {
-			if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);
-			else location.hash = url;
-		} catch {}
+		pickWindow(win.dataset.window);
 		return;
 	}
 	// a row the Measures' Change first names: opened and brought into view, the URL left on its view

@@ -2248,6 +2248,91 @@ describe('nightjar ui board', () => {
 		plain.panels.onclick?.({ target: plain.buttons[2] });
 		expect(plain.location.hash).toBe('#measures/90');
 	});
+
+	it('picks a Measures period by its first digit on the Measures view alone, as its button does, never while typing or with a modifier', async () => {
+		await open();
+		const page = (await get('/')).text;
+		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const load = (hash: string, o: { buttons?: boolean } = {}) => {
+			const panels: { dataset: Record<string, string> } = { dataset: {} };
+			const buttons = (o.buttons === false ? [] : ['7', '30', '90']).map((w) => ({
+				dataset: { window: w },
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				},
+				closest(sel: string) {
+					return sel === 'button[data-window]' ? this : null;
+				}
+			}));
+			const location = { hash };
+			const replaced: string[] = [];
+			let key: ((e: unknown) => void) | undefined;
+			let moved: (() => void) | undefined;
+			runInNewContext(script, {
+				matchMedia: noMedia,
+				location,
+				history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) },
+				addEventListener: (type: string, f: (e?: unknown) => void) => {
+					if (type === 'keydown') key = f;
+					if (type === 'hashchange') moved = f;
+				},
+				document: {
+					getElementById: () => panels,
+					querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
+				},
+				localStorage: { getItem: () => null, setItem: () => {} },
+				EventSource: function EventSource() {
+					return {};
+				},
+				setInterval: () => 0
+			});
+			let prevented = 0;
+			// a key pressed on the page's body, or in a field
+			const press = (k: string, more: Record<string, unknown> = {}) =>
+				key?.({
+					key: k,
+					target: { closest: () => null },
+					preventDefault: () => (prevented += 1),
+					...more
+				});
+			const pressed = () =>
+				buttons.filter((b) => b.attrs.get('aria-pressed') === 'true').map((b) => b.dataset.window);
+			const go = (to: string) => {
+				location.hash = to;
+				moved?.();
+			};
+			return { panels, replaced, press, pressed, go, prevented: () => prevented };
+		};
+		const tab = load('#measures');
+		tab.press('9');
+		expect(tab.panels.dataset['window']).toBe('90');
+		expect(tab.pressed()).toEqual(['90']);
+		expect(tab.replaced).toEqual(['#measures/90']);
+		tab.press('7');
+		expect(tab.pressed()).toEqual(['7']);
+		tab.press('3');
+		expect(tab.pressed()).toEqual(['30']);
+		expect(tab.prevented()).toBe(3);
+		// a digit that names no period, a modifier, a held key, or a field takes nothing
+		tab.press('1');
+		tab.press('9', { ctrlKey: true });
+		tab.press('9', { metaKey: true });
+		tab.press('9', { altKey: true });
+		tab.press('9', { repeat: true });
+		tab.press('9', { target: { closest: (sel: string) => (sel.includes('input') ? {} : null) } });
+		expect(tab.pressed()).toEqual(['30']);
+		expect(tab.prevented()).toBe(3);
+		// another view keeps its keys to itself
+		tab.go('#today');
+		tab.press('9');
+		expect(tab.panels.dataset).toMatchObject({ view: 'today', window: '30' });
+		// before the first Session there is no switch, so no period to pick
+		const first = load('#measures', { buttons: false });
+		first.press('9');
+		expect(first.panels.dataset['window']).toBe('30');
+		expect(first.replaced).toEqual([]);
+	});
 });
 
 describe('nightjar ui Table', () => {

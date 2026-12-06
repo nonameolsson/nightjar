@@ -325,12 +325,16 @@ tr[hidden] { display: none; }
 .lost .amount b { font-weight: 600; }
 .lost .share { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
 .lost summary .delta { justify-self: start; }
+/* what of a row's dollars no change to the repo prevents, under its amount */
+.lost .notyours { color: var(--muted); font-size: 12px; grid-column: 3; grid-row: 2; text-align: right; }
 /* as long as the row's share of the window's spend; the bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
 .lostbar { display: block; grid-column: 2; grid-row: 2; height: 4px; }
 .lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
 .lost .body { padding: 0 8px 12px 28px; }
 .lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 75ch; text-wrap: pretty; }
 .lost .fix code { white-space: nowrap; }
+/* the commands to copy into allowedCommands, which may run long, wrap where they must */
+.measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
 .lost .items { margin: 0; max-width: 60rem; }
 .lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 28px; padding: 2px 0; }
 .lost .items li > b { font-weight: 500; margin-left: auto; }
@@ -407,6 +411,7 @@ tr[hidden] { display: none; }
 .first li:last-child { border-bottom: 1px solid var(--line); }
 .first li > a { font-weight: 500; }
 .first li > b { font-weight: 600; white-space: nowrap; }
+.first li > b small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .first .fix { font-size: 12.5px; grid-column: 1 / -1; margin: 0; max-width: 75ch; text-wrap: pretty; }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { max-width: 75ch; text-wrap: pretty; }
@@ -1046,7 +1051,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
-	.lost .share, .lost summary .delta { grid-column: 2 / -1; text-align: left; }
+	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
+	.lost .notyours { grid-row: auto; }
 	.lostbar { grid-row: auto; }
 	.lost .body { padding-left: 0; }
 	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -670,6 +670,134 @@ describe('measuresTab', () => {
 		expect(win.endsWith('</ol></section></section>')).toBe(true);
 	});
 
+	// A view of the given history, its windows read as the page reads them
+	const viewOf = (o: {
+		entries: Entry[];
+		builds?: Build[];
+		logbooks?: Logbooks;
+		quickCheck?: boolean;
+	}): MeasuresView => {
+		const logbooks = o.logbooks ?? new Map();
+		return {
+			measures: measures({ entries: o.entries, logbooks, pullStates: null, now: NOW }),
+			windows: WINDOW_DAYS.map((days) =>
+				windowMeasures({
+					entries: o.entries,
+					logbooks,
+					builds: o.builds ?? [],
+					pullStates: null,
+					now: NOW,
+					days,
+					...(o.quickCheck === undefined ? {} : { quickCheck: o.quickCheck })
+				})
+			),
+			note: null,
+			readAt: null
+		};
+	};
+
+	it('says how much of the lost total is yours to fix, and in the Builds row what was stopped or met a passing fault', () => {
+		// #3 failed on what the repo can fix ($4), #5 was stopped ($2), #1 landed ($2)
+		const entries = [line('1', ago(10, 30), 2), line('3', ago(6, 10), 4), line('5', ago(5, 10), 2)];
+		const builds = [
+			build('1', 'draftOpened', ago(10)),
+			build('3', 'failed', ago(6), { reason: 'the check stayed red' }),
+			build('5', 'stopped', ago(5), { reason: 'stopped by a person' })
+		];
+		const win = windowOf(measuresTab(viewOf({ entries, builds })), 30);
+		expect(win).toContain(
+			'<div class="lead"><p><b>$6.00</b> lost or reworked, <b>75%</b> of the $8.00 spent; <b>$4.00</b> of it yours to fix</p>'
+		);
+		expect(win).toContain(
+			'<span class="amount"><b>$6.00</b> <small>2 Builds</small></span><small class="notyours">$2.00 of it stopped</small>'
+		);
+		// Change first gives what a change to the repo could save
+		expect(win).toContain('data-lost="lost-30-unlanded">');
+		expect(win.split('<section class="first">')[1]).toContain(
+			'</a> <b>$4.00<small> yours to fix</small></b>'
+		);
+		// a Passing fault is not the repo's either
+		const overloaded = builds.map((b) =>
+			b.feature === '5'
+				? {
+						...b,
+						state: 'failed' as const,
+						reason: 'API Error: 529 overloaded',
+						passingFault: true as const
+					}
+				: b
+		);
+		expect(windowOf(measuresTab(viewOf({ entries, builds: overloaded })), 30)).toContain(
+			'<small class="notyours">$2.00 of it failed on a passing fault</small>'
+		);
+		// with all of it stopped, none is yours, and Change first names no row of it
+		const stopped = builds.map((b) =>
+			b.feature === '3' ? { ...b, state: 'stopped' as const } : b
+		);
+		const calm = windowOf(measuresTab(viewOf({ entries, builds: stopped })), 30);
+		expect(calm).toContain('of the $8.00 spent; none of it yours to fix</p>');
+		expect(calm).not.toContain('<section class="first">');
+		// with none of it stopped, the lead says the total alone
+		expect(windowOf(measuresTab(view()), 30)).toContain('of the $6.00 spent</p>');
+	});
+
+	it('marks the refused calls allowedCommands cannot allow, and offers the rest ready to copy', () => {
+		const entries = [
+			line('1', ago(3), 1, {
+				refused: [
+					'Bash: git push',
+					'Bash: npm run e2e',
+					'Bash: curl https://registry.example.com/pkg',
+					'Bash: docker compose up -d'
+				]
+			})
+		];
+		const win = windowOf(measuresTab(viewOf({ entries })), 30);
+		const row = win.split('id="lost-30-refused"')[1]?.split('</details>')[0] ?? '';
+		expect(row).toContain(
+			'<code>Bash: git push</code> <span class="said">1 time, stays denied: git writes</span>'
+		);
+		expect(row).toContain(
+			'<code>Bash: curl https://registry.example.com/pkg</code> <span class="said">1 time, stays denied: network</span>'
+		);
+		expect(row).toContain('<code>Bash: npm run e2e</code> <span class="said">1 time</span>');
+		const list = '&#34;npm run e2e&#34;, &#34;docker compose up -d&#34;';
+		expect(row).toContain(
+			`in factory.json: <code class="paste">${list}</code> <button type="button" class="copy" data-copy="${list}" aria-label="Copy the commands for allowedCommands">copy</button> The calls marked as staying denied cannot be added:`
+		);
+		// with none it could allow, it offers none
+		const denied = windowOf(
+			measuresTab(viewOf({ entries: [line('1', ago(3), 1, { refused: ['Bash: git push'] })] })),
+			30
+		);
+		expect(denied).toContain('None of these can be added to <code>allowedCommands</code>');
+		expect(denied).not.toContain('class="copy"');
+	});
+
+	it('points Fix rounds at the repo guidance, not at a quickCheck, once the repo has one', () => {
+		const entries = [
+			line('1', ago(3), 1),
+			line('1', ago(3, 20), 0.5, { step: 'fix', outcome: 'round 1' })
+		];
+		const builds = [build('1', 'draftOpened', ago(3))];
+		const fix = (v: MeasuresView) =>
+			windowOf(measuresTab(v), 30).split('id="lost-30-fix-rounds"')[1]?.split('</p>')[0] ?? '';
+		expect(fix(viewOf({ entries, builds }))).toContain('A <code>quickCheck</code> in factory.json');
+		const has = fix(viewOf({ entries, builds, quickCheck: true }));
+		expect(has).toContain('already catches the cheap failures');
+		expect(has).not.toContain('A <code>quickCheck</code> in factory.json');
+		// a Quick round in the window shows the repo has one
+		const ran = [...entries, line('1', ago(3, 10), 0.1, { step: 'quick', outcome: 'round 1' })];
+		expect(fix(viewOf({ entries: ran, builds }))).toContain('already catches the cheap failures');
+	});
+
+	it('gives no median from a draft to its merge on fewer than three merges', () => {
+		const html = measuresTab(view());
+		expect(windowOf(html, 30)).toContain('From a draft to its merge: 1 merge took <b>');
+		expect(windowOf(html, 90)).toContain('From a draft to its merge: the 2 merges took <b>');
+		expect(html).not.toContain('median of 1 merge');
+	});
+
 	it('says how the Sessions ended in the Flow, with no tally of its own', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);

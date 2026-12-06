@@ -218,6 +218,25 @@ describe('measuresView', () => {
 		});
 		expect(flaky()).toMatchObject({ feature: '7', title: null });
 	});
+
+	it('knows whether factory.json names a quickCheck, so the page never advises one it has', () => {
+		const config = {
+			tracker: { type: 'github', repo: 'o/app' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm test',
+			allowedCommands: ['npm test']
+		};
+		const quick = () => measuresView(root, NO_HOST_YET, at).windows.map((w) => w.quickCheck);
+		// no factory.json, or one that cannot be read, names none
+		expect(quick()).toEqual([false, false, false]);
+		writeFileSync(join(root, 'factory.json'), JSON.stringify(config));
+		expect(quick()).toEqual([false, false, false]);
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({ ...config, quickCheck: 'npm run lint' })
+		);
+		expect(quick()).toEqual([true, true, true]);
+	});
 });
 
 describe('the Measures tab as renderPanels draws it', () => {
@@ -257,7 +276,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		await merged();
 		const html = panels(NO_HOST_YET);
 		expect(tab(html)).toContain(
-			'<div class="windows" role="group" aria-label="Period"><button type="button" data-window="7" aria-pressed="false">7 days</button><button type="button" data-window="30" aria-pressed="true">30 days</button><button type="button" data-window="90" aria-pressed="false">90 days</button></div>'
+			'<div class="windows" role="group" aria-label="Period"><button type="button" data-window="7" aria-pressed="false" aria-keyshortcuts="7" title="Key 7">7 days</button><button type="button" data-window="30" aria-pressed="true" aria-keyshortcuts="3" title="Key 3">30 days</button><button type="button" data-window="90" aria-pressed="false" aria-keyshortcuts="9" title="Key 9">90 days</button></div>'
 		);
 		expect(tab(html).match(/<section class="mwin"/g)).toHaveLength(3);
 		const w = thirty(html);

@@ -197,6 +197,32 @@ describe('the Builds of a repo', () => {
 		]);
 	});
 
+	it('marks a Build that failed on a Passing fault, as its fault entry says, and no other', () => {
+		started('2', 0);
+		log('2', 12, {
+			kind: 'fault',
+			place: 'while building Ticket #3',
+			why: 'API Error: 529 overloaded',
+			passing: true
+		});
+		started('3', 0);
+		log('3', 12, {
+			kind: 'fault',
+			place: 'in the build',
+			why: 'the index is locked',
+			passing: false
+		});
+		started('4', 0);
+		log('4', 20, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/4', created: true });
+		log('4', 70, { kind: 'fault', place: 'in Conflict fix 1', why: 'overloaded', passing: true });
+		expect(of('2')).toMatchObject([{ state: 'failed', passingFault: true }]);
+		expect(of('3')[0]).not.toHaveProperty('passingFault');
+		expect(of('4').map((b) => [b.kind, b.passingFault])).toEqual([
+			['build', undefined],
+			['conflictFix', true]
+		]);
+	});
+
 	it('reads a build handed to a person as Handed back, with why', () => {
 		started('3', 0);
 		log('3', 5, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
