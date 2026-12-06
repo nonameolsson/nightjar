@@ -1,6 +1,7 @@
 // The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009).
 import { browserScript, serverValues } from './browser-script.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
+import { html, joinHtml, type Html } from './html.js';
 import { escapeHtml as escape, inline, markdown } from './markdown.js';
 import { why } from './say.js';
 import type { Signal } from './signals.js';
@@ -24,62 +25,65 @@ export interface Answer {
 }
 
 // The link to the Feature on the Tracker, where the page knows one
-function onTracker(id: ItemId, links: Links): string {
+function onTracker(id: ItemId, links: Links): Html {
 	const href = links.issue(id);
-	if (href === null) return '';
+	if (href === null) return html``;
 	const where = links.tracker ?? 'the Tracker';
-	return `<p><a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open ${escape(idText(id))} on ${escape(where)}</a></p>`;
+	return html`<p><a class="act ext" href="${escape(href)}" ${EXTERNAL}>Open ${escape(idText(id))} on ${escape(where)}</a></p>`;
 }
 
 const title = (id: ItemId, text: string, links: Links) =>
-	`<h2 id="feature-title"><b>${idHtml(id, links)}</b> ${escape(text)}</h2>`;
+	html`<h2 id="feature-title"><b>${idHtml(id, links)}</b> ${escape(text)}</h2>`;
 
 // a Signal in the repo's own name for it
 const signalsHtml = (signals: readonly Signal[], links: Links) =>
 	signals.length === 0
-		? '<p class="meta">no Signals</p>'
-		: `<p class="signals">${signals.map((s) => `<code>${escape(links.signals[s])}</code>`).join(' ')}</p>`;
+		? html`<p class="meta">no Signals</p>`
+		: html`<p class="signals">${joinHtml(
+				signals.map((s) => html`<code>${escape(links.signals[s])}</code>`),
+				html` `
+			)}</p>`;
 
 // What blocks a Ticket: each blocker, open or closed, and whether it is a Ticket of another Feature
-function blockersHtml(ticket: Ticket, own: ReadonlySet<ItemId>, links: Links): string {
-	if (ticket.blockedBy.length === 0) return '';
+function blockersHtml(ticket: Ticket, own: ReadonlySet<ItemId>, links: Links): Html {
+	if (ticket.blockedBy.length === 0) return html``;
 	const each = ticket.blockedBy.map((b) => {
 		const notes = [b.open ? 'open' : 'closed', ...(own.has(b.id) ? [] : ['of another Feature'])];
-		return `${idHtml(b.id, links)} <small>${notes.join(', ')}</small>`;
+		return html`${idHtml(b.id, links)} <small>${escape(notes.join(', '))}</small>`;
 	});
-	return `<p class="blockers">blocked by ${each.join(', ')}</p>`;
+	return html`<p class="blockers">blocked by ${joinHtml(each, html`, `)}</p>`;
 }
 
 // A Ticket's acceptance criteria, folded until the person opens them
-function criteriaHtml(body: string): string {
+function criteriaHtml(body: string): Html {
 	const criteria = acceptanceCriteria(body);
-	if (criteria === null) return '<p class="meta">no Acceptance criteria</p>';
-	return `<details class="criteria"><summary>Acceptance criteria</summary><div class="md">${markdown(criteria)}</div></details>`;
+	if (criteria === null) return html`<p class="meta">no Acceptance criteria</p>`;
+	return html`<details class="criteria"><summary>Acceptance criteria</summary><div class="md">${markdown(criteria)}</div></details>`;
 }
 
 // The faults the contract check names, each worded as `nightjar doctor` words it; the wording holds Markdown (a **Model:** line) and Tracker ids
 const faultsHtml = (faults: readonly string[]) =>
-	`<ul class="faults">${faults.map((f) => `<li>${inline(f)}</li>`).join('')}</ul>`;
+	html`<ul class="faults">${joinHtml(faults.map((f) => html`<li>${inline(f)}</li>`))}</ul>`;
 
 // Whether an open Ticket meets the Ticket contract, or what it lacks; a closed Ticket is not checked, as `nightjar doctor` skips it
-function verdictHtml(ticket: Ticket, checks: TicketChecks): string {
+function verdictHtml(ticket: Ticket, checks: TicketChecks): Html {
 	const faults = checks.tickets.get(ticket.id);
-	if (faults === undefined) return '';
-	if (faults.length === 0) return '<p class="verdict ok">would build</p>';
-	return `<p class="verdict bad">would not build</p>${faultsHtml(faults)}`;
+	if (faults === undefined) return html``;
+	if (faults.length === 0) return html`<p class="verdict ok">would build</p>`;
+	return html`<p class="verdict bad">would not build</p>${faultsHtml(faults)}`;
 }
 
 // How many open Tickets meet the contract, and what is wrong with the Feature as a whole
-function contractHtml(checks: TicketChecks): string {
+function contractHtml(checks: TicketChecks): Html {
 	const { meet, of } = tallyChecks(checks);
-	const whole = checks.feature.length === 0 ? '' : faultsHtml(checks.feature);
-	if (of === 0 && whole === '') return '';
+	const whole = checks.feature.length === 0 ? html`` : faultsHtml(checks.feature);
+	if (of === 0 && whole === '') return html``;
 	const text =
 		of === 0
-			? 'no open Ticket to check against the Ticket contract'
-			: `${String(meet)} of ${String(of)} open ${of === 1 ? 'Ticket meets' : 'Tickets meet'} the Ticket contract`;
+			? html`no open Ticket to check against the Ticket contract`
+			: html`${meet} of ${of} open ${of === 1 ? 'Ticket meets' : 'Tickets meet'} the Ticket contract`;
 	const good = meet === of && whole === '';
-	return `<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}`;
+	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}`;
 }
 
 function ticketHtml(
@@ -87,16 +91,16 @@ function ticketHtml(
 	own: ReadonlySet<ItemId>,
 	checks: TicketChecks,
 	links: Links
-): string {
+): Html {
 	const state = ticket.open ? 'open' : 'closed';
-	return (
-		`<li class="${state}"><i class="egg ${ticket.open ? 'waiting' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>` +
-		verdictHtml(ticket, checks) +
-		signalsHtml(ticket.signals, links) +
-		blockersHtml(ticket, own, links) +
-		criteriaHtml(ticket.body) +
-		'</li>'
-	);
+	return joinHtml([
+		html`<li class="${state}"><i class="egg ${ticket.open ? 'waiting' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>`,
+		verdictHtml(ticket, checks),
+		signalsHtml(ticket.signals, links),
+		blockersHtml(ticket, own, links),
+		criteriaHtml(ticket.body),
+		html`</li>`
+	]);
 }
 
 // The panel for a Feature read well: its spec, then its Tickets in Build order, then its Logbook (`logbook`, the section's markup, which the page reads from .factory/ and never from the Tracker).
@@ -106,19 +110,19 @@ export function featurePanel(detail: FeatureDetail, links: Links, logbook = ''):
 	const own = new Set(tickets.map((t) => t.id));
 	const spec =
 		feature.body.trim() === ''
-			? '<p class="empty">no spec</p>'
-			: `<div class="md">${markdown(feature.body)}</div>`;
+			? html`<p class="empty">no spec</p>`
+			: html`<div class="md">${markdown(feature.body)}</div>`;
 	const list =
 		tickets.length === 0
-			? '<p class="empty">no Tickets yet</p>'
-			: `<ol class="steps">${tickets.map((t) => ticketHtml(t, own, checks, links)).join('')}</ol>`;
+			? html`<p class="empty">no Tickets yet</p>`
+			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, own, checks, links)))}</ol>`;
 	return (
 		title(feature.id, feature.title, links) +
 		(lone ? '<p class="sub">Lone issue: its body is both the spec and its one Ticket</p>' : '') +
 		contractHtml(checks) +
 		onTracker(feature.id, links) +
-		`<section class="spec"><h3>Spec</h3>${spec}</section>` +
-		`<section class="build"><h3>Tickets in Build order</h3>${list}</section>` +
+		html`<section class="spec"><h3>Spec</h3>${spec}</section>` +
+		html`<section class="build"><h3>Tickets in Build order</h3>${list}</section>` +
 		logbook
 	);
 }
@@ -127,7 +131,7 @@ export function featurePanel(detail: FeatureDetail, links: Links, logbook = ''):
 export function featureFault(id: ItemId, fault: unknown, links: Links, logbook = ''): string {
 	return (
 		title(id, '', links) +
-		`<p class="fault" role="alert">could not read ${escape(idText(id))} from the Tracker: ${escape(why(fault))}</p>` +
+		html`<p class="fault" role="alert">could not read ${escape(idText(id))} from the Tracker: ${escape(why(fault))}</p>` +
 		onTracker(id, links) +
 		logbook
 	);

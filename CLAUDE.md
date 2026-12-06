@@ -14,7 +14,7 @@ Node 24, TypeScript, npm. `mise.toml` pins Node 24 (`mise trust`, then `mise ins
 
 - `npm run check`: what CI runs (its steps are in `package.json`). About 5 minutes in a cloud container, past Bash's 120s timeout: run it in the background as `npm run check > <file> 2>&1`, with nothing after it, so the task's exit code is the check's. Run it before a commit (in a Nightjar Session, see the last bullet).
 - `npm test`: every spec (Vitest). One file: `npx vitest run src/build.spec.ts`; one test: `npx vitest run src/build.spec.ts -t 'hands back a Ticket'`.
-- `npm run build`: compiles `src/` to `dist/`; `dist/cli.js` is the `nightjar` bin.
+- `npm run build`: compiles `src/` to `dist/`, and the page's browser scripts in `src/browser/` to `dist/browser/`; `dist/cli.js` is the `nightjar` bin.
 - `npm run lint`, `npm run format`, `npm run typecheck`. Lint one file: `npx eslint src/ui.spec.ts`.
 - CI runs `npm run check` on every pull request (`.github/workflows/check.yml`); a hook in `.claude/settings.json` formats each file you change with Edit or Write; a pre-commit hook (`.husky/`) refuses a staged file prettier or eslint rejects: fix it with `npx --no-install prettier --write <file>`.
 - `npm run schema`: rewrites `schema/factory.schema.json` from the zod schema in `src/config.ts`. A spec fails while the two differ.

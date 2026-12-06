@@ -1,3 +1,4 @@
+import { html } from './html.js';
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
@@ -48,13 +49,13 @@ describe('the drawing a map is made of', () => {
 	});
 
 	it('heads a card with a Map and Table switch, the map shown first, and puts the map in a region that scrolls', () => {
-		const head = viewSwitchHead('run', 'The build', 'the build');
+		const head = viewSwitchHead(html`run`, html`The build`, html`the build`);
 		expect(head).toContain('<h2 id="run">The build</h2>');
 		expect(head).toContain('aria-label="Show the build as"');
 		expect(head).toContain(
 			'<button type="button" data-show="map" aria-pressed="true">Map</button>'
 		);
-		expect(mapRegion('<svg/>')).toBe(
+		expect(mapRegion(html`<svg/>`)).toBe(
 			'<div class="wf-map" tabindex="0" role="region" aria-label="The map, scrolls sideways"><svg/></div>'
 		);
 	});
