@@ -75,7 +75,7 @@ Only comments from people with write access (or on the `trusted` list in `factor
 
 The daily limit (or your Claude plan's limit) was reached. Nightjar waits and carries on by itself. Raise `dailyUsd` in your own settings if you want it to do more each day ([Configure](configure.md#your-own-settings)).
 
-If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](run.md#keep-the-login-for-unattended-runs).
+If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. A `--watch` run stops on it rather than trying again every 30 minutes. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](run.md#keep-the-login-for-unattended-runs).
 
 ## Still stuck?
 

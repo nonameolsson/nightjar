@@ -1370,6 +1370,25 @@ describe('queue with several Slots', () => {
 			await run;
 		});
 
+		it('ends --watch, once its Slots are empty, on a Session whose login failed, which no wait mends', async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			const why =
+				"the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`";
+			await s.end('2', { kind: 'paused', why, signedOut: true });
+			// no wait, and no claim in the free Slot; the running one finishes
+			await settle();
+			expect(s.naps).toEqual([]);
+			expect(s.running()).toEqual(['4']);
+			await s.end('4');
+			expect(await run).toBe(1);
+			expect(w.built).toEqual(['2', '4']);
+			expect(w.lines).toContain(`stopped: ${why}`);
+			expect(w.tracker.said('2').filter((c) => c.startsWith('Nightjar paused'))).toEqual([]);
+		});
+
 		it('resumes after PAUSE_MS when the limit gave no reset time, or one already past', async () => {
 			for (const resetsAt of [undefined, epoch(-5)]) {
 				const w = four();
