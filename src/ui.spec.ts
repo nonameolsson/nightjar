@@ -2067,8 +2067,15 @@ describe('nightjar ui board', () => {
 		const load = (hash: string) => {
 			const store: Record<string, string> = { 'nightjar-view': 'table' };
 			const panels = { dataset: {} as Record<string, string> };
+			const scroller = {
+				attrs: new Map<string, string>(),
+				setAttribute(name: string, value: string) {
+					this.attrs.set(name, value);
+				}
+			};
 			const links = ['today', 'board', 'table', 'overview'].map((view) => ({
 				dataset: { view },
+				textContent: `${view.charAt(0).toUpperCase()}${view.slice(1)}`,
 				attrs: new Map<string, string>(),
 				setAttribute(name: string, value: string) {
 					this.attrs.set(name, value);
@@ -2086,7 +2093,7 @@ describe('nightjar ui board', () => {
 					if (type === 'hashchange') moved = f;
 				},
 				document: {
-					getElementById: () => panels,
+					getElementById: (id: string) => (id === 'scroll' ? scroller : panels),
 					querySelectorAll: (sel: string) => (sel === '#views [data-view]' ? links : [])
 				},
 				localStorage: {
@@ -2099,12 +2106,14 @@ describe('nightjar ui board', () => {
 				setInterval: () => 0
 			});
 			const current = () => links.filter((l) => l.attrs.get('aria-current') === 'page');
-			return { panels, location, moved: () => moved?.(), current };
+			return { panels, location, moved: () => moved?.(), current, scroller };
 		};
 		// the URL names the view; the view a person last chose elsewhere does not
 		const named = load('#overview');
 		expect(named.panels.dataset['view']).toBe('overview');
 		expect(named.current().map((l) => l.dataset['view'])).toEqual(['overview']);
+		// the scrolling region is named for the view it holds, as its link names it
+		expect(named.scroller.attrs.get('aria-label')).toBe('Overview');
 		// a bare URL, or one that names no view, opens the first
 		expect(load('').panels.dataset['view']).toBe('today');
 		expect(load('#nothing').panels.dataset['view']).toBe('today');
@@ -2116,6 +2125,7 @@ describe('nightjar ui board', () => {
 		named.moved();
 		expect(named.panels.dataset['view']).toBe('table');
 		expect(named.current().map((l) => l.dataset['view'])).toEqual(['table']);
+		expect(named.scroller.attrs.get('aria-label')).toBe('Table');
 	});
 
 	it('switches the Measures tab between 7, 30 and 90 days, keeping the pick on the panels so a swap keeps it', async () => {
@@ -3388,9 +3398,12 @@ describe('nightjar ui audit fixes', () => {
 		expect(first.focus).not.toHaveBeenCalled();
 	});
 
-	it('offers a skip link to the panels', async () => {
+	it('offers a skip link to the panels, in words that suit every view', async () => {
 		const { page } = await css();
-		expect(page).toContain('<a class="skip" href="#panels">Skip to Features</a>');
+		expect(page).toContain('<a class="skip" href="#panels">Skip to content</a>');
+		// the region is named for the first view; the page script names it for each view it shows
+		expect(page).toContain('<div id="scroll" role="region" aria-label="Today" tabindex="0">');
+		expect(page).not.toContain('Skip to Features');
 		expect(page).toContain('<main id="panels" data-view="today" tabindex="-1">');
 	});
 });

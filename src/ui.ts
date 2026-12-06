@@ -2606,11 +2606,11 @@ ${APP_HEAD}
 <style>${STYLE}</style>
 </head>
 <body>
-<a class="skip" href="#panels">Skip to Features</a>
+<a class="skip" href="#panels">Skip to content</a>
 <p id="live" class="sr" role="status"></p>
 <div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View">${VIEW_LINKS}</nav>${elsewhere(links, true)}</div>
 <div id="top">${top}</div>
-<div id="scroll" role="region" aria-label="Features" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
+<div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
 <script>${SCRIPT}</script>
 <script>${FEATURE_SCRIPT}</script>
@@ -2853,8 +2853,11 @@ function show(view) {
 	for (const b of document.querySelectorAll('#views [data-view]')) {
 		if (!b.dataset) continue;
 		b.dataset.on = String(b.dataset.view === view);
-		if (b.dataset.on === 'true') attr(b, 'aria-current', 'page');
-		else if (b.removeAttribute) b.removeAttribute('aria-current');
+		if (b.dataset.on === 'true') {
+			attr(b, 'aria-current', 'page');
+			// the scrolling region is named for the view it holds, as its link in the bar names it
+			if (b.textContent) attr(scroller, 'aria-label', b.textContent);
+		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}
 }
 // a view the page itself moves to, as a count on the Overview moves to the Table: its URL too, so Back returns

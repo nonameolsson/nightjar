@@ -41,7 +41,7 @@ const NO_HOST_YET = { reader: 'has', fault: null } as const;
 // A headline figure whose name opens its definition, then what follows the name: matched whatever the definition says
 const term = (name: string, after: string) =>
 	new RegExp(
-		`>${name}</summary><p>[^<]*</p></details></dt>${after.replace(/[$.*+?()[\]{}|^\\]/g, '\\$&')}`
+		`>${name}</summary><p class="sr">[^<]*</p></details></dt>${after.replace(/[$.*+?()[\]{}|^\\]/g, '\\$&')}`
 	);
 
 // Two pull requests Nightjar opened: the first with commits that are all its own, the second with a commit a person made.
