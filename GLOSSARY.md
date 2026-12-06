@@ -229,7 +229,7 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not a Session, gives the verdict: approve exactly when both axes finished and found no issue, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
+What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). The Spec axis also answers each acceptance criterion of each Ticket (met, not met, or unverified), shown as a checklist. Nightjar, not a Session, gives the verdict: approve exactly when both axes finished, found no issue and left no criterion not met, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
 
 **Standards**:

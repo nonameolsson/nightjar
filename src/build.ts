@@ -4593,7 +4593,12 @@ async function reviewAxis(o: {
 			const verdict = verdictOf(issues);
 			log({ ...entry, outcome: verdict });
 			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
-			return { kind: 'reviewed', summary, issues };
+			return {
+				kind: 'reviewed',
+				summary,
+				issues,
+				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
+			};
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
