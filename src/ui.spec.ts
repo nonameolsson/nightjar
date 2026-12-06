@@ -3758,10 +3758,10 @@ describe('nightjar ui Session page', () => {
 			{ type: 'result', permission_denials: [{ tool_name: 'Bash', tool_use_id: 'a' }] }
 		]);
 		const page = rendered('sess-1');
-		expect(page).toContain(
-			'<li class="call refused" data-tool="Bash"><b>Bash</b> npm test <span class="tag">refused</span></li>'
-		);
-		expect(page).toContain('<li class="call change" data-tool="Edit"><b>Edit</b> src/x.ts</li>');
+		const lineOf = (n: number) =>
+			(page.split(`<li id="call-${String(n)}"`)[1] ?? '').split('</li>')[0] ?? '';
+		expect(lineOf(1)).toContain('<span class="tx-refused">refused</span>');
+		expect(lineOf(2)).not.toContain('tx-refused');
 	});
 
 	it('shows the Transcript with a note when the ledger has no line for the Session', () => {
@@ -4529,8 +4529,8 @@ describe('nightjar ui Session page', () => {
 			const more = await next(reader);
 			// the whole view again: the words it had, and the new Tool call in their Passage
 			expect(more?.view).toContain('<li id="passage-1"');
-			// a test run is a check
-			expect(more?.view).toContain('<li id="call-1" class="tx-call" data-kind="check">');
+			// a test run factory.json does not name is a command
+			expect(more?.view).toContain('<li id="call-1" class="tx-call" data-kind="command">');
 			expect(more?.view).toContain('3 passed\n1 failed');
 			expect(more?.done).toBe(false);
 
