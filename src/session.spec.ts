@@ -92,6 +92,37 @@ describe('settle', () => {
 		});
 	});
 
+	it('names the error a result reports with is_error, not its subtype', () => {
+		const ended = (text: unknown) =>
+			settle(result({ is_error: true, structured_output: undefined, result: text }), false);
+		expect(ended('Credit balance is too low')).toEqual({
+			kind: 'stopped',
+			costUsd: 1.25,
+			why: 'it ended with an error: Credit balance is too low',
+			failure: 'lasting'
+		});
+		// only the first line, as the reason lands in a comment
+		expect(ended('Invalid API key\n· Please run /login')).toMatchObject({
+			why: 'it ended with an error: Invalid API key'
+		});
+		// an error with no text still says how it ended
+		expect(ended('  ')).toMatchObject({ why: 'it ended with success', failure: 'lasting' });
+		expect(ended(undefined)).toMatchObject({ why: 'it ended with success' });
+	});
+
+	it('takes an error a result reports as passing when its text names an overload, a 5xx or a network fault', () => {
+		const ended = (text: string) =>
+			settle(result({ is_error: true, structured_output: undefined, result: text }), false);
+		expect(ended('API Error: 529 {"type":"overloaded_error"}')).toMatchObject({
+			failure: 'passing'
+		});
+		expect(ended('API Error: 500 Internal server error')).toMatchObject({ failure: 'passing' });
+		expect(ended('API Error: Connection error. (fetch failed)')).toMatchObject({
+			failure: 'passing'
+		});
+		expect(ended('Prompt is too long')).toMatchObject({ failure: 'lasting' });
+	});
+
 	it('gives no models for a result without modelUsage, or with one it cannot read', () => {
 		const unreadable = [undefined, {}, 'none', { 'model-a': 'x' }];
 		for (const modelUsage of unreadable) {

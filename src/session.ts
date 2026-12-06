@@ -201,12 +201,15 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		return { kind: 'stopped', costUsd, ...facts, why: 'it reached its budget', failure: 'budget' };
 	}
 	if (line.is_error === true) {
+		// an API error the Coding agent gave up on (a 529, a used-up credit balance, an invalid key) comes as `subtype: "success"` with the error in `result`: its first line is the reason, and it is a Passing fault when it names one
+		const error = typeof line.result === 'string' ? (line.result.trim().split('\n')[0] ?? '') : '';
 		return {
 			kind: 'stopped',
 			costUsd,
 			...facts,
-			why: `it ended with ${String(line.subtype)}`,
-			failure: 'lasting'
+			why:
+				error === '' ? `it ended with ${String(line.subtype)}` : `it ended with an error: ${error}`,
+			failure: PASSING_LINE.test(error) ? 'passing' : 'lasting'
 		};
 	}
 	if (!isObject(line.structured_output)) {
