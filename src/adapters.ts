@@ -86,6 +86,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const closeFeature = tracker.closeFeature?.bind(tracker);
 	const rewriteFeature = tracker.rewriteFeature?.bind(tracker);
 	const account = tracker.account?.bind(tracker);
+	const referenced = tracker.referenced?.bind(tracker);
+	const explorations = tracker.explorations?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -108,6 +110,8 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(closeFeature === undefined ? {} : { closeFeature }),
 		...(rewriteFeature === undefined ? {} : { rewriteFeature }),
 		...(account === undefined ? {} : { account }),
+		...(referenced === undefined ? {} : { referenced }),
+		...(explorations === undefined ? {} : { explorations }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues })
 	};
 }

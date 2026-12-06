@@ -3,7 +3,7 @@ import type { CheckResult, RunCheck } from './check.js';
 import type { CodeHost, NightjarDraft, PostedReview, Pull } from './code-host.js';
 import {
 	envOf,
-	resetOf,
+	pauseFacts,
 	ticketLine,
 	type BuildOutcome,
 	type CodingAgent,
@@ -27,6 +27,7 @@ import {
 	type FaultRun
 } from './fault.js';
 import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
+import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
@@ -246,8 +247,8 @@ export function conflictFixLimits(
 export interface Deps {
 	readonly tracker: Tracker;
 	readonly codeHost: CodeHost;
-	// the build loop starts no Retro
-	readonly codingAgent: Omit<CodingAgent, 'retro'>;
+	// the build loop starts no Retro and no Exploration
+	readonly codingAgent: Omit<CodingAgent, 'retro' | 'explore'>;
 	readonly runCheck: RunCheck;
 	// factory.json's quickCheck, run through the same shell and environment as the check, outside the sandbox
 	readonly runQuick: RunCheck;
@@ -345,11 +346,13 @@ export type FeatureOutcome =
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's or the Rate limit's reset time, when it gave one. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
+// Why the run pauses, and when it may go on (`signedOut`: never by itself): `resetsAt` (epoch seconds) is the plan's usage limit's or the Rate limit's reset time, when it gave one. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
 	readonly rateLimit?: true;
+	// the Sessions' Claude login failed to authenticate: no wait mends it, so --watch ends rather than tries again
+	readonly signedOut?: true;
 }
 
 // What the Status note of a Feature a Rate limit stopped lists, as the run had it then.
@@ -1700,7 +1703,7 @@ class FeatureRun {
 			case 'paused':
 				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
 				this.log({ ...entry, outcome: `paused: ${got.why}` });
-				return { kind: 'paused', why: got.why, ...resetOf(got) };
+				return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 			case 'failed': {
 				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
 				await this.handBackFailed(ticket, before, got);
@@ -1895,7 +1898,7 @@ class FeatureRun {
 			case 'paused':
 				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
 				this.log({ ...entry, outcome: `paused: ${got.why}` });
-				return { kind: 'paused', why: got.why, ...resetOf(got) };
+				return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 			case 'failed': {
 				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
 				await this.tree.revert(before);
@@ -2083,7 +2086,7 @@ class FeatureRun {
 				return {
 					kind: 'unjudged',
 					why: `the run paused: ${got.why}`,
-					halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+					halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 				};
 			case 'aborted':
 				this.log({ ...entry, outcome: STOPPED });
@@ -2304,7 +2307,8 @@ class FeatureRun {
 		const { tracker, codeHost } = this.deps;
 		const id = this.feature.id;
 		const left = waiting(this.tickets, this.built);
-		let paused: Pause | null = last.kind === 'paused' ? { why: last.why, ...resetOf(last) } : null;
+		let paused: Pause | null =
+			last.kind === 'paused' ? { why: last.why, ...pauseFacts(last) } : null;
 		this.place = { kind: 'pull' };
 		if (this.aborted || last.kind === 'aborted') return this.stopped();
 		if (paused) this.pause(paused);
@@ -2425,8 +2429,13 @@ class FeatureRun {
 					: null);
 		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
 		const assumptions = await this.tree.assumptions();
+		const unasked = unaskedChanges(await this.tree.branchFiles(), await this.tree.branchEdits(), [
+			this.feature.body,
+			...done.map((t) => t.body)
+		]);
 		const body = pullBody({
 			assumptions,
+			unasked,
 			// the line the Status note opens with at the end of this run
 			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
 			tracker,
@@ -2746,7 +2755,7 @@ class FeatureRun {
 				return {
 					review,
 					sessions,
-					paused: { why: end.why, ...resetOf(end) },
+					paused: { why: end.why, ...pauseFacts(end) },
 					stopped: false,
 					open: null,
 					declined
@@ -3269,7 +3278,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 				summaries,
 				assumptions,
 				rounds,
-				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+				halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 			};
 		}
 		// the ledger names a fix round that failed or was stopped as one that gave up
@@ -3425,7 +3434,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 				summaries,
 				assumptions,
 				rounds,
-				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+				halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 			};
 		}
 		const gaveUp = got.kind !== 'fixed';
@@ -3976,7 +3985,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		halted: async (halt: Halt) => {
 			await throwAway(haltWhy(halt));
 			return halt.kind === 'paused'
-				? { kind: 'paused' as const, why: halt.why, ...resetOf(halt) }
+				? { kind: 'paused' as const, why: halt.why, ...pauseFacts(halt) }
 				: { kind: 'stopped' as const };
 		},
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.
@@ -4574,7 +4583,7 @@ async function reviewAxis(o: {
 	switch (got.kind) {
 		case 'paused':
 			log({ ...entry, outcome: `paused: ${got.why}` });
-			return { kind: 'paused', pause: { why: got.why, ...resetOf(got) } };
+			return { kind: 'paused', pause: { why: got.why, ...pauseFacts(got) } };
 		// no Session ran, so the ledger has no line; the Logbook says it was skipped
 		case 'skipped':
 			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
@@ -4587,7 +4596,12 @@ async function reviewAxis(o: {
 			const verdict = verdictOf(issues);
 			log({ ...entry, outcome: verdict });
 			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
-			return { kind: 'reviewed', summary, issues };
+			return {
+				kind: 'reviewed',
+				summary,
+				issues,
+				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
+			};
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
@@ -4719,6 +4733,8 @@ function assumptionsSection(
 function pullBody(p: {
 	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
 	assumptions: readonly TicketAssumptions[];
+	// the tests and check files the branch changed that no Ticket names
+	unasked: readonly Unasked[];
 	// the state word and sentence the body opens with, which the Status note opens with too
 	headline: string;
 	tracker: Tracker;
@@ -4768,6 +4784,8 @@ function pullBody(p: {
 	}
 	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
 	if (assumed !== null) parts.push(assumed);
+	const flagged = unaskedSection(p.unasked);
+	if (flagged !== null) parts.push(flagged);
 	if (p.red?.broken === true) {
 		parts.push(
 			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``

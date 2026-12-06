@@ -54,6 +54,19 @@ export default defineConfig(
 		}
 	},
 	{
+		// the page's scripts are classic scripts: what one declares at the top another page script may use, a stand-in element in a spec may lack what the page's own have (so the scripts check), and local storage may refuse (so its calls are wrapped in an empty catch)
+		files: ['src/browser/**/*.ts'],
+		languageOptions: { sourceType: 'script' },
+		rules: {
+			'@typescript-eslint/no-unnecessary-condition': 'off',
+			'no-empty': ['error', { allowEmptyCatch: true }],
+			'@typescript-eslint/no-unused-vars': [
+				'error',
+				{ vars: 'local', argsIgnorePattern: '^_', varsIgnorePattern: '^_' }
+			]
+		}
+	},
+	{
 		files: ['**/*.js'],
 		...ts.configs.disableTypeChecked
 	}

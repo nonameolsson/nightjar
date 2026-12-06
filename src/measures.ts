@@ -128,9 +128,13 @@ export function openedPulls(entries: readonly Entry[], logbooks: Logbooks): Open
 	return [...byUrl.values()];
 }
 
-// The pull requests opened in the last 30 days of `now`.
-export function withinWindow(pulls: readonly OpenedPull[], now: Date): OpenedPull[] {
-	const since = now.getTime() - MEASURE_DAYS * DAY_MS;
+// The pull requests opened in the last `days` of `now`, 30 unless said.
+export function withinWindow(
+	pulls: readonly OpenedPull[],
+	now: Date,
+	days: number = MEASURE_DAYS
+): OpenedPull[] {
+	const since = now.getTime() - days * DAY_MS;
 	return pulls.filter((p) => p.at > since && p.at <= now.getTime());
 }
 

@@ -8,7 +8,8 @@ const MEANING = {
 	ready: 'Nightjar: this Ticket is ready to be built',
 	working: 'Nightjar: working on it now',
 	needsInfo: 'Nightjar: needs an answer to go on',
-	human: 'Nightjar: a person has to take it from here'
+	human: 'Nightjar: a person has to take it from here',
+	explore: 'Nightjar: investigate this issue and write up its cause'
 } as const;
 
 // What was done for each label name, one line each.

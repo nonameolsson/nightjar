@@ -1,0 +1,7 @@
+{
+	// A Workflow's page: the shell's script, the map's and the Key.
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["shell.ts", "map.ts", "key.ts"]
+}

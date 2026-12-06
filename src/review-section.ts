@@ -5,7 +5,8 @@ import {
 	declinedLine,
 	REVIEW_AXES,
 	type Declined,
-	type Review
+	type Review,
+	type ReviewCriterion
 } from './prompt.js';
 import { dollars } from './view-text.js';
 
@@ -36,6 +37,13 @@ function open(sessions: readonly ReviewSession[]): Review['issues'] {
 	return [];
 }
 
+// One acceptance criterion as a checklist line: ticked when met, with its status in words when it is not.
+function criterionLine(c: ReviewCriterion): string {
+	const status = c.status === 'met' ? '' : `${c.status}: `;
+	const evidence = c.evidence === '' ? '' : ` (${c.evidence})`;
+	return `- [${c.status === 'met' ? 'x' : ' '}] #${String(c.ticket)} ${status}${c.criterion}${evidence}`;
+}
+
 // `posted` is the link to the code review the Code host holds the last Review's issues in; the last Review's block then says how many issues it raised and links it. Without it the section is as a Code host without postReview shows it.
 export function reviewSection(
 	sessions: readonly ReviewSession[],
@@ -52,7 +60,8 @@ export function reviewSection(
 		const name = `### Review ${String(reviews)}`;
 		if (session.review === null) return `${name}: did not finish`;
 		const verdict = session.review.verdict === 'approve' ? 'Approve' : 'Changes asked';
-		const head = `${name}: ${verdict}\n\n${session.review.summary}`;
+		const list = (session.review.criteria ?? []).map(criterionLine).join('\n');
+		const head = `${name}: ${verdict}\n\n${session.review.summary}${list === '' ? '' : `\n\n${list}`}`;
 		if (posted === undefined || at !== lastReview) return head;
 		const { axes } = session.review;
 		const all = session.review.issues;

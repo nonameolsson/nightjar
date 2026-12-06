@@ -1162,6 +1162,18 @@ describe('the Preflight', () => {
 		expect(world.tracker.signalsOf('1')).toEqual(['go']);
 	});
 
+	it('pauses, building nothing and changing no Signal, when its Session is signed out', async () => {
+		const world = makeWorld();
+		const why = "the Sessions' Claude Code login failed to authenticate; sign in again";
+		world.preflightAgent = () => ({ kind: 'paused', why, sessionId: 's-pre', costUsd: 0 });
+		const got = await buildFeature(deps(world), on(world), '1');
+		expect(got).toEqual({ kind: 'paused', why });
+		expect(askedOf(world, 'build')).toEqual([]);
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+		expect(preflights(world).map((e) => e.outcome)).toEqual([`paused: ${why}`]);
+	});
+
 	describe('that gives no answer, logs it and lets the build go on, the pull request and the Status note saying why', () => {
 		// a Preflight Session that fails as `why` says, at a cost of $0.30
 		function failing(why: string, failure: 'budget' | 'lasting') {
@@ -1324,7 +1336,8 @@ describe('the Preflight', () => {
 						ready: 'ready-for-agent',
 						working: 'agent-working',
 						needsInfo: 'ask-me',
-						human: 'ready-for-human'
+						human: 'ready-for-human',
+						explore: 'factory-explore'
 					}
 				}),
 				'1'
@@ -3125,9 +3138,12 @@ describe('a Workflow whose output is a note', () => {
 describe('a Session that cannot go on', () => {
 	const LIMIT_WHY = "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z";
 	const KEY_WHY = 'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
+	const SIGNED_OUT_WHY =
+		"the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`";
 	const cases = [
 		['rate-limited', LIMIT_WHY],
-		['billing an API key', KEY_WHY]
+		['billing an API key', KEY_WHY],
+		['signed out', SIGNED_OUT_WHY]
 	] as const;
 	const paused = (why: string): Ending => ({
 		kind: 'paused',
@@ -3164,6 +3180,17 @@ describe('a Session that cannot go on', () => {
 			]);
 		}
 	);
+
+	it('says a pause on a signed-out Session is one, so --watch can end rather than wait', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build' ? { ...paused(SIGNED_OUT_WHY), signedOut: true } : undefined;
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toEqual({ kind: 'paused', why: SIGNED_OUT_WHY, signedOut: true });
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+	});
 
 	it('neither pauses nor skips a fix round when a Session in another Slot holds the room it needs', async () => {
 		const world = makeWorld();
@@ -7890,6 +7917,31 @@ describe('a Review round', () => {
 			expect(body(world)).not.toContain('Still open');
 		});
 
+		it('lists each acceptance criterion the Review answered, ticked when met, and keeps a not met one a change request', async () => {
+			const world = makeWorld();
+			world.reviewAgent = (req) => ({
+				...reviewed(req, 'changes'),
+				review: {
+					verdict: 'changes',
+					summary: 'One criterion fails.',
+					issues: [{ file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' }],
+					criteria: [
+						{ ticket: 1, criterion: 'it escapes once', status: 'met', evidence: 'src/marks.ts:3' },
+						{
+							ticket: 1,
+							criterion: 'it keeps marks',
+							status: 'not met',
+							evidence: 'src/marks.ts:9'
+						}
+					]
+				}
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(body(world)).toContain('- [x] #1 it escapes once (src/marks.ts:3)');
+			expect(body(world)).toContain('- [ ] #1 not met: it keeps marks (src/marks.ts:9)');
+		});
+
 		it('lists no issues as open when the last Review raised none', async () => {
 			const world = makeWorld();
 			world.reviewAgent = (req) => reviewed(req, 'approve', []);
@@ -11301,5 +11353,62 @@ describe('Takes', () => {
 		]);
 		expect(notes[1]).toMatch(/Ticket \d of 2, take 2 of 3: Share the function/);
 		expect(world.tracker.note('1')).not.toContain('take ');
+	});
+});
+
+describe('the tests and check files no Ticket asked to change', () => {
+	const HEADING = '## Tests and check files no Ticket asked to change';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	// the base holds a spec and package.json; the Session building #2 also writes the files given
+	const touching = (...files: string[]) => {
+		const world = makeWorld();
+		world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'package.json', '{}\n');
+		world.settle = (req) => {
+			if (req.kind === 'build' && req.ticket.id === '2')
+				for (const file of files) write(world, req.at.folder, file);
+			return undefined;
+		};
+		return world;
+	};
+
+	it('lists a test and a check file the branch changed that no Ticket names, after Assumptions', async () => {
+		const world = touching('src/a.spec.ts', 'package.json');
+		world.assumed['2'] = ['Used the older helper.'];
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain(
+			`${HEADING}\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`package.json\` (a file the check reads)\n- \`src/a.spec.ts\` (a test)`
+		);
+		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
+		// flagged, not refused: the build ends in its draft and the Review approves
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
+	});
+
+	it('leaves out a test a Ticket names, and a test the branch only adds', async () => {
+		const world = touching('src/a.spec.ts', 'src/b.spec.ts', 'src/new.spec.ts');
+		world.tracker.add({
+			id: '3',
+			title: 'Use it in marks',
+			signals: ['ready'],
+			blockedBy: ['2'],
+			body: 'Update `b.spec.ts` to match.\n\n### Acceptance criteria\n\n- [ ] it works'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('- `src/a.spec.ts` (a test)');
+		expect(body).not.toContain('b.spec.ts` (a test)');
+		expect(body).not.toContain('new.spec.ts');
+	});
+
+	it('shows no such heading when the Feature touches none', async () => {
+		const world = touching();
+		await buildFeature(deps(world), setup(world), '1');
+		expect(bodyOf(world)).toContain('## Built');
+		expect(bodyOf(world)).not.toContain(HEADING);
 	});
 });

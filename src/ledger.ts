@@ -26,7 +26,8 @@ const EntrySchema = z.looseObject({
 		'feedback',
 		'reviewRound',
 		'preflight',
-		'retro'
+		'retro',
+		'explore'
 	]),
 	session: z.string(),
 	costUsd: z.number(),
