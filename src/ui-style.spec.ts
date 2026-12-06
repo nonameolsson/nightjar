@@ -76,20 +76,20 @@ describe('the page stylesheet', () => {
 	});
 
 	it('runs every Measures section to one right edge, its prose at a readable measure inside it', () => {
-		expect(STYLE).toContain('.measures { max-width: 76rem; }');
+		expect(STYLE).toMatch(/^\.measures \{[^}]*max-width: 76rem;/m);
 		const measures = STYLE.slice(STYLE.indexOf('.measures {'), STYLE.indexOf('.entry > .who {'));
 		expect(measures).not.toContain('60rem');
-		// about 70 characters of 12.5px text a line
-		expect(measures).toMatch(/\.measures \.lede \{[^}]*max-width: 34em;/);
-		expect(measures).toMatch(/\.lost \.fix \{[^}]*max-width: 34em;/);
+		// about 70 characters a line
+		expect(measures).toMatch(/\.measures \.lede \{[^}]*max-width: 70ch;/);
+		expect(measures).toMatch(/\.lost \.fix \{[^}]*max-width: 70ch;/);
 	});
 
 	it('caps a Lost row’s name, and ends its items’ dollars where its amount ends', () => {
 		expect(STYLE).toContain(
-			'grid-template-columns: 12px minmax(0, 21rem) 9.5rem 6.5rem minmax(9rem, 1fr);'
+			'grid-template-columns: 12px minmax(0, 25rem) 9.5rem 6.5rem minmax(9rem, 1fr);'
 		);
 		expect(STYLE).toContain(
-			'.lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }'
+			'.lost .body > .items, .lost .rest { max-width: min(calc(34.5rem + 16px), calc(100% - 15.5rem - 32px)); }'
 		);
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		// a phone has no amount column to end under, so the items take the row's width rather than a few letters of it
@@ -108,7 +108,7 @@ describe('the page stylesheet', () => {
 	it('keeps Change first’s rules to the Measures, so Today’s next step keeps its own margins', () => {
 		// Today's next step is a p.first too; a bare .first rule reached it
 		expect(STYLE).not.toMatch(/^\.first[ {]/m);
-		expect(STYLE).toContain('.measures .first { margin: 0 0 24px; }');
+		expect(STYLE).toMatch(/^\.measures \.first \{[^}]*margin: 0 0 16px;/m);
 	});
 
 	it('shows a figure’s definition under its change, so opening it leaves the value in place', () => {

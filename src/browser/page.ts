@@ -207,6 +207,14 @@ if (panels.addEventListener) panels.addEventListener('toggle', applyOpenAll, tru
 function pickWindow(w: string) {
 	panels.dataset.window = w;
 	applyWindow();
+	// its bars drawn from nothing, so the eye reads the new period's money as new; taken off first so a second pick draws it again, and gone with the next live swap, which redraws none
+	const win = document.querySelector<HTMLElement>('.mwin[data-window="' + w + '"]');
+	if (win) {
+		win.removeAttribute('data-drawn');
+		// reading its box makes the browser lay it out, so the animation starts again
+		win.getBoundingClientRect();
+		win.setAttribute('data-drawn', '');
+	}
 	const url = '#measures/' + w;
 	try {
 		if (typeof history === 'object' && history.replaceState) history.replaceState(null, '', url);

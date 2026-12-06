@@ -2156,6 +2156,7 @@ describe('nightjar ui board', () => {
 			addEventListener: () => {},
 			document: {
 				getElementById: () => panels,
+				querySelector: () => null,
 				querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
@@ -2213,6 +2214,7 @@ describe('nightjar ui board', () => {
 				},
 				document: {
 					getElementById: () => panels,
+					querySelector: () => null,
 					querySelectorAll: (sel: string) =>
 						sel === 'button[data-window]' ? buttons : sel === '#views [data-view]' ? links : []
 				},
@@ -2296,6 +2298,7 @@ describe('nightjar ui board', () => {
 				},
 				document: {
 					getElementById: () => panels,
+					querySelector: () => null,
 					querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
 				},
 				localStorage: { getItem: () => null, setItem: () => {} },
@@ -2976,11 +2979,11 @@ describe('nightjar ui audit fixes', () => {
 		expect(coarse).toContain('min-height: 44px');
 	});
 
-	it('keeps every font size on the 11.5px to 16px ramp', async () => {
+	it('keeps every font size on the 11.5px to 16px ramp and its two display sizes, 20px and 32px', async () => {
 		const { style } = await css();
 		const sizes = [...style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)px/g)].map((m) => m[1]);
 		expect(sizes.length).toBeGreaterThan(0);
-		const ramp = ['11.5', '12', '12.5', '13', '13.5', '14', '16'];
+		const ramp = ['11.5', '12', '12.5', '13', '13.5', '14', '16', '20', '32'];
 		expect(sizes.filter((s) => !ramp.includes(s ?? ''))).toEqual([]);
 	});
 
@@ -3190,6 +3193,54 @@ describe('nightjar ui audit fixes', () => {
 			expect(junk.mats.queue.section.dataset.folded).toBe('false');
 			expect(junk.mats.merged.section.dataset.folded).toBe('true');
 		});
+	});
+
+	it("draws a picked period's bars from nothing, once, and not under reduced motion", async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const marks: string[] = [];
+		const win = {
+			getBoundingClientRect: () => marks.push('layout'),
+			setAttribute: (k: string) => marks.push(`+${k}`),
+			removeAttribute: (k: string) => marks.push(`-${k}`)
+		};
+		const asked: string[] = [];
+		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
+			dataset: { view: 'measures' }
+		};
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			location: { hash: '#measures' },
+			history: { replaceState: () => {} },
+			document: {
+				getElementById: (id: string) =>
+					id === 'panels' ? panels : { dataset: {}, innerHTML: '', textContent: '' },
+				querySelector: (sel: string) => (asked.push(sel), win),
+				querySelectorAll: () => []
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		const button = { dataset: { window: '90' } };
+		panels.onclick?.({
+			target: { closest: (sel: string) => (sel === 'button[data-window]' ? button : null) }
+		});
+		// the window picked, its mark taken off first so a second pick draws it again
+		expect(asked).toContain('.mwin[data-window="90"]');
+		// laid out between the two, or the browser would not start the animation again
+		expect(marks).toEqual(['-data-drawn', 'layout', '+data-drawn']);
+		const { style: sheet } = await css();
+		expect(rule(sheet, '.mwin[data-drawn] :is(.lostbar i, .meter i)')).toContain(
+			'animation: grow-across'
+		);
+		expect(rule(sheet, '.mwin[data-drawn] .columns li i')).toContain('animation: grow-up');
+		const still = sheet.split('@media (prefers-reduced-motion: reduce)')[1] ?? '';
+		expect(still).toContain(
+			'.mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; }'
+		);
 	});
 
 	it('opens the Measures row a Change first link names, brings it into view and lights it, leaving the URL on its view', async () => {
@@ -5292,7 +5343,7 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		return found;
 	};
 
-	it('draws colours from tokens and keeps font sizes on the 11.5px to 16px ramp', () => {
+	it('draws colours from tokens and keeps font sizes on the 11.5px to 16px ramp and its display sizes', () => {
 		const { found } = pages();
 		for (const page of Object.values(found)) {
 			const style = styleOf(page);
@@ -5305,7 +5356,18 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			const fonts = style.matchAll(/font(?:-size)?:[^;}]*?(\d*\.?\d+)(px|rem|em)\b/g);
 			const sizes = [...fonts].map((m) => `${m[1] ?? ''}${m[2] ?? ''}`);
 			// 1em is the headings' reset to their parent's size, which the ramp then sets
-			const ramp = ['11.5px', '12px', '12.5px', '13px', '13.5px', '14px', '16px', '1em'];
+			const ramp = [
+				'11.5px',
+				'12px',
+				'12.5px',
+				'13px',
+				'13.5px',
+				'14px',
+				'16px',
+				'20px',
+				'32px',
+				'1em'
+			];
 			expect(sizes.filter((s) => !ramp.includes(s))).toEqual([]);
 		}
 	});

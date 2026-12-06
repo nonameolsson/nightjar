@@ -270,7 +270,9 @@ function leadHtml(w: WindowMeasures): Html {
 					said: true,
 					compare: w.compare.lost
 				})}${w.compare.lost.kind === 'compare' ? shareThen : html``}</p>`;
-	return html`<div class="lead"><p>${total}</p>${since}</div>`;
+	// a window that spent and lost nothing ran clean, and says so in Built Green; one that spent nothing has nothing to praise
+	const state = now.sessions === 0 ? 'idle' : now.lostUsd === 0 ? 'clean' : null;
+	return html`<div class="lead"${state === null ? html`` : html` data-lost="${state}"`}><p>${total}</p>${since}</div>`;
 }
 
 const autonomyShare = (a: Autonomy) => (a.kind === 'share' ? a.share : null);
@@ -666,10 +668,15 @@ function faultHtml(fault: string | null): Html {
 	return html`<p class="fault"><span>${escape(said)} Check the Code host's sign-in: ${code('nightjar doctor')} says what is wrong, and for GitHub, ${code('gh auth status')}.</span></p>`;
 }
 
-// A ranked list of bars, one hue, each with its value beside it, so the bars need no axis; each as long as its share of the window's spend, as a Lost row's is.
+// A ranked list of bars, each with its value beside it, a kind of rework's in Fault Red and the rest in one ink, so the bars need no axis; each as long as its share of the window's spend, as a Lost row's is.
 function barsHtml(
 	label: Html,
-	rows: readonly { readonly name: Html; readonly usd: number; readonly note: Html }[],
+	rows: readonly {
+		readonly name: Html;
+		readonly usd: number;
+		readonly note: Html;
+		readonly rework?: boolean;
+	}[],
 	spent: number,
 	empty: Html = html`nothing spent`
 ): Html {
@@ -681,10 +688,14 @@ function barsHtml(
 	const items = joinHtml(
 		rows.map(
 			(r) =>
-				html`<li><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${meter(r.usd)}</span><span class="val"><b>${money(r.usd)}</b>${r.note === '' ? html`` : html` <small>${r.note}</small>`}</span></li>`
+				html`<li${r.rework === true ? html` data-rework="true"` : html``}><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${meter(r.usd)}</span><span class="val"><b>${money(r.usd)}</b>${r.note === '' ? html`` : html` <small>${r.note}</small>`}</span></li>`
 		)
 	);
-	return html`<div class="ranked"><h4>${label}</h4>${rows.length === 0 ? html`<p class="empty">${empty}</p>` : html`<ul aria-label="${label}">${items}</ul>`}</div>`;
+	// a list with a rework bar says what its Fault Red bar is, so the hue never tells it alone
+	const key = rows.some((r) => r.rework === true)
+		? html` <small><i class="rework-key" aria-hidden="true"></i>rework, counted in Lost or reworked</small>`
+		: html``;
+	return html`<div class="ranked"><h4>${label}${key}</h4>${rows.length === 0 ? html`<p class="empty">${empty}</p>` : html`<ul aria-label="${label}">${items}</ul>`}</div>`;
 }
 
 const dayWords = (day: string) => {
@@ -777,7 +788,8 @@ function moneyHtml(w: WindowMeasures): Html {
 		m.bySteps.map((s) => ({
 			name: escape(STEP_WORDS[s.step]),
 			usd: s.usd,
-			note: html`${plural(s.sessions, 'Session')}${isRework(s.step) && s.unlandedUsd > 0 ? html`, ${money(s.unlandedUsd)} of it in Builds that did not land` : html``}`
+			note: html`${plural(s.sessions, 'Session')}${isRework(s.step) && s.unlandedUsd > 0 ? html`, ${money(s.unlandedUsd)} of it in Builds that did not land` : html``}`,
+			rework: isRework(s.step)
 		})),
 		w.now.spentUsd
 	);
@@ -865,9 +877,10 @@ export function measuresTab(view: MeasuresView | undefined): Html {
 	);
 	const empty = windows.every((w) => w.now.sessions === 0 && w.before === null);
 	// before the first Session there is no period to pick, so the switch waits for one
+	// the keys each button names to a screen reader, shown to the eye; hidden from a screen reader, which has them already
 	const periods = empty
 		? html``
-		: html`<div class="windows" role="group" aria-label="Period">${switcher}</div>`;
+		: html`<span class="keys" aria-hidden="true">Press <kbd>7</kbd>, <kbd>3</kbd> or <kbd>9</kbd></span><div class="windows" role="group" aria-label="Period">${switcher}</div>`;
 	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
 	const read =
 		view.readAt === null
