@@ -1,5 +1,6 @@
-// What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out.
+// What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model and effort, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out, but for an effort a ledger line from before it was recorded, which says it is not recorded.
 import { escapeHtml as escape } from './markdown.js';
+import { DEFAULT_EFFORT } from './session.js';
 import type { SessionWhere } from './session-where.js';
 import { buildAnchor } from './ui-fleet.js';
 import { EXTERNAL, featureHref, safeUrl, type Links } from './ui-links.js';
@@ -42,6 +43,19 @@ function linksHtml(where: SessionWhere, links: Links): string {
 	return found.length === 0 ? '' : `<p class="more">${found.join(' ')}</p>`;
 }
 
+// The effort the ledger line names; a line from before effort was recorded says so, and a Session with no line yet shows none
+function effortField(effort: SessionWhere['effort']): string {
+	if (effort === null) return '';
+	return field(
+		'Effort',
+		effort.value === null
+			? 'not recorded'
+			: effort.value === DEFAULT_EFFORT
+				? "Claude Code's default"
+				: code(effort.value)
+	);
+}
+
 // The fields and links for where the Session sits; nothing at all where the page knows none of it.
 export function whereHtml(where: SessionWhere, links: Links): string {
 	const fields =
@@ -52,7 +66,8 @@ export function whereHtml(where: SessionWhere, links: Links): string {
 			? ''
 			: field('Build', `${ordinal(where.build)} Build${where.building ? ' (building)' : ''}`)) +
 		(where.attempt === null ? '' : field('Try', `${ordinal(where.attempt)} try`)) +
-		(where.model === null ? '' : field('Model', code(where.model)));
+		(where.model === null ? '' : field('Model', code(where.model))) +
+		effortField(where.effort);
 	const more = linksHtml(where, links);
 	if (fields === '' && more === '') return '';
 	return `<section class="run where" aria-label="Where the Session sits">${fields === '' ? '' : `<dl>${fields}</dl>`}${more}</section>`;

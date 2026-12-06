@@ -160,6 +160,17 @@ describe('where a Session sits, read from the files of a repo', () => {
 		});
 	});
 
+	it('names the effort of the latest ledger line, and says an older line has none', () => {
+		transcript('sess-1', [{ type: 'assistant', message: { content: [] } }]);
+		started(0);
+		logged(5, { effort: 'low' });
+		logged(9, { step: 'fix', effort: 'high' });
+		expect(read('sess-1').effort).toEqual({ value: 'high' });
+		transcript('sess-2', [{ type: 'assistant', message: { content: [] } }]);
+		logged(10, { session: 'sess-2' });
+		expect(read('sess-2').effort).toEqual({ value: null });
+	});
+
 	it('counts Builds in the order they began, as the Logbook page numbers them', () => {
 		transcript('sess-0', [{ type: 'assistant', message: { content: [] } }]);
 		transcript('sess-1', [{ type: 'assistant', message: { content: [] } }]);
@@ -196,6 +207,8 @@ describe('where a Session sits, read from the files of a repo', () => {
 			building: true,
 			branch: 'factory/261-logbook',
 			model: 'claude-haiku-5-5',
+			// a Session with no ledger line yet has no effort to say
+			effort: null,
 			running: { feature: '261', ticket: '266', kind: 'fix' }
 		});
 	});

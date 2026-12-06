@@ -38,12 +38,14 @@ export type Failure = 'passing' | 'budget' | 'lasting';
 
 // `models`: what each model did, when the `result` line said; absent otherwise
 // `refused`: each tool call the Session's settings refused, as one line (`Bash: npm test`), in order; absent when none was
+// `effort`: the effort it was started with, or `default` when none was named and Claude Code chose; absent from a stand-in that does not say
 export type Settled =
 	| {
 			readonly kind: 'done';
 			readonly costUsd: number;
 			readonly models?: readonly ModelUsage[];
 			readonly refused?: readonly string[];
+			readonly effort?: string;
 			readonly output: unknown;
 	  }
 	| {
@@ -51,6 +53,7 @@ export type Settled =
 			readonly costUsd: number;
 			readonly models?: readonly ModelUsage[];
 			readonly refused?: readonly string[];
+			readonly effort?: string;
 			readonly why: string;
 			readonly failure: Failure;
 	  }
@@ -223,6 +226,12 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 
 const TAIL = 2000;
 
+// The effort a ledger line names for a Session started with none: Claude Code's own default for the model.
+export const DEFAULT_EFFORT = 'default';
+
+// The line Nightjar writes at the start of each process of a Session, before Claude Code's own: the prompt that process was given. Its type is Nightjar's own, so a reader of Claude Code's lines passes over it.
+export const promptLine = (prompt: string) => ({ type: 'nightjar', subtype: 'prompt', prompt });
+
 // A last line naming an overload, a 5xx error or a network fault; a fault that stops a build is sorted by it too (fault.ts).
 export const PASSING_LINE =
 	/overloaded|\b5\d\d\b|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|socket hang up|network|fetch failed/i;
@@ -231,6 +240,8 @@ export const PASSING_LINE =
 export function runSession(req: SessionRequest, command = 'claude'): Promise<SessionResult> {
 	mkdirSync(dirname(req.log), { recursive: true });
 	const log = createWriteStream(req.log, { flags: 'a' });
+	// Claude Code does not print a prompt given with -p back, so the Transcript holds it only from this line
+	log.write(`${JSON.stringify(promptLine(req.prompt))}\n`);
 	return new Promise((done) => {
 		const child = spawn(command, sessionArgs(req), {
 			cwd: req.cwd,
@@ -257,7 +268,12 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			clearTimeout(timer);
 			req.signal?.removeEventListener('abort', abort);
 			stop();
-			const result = { ...outcome, sessionId: req.resume ?? req.sessionId };
+			const ran = outcome.kind === 'done' || outcome.kind === 'stopped';
+			const result = {
+				...outcome,
+				...(ran ? { effort: req.effort ?? DEFAULT_EFFORT } : {}),
+				sessionId: req.resume ?? req.sessionId
+			};
 			// a log that failed is already closed, and would never call back
 			if (log.errored) done(result);
 			else log.end(() => done(result));

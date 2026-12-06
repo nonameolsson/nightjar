@@ -14,6 +14,7 @@ const nothing: SessionWhere = {
 	building: false,
 	attempt: null,
 	model: null,
+	effort: null,
 	commit: null,
 	pullUrl: null,
 	running: null
@@ -47,6 +48,15 @@ describe('the Logbook link of a Session', () => {
 describe('where a Session sits, as the header says it', () => {
 	it('says nothing where the place has nothing', () => {
 		expect(whereHtml(nothing, links)).toBe('');
+	});
+
+	it('says the effort the ledger line names, Claude Code’s default by name, and that an older line has none', () => {
+		const field = (effort: SessionWhere['effort']) =>
+			/<dt>Effort<\/dt><dd>(.*?)<\/dd>/.exec(whereHtml({ ...nothing, effort }, links))?.[1];
+		expect(field({ value: 'high' })).toBe('<code>high</code>');
+		expect(field({ value: 'default' })).toBe("Claude Code's default");
+		expect(field({ value: null })).toBe('not recorded');
+		expect(field(null)).toBeUndefined();
 	});
 
 	it('says each field it has, in words, as text and never as markup', () => {

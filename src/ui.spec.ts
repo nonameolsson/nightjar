@@ -4167,6 +4167,7 @@ describe('nightjar ui Session page', () => {
 				building: false,
 				attempt: 2,
 				model: 'claude-sonnet-5-5',
+				effort: null,
 				commit: '0123456789abcdef',
 				pullUrl: 'javascript:alert(1)',
 				running: null
@@ -4194,6 +4195,7 @@ describe('nightjar ui Session page', () => {
 				build: null,
 				attempt: null,
 				model: null,
+				effort: null,
 				commit: null,
 				pullUrl: null
 			};

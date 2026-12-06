@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LogbookEntry } from './logbook.js';
 import { sessionContext, sessionResults } from './session-context.js';
+import { promptLine } from './session.js';
 
 const init = (over: object = {}) =>
 	JSON.stringify({ type: 'system', subtype: 'init', tools: ['Read', 'Bash'], ...over });
@@ -18,6 +19,23 @@ describe('sessionContext', () => {
 			prompt: 'Build Ticket #1.\n\nAcceptance criteria: x',
 			tools: ['Read', 'Bash']
 		});
+	});
+
+	it("reads the prompt from Nightjar's own prompt line, the first process's, with secrets hidden", () => {
+		const line = (prompt: string) => JSON.stringify(promptLine(prompt));
+		const got = sessionContext(
+			[
+				line('Build Ticket #1 with ghp_' + 'a'.repeat(36)),
+				init(),
+				assistant('On it.'),
+				line('fix it')
+			],
+			{}
+		);
+		expect(got.prompt).toBe('Build Ticket #1 with [secret hidden: a GitHub token]');
+		expect(got.tools).toEqual(['Read', 'Bash']);
+		// the line wins over a user line, which Claude Code would echo only with --replay-user-messages
+		expect(sessionContext([line('given'), init(), user('echoed')], {}).prompt).toBe('given');
 	});
 
 	it('reads a prompt given as text blocks, and not a list of tool results', () => {

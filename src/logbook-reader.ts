@@ -31,6 +31,8 @@ export interface LoggedSession {
 	readonly models?: readonly string[];
 	// each tool call the Session's settings refused, as one line (`Bash: npm test`); absent when none was, and in an older line
 	readonly refused?: readonly string[];
+	// the effort it was started with, `default` where none was named; absent in an older line
+	readonly effort?: string;
 }
 
 // One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
@@ -88,7 +90,8 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	...(e.models === undefined || e.models.length === 0
 		? {}
 		: { models: e.models.map((m) => m.model) }),
-	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused })
+	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused }),
+	...(e.effort === undefined ? {} : { effort: e.effort })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.

@@ -13,6 +13,7 @@ export interface SessionContext {
 const Line = z.looseObject({
 	type: z.string(),
 	subtype: z.string().optional(),
+	prompt: z.unknown().optional(),
 	tools: z.unknown().optional(),
 	message: z.looseObject({ content: z.unknown() }).optional()
 });
@@ -29,9 +30,10 @@ function promptText(content: unknown): string {
 		.join('\n\n');
 }
 
-// The Session's context from its Transcript's start: the tools its first process was started with (its `init` line) and the first user text before the Coding agent first spoke. What a resume was handed afterwards is a Passage's business, not the context. A line that does not parse is skipped.
+// The Session's context from its Transcript's start: the tools its first process was started with (its `init` line) and the prompt it was given: Nightjar's own prompt line (src/session.ts), else, in a Transcript written before that line, the first user text before the Coding agent first spoke. What a resume was handed afterwards is a Passage's business, not the context. A line that does not parse is skipped.
 export function sessionContext(lines: readonly string[], env: Env): SessionContext {
 	const hide = secretHider(env);
+	let given: string | null = null;
 	let prompt: string | null = null;
 	let tools: readonly string[] | null = null;
 	for (const raw of lines) {
@@ -45,7 +47,10 @@ export function sessionContext(lines: readonly string[], env: Env): SessionConte
 		if (!parsed.success) continue;
 		const line = parsed.data;
 		if (line.type === 'assistant') break;
-		if (line.type === 'system' && line.subtype === 'init' && tools === null) {
+		if (line.type === 'nightjar' && line.subtype === 'prompt') {
+			if (given === null && typeof line.prompt === 'string' && line.prompt.trim() !== '')
+				given = hide(line.prompt.trim());
+		} else if (line.type === 'system' && line.subtype === 'init' && tools === null) {
 			if (Array.isArray(line.tools))
 				tools = line.tools.flatMap((t: unknown) => (typeof t === 'string' ? [hide(t)] : []));
 		} else if (line.type === 'user' && prompt === null) {
@@ -53,7 +58,7 @@ export function sessionContext(lines: readonly string[], env: Env): SessionConte
 			if (text !== '') prompt = hide(text);
 		}
 	}
-	return { prompt, tools };
+	return { prompt: given ?? prompt, tools };
 }
 
 // One thing the check said of the Session's work, as the Logbook holds it.

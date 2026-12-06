@@ -410,6 +410,7 @@ describe('the Session page’s header, drawn', () => {
 		building: false,
 		attempt: null,
 		model: null,
+		effort: null,
 		commit: null,
 		pullUrl: null,
 		running: null

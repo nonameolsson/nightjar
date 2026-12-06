@@ -11,6 +11,7 @@ import { featureMarker } from '../src/build.js';
 import { ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
+import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
@@ -188,6 +189,8 @@ const ran = (
 	record(ledger, {
 		...(refused === undefined ? {} : { refused }),
 		models: models(costUsd),
+		// a review runs on Claude Code's default effort, the rest on the one factory.json names
+		effort: step === 'review' ? 'default' : 'medium',
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -295,7 +298,13 @@ type Step = readonly [string, string, string?, boolean?, boolean?];
 function transcript(id: string, ...rounds: readonly (readonly Step[])[]) {
 	let n = 0;
 	const denials: object[] = [];
-	const lines: object[] = rounds.flatMap((steps) => [
+	const lines: object[] = rounds.flatMap((steps, round) => [
+		// Nightjar's own line with the prompt each process was given, as runSession writes it
+		promptLine(
+			round === 0
+				? `Build Ticket ${id} of this Feature.\n\nAcceptance criteria:\n- the specs pass`
+				: 'The check is red. Fix what the gate report names.'
+		),
 		...(rounds.length > 1 ? [{ type: 'system', subtype: 'init', cwd: root }] : []),
 		...steps.flatMap(([text, command, output = 'ok', failed, refused = false]) => {
 			n += 1;

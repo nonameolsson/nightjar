@@ -1,4 +1,4 @@
-// Where a Session sits, for its page's header: which Build of its Feature it belongs to, the Build's base and branch, its try, its model, its commit and the draft pull request. Pure over what `.factory/` already keeps: the Builds (src/builds.ts), the ledger, the Feature's Logbook and the Transcript's lines. A fact none of them has is left out, never guessed.
+// Where a Session sits, for its page's header: which Build of its Feature it belongs to, the Build's base and branch, its try, its model and effort, its commit and the draft pull request. Pure over what `.factory/` already keeps: the Builds (src/builds.ts), the ledger, the Feature's Logbook and the Transcript's lines. A fact none of them has is left out, never guessed.
 import type { Build } from './builds.js';
 import type { SessionView } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
@@ -31,6 +31,8 @@ export interface SessionWhere {
 	readonly attempt: number | null;
 	// the model(s) it ran on
 	readonly model: string | null;
+	// the effort its latest ledger line names, `value` null where that line is older than the record; null where the ledger has no line for it yet
+	readonly effort: { readonly value: string | null } | null;
 	// the commit its Ticket built
 	readonly commit: string | null;
 	// the draft pull request its Feature has by then
@@ -162,6 +164,7 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 		building: build?.state === 'building',
 		attempt,
 		model,
+		effort: run === undefined ? null : { value: run.effort ?? null },
 		commit,
 		pullUrl: build?.pullUrl ?? null,
 		running
