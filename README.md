@@ -615,7 +615,7 @@ Nightjar builds a Feature that is **assigned to you** and carries the **Go** Sig
 
 1. Write the Feature as an issue, with its spec in the body.
 2. Add its Tickets as **sub-issues**. Each Ticket holds its acceptance criteria in the body.
-3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready (`ready-for-agent` by default) is on it and everything blocking it is closed or already built on the branch.
+3. Mark the dependencies between Tickets with GitHub's **blocked by** links. Tickets are built in that order, then in the Feature's own child order. A Ticket is built only when the Signal ready (`ready-for-agent` by default) is on it and everything blocking it is closed or already built on the branch. Only a Ticket's links are read: a **blocked by** link on the Feature itself holds nothing back (a Lone issue's does, as it is its own Ticket). When a Feature needs another Feature's work, put the link on the Ticket that needs it.
 4. Optionally, give a Ticket its own model and effort, in lines in the body:
 
    ```
@@ -835,7 +835,7 @@ A Session that cannot go on for a reason outside the Feature **pauses** the run 
 
 - the plan's usage limit, until it resets;
 - a key that would bill per token (`ANTHROPIC_API_KEY` without `--use-api-key`);
-- a Claude login that failed to authenticate: expired, signed out, or a `CLAUDE_CODE_OAUTH_TOKEN` the API refused. Claude Code fails at once, at $0.00. The pause says how to fix it. Sign in again with `claude auth login` (under `--profile`, with `CLAUDE_CONFIG_DIR=<its folder> claude auth login`). For unattended runs, set `CLAUDE_CODE_OAUTH_TOKEN` to a long-lived token from `claude setup-token` ([Keep the login for unattended runs](docs/guide/run.md#keep-the-login-for-unattended-runs)). Then give the run again; a `--watch` run looks again after 30 minutes.
+- a Claude login that failed to authenticate: expired, signed out, or a `CLAUDE_CODE_OAUTH_TOKEN` the API refused. Claude Code fails at once, at $0.00. The pause says how to fix it. Sign in again with `claude auth login` (under `--profile`, with `CLAUDE_CONFIG_DIR=<its folder> claude auth login`). For unattended runs, set `CLAUDE_CODE_OAUTH_TOKEN` to a long-lived token from `claude setup-token` ([Keep the login for unattended runs](docs/guide/run.md#keep-the-login-for-unattended-runs)). Every Session would fail the same way, so a `--watch` run does not wait: it lets its other Slots finish, says `stopped:` with the reason, and exits 1. The Features keep the Go. Sign in, then start the run again.
 
 The Preflight pauses the same way. It does not go on to the build as if it had not run.
 

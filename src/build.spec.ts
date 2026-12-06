@@ -3181,6 +3181,17 @@ describe('a Session that cannot go on', () => {
 		}
 	);
 
+	it('says a pause on a signed-out Session is one, so --watch can end rather than wait', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build' ? { ...paused(SIGNED_OUT_WHY), signedOut: true } : undefined;
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toEqual({ kind: 'paused', why: SIGNED_OUT_WHY, signedOut: true });
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+	});
+
 	it('neither pauses nor skips a fix round when a Session in another Slot holds the room it needs', async () => {
 		const world = makeWorld();
 		world.checkOk = false;

@@ -39,7 +39,7 @@ The order a Feature's Tickets are built in: their blocking links, then the Featu
 _Avoid_: dependency graph, queue
 
 **Blocking Feature**:
-Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature that blocks it directly. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges.
+Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature the Ticket itself is blocked by. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges. Only a Ticket's blocking links are read: a link on the Feature itself blocks nothing, bar a Lone issue's, which is its own Ticket.
 _Avoid_: dependency, upstream Feature, parent Feature, prerequisite
 
 **Queue**:
@@ -181,7 +181,7 @@ A Tracker's or Code host's refusal to answer any more requests until a time it n
 _Avoid_: throttle, quota error, API limit
 
 **Pause**:
-The run taking no new work until a time, on the day's spend, the plan's usage limit, a Rate limit, a key that would bill per token, or a Claude login that failed to authenticate. The Features it was building keep the Go and their branches.
+The run taking no new work until a time, on the day's spend, the plan's usage limit, a Rate limit, a key that would bill per token, or a Claude login that failed to authenticate. The Features it was building keep the Go and their branches. No wait mends a login that failed, so `--watch` ends on that one instead of waiting.
 _Avoid_: hold, suspend, wait, throttle
 
 **Check**:

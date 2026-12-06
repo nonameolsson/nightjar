@@ -417,6 +417,20 @@ describe('runSession', () => {
 		expect(got).toEqual({ kind: 'signed-out', sessionId: '11111111-2222-4333-8444-555555555555' });
 	});
 
+	it('keeps the reason of a result that named one, whatever stderr says of the login', async () => {
+		const path = join(dir, 'claude');
+		const line = JSON.stringify(
+			result({ is_error: true, subtype: 'error_max_turns', total_cost_usd: 1.2 })
+		);
+		writeFileSync(
+			path,
+			`#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\necho '${line}'\n`
+		);
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got).toMatchObject({ kind: 'stopped', why: 'it ended with error_max_turns' });
+	});
+
 	it('settles as signed out when claude exits with no result after failing to authenticate', async () => {
 		const path = join(dir, 'claude');
 		writeFileSync(path, "#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\nexit 1\n");

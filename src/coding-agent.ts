@@ -317,13 +317,23 @@ export interface ExploreRequest {
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
-	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one
-	| { readonly kind: 'paused'; readonly why: string; readonly resetsAt?: number }
+	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `signedOut` when the Sessions' login failed to authenticate, which no wait mends
+	| {
+			readonly kind: 'paused';
+			readonly why: string;
+			readonly resetsAt?: number;
+			readonly signedOut?: true;
+	  }
 	| { readonly kind: 'aborted' };
 
-// The `resetsAt` of a pause, to carry it from one outcome to the next; nothing when the pause has none.
-export const resetOf = (pause: { readonly resetsAt?: number }): { readonly resetsAt?: number } =>
-	pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt };
+// The `resetsAt` and `signedOut` of a pause, to carry them from one outcome to the next; nothing of either the pause has not.
+export const pauseFacts = (pause: {
+	readonly resetsAt?: number;
+	readonly signedOut?: true;
+}): { readonly resetsAt?: number; readonly signedOut?: true } => ({
+	...(pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt }),
+	...(pause.signedOut === true ? { signedOut: true as const } : {})
+});
 
 // `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was
 type Outcome<T> = (T | Ended) & {
@@ -434,11 +444,12 @@ const SIGNED_OUT_PAUSE = "the Sessions' Claude Code login failed to authenticate
 
 // How to sign the Sessions in again: under --profile in its folder, which no token reaches (account.ts); otherwise with a login or a token from `claude setup-token`.
 function signedOutPause(env: Env): string {
-	if (env.CLAUDE_CONFIG_DIR !== undefined) {
-		return `${SIGNED_OUT_PAUSE}; sign in again with \`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} claude auth login\``;
-	}
+	// a token wins over the config folder, so it is the login that failed whenever it is set; --profile drops it (account.ts)
 	if (env.CLAUDE_CODE_OAUTH_TOKEN !== undefined) {
 		return `${SIGNED_OUT_PAUSE}; CLAUDE_CODE_OAUTH_TOKEN was refused: make a new one with \`claude setup-token\`, or unset it and sign in with \`claude auth login\``;
+	}
+	if (env.CLAUDE_CONFIG_DIR !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; sign in again with \`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} claude auth login\``;
 	}
 	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
 }
@@ -504,7 +515,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				result.kind === 'rate-limited' && result.resetsAt !== null
 					? { resetsAt: result.resetsAt }
 					: {};
-			return { kind: 'paused', why: pauseWhy(result, req.env), ...resets, ...ended };
+			const signedOut = result.kind === 'signed-out' ? { signedOut: true as const } : {};
+			return {
+				kind: 'paused',
+				why: pauseWhy(result, req.env),
+				...resets,
+				...signedOut,
+				...ended
+			};
 		}
 		if (result.kind === 'stopped')
 			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };

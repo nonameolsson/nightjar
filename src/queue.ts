@@ -1000,10 +1000,11 @@ interface Work {
 	readonly untake?: () => void;
 }
 
-const pauseOf = ({ why, resetsAt, rateLimit }: Pause): Pause => ({
+const pauseOf = ({ why, resetsAt, rateLimit, signedOut }: Pause): Pause => ({
 	why,
 	...(resetsAt === undefined ? {} : { resetsAt }),
-	...(rateLimit === true ? { rateLimit } : {})
+	...(rateLimit === true ? { rateLimit } : {}),
+	...(signedOut === true ? { signedOut } : {})
 });
 
 // A Feature that ended on a pause asks it of the run, even when its pull request was opened first.
@@ -1207,10 +1208,15 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		};
 	};
 
-	// what the Slots' work changes as it ends: the pause under way, in which no Slot takes work, and a fault the run ends on once its Slots are empty
-	const run: { pausing: Promise<void> | null; fault: { readonly error: unknown } | null } = {
+	// what the Slots' work changes as it ends: the pause under way, in which no Slot takes work, a fault the run ends on once its Slots are empty, and why --watch ends once they are, on a pause no wait mends
+	const run: {
+		pausing: Promise<void> | null;
+		fault: { readonly error: unknown } | null;
+		ends: string | null;
+	} = {
 		pausing: null,
-		fault: null
+		fault: null,
+		ends: null
 	};
 	// --once: the pieces of work taken, the exit code of those that ended, and whether it takes more
 	let taken = 0;
@@ -1325,7 +1331,10 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						if (once) takesMore = false;
 						pauseAll(end.paused);
 					} else if (once) takesMore = false;
-					else {
+					else if (end.paused.signedOut === true) {
+						// the Sessions' login failed: every Session would fail the same way, so --watch ends, the Go back on the Feature
+						run.ends ??= end.paused.why;
+					} else {
 						if (end.explored !== true) await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);
 					}
@@ -1374,6 +1383,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		running.size < slots &&
 		stop?.aborted !== true &&
 		run.fault === null &&
+		run.ends === null &&
 		run.pausing === null &&
 		(!once || (takesMore && taken < slots));
 
@@ -1424,7 +1434,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		await fill();
 		const stopped = stop?.aborted === true;
 		if (running.size === 0 && (run.pausing === null || stopped)) {
-			if (stopped || once || run.fault !== null) break;
+			if (stopped || once || run.fault !== null || run.ends !== null) break;
 			await idle();
 			continue;
 		}
@@ -1443,6 +1453,10 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		off();
 	}
 	if (run.fault !== null) throw run.fault.error;
+	if (run.ends !== null) {
+		deps.say(`stopped: ${run.ends}`);
+		return 1;
+	}
 	if (!once) return 130;
 	if (taken > 0) return code;
 	if (stop?.aborted === true) return 130;

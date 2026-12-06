@@ -195,11 +195,13 @@ function errorText(text: unknown): string {
 	return said.length <= ERROR_CHARS ? said : `${said.slice(0, ERROR_CHARS - 1).trimEnd()}…`;
 }
 
+const NO_REASON = 'it ended with an error and gave no reason';
+
 // The reason of an error `result` line with no text: its subtype, unless that is missing or "success", which Claude Code also sends with `is_error`.
 const endedWith = (subtype: unknown): string =>
 	typeof subtype === 'string' && subtype !== '' && subtype !== 'success'
 		? `it ended with ${subtype}`
-		: 'it ended with an error and gave no reason';
+		: NO_REASON;
 
 // What one stream-json line settles, or null while the session goes on.
 export function settle(line: unknown, allowApiKey: boolean): Settled | null {
@@ -344,8 +346,10 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			})
 		);
 		child.on('close', (code) => {
-			// a login that failed may say so on stderr alone, beside a result that is an error and names no reason
-			if (settled?.kind !== 'done' && SIGNED_OUT.test(stderr)) {
+			// a login that failed may say so on stderr alone, with no result or beside one that is an error and names no reason
+			const unexplained =
+				settled === null || (settled.kind === 'stopped' && settled.why === NO_REASON);
+			if (unexplained && SIGNED_OUT.test(stderr)) {
 				end({ kind: 'signed-out' });
 				return;
 			}

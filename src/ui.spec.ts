@@ -10,6 +10,8 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext, runInNewContext, Script } from 'node:vm';
+import { Window } from 'happy-dom';
+import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
@@ -34,6 +36,7 @@ import {
 	type ReadingTracker,
 	type Upcoming
 } from './ui-tracker.js';
+import { Idiomorph } from './fakes/browser.js';
 
 let root: string;
 let ui: Ui | null;
@@ -607,6 +610,7 @@ describe('nightjar ui page', () => {
 				getElementById: () => ({ dataset: {} }),
 				querySelectorAll: (q: string) => (q.includes('since') ? [since] : [until])
 			},
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {};
 			},
@@ -2100,6 +2104,7 @@ describe('nightjar ui board', () => {
 					getItem: (k: string) => store[k] ?? null,
 					setItem: (k: string, v: string) => (store[k] = v)
 				},
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},
@@ -2154,6 +2159,7 @@ describe('nightjar ui board', () => {
 				querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {};
 			},
@@ -2211,6 +2217,7 @@ describe('nightjar ui board', () => {
 						sel === 'button[data-window]' ? buttons : sel === '#views [data-view]' ? links : []
 				},
 				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},
@@ -2292,6 +2299,7 @@ describe('nightjar ui board', () => {
 					querySelectorAll: (sel: string) => (sel === 'button[data-window]' ? buttons : [])
 				},
 				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},
@@ -2475,6 +2483,7 @@ describe('nightjar ui Table', () => {
 						getItem: (k: string) => store[k] ?? null,
 						setItem: (k: string, v: string) => (store[k] = v)
 					},
+					Idiomorph,
 					EventSource: function EventSource() {
 						return {
 							set onmessage(f: (e: { data: string }) => void) {
@@ -2924,6 +2933,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: (sel: string) => (sel === 'tr[data-state="waiting"]' ? waiting : [])
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {
 					set onmessage(f: (e: { data: string }) => void) {
@@ -3122,6 +3132,7 @@ describe('nightjar ui audit fixes', () => {
 						sel === 'button[data-mat]' ? [mats.queue.button, mats.merged.button] : []
 				},
 				localStorage: storage,
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},
@@ -3224,6 +3235,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: () => []
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {};
 			},
@@ -3297,6 +3309,7 @@ describe('nightjar ui audit fixes', () => {
 								: []
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {};
 			},
@@ -3373,6 +3386,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: (sel: string) => found[sel] ?? []
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {
 					set onmessage(f: (e: { data: string }) => void) {
@@ -3468,6 +3482,7 @@ describe('nightjar ui audit fixes', () => {
 				requestAnimationFrame: (f: () => void) => f(),
 				document: doc,
 				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {
 						set onmessage(f: (e: { data: string }) => void) {
@@ -3510,6 +3525,7 @@ describe('nightjar ui audit fixes', () => {
 				requestAnimationFrame: (f: () => void) => f(),
 				document: doc,
 				localStorage: { getItem: () => null, setItem: () => {} },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {
 						set onmessage(f: (e: { data: string }) => void) {
@@ -3545,6 +3561,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: () => []
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {};
 			},
@@ -3554,6 +3571,61 @@ describe('nightjar ui audit fixes', () => {
 		media.matches = false;
 		change?.();
 		expect(scroller.tabIndex).toBe(0);
+	});
+
+	it('changes only what an event changed, so the button with focus stays the same element and keeps its focus', async () => {
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: '2026-10-30T07:02:00.000Z' });
+		file.refreshed(
+			[
+				{ id: '275', title: 'Saved filters' },
+				{ id: '281', title: 'CSV export' }
+			],
+			{ items: [], trackerCannotList: false }
+		);
+		await open();
+		const page = (await get('/')).text;
+		// the page in a real DOM, its scripts run as a browser runs them, Idiomorph among them
+		const window = new Window({
+			url: 'http://127.0.0.1/#table',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		let message: ((e: { data: string }) => void) | undefined;
+		class EventSource {
+			set onmessage(f: (e: { data: string }) => void) {
+				message = f;
+			}
+		}
+		// happy-dom runs each script in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window as a browser has it
+		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		Object.assign(window, { EventSource, Idiomorph: morph });
+		try {
+			const doc = window.document;
+			doc.write(page);
+			const header = doc.querySelector('button[data-sort]') as unknown as {
+				focus: () => void;
+				isConnected: boolean;
+			} | null;
+			const card = doc.querySelector('[data-id="281"]');
+			expect(header).not.toBeNull();
+			expect(card).not.toBeNull();
+			header?.focus();
+			// the server's next drawing: the same page with one Feature's title changed
+			const drawn = new window.DOMParser().parseFromString(page, 'text/html');
+			const top = drawn.getElementById('top')?.innerHTML ?? '';
+			const main = drawn.getElementById('panels')?.innerHTML ?? '';
+			message?.({
+				data: JSON.stringify(`${top}<!--main-->${main.replaceAll('Saved filters', 'Saved views')}`)
+			});
+			expect(doc.getElementById('panels')?.textContent).toContain('Saved views');
+			expect(doc.getElementById('panels')?.textContent).not.toContain('Saved filters');
+			// the header and the other Feature's card are the elements they were, and the header still has focus
+			expect(header?.isConnected).toBe(true);
+			expect(doc.activeElement).toBe(header);
+			expect(card?.isConnected).toBe(true);
+		} finally {
+			await window.happyDOM.close();
+		}
 	});
 
 	it('puts focus back on the link that had it when several share an href', async () => {
@@ -3576,6 +3648,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: (s: string) => (s === 'a[href]' ? [first, second] : [])
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {
 					set onmessage(f: (e: { data: string }) => void) {
@@ -3708,8 +3781,10 @@ describe('nightjar ui guidance and links', () => {
 		// it takes the person's moves from the run header's count, as Today's Your move counts them, and keeps Today's window per repo, nowhere but this browser
 		expect(glance).toContain("document.querySelector('#cards [data-moves]')");
 		expect(glance).toContain("'nightjar-left:' + repoName()");
-		expect(scripts[0]).toContain("typeof glanceBefore === 'function' ? glanceBefore() : null");
-		expect(scripts[0]).toContain("if (typeof glanceAfter === 'function') glanceAfter(before);");
+		// the scripts are compiled from src/browser/, which may lay a statement over lines of its own
+		const panels = (scripts[0] ?? '').replace(/\s+/g, ' ');
+		expect(panels).toContain("typeof glanceBefore === 'function' ? glanceBefore() : null");
+		expect(panels).toContain("if (typeof glanceAfter === 'function') glanceAfter(before);");
 	});
 
 	it('says how to start Nightjar when it is off', async () => {
@@ -4335,6 +4410,7 @@ describe('nightjar ui Session page', () => {
 				},
 				matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 				setTimeout: (f: () => void) => timers.push(f),
+				Idiomorph,
 				EventSource: function EventSource(to: string) {
 					urls.push(to);
 					return {
@@ -4548,7 +4624,9 @@ describe('nightjar ui Logbook page', () => {
 			.slice(1)
 			.map((c) => c.split('</script>')[0] ?? '');
 		expect(
-			scripts.some((c) => c.includes("if (typeof mapRestore === 'function') mapRestore(mapX);"))
+			scripts.some((c) =>
+				c.replace(/\s+/g, ' ').includes("if (typeof mapRestore === 'function') mapRestore(mapX);")
+			)
 		).toBe(true);
 		expect(scripts.some((c) => c.includes('function mapRestore(x)'))).toBe(true);
 	});
@@ -4971,6 +5049,7 @@ describe('nightjar ui Logbook page', () => {
 				getElementById: () => panels,
 				activeElement: { tagName: 'SUMMARY', parentNode: opened }
 			},
+			Idiomorph,
 			EventSource: function EventSource(to: string) {
 				url = to;
 				return {
@@ -5456,6 +5535,7 @@ describe('nightjar ui cost by stage and model', () => {
 				}
 			},
 			localStorage: { getItem: () => null, setItem: () => {} },
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {
 					set onmessage(f: (e: { data: string }) => void) {
