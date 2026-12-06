@@ -112,6 +112,7 @@ const view = (
 			})
 		),
 		note: null,
+		fault: null,
 		readAt: o.readAt === undefined ? NOW.toISOString() : o.readAt
 	};
 };
@@ -427,6 +428,46 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('ledger');
 	});
 
+	it('gives the time from a draft to its merge, the wait on your review, as a figure beside the time to a pull request, and not again in the Flow', () => {
+		const win = windowOf(measuresTab(view()), 30);
+		// #1 merged 23 hours after its draft
+		expect(figureOf(win, 'Time to merge')).toContain(
+			'<dd><b>23h 00m</b> <small>median of 1 merge</small></dd><dd><span class="delta">1 merge, too few to compare</span></dd>'
+		);
+		expect(win).toContain(
+			'<details class="define" data-key="define-30-time-to-merge"><summary data-fold="define-30-time-to-merge">Time to merge</summary><p>From a draft opening to its merge: the time it waited on your review.</p></details>'
+		);
+		expect(win.indexOf('Time to pull request')).toBeLessThan(win.indexOf('>Time to merge<'));
+		expect(win).not.toContain('From a draft to its merge:');
+		// 3 merges in each 30 days: now a day slower, 47 hours after each draft against 23
+		const feats = ['11', '12', '13', '21', '22', '23'];
+		const at = (f: string) => (f.startsWith('2') ? 40 : 10);
+		const entries = feats.map((f) => line(f, ago(at(f), 30), 1));
+		const logbooks: Logbooks = new Map(
+			feats.map((f) => [f, [claim(f, ago(at(f))), draft(f, ago(at(f), 60))]])
+		);
+		const merged = new Map(
+			feats.map((f) => [
+				url(f),
+				{ merged: true, mergedAt: ago(at(f) - (f.startsWith('2') ? 1 : 2)), commits: [ours] }
+			])
+		);
+		const slower = windowOf(
+			measuresTab({
+				...view(),
+				windows: WINDOW_DAYS.map((days) =>
+					windowMeasures({ entries, logbooks, builds: [], pullStates: merged, now: NOW, days })
+				)
+			}),
+			30
+		);
+		expect(figureOf(slower, 'Time to merge')).toContain(
+			'<dd><b>1d 23h</b> <small>median of 3 merges</small></dd><dd><span class="delta"><i class="arrow" data-way="up" aria-hidden="true"></i>1d 0h slower<span class="sr"> than the 30 days before</span></span></dd>'
+		);
+		// with no Code host that says what merged, there is no figure
+		expect(measuresTab(view({ pullStates: null, readAt: null }))).not.toContain('Time to merge');
+	});
+
 	it('draws no change on a figure that rests on too few merges or drafts, and says so in words', () => {
 		const win = windowOf(measuresTab(view()), 30);
 		// 1 merge of 1 draft now, 1 of 1 the 30 days before
@@ -478,6 +519,7 @@ describe('measuresTab', () => {
 		expect(fig('Spend per merged pull request')).toContain(
 			'4 drafts not read yet, too soon to compare'
 		);
+		expect(fig('Time to merge')).toContain('4 drafts not read yet, too soon to compare');
 		// the figures on drafts compare
 		expect(fig('Median cost per pull request')).toContain('the same');
 		expect(fig('Median cost per pull request')).not.toContain('to compare');
@@ -684,7 +726,7 @@ describe('measuresTab', () => {
 		expect(html).not.toContain('draftOpened');
 	});
 
-	it('leads each window with what it lost or reworked, its share of the spend and its change, over the five figures', () => {
+	it('leads each window with what it lost or reworked, its share of the spend and its change, over the figures', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);
 		// #3's failed Build, $4.00 of the $6.00 spent; the 30 days before lost nothing of their $1.00
@@ -726,18 +768,52 @@ describe('measuresTab', () => {
 		expect(week).not.toContain('data-key="lost-7-refused"');
 	});
 
-	it('closes each window on the rows to change first, each linked to its row', () => {
+	it('puts the rows to change first straight under the lead, a line each of its name linked to its row and its dollars, with no repeat of what to change', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);
 		expect(win).toContain(
 			'<details class="lost" id="lost-30-unlanded" data-key="lost-30-unlanded">'
 		);
-		expect(win).toContain(
-			'<section class="first"><h3>Change first</h3><ol><li><a class="open" href="#lost-30-unlanded" data-lost="lost-30-unlanded">'
-		);
+		const first =
+			'<section class="first" id="first-30"><h3>Change first</h3><ol><li><a class="open" href="#lost-30-unlanded" data-lost="lost-30-unlanded">Builds that failed, were handed back or were stopped</a> <b>$4.00</b></li></ol></section>';
+		expect(win).toContain(first);
+		// after the lead, before the figures
+		expect(win.indexOf('<div class="lead">')).toBeLessThan(win.indexOf(first));
+		expect(win.indexOf(first)).toBeLessThan(win.indexOf('<dl class="headline">'));
+		// what to change is said once, in the row the link opens
+		expect(win.match(/nightjar retro/g)).toHaveLength(1);
 		// the refused call cost no dollars, so the costly row goes alone
 		expect(win).not.toContain('data-lost="lost-30-refused"');
-		expect(win.endsWith('</ol></section></section>')).toBe(true);
+		// the row it names offers the way back; a row it does not name has none
+		const row = (key: string) => win.split(`id="${key}"`)[1]?.split('</details>')[0] ?? '';
+		expect(row('lost-30-unlanded')).toContain(
+			'<a class="open back" href="#first-30" data-back="lost-30-unlanded">Back to Change first</a></div>'
+		);
+		expect(row('lost-30-refused')).not.toContain('data-back');
+	});
+
+	it('offers to open every Lost row at once beside its heading, where there is more than one', () => {
+		const html = measuresTab(view());
+		expect(windowOf(html, 30)).toContain(
+			'<div class="losthead"><h3>Lost or reworked</h3><button type="button" class="openall" data-openall="30">Open all</button></div>'
+		);
+		// one row has its own fold, and needs no button
+		const one = measuresTab(view({ entries: [line('1', ago(1), 2, { refused: ['Bash: x'] })] }));
+		expect(windowOf(one, 7)).toContain('<div class="losthead"><h3>Lost or reworked</h3></div>');
+	});
+
+	it('says a fault in reading the Code host over the figures it leaves stale, in Ink with the amber mark, and what to do', () => {
+		const html = measuresTab({
+			...view(),
+			fault: 'Autonomy may be out of date: could not read the Code host: gh is signed out'
+		});
+		const win = windowOf(html, 30);
+		const fault =
+			'<p class="fault"><span>Autonomy may be out of date: could not read the Code host: gh is signed out. Check the Code host\'s sign-in: <code>nightjar doctor</code> says what is wrong, and for GitHub, <code>gh auth status</code>.</span></p>';
+		expect(win).toContain(`${fault}<dl class="headline">`);
+		// not in the Muted line under the figures
+		expect(win).not.toContain('<p class="empty">Autonomy');
+		expect(windowOf(measuresTab(view()), 30)).not.toContain('class="fault"');
 	});
 
 	it('says how the Sessions ended in the Flow, with no tally of its own', () => {

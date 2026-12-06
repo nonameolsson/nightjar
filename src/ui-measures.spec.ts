@@ -146,7 +146,9 @@ describe('watchMeasures', () => {
 		});
 		await watch.looking();
 		expect(watch.known()).toEqual({ reader: 'unread', fault: 'gh is signed out' });
-		expect(measuresView(root, watch.known(), at).note).toContain('gh is signed out');
+		const view = measuresView(root, watch.known(), at);
+		expect(view.fault).toContain('gh is signed out');
+		expect(view.note).toBeNull();
 		watch.stop();
 	});
 
@@ -184,6 +186,7 @@ describe('measuresView', () => {
 		const view = measuresView(root, NO_HOST_YET, at);
 		expect(view.measures.autonomy).toEqual({ kind: 'not read' });
 		expect(view.note).toBeNull();
+		expect(view.fault).toBeNull();
 	});
 
 	it('notes the fault of the last read, which the cache file keeps, beside what it still shows', async () => {
@@ -198,7 +201,10 @@ describe('measuresView', () => {
 		await refreshPullStates({ path, codeHost: down, urls, now: later });
 		const view = measuresView(root, NO_HOST_YET, later);
 		expect(view.measures.autonomy).toMatchObject({ kind: 'share', merged: 1 });
-		expect(view.note).toContain('GitHub is down');
+		expect(view.fault).toMatch(
+			/^Autonomy may be out of date: could not read the Code host: .*GitHub is down$/
+		);
+		expect(view.note).toBeNull();
 	});
 
 	it('names a Feature no Build of it named by the title the page knows, as from its pull request', () => {
@@ -253,7 +259,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		});
 	};
 
-	it('shows the five figures, both costs among them, under a switch that starts at 30 days', async () => {
+	it('shows the figures, both costs among them, under a switch that starts at 30 days', async () => {
 		await merged();
 		const html = panels(NO_HOST_YET);
 		expect(tab(html)).toContain(
@@ -274,6 +280,8 @@ describe('the Measures tab as renderPanels draws it', () => {
 		);
 		// the claim was half an hour before the draft pull request
 		expect(w).toContain('<dt>Time to pull request</dt><dd><b>30 min</b>');
+		// and from each draft to its merge, beside it
+		expect(w).toMatch(term('Time to merge', '<dd><b>'));
 		expect(w).toContain('nothing is compared');
 		expect(w).toContain('no earlier data');
 		expect(w).toContain('<p class="meta sessions"><b>2 Sessions</b>: 2 done.');
@@ -314,9 +322,9 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(w).toContain('<code>allowedCommands</code>');
 		// $0.50 of the $3.50 spent
 		expect(w).toContain('14% of spend');
-		// the window closes on the costly row, linked to its fold
+		// the costly row comes first, straight under the lead, linked to its fold
 		expect(w).toContain(
-			'<section class="first"><h3>Change first</h3><ol><li><a class="open" href="#lost-30-fix-rounds" data-lost="lost-30-fix-rounds">Fix and Quick rounds</a> <b>$0.50</b>'
+			'</div><section class="first" id="first-30"><h3>Change first</h3><ol><li><a class="open" href="#lost-30-fix-rounds" data-lost="lost-30-fix-rounds">Fix and Quick rounds</a> <b>$0.50</b></li></ol></section><dl class="headline">'
 		);
 	});
 
@@ -325,7 +333,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		const w = thirty(panels(NO_HOST_YET));
 		expect(w.match(/lost or reworked/g)).toHaveLength(1);
 		expect(w).toContain(
-			'<section class="lostlist"><h3>Lost or reworked</h3><p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p></section>'
+			'<section class="lostlist"><div class="losthead"><h3>Lost or reworked</h3></div><p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p></section>'
 		);
 		expect(w).not.toContain('class="lede"');
 	});

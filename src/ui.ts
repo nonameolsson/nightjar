@@ -2753,6 +2753,24 @@ function applyWindow() {
 	for (const b of document.querySelectorAll('button[data-window]')) attr(b, 'aria-pressed', String(b.dataset.window === w));
 	for (const a of document.querySelectorAll('#views [data-view]')) if (a.dataset && a.dataset.view === 'measures') attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
+// on a wide window only the content scrolls, so move that alone, never the page with its bar; on a narrow one the page scrolls
+function bringIntoView(el) {
+	const box = document.getElementById('scroll');
+	if (box && box.scrollHeight > box.clientHeight && box.getBoundingClientRect && el.getBoundingClientRect)
+		box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+	else if (el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+}
+// a window's Lost and reworked rows, and its Open all button's words in step with them: Close all once every row is open
+const lostRows = (days) => Array.from(document.querySelectorAll('.mwin[data-window="' + days + '"] details.lost'));
+function applyOpenAll() {
+	for (const b of document.querySelectorAll('button[data-openall]')) {
+		const rows = lostRows(b.dataset.openall);
+		const words = rows.length > 0 && rows.every((d) => d.open) ? 'Close all' : 'Open all';
+		if (b.textContent !== words) b.textContent = words;
+	}
+}
+// a fold opened or closed by hand, by Open all or by a jump; toggle does not bubble, so it is heard on the way down
+if (panels.addEventListener) panels.addEventListener('toggle', applyOpenAll, true);
 panels.onclick = (e) => {
 	const t = e.target && e.target.closest ? e.target : null;
 	if (fleetClick(t)) return;
@@ -2768,20 +2786,42 @@ panels.onclick = (e) => {
 		} catch {}
 		return;
 	}
-	// a row the Measures' Change first names: opened and brought into view, the URL left on its view
+	// a row the Measures' Change first names: opened, brought into view and lit for a moment, the URL left on its view
 	const jump = t && t.closest('a[data-lost]');
 	if (jump) {
 		const row = document.getElementById ? document.getElementById(jump.dataset.lost) : null;
 		if (!row) return;
 		if (e.preventDefault) e.preventDefault();
 		row.open = true;
-		// on a wide window only the content scrolls, so move that alone, never the page with its bar; on a narrow one the page scrolls
-		const box = document.getElementById('scroll');
-		if (box && box.scrollHeight > box.clientHeight && box.getBoundingClientRect && row.getBoundingClientRect)
-			box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
-		else if (row.scrollIntoView) row.scrollIntoView({ block: 'start' });
+		bringIntoView(row);
 		const summary = row.querySelector('summary');
 		if (summary && summary.focus) summary.focus({ preventScroll: true });
+		// taken off and put back, so a second jump lights it again
+		if (summary && summary.setAttribute) {
+			summary.removeAttribute('data-flash');
+			void summary.offsetWidth;
+			summary.setAttribute('data-flash', '');
+		}
+		applyOpenAll();
+		return;
+	}
+	// the way back from a row Change first opened: to the link that named it, the URL left as it is
+	const back = t && t.closest('a[data-back]');
+	if (back) {
+		const link = Array.from(document.querySelectorAll('a[data-lost]')).find((a) => a.dataset.lost === back.dataset.back);
+		if (!link) return;
+		if (e.preventDefault) e.preventDefault();
+		bringIntoView((link.closest && link.closest('.first')) || link);
+		if (link.focus) link.focus({ preventScroll: true });
+		return;
+	}
+	// every Lost and reworked row of a window opened, or once all are open, closed
+	const all = t && t.closest('button[data-openall]');
+	if (all) {
+		const rows = lostRows(all.dataset.openall);
+		const open = rows.some((d) => !d.open);
+		for (const d of rows) d.open = open;
+		applyOpenAll();
 		return;
 	}
 	const sorter = t && t.closest('[data-sort]');
@@ -2894,11 +2934,11 @@ function tick() {
 	for (const t of document.querySelectorAll('time[data-until]')) t.textContent = countdown(Date.parse(t.dataset.until) - now);
 }
 new EventSource('/events').onmessage = (e) => {
-	// a swap drops the focused sort header, chip, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
+	// a swap drops the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link; put focus back on its twin
 	const was = document.activeElement;
 	const data = (was && was.dataset) || {};
 	// a Fleet switch carries its data attribute with no value, so presence alone names it
-	const key = ['sort', 'chip', 'pick', 'window', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
+	const key = ['sort', 'chip', 'pick', 'window', 'openall', 'fchip', 'fopen', 'ffilter', 'faction', 'help', 'copy', 'feature', 'fold', 'mat'].find((k) => data[k]) || ['fall', 'fneed'].find((k) => data[k] !== undefined) || (was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
 	const value = key && (key === 'href' ? was.getAttribute('href') : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () => Array.from(document.querySelectorAll(key === 'href' ? 'a[href]' : '[data-' + key + ']')).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key]) === value);
@@ -2929,6 +2969,7 @@ new EventSource('/events').onmessage = (e) => {
 	applyTable();
 	applyFleet();
 	applyWindow();
+	applyOpenAll();
 	announce();
 	applyHelp();
 	applyFolds();

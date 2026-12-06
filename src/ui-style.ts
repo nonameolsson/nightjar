@@ -269,10 +269,10 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
-/* The Measures tab: a window switch, then each window led by what it lost or reworked, five figures on hairlines, Lost and reworked as a ranked ledger of folds, where the money went, the flow with its Sessions, and the one or two rows to change first. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
+/* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost and reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
 .measures { max-width: 76rem; }
 .mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
-.mhead h2 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 16px; font-weight: 600; gap: 2px 10px; }
+.mhead h2 { align-items: baseline; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 600; gap: 2px 10px; }
 .mhead h2 small { font-weight: 400; }
 .mtools { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .mtools .guide { color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
@@ -284,15 +284,16 @@ tr[hidden] { display: none; }
 .mwin { display: none; }
 #panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: block; }
 .mwin .compared { margin: 0 0 10px; }
-/* the window's weightiest line: the only 16px figure in it, so the five below read as its context */
-.lead { margin: 0 0 14px; }
+/* the window's weightiest line, and the page's only 16px one (the tab's heading is 13px Muted), so the figures below read as its context; room above and below sets it apart */
+.lead { margin: 20px 0 16px; }
 .lead p { margin: 0; text-wrap: pretty; }
 .lead > p:first-child { font-size: 16px; }
 .lead b { font-weight: 600; }
 .lead .since { margin-top: 2px; }
 .lead .delta { color: var(--ink); font-size: 13px; }
 .lead .since small { font-size: 13px; }
-.headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); margin: 0; }
+/* six figures, or three where the Code host cannot say what merged: three to a row, all on one row on a wide window, so no row is left with an empty, Hairline-filled cell */
+.headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
 .figure { background: var(--bg); display: flex; flex-direction: column; gap: 2px; padding: 10px 16px 12px 0; }
 .figure + .figure { padding-left: 16px; }
 .figure dt { color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -406,14 +407,26 @@ tr[hidden] { display: none; }
 .stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
 .lostlist .quiet { font-size: 12.5px; margin: 8px 0 0; text-wrap: pretty; }
 .flow .sessions { margin: 10px 0 0; }
-/* the window's close: what to change first, each linked to its row */
-.first ol { list-style: none; margin: 0; max-width: 60rem; padding: 0; }
-/* the link and its dollars 8px apart, the dollars kept beside the link where it wraps, and the fix line under both */
-.first li { align-items: baseline; border-top: 1px solid var(--line); column-gap: 8px; display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: start; padding: 6px 0 10px; }
-.first li:last-child { border-bottom: 1px solid var(--line); }
-.first li > a { font-weight: 500; }
-.first li > b { font-weight: 600; white-space: nowrap; }
-.first .fix { font-size: 12.5px; grid-column: 1 / -1; margin: 0; max-width: 75ch; text-wrap: pretty; }
+/* under the lead: what to change first, a line a row, its name linked to the row and its dollars 8px after it (the space and 4px), the dollars kept on the link's last line where it wraps on a phone; each line 24px tall, so the links stand a finger apart; what to change is in the row the link opens */
+.first { margin: 0 0 24px; }
+.measures .first h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 0 0 2px; }
+.first ol { list-style: none; margin: 0; padding: 0; }
+.first li { padding-block: 3px; text-wrap: pretty; }
+.first li > a { display: inline; font-weight: 500; }
+.first li > b { font-weight: 600; margin-left: 4px; white-space: nowrap; }
+/* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
+.mwin .fault { align-items: baseline; display: flex; font-size: 13px; gap: 8px; margin: 0 0 12px; max-width: 75ch; text-wrap: pretty; }
+.mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+.mwin .fault code { white-space: nowrap; }
+/* Lost and reworked's heading, with Open all at its right, a text button whose words follow the rows */
+.losthead { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 28px 0 4px; }
+.measures .losthead h3 { margin: 0; }
+.openall { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px; margin-right: -8px; min-height: 24px; padding: 0 8px; }
+.openall:hover { color: var(--ink); }
+.lost .back { font-size: 12.5px; margin-top: 6px; }
+/* a row a Change first link opened: its summary in Focus Blue's wash for a moment, so the eye finds it, then back to Paper */
+.lost > summary[data-flash] { animation: flash 1800ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes flash { 0%, 25% { background: var(--accent-bg); } }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { max-width: 75ch; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
@@ -1022,12 +1035,19 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (min-width: 900px) {
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
 }
+@media (min-width: 761px) and (max-width: 1179px) {
+	.figure:nth-child(3n + 1) { padding-left: 0; }
+}
+@media (min-width: 1180px) {
+	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
+}
 @media (pointer: coarse) {
 	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary, .lost .rest > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
 	.tab { min-height: 44px; }
+	.openall { min-height: 44px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
@@ -1070,5 +1090,5 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.ticks span[data-minor] { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } }
 `;
