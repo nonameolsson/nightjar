@@ -108,23 +108,19 @@ describe('sessionPassages', () => {
 		]);
 	});
 
-	it("calls a command that runs the repo's check or quick command, or a test run, a check", () => {
-		const calls = callsOf([
-			assistant([tool('a', 'Bash', { command: 'npm run check 2>&1 | tail -40' })]),
-			assistant([tool('b', 'Bash', { command: 'npm run typecheck' })]),
-			assistant([tool('c', 'Bash', { command: 'npx vitest run src/x.spec.ts' })]),
-			assistant([tool('d', 'Bash', { command: 'cd app && npm test' })]),
-			assistant([tool('e', 'Bash', { command: 'git status' })]),
-			assistant([tool('f', 'Bash', { command: 'cat latest.txt' })])
-		]);
-		expect(calls.map((m) => m.kind)).toEqual([
-			'check',
-			'check',
-			'check',
-			'check',
-			'command',
-			'command'
-		]);
+	it("calls a command that runs the repo's check or quick command a check, and no other", () => {
+		const calls = callsOf(
+			[
+				assistant([tool('a', 'Bash', { command: 'npm run check 2>&1 | tail -40' })]),
+				assistant([tool('b', 'Bash', { command: 'npm run typecheck' })]),
+				// a test runner the repo's factory.json does not name is a command like any other
+				assistant([tool('c', 'Bash', { command: 'npx vitest run src/x.spec.ts' })]),
+				assistant([tool('d', 'Bash', { command: 'cd app && pytest' })]),
+				assistant([tool('e', 'Bash', { command: 'git status' })])
+			],
+			['npm run check', 'npm run typecheck']
+		);
+		expect(calls.map((m) => m.kind)).toEqual(['check', 'check', 'command', 'command', 'command']);
 		expect(
 			callsOf([assistant([tool('a', 'Bash', { command: 'make lint' })])], ['make lint'])
 		).toEqual([expect.objectContaining({ kind: 'check' })]);

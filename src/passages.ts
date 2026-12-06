@@ -151,10 +151,6 @@ const TARGET_ARGUMENTS = [
 	'description'
 ];
 
-// A test run in the common runners; the repo's own check and quick commands come from factory.json.
-const TEST_RUN =
-	/(^|[\s;&|(])((npm|pnpm|yarn|bun)\s+(run\s+)?test\b|npx\s+(vitest|jest)\b|vitest\b|jest\b|pytest\b|cargo\s+test\b|go\s+test\b|dotnet\s+test\b)/;
-
 const Line = z.looseObject({
 	type: z.string(),
 	subtype: z.string().optional(),
@@ -283,7 +279,7 @@ function kindOf(tool: string, input: Record<string, unknown>, check: readonly st
 	if (kind !== 'command') return kind;
 	const command = typeof input.command === 'string' ? input.command : '';
 	const runsCheck = check.some((c) => c.trim() !== '' && command.includes(c.trim()));
-	return runsCheck || TEST_RUN.test(command) ? 'check' : 'command';
+	return runsCheck ? 'check' : 'command';
 }
 
 const EditPart = z.looseObject({
