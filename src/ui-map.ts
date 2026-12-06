@@ -1,4 +1,5 @@
 // The drawing a map of `nightjar ui` is made of, shared by a Workflow's page and a Feature's Logbook: boxes left to right joined by arrows, a dashed line over the top for a box that goes round again, a Map and Table switch, and the script that opens a box's detail under the map.
+import { browserScript } from './browser-script.js';
 import { escapeHtml as escape } from './markdown.js';
 
 // A number for an SVG attribute, to a tenth.
@@ -9,29 +10,7 @@ export const keyOf = (legend: string) =>
 	`<details class="key" data-key="key"><summary>Key</summary>${legend}</details>`;
 
 // Every page's Key opens on a person's first visit, which notes it as seen and shut, so it no longer pushes the cards down on the next one; after that it keeps the fold they last chose, one choice for every page, in local storage. Each read and write is wrapped, so the page works without it. The Keys on a page fold together.
-export const KEY_SCRIPT = `
-(() => {
-	let keyOpen = true;
-	try {
-		const kept = localStorage.getItem('nightjar-key');
-		if (kept === 'open' || kept === 'shut') keyOpen = kept === 'open';
-		else localStorage.setItem('nightjar-key', 'shut');
-	} catch {}
-	const keys = () => Array.from(document.querySelectorAll('details.key'));
-	const applyKey = () => { for (const d of keys()) if (d.open !== keyOpen) d.open = keyOpen; };
-	if (document.addEventListener) document.addEventListener('toggle', (e) => {
-		const d = e.target;
-		if (!d || !d.matches || !d.matches('details.key') || d.open === keyOpen) return;
-		keyOpen = d.open;
-		try { localStorage.setItem('nightjar-key', keyOpen ? 'open' : 'shut'); } catch {}
-		applyKey();
-	}, true);
-	applyKey();
-	// a live swap brings the Key again as the server draws it
-	const panels = document.getElementById ? document.getElementById('panels') : null;
-	if (panels && typeof MutationObserver === 'function') new MutationObserver(applyKey).observe(panels, { childList: true });
-})();
-`;
+export const KEY_SCRIPT = browserScript('key');
 
 // A build in flight, as a ring that fills by its Tickets built out of all, from the top round to the right: the mark is the measure, and never fuller than the count. A fainter arc runs round the track to say the build is moving. No Tickets, no ring.
 export function progressRing(built: number, total: number): string {
@@ -129,86 +108,4 @@ export const mapRegion = (svg: string) =>
 	`<div class="wf-map" tabindex="0" role="region" aria-label="The map, scrolls sideways">${svg}</div>`;
 
 // Following a box's link, in the drawing, the table or a list, opens its detail under the map and marks its box; the Map and Table switch shows one or the other. What the person chose is kept, so `mapRestore()` puts it back after a live page's content comes again.
-export const MAP_SCRIPT = `
-let mapChosen = null;
-let mapView = null;
-const mapLoop = () => document.querySelector('.wf-loop');
-// whether the map runs on past the region's left or right edge, which fades it on that side
-function mapEdge() {
-	const region = document.querySelector('.wf-map');
-	if (!region) return;
-	region.classList.toggle('wf-less', region.scrollLeft > 1);
-	region.classList.toggle('wf-more', region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
-}
-// scrolls the map sideways so the open box shows clear of the edges' fades, in the middle of the region, unless it shows already
-function mapReveal() {
-	const region = document.querySelector('.wf-map');
-	const box = region ? region.querySelector('a.wm-on') : null;
-	if (!region || !box) return;
-	const b = box.getBoundingClientRect();
-	const r = region.getBoundingClientRect();
-	const fade = 56;
-	const clipped = (r.left + fade > b.left && region.scrollLeft > 1) || (b.right > r.right - fade && region.scrollWidth - 1 > region.scrollLeft + region.clientWidth);
-	if (clipped) region.scrollLeft += b.left + b.width / 2 - (r.left + r.width / 2);
-	mapEdge();
-}
-function mapSelect(id, reveal = true) {
-	const loop = mapLoop();
-	const panel = id ? document.getElementById(id) : null;
-	if (!loop || !panel || !panel.classList.contains('wf-box')) return false;
-	for (const p of loop.querySelectorAll('.wf-box')) p.hidden = p !== panel;
-	for (const a of document.querySelectorAll('[data-box]')) {
-		const on = a.dataset.box === id;
-		a.classList.toggle('wm-on', on);
-		if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
-	}
-	if (reveal) {
-		// a box the person picks brings its detail in; a live swap keeps it still
-		panel.classList.remove('wf-in');
-		void panel.offsetWidth;
-		panel.classList.add('wf-in');
-		mapReveal();
-	}
-	return true;
-}
-function mapShow(view) {
-	const loop = mapLoop();
-	if (!loop) return;
-	loop.dataset.view = view;
-	for (const x of loop.querySelectorAll('button[data-show]')) x.setAttribute('aria-pressed', String(x.dataset.show === view));
-}
-// after a live page's content comes again: the view and the open box the person chose, and the map's sideways scroll where it was
-function mapRestore(x) {
-	if (mapView) mapShow(mapView);
-	const loop = mapLoop();
-	const kept = typeof x === 'number';
-	if (!mapSelect(mapChosen, !kept) && loop) mapSelect(loop.dataset.first, !kept);
-	const region = document.querySelector('.wf-map');
-	if (region && kept) region.scrollLeft = x;
-	mapEdge();
-}
-document.addEventListener('click', (e) => {
-	const a = e.target instanceof Element ? e.target.closest('a[data-box]') : null;
-	if (a && mapSelect(a.dataset.box)) {
-		e.preventDefault();
-		mapChosen = a.dataset.box;
-		history.replaceState(null, '', '#' + encodeURIComponent(a.dataset.box));
-	}
-	const b = e.target instanceof Element ? e.target.closest('button[data-show]') : null;
-	if (b) {
-		mapView = b.dataset.show;
-		mapShow(mapView);
-	}
-});
-document.addEventListener('scroll', (e) => {
-	if (e.target instanceof Element && e.target.classList.contains('wf-map')) mapEdge();
-}, true);
-addEventListener('resize', mapEdge);
-addEventListener('hashchange', () => {
-	const id = decodeURIComponent(location.hash.slice(1));
-	if (mapSelect(id)) mapChosen = id;
-});
-const mapHash = decodeURIComponent(location.hash.slice(1));
-if (mapSelect(mapHash)) mapChosen = mapHash;
-else mapRestore();
-`;
+export const MAP_SCRIPT = browserScript('map');

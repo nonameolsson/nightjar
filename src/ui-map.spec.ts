@@ -68,7 +68,7 @@ describe('the drawing a map is made of', () => {
 		expect(MAP_SCRIPT).toContain('function mapReveal()');
 		expect(MAP_SCRIPT).toContain("region.classList.toggle('wf-more'");
 		// a live swap keeps the map's sideways scroll rather than jumping to the open box
-		expect(MAP_SCRIPT).toContain('if (region && kept) region.scrollLeft = x;');
+		expect(MAP_SCRIPT.replace(/\s+/g, ' ')).toContain('if (region && kept) region.scrollLeft = x;');
 		// it runs as written in the page: no backtick or template in it to break the string it lives in
 		expect(() => new Script(MAP_SCRIPT)).not.toThrow();
 	});

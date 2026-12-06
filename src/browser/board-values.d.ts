@@ -1,0 +1,27 @@
+// What the server writes ahead of the Board's scripts, from its own modules (`serverValues` in src/browser-script.ts): the functions run here as written, the rest as JSON.
+declare function two(n: number): string;
+declare function countdown(ms: number): string;
+declare function elapsed(ms: number): string;
+declare function idText(id: string): string;
+declare const VIEWS: readonly string[];
+declare const FIRST_VIEW: string;
+declare const WINDOWS: readonly string[];
+declare const DEFAULT_WINDOW: string;
+declare const OUTCOMES: readonly string[];
+declare const STARTS_FOLDED: string;
+// the Fleet's (src/ui-fleet.ts)
+declare const FLEET_STATES: readonly string[];
+declare const FLEET_RANGES: Readonly<Record<string, number>>;
+declare const FLEET_DONE: Readonly<Record<string, string>>;
+declare const FLEET_FAILED: Readonly<Record<string, string>>;
+declare const FLEET_BUTTON: Readonly<Record<string, string>>;
+declare const ACTION_PATH: string;
+// the drawer's (src/ui-feature.ts)
+declare const FEATURE_PATH: string;
+// the glance's (src/ui-glance.ts)
+declare function windowStart(kept: unknown, now: number): number;
+declare function sinceText(since: number, now: number): string;
+declare function doneText(opened: number, merged: number, yours?: number): string;
+declare function tabTitle(waiting: number, repo: string): string;
+declare function tabIcon(ink: string, paper: string, ask: string, waiting: boolean): string;
+declare const DONE_SHOWN: number;
