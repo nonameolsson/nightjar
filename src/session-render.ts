@@ -86,7 +86,7 @@ const Denials = z.looseObject({
 const Denial = z.looseObject({ tool_use_id: z.string() });
 
 // The ids of the tool calls a transcript's `result` line lists in `permission_denials`; none without such a line.
-function refusedIds(lines: readonly string[]): Set<string> {
+export function refusedIds(lines: readonly string[]): Set<string> {
 	const ids = new Set<string>();
 	for (const raw of lines) {
 		const line = Denials.safeParse(parsed(raw));

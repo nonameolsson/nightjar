@@ -263,9 +263,45 @@ describe('runSession', () => {
 			kind: 'done',
 			costUsd: 1.25,
 			output: { outcome: 'built' },
+			effort: 'default',
 			sessionId: '11111111-2222-4333-8444-555555555555'
 		});
-		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2);
+		// Nightjar's prompt line, then Claude Code's two
+		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(3);
+	});
+
+	it('writes the prompt it was given at the start of each process, before what Claude Code prints', async () => {
+		const log = join(dir, 'run.jsonl');
+		await runSession(request({ cwd: dir, log }), fake([init(), result()]));
+		await runSession(request({ cwd: dir, log, prompt: 'fix it' }), fake([init(), result()]));
+		const lines = readFileSync(log, 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as { type: string });
+		expect(lines.map((l) => l.type)).toEqual([
+			'nightjar',
+			'system',
+			'result',
+			'nightjar',
+			'system',
+			'result'
+		]);
+		expect(lines[0]).toEqual({ type: 'nightjar', subtype: 'prompt', prompt: 'build it' });
+		expect(lines[3]).toEqual({ type: 'nightjar', subtype: 'prompt', prompt: 'fix it' });
+	});
+
+	it('says which effort it started the Session with, and `default` where none was named', async () => {
+		const log = join(dir, 'run.jsonl');
+		const named = await runSession(
+			request({ cwd: dir, log, effort: 'high' }),
+			fake([init(), result()])
+		);
+		expect(named).toMatchObject({ kind: 'done', effort: 'high' });
+		const stopped = await runSession(
+			request({ cwd: dir, log, effort: 'low' }),
+			fake([init(), result({ is_error: true, subtype: 'error_during_execution' })])
+		);
+		expect(stopped).toMatchObject({ kind: 'stopped', effort: 'low' });
 	});
 
 	it('runs every session with a one-hour prompt cache', async () => {
@@ -282,7 +318,7 @@ describe('runSession', () => {
 		const log = join(dir, '.factory', 'logs', 'run.jsonl');
 		const got = await runSession(request({ cwd: dir, log }), command);
 		expect(got.kind).toBe('done');
-		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2);
+		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(3);
 	});
 
 	it('stops a session that runs past its minutes', async () => {

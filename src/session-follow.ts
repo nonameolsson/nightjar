@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { isSessionId, sessionFromReads, type SessionView } from './logbook-reader.js';
-import { renderSession, type SessionLine } from './session-render.js';
+import type { SessionLine } from './session-render.js';
 import { buildOfSession, readStatus, statusPath } from './status.js';
 
 // Where a follower is: passed back to `followSession` on its next call. A follower follows one run of a Session; a fix round that resumes it is a new follow, with no cursor.
@@ -43,7 +43,8 @@ export function followSession(
 		return null;
 	}
 	// a line still being written does not parse, so it renders to nothing now and to its lines once whole
-	const all = renderSession(text.split('\n'), 'full');
+	const session = sessionFromReads(root, id, entries, text.split('\n'));
+	const all = session.lines;
 	const build = buildOfSession(status, id);
 	const start = cursor?.start ?? (build === undefined ? null : Date.parse(build.startedAt));
 	// with no step to start from, any line of the ledger's for the Session ends it
@@ -55,7 +56,7 @@ export function followSession(
 	else if (build === undefined) state = 'ended';
 	else state = 'going';
 	return {
-		session: sessionFromReads(root, id, entries, all),
+		session,
 		lines: all.slice(cursor?.given ?? 0),
 		cursor: { start, given: all.length },
 		state
