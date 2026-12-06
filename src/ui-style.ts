@@ -269,7 +269,7 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
-/* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost and reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
+/* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost or reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. Every bar is one ink, so a hue on this tab is always a state: the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape */
 .measures { max-width: 76rem; }
 .mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
 .mhead h2 { align-items: baseline; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 600; gap: 2px 10px; }
@@ -293,11 +293,11 @@ tr[hidden] { display: none; }
 .lead .since { margin-top: 2px; }
 .lead .delta { color: var(--ink); font-size: 13px; }
 .lead .since small { font-size: 13px; }
-/* six figures, or three where the Code host cannot say what merged: three to a row, all on one row on a wide window, so no row is left with an empty, Hairline-filled cell */
+/* six figures, or three where the Code host cannot say what merged: three to a row, all on one row on a wide window, so no row is left with an empty, Hairline-filled cell. Each figure's name, value, change and definition sit on rows it shares with the figures beside it, so a name that wraps to two lines leaves every value on one line */
 .headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
-.figure { background: var(--bg); display: flex; flex-direction: column; gap: 2px; padding: 10px 16px 12px 0; }
+.figure { background: var(--bg); display: grid; grid-row: span 4; grid-template-rows: subgrid; padding: 10px 16px 12px 0; row-gap: 2px; }
 .figure + .figure { padding-left: 16px; }
-.figure dt { color: var(--muted); font-size: 12px; font-weight: 500; }
+.figure dt { align-self: end; color: var(--muted); font-size: 12px; font-weight: 500; }
 .figure dd { margin: 0; }
 .figure dd b { font-size: 14px; font-weight: 600; margin-right: 2px; }
 .figure dd small { text-wrap: pretty; }
@@ -319,8 +319,7 @@ tr[hidden] { display: none; }
 .measures h4 small { font-weight: 400; }
 .measures .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; max-width: 34em; text-wrap: pretty; }
 /* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
-.lede > p, .lede > .define { display: inline; }
-.lede > p { margin: 0; }
+.measures .lede > p, .measures .lede > .define { display: inline; margin: 0; }
 .lost { border-top: 1px solid var(--line); }
 .lost:last-child { border-bottom: 1px solid var(--line); }
 .lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 21rem) 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
@@ -345,6 +344,8 @@ tr[hidden] { display: none; }
 .lost .fix code { white-space: nowrap; }
 /* the commands to copy into allowedCommands, which may run long, wrap where they must */
 .measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
+/* why the other refused calls cannot be added starts a line of its own, so the copy button ends the list it copies rather than sitting mid-sentence */
+.lost .fix .denied { display: block; margin-top: 4px; }
 /* an item's dollars end where the row's amount does: under a capped name, 21rem and a 16px gap past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
 .lost .items { margin: 0; }
 .lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }
@@ -427,18 +428,18 @@ tr[hidden] { display: none; }
 .lostlist .quiet { font-size: 12.5px; margin: 8px 0 0; text-wrap: pretty; }
 .flow .sessions { margin: 10px 0 0; }
 /* under the lead: what to change first, a line a row, its name linked to the row and its dollars 8px after it (the space and 4px), the dollars kept on the link's last line where it wraps on a phone; each line 24px tall, so the links stand a finger apart; what to change is in the row the link opens */
-.first { margin: 0 0 24px; }
+.measures .first { margin: 0 0 24px; }
 .measures .first h3 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 0 0 2px; }
-.first ol { list-style: none; margin: 0; padding: 0; }
-.first li { padding-block: 3px; text-wrap: pretty; }
-.first li > a { display: inline; font-weight: 500; }
-.first li > b { font-weight: 600; margin-left: 4px; white-space: nowrap; }
-.first li > b small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.measures .first ol { list-style: none; margin: 0; padding: 0; }
+.measures .first li { padding-block: 3px; text-wrap: pretty; }
+.measures .first li > a { display: inline; font-weight: 500; }
+.measures .first li > b { font-weight: 600; margin-left: 4px; white-space: nowrap; }
+.measures .first li > b small { color: var(--muted); font-size: 12px; font-weight: 400; }
 /* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
 .mwin .fault { align-items: baseline; display: flex; font-size: 13px; gap: 8px; margin: 0 0 12px; max-width: 75ch; text-wrap: pretty; }
 .mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
 .mwin .fault code { white-space: nowrap; }
-/* Lost and reworked's heading, with Open all at its right, a text button whose words follow the rows */
+/* Lost or reworked's heading, with Open all at its right, a text button whose words follow the rows */
 .losthead { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 28px 0 4px; }
 .measures .losthead h3 { margin: 0; }
 .openall { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px; margin-right: -8px; min-height: 24px; padding: 0 8px; }
@@ -1062,7 +1063,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
@@ -1070,7 +1071,6 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
-	.openall { min-height: 44px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
@@ -1099,20 +1099,19 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lost .notyours { grid-row: auto; }
 	.lostbar { grid-row: auto; }
 	.lost .body { padding-left: 0; }
+	/* the desktop's cap ends an item's dollars under the row's amount column, which a phone does not have; here they end at the row's edge */
+	.lost .body > .items, .lost .rest { max-width: none; }
 	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.figure, .figure + .figure { padding-inline: 0 12px; }
 	.figure:nth-child(even) { padding-inline: 12px 0; }
 	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
 	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
-	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name */
-	.ranked li { grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); }
+	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name, and the dollars, wrapped over two or three lines, stay on the name's line */
+	.ranked li { align-items: baseline; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); padding-block: 2px; }
 	/* the bar goes under its name, as wide as the name's column, so a small share draws more than a tick; the dollars stand beside both */
 	.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }
-	.ranked .val { grid-row: 1 / span 2; }
-	.ranked .val { white-space: normal; }
+	.ranked .val { grid-row: 1 / span 2; white-space: normal; }
 	.ranked .val small { display: block; }
-	/* a bar's dollars, wrapped over two or three lines, stay on its name's line */
-	.ranked li { align-items: baseline; padding-block: 2px; }
 	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
 	.lostbar[data-small], .meter i[data-small] { display: none; }
 	/* where the dates would crowd, every other one goes */

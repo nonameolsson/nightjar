@@ -92,10 +92,23 @@ describe('the page stylesheet', () => {
 			'.lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }'
 		);
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		// a phone has no amount column to end under, so the items take the row's width rather than a few letters of it
+		expect(phone).toContain('.lost .body > .items, .lost .rest { max-width: none; }');
 		// a phone drops a bar under 5% rather than draw a stray tick
 		expect(phone).toContain('.lostbar[data-small], .meter i[data-small] { display: none; }');
 		// and a ranked bar goes under its name, as wide as the name's column, not a 40px track beside it
 		expect(phone).toContain('.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }');
+	});
+
+	it('lines up every figure’s value and change across the headline, though a name wraps to two lines', () => {
+		expect(STYLE).toMatch(/^\.figure \{[^}]*grid-row: span 4; grid-template-rows: subgrid;/m);
+		expect(STYLE).toMatch(/^\.figure dt \{[^}]*align-self: end;/m);
+	});
+
+	it('keeps Change first’s rules to the Measures, so Today’s next step keeps its own margins', () => {
+		// Today's next step is a p.first too; a bare .first rule reached it
+		expect(STYLE).not.toMatch(/^\.first[ {]/m);
+		expect(STYLE).toContain('.measures .first { margin: 0 0 24px; }');
 	});
 
 	it('shows a figure’s definition under its change, so opening it leaves the value in place', () => {

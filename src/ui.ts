@@ -2760,7 +2760,7 @@ function bringIntoView(el) {
 		box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
 	else if (el.scrollIntoView) el.scrollIntoView({ block: 'start' });
 }
-// a window's Lost and reworked rows, and its Open all button's words in step with them: Close all once every row is open
+// a window's Lost or reworked rows, and its Open all button's words in step with them: Close all once every row is open
 const lostRows = (days) => Array.from(document.querySelectorAll('.mwin[data-window="' + days + '"] details.lost'));
 function applyOpenAll() {
 	for (const b of document.querySelectorAll('button[data-openall]')) {
@@ -2829,7 +2829,7 @@ panels.onclick = (e) => {
 		if (link.focus) link.focus({ preventScroll: true });
 		return;
 	}
-	// every Lost and reworked row of a window opened, or once all are open, closed
+	// every Lost or reworked row of a window opened, or once all are open, closed
 	const all = t && t.closest('button[data-openall]');
 	if (all) {
 		const rows = lostRows(all.dataset.openall);

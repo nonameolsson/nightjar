@@ -1,4 +1,4 @@
-// The Measures tab of `nightjar ui`: how the factory worked over a window of 7, 30 or 90 days, beside the window before it. Where the spend leaked (Lost and reworked), where the money went, how the Builds flowed to merged pull requests, and how the Sessions ended. A pure function of the ledger, the Logbooks, the Builds and what the Code host said of the pull requests; it reads and sends nothing.
+// The Measures tab of `nightjar ui`: how the factory worked over a window of 7, 30 or 90 days, beside the window before it. Where the spend leaked (Lost or reworked), where the money went, how the Builds flowed to merged pull requests, and how the Sessions ended. A pure function of the ledger, the Logbooks, the Builds and what the Code host said of the pull requests; it reads and sends nothing.
 import type { Build } from './builds.js';
 import {
 	median,
@@ -44,7 +44,7 @@ export interface Headline {
 	// what every Session of the period cost
 	readonly spentUsd: number;
 	readonly sessions: number;
-	// what Lost and reworked's rows of dollars add up to; a ledger line falls in one row at most, so none is counted twice
+	// what Lost or reworked's rows of dollars add up to; a ledger line falls in one row at most, so none is counted twice
 	readonly lostUsd: number;
 	// that share of `spentUsd`; null with nothing spent
 	readonly lostShare: number | null;
@@ -52,7 +52,7 @@ export interface Headline {
 	readonly yoursUsd: number;
 }
 
-// The kinds of Lost and reworked: spend on Builds that did not land, work done again on Builds that did, and the frictions that cost no Session of their own.
+// The kinds of Lost or reworked: spend on Builds that did not land, work done again on Builds that did, and the frictions that cost no Session of their own.
 export type LostKind =
 	| 'unlanded'
 	| 'fixRounds'
@@ -131,7 +131,7 @@ export interface StepSpend {
 	readonly step: Entry['step'];
 	readonly usd: number;
 	readonly sessions: number;
-	// of `usd`, what Sessions inside a Build that failed, was handed back or was stopped cost, which Lost and reworked counts with that Build and not by its kind
+	// of `usd`, what Sessions inside a Build that failed, was handed back or was stopped cost, which Lost or reworked counts with that Build and not by its kind
 	readonly unlandedUsd: number;
 }
 
@@ -208,7 +208,7 @@ export type Comparison =
 
 const COMPARE: Comparison = { kind: 'compare' };
 
-// Which of the window's figures can be compared with the window before. A figure resting on merges (Autonomy, the cost per merged pull request, the time to a merge) needs FEWEST_TO_COMPARE merges in both, and more merged than not read; one resting on drafts (the cost per pull request, the time to one) needs as many drafts; the merged count rests on the drafts it is out of, and on as many read as not. Lost and reworked's dollars over a whole window are no sample: they are compared unless the window before spent nothing.
+// Which of the window's figures can be compared with the window before. A figure resting on merges (Autonomy, the cost per merged pull request, the time to a merge) needs FEWEST_TO_COMPARE merges in both, and more merged than not read; one resting on drafts (the cost per pull request, the time to one) needs as many drafts; the merged count rests on the drafts it is out of, and on as many read as not. Lost or reworked's dollars over a whole window are no sample: they are compared unless the window before spent nothing.
 export function comparisons(now: Headline, before: Headline | null): Record<Figure, Comparison> {
 	if (before === null)
 		return {
@@ -402,7 +402,7 @@ const REWORK: Partial<Record<Entry['step'], LostKind>> = {
 	conflicts: 'conflicts'
 };
 
-// Whether a kind of work is rework, with a row of its own in Lost and reworked when its Build landed.
+// Whether a kind of work is rework, with a row of its own in Lost or reworked when its Build landed.
 export const isRework = (step: Entry['step']) => REWORK[step] !== undefined;
 
 const LOST_STATES: ReadonlySet<Build['state']> = new Set(['failed', 'handedBack', 'stopped']);
@@ -464,7 +464,7 @@ class Tally {
 	}
 }
 
-// Lost and reworked in one period.
+// Lost or reworked in one period.
 function lostIn(
 	entries: readonly Entry[],
 	books: Logbooks,

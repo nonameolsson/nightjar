@@ -154,7 +154,7 @@ export function addable(items: readonly LostItem[]): string[] {
 
 const OUTSIDE = `Nightjar commits and pushes itself, and runs ${code('setup')} outside the sandbox, with the network.`;
 
-// What to change for a row, by what the window shows: Fix rounds in a repo that has a quick command point at its guidance, not at adding one; refused calls offer only the commands allowedCommands can allow, ready to copy into its list.
+// What to change for a row, by what the window shows: Fix rounds in a repo that has a quick command point at its guidance, not at adding one; refused calls offer only the commands allowedCommands can allow, ready to copy into its list, and why the rest cannot be on a line of its own after the copy button.
 function fixOf(row: LostRow, w: WindowMeasures): string {
 	if (row.kind === 'fixRounds' && w.quickCheck)
 		return `The check went red on what a Session built, and the repo's ${code('quickCheck')} already catches the cheap failures before it. What keeps failing the full check belongs in the repo's guidance, where the next Session reads it.`;
@@ -164,7 +164,7 @@ function fixOf(row: LostRow, w: WindowMeasures): string {
 	if (commands.length === 0)
 		return `None of these can be added to ${code('allowedCommands')}: ${OUTSIDE} What Sessions keep reaching for belongs in the repo's guidance.`;
 	const list = commands.map((c) => JSON.stringify(c)).join(', ');
-	return `Add the commands Sessions need to ${code('allowedCommands')} in factory.json: <code class="paste">${escape(list)}</code> <button type="button" class="copy" data-copy="${escape(list)}" aria-label="Copy the commands for allowedCommands">copy</button>${denied ? ` The calls marked as staying denied cannot be added: ${OUTSIDE}` : ''}`;
+	return `Add the commands Sessions need to ${code('allowedCommands')} in factory.json: <code class="paste">${escape(list)}</code> <button type="button" class="copy" data-copy="${escape(list)}" aria-label="Copy the commands for allowedCommands">copy</button>${denied ? ` <span class="denied">The calls marked as staying denied cannot be added: ${OUTSIDE}</span>` : ''}`;
 }
 
 // What of a row's dollars no change to the repo prevents, in words, such as "$14.00 of it stopped or failed on a passing fault"; empty when none of it is.
@@ -763,7 +763,7 @@ function moneyHtml(w: WindowMeasures): string {
 	const m = w.money;
 	const steps = barsHtml(
 		'By kind of work',
-		// a kind of rework says what of it was spent inside Builds that did not land, which Lost and reworked counts with those Builds, so its row there and this bar reconcile
+		// a kind of rework says what of it was spent inside Builds that did not land, which Lost or reworked counts with those Builds, so its row there and this bar reconcile
 		m.bySteps.map((s) => ({
 			name: STEP_WORDS[s.step],
 			usd: s.usd,

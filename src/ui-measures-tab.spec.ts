@@ -925,7 +925,7 @@ describe('measuresTab', () => {
 		expect(row).toContain('<code>Bash: npm run e2e</code> <span class="said">1 time</span>');
 		const list = '&#34;npm run e2e&#34;, &#34;docker compose up -d&#34;';
 		expect(row).toContain(
-			`in factory.json: <code class="paste">${list}</code> <button type="button" class="copy" data-copy="${list}" aria-label="Copy the commands for allowedCommands">copy</button> The calls marked as staying denied cannot be added:`
+			`in factory.json: <code class="paste">${list}</code> <button type="button" class="copy" data-copy="${list}" aria-label="Copy the commands for allowedCommands">copy</button> <span class="denied">The calls marked as staying denied cannot be added:`
 		);
 		// with none it could allow, it offers none
 		const denied = windowOf(
