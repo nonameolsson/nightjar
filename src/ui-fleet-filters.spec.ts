@@ -9,6 +9,7 @@ import { fileLogbook } from './logbook.js';
 import type { RecordedRepo } from './repo-record.js';
 import { StatusFile } from './status.js';
 import { startUi, type Ui } from './ui.js';
+import { Idiomorph } from './fakes/browser.js';
 
 // noon on the machine's own day, so the minutes before it are on the same local day whatever the zone
 const at = new Date(2026, 9, 30, 12, 0);
@@ -341,6 +342,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 				getItem: (k: string) => store[k] ?? null,
 				setItem: (k: string, v: string) => (store[k] = v)
 			},
+			Idiomorph,
 			EventSource: function EventSource() {
 				return {
 					set onmessage(f: (e: { data: string }) => void) {

@@ -52,8 +52,9 @@
 		"node": ">=24"
 	},
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json",
-		"typecheck": "tsc --noEmit && tsc --noEmit -p plugin",
+		"build": "tsc -p tsconfig.build.json && tsc -p src/browser/tsconfig.json",
+		"typecheck": "tsc --noEmit && tsc --noEmit -p plugin && npm run typecheck:browser",
+		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json",
 		"lint": "eslint .",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
@@ -69,6 +70,7 @@
 	},
 	"dependencies": {
 		"@clack/prompts": "^1.8.1",
+		"idiomorph": "0.8.0",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
