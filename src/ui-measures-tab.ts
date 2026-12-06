@@ -261,7 +261,7 @@ function unreadText(unread: number, readAt: string | null): string {
 	return `, ${String(unread)} not read yet${next}`;
 }
 
-// The five numbers at the top: merged pull requests, Autonomy, both costs, and the time to a draft.
+// The numbers at the top: merged pull requests, Autonomy, both costs, the time to a draft and the time from a draft to its merge; three where the Code host cannot say what merged.
 function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 	const { now, before, days } = w;
 	const known = before !== null;
@@ -397,6 +397,28 @@ function headlineHtml(w: WindowMeasures, readAt: string | null): string {
 			})
 		)
 	);
+	if (now.merged !== null) {
+		parts.push(
+			figure(
+				'Time to merge',
+				now.timeToMergeMs === null ? '-' : time(now.timeToMergeMs),
+				now.timeToMergeMs === null ? 'no merges yet' : medianOf(now.mergeTimed, 'merge'),
+				change(now.timeToMergeMs, before?.timeToMergeMs ?? null, {
+					days,
+					format: time,
+					up: 'slower',
+					down: 'faster',
+					known,
+					compare: w.compare.timeToMerge
+				}),
+				defined(
+					days,
+					'time-to-merge',
+					'From a draft opening to its merge: the time it waited on your review.'
+				)
+			)
+		);
+	}
 	return `<dl class="headline">${parts.join('')}</dl>`;
 }
 
@@ -488,7 +510,11 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 		rest.length === 0
 			? ''
 			: `<details class="rest" data-key="${key}-more"><summary data-fold="${key}-more">and ${String(rest.length)} more</summary><ul class="items">${items(rest)}</ul></details>`;
-	return `<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${kind.name}</span>${amount}${share}${before}${bar}</summary><div class="body"><p class="fix">${kind.fix}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}</div></details>`;
+	// a row Change first names offers the way back to it
+	const back = w.changeFirst.includes(row.kind)
+		? `<a class="open back" href="#first-${String(w.days)}" data-back="${key}">Back to Change first</a>`
+		: '';
+	return `<details class="lost" id="${key}" data-key="${key}"><summary data-fold="${key}"><span class="what">${kind.name}</span>${amount}${share}${before}${bar}</summary><div class="body"><p class="fix">${kind.fix}</p><ul class="items">${items(row.items.slice(0, ITEMS_SHOWN))}</ul>${more}${back}</div></details>`;
 }
 
 // A row's key, its id and the key its fold keeps across a swap; the kind's name is kebab-cased, so no code name reaches the page's text or attributes
@@ -510,10 +536,15 @@ function lostHtml(w: WindowMeasures): string {
 		w.lost.length === 0
 			? '<p class="empty">No refused tool calls, flaky tests, failed setups or pauses either.</p>'
 			: `<p class="lede">Spend on Builds that did not land, and on work done again, the costliest first; then what cost no Session of its own. Each Session is counted in one row only: a round inside a Build that did not land counts with that Build. Open a row for what is behind it and what to change.</p>${w.lost.map((r) => lostRowHtml(r, w)).join('')}`;
-	return `<section class="lostlist"><h3>Lost and reworked</h3>${body}${quietHtml(w)}</section>`;
+	// with more than one row, one button opens or closes them all; the page script keeps its words in step with the folds
+	const all =
+		w.lost.length < 2
+			? ''
+			: `<button type="button" class="openall" data-openall="${String(w.days)}">Open all</button>`;
+	return `<section class="lostlist"><div class="losthead"><h3>Lost and reworked</h3>${all}</div>${body}${quietHtml(w)}</section>`;
 }
 
-// The window's close: the one or two rows to change first, each with what to change and a link to its row.
+// Under the lead, the one or two rows to change first: each a line of its name, linked to its row, and its dollars. What to change is in the row, which the link opens.
 function changeFirstHtml(w: WindowMeasures): string {
 	const rows = w.changeFirst.flatMap((kind) => w.lost.filter((r) => r.kind === kind));
 	if (rows.length === 0) return '';
@@ -521,10 +552,17 @@ function changeFirstHtml(w: WindowMeasures): string {
 		.map((r) => {
 			const key = lostKey(w.days, r.kind);
 			const amount = r.usd === null ? plural(r.count, LOST[r.kind].unit) : dollars(r.usd);
-			return `<li><a class="open" href="#${key}" data-lost="${key}">${LOST[r.kind].name}</a> <b>${amount}</b><p class="fix">${LOST[r.kind].fix}</p></li>`;
+			return `<li><a class="open" href="#${key}" data-lost="${key}">${LOST[r.kind].name}</a> <b>${amount}</b></li>`;
 		})
 		.join('');
-	return `<section class="first"><h3>Change first</h3><ol>${items}</ol></section>`;
+	return `<section class="first" id="first-${String(w.days)}"><h3>Change first</h3><ol>${items}</ol></section>`;
+}
+
+// The Code host could not be read: said over the figures it leaves stale, with Waiting on you's mark, as a fault the person acts on, and what to do.
+function faultHtml(fault: string | null): string {
+	if (fault === null) return '';
+	const said = /[.!?]$/.test(fault) ? fault : `${fault}.`;
+	return `<p class="fault"><span>${escape(said)} Check the Code host's sign-in: ${code('nightjar doctor')} says what is wrong, and for GitHub, ${code('gh auth status')}.</span></p>`;
 }
 
 // A ranked list of bars, one hue, each with its value beside it, so the bars need no axis.
@@ -691,21 +729,23 @@ function flowHtml(f: Flow, s: SessionsSummary, h: Headline, days: number): strin
 		f.stopped > 0 ? stage('stopped', f.stopped, 'stopped') : '',
 		f.building > 0 ? stage('building', f.building, 'still building') : ''
 	].join('');
-	const merge =
-		f.timeToMergeMs === null
-			? ''
-			: `<p class="meta">From a draft to its merge: <b>${spanText(f.timeToMergeMs)}</b> ${medianOf(f.mergeTimed, 'merge')}. That is time waiting on a review, yours.</p>`;
-	return `<section class="flow"><h3>Flow</h3><ol class="stages">${main}</ol>${off === '' ? '' : `<ul class="stages off" aria-label="Ended short">${off}</ul>`}${draftsLine(f, h)}${merge}${sessionsLine(s)}</section>`;
+	return `<section class="flow"><h3>Flow</h3><ol class="stages">${main}</ol>${off === '' ? '' : `<ul class="stages off" aria-label="Ended short">${off}</ul>`}${draftsLine(f, h)}${sessionsLine(s)}</section>`;
 }
 
-function windowHtml(w: WindowMeasures, note: string | null, readAt: string | null): string {
+// A window, the answer first: its lead, what to change first, then the figures (any fault in reading the Code host over them), and the detail behind them.
+function windowHtml(
+	w: WindowMeasures,
+	note: string | null,
+	fault: string | null,
+	readAt: string | null
+): string {
 	const noted = note === null ? '' : `<p class="empty">${escape(note)}</p>`;
 	const few = Object.values(w.compare).some((c) => c.kind === 'few' || c.kind === 'unread');
 	const compared =
 		w.before === null
 			? `The ledger reaches no further back than these ${String(w.days)} days, so nothing is compared.`
 			: `Each arrow compares with the ${String(w.days)} days before${few ? `; a figure gets none while it rests on fewer than ${String(FEWEST_TO_COMPARE)} merges or drafts, or on fewer merges than drafts not read yet` : ''}.`;
-	return `<section class="mwin" data-window="${String(w.days)}" aria-label="The last ${String(w.days)} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${headlineHtml(w, readAt)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.now, w.days)}${changeFirstHtml(w)}</section>`;
+	return `<section class="mwin" data-window="${String(w.days)}" aria-label="The last ${String(w.days)} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${changeFirstHtml(w)}${faultHtml(fault)}${headlineHtml(w, readAt)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.now, w.days)}</section>`;
 }
 
 const FIRST_RUN =
@@ -727,7 +767,7 @@ export function measuresTab(view: MeasuresView | undefined): string {
 	// the Code host is read here for merges alone, once an hour, apart from the run header's read of the open pull requests, so the time says which read it is
 	const read =
 		view.readAt === null ? '' : ` <small>merges read ${clock(view.readAt)}, once an hour</small>`;
-	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2>${periods}</div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note, view.readAt)).join('')}</div>`;
+	return `<div class="measures"><div class="mhead"><h2>Measures${read}</h2>${periods}</div>${empty ? FIRST_RUN : windows.map((w) => windowHtml(w, view.note, view.fault, view.readAt)).join('')}</div>`;
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost and reworked first, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.

@@ -174,6 +174,28 @@ describe('windowMeasures: the headline', () => {
 		expect(now.sessions).toBe(9);
 	});
 
+	it('gives the median from a draft to its merge, the time it waited on a review, from the merges that say when', () => {
+		const { now, before } = measure();
+		// #1 merged a day after its draft, #2 two days after; #4 is still open
+		expect(now.timeToMergeMs).toBe(1.5 * DAY);
+		expect(now.mergeTimed).toBe(2);
+		// #9 merged 23 hours after its draft
+		expect(before).toMatchObject({ timeToMergeMs: 23 * 3_600_000, mergeTimed: 1 });
+		// a merge the Code host gave no time for is not measured
+		const untimed = new Map(STATES);
+		untimed.set(url('2'), { merged: true, commits: [ours] });
+		expect(measure(30, { pullStates: untimed }).now).toMatchObject({
+			merged: 2,
+			timeToMergeMs: DAY,
+			mergeTimed: 1
+		});
+		// with a Code host that cannot say what merged, there is no time to measure
+		expect(measure(30, { pullStates: null }).now).toMatchObject({
+			timeToMergeMs: null,
+			mergeTimed: 0
+		});
+	});
+
 	it('measures the window before beside it, once the ledger reaches back that far', () => {
 		const { before } = measure();
 		expect(before).toMatchObject({ pulls: 1, merged: 1, spentUsd: 1, costPerMergedUsd: 1 });
@@ -397,6 +419,8 @@ describe('comparisons: which figures are compared with the window before', () =>
 		costPerPullUsd: 2,
 		costPerMergedUsd: 3,
 		timeToPullMs: 60_000,
+		timeToMergeMs: 3_600_000,
+		mergeTimed: 8,
 		spentUsd: 30,
 		sessions: 20,
 		lostUsd: 5,
@@ -406,7 +430,8 @@ describe('comparisons: which figures are compared with the window before', () =>
 
 	it('compares every figure that rests on at least three merges or drafts in both windows', () => {
 		expect(FEWEST_TO_COMPARE).toBe(3);
-		const got = comparisons(head({ merged: 3, pulls: 3 }), head({ merged: 3, pulls: 3 }));
+		const three = { merged: 3, pulls: 3, mergeTimed: 3 };
+		const got = comparisons(head(three), head(three));
 		expect(Object.values(got).every((c) => c.kind === 'compare')).toBe(true);
 		// with no window before, the page says there is no earlier data instead
 		expect(Object.values(comparisons(head({}), null)).every((c) => c.kind === 'compare')).toBe(
@@ -415,8 +440,9 @@ describe('comparisons: which figures are compared with the window before', () =>
 	});
 
 	it('draws no change on one merge: Autonomy and the cost per merged pull request are too few to compare', () => {
-		const got = comparisons(head({ merged: 1 }), head({}));
+		const got = comparisons(head({ merged: 1, mergeTimed: 1 }), head({}));
 		expect(got.autonomy).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
+		expect(got.timeToMerge).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
 		expect(got.costPerMerged).toEqual({ kind: 'few', period: 'now', of: 'merges', n: 1 });
 		// the drafts are many, so the figures on drafts still compare
 		expect(got.costPerPull).toEqual({ kind: 'compare' });
@@ -444,6 +470,7 @@ describe('comparisons: which figures are compared with the window before', () =>
 		expect(got.merged).toEqual({ kind: 'unread', period: 'now', unread: 5 });
 		expect(got.autonomy).toEqual({ kind: 'unread', period: 'now', unread: 5 });
 		expect(got.costPerMerged).toEqual({ kind: 'unread', period: 'now', unread: 5 });
+		expect(got.timeToMerge).toEqual({ kind: 'unread', period: 'now', unread: 5 });
 		expect(got.costPerPull).toEqual({ kind: 'compare' });
 		// as many read as not still compares
 		expect(comparisons(head({ merged: 4, unread: 4 }), head({})).merged).toEqual({
@@ -465,6 +492,7 @@ describe('comparisons: which figures are compared with the window before', () =>
 		expect(measure().compare).toMatchObject({
 			merged: { kind: 'few', period: 'before', of: 'drafts', n: 1 },
 			autonomy: { kind: 'few', period: 'now', of: 'merges', n: 2 },
+			timeToMerge: { kind: 'few', period: 'now', of: 'merges', n: 2 },
 			lost: { kind: 'compare' }
 		});
 	});
@@ -530,7 +558,7 @@ describe('windowMeasures: the money, the flow and the Sessions', () => {
 		expect(measure(90).money.daily).toHaveLength(90);
 	});
 
-	it('follows the Builds from the Go to merged, and the time from a draft to its merge', () => {
+	it('follows the Builds from the Go to merged', () => {
 		expect(measure().flow).toEqual({
 			began: 4,
 			drafted: 3,
@@ -538,10 +566,7 @@ describe('windowMeasures: the money, the flow and the Sessions', () => {
 			handedBack: 0,
 			failed: 1,
 			stopped: 0,
-			building: 0,
-			// #1 merged a day after its draft, #2 two days after
-			timeToMergeMs: 1.5 * DAY,
-			mergeTimed: 2
+			building: 0
 		});
 	});
 

@@ -3086,10 +3086,17 @@ describe('nightjar ui audit fixes', () => {
 		});
 	});
 
-	it('opens the Measures row a Change first link names and brings it into view, leaving the URL on its view', async () => {
+	it('opens the Measures row a Change first link names, brings it into view and lights it, leaving the URL on its view', async () => {
 		await open();
 		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
-		const summary = { focused: false, focus: () => (summary.focused = true) };
+		const lit: string[] = [];
+		const summary = {
+			focused: false,
+			focus: () => (summary.focused = true),
+			offsetWidth: 0,
+			setAttribute: (k: string) => lit.push(`+${k}`),
+			removeAttribute: (k: string) => lit.push(`-${k}`)
+		};
 		const row = {
 			open: false,
 			shown: false,
@@ -3137,6 +3144,106 @@ describe('nightjar ui audit fixes', () => {
 		expect(scroller.scrollTop).toBe(288);
 		expect(summary.focused).toBe(true);
 		expect(prevented).toBe(true);
+		// lit for a moment, taken off first so a second jump lights it again
+		expect(lit).toEqual(['-data-flash', '+data-flash']);
+		const { style: sheet } = await css();
+		expect(rule(sheet, '.lost > summary[data-flash]')).toContain('animation: flash');
+		expect(sheet).toContain('@keyframes flash { 0%, 25% { background: var(--accent-bg); } }');
+		// none under reduced motion
+		const still = sheet.split('@media (prefers-reduced-motion: reduce)')[1] ?? '';
+		expect(still).toContain('.lost > summary[data-flash] { animation: none; }');
+	});
+
+	// the page's script over two Lost rows of the 30 days, their Open all button, the Change first link to the first row, and the content's scroller
+	const lostPage = async () => {
+		await open();
+		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
+		const rows = [{ open: false }, { open: false }];
+		const button = { dataset: { openall: '30' }, textContent: 'Open all' };
+		const first = { getBoundingClientRect: () => ({ top: 160 }) };
+		const link = {
+			dataset: { lost: 'lost-30-unlanded' },
+			focused: false,
+			focus: () => (link.focused = true),
+			closest: (s: string) => (s === '.first' ? first : null)
+		};
+		const scroller = {
+			scrollTop: 900,
+			scrollHeight: 2000,
+			clientHeight: 600,
+			getBoundingClientRect: () => ({ top: 100 })
+		};
+		const heard: Record<string, () => void> = {};
+		const panels: {
+			dataset: Record<string, string>;
+			onclick?: (e: unknown) => void;
+			addEventListener: (k: string, f: () => void) => void;
+		} = {
+			dataset: {},
+			addEventListener: (k, f) => (heard[k] = f)
+		};
+		runInNewContext(script, {
+			matchMedia: noMedia,
+			requestAnimationFrame: (f: () => void) => f(),
+			document: {
+				getElementById: (id: string) =>
+					id === 'panels'
+						? panels
+						: id === 'scroll'
+							? scroller
+							: { dataset: {}, innerHTML: '', textContent: '' },
+				querySelectorAll: (sel: string) =>
+					sel === '.mwin[data-window="30"] details.lost'
+						? rows
+						: sel === 'button[data-openall]'
+							? [button]
+							: sel === 'a[data-lost]'
+								? [link]
+								: []
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			EventSource: function EventSource() {
+				return {};
+			},
+			setInterval: () => 0
+		});
+		const click = (selector: string, el: unknown, prevent = () => {}) =>
+			panels.onclick?.({
+				target: { closest: (s: string) => (s === selector ? el : null) },
+				preventDefault: prevent
+			});
+		return { rows, button, link, scroller, heard, click };
+	};
+
+	it('takes a Change first row back to the link that named it, leaving the URL as it is', async () => {
+		const page = await lostPage();
+		let prevented = false;
+		page.click('a[data-back]', { dataset: { back: 'lost-30-unlanded' } }, () => (prevented = true));
+		// Change first lands 12px under the scroller's top
+		expect(page.scroller.scrollTop).toBe(948);
+		expect(page.link.focused).toBe(true);
+		expect(prevented).toBe(true);
+	});
+
+	it("opens every Lost row of a window with Open all, closes them once all are open, and keeps its words in step with the rows' folds", async () => {
+		const page = await lostPage();
+		page.click('button[data-openall]', page.button);
+		expect(page.rows.map((r) => r.open)).toEqual([true, true]);
+		expect(page.button.textContent).toBe('Close all');
+		page.click('button[data-openall]', page.button);
+		expect(page.rows.map((r) => r.open)).toEqual([false, false]);
+		expect(page.button.textContent).toBe('Open all');
+		// a row opened by hand: the button follows once every row is open, heard as each fold toggles
+		page.rows.forEach((r) => (r.open = true));
+		page.heard.toggle?.();
+		expect(page.button.textContent).toBe('Close all');
+		// one closed: Open all opens the rest
+		const [one] = page.rows;
+		if (one) one.open = false;
+		page.heard.toggle?.();
+		expect(page.button.textContent).toBe('Open all');
+		page.click('button[data-openall]', page.button);
+		expect(page.rows.map((r) => r.open)).toEqual([true, true]);
 	});
 
 	it('keeps the Table to one line per Feature, cutting the title and outcome short but never the action', async () => {

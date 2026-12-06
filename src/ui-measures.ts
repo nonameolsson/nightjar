@@ -41,6 +41,8 @@ export interface MeasuresView {
 	readonly windows: readonly WindowMeasures[];
 	// plain text under the measures, or null when there is nothing to say
 	readonly note: string | null;
+	// the Code host could not be read: what that leaves stale and why, in plain text, which the page puts over the figures with what to do; null when it was read
+	readonly fault: string | null;
 	// when the Code host was last asked about the pull requests, as an ISO time; null when it never was, or cannot be
 	readonly readAt: string | null;
 }
@@ -77,6 +79,7 @@ export function measuresView(
 	);
 	const fault = known.fault ?? cache?.fault;
 	let note: string | null = null;
+	let faultNote: string | null = null;
 	if (result.autonomy.kind === 'unavailable' && known.reader === 'nohost') {
 		note =
 			'Merges, Autonomy and the cost per merged pull request are not shown: this page has no Code host to ask which pull requests merged.';
@@ -84,12 +87,13 @@ export function measuresView(
 		note =
 			'Merges, Autonomy and the cost per merged pull request are not shown: this Code host cannot say which pull requests merged.';
 	} else if (fault !== undefined) {
-		note = `Autonomy may be out of date: could not read the Code host: ${fault}`;
+		faultNote = `Autonomy may be out of date: could not read the Code host: ${fault}`;
 	}
 	return {
 		measures: result,
 		windows,
 		note,
+		fault: faultNote,
 		readAt: pullStates === null ? null : (cache?.readAt ?? null)
 	};
 }

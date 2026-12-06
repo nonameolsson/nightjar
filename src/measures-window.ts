@@ -36,6 +36,10 @@ export interface Headline {
 	readonly costPerMergedUsd: number | null;
 	// the median from the start of a draft's Build to the draft; null with none to measure
 	readonly timeToPullMs: number | null;
+	// the median from a draft to its merge, the time it waited on the person's review; null with none merged that says when, or when the Code host cannot say
+	readonly timeToMergeMs: number | null;
+	// the merges that time rests on
+	readonly mergeTimed: number;
 	// what every Session of the period cost
 	readonly spentUsd: number;
 	readonly sessions: number;
@@ -156,9 +160,6 @@ export interface Flow {
 	readonly failed: number;
 	readonly stopped: number;
 	readonly building: number;
-	// the median from a draft to its merge; null with none merged that says when
-	readonly timeToMergeMs: number | null;
-	readonly mergeTimed: number;
 }
 
 export interface SessionsSummary {
@@ -171,7 +172,7 @@ export interface SessionsSummary {
 
 // The figures the page compares with the window before.
 export type Figure =
-	'merged' | 'autonomy' | 'costPerPull' | 'costPerMerged' | 'timeToPull' | 'lost';
+	'merged' | 'autonomy' | 'costPerPull' | 'costPerMerged' | 'timeToPull' | 'timeToMerge' | 'lost';
 
 // Fewest merges, or drafts, a figure must rest on in this window and in the one before for its change to be drawn. Below three, one merge more or less swings a cost or a share further than anything the factory did differently: one merge makes the window's whole spend the cost per merged pull request, and Autonomy 0% or 100%.
 export const FEWEST_TO_COMPARE = 3;
@@ -193,7 +194,7 @@ export type Comparison =
 
 const COMPARE: Comparison = { kind: 'compare' };
 
-// Which of the window's figures can be compared with the window before. A figure resting on merges (Autonomy, the cost per merged pull request) needs FEWEST_TO_COMPARE merges in both, and more merged than not read; one resting on drafts (the cost per pull request, the time to one) needs as many drafts; the merged count rests on the drafts it is out of, and on as many read as not. Lost and reworked's dollars over a whole window are no sample: they are compared unless the window before spent nothing.
+// Which of the window's figures can be compared with the window before. A figure resting on merges (Autonomy, the cost per merged pull request, the time to a merge) needs FEWEST_TO_COMPARE merges in both, and more merged than not read; one resting on drafts (the cost per pull request, the time to one) needs as many drafts; the merged count rests on the drafts it is out of, and on as many read as not. Lost and reworked's dollars over a whole window are no sample: they are compared unless the window before spent nothing.
 export function comparisons(now: Headline, before: Headline | null): Record<Figure, Comparison> {
 	if (before === null)
 		return {
@@ -202,6 +203,7 @@ export function comparisons(now: Headline, before: Headline | null): Record<Figu
 			costPerPull: COMPARE,
 			costPerMerged: COMPARE,
 			timeToPull: COMPARE,
+			timeToMerge: COMPARE,
 			lost: COMPARE
 		};
 	const few = (of: 'merges' | 'drafts', n: number, then: number): Comparison =>
@@ -228,6 +230,12 @@ export function comparisons(now: Headline, before: Headline | null): Record<Figu
 		costPerPull: drafts,
 		costPerMerged: first(merges, unread),
 		timeToPull: drafts,
+		timeToMerge: first(
+			now.merged === null || before.merged === null
+				? COMPARE
+				: few('merges', now.mergeTimed, before.mergeTimed),
+			unread
+		),
 		lost: before.spentUsd === 0 ? { kind: 'unspent' } : COMPARE
 	};
 }
@@ -297,6 +305,7 @@ function headline(
 	let merged: number | null = null;
 	let autonomous = 0;
 	let unread = 0;
+	const toMerge: number[] = [];
 	if (states !== null) {
 		merged = 0;
 		for (const pull of pulls) {
@@ -307,6 +316,8 @@ function headline(
 			}
 			if (!state.merged) continue;
 			merged += 1;
+			const mergedAt = state.mergedAt === undefined ? null : timeOf(state.mergedAt);
+			if (mergedAt !== null) toMerge.push(Math.max(0, mergedAt - pull.at));
 			if (state.commits.length > 0 && state.commits.every((c) => hasTrailer(c.message)))
 				autonomous += 1;
 		}
@@ -326,6 +337,8 @@ function headline(
 		costPerPullUsd: median(pulls.map((o) => o.costUsd)),
 		costPerMergedUsd: merged === null || merged === 0 ? null : spentUsd / merged,
 		timeToPullMs: median(times),
+		timeToMergeMs: median(toMerge),
+		mergeTimed: toMerge.length,
 		spentUsd,
 		sessions: lines.length,
 		lostUsd: 0,
@@ -607,12 +620,7 @@ function money(
 	};
 }
 
-function flow(
-	builds: readonly Build[],
-	opened: readonly OpenedPull[],
-	states: PullStates,
-	p: Period
-): Flow {
+function flow(builds: readonly Build[], states: PullStates, p: Period): Flow {
 	const began = builds.filter((b) => {
 		if (b.kind !== 'build' || b.startedAt === null) return false;
 		const t = timeOf(b.startedAt);
@@ -620,9 +628,7 @@ function flow(
 	});
 	const count = (state: Build['state']) => began.filter((b) => b.state === state).length;
 	const drafted = began.filter((b) => b.state === 'draftOpened');
-	const byUrl = new Map(opened.map((o) => [o.url, o]));
 	let merged: number | null = null;
-	const toMerge: number[] = [];
 	if (states !== null) {
 		merged = 0;
 		const seen = new Set<string>();
@@ -632,9 +638,6 @@ function flow(
 			const state = states.get(b.pullUrl);
 			if (state?.merged !== true) continue;
 			merged += 1;
-			const mergedAt = state.mergedAt === undefined ? null : timeOf(state.mergedAt);
-			const draftAt = byUrl.get(b.pullUrl)?.at;
-			if (mergedAt !== null && draftAt !== undefined) toMerge.push(Math.max(0, mergedAt - draftAt));
 		}
 	}
 	return {
@@ -644,9 +647,7 @@ function flow(
 		handedBack: count('handedBack'),
 		failed: count('failed'),
 		stopped: count('stopped'),
-		building: count('building'),
-		timeToMergeMs: median(toMerge),
-		mergeTimed: toMerge.length
+		building: count('building')
 	};
 }
 
@@ -745,7 +746,7 @@ export function windowMeasures(o: WindowInput): WindowMeasures {
 		quiet: lost.filter((r) => r.count === 0),
 		changeFirst: changeFirst(shown),
 		money: money(entries, grouped, current, days, now, o.dailyUsd ?? null),
-		flow: flow(builds, opened, pullStates, current),
+		flow: flow(builds, pullStates, current),
 		sessions: sessionsOf(entries, current)
 	};
 }
