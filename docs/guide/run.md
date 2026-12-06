@@ -42,6 +42,7 @@ Then it runs a review of the whole change, fixes what the review found, pushes t
 - One **draft** pull request. It closes the Feature and its Tickets when you merge it.
 - The review's summary as the pull request's first comment.
 - An **Assumptions** section in the pull request body, near the top: the small choices each Ticket's Session made where the Ticket left the answer open, listed by Ticket. Read it first: it is where you check what the agent guessed.
+- A **Tests and check files no Ticket asked to change** section, when the branch edited an existing test or changed a file the check reads without a Ticket naming it. Nothing was refused: look at each to make sure the test was not loosened to pass.
 
 Nightjar never merges and never takes a pull request out of draft unless you turn that on (see [Going further](going-further.md)).
 
