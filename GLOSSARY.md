@@ -39,7 +39,7 @@ The order a Feature's Tickets are built in: their blocking links, then the Featu
 _Avoid_: dependency graph, queue
 
 **Blocking Feature**:
-Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature that blocks it directly. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges.
+Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature the Ticket itself is blocked by. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges. Only a Ticket's blocking links are read: a link on the Feature itself blocks nothing, bar a Lone issue's, which is its own Ticket.
 _Avoid_: dependency, upstream Feature, parent Feature, prerequisite
 
 **Queue**:
@@ -173,7 +173,7 @@ A Tracker's or Code host's refusal to answer any more requests until a time it n
 _Avoid_: throttle, quota error, API limit
 
 **Pause**:
-The run taking no new work until a time, on the day's spend, the plan's usage limit or a Rate limit. The Features it was building keep the Go and their branches.
+The run taking no new work until a time, on the day's spend, the plan's usage limit, a Rate limit, a key that would bill per token, or a Claude login that failed to authenticate. The Features it was building keep the Go and their branches. No wait mends a login that failed, so `--watch` ends on that one instead of waiting.
 _Avoid_: hold, suspend, wait, throttle
 
 **Check**:
@@ -229,7 +229,7 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not a Session, gives the verdict: approve exactly when both axes finished and found no issue, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
+What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). The Spec axis also answers each acceptance criterion of each Ticket (met, not met, or unverified), shown as a checklist. Nightjar, not a Session, gives the verdict: approve exactly when both axes finished, found no issue and left no criterion not met, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
 
 **Standards**:

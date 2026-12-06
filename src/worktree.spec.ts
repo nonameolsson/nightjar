@@ -698,6 +698,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
 
+	it('lists the files the branch edits that its base had, not those it adds or the base wrote since', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const tree = await reopen();
+		world.write(tree, 'seed.txt');
+		await tree.commitTicket('3', 'Change the seed', 'Done.', 's2');
+		moveBase('later.txt', 'from the base\n');
+		const merging = await reopen();
+		await merging.mergeBase();
+		await merging.commitConflictFix(1, 'Took it.', 's5');
+
+		expect(await merging.branchEdits()).toEqual(['seed.txt']);
+	});
+
 	it('keeps a thrown-away Conflict fix on the -attempt-conflicts side branch, and the merge is gone', async () => {
 		const { world, branch, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');
