@@ -173,7 +173,7 @@ describe('measuresTab', () => {
 		expect(html).toContain(`<small>merges read ${clock(NOW)}, once an hour</small>`);
 		// the figure's definition says what is read, and from where
 		expect(windowOf(html, 30)).toContain(
-			'<p>Of the drafts opened in these days, those the Code host says merged. It is asked once an hour.</p>'
+			'<p class="sr">Of the drafts opened in these days, those the Code host says merged. It is asked once an hour.</p>'
 		);
 	});
 
@@ -215,7 +215,7 @@ describe('measuresTab', () => {
 		});
 		const win2 = windowOf(html2, 30);
 		expect(win2).toContain(
-			'<span class="name">Review rounds</span><span class="meter" aria-hidden="true"><i style="inline-size:13%"></i></span><span class="val"><b>$0.75</b> <small>2 Sessions, $0.50 of it in Builds that did not land</small></span>'
+			'<span class="name">Review rounds</span><span class="meter" aria-hidden="true"><i style="inline-size:11%"></i></span><span class="val"><b>$0.75</b> <small>2 Sessions, $0.50 of it in Builds that did not land</small></span>'
 		);
 		expect(win2).toContain(
 			'<span class="what">Review rounds</span><span class="amount"><b>$0.25</b> <small>1 Session</small></span>'
@@ -279,16 +279,20 @@ describe('measuresTab', () => {
 		const html = measuresTab(view());
 		const win = windowOf(html, 30);
 		expect(win).toContain(
-			'<dt><details class="define" data-key="define-30-autonomy"><summary data-fold="define-30-autonomy">Autonomy</summary><p>The share of merged pull requests whose commits are all Nightjar&#39;s: one commit by a person counts against it.</p></details></dt><dd><b>100%</b>'
+			'<dt><details class="define" data-key="define-30-autonomy"><summary data-fold="define-30-autonomy">Autonomy</summary><p class="sr">The share of merged pull requests whose commits are all Nightjar&#39;s: one commit by a person counts against it.</p></details></dt><dd><b>100%</b>'
+		);
+		// the eye reads it under the figure's change, so opening it leaves the value where it was
+		expect(figureOf(win, 'Autonomy')).toMatch(
+			/<\/dd><dd><span class="delta">[\s\S]*<\/dd><dd class="def" aria-hidden="true">The share of merged pull requests whose commits are all Nightjar&#39;s: one commit by a person counts against it.<\/dd>$/
 		);
 		for (const figure of ['merged', 'cost-per-pull', 'cost-per-merged']) {
 			expect(win).toContain(`<details class="define" data-key="define-30-${figure}">`);
 		}
 		expect(figureOf(win, 'Median cost per pull request')).toContain(
-			'<p>The middle of what each draft cost: the Sessions behind it, from its Build&#39;s start through the rounds on the draft.</p>'
+			'<p class="sr">The middle of what each draft cost: the Sessions behind it, from its Build&#39;s start through the rounds on the draft.</p>'
 		);
 		expect(figureOf(win, 'Spend per merged pull request')).toContain(
-			'<p>Everything these days spent, failed work included, divided by the pull requests that merged.</p>'
+			'<p class="sr">Everything these days spent, failed work included, divided by the pull requests that merged.</p>'
 		);
 		// each window keeps its own folds
 		expect(windowOf(html, 7)).toContain('data-key="define-7-autonomy"');
@@ -324,8 +328,9 @@ describe('measuresTab', () => {
 		expect(row('lost-30-unlanded')).toContain(
 			'<span class="lostbar" aria-hidden="true"><i style="inline-size:67%"></i></span>'
 		);
+		// under 5% it is marked small, so a phone leaves out what would be a stray tick
 		expect(row('lost-30-review-rounds')).toContain(
-			'<span class="lostbar" aria-hidden="true"><i style="inline-size:4%"></i></span>'
+			'<span class="lostbar" data-small="true" aria-hidden="true"><i style="inline-size:4%"></i></span>'
 		);
 		// a row that cost nothing says so, and draws no bar
 		expect(row('lost-30-conflicts')).toContain(
@@ -364,7 +369,12 @@ describe('measuresTab', () => {
 			'<small>the dashed line is the Daily limit, $3.00; <i class="over-mark" aria-hidden="true"></i>1 day over it</small>'
 		);
 		expect(week).not.toContain('up to $');
-		// a screen reader hears which day went over
+		// every day's dollars sit in a fold under the chart, kept open across a swap by its window's key, so a keyboard and a finger read a day the columns only show, and a screen reader hears which day went over
+		expect(week).toContain(
+			'<details class="days" data-key="days-7"><summary data-fold="days-7">Every day</summary><table><caption class="sr">Spend each day</caption><tbody>'
+		);
+		expect(windowOf(daily(3), 30)).toContain('<details class="days" data-key="days-30">');
+		expect(week).not.toContain('<table class="sr">');
 		expect(week).toContain(
 			`<tr><th scope="row">${new Date(NOW.getTime() - 2 * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</th><td>$4.00, over the Daily limit</td></tr>`
 		);
@@ -435,7 +445,7 @@ describe('measuresTab', () => {
 			'<dd><b>23h 00m</b> <small>median of 1 merge</small></dd><dd><span class="delta">1 merge, too few to compare</span></dd>'
 		);
 		expect(win).toContain(
-			'<details class="define" data-key="define-30-time-to-merge"><summary data-fold="define-30-time-to-merge">Time to merge</summary><p>From a draft opening to its merge: the time it waited on your review.</p></details>'
+			'<details class="define" data-key="define-30-time-to-merge"><summary data-fold="define-30-time-to-merge">Time to merge</summary><p class="sr">From a draft opening to its merge: the time it waited on your review.</p></details>'
 		);
 		expect(win.indexOf('Time to pull request')).toBeLessThan(win.indexOf('>Time to merge<'));
 		expect(win).not.toContain('From a draft to its merge:');
@@ -721,6 +731,11 @@ describe('measuresTab', () => {
 		expect(html).toContain('Lost or reworked');
 		expect(html).toContain('data-key="lost-30-unlanded"');
 		expect(html).toContain('data-key="lost-30-refused"');
+		// each refused call's link says to a screen reader which call it is for, so five read as five
+		expect(html).toContain(
+			`<code>Bash: curl https://x</code> <span class="said">1 time</span> <a class="open" href="/sessions/${encodeURIComponent(`s-3-${ago(6, 10)}`)}">last Session<span class="sr"> for Bash: curl https://x</span></a>`
+		);
+		expect(html).not.toMatch(/>last Session<\/a>/);
 		expect(html).toContain('/features/3');
 		expect(html).not.toContain('unlanded<');
 		expect(html).not.toContain('draftOpened');

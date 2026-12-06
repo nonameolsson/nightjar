@@ -232,7 +232,7 @@ function autonomyValue(a: Autonomy): { value: string; small: string } | null {
 const definition = (name: string, define: { readonly key: string; readonly text: string }) =>
 	`<details class="define" data-key="${define.key}"><summary data-fold="${define.key}">${name}</summary><p>${escape(define.text)}</p></details>`;
 
-// A figure's name, and where it needs one, its definition: a fold under the name, with a dotted underline as the Cost fold has, so a keyboard, a finger and a screen reader reach what a hover alone would hide. Its key holds the window, so it stays open across a swap.
+// A figure's name, and where it needs one, its definition: a fold on the name that opens under the figure's change, with a dotted underline as the Cost fold has, so a keyboard, a finger and a screen reader reach what a hover alone would hide. Its key holds the window, so it stays open across a swap.
 const figure = (
 	name: string,
 	value: string,
@@ -240,8 +240,14 @@ const figure = (
 	delta: string,
 	define?: { readonly key: string; readonly text: string }
 ) => {
-	const term = define === undefined ? name : definition(name, define);
-	return `<div class="figure"><dt>${term}</dt><dd><b>${value}</b> <small>${small}</small></dd><dd>${delta}</dd></div>`;
+	const term =
+		define === undefined
+			? name
+			: `<details class="define" data-key="${define.key}"><summary data-fold="${define.key}">${name}</summary><p class="sr">${escape(define.text)}</p></details>`;
+	// what the eye reads opens under the change, so the value does not move; a screen reader has it in the fold
+	const shown =
+		define === undefined ? '' : `<dd class="def" aria-hidden="true">${escape(define.text)}</dd>`;
+	return `<div class="figure"><dt>${term}</dt><dd><b>${value}</b> <small>${small}</small></dd><dd>${delta}</dd>${shown}</div>`;
 };
 // a definition's key: its window and its figure
 const defined = (days: number, figure: string, text: string) => ({
@@ -420,10 +426,11 @@ const featureLink = (item: Pick<LostItem, 'feature' | 'title'>) =>
 		? ''
 		: `<a class="open" href="${featureHref(item.feature)}">${escape(idText(item.feature))}${item.title === null ? '' : ` ${escape(item.title)}`}</a>`;
 
-const sessionLink = (item: LostItem, text = 'last Session') =>
+// every row's link reads "last Session", so a screen reader, listing the links, hears what each is for
+const sessionLink = (item: LostItem, forWhat: string) =>
 	item.session === null
 		? ''
-		: `<a class="open" href="/sessions/${encodeURIComponent(item.session)}">${text}</a>`;
+		: `<a class="open" href="/sessions/${encodeURIComponent(item.session)}">last Session<span class="sr"> ${forWhat}</span></a>`;
 
 const buildHtml = (b: LostBuild) => `<li>${featureLink(b)} <small>${dollars(b.usd)}</small></li>`;
 
@@ -442,9 +449,9 @@ function itemHtml(kind: LostKind, item: LostItem): string {
 		case 'conflicts':
 			return `<li>${featureLink(item) || 'no Feature'} <span class="said">${plural(item.times, 'Session')}</span>${cost}</li>`;
 		case 'retried':
-			return `<li><span class="said">${escape(FAILURE_WORDS[item.text] ?? item.text)}, ${plural(item.times, 'Session')}</span> ${sessionLink(item)}${cost}</li>`;
+			return `<li><span class="said">${escape(FAILURE_WORDS[item.text] ?? item.text)}, ${plural(item.times, 'Session')}</span> ${sessionLink(item, `that failed: ${escape(FAILURE_WORDS[item.text] ?? item.text)}`)}${cost}</li>`;
 		case 'refused':
-			return `<li>${code(item.text)} <span class="said">${plural(item.times, 'time')}</span> ${sessionLink(item)}</li>`;
+			return `<li>${code(item.text)} <span class="said">${plural(item.times, 'time')}</span> ${sessionLink(item, `for ${escape(item.text)}`)}</li>`;
 		case 'flaky':
 			return `<li>${code(item.text)} <span class="said">${plural(item.times, 'time')}</span> ${featureLink(item)}</li>`;
 		case 'setup':
@@ -455,6 +462,16 @@ function itemHtml(kind: LostKind, item: LostItem): string {
 }
 
 const ITEMS_SHOWN = 8;
+
+// Every bar on the tab is as long as its share of the window's spend, at least 1% so a sliver shows, so a Lost row's bar and a bar under Where the money went read on one scale. One under 5% is marked small: a phone leaves it out rather than draw a stray tick.
+const SMALL_SHARE = 0.05;
+const barOf = (usd: number, spent: number) => {
+	const share = usd / spent;
+	return {
+		size: `inline-size:${String(Math.min(100, Math.max(1, Math.round(share * 100))))}%`,
+		small: share < SMALL_SHARE ? ' data-small="true"' : ''
+	};
+};
 
 function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 	const kind = LOST[row.kind];
@@ -491,10 +508,11 @@ function lostRowHtml(row: LostRow, w: WindowMeasures): string {
 		});
 	})();
 	// a bar as long as the row's share of the window's spend, so the rows rank and the bar says how much of the whole they took; a row that cost nothing draws none
-	const bar =
-		row.usd === null || row.usd <= 0 || spent <= 0
-			? ''
-			: `<span class="lostbar" aria-hidden="true"><i style="inline-size:${String(Math.min(100, Math.max(1, Math.round((row.usd / spent) * 100))))}%"></i></span>`;
+	const bar = (() => {
+		if (row.usd === null || row.usd <= 0 || spent <= 0) return '';
+		const { size, small } = barOf(row.usd, spent);
+		return `<span class="lostbar"${small} aria-hidden="true"><i style="${size}"></i></span>`;
+	})();
 	const items = (list: readonly LostItem[]) => list.map((i) => itemHtml(row.kind, i)).join('');
 	const key = lostKey(w.days, row.kind);
 	// the rest open in place, a fold of their own that stays open, and keeps focus, across a swap
@@ -567,17 +585,22 @@ function faultHtml(fault: string | null): string {
 	return `<p class="fault"><span>${escape(said)} Check the Code host's sign-in: ${code('nightjar doctor')} says what is wrong, and for GitHub, ${code('gh auth status')}.</span></p>`;
 }
 
-// A ranked list of bars, one hue, each with its value beside it, so the bars need no axis.
+// A ranked list of bars, one hue, each with its value beside it, so the bars need no axis; each as long as its share of the window's spend, as a Lost row's is.
 function barsHtml(
 	label: string,
 	rows: readonly { readonly name: string; readonly usd: number; readonly note: string }[],
+	spent: number,
 	empty = 'nothing spent'
 ): string {
-	const top = Math.max(0, ...rows.map((r) => r.usd));
+	const meter = (usd: number) => {
+		if (spent <= 0 || usd <= 0) return '';
+		const { size, small } = barOf(usd, spent);
+		return `<i style="${size}"${small}></i>`;
+	};
 	const items = rows
 		.map(
 			(r) =>
-				`<li><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${top <= 0 || r.usd <= 0 ? '' : `<i style="inline-size:${String(Math.max(1, Math.round((r.usd / top) * 100)))}%"></i>`}</span><span class="val"><b>${dollars(r.usd)}</b>${r.note === '' ? '' : ` <small>${r.note}</small>`}</span></li>`
+				`<li><span class="name">${r.name}</span><span class="meter" aria-hidden="true">${meter(r.usd)}</span><span class="val"><b>${dollars(r.usd)}</b>${r.note === '' ? '' : ` <small>${r.note}</small>`}</span></li>`
 		)
 		.join('');
 	return `<div class="ranked"><h4>${label}</h4>${rows.length === 0 ? `<p class="empty">${empty}</p>` : `<ul aria-label="${escape(label)}">${items}</ul>`}</div>`;
@@ -629,8 +652,8 @@ function ticksHtml(days: readonly { readonly day: string }[]): string {
 	return ticks.reverse().join('');
 }
 
-// Each day's spend as a column, the Daily limit as a dashed rule, labelled on the left with the costliest day and the limit, and dated underneath; a day over the limit takes Waiting on you's amber and the run header's plus mark above it, as the run header's spend does. A screen reader reads the hidden table instead, each day over the limit saying so.
-function dailyHtml(m: Money): string {
+// Each day's spend as a column, the Daily limit as a dashed rule, labelled on the left with the costliest day and the limit, and dated underneath; a day over the limit takes Waiting on you's amber and the run header's plus mark above it, as the run header's spend does. Every day's dollars are a table in a fold under it, kept open across a swap by the window's key, so a keyboard, a finger and a screen reader read a day the columns only show, each day over the limit saying so.
+function dailyHtml(m: Money, days: number): string {
 	const limit = m.dailyUsd;
 	const tallest = Math.max(0, ...m.daily.map((d) => d.usd));
 	const top = Math.max(limit ?? 0, tallest);
@@ -661,7 +684,8 @@ function dailyHtml(m: Money): string {
 			? [`<i class="over-mark" aria-hidden="true"></i>${plural(over, 'day')} over it`]
 			: [])
 	].join('; ');
-	return `<div class="daily"><h4>Each day${said === '' ? '' : ` <small>${said}</small>`}</h4><div class="chart" aria-hidden="true"><div class="scale">${scaleHtml(top, tallest, limit)}</div><div class="columns"><ol>${cols}</ol>${rule}</div><div class="ticks">${ticksHtml(m.daily)}</div></div><table class="sr"><caption>Spend each day</caption><tbody>${rows}</tbody></table></div>`;
+	const key = `days-${String(days)}`;
+	return `<div class="daily"><h4>Each day${said === '' ? '' : ` <small>${said}</small>`}</h4><div class="chart" aria-hidden="true"><div class="scale">${scaleHtml(top, tallest, limit)}</div><div class="columns"><ol>${cols}</ol>${rule}</div><div class="ticks">${ticksHtml(m.daily)}</div></div><details class="days" data-key="${key}"><summary data-fold="${key}">Every day</summary><table><caption class="sr">Spend each day</caption><tbody>${rows}</tbody></table></details></div>`;
 }
 
 function moneyHtml(w: WindowMeasures): string {
@@ -673,7 +697,8 @@ function moneyHtml(w: WindowMeasures): string {
 			name: STEP_WORDS[s.step],
 			usd: s.usd,
 			note: `${plural(s.sessions, 'Session')}${isRework(s.step) && s.unlandedUsd > 0 ? `, ${dollars(s.unlandedUsd)} of it in Builds that did not land` : ''}`
-		}))
+		})),
+		w.now.spentUsd
 	);
 	const models = barsHtml(
 		'By model',
@@ -682,13 +707,14 @@ function moneyHtml(w: WindowMeasures): string {
 			usd: x.usd,
 			note: x.cacheShare === null ? '' : `${percent(x.cacheShare)} of input from the cache`
 		})),
+		w.now.spentUsd,
 		m.sessions === 0 ? 'nothing spent' : 'no Session recorded its models'
 	);
 	const from =
 		m.modelled === 0 || m.modelled === m.sessions
 			? ''
 			: `<p class="meta">${String(m.modelled)} of ${plural(m.sessions, 'Session')} recorded their models; the split by model is read from those.</p>`;
-	return `<section class="money"><h3>Where the money went <small>${dollars(w.now.spentUsd)} over ${plural(w.now.sessions, 'Session')}</small></h3><div class="mspend">${steps}${models}</div>${from}${dailyHtml(m)}</section>`;
+	return `<section class="money"><h3>Where the money went <small>${dollars(w.now.spentUsd)} over ${plural(w.now.sessions, 'Session')}</small></h3><div class="mspend">${steps}${models}</div>${from}${dailyHtml(m, w.days)}</section>`;
 }
 
 // A stage after the first leads with its chevron, so a narrow window never strands the chevron at the end of a line or the start of the next one; words before its count, such as "of them,", say which Builds it counts.

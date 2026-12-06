@@ -278,9 +278,10 @@ tr[hidden] { display: none; }
 .mtools .guide { color: var(--muted); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
 .mtools .guide:hover { color: var(--ink); }
 .windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: 2px; padding: 2px; }
-.windows button { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
+.windows button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
 .windows button:hover { color: var(--ink); }
-.windows button[aria-pressed="true"] { background: var(--bg); color: var(--ink); font-weight: 500; outline: 1px solid var(--line); }
+/* the picked period as the Table's chips show a pressed one, on Surface 3, with a Muted edge at least 3:1 on both fills in both schemes; no outline of its own, so the page focus ring shows on it */
+.windows button[aria-pressed="true"] { background: var(--surface-3); border-color: var(--muted); color: var(--ink); font-weight: 500; }
 .mwin { display: none; }
 #panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: block; }
 .mwin .compared { margin: 0 0 10px; }
@@ -306,7 +307,9 @@ tr[hidden] { display: none; }
 .define > summary::-webkit-details-marker { display: none; }
 .define > summary:hover, .define[open] > summary { color: var(--ink); }
 .define > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.define p { color: var(--ink); font-size: 12.5px; font-weight: 400; margin: 4px 0 2px; max-width: 40ch; text-wrap: pretty; }
+/* the definition opens under the figure's change, so its value stays where it was; a screen reader hears it in the fold, where it opens */
+.figure > .def { color: var(--ink); display: none; font-size: 12.5px; margin: 4px 0 2px; max-width: 40ch; text-wrap: pretty; }
+.figure:has(.define[open]) > .def { display: block; }
 .delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: 12px; gap: 5px; text-wrap: pretty; }
 .arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
 .arrow[data-way="down"] { transform: rotate(180deg); }
@@ -314,13 +317,13 @@ tr[hidden] { display: none; }
 .measures h3 small { font-weight: 400; }
 .measures h4 { color: var(--muted); font-size: 12px; font-weight: 500; margin: 10px 0 4px; }
 .measures h4 small { font-weight: 400; }
-.measures .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; max-width: 75ch; text-wrap: pretty; }
+.measures .lede { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; max-width: 34em; text-wrap: pretty; }
 /* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
 .lede > p, .lede > .define { display: inline; }
 .lede > p { margin: 0; }
 .lost { border-top: 1px solid var(--line); }
 .lost:last-child { border-bottom: 1px solid var(--line); }
-.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 1fr) 9.5rem 6.5rem minmax(9rem, 17rem); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
+.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 21rem) 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
 .lost > summary::-webkit-details-marker { display: none; }
 .lost > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; justify-self: center; transform: rotate(-45deg); width: 5px; }
 .lost[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
@@ -336,9 +339,11 @@ tr[hidden] { display: none; }
 .lostbar { display: block; grid-column: 2; grid-row: 2; height: 4px; }
 .lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
 .lost .body { padding: 0 8px 12px 28px; }
-.lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 75ch; text-wrap: pretty; }
+.lost .fix { font-size: 12.5px; margin: 2px 0 6px; max-width: 34em; text-wrap: pretty; }
 .lost .fix code { white-space: nowrap; }
-.lost .items { margin: 0; max-width: 60rem; }
+/* an item's dollars end where the row's amount does: under a capped name, 21rem and a 16px gap past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
+.lost .items { margin: 0; }
+.lost .body > .items, .lost .rest { max-width: min(calc(30.5rem + 16px), calc(100% - 15.5rem - 32px)); }
 .lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 28px; padding: 2px 0; }
 .lost .items li > b { font-weight: 500; margin-left: auto; }
 .lost .items .said { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
@@ -349,7 +354,6 @@ tr[hidden] { display: none; }
 .lost .items .builds { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0 0 0 14px; }
 .lost .items .builds li { border-top: 0; gap: 0 6px; min-height: 24px; padding: 0; }
 .lost .items .builds small { color: var(--muted); }
-.lost .rest { max-width: 60rem; }
 .lost .rest > summary { align-items: center; border-top: 1px solid var(--line); color: var(--muted); cursor: pointer; display: flex; font-size: 12.5px; gap: 8px; list-style: none; min-height: 28px; }
 .lost .rest > summary::-webkit-details-marker { display: none; }
 .lost .rest > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
@@ -363,7 +367,18 @@ tr[hidden] { display: none; }
 .meter { display: block; height: 8px; }
 .ranked .val { text-align: right; white-space: nowrap; }
 .ranked .val b { font-weight: 500; }
-.daily { margin-top: 14px; max-width: 60rem; }
+.daily { margin-top: 14px; }
+/* every day's dollars as a table, in a fold under the chart, so a keyboard and a finger read a day the columns only show */
+.days > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 12.5px; gap: 8px; list-style: none; margin-top: 6px; min-height: 28px; }
+.days > summary::-webkit-details-marker { display: none; }
+.days > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.days[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.days > summary:hover { color: var(--ink); }
+.days > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.days table { font-size: 12.5px; width: auto; }
+.days tbody tr { height: 26px; }
+.days th { color: var(--muted); font-weight: 400; padding: 2px 32px 2px 0; }
+.days td { padding: 2px 0; text-align: right; }
 /* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
 .chart { column-gap: 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 14px; }
 .scale { block-size: 96px; color: var(--muted); display: grid; font-size: 12px; grid-template-rows: minmax(0, 1fr); justify-items: end; }
@@ -1042,10 +1057,13 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary, .lost .rest > summary { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
+	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
+	.lost .items a.open { position: relative; }
+	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
 	.openall { min-height: 44px; }
 }
@@ -1081,11 +1099,16 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
 	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
 	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name */
-	.ranked li { grid-template-columns: minmax(6.5rem, 8rem) minmax(2rem, 1fr) minmax(0, 11rem); }
+	.ranked li { grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); }
+	/* the bar goes under its name, as wide as the name's column, so a small share draws more than a tick; the dollars stand beside both */
+	.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }
+	.ranked .val { grid-row: 1 / span 2; }
 	.ranked .val { white-space: normal; }
 	.ranked .val small { display: block; }
 	/* a bar's dollars, wrapped over two or three lines, stay on its name's line */
 	.ranked li { align-items: baseline; padding-block: 2px; }
+	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
+	.lostbar[data-small], .meter i[data-small] { display: none; }
 	/* where the dates would crowd, every other one goes */
 	.ticks span[data-minor] { display: none; }
 }
