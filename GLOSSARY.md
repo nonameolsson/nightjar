@@ -165,7 +165,7 @@ A Tracker's or Code host's refusal to answer any more requests until a time it n
 _Avoid_: throttle, quota error, API limit
 
 **Pause**:
-The run taking no new work until a time, on the day's spend, the plan's usage limit or a Rate limit. The Features it was building keep the Go and their branches.
+The run taking no new work until a time, on the day's spend, the plan's usage limit, a Rate limit, a key that would bill per token, or a Claude login that failed to authenticate. The Features it was building keep the Go and their branches.
 _Avoid_: hold, suspend, wait, throttle
 
 **Check**:

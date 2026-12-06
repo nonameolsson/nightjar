@@ -73,6 +73,32 @@ Press Ctrl-C once to stop. Tickets already built stay on the branch. Nightjar ta
 
 Each Ticket may spend up to $15 and 60 minutes. A whole day in one repo is capped at $60 (the **daily limit**). When it is reached, Nightjar pauses and carries on when there is room again. To change the daily limit, see [Configure](configure.md#your-own-settings).
 
+## Keep the login for unattended runs
+
+Nightjar runs Claude Code as you, on your Claude login. A login can expire. When it does, Nightjar **pauses**: it leaves the labels as they were, and the terminal and `nightjar logbook 42` say how to sign in again. Run `claude auth login`, then start Nightjar again.
+
+For a run nobody watches, such as `--watch` overnight, give Claude Code a long-lived token instead:
+
+1. Make one:
+
+   ```bash
+   claude setup-token
+   ```
+
+2. On macOS, keep it in your Keychain. This asks for the token; paste it:
+
+   ```bash
+   security add-generic-password -a "$USER" -s claude-code-oauth-token -w
+   ```
+
+3. Read it into each new shell. Add this line to `~/.zshrc`:
+
+   ```bash
+   export CLAUDE_CODE_OAUTH_TOKEN="$(security find-generic-password -a "$USER" -s claude-code-oauth-token -w)"
+   ```
+
+Open a new terminal and run `nightjar doctor`: it names the account the Sessions run as. `--profile` (or `profile` in your settings) drops this token and uses that profile's folder. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [README: Limits](../../README.md#limits).
+
 ## See what happened
 
 ```bash

@@ -56,6 +56,8 @@ export type Settled =
 	  }
 	| { readonly kind: 'api-key' }
 	| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
+	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused
+	| { readonly kind: 'signed-out' }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
 	| { readonly kind: 'day-over'; readonly why: string };
 
@@ -179,6 +181,18 @@ function refusedOf(line: Record<string, unknown>): { readonly refused?: readonly
 	return refused.length === 0 ? {} : { refused };
 }
 
+// The first words of what Claude Code says, on stderr or in a result, when its login failed to authenticate.
+const SIGNED_OUT = /^\s*Failed to authenticate\b/m;
+
+// Why a result that is an error ended: its own first line, or only that it was an error; its subtype says `success` even then.
+function errorWhy(line: Record<string, unknown>): string {
+	const said = typeof line.result === 'string' ? (line.result.trim().split('\n')[0] ?? '') : '';
+	if (said !== '') return `it ended with an error: ${said}`;
+	if (typeof line.subtype === 'string' && line.subtype.startsWith('error'))
+		return `it ended with ${line.subtype}`;
+	return 'it ended with an error';
+}
+
 // What one stream-json line settles, or null while the session goes on.
 export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 	if (!isObject(line)) return null;
@@ -194,6 +208,10 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 			resetsAt: typeof info.resetsAt === 'number' ? info.resetsAt : null
 		};
 	}
+	// the API refused the login; a retry (`api_retry`) of the call may yet go through, this answer is the last
+	if (line.type === 'assistant') {
+		return line.error === 'authentication_failed' ? { kind: 'signed-out' } : null;
+	}
 	if (line.type !== 'result') return null;
 	const costUsd = typeof line.total_cost_usd === 'number' ? line.total_cost_usd : 0;
 	const facts = { ...usageOf(line), ...refusedOf(line) };
@@ -201,13 +219,11 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		return { kind: 'stopped', costUsd, ...facts, why: 'it reached its budget', failure: 'budget' };
 	}
 	if (line.is_error === true) {
-		return {
-			kind: 'stopped',
-			costUsd,
-			...facts,
-			why: `it ended with ${String(line.subtype)}`,
-			failure: 'lasting'
-		};
+		const said = typeof line.result === 'string' ? line.result : '';
+		if (line.api_error_type === 'authentication_error' || SIGNED_OUT.test(said)) {
+			return { kind: 'signed-out' };
+		}
+		return { kind: 'stopped', costUsd, ...facts, why: errorWhy(line), failure: 'lasting' };
 	}
 	if (!isObject(line.structured_output)) {
 		return {
@@ -311,6 +327,11 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			})
 		);
 		child.on('close', (code) => {
+			// a login that failed may say so on stderr alone, beside a result that is an error and names no reason
+			if (settled?.kind !== 'done' && SIGNED_OUT.test(stderr)) {
+				end({ kind: 'signed-out' });
+				return;
+			}
 			const last = stderr.trim().split('\n').pop() ?? '';
 			end(
 				settled ?? {

@@ -168,6 +168,51 @@ describe('settle', () => {
 		).toBeNull();
 	});
 
+	it('settles as signed out on an answer the API refused for its login', () => {
+		const refused = {
+			type: 'assistant',
+			error: 'authentication_failed',
+			message: { content: [{ type: 'text', text: 'Failed to authenticate. API Error: 401' }] }
+		};
+		expect(settle(refused, false)).toEqual({ kind: 'signed-out' });
+		expect(settle({ type: 'assistant', message: { content: [] } }, false)).toBeNull();
+		// a retry of a refused call may yet go through
+		expect(
+			settle({ type: 'system', subtype: 'api_retry', error: 'authentication_failed' }, false)
+		).toBeNull();
+	});
+
+	it('settles as signed out on a result that failed to authenticate', () => {
+		const structured = result({
+			is_error: true,
+			api_error_status: 401,
+			api_error_type: 'authentication_error',
+			result: 'Failed to authenticate. API Error: 401 OAuth access token is invalid.',
+			total_cost_usd: 0
+		});
+		expect(settle(structured, false)).toEqual({ kind: 'signed-out' });
+		// a result with only the text says so in its first words
+		const text = result({
+			is_error: true,
+			result: 'Failed to authenticate: this login reached its time limit and cannot be renewed.',
+			total_cost_usd: 0
+		});
+		expect(settle(text, false)).toEqual({ kind: 'signed-out' });
+	});
+
+	it('never says an error ended with success: it names the error, or says only that there was one', () => {
+		expect(
+			settle(result({ is_error: true, result: 'API Error: 400 bad request\nmore' }), false)
+		).toMatchObject({ kind: 'stopped', why: 'it ended with an error: API Error: 400 bad request' });
+		expect(settle(result({ is_error: true }), false)).toMatchObject({
+			kind: 'stopped',
+			why: 'it ended with an error'
+		});
+		expect(settle(result({ is_error: true, result: '  ' }), false)).toMatchObject({
+			why: 'it ended with an error'
+		});
+	});
+
 	it('names the stop of a result that is an error, or that has no structured output', () => {
 		expect(
 			settle(
@@ -314,6 +359,26 @@ describe('runSession', () => {
 		chmodSync(path, 0o755);
 		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
 		expect(got).toMatchObject({ kind: 'stopped', failure: 'passing' });
+	});
+
+	it('settles as signed out when claude says on stderr that it failed to authenticate', async () => {
+		const path = join(dir, 'claude');
+		const line = JSON.stringify(result({ is_error: true, total_cost_usd: 0 }));
+		writeFileSync(
+			path,
+			`#!/bin/sh\necho 'Failed to authenticate: this login reached its time limit and cannot be renewed.' >&2\necho '${line}'\n`
+		);
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got).toEqual({ kind: 'signed-out', sessionId: '11111111-2222-4333-8444-555555555555' });
+	});
+
+	it('settles as signed out when claude exits with no result after failing to authenticate', async () => {
+		const path = join(dir, 'claude');
+		writeFileSync(path, "#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\nexit 1\n");
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got.kind).toBe('signed-out');
 	});
 
 	it('calls a claude that cannot start a passing failure', async () => {
