@@ -1,0 +1,216 @@
+// Evidence: screenshots of the app a Workflow's serve runs, taken with the machine's own Chrome or Chromium, headless.
+import { spawn } from 'node:child_process';
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import type { Env } from './git.js';
+
+export interface Viewport {
+	readonly name: string;
+	readonly width: number;
+	readonly height: number;
+}
+
+export const DEFAULT_VIEWPORTS: readonly Viewport[] = [
+	{ name: 'desktop', width: 1280, height: 800 },
+	{ name: 'phone', width: 390, height: 844 }
+];
+
+// A path on the served app: one leading /, never //, which a browser reads as another host, and no whitespace.
+export const PAGE_PATH = /^\/(?!\/)\S*$/;
+
+// One page at one viewport: the PNG it wrote, or why there is none.
+export type Shot =
+	| { readonly path: string; readonly viewport: string; readonly file: string }
+	| { readonly path: string; readonly viewport: string; readonly why: string };
+
+export interface CaptureRequest {
+	// the browser findBrowser found; null when there is none
+	readonly browser: string | null;
+	// the port serve listens on, on 127.0.0.1
+	readonly port: number;
+	readonly paths: readonly string[];
+	readonly viewports: readonly Viewport[];
+	// emptied first, then given one <index>-<viewport>.png per page and viewport
+	readonly folder: string;
+}
+
+export type Capture = (request: CaptureRequest) => Promise<readonly Shot[]>;
+
+const NAMES = [
+	'google-chrome',
+	'google-chrome-stable',
+	'chromium',
+	'chromium-browser',
+	'microsoft-edge'
+];
+const MAC_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+export const executable = (path: string): boolean => {
+	try {
+		accessSync(path, constants.X_OK);
+		return statSync(path).isFile();
+	} catch {
+		return false;
+	}
+};
+
+// CHROME_PATH, else the first browser name found on the PATH, else Chrome's usual place on macOS; null when none is.
+export function findBrowser(
+	env: Env,
+	platform: NodeJS.Platform = process.platform,
+	exists: (path: string) => boolean = executable
+): string | null {
+	const named = env.CHROME_PATH?.trim();
+	if (named) return named;
+	const dirs = (env.PATH ?? '').split(delimiter).filter((dir) => dir !== '');
+	for (const name of NAMES) {
+		for (const dir of dirs) {
+			const path = join(dir, name);
+			if (exists(path)) return path;
+		}
+	}
+	if (platform === 'darwin' && exists(MAC_CHROME)) return MAC_CHROME;
+	return null;
+}
+
+export const SHOT_MS = 30_000;
+const TAIL = 500;
+
+const NO_BROWSER =
+	'no Chrome or Chromium was found: set CHROME_PATH, or put google-chrome or chromium on the PATH';
+
+export interface CaptureOptions {
+	// how long one screenshot may take before its process group is killed
+	readonly timeoutMs?: number;
+	// Chrome refuses to run as root without --no-sandbox
+	readonly asRoot?: boolean;
+}
+
+export function capturing(options: CaptureOptions = {}): Capture {
+	const timeoutMs = options.timeoutMs ?? SHOT_MS;
+	const asRoot = options.asRoot ?? process.getuid?.() === 0;
+	return async ({ browser, port, paths, viewports, folder }) => {
+		rmSync(folder, { recursive: true, force: true });
+		mkdirSync(folder, { recursive: true });
+		const shots: Shot[] = [];
+		for (const [index, path] of paths.entries()) {
+			for (const viewport of viewports) {
+				const file = join(folder, `${String(index + 1)}-${viewport.name}.png`);
+				const said = (why: string): Shot => ({ path, viewport: viewport.name, why });
+				if (browser === null) shots.push(said(NO_BROWSER));
+				else if (!PAGE_PATH.test(path)) shots.push(said(`${path} is not a path on the served app`));
+				else {
+					const url = `http://127.0.0.1:${String(port)}${path}`;
+					const why = await shoot(browser, url, viewport, file, timeoutMs, asRoot);
+					shots.push(why === null ? { path, viewport: viewport.name, file } : said(why));
+				}
+			}
+		}
+		return shots;
+	};
+}
+
+export const capture: Capture = capturing();
+
+const written = (file: string): boolean => {
+	try {
+		return statSync(file).size > 0;
+	} catch {
+		return false;
+	}
+};
+
+// Kills the browser's whole process group, as Chrome starts helpers of its own.
+const killGroup = (pid: number | undefined) => {
+	if (pid === undefined) return;
+	try {
+		process.kill(-pid, 'SIGKILL');
+	} catch {
+		// the group has ended
+	}
+};
+
+interface Ended {
+	readonly code: number | null;
+	readonly signal: string | null;
+	// why it could not start; empty when it did
+	readonly fault: string;
+	readonly timedOut: boolean;
+	// the last TAIL characters it wrote
+	readonly output: string;
+}
+
+// In its own process group, killed whole at the deadline.
+const runBrowser = (browser: string, args: readonly string[], timeoutMs: number) =>
+	new Promise<Ended>((done) => {
+		let output = '';
+		let timedOut = false;
+		let code: number | null = null;
+		let signal: string | null = null;
+		let settled = false;
+		const child = spawn(browser, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+		const timer = setTimeout(() => {
+			timedOut = true;
+			killGroup(child.pid);
+		}, timeoutMs);
+		const settle = (fault: string) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			done({ code, signal, fault, timedOut, output });
+		};
+		const keep = (chunk: Buffer) => {
+			output = (output + chunk.toString()).slice(-TAIL);
+		};
+		child.stdout.on('data', keep);
+		child.stderr.on('data', keep);
+		child.once('exit', (exitCode, exitSignal) => {
+			code = exitCode;
+			signal = exitSignal;
+			// its helpers may still hold the output open
+			killGroup(child.pid);
+		});
+		child.once('error', (fault) => settle(fault.message));
+		child.once('close', () => settle(''));
+	});
+
+// Runs the browser once; null when it wrote a PNG that is not empty, else why not.
+async function shoot(
+	browser: string,
+	url: string,
+	viewport: Viewport,
+	file: string,
+	timeoutMs: number,
+	asRoot: boolean
+): Promise<string | null> {
+	const profile = mkdtempSync(join(tmpdir(), 'nightjar-capture-'));
+	try {
+		const args = [
+			'--headless',
+			`--screenshot=${file}`,
+			`--window-size=${String(viewport.width)},${String(viewport.height)}`,
+			'--hide-scrollbars',
+			'--virtual-time-budget=5000',
+			'--no-first-run',
+			`--user-data-dir=${profile}`,
+			...(asRoot ? ['--no-sandbox'] : []),
+			url
+		];
+		const ended = await runBrowser(browser, args, timeoutMs);
+		if (written(file)) return null;
+		const tail = ended.output.trim() ? `\n${ended.output.trim()}` : '';
+		if (ended.fault) return `the browser could not start: ${ended.fault}`;
+		if (ended.timedOut) return `the page took more than ${String(timeoutMs / 1000)} seconds${tail}`;
+		if (ended.code !== 0) {
+			const how =
+				ended.code === null
+					? `was ended by ${ended.signal ?? 'a signal'}`
+					: `exited with code ${String(ended.code)}`;
+			return `the browser ${how}${tail}`;
+		}
+		return `the browser wrote no screenshot${tail}`;
+	} finally {
+		rmSync(profile, { recursive: true, force: true });
+	}
+}

@@ -379,6 +379,23 @@ A Feature picks it with `**Workflow:** docs`. It does not replace the Review: th
 
 A Workflow can also have `serve`, a command started in the background in the worktree before its Steps and stopped after them (it reads its port from the variables of `ports.env`, so `ports` is required); `allowedCommands` and `allowedTools`, which its Steps may use besides the usual ones; and `localNetwork`, which lets its Steps reach localhost and nothing else. The fixed deny rules (committing, pushing, switching branches, the outside network, `gh`) cannot be loosened by any of these.
 
+A Workflow with `serve` can also have `capture`, for **Evidence**: screenshots of the running app that the Review reads and the draft pull request shows. Nightjar takes them itself, outside the sandbox, in the machine's own Chrome or Chromium run headless: `CHROME_PATH` names it, else Nightjar looks on the PATH for `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` and `microsoft-edge`, then in Chrome's usual place on macOS. Each page opens at `http://127.0.0.1:<the serve port><path>`, never at a URL from elsewhere, and gets at most 30 seconds. Evidence is advisory, as a Step is: a screenshot not taken is listed with its reason. A Workflow with `capture` and no `serve`, or with `output: "note"`, is refused when `factory.json` loads.
+
+```json
+"capture": {
+	"paths": ["/", "/settings"],
+	"viewports": [{ "name": "desktop", "width": 1280, "height": 800 }],
+	"changed": ["src/ui/**", "src/**/*.css"]
+}
+```
+
+| Key | What it does |
+| --- | --- |
+| `capture` | Takes the screenshots; needs `serve`. `{}` takes the defaults below. |
+| `capture.paths` | Paths on the served app to capture on every build, each starting with one `/` and holding no whitespace. Each Ticket's Session may name more. `[]` when left out. |
+| `capture.viewports` | The screen sizes each page is captured at, each a `name` (lowercase letters, digits and `-`) and a `width` and `height` from 200 to 4000. Left out: `desktop` (1280×800) and `phone` (390×844). |
+| `capture.changed` | Globs relative to the repo's root naming the files of the app's UI, such as `["src/ui/**", "src/**/*.css"]`: Nightjar captures only when the Feature's branch changes one. Left out, every build captures; an empty list is refused. |
+
 Every Session runs its commands in Claude Code's sandbox with no network (see [Limits](#limits)); `localNetwork` opens localhost to a Step, and nothing else. What it holds depends on the machine:
 
 | Machine | What `localNetwork` does |

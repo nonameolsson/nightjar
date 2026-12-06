@@ -491,6 +491,76 @@
 					"localNetwork": {
 						"description": "true lets the Workflow's Steps reach localhost, and nothing else on the network",
 						"type": "boolean"
+					},
+					"capture": {
+						"type": "object",
+						"properties": {
+							"paths": {
+								"default": [],
+								"description": "Paths on the served app to capture on every build, such as \"/\" or \"/settings\"; each Ticket's Session may name more",
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^\\/(?!\\/)\\S*$"
+								}
+							},
+							"viewports": {
+								"default": [
+									{
+										"name": "desktop",
+										"width": 1280,
+										"height": 800
+									},
+									{
+										"name": "phone",
+										"width": 390,
+										"height": 844
+									}
+								],
+								"description": "The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out",
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string",
+											"pattern": "^[a-z0-9-]+$",
+											"description": "The viewport's name, in each screenshot's file name, such as phone"
+										},
+										"width": {
+											"type": "integer",
+											"minimum": 200,
+											"maximum": 4000,
+											"description": "Its width in pixels"
+										},
+										"height": {
+											"type": "integer",
+											"minimum": 200,
+											"maximum": 4000,
+											"description": "Its height in pixels"
+										}
+									},
+									"required": [
+										"name",
+										"width",
+										"height"
+									],
+									"additionalProperties": false
+								}
+							},
+							"changed": {
+								"description": "Globs relative to the repo's root, such as [\"src/ui/**\", \"src/**/*.css\"], naming the files of the app's UI: Nightjar captures only when the Feature changes one. Left out, every build captures.",
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "\\S"
+								}
+							}
+						},
+						"additionalProperties": false,
+						"description": "Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve."
 					}
 				},
 				"additionalProperties": false,
