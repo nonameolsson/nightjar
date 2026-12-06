@@ -182,6 +182,25 @@ describe('a build', () => {
 		});
 	});
 
+	it('reads the Assumptions a built answer names, and asks the Session for them', async () => {
+		const { sent, session } = fakeSession(
+			done({
+				outcome: 'built',
+				summary: 'Built it',
+				assumptions: ['Used the older helper.', '  ', 4]
+			})
+		);
+		expect(await codingAgent(SETUP, session).build(buildRequest())).toEqual({
+			kind: 'built',
+			summary: 'Built it',
+			assumptions: ['Used the older helper.'],
+			sessionId: 's-1',
+			costUsd: 2.5
+		});
+		expect(sent[0]?.prompt).toContain('Name your Assumptions in the `assumptions` list');
+		expect(sent[0]?.schema).toHaveProperty('properties.assumptions');
+	});
+
 	it("puts the Workflow's prompt in the Session's instructions, and the test it names in the outcome", async () => {
 		const { sent, session } = fakeSession(
 			done({ outcome: 'built', summary: 'Fixed it', test: 'src/a.spec.ts: x' })
@@ -405,6 +424,42 @@ describe('a fix round', () => {
 			sessionId: 's-1',
 			costUsd: 2.5
 		});
+	});
+
+	it('reads the Assumptions a build’s fix round named, and none when it named none', async () => {
+		const named = done({
+			outcome: 'built',
+			summary: 'Fixed it',
+			assumptions: [' Kept the old name. ', '']
+		});
+		expect(await codingAgent(SETUP, fakeSession(named).session).fix(fixRequest())).toEqual({
+			kind: 'fixed',
+			summary: 'Fixed it',
+			assumptions: ['Kept the old name.'],
+			sessionId: 's-1',
+			costUsd: 2.5
+		});
+		// a Pull-check fix is not a Ticket's round, so its answer's list is left unread
+		expect(
+			await codingAgent(SETUP, fakeSession(named).session).fix(fixRequest({ kind: 'pullChecks' }))
+		).toEqual({ kind: 'fixed', summary: 'Fixed it', sessionId: 's-1', costUsd: 2.5 });
+	});
+
+	it('tells a build’s fix and Quick round to name Assumptions, and no other round', async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Fixed it' }));
+		const agent = codingAgent(SETUP, session);
+		await agent.fix(fixRequest());
+		await agent.fix({ ...fixRequest(), quick: 'npm run typecheck' });
+		await agent.fix(fixRequest({ kind: 'pullChecks' }));
+		const [fix, quick, pull] = sent.map((s) => s.prompt);
+		expect(fix).toContain('Name the Assumptions you make in this round');
+		expect(quick).toContain('Name the Assumptions you make in this round');
+		expect(pull).not.toContain('Assumption');
+		const step = fakeSession(
+			done({ outcome: 'done', summary: 'Fixed it', untilHolds: true, left: [], blocker: '' })
+		);
+		await codingAgent(SETUP, step.session).fix(fixRequest({ kind: 'step', step: looks, extras }));
+		expect(step.sent[0]?.prompt).not.toContain('Assumption');
 	});
 
 	it('reads a build fix that turned to questions as giving up', async () => {
@@ -1580,6 +1635,37 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 			why: 'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key',
 			sessionId,
 			costUsd: 0
+		});
+	});
+
+	it('pauses on a signed-out Session, saying how to sign in again', async () => {
+		expect(await ended({ kind: 'signed-out' })).toEqual({
+			kind: 'paused',
+			why: "the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from `claude setup-token`",
+			signedOut: true,
+			sessionId,
+			costUsd: 0
+		});
+		// a token was in use, and it was refused
+		const token = { ...SETUP, env: { ...SETUP.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		expect(await ended({ kind: 'signed-out' }, token)).toMatchObject({
+			kind: 'paused',
+			why: "the Sessions' Claude Code login failed to authenticate; CLAUDE_CODE_OAUTH_TOKEN was refused: make a new one with `claude setup-token`, or unset it and sign in with `claude auth login`"
+		});
+		// --profile's folder, which no token reaches
+		const profile = {
+			...SETUP,
+			env: { ...SETUP.env, CLAUDE_CONFIG_DIR: '/home/ann/.claude-work' }
+		};
+		expect(await ended({ kind: 'signed-out' }, profile)).toMatchObject({
+			kind: 'paused',
+			why: "the Sessions' Claude Code login failed to authenticate; sign in again with `CLAUDE_CONFIG_DIR=/home/ann/.claude-work claude auth login`"
+		});
+		// a token beside a config folder wins over it, so the token is what was refused
+		const both = { ...SETUP, env: { ...profile.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
+			kind: 'paused',
+			why: expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused') as unknown
 		});
 	});
 

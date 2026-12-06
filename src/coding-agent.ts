@@ -14,6 +14,7 @@ import {
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
+	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
@@ -30,6 +31,7 @@ import {
 	readJudgeAnswer,
 	readPreflightAnswer,
 	readRetroAnswer,
+	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
@@ -285,13 +287,23 @@ export interface RetroRequest {
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
-	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one
-	| { readonly kind: 'paused'; readonly why: string; readonly resetsAt?: number }
+	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `signedOut` when the Sessions' login failed to authenticate, which no wait mends
+	| {
+			readonly kind: 'paused';
+			readonly why: string;
+			readonly resetsAt?: number;
+			readonly signedOut?: true;
+	  }
 	| { readonly kind: 'aborted' };
 
-// The `resetsAt` of a pause, to carry it from one outcome to the next; nothing when the pause has none.
-export const resetOf = (pause: { readonly resetsAt?: number }): { readonly resetsAt?: number } =>
-	pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt };
+// The `resetsAt` and `signedOut` of a pause, to carry them from one outcome to the next; nothing of either the pause has not.
+export const pauseFacts = (pause: {
+	readonly resetsAt?: number;
+	readonly signedOut?: true;
+}): { readonly resetsAt?: number; readonly signedOut?: true } => ({
+	...(pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt }),
+	...(pause.signedOut === true ? { signedOut: true as const } : {})
+});
 
 // `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was
 type Outcome<T> = (T | Ended) & {
@@ -303,12 +315,20 @@ type Outcome<T> = (T | Ended) & {
 
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
-	| { readonly kind: 'built'; readonly summary: string; readonly test?: string }
+	// `assumptions`: the Assumptions the Session named; left out when it named none
+	| {
+			readonly kind: 'built';
+			readonly summary: string;
+			readonly test?: string;
+			readonly assumptions?: readonly string[];
+	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
 
 export type FixOutcome = Outcome<
-	{ readonly kind: 'fixed'; readonly summary: string } | { readonly kind: 'gaveUp' }
+	// `assumptions`: the Assumptions a build's fix or Quick round named; left out when it named none
+	| { readonly kind: 'fixed'; readonly summary: string; readonly assumptions?: readonly string[] }
+	| { readonly kind: 'gaveUp' }
 >;
 
 export type StepOutcome = Outcome<
@@ -384,12 +404,33 @@ const API_KEY_PAUSE =
 const limitPause = (resetsAt: number | null) =>
 	`the plan's usage limit was reached${resetsAt ? `; it resets at ${new Date(resetsAt * 1000).toISOString()}` : ''}`;
 
+const SIGNED_OUT_PAUSE = "the Sessions' Claude Code login failed to authenticate";
+
+// How to sign the Sessions in again: under --profile in its folder, which no token reaches (account.ts); otherwise with a login or a token from `claude setup-token`.
+function signedOutPause(env: Env): string {
+	// a token wins over the config folder, so it is the login that failed whenever it is set; --profile drops it (account.ts)
+	if (env.CLAUDE_CODE_OAUTH_TOKEN !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; CLAUDE_CODE_OAUTH_TOKEN was refused: make a new one with \`claude setup-token\`, or unset it and sign in with \`claude auth login\``;
+	}
+	if (env.CLAUDE_CONFIG_DIR !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; sign in again with \`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} claude auth login\``;
+	}
+	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
+}
+
 // Why a session that could not go on pauses the run.
 const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
 		| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
-) => (result.kind === 'api-key' ? API_KEY_PAUSE : limitPause(result.resetsAt));
+		| { readonly kind: 'signed-out' },
+	env: Env
+) =>
+	result.kind === 'api-key'
+		? API_KEY_PAUSE
+		: result.kind === 'signed-out'
+			? signedOutPause(env)
+			: limitPause(result.resetsAt);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	// A CLI flag, then the work's own setting, then the repo's defaults.
@@ -429,12 +470,23 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
 		if (result.kind === 'day-over') return { kind: 'paused', why: result.why, ...ended };
-		if (result.kind === 'api-key' || result.kind === 'rate-limited') {
+		if (
+			result.kind === 'api-key' ||
+			result.kind === 'rate-limited' ||
+			result.kind === 'signed-out'
+		) {
 			const resets =
 				result.kind === 'rate-limited' && result.resetsAt !== null
 					? { resetsAt: result.resetsAt }
 					: {};
-			return { kind: 'paused', why: pauseWhy(result), ...resets, ...ended };
+			const signedOut = result.kind === 'signed-out' ? { signedOut: true as const } : {};
+			return {
+				kind: 'paused',
+				why: pauseWhy(result, req.env),
+				...resets,
+				...signedOut,
+				...ended
+			};
 		}
 		if (result.kind === 'stopped')
 			return { kind: 'failed', why: result.why, failure: result.failure, ...ended };
@@ -483,7 +535,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					? {
 							kind: 'built' as const,
 							summary: answer.summary,
-							...(answer.test === undefined ? {} : { test: answer.test })
+							...(answer.test === undefined ? {} : { test: answer.test }),
+							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
@@ -503,7 +556,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
 			if (req.quick !== undefined) {
-				return quickPrompt(req.round, QUICK_ROUNDS, req.quick, setup.check, req.tail);
+				return quickPrompt(
+					req.round,
+					QUICK_ROUNDS,
+					req.quick,
+					setup.check,
+					req.tail,
+					req.of.kind === 'build'
+				);
 			}
 			if (req.of.kind !== 'pullChecks') {
 				return fixPrompt(
@@ -513,7 +573,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					req.tail,
 					setup.quickCheck,
 					req.outside,
-					req.onBase
+					req.onBase,
+					req.of.kind === 'build'
 				);
 			}
 			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
@@ -569,7 +630,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					const answer = readBuildAnswer(output);
 					if (answer === null) return null;
 					return answer.outcome === 'built'
-						? { kind: 'fixed' as const, summary: answer.summary }
+						? {
+								kind: 'fixed' as const,
+								summary: answer.summary,
+								// only a build's own rounds are told to name them
+								...(req.of.kind !== 'build' || answer.assumptions.length === 0
+									? {}
+									: { assumptions: answer.assumptions })
+							}
 						: { kind: 'gaveUp' as const };
 				}
 				const answer = readStepAnswer(output);
@@ -815,12 +883,12 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		preflight,
 		retro,
 		review: async (req) => {
-			const ask = (prompt: string) =>
+			const ask = (prompt: string, spec = false) =>
 				outcomeOf(
 					request(req, {
 						prompt,
 						sessionId: req.sessionId,
-						schema: REVIEW_SCHEMA,
+						schema: spec ? SPEC_REVIEW_SCHEMA : REVIEW_SCHEMA,
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
 						minutes: setup.limits.reviewMinutes,
@@ -828,12 +896,18 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					}),
 					(output) => {
 						const review = readReview(output);
-						return review === null ? null : { kind: 'reviewed' as const, review };
+						if (review === null) return null;
+						// only the Spec axis answers the acceptance criteria
+						const criteria = spec ? readCriteria(output) : [];
+						return {
+							kind: 'reviewed' as const,
+							review: criteria.length === 0 ? review : { ...review, criteria }
+						};
 					}
 				);
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
-				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined));
+				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined), true);
 			}
 			// Standards' rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
 			let rules: string | null;

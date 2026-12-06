@@ -70,8 +70,39 @@ export type Say = (line: string) => void;
 // The variables that hand a piece of work its block of ports.
 export type PortEnv = Readonly<Record<string, string>>;
 
+// What tells a --watch run to look for work now (docs/adr/0021): the page's Give the Go, through a wake request the run finds. `on` registers a listener for as long as the Queue sleeps, and returns the call that removes it; a wake that came while none listened is heard at once. `clear` forgets such a wake, as each poll does at its start, since that poll reads the Go.
+export interface Wake {
+	readonly on: (listener: () => void) => () => void;
+	readonly clear: () => void;
+}
+
+// A Wake and the call that fires it: every listener registered at that moment hears it, or, with none, the next one registered before a `clear`
+export function wakeSource(): Wake & { readonly fire: () => void } {
+	const listeners = new Set<() => void>();
+	let pending = false;
+	return {
+		on: (listener) => {
+			listeners.add(listener);
+			if (pending) {
+				pending = false;
+				listener();
+			}
+			return () => listeners.delete(listener);
+		},
+		clear: () => {
+			pending = false;
+		},
+		fire: () => {
+			if (listeners.size === 0) pending = true;
+			for (const listener of [...listeners]) listener();
+		}
+	};
+}
+
 export interface QueueDeps {
 	readonly tracker: Tracker;
+	// left out, the Queue polls only on its own clock
+	readonly wake?: Wake;
 	// whose Features to build
 	readonly person: string;
 	// the repos the run builds in, as a Feature's `**Repo:**` line names them, read afresh on each look: a Feature whose line names another repo is skipped, and so is one with no line where the run builds in more than one. Left out when the Code host names no repo, which skips none.
@@ -943,10 +974,11 @@ interface Work {
 	readonly untake?: () => void;
 }
 
-const pauseOf = ({ why, resetsAt, rateLimit }: Pause): Pause => ({
+const pauseOf = ({ why, resetsAt, rateLimit, signedOut }: Pause): Pause => ({
 	why,
 	...(resetsAt === undefined ? {} : { resetsAt }),
-	...(rateLimit === true ? { rateLimit } : {})
+	...(rateLimit === true ? { rateLimit } : {}),
+	...(signedOut === true ? { signedOut } : {})
 });
 
 // A Feature that ended on a pause asks it of the run, even when its pull request was opened first.
@@ -1006,12 +1038,24 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		deps.status.happened({ kind: 'stale', commit: newer });
 		deps.status.codeMoved(newer);
 	};
+	// a signal that ends with `signal`, `also` or a wake, and the call that stops listening; any number of wakes end one sleep, and so cause one poll. Only a sleep for the next poll holds one: a pause does not, so a wake never shortens it. A wake taken between polls ends the next sleep at once, as the poll before may have read the Tracker before the Go: the signal is then already aborted, and the caller skips the sleep.
+	const wakeable = (signal: AbortSignal | undefined, also?: AbortSignal) => {
+		const woken = new AbortController();
+		const off = deps.wake?.on(() => woken.abort()) ?? (() => undefined);
+		const all = [signal, also, woken.signal].filter((s) => s !== undefined);
+		return { signal: AbortSignal.any(all), off };
+	};
 	// only with every Slot empty, so the newer-code check never runs beside a build
 	const idle = async () => {
 		await warnIfStale();
 		const nextPollAt = new Date(deps.now().getTime() + pollMs).toISOString();
 		deps.status.doing({ kind: 'idle', nextPollAt });
-		await deps.sleep(pollMs, stop);
+		const woken = wakeable(stop);
+		try {
+			if (!woken.signal.aborted) await deps.sleep(pollMs, woken.signal);
+		} finally {
+			woken.off();
+		}
 	};
 	// how long the next Rate limit with no reset time pauses for, doubling on each such pause this run
 	const backoff = { ms: BACKOFF_MS };
@@ -1101,10 +1145,15 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		};
 	};
 
-	// what the Slots' work changes as it ends: the pause under way, in which no Slot takes work, and a fault the run ends on once its Slots are empty
-	const run: { pausing: Promise<void> | null; fault: { readonly error: unknown } | null } = {
+	// what the Slots' work changes as it ends: the pause under way, in which no Slot takes work, a fault the run ends on once its Slots are empty, and why --watch ends once they are, on a pause no wait mends
+	const run: {
+		pausing: Promise<void> | null;
+		fault: { readonly error: unknown } | null;
+		ends: string | null;
+	} = {
 		pausing: null,
-		fault: null
+		fault: null,
+		ends: null
 	};
 	// --once: the pieces of work taken, the exit code of those that ended, and whether it takes more
 	let taken = 0;
@@ -1219,7 +1268,10 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						if (once) takesMore = false;
 						pauseAll(end.paused);
 					} else if (once) takesMore = false;
-					else {
+					else if (end.paused.signedOut === true) {
+						// the Sessions' login failed: every Session would fail the same way, so --watch ends, the Go back on the Feature
+						run.ends ??= end.paused.why;
+					} else {
 						await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);
 					}
@@ -1268,6 +1320,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		running.size < slots &&
 		stop?.aborted !== true &&
 		run.fault === null &&
+		run.ends === null &&
 		run.pausing === null &&
 		(!once || (takesMore && taken < slots));
 
@@ -1313,10 +1366,12 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	for (;;) {
 		await strandedTick();
 		await payTick();
+		// this poll reads the Tracker afresh, so a wake that came before it is spent; one taken during it still ends the next sleep
+		deps.wake?.clear();
 		await fill();
 		const stopped = stop?.aborted === true;
 		if (running.size === 0 && (run.pausing === null || stopped)) {
-			if (stopped || once || run.fault !== null) break;
+			if (stopped || once || run.fault !== null || run.ends !== null) break;
 			await idle();
 			continue;
 		}
@@ -1324,14 +1379,21 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		if (run.pausing !== null) waits.push(run.pausing);
 		// a free Slot looks again on the next tick, or as soon as another Slot frees up
 		const tick = new AbortController();
+		let off: () => void = () => undefined;
 		if (!once && mayTake()) {
-			const signal = stop === undefined ? tick.signal : AbortSignal.any([stop, tick.signal]);
-			waits.push(deps.sleep(pollMs, signal));
+			const woken = wakeable(stop, tick.signal);
+			off = woken.off;
+			waits.push(woken.signal.aborted ? Promise.resolve() : deps.sleep(pollMs, woken.signal));
 		}
 		await Promise.race(waits);
 		tick.abort();
+		off();
 	}
 	if (run.fault !== null) throw run.fault.error;
+	if (run.ends !== null) {
+		deps.say(`stopped: ${run.ends}`);
+		return 1;
+	}
 	if (!once) return 130;
 	if (taken > 0) return code;
 	if (stop?.aborted === true) return 130;
