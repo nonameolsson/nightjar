@@ -150,7 +150,8 @@ describe('signalsFrom', () => {
 		ready: 'queued',
 		working: 'busy',
 		needsInfo: 'question',
-		human: 'person'
+		human: 'person',
+		explore: 'look-into'
 	};
 
 	it('finds each Signal under renamed Signal names, in any case', () => {
