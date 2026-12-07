@@ -1,4 +1,4 @@
-// `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, and proposes changes to the repo's own guidance as a Feature file.
+// `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, the Review's issues and the Preflight's questions, and proposes changes to the repo's own guidance as a Feature file.
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,9 +14,16 @@ import {
 	type FeaturePlan
 } from './feature-file.js';
 import { fileSpend, ledgerPath } from './ledger.js';
-import { isSessionId } from './logbook-reader.js';
+import { everyLogbook, isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS } from './measures.js';
-import type { RetroFailure, RetroFindings, RetroRecord } from './prompt.js';
+import type {
+	RetroFailure,
+	RetroFindings,
+	RetroIssue,
+	RetroPreflight,
+	RetroRecord
+} from './prompt.js';
+import { preflightsIn, reviewIssuesIn } from './retro-logbook.js';
 import {
 	recordFile,
 	retroMarker,
@@ -40,6 +47,9 @@ export const FOR_NIGHTJAR_HEADING = '## For Nightjar';
 
 // The most failed Sessions the prompt lists, the latest; the Session finds the others in the ledger.
 const MAX_FAILURES = 20;
+// The most Review issues the prompt lists, the newest, one line each; and the most Preflight answers, the latest, each in full. The Session finds the others in the Logbooks.
+const MAX_ISSUES = 100;
+const MAX_PREFLIGHTS = 20;
 // What of each Transcript the prompt holds: its last rendered lines (the agent's text, its Tool calls and their results), each cut to LINE_CHARS, and all cut to TAIL_CHARS.
 const TAIL_LINES = 30;
 const LINE_CHARS = 400;
@@ -95,6 +105,7 @@ export const failureOf = (root: string, e: Entry, ref: string): RetroFailure => 
 });
 
 const pad = (n: number) => String(n).padStart(2, '0');
+const many = (n: number, what: string) => `${String(n)} ${what}${n === 1 ? '' : 's'}`;
 
 // The Retro's name, retro-<local date>, which its record (.factory/retros/<name>.json) and its Feature file (.factory/plans/<name>.md) share; a later Retro on the same day gets -2, -3, so neither file, which a person may have edited, is ever written over.
 export function retroName(root: string, now: Date): string {
@@ -132,19 +143,51 @@ export function withRetroMarker(text: string, name: string): string {
 	return atEndOfBody(text.replace(RETRO_MARKER_LINE, ''), [retroMarker(name)]);
 }
 
+// What the prompt lists, by source.
+interface Listed {
+	readonly failures: readonly RetroFailure[];
+	readonly issues: readonly RetroIssue[];
+	readonly preflights: readonly RetroPreflight[];
+}
+
 // What the Retro found, as its record holds it: each ref mapped to its full id, and each proposal's refs only those the prompt gave.
 function recordOf(o: {
 	readonly session: string;
 	readonly now: Date;
-	readonly listed: readonly RetroFailure[];
+	readonly listed: Listed;
 	readonly outcome: 'proposed' | 'nothing';
 	readonly summary: string;
 	readonly findings: RetroFindings;
 	readonly plan?: string;
 }): RetroRecord {
 	const { now, listed, findings } = o;
-	const refs = new Set(listed.map((f) => f.ref));
 	const label = (ref: string) => findings.evidence.find((e) => e.ref === ref)?.category ?? null;
+	const evidence: RetroRecord['evidence'] = [
+		...listed.failures.map((f) => ({
+			ref: f.ref,
+			source: 'failure' as const,
+			id: f.session,
+			at: f.at,
+			category: label(f.ref)
+		})),
+		...listed.issues.map((i) => ({
+			ref: i.ref,
+			source: 'review' as const,
+			id: i.entry,
+			at: i.at,
+			category: label(i.ref),
+			feature: i.feature
+		})),
+		...listed.preflights.map((p) => ({
+			ref: p.ref,
+			source: 'preflight' as const,
+			id: p.entry,
+			at: p.at,
+			category: label(p.ref),
+			feature: p.feature
+		}))
+	];
+	const refs = new Set(evidence.map((e) => e.ref));
 	return {
 		at: now.toISOString(),
 		session: o.session,
@@ -155,13 +198,7 @@ function recordOf(o: {
 		},
 		outcome: o.outcome,
 		summary: o.summary,
-		evidence: listed.map((f) => ({
-			ref: f.ref,
-			source: 'failure' as const,
-			id: f.session,
-			at: f.at,
-			category: label(f.ref)
-		})),
+		evidence,
 		proposals: findings.proposals.map((p) => ({
 			...p,
 			evidence: p.evidence.filter((ref) => refs.has(ref))
@@ -205,10 +242,18 @@ export interface RetroDeps {
 // 0 when the Feature file is written (and made, with --create) or there is nothing to read or propose; 1 when the day's limit, the Session, its answer or the Tracker stops it.
 export async function runRetro(d: RetroDeps): Promise<number> {
 	const now = d.now();
-	const failed = failuresIn(d.spend.entries(), now);
-	if (failed.length === 0) {
+	const window = { from: now.getTime() - RETRO_DAYS * DAY_MS, to: now.getTime() };
+	const books = everyLogbook(d.root);
+	const preflights = preflightsIn(books, window);
+	// a Preflight the Logbook kept is read from there, in place of its Transcript's tail
+	const asked = new Set(preflights.flatMap((p) => (p.session === null ? [] : [p.session])));
+	const failed = failuresIn(d.spend.entries(), now).filter(
+		(e) => !(e.step === 'preflight' && asked.has(e.session))
+	);
+	const issues = reviewIssuesIn(books, window);
+	if (failed.length === 0 && issues.length === 0 && preflights.length === 0) {
 		d.say(
-			`no Session failed or was handed back in the last ${String(RETRO_DAYS)} days, so the retro has nothing to read and started no Session`
+			`no Session failed or was handed back, no Review raised an issue and no Preflight asked a question or said out of reach in the last ${String(RETRO_DAYS)} days, so the retro has nothing to read and started no Session`
 		);
 		return 0;
 	}
@@ -225,11 +270,21 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		return 1;
 	}
 	const budgetUsd = Math.min(RETRO_USD, left.usd);
-	const listed = failed
-		.slice(-MAX_FAILURES)
-		.map((e, i) => failureOf(d.root, e, `F${String(i + 1)}`));
+	const listed: Listed = {
+		failures: failed.slice(-MAX_FAILURES).map((e, i) => failureOf(d.root, e, `F${String(i + 1)}`)),
+		issues: issues.slice(0, MAX_ISSUES).map((issue, i) => ({ ref: `R${String(i + 1)}`, ...issue })),
+		preflights: preflights.slice(-MAX_PREFLIGHTS).map((p, i) => ({
+			ref: `P${String(i + 1)}`,
+			...p,
+			// an entry logged before the Logbook kept what the Preflight said shows its Transcript's end instead
+			tail:
+				p.questions === null && p.reason === null && p.session !== null
+					? tailOf(d.root, p.session)
+					: ''
+		}))
+	};
 	d.say(
-		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
+		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')} and ${many(preflights.length, 'Preflight answer')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
 	const sessionId = d.newId();
 	const got = await d.agent.retro({
@@ -239,8 +294,10 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		budgetUsd,
 		minutes: RETRO_MINUTES,
 		days: RETRO_DAYS,
-		failures: listed,
-		more: failed.length - listed.length
+		...listed,
+		more: failed.length - listed.failures.length,
+		issuesMore: issues.length - listed.issues.length,
+		preflightsMore: preflights.length - listed.preflights.length
 	});
 	const end = d.now();
 	d.spend.record({

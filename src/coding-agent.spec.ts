@@ -1299,7 +1299,49 @@ const retroRequest = (): RetroRequest => ({
 			tail: 'Bash: npm run ```lint```'
 		}
 	],
-	more: 4
+	more: 4,
+	issues: [
+		{
+			ref: 'R1',
+			feature: '7',
+			at: '2026-11-24T10:00:00.000Z',
+			entry: '7@2026-11-24T10:00:00.000Z/review.standards#1',
+			axis: 'standards',
+			fix: 'agent',
+			file: 'src/a.ts',
+			line: 3,
+			problem: 'Escapes\n  twice.',
+			end: { kind: 'declined', reason: 'It is\none escape.' }
+		},
+		{
+			ref: 'R2',
+			feature: '7',
+			at: '2026-11-23T10:00:00.000Z',
+			entry: '7@2026-11-23T10:00:00.000Z/review.spec#1',
+			axis: 'spec',
+			fix: null,
+			file: 'src/b.ts',
+			line: null,
+			problem: 'No criterion is met.',
+			end: { kind: 'fixed' }
+		}
+	],
+	issuesMore: 2,
+	preflights: [
+		{
+			ref: 'P1',
+			feature: '8',
+			at: '2026-11-22T10:00:00.000Z',
+			entry: '8@2026-11-22T10:00:00.000Z/preflight',
+			answer: 'questions',
+			questions: ['Which port?', 'Which ```file```?'],
+			reason: null,
+			session: 's-8',
+			transcript: '.factory/logs/s-8.jsonl',
+			tail: ''
+		}
+	],
+	preflightsMore: 0
 });
 
 const FEATURE_FILE =
@@ -1338,6 +1380,43 @@ describe('the Retro', () => {
 		expect(prompt).toContain('1. Navigation');
 		expect(prompt).toContain('7. Information access');
 		expect(prompt).toContain('8. Ticket gaps: what the Feature or its Tickets lacked');
+	});
+
+	it("hands it the Review's issues one line each with how they ended, and the Preflight's questions in full", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			"# The Review's issues, newest first\n\n- R1: Feature #7, Standards, fix: agent, `src/a.ts:3`. Problem: Escapes twice. Ended: declined by a Review round: It is one escape.\n- R2: Feature #7, Spec, `src/b.ts`. Problem: No criterion is met. Ended: fixed (gone at the next Review)\n\n2 older Review issues are not listed"
+		);
+		expect(prompt).toContain('2 older Review issues are not listed');
+		expect(prompt).toContain(
+			'## P1: Feature #8, the Preflight asked questions\n\n2026-11-22T10:00:00.000Z, Session s-8\nTranscript: `.factory/logs/s-8.jsonl`\n\n````text\n1. Which port?\n2. Which ```file```?\n````'
+		);
+		expect(prompt).not.toContain('older Preflight answers');
+		expect(prompt).toContain('R1 a Review issue, P1 a Preflight');
+		expect(prompt).toContain('propose a lint rule, a type or a spec that catches it');
+		expect(prompt).toContain('An issue Review rounds keep declining points at the standard itself');
+		expect(prompt).toContain(
+			"A Spec issue usually points at a Ticket gap, a Standards issue at the repo's guidance."
+		);
+	});
+
+	it('says a source with nothing in the window has none', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro({
+			...retroRequest(),
+			failures: [],
+			more: 0,
+			preflights: []
+		});
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'# The failed and handed-back Sessions, oldest first\n\nNone in the window.'
+		);
+		expect(prompt).toContain(
+			"# The Preflight's questions and out-of-reach reasons, oldest first\n\nNone in the window."
+		);
 	});
 
 	it('asks for a category for every ref, and explains the For Nightjar text', async () => {

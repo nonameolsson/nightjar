@@ -324,7 +324,7 @@ Everything Nightjar knows about one Feature, as one Markdown document in fixed s
 _Avoid_: report, dump, bundle, diagnostics, debug info
 
 **Retro**:
-One Session, started by a person, that only reads: it reads the Sessions of the last 30 days that failed or handed their work back, labels each with a category (Ticket gaps among them, for what a Feature or its Tickets lacked), and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Gaps only Nightjar could close go in that file's For Nightjar section, never in a Ticket. Nightjar writes that file, and records what the Retro found in `.factory/retros/`, whether it proposed a change or not; a person reads the file, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
+One Session, started by a person, that only reads: it reads the Sessions of the last 30 days that failed or handed their work back, the issues the Review raised and how each ended, and the Preflight's questions and out-of-reach reasons, labels each piece of that evidence with a category (Ticket gaps among them, for what a Feature or its Tickets lacked), and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Gaps only Nightjar could close go in that file's For Nightjar section, never in a Ticket. Nightjar writes that file, and records what the Retro found in `.factory/retros/`, whether it proposed a change or not; a person reads the file, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
 
 **Adapter**:

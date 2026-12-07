@@ -51,7 +51,7 @@ import {
 	type FeedbackItem,
 	type JudgedTake,
 	type OnBase,
-	type RetroFailure,
+	type RetroContext,
 	type RetroFindings,
 	type Question,
 	type Declined,
@@ -288,18 +288,14 @@ export interface PreflightRequest extends Work {
 }
 
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
-export interface RetroRequest {
+// What it reads is its prompt's context: the window's failures, Review issues and Preflight answers.
+export interface RetroRequest extends RetroContext {
 	readonly kind: 'retro';
 	readonly sessionId: string;
 	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;
-	readonly days: number;
-	// oldest first
-	readonly failures: readonly RetroFailure[];
-	// how many more failed Sessions the window holds than `failures` lists
-	readonly more: number;
 }
 
 // An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
@@ -927,7 +923,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			request(
 				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
 				{
-					prompt: retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
+					prompt: retroPrompt(req),
 					sessionId: req.sessionId,
 					schema: RETRO_SCHEMA,
 					tools: REVIEW_TOOLS,

@@ -8,7 +8,8 @@ import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { RetroRecordSchema, type RetroFindings } from './prompt.js';
+import { fileLogbook, type LogbookEntry } from './logbook.js';
+import { RetroRecordSchema, type RetroFindings, type ReviewAxis } from './prompt.js';
 import { failuresIn, isFailure, retroName, runRetro, type RetroDeps } from './retro.js';
 import { readRetroRecord } from './retro-record.js';
 import type { Entry } from './spend.js';
@@ -36,6 +37,61 @@ const entry = (over: Partial<Entry> = {}): Entry => ({
 	failure: 'budget',
 	...over
 });
+
+type Issue = Extract<LogbookEntry, { kind: 'review' }>['issues'][number];
+const issue = (problem: string, over: Partial<Issue> = {}): Issue => ({
+	file: 'src/a.ts',
+	line: 1,
+	problem,
+	fix: 'agent',
+	...over
+});
+const days = (n: number) => ago(n * DAY_MS);
+// Logbook entries of Feature 3 unless named, `n` days before NOW
+const started = (n: number, feature = '3'): LogbookEntry => ({
+	at: days(n),
+	feature,
+	kind: 'buildStarted',
+	by: 'go',
+	branch: `factory/${feature}-x`,
+	workflow: null
+});
+const review = (
+	n: number,
+	axis: ReviewAxis | undefined,
+	issues: Issue[],
+	feature = '3'
+): LogbookEntry => ({
+	at: days(n),
+	feature,
+	kind: 'review',
+	...(axis === undefined ? {} : { axis }),
+	verdict: issues.length === 0 ? 'approve' : 'changes',
+	summary: null,
+	issues
+});
+const declinedBy = (
+	n: number,
+	declined: (Issue & { reason: string })[],
+	feature = '3'
+): LogbookEntry => ({
+	at: days(n),
+	feature,
+	kind: 'reviewRound',
+	round: 1,
+	end: 'fixed',
+	declined: declined.map(({ file, line, problem, axis, reason }) => ({
+		file,
+		...(line === undefined ? {} : { line }),
+		problem,
+		...(axis === undefined ? {} : { axis }),
+		reason
+	}))
+});
+const logbook = (entries: readonly LogbookEntry[]) => {
+	const book = fileLogbook(root);
+	for (const e of entries) book.write(e);
+};
 
 const FILE = `# Name the check in CLAUDE.md
 
@@ -141,13 +197,20 @@ describe('which Sessions a Retro reads', () => {
 });
 
 describe('nightjar retro', () => {
-	it('starts no Session and says so when nothing failed in 30 days', async () => {
+	it('starts no Session and says so when nothing failed, no Review raised an issue and no Preflight asked in 30 days', async () => {
 		const built = entry({ outcome: 'built', failure: undefined });
+		logbook([
+			started(40),
+			// an issue older than the window, a Review with none and a buildable Preflight are nothing to read
+			review(31, 'standards', [issue('old')]),
+			review(1, 'spec', []),
+			{ at: days(1), feature: '3', kind: 'preflight', answer: 'buildable' }
+		]);
 		const { run, asked, said, spend } = retro([built]);
 		expect(await run()).toBe(0);
 		expect(asked).toEqual([]);
 		expect(said).toEqual([
-			'no Session failed or was handed back in the last 30 days, so the retro has nothing to read and started no Session'
+			'no Session failed or was handed back, no Review raised an issue and no Preflight asked a question or said out of reach in the last 30 days, so the retro has nothing to read and started no Session'
 		]);
 		expect(spend.entries()).toHaveLength(1);
 	});
@@ -436,5 +499,246 @@ describe('nightjar retro', () => {
 		});
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
 		expect(existsSync(join(root, '.factory', 'retros'))).toBe(false);
+	});
+});
+
+describe("the Review's issues a Retro reads", () => {
+	it('starts a Session on Review issues alone, each once with how it ended in its build, newest first', async () => {
+		const declined = issue('B is wrong', { line: 2 });
+		logbook([
+			started(5),
+			review(4, 'standards', [issue('A'), declined, issue('C', { fix: 'person', line: 3 })]),
+			review(4, 'spec', [issue('E', { file: 'src/e.ts' })]),
+			declinedBy(3.5, [{ ...declined, axis: 'standards', reason: 'B is right as it stands' }]),
+			// an axis that did not finish says nothing of what was fixed
+			{ ...review(3.2, 'standards', []), verdict: null } as LogbookEntry,
+			review(3, 'standards', [issue('C', { fix: 'person', line: 3 }), issue('D')]),
+			review(3, 'spec', [])
+		]);
+		const { run, asked, said } = retro([]);
+		expect(await run()).toBe(0);
+		expect(said[0]).toBe(
+			'reading 0 failed or handed-back Sessions, 5 Review issues and 0 Preflight answers of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
+		);
+		expect(asked).toHaveLength(1);
+		const listed = asked[0]?.issues ?? [];
+		expect(listed.map((i) => [i.ref, i.problem, i.axis, i.end])).toEqual([
+			['R1', 'D', 'standards', { kind: 'open' }],
+			['R2', 'A', 'standards', { kind: 'fixed' }],
+			['R3', 'B is wrong', 'standards', { kind: 'declined', reason: 'B is right as it stands' }],
+			['R4', 'C', 'standards', { kind: 'person' }],
+			['R5', 'E', 'spec', { kind: 'fixed' }]
+		]);
+		expect(listed[3]).toEqual({
+			ref: 'R4',
+			feature: '3',
+			at: days(4),
+			entry: `3@${days(4)}/review.standards#3`,
+			axis: 'standards',
+			fix: 'person',
+			file: 'src/a.ts',
+			line: 3,
+			problem: 'C',
+			end: { kind: 'person' }
+		});
+		expect(asked[0]?.issuesMore).toBe(0);
+		expect(asked[0]?.failures).toEqual([]);
+	});
+
+	it("reads an issue the next build's Review lacks as still there, not fixed: a build ends at the next buildStarted", async () => {
+		logbook([
+			started(5),
+			review(4, 'standards', [issue('X')]),
+			started(3),
+			review(2, 'standards', [])
+		]);
+		const { run, asked } = retro([]);
+		await run();
+		expect(asked[0]?.issues.map((i) => [i.problem, i.end])).toEqual([['X', { kind: 'open' }]]);
+	});
+
+	it('reads an issue logged before the Review had axes or said who fixes it', async () => {
+		logbook([
+			started(5),
+			review(4, undefined, [{ file: 'src/a.ts', problem: 'Old' }]),
+			review(3, undefined, [])
+		]);
+		const { run, asked } = retro([]);
+		await run();
+		expect(asked[0]?.issues).toEqual([
+			{
+				ref: 'R1',
+				feature: '3',
+				at: days(4),
+				entry: `3@${days(4)}/review.any#1`,
+				axis: null,
+				fix: null,
+				file: 'src/a.ts',
+				line: null,
+				problem: 'Old',
+				end: { kind: 'fixed' }
+			}
+		]);
+	});
+
+	it('lists the newest 100 of every Logbook and counts the rest', async () => {
+		const reviews = Array.from({ length: 103 }, (_, i) =>
+			review((103 - i) / 10, 'standards', [issue(`p${String(i)}`)], i % 2 === 0 ? '3' : '4')
+		);
+		logbook([started(20), started(20, '4'), ...reviews]);
+		const { run, asked } = retro([]);
+		await run();
+		const listed = asked[0]?.issues ?? [];
+		expect(listed).toHaveLength(100);
+		expect(listed[0]).toMatchObject({ ref: 'R1', problem: 'p102', feature: '3' });
+		expect(listed.at(-1)).toMatchObject({ ref: 'R100', problem: 'p3', feature: '4' });
+		expect(asked[0]?.issuesMore).toBe(3);
+	});
+
+	it('records each R ref with its Feature and Logbook entry', async () => {
+		logbook([started(5, '9'), review(4, 'spec', [issue('A'), issue('B')], '9')]);
+		const findings: RetroFindings = {
+			evidence: [{ ref: 'R2', category: 'ticket gaps' }],
+			proposals: [
+				{ title: 'Ask for a criterion', category: 'ticket gaps', severity: 'low', evidence: ['R2'] }
+			],
+			forNightjar: ''
+		};
+		await retro([], { ...proposed, findings }).run();
+		const record = recordOf('retro-2026-11-26');
+		expect(record.evidence).toEqual([
+			{
+				ref: 'R1',
+				source: 'review',
+				id: `9@${days(4)}/review.spec#1`,
+				at: days(4),
+				category: null,
+				feature: '9'
+			},
+			{
+				ref: 'R2',
+				source: 'review',
+				id: `9@${days(4)}/review.spec#2`,
+				at: days(4),
+				category: 'ticket gaps',
+				feature: '9'
+			}
+		]);
+		expect(record.proposals[0]?.evidence).toEqual(['R2']);
+	});
+});
+
+describe("the Preflight's answers a Retro reads", () => {
+	const preflight = (n: number, over: Partial<Extract<LogbookEntry, { kind: 'preflight' }>>) =>
+		({
+			at: days(n),
+			feature: '5',
+			kind: 'preflight',
+			answer: 'questions',
+			session: 's-pre',
+			...over
+		}) as LogbookEntry;
+
+	it("reads a Preflight's questions and reason from the Logbook, in place of its ledger line's Transcript tail", async () => {
+		logbook([
+			preflight(3, { questions: ['Which port?', 'Which file?'] }),
+			preflight(2, {
+				feature: '6',
+				answer: 'out of reach',
+				reason: 'It needs a person to sign in.',
+				session: 's-far'
+			}),
+			preflight(1, { feature: '7', answer: 'buildable', session: 's-ok' })
+		]);
+		const asks = entry({
+			session: 's-pre',
+			step: 'preflight',
+			feature: '5',
+			ticket: null,
+			outcome: 'questions',
+			failure: undefined
+		});
+		const { run, asked, said } = retro([asks]);
+		expect(await run()).toBe(0);
+		expect(said[0]).toMatch(
+			/^reading 0 failed or handed-back Sessions, 0 Review issues and 2 Preflight answers/
+		);
+		expect(asked[0]?.failures).toEqual([]);
+		expect(asked[0]?.preflights).toEqual([
+			{
+				ref: 'P1',
+				feature: '5',
+				at: days(3),
+				entry: `5@${days(3)}/preflight`,
+				answer: 'questions',
+				questions: ['Which port?', 'Which file?'],
+				reason: null,
+				session: 's-pre',
+				transcript: '.factory/logs/s-pre.jsonl',
+				tail: ''
+			},
+			{
+				ref: 'P2',
+				feature: '6',
+				at: days(2),
+				entry: `6@${days(2)}/preflight`,
+				answer: 'out of reach',
+				questions: null,
+				reason: 'It needs a person to sign in.',
+				session: 's-far',
+				transcript: '.factory/logs/s-far.jsonl',
+				tail: ''
+			}
+		]);
+		expect(asked[0]?.preflightsMore).toBe(0);
+	});
+
+	it('shows the Transcript tail of a Preflight logged before the Logbook kept its questions', async () => {
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		const text = { type: 'text', text: 'Which port?' };
+		const line = { type: 'assistant', message: { content: [text] } };
+		writeFileSync(join(root, '.factory', 'logs', 's-pre.jsonl'), `${JSON.stringify(line)}\n`);
+		logbook([preflight(3, {})]);
+		const { run, asked } = retro([]);
+		await run();
+		expect(asked[0]?.preflights[0]).toMatchObject({ questions: null, tail: 'Which port?' });
+	});
+
+	it('keeps a Preflight that failed with no answer among the failures', async () => {
+		logbook([preflight(3, { answer: null, why: 'it reached its budget' })]);
+		const failed = entry({ session: 's-pre', step: 'preflight', ticket: null });
+		const { run, asked } = retro([failed]);
+		await run();
+		expect(asked[0]?.failures.map((f) => f.session)).toEqual(['s-pre']);
+		expect(asked[0]?.preflights).toEqual([]);
+	});
+
+	it('lists the latest 20 and counts the rest', async () => {
+		logbook(
+			Array.from({ length: 22 }, (_, i) =>
+				preflight(22 - i, { session: `s-${String(i)}`, questions: [`q${String(i)}`] })
+			)
+		);
+		const { run, asked } = retro([]);
+		await run();
+		const listed = asked[0]?.preflights ?? [];
+		expect(listed).toHaveLength(20);
+		expect(listed[0]).toMatchObject({ ref: 'P1', session: 's-2' });
+		expect(asked[0]?.preflightsMore).toBe(2);
+	});
+
+	it('records each P ref with its Feature and Logbook entry', async () => {
+		logbook([preflight(3, { questions: ['Which port?'] })]);
+		await retro([], nothing).run();
+		expect(recordOf('retro-2026-11-26').evidence).toEqual([
+			{
+				ref: 'P1',
+				source: 'preflight',
+				id: `5@${days(3)}/preflight`,
+				at: days(3),
+				category: null,
+				feature: '5'
+			}
+		]);
 	});
 });

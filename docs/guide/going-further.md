@@ -14,7 +14,7 @@ Asks one read-only Session whether a Feature can be built as written: a missing 
 
 ## Learn from failures: `nightjar retro`
 
-Reads the last 30 days of failed or handed-back Sessions and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build. What each Retro found is kept in `.factory/retros/`. Costs at most $5.
+Reads the last 30 days of failed or handed-back Sessions, the Review's issues and the Preflight's questions, and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build. What each Retro found is kept in `.factory/retros/`. Costs at most $5.
 [README: nightjar retro](../../README.md#learn-from-failures-nightjar-retro)
 
 ## Tune the review
