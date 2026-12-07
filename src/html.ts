@@ -5,6 +5,9 @@ import type { Script } from './browser-script.js';
 
 declare const marked: unique symbol;
 export type Html = string & { readonly [marked]: true };
+
+// The one place a string becomes markup: every function below that makes `Html` goes through it, and it is not exported.
+const markup = (built: string): Html => built as Html;
 export type HtmlValue = Html | number | string | readonly HtmlValue[];
 
 // What a value of `html` may be: markup, a number, a string this program wrote (a literal, or a union of literals such as a class name or a Standing), or an array of those. A `string` that could hold anything is `never` here, so passing one is a type error.
@@ -29,7 +32,7 @@ export function html<const T extends readonly unknown[]>(
 	values.forEach((value: unknown, i: number) => {
 		out += part(value as HtmlValue) + (strings[i + 1] ?? '');
 	});
-	return out as Html;
+	return markup(out);
 }
 
 // Text: any string that is not already markup. Markup passed where text is wanted is a type error, so nothing is escaped twice.
@@ -37,15 +40,15 @@ export type Text = string & { readonly [marked]?: never };
 
 // Text as the page shows it: every character that could open a tag, end an attribute or start an entity is written as a character reference.
 export const escape = (text: Text): Html =>
-	text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`) as Html;
+	markup(text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`));
 
 // A script as the page inlines it, in an element of its own; a `</script` in it is written `<\/script`, so nothing in it can end the element early.
 export const scriptElement = (js: Script): Html =>
-	`<script>${js.source.replace(/<\/(script)/gi, '<\\/$1')}</script>` as Html;
+	markup(`<script>${js.source.replace(/<\/(script)/gi, '<\\/$1')}</script>`);
 
 // Markup pieces joined with markup between them.
 export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Html =>
-	parts.join(separator) as Html;
+	markup(parts.join(separator));
 
 // Markup split at a marker of markup, such as a comment the page splits its panels at; each piece is markup as the whole was.
-export const splitHtml = (markup: Html, at: Html): Html[] => markup.split(at) as Html[];
+export const splitHtml = (whole: Html, at: Html): Html[] => whole.split(at).map(markup);
