@@ -8,7 +8,7 @@ import { run, type Env } from './git.js';
 import { say, why } from './say.js';
 import { startUi, UI_PORT } from './ui.js';
 import { sweepsFrom } from './ui-sweeps.js';
-import { detailFrom, listsFrom, openOnce, openPageTracker } from './ui-tracker.js';
+import { detailFrom, listsFrom, openOnce, openPageTracker, remoteFrom } from './ui-tracker.js';
 
 export const UI_USAGE = 'usage: nightjar ui [--port PORT] [--allow-host NAME]';
 
@@ -94,6 +94,9 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				return writer;
 			},
 			feature: detailFrom(page),
+			// a Feature's Case file, which reads the same Tracker and Code host, and writes nothing
+			remote: remoteFrom(page),
+			env,
 			// the repos the person's runs build in, read afresh for each drawing of the Fleet
 			repos: () => recordedRepos(host.env.HOME ?? homedir()),
 			// the Sweeps and their Features' pull requests, read with the Tracker and shown as grids on the Fleet (docs/adr/0023)

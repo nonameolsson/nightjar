@@ -1,6 +1,6 @@
 // One headless `claude -p` session, run restricted on Nightjar's own settings; every line it prints is kept in its Transcript.
 import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -149,10 +149,9 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const count = (value: unknown) => (typeof value === 'number' && value >= 0 ? value : 0);
 
-// The per-model usage of a `result` line, one entry per model; none when the line has no `modelUsage`.
-function usageOf(line: Record<string, unknown>): { readonly models?: readonly ModelUsage[] } {
-	const usage = line.modelUsage;
-	if (!isObject(usage)) return {};
+// Each model's usage in a `result` line's `modelUsage` (or `model_usage_since_last_result`), one entry per model; none when it lists no model.
+function modelsOf(usage: unknown): readonly ModelUsage[] | undefined {
+	if (!isObject(usage)) return undefined;
 	const models = Object.entries(usage).flatMap(([model, used]) =>
 		isObject(used)
 			? [
@@ -167,7 +166,86 @@ function usageOf(line: Record<string, unknown>): { readonly models?: readonly Mo
 				]
 			: []
 	);
-	return models.length === 0 ? {} : { models };
+	return models.length === 0 ? undefined : models;
+}
+
+// What a Session had spent when its last run ended, as that run's `result` line said.
+export interface SpentBefore {
+	readonly costUsd: number;
+	readonly models: readonly ModelUsage[];
+}
+
+const NOTHING_SPENT: SpentBefore = { costUsd: 0, models: [] };
+
+// What the Session whose Transcript is at `log` had spent, by the Transcript's last `result` line: nothing when it has none or cannot be read.
+export function spentBefore(log: string): SpentBefore {
+	let text: string;
+	try {
+		text = readFileSync(log, 'utf8');
+	} catch {
+		return NOTHING_SPENT;
+	}
+	const lines = text.split('\n');
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const raw = lines[i] ?? '';
+		if (!raw.includes('"result"')) continue;
+		let line: unknown;
+		try {
+			line = JSON.parse(raw);
+		} catch {
+			continue;
+		}
+		if (!isObject(line) || line.type !== 'result') continue;
+		return {
+			costUsd: count(line.total_cost_usd),
+			models: modelsOf(line.modelUsage) ?? []
+		};
+	}
+	return NOTHING_SPENT;
+}
+
+// a count without the float's dust, so a ledger line reads 0.04845, not 0.04845000000000001
+const tidy = (n: number) => Math.max(0, Math.round(n * 1e10) / 1e10);
+const minus = (a: number, b: number) => tidy(a - b);
+
+// Each model's usage less what it had used `before`; a model left with nothing is dropped.
+function usedSince(models: readonly ModelUsage[], before: readonly ModelUsage[]): ModelUsage[] {
+	return models.flatMap((now) => {
+		const was = before.find((b) => b.model === now.model);
+		if (was === undefined) return [now];
+		const own = {
+			model: now.model,
+			inputTokens: minus(now.inputTokens, was.inputTokens),
+			outputTokens: minus(now.outputTokens, was.outputTokens),
+			cacheReadTokens: minus(now.cacheReadTokens, was.cacheReadTokens),
+			cacheWriteTokens: minus(now.cacheWriteTokens, was.cacheWriteTokens),
+			costUsd: minus(now.costUsd, was.costUsd)
+		};
+		const used =
+			own.inputTokens + own.outputTokens + own.cacheReadTokens + own.cacheWriteTokens + own.costUsd;
+		return used === 0 ? [] : [own];
+	});
+}
+
+// What this run of the Session spent, by its `result` line. A run that resumes a Session (`before` given) reports in `total_cost_usd` and `modelUsage` the whole Session's spend so far, its earlier runs' too: its own is `model_usage_since_last_result`, where Claude Code gives it, else the whole less what the Session had spent `before`. A total below `before` is the run's own already, from a Claude Code that did not carry the Session's cost over.
+function ownSpend(
+	line: Record<string, unknown>,
+	before: SpentBefore | undefined
+): { readonly costUsd: number; readonly models?: readonly ModelUsage[] } {
+	const total = count(line.total_cost_usd);
+	const models = modelsOf(line.modelUsage);
+	const reported = models === undefined ? { costUsd: total } : { costUsd: total, models };
+	if (before === undefined) return reported;
+	const since = modelsOf(line.model_usage_since_last_result);
+	if (since !== undefined) {
+		return { costUsd: tidy(since.reduce((sum, m) => sum + m.costUsd, 0)), models: since };
+	}
+	if (total < before.costUsd) return reported;
+	const own = models === undefined ? [] : usedSince(models, before.models);
+	return {
+		costUsd: minus(total, before.costUsd),
+		...(own.length === 0 ? {} : { models: own })
+	};
 }
 
 // The tool calls a `result` line's `permission_denials` lists, one line each; none when the field is missing, not a list or empty.
@@ -203,8 +281,8 @@ const endedWith = (subtype: unknown): string =>
 		? `it ended with ${subtype}`
 		: NO_REASON;
 
-// What one stream-json line settles, or null while the session goes on.
-export function settle(line: unknown, allowApiKey: boolean): Settled | null {
+// What one stream-json line settles, or null while the session goes on. `before`, for a run that resumes a Session: what the Session had spent until then, which its `result` line counts again.
+export function settle(line: unknown, allowApiKey: boolean, before?: SpentBefore): Settled | null {
 	if (!isObject(line)) return null;
 	// a key in use bills per token, beside the person's plan, unless --use-api-key chose it
 	if (line.type === 'system' && line.subtype === 'init') {
@@ -223,8 +301,8 @@ export function settle(line: unknown, allowApiKey: boolean): Settled | null {
 		return line.error === 'authentication_failed' ? { kind: 'signed-out' } : null;
 	}
 	if (line.type !== 'result') return null;
-	const costUsd = typeof line.total_cost_usd === 'number' ? line.total_cost_usd : 0;
-	const facts = { ...usageOf(line), ...refusedOf(line) };
+	const { costUsd, ...usage } = ownSpend(line, before);
+	const facts = { ...usage, ...refusedOf(line) };
 	if (line.subtype === 'error_max_budget_usd') {
 		return { kind: 'stopped', costUsd, ...facts, why: 'it reached its budget', failure: 'budget' };
 	}
@@ -265,6 +343,8 @@ export const PASSING_LINE =
 // `command` is the seam a spec swaps for a stand-in.
 export function runSession(req: SessionRequest, command = 'claude'): Promise<SessionResult> {
 	mkdirSync(dirname(req.log), { recursive: true });
+	// read before this run adds to the Transcript
+	const before = req.resume === undefined ? undefined : spentBefore(req.log);
 	const log = createWriteStream(req.log, { flags: 'a' });
 	return new Promise((done) => {
 		const child = spawn(command, sessionArgs(req), {
@@ -322,7 +402,7 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			} catch {
 				return;
 			}
-			const now = settle(line, req.allowApiKey);
+			const now = settle(line, req.allowApiKey, before);
 			if (now === null) return;
 			// the result is not always the last line, so a session that settled is let finish
 			if (now.kind === 'done' || now.kind === 'stopped') settled = now;

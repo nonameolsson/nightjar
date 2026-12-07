@@ -45,8 +45,35 @@ describe('the plugin marketplace', () => {
 describe('the nightjar plugin', () => {
 	const skills = join('plugin', 'nightjar', 'skills');
 
-	it('holds the feature and setup skills', () => {
-		expect(readdirSync(skills).sort()).toEqual(['feature', 'setup']);
+	it('holds the diagnose, feature and setup skills', () => {
+		expect(readdirSync(skills).sort()).toEqual(['diagnose', 'feature', 'setup']);
+	});
+
+	describe('diagnose skill', () => {
+		const text = readFileSync(join(skills, 'diagnose', 'SKILL.md'), 'utf8');
+
+		it('runs the command, or asks for its file', () => {
+			expect(text).toContain('nightjar diagnose <id>');
+			expect(text).toContain('nightjar diagnose <id> --out case-file.md');
+		});
+
+		it('reads the Case file by its section headings', () => {
+			for (const heading of [
+				'Where it stands',
+				'Logbook',
+				'Last gate report',
+				'Refused calls',
+				'Failed Sessions',
+				'Faults',
+				'Cost',
+				'Worktree',
+				'Branch',
+				'Tracker',
+				'Pull request',
+				'Versions'
+			])
+				expect(text).toContain(`\`${heading}\``);
+		});
 	});
 
 	describe('setup skill', () => {
