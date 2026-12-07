@@ -59,7 +59,7 @@ declare var refreshDrawer: (() => void) | undefined;
 		fill();
 		// only a Feature the page reads from the Tracker has a spec and Tickets to fetch
 		const reads = button.dataset.read !== undefined;
-		content.innerHTML = reads ? '<p class="empty">loading from the Tracker</p>' : '';
+		swapIn(content, reads ? '<p class="empty">loading from the Tracker</p>' : '');
 		if (!dialog.open) dialog.showModal();
 		if (!reads) return;
 		// the id beside the title links to the Feature on the Tracker
@@ -71,7 +71,7 @@ declare var refreshDrawer: (() => void) | undefined;
 				cache: 'no-store'
 			});
 			const html = await answer.text();
-			if (n === reading) content.innerHTML = html;
+			if (n === reading) swapIn(content, html);
 		} catch {
 			if (n === reading) unreachable(id, href);
 		}

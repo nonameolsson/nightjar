@@ -459,6 +459,38 @@ describe('the panel script', () => {
 		window.close();
 	});
 
+	it("morphs the Tracker's answer into the panel, and the next Feature's over it", async () => {
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const doc = window.document;
+		doc.body.innerHTML = `<main id="panels"><button type="button" data-feature="1" data-read>Saved views</button><button type="button" data-feature="2" data-read>Exports</button></main><dialog id="feature"><button type="button" data-close>Close</button><div id="feature-top"></div><div id="feature-body"></div></dialog>`;
+		const answers: Record<string, string> = {
+			'1': '<h2 id="feature-title">Saved views</h2><p>spec</p>',
+			'2': '<h2 id="feature-title">Exports</h2><p>spec</p>'
+		};
+		const fetch = (url: string) =>
+			Promise.resolve({ text: () => Promise.resolve(answers[url.slice(-1)] ?? '') });
+		// as in the spec above, the morph and the drawer run as one script, with the page's Idiomorph on the window
+		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature', fetch });
+		window.eval(`${browserScript('morph')};${browserScript('feature')}`);
+		const open = (id: string) =>
+			(
+				doc.querySelector(`button[data-feature="${id}"]`) as unknown as { click: () => void }
+			).click();
+		const body = doc.getElementById('feature-body');
+		open('1');
+		await vi.waitFor(() => expect(body?.textContent).toContain('Saved views'));
+		(doc.querySelector('[data-close]') as unknown as { click: () => void }).click();
+		open('2');
+		expect(body?.textContent).toBe('loading from the Tracker');
+		await vi.waitFor(() => expect(body?.textContent).toContain('Exports'));
+		expect(body?.textContent).not.toContain('Saved views');
+		window.close();
+	});
+
 	it('says so in the panel, with a link to the Feature on the Tracker, when nightjar ui cannot be reached', async () => {
 		const p = page(() => Promise.reject(new Error('offline')));
 		p.fire('panels', 'click', { target: p.title });
