@@ -116,7 +116,7 @@ const SANDBOX = {
 	// else Claude Code may retry a failed command outside the sandbox
 	allowUnsandboxedCommands: false,
 	autoAllowBashIfSandboxed: false,
-	network: { allowedDomains: [] as string[] },
+	network: { allowedDomains: new Array<string>() },
 	// No allowWrite: Claude Code lets a sandboxed command write the worktree and the temp folder, and nothing else.
 	filesystem: { denyRead: CREDENTIAL_PATHS }
 };

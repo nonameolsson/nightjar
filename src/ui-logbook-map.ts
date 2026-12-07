@@ -80,8 +80,11 @@ const PART_NAME = {
 function partOfKey(key: string): { kind: PartKind; name: string } {
 	if (key.startsWith('ticket:')) return { kind: 'ticket', name: `Ticket #${key.slice(7)}` };
 	if (key.startsWith('step:')) return { kind: 'step', name: key.slice(5) };
-	const kind = key as Exclude<PartKind, 'ticket' | 'step'>;
-	return { kind, name: PART_NAME[kind] };
+	const kind = Object.keys(PART_NAME).find(
+		(k): k is keyof typeof PART_NAME => Object.hasOwn(PART_NAME, k) && k === key
+	);
+	// every key entryKey gives is a part's; one it does not know reads as a Step of that name
+	return kind === undefined ? { kind: 'step', name: key } : { kind, name: PART_NAME[kind] };
 }
 
 // Which part a decision is about; null for one that belongs where the build already is, as a Signal or a pause.

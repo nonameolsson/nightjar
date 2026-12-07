@@ -1,5 +1,6 @@
 // Retries a Session that failed for a passing reason: the worktree goes back to the commit before the try, and a new Session starts after a wait.
 import type { Failure } from './session.js';
+import type { ModelUsage } from './spend.js';
 
 // The wait before the second try and before the third.
 export const RETRY_WAITS_MS = [30_000, 120_000] as const;
@@ -19,8 +20,14 @@ export type Failed = Tried & {
 	readonly failure: Failure;
 };
 
+// a Session stopped while it waited for its next try, which ran no Session of its own
+interface Aborted extends Tried {
+	readonly kind: 'aborted';
+	readonly models?: readonly ModelUsage[];
+}
+
 const passing = (r: Tried): r is Failed =>
-	r.kind === 'failed' && (r as Partial<Failed>).failure === 'passing';
+	r.kind === 'failed' && 'failure' in r && r.failure === 'passing';
 
 export interface Retries<R extends Tried> {
 	// one Session: its budget, and which try it is (1 to TRIES)
@@ -45,7 +52,7 @@ export interface Retried<R extends Tried> {
 }
 
 // Runs the Session, and again after each wait while it fails as `passing`. After the last try the failure is the outcome, naming every try's reason.
-export async function retryPassing<R extends Tried>(r: Retries<R>): Promise<Retried<R>> {
+export async function retryPassing<R extends Tried>(r: Retries<R>): Promise<Retried<R | Aborted>> {
 	const whys: string[] = [];
 	let earlierUsd = 0;
 	for (let attempt = 1; ; attempt += 1) {
@@ -66,7 +73,7 @@ export async function retryPassing<R extends Tried>(r: Retries<R>): Promise<Retr
 		await r.sleep(wait, r.signal);
 		if (r.signal?.aborted === true) {
 			return {
-				outcome: { kind: 'aborted', sessionId: got.sessionId, costUsd: 0 } as unknown as R,
+				outcome: { kind: 'aborted', sessionId: got.sessionId, costUsd: 0 },
 				earlierUsd
 			};
 		}

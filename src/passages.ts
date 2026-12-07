@@ -252,9 +252,8 @@ function tokensOf(usage: Record<string, unknown> | undefined): Tokens | undefine
 // The time a tool's own result says it took, which Claude Code records for some tools only.
 function durationOf(toolResult: unknown): number | undefined {
 	if (typeof toolResult !== 'object' || toolResult === null) return undefined;
-	const r = toolResult as Record<string, unknown>;
 	for (const key of ['durationMs', 'totalDurationMs']) {
-		const value = r[key];
+		const value: unknown = key in toolResult ? Reflect.get(toolResult, key) : undefined;
 		if (typeof value === 'number' && value >= 0) return value;
 	}
 	return undefined;
@@ -303,7 +302,8 @@ function diffOf(tool: string, input: Record<string, unknown>): readonly CallDiff
 		if (got.success)
 			diff = [change(got.data.old_string, got.data.new_string, got.data.replace_all === true)];
 	} else if (tool === 'MultiEdit' && Array.isArray(input.edits)) {
-		for (const part of input.edits as unknown[]) {
+		const edits: readonly unknown[] = input.edits;
+		for (const part of edits) {
 			const got = EditPart.safeParse(part);
 			if (got.success)
 				diff.push(change(got.data.old_string, got.data.new_string, got.data.replace_all === true));
@@ -708,7 +708,7 @@ export function callField(call: ToolCall, key: string): string | null {
 	try {
 		const input: unknown = JSON.parse(call.input);
 		if (typeof input !== 'object' || input === null) return null;
-		const value = (input as Record<string, unknown>)[key];
+		const value: unknown = key in input ? Reflect.get(input, key) : undefined;
 		return typeof value === 'string' ? value : null;
 	} catch {
 		return null;

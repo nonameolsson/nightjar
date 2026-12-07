@@ -15,7 +15,7 @@ export type FleetAction = (typeof FLEET_ACTIONS)[number];
 export type SignalAction = Exclude<FleetAction, 'stop'>;
 
 export const isFleetAction = (name: string): name is FleetAction =>
-	(FLEET_ACTIONS as readonly string[]).includes(name);
+	FLEET_ACTIONS.some((action) => action === name);
 
 // The button's words, what the row says once the action went through, and what it says when it did not
 export const ACTION_WORDS: Readonly<

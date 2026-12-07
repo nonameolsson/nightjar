@@ -43,6 +43,12 @@ interface CheckSpec<F, O, N extends keyof F> {
 	readonly run: (found: Partial<F> & Pick<F, N>, o: O) => Promise<Passed<F>> | Passed<F>;
 }
 
+// Every need found, as the runner tells it: a need is found once it is not undefined.
+const hasAll = <F, N extends keyof F>(
+	found: Partial<F>,
+	needs: readonly N[]
+): found is Partial<F> & Pick<F, N> => needs.every((need) => found[need] !== undefined);
+
 // A maker of checks over the facts F and options O, whose `run` reads each fact it needs as found.
 export const checksOver =
 	<F, O>() =>
@@ -51,7 +57,11 @@ export const checksOver =
 		needs: spec.needs,
 		unmet: spec.unmet ?? null,
 		// the runner calls it only once every need is found
-		run: (found, o) => spec.run(found as Partial<F> & Pick<F, N>, o)
+		run: (found, o) => {
+			if (!hasAll(found, spec.needs))
+				throw new Error(`${spec.name} ran before its needs were found`);
+			return spec.run(found, o);
+		}
 	});
 
 export interface Report<F> {

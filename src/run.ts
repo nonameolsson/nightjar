@@ -284,7 +284,8 @@ function headerOf(root: string): { format: number; trackerAccount: TrackerAccoun
 // A written account is a name and an id that is a string or null; anything else is none, never a fault.
 function accountOf(value: unknown): TrackerAccount | null {
 	if (typeof value !== 'object' || value === null) return null;
-	const { name, id } = value as { name?: unknown; id?: unknown };
+	const name: unknown = 'name' in value ? value.name : undefined;
+	const id: unknown = 'id' in value ? value.id : undefined;
 	if (typeof name !== 'string' || name === '') return null;
 	return { name, id: typeof id === 'string' ? id : null };
 }

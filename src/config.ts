@@ -344,11 +344,13 @@ const Source = z
 			'Makes Features with nobody writing them: a schedule or a signed webhook, each from a template. nightjar intake runs it.'
 	});
 
+const RESERVED: readonly string[] = RESERVED_NAMES;
+
 const signalName = (fallback: string, what: string) =>
 	z
 		.string()
 		.regex(/\S/, 'a Signal name is empty')
-		.refine((name) => !(RESERVED_NAMES as readonly string[]).includes(name.trim().toLowerCase()), {
+		.refine((name) => !RESERVED.includes(name.trim().toLowerCase()), {
 			error: 'this is a triage role; Nightjar never reads or sets it'
 		})
 		.default(fallback)
@@ -813,7 +815,7 @@ function newerKeysLine(issues: readonly z.core.$ZodIssue[], version: string): st
 // A `nightjar` that is no plain X.Y.Z is left to the schema, which names the key.
 function tooOldLine(value: unknown, version: string): string | null {
 	if (typeof value !== 'object' || value === null) return null;
-	const needed = (value as Record<string, unknown>).nightjar;
+	const needed = 'nightjar' in value ? value.nightjar : undefined;
 	if (typeof needed !== 'string' || !RELEASE_VERSION.test(needed)) return null;
 	if (!isOlder(version, needed)) return null;
 	return `${CONFIG_FILE} needs Nightjar ${needed} or newer, and this is ${version}: upgrade it (npm i -g @nonameolsson/nightjar@latest, or npm ci where it is a dev dependency)`;

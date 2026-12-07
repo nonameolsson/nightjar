@@ -94,7 +94,8 @@ export function warningsOf(value: unknown): readonly LimitWarning[] {
 	if (!Array.isArray(value)) return [];
 	return value.flatMap((w: unknown) => {
 		if (typeof w !== 'object' || w === null) return [];
-		const { window, fill, resetsAt, readAt } = w as Record<string, unknown>;
+		const field = (key: string): unknown => (key in w ? Reflect.get(w, key) : undefined);
+		const [window, fill, resetsAt, readAt] = ['window', 'fill', 'resetsAt', 'readAt'].map(field);
 		if (typeof readAt !== 'string') return [];
 		return [
 			{
