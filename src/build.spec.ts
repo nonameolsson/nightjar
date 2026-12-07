@@ -5922,7 +5922,8 @@ describe('the Conflict fix in --watch', () => {
 		expect(ledger(world).find((e) => e.step === 'conflicts')).toMatchObject({
 			feature: '1',
 			ticket: null,
-			branch: BRANCH
+			branch: BRANCH,
+			end: 'done'
 		});
 	});
 
@@ -6253,6 +6254,10 @@ describe('the Conflict fix in --watch', () => {
 		expect(subjects(world)).toEqual(before);
 		expect(pushesOf(world)).toBe(1);
 		expect(conflictsLines(world)).toEqual([[expect.any(String), 1, 'conflicts 1 blocked']]);
+		// a blocked Session gave up, whatever its words say
+		expect(ledger(world).filter((e) => e.step === 'conflicts')).toMatchObject([
+			{ outcome: 'conflicts 1 blocked', end: 'gaveUp' }
+		]);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
 		expect(lastSaid(world)).toContain(
 			'Conflict fix 1 gave up: the Session is blocked: Both sides renamed it.'
@@ -6914,6 +6919,10 @@ describe('a Feedback round on the draft pull request', () => {
 					left: [{ id, why: 'stopped by a person' }]
 				}
 			]);
+			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
+				{ end: 'paused' },
+				{ outcome: 'stopped by a person', end: 'stopped' }
+			]);
 			// neither round changed a file, so neither kept an attempt branch
 			expect(loggedOf(world, 'thrownAway')).toEqual([]);
 		});
@@ -7166,6 +7175,9 @@ describe('a Feedback round on the draft pull request', () => {
 			expect(seen.at(-1)).toBe(
 				`**Pull request**: Feedback round on #${String(pull.id)} answered 1 of 2 replies; 1 left unanswered, listed in the pull request.`
 			);
+			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
+				{ outcome: 'answered 1 of 2', end: 'done' }
+			]);
 		});
 
 		it('says why a round that answered nothing was thrown away, as its comment does', async () => {
@@ -7188,6 +7200,10 @@ describe('a Feedback round on the draft pull request', () => {
 				'**Waiting on you**: Nightjar could not answer the feedback on its pull request: it reports itself blocked: the reviewers disagree.'
 			);
 			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(seen.at(-1));
+			// a blocked Session gave up, whatever its words say
+			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
+				{ outcome: 'blocked', end: 'gaveUp' }
+			]);
 		});
 	});
 
@@ -7829,6 +7845,7 @@ describe('a Review round', () => {
 			['session-5', 2, 'fixed'],
 			['session-5', 1, 'round 1']
 		]);
+		expect(rows.map((e) => e.end)).toEqual(['done', 'done']);
 		// two builds, two Reviews, the round and its fix round
 		expect(world.spend.today(NOW)).toBe(day + 6 + 1 + 3);
 		expect(newest(world)).toContain('Escaped once.\n\nFixed the lint.');
@@ -7850,7 +7867,10 @@ describe('a Review round', () => {
 		expect(world.trees.sides.has('factory/1-one-escape-attempt-review')).toBe(true);
 		expect(left(world)).toEqual([]);
 		expect(world.host.pulls).toHaveLength(1);
-		expect(ledger(world).filter((e) => e.step === 'reviewRound')).toHaveLength(1);
+		// a blocked Session gave up, whatever its words say
+		expect(ledger(world).filter((e) => e.step === 'reviewRound')).toMatchObject([
+			{ outcome: 'blocked', end: 'gaveUp' }
+		]);
 	});
 
 	it("pauses before a round once the day's spend has reached the limit, gives the Go back, and still opens the draft", async () => {
