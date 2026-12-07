@@ -1017,6 +1017,15 @@ if (
 	});
 	session('272', '1', 12, 1.2);
 	building(11, { kind: 'ticketBuilt', commit: 'a1b2c3d', ticket: '1' });
+	// its Workflow's Step after each Ticket, done on the first, which the card marks done
+	building(11, {
+		kind: 'stepVerdict',
+		workflow: 'default',
+		step: 'lint-fix',
+		verdict: 'done',
+		left: [],
+		ticket: '1'
+	});
 	building(11, { kind: 'ticketStarted', ticket: '3' });
 	const reviewing = scenario === 'review-round';
 	// a Conflict fix works on the pull request, so it has no Ticket either
@@ -1036,7 +1045,7 @@ if (
 		featureStartedAt: ago(20),
 		// its Workflow, whose Steps the card names under its Steps bar
 		workflow: {
-			name: 'design',
+			name: 'default',
 			steps: [
 				{ name: 'lint-fix', point: 'afterEachTicket' },
 				{ name: 'critique', point: 'afterAllTickets' },
@@ -1074,7 +1083,7 @@ if (
 			rounds: 1,
 			session: 'dev-2',
 			workflow: {
-				name: 'default',
+				name: 'docs',
 				steps: [
 					{ name: 'changelog', point: 'afterEachTicket' },
 					{ name: 'docs-check', point: 'afterAllTickets' }

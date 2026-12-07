@@ -6898,7 +6898,7 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '7')).not.toContain('segname');
 	});
 
-	it("names the Feature's Workflow and its Steps at their points under the bar, the Step whose round runs said to be now", () => {
+	it("names the Feature's Workflow and its Steps at their points under the bar, each marked as its Logbook says it ended, the running one said to be now", () => {
 		const workflow = {
 			name: 'design',
 			steps: [
@@ -6907,36 +6907,69 @@ describe('nightjar ui Steps bar', () => {
 				{ name: 'polish', point: 'afterAllTickets' as const }
 			]
 		};
-		const doing = (step: 'build' | 'step') =>
+		const verdict = (step: string, v: 'done' | 'unmet' | 'undone', ticket?: string) =>
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '272',
+				kind: 'stepVerdict',
+				workflow: 'design',
+				step,
+				verdict: v,
+				left: [],
+				...(ticket === undefined ? {} : { ticket })
+			});
+		const doing = (step: 'build' | 'step', stepName?: string) =>
 			status().doing({
 				kind: 'building',
 				feature: '272',
 				title: 'Custom views',
-				ticket: '2',
+				ticket: step === 'step' && stepName !== 'lint' ? null : '2',
 				step,
-				...(step === 'step' ? { stepName: 'lint' } : {}),
+				...(stepName === undefined ? {} : { stepName }),
 				round: 1,
 				rounds: 1,
 				session: null,
 				startedAt: at.toISOString(),
 				workflow,
-				tickets: [{ id: '2', title: 'Views list', state: 'building' }]
+				tickets: [
+					{ id: '1', title: 'Models', state: 'built' },
+					{ id: '2', title: 'Views list', state: 'building' }
+				]
 			});
+		const item = (state: string, name: string, said: string) =>
+			`<li class="wf-${state}" title="${name}: ${said}">`;
 		doing('build');
 		let card = cardOf(panels(), '272');
 		expect(card).toContain('<dl class="wfsteps"><dt>Workflow</dt><dd>design</dd>');
-		expect(card).toContain('<dt>After each Ticket</dt><dd><span class="wfname">lint</span></dd>');
 		expect(card).toContain(
-			'<dt>After all Tickets</dt><dd><span class="wfname">critique</span><span aria-hidden="true"> · </span><span class="sr">, </span><span class="wfname">polish</span></dd>'
+			'<dt>After each Ticket</dt><dd><ul>' + item('neutral', 'lint', 'not run yet')
 		);
-		expect(card).not.toContain('wfnow');
-		doing('step');
+		expect(card).toContain(
+			'<dt>After all Tickets</dt><dd><ul>' + item('neutral', 'critique', 'not run yet')
+		);
+		// a Step after each Ticket counts the Tickets it is done on, from the Logbook
+		verdict('lint', 'done', '1');
 		card = cardOf(panels(), '272');
-		expect(card).toContain(
-			'<span class="wfnow"><span class="wfname">lint</span> <span class="segnow">now</span></span>'
-		);
+		expect(card).toContain(item('done', 'lint', 'done on 1 of 2 Tickets'));
+		expect(card).toContain('<small aria-hidden="true">1 of 2</small>');
+		// its round on the next Ticket runs now
+		doing('step', 'lint');
+		card = cardOf(panels(), '272');
+		expect(card).toContain(item('live', 'lint', 'running now, done on 1 of 2 Tickets'));
+		expect(card).toContain('<span class="segnow" aria-hidden="true">now</span>');
 		// the card says which Step runs on its Ticket, by name, and no round of a one-round Step
 		expect(card).toContain('<p class="ticket-now">Now: Step lint</p>');
+		// a Step after all Tickets: done, then one that ended not done
+		verdict('lint', 'done', '2');
+		verdict('critique', 'done');
+		verdict('polish', 'unmet');
+		doing('step', 'polish');
+		card = cardOf(panels(), '272');
+		expect(card).toContain(item('done', 'lint', 'done on 2 of 2 Tickets'));
+		expect(card).toContain(item('done', 'critique', 'done'));
+		expect(card).toContain(item('live', 'polish', 'running now'));
+		doing('build');
+		expect(cardOf(panels(), '272')).toContain(item('failed', 'polish', 'its condition unmet'));
 		// a Feature with no Workflow names none
 		status().doing({
 			kind: 'building',

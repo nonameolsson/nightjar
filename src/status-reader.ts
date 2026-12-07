@@ -66,6 +66,26 @@ export interface BuildView {
 	// the same cost by stage and by model, and how each stage is going; absent in a hand-made view
 	readonly cost?: BuildCost;
 	readonly stages?: readonly BuildStage[];
+	// how each Step of its Workflow last ended on each Ticket, from its Logbook; absent with no Workflow, and in a hand-made view
+	readonly stepsEnded?: readonly StepEnded[];
+}
+
+// How a Step last ended on a Ticket, or after all Tickets (`ticket` null)
+export interface StepEnded {
+	readonly step: string;
+	readonly ticket: ItemId | null;
+	readonly verdict: 'done' | 'unmet' | 'undone';
+}
+
+// The last verdict of each of a Workflow's Steps on each Ticket, from the Feature's Logbook. Every run of the Feature counts, as a Step done in a run before stays done on the branch and is not run again.
+export function stepsEndedIn(entries: readonly LogbookEntry[], workflow: string): StepEnded[] {
+	const last = new Map<string, StepEnded>();
+	for (const e of entries) {
+		if (e.kind !== 'stepVerdict' || e.workflow !== workflow) continue;
+		const ticket = e.ticket ?? null;
+		last.set(`${e.step} ${ticket ?? ''}`, { step: e.step, ticket, verdict: e.verdict });
+	}
+	return [...last.values()];
 }
 
 export interface FactoryView {
@@ -234,6 +254,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	// an older file's `doing` is its one build
 	const busy = status === null ? [] : buildsOf(status);
 	const never = stagesNeverRun(root);
+	const books = everyLogbook(root);
 	const builds = busy.map((build): BuildView => {
 		// a session recorded the moment the build starts is its own
 		const lines = linesOnFeature(spent, build.feature, Date.parse(featureStart(build)) - 1, null);
@@ -249,13 +270,17 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 				end: 'building',
 				running: runningStage(build),
 				neverRun: never(build.feature, null)
-			})
+			}),
+			...(build.workflow === undefined
+				? {}
+				: {
+						stepsEnded: stepsEndedIn(books.get(build.feature) ?? [], build.workflow.name)
+					})
 		};
 	});
 	const done = (status?.recent ?? []).filter(isDone);
 	// the oldest build's, which an older reader follows
 	const oldest = builds[0];
-	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
 	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const unended = unendedIn(books, status, alive);

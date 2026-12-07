@@ -569,13 +569,20 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .segname { color: var(--muted); font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
 .stepsbar.named li.running .segname { color: var(--blue-ink); font-weight: 500; }
 .segnow { margin-left: 4px; }
-/* the Feature's Workflow under its Steps bar: its name and its Steps at each point, the running one in Blue Ink */
-.wfsteps { color: var(--muted); column-gap: 10px; display: grid; font-size: 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 8px 0 0; row-gap: 2px; }
+/* the Feature's Workflow under its Steps bar: its name and its Steps at each point, each led by the Logbook's mark of how it stands, the running one in Blue Ink */
+.wfsteps { color: var(--muted); column-gap: 10px; display: grid; font-size: 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 8px 0 0; row-gap: 4px; }
 .wfsteps dt { color: var(--muted); }
-.wfsteps dd { color: var(--ink); margin: 0; overflow-wrap: normal; }
-.wfname { white-space: nowrap; }
-.wfnow .segnow { margin-left: 0; }
-.wfsteps .wfnow { color: var(--blue-ink); font-weight: 500; }
+.wfsteps dd { color: var(--ink); margin: 0; min-width: 0; overflow-wrap: normal; }
+.wfsteps ul { display: flex; flex-wrap: wrap; gap: 2px 12px; list-style: none; margin: 0; padding: 0; }
+.wfsteps li { align-items: center; display: inline-flex; flex-wrap: wrap; gap: 0 5px; min-width: 0; }
+.wfsteps .wfname { align-items: center; display: inline-flex; gap: 5px; white-space: nowrap; }
+.wfsteps li .wf-mark { height: 12px; width: 12px; }
+.wfsteps li small { color: var(--muted); font-size: 11.5px; }
+.wfsteps li.wf-live { color: var(--blue-ink); font-weight: 500; }
+.wfsteps li.wf-live .segnow { margin-left: 0; }
+/* on a narrow card, as in a Board column, each point's words stand over its Steps */
+.entry .eggcell { container-type: inline-size; }
+@container (max-width: 260px) { .wfsteps { grid-template-columns: minmax(0, 1fr); } .wfsteps dd + dt { margin-top: 4px; } }
 .seg { border-radius: 2px; display: inline-block; flex: none; height: 8px; width: 18px; }
 .seg.passed { background: var(--built); }
 .seg.retried { background: repeating-linear-gradient(135deg, var(--built) 0 2px, transparent 2px 4px); border: 1px solid var(--built); }

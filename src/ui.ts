@@ -68,7 +68,8 @@ import {
 	unendedRuns,
 	type BuildView,
 	type Completed,
-	type FactoryView
+	type FactoryView,
+	type StepEnded
 } from './status-reader.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
@@ -161,6 +162,7 @@ import {
 	aboutCard,
 	partsOf,
 	runCard,
+	stateIcon,
 	standingLine,
 	standingOf as partStandingOf,
 	type EntriesHtml
@@ -815,6 +817,8 @@ interface BuildingCard extends FeatureCard {
 	readonly cost?: BuildCost;
 	// the run is paused and this Session runs on to its end
 	readonly finishing: boolean;
+	// how each Step of its Workflow last ended on each Ticket
+	readonly stepsEnded?: readonly StepEnded[];
 }
 interface Progress {
 	readonly built: number;
@@ -1158,7 +1162,7 @@ function features(
 	// when the page reads the Tracker, every title opens a drawer that also reads the Feature's spec and Tickets
 	const opens = lists.known && lists.opens ? { opens: true as const } : {};
 	let building = (on ? buildViews(view) : []).map(
-		({ build: doing, tail, costUsd, cost, stages }) => {
+		({ build: doing, tail, costUsd, cost, stages, stepsEnded }) => {
 			const tickets = doing.tickets ?? [];
 			const card: BuildingCard = {
 				state: 'building',
@@ -1183,6 +1187,7 @@ function features(
 				tail,
 				costUsd,
 				...(cost === undefined ? {} : { cost }),
+				...(stepsEnded === undefined ? {} : { stepsEnded }),
 				finishing
 			};
 			return card;
@@ -1688,7 +1693,7 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 		'',
 		waitingTicketsHtml(card, links),
 		'',
-		workflowSteps(doing)
+		workflowSteps(doing, card.stepsEnded ?? [])
 	);
 }
 
@@ -1697,23 +1702,70 @@ const POINT_TEXT = {
 	afterAllTickets: 'After all Tickets'
 } as const;
 
-// The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, the one whose round runs now in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
-function workflowSteps(doing: Building): Html {
+// How one Step stands on a building card: running now, done, ended not done, or not run yet, with its words for a screen reader and a tooltip
+interface StepStands {
+	readonly state: 'live' | 'done' | 'failed' | 'neutral';
+	readonly said: string;
+	// for a Step after each Ticket, on how many of the Feature's Tickets it is done
+	readonly count?: string;
+}
+
+const MISSED_TEXT = { unmet: 'its condition unmet', undone: 'not done' } as const;
+
+function stepStands(
+	step: NonNullable<Building['workflow']>['steps'][number],
+	doing: Building,
+	ended: readonly StepEnded[]
+): StepStands {
+	const mine = ended.filter((e) => e.step === step.name);
+	const missed = mine.find((e) => e.verdict !== 'done');
+	const running = doing.step === 'step' && doing.stepName === step.name;
+	if (step.point === 'afterAllTickets') {
+		const last = mine.find((e) => e.ticket === null);
+		if (running) return { state: 'live', said: 'running now' };
+		if (last === undefined) return { state: 'neutral', said: 'not run yet' };
+		return last.verdict === 'done'
+			? { state: 'done', said: 'done' }
+			: { state: 'failed', said: MISSED_TEXT[last.verdict] };
+	}
+	const total = doing.tickets?.length ?? 0;
+	const done = mine.filter((e) => e.verdict === 'done' && e.ticket !== null).length;
+	const count = total === 0 || done === 0 ? undefined : `${String(done)} of ${String(total)}`;
+	const on = count === undefined ? '' : `, done on ${count} Tickets`;
+	if (running)
+		return { state: 'live', said: `running now${on}`, ...(count === undefined ? {} : { count }) };
+	if (missed !== undefined)
+		return {
+			state: 'failed',
+			said: `${MISSED_TEXT[missed.verdict as 'unmet' | 'undone']} on ${idText(missed.ticket ?? '')}${on}`,
+			...(count === undefined ? {} : { count })
+		};
+	if (count === undefined) return { state: 'neutral', said: 'not run yet' };
+	return { state: 'done', said: `done on ${count} Tickets`, count };
+}
+
+// The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, each led by a mark of how it stands, the Logbook's own (a filled disc done, a half-filled ring running, a ring with a cross ended not done, a small dot not run yet). A Step after each Ticket counts the Tickets it is done on; the one whose round runs is in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
+function workflowSteps(doing: Building, ended: readonly StepEnded[]): Html {
 	const workflow = doing.workflow;
 	if (workflow === undefined) return html``;
-	const running = doing.step === 'step' ? doing.stepName : undefined;
 	const at = (point: keyof typeof POINT_TEXT): Html => {
 		const steps = workflow.steps.filter((s) => s.point === point);
 		if (steps.length === 0) return html``;
-		const names = joinHtml(
-			steps.map((s) =>
-				s.name === running
-					? html`<span class="wfnow"><span class="wfname">${escape(s.name)}</span> <span class="segnow">now</span></span>`
-					: html`<span class="wfname">${escape(s.name)}</span>`
-			),
-			html`<span aria-hidden="true"> · </span><span class="sr">, </span>`
+		const items = joinHtml(
+			steps.map((s) => {
+				const stands = stepStands(s, doing, ended);
+				const now =
+					stands.state === 'live'
+						? html` <span class="segnow" aria-hidden="true">now</span>`
+						: html``;
+				const count =
+					stands.count === undefined
+						? html``
+						: html` <small aria-hidden="true">${escape(stands.count)}</small>`;
+				return html`<li class="wf-${stands.state}" title="${escape(s.name)}: ${escape(stands.said)}"><span class="wfname">${stateIcon(stands.state)}${escape(s.name)}</span>${now}${count}<span class="sr">: ${escape(stands.said)}</span></li>`;
+			})
 		);
-		return html`<dt>${POINT_TEXT[point]}</dt><dd>${names}</dd>`;
+		return html`<dt>${POINT_TEXT[point]}</dt><dd><ul>${items}</ul></dd>`;
 	};
 	return html`<dl class="wfsteps"><dt>Workflow</dt><dd>${escape(workflow.name)}</dd>${at('afterEachTicket')}${at('afterAllTickets')}</dl>`;
 }
