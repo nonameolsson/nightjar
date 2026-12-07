@@ -38,15 +38,7 @@ import {
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import {
-	escape,
-	html,
-	joinHtml,
-	scriptElement,
-	splitHtml,
-	type Html,
-	type Script
-} from './html.js';
+import { escape, html, joinHtml, scriptElement, splitHtml, type Html } from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
@@ -190,7 +182,13 @@ import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
-import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
+import {
+	browserScript,
+	joinScripts,
+	MORPH_SCRIPT,
+	serverValues,
+	type Script
+} from './browser-script.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
