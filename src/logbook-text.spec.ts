@@ -223,6 +223,17 @@ describe('decisionText', () => {
 				'Review Spec axis approved: Fine.'
 			],
 			[{ kind: 'reviewSkipped', axis: 'standards' }, `Review Standards axis ${SKIPPED_TEXT}`],
+			[{ kind: 'capture', taken: 3, notTaken: 1 }, 'Capture took 3 screenshots, 1 not taken'],
+			[
+				{
+					kind: 'capture',
+					taken: 0,
+					notTaken: 0,
+					skipped: true,
+					why: 'no file the Feature changes matches capture.changed (src/ui/**)'
+				},
+				'Capture skipped: no file the Feature changes matches capture.changed (src/ui/**)'
+			],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[
 				{

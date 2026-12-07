@@ -77,7 +77,7 @@ export function findBrowser(
 export const SHOT_MS = 30_000;
 const TAIL = 500;
 
-const NO_BROWSER =
+export const NO_BROWSER =
 	'no Chrome or Chromium was found: set CHROME_PATH, or put google-chrome or chromium on the PATH';
 
 export interface CaptureOptions {

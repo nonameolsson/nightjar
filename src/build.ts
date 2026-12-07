@@ -83,6 +83,8 @@ import {
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
+import { findBrowser, type Capture, type Shot } from './capture.js';
+import { evidenceSection, takeEvidence } from './evidence.js';
 import type { Failure } from './session.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
@@ -168,6 +170,7 @@ import {
 	DIFF_CHARS,
 	chooseWorkflow,
 	openWorkflow,
+	servePort,
 	type FixEnd,
 	type FixWork,
 	type Halt,
@@ -254,6 +257,8 @@ export interface Deps {
 	readonly runSetup: RunCheck;
 	// starts a Workflow's serve command
 	readonly serve: Serve;
+	// takes the screenshots of a Workflow's capture in the browser findBrowser found, while serve runs
+	readonly capture: Capture;
 	// records each Session's cost and answers for the caps
 	readonly spend: Spend;
 	// each Feature's Logbook, where every decision between its Sessions is written
@@ -2282,6 +2287,28 @@ class FeatureRun {
 		this.deps.status.doing(this.shown);
 	}
 
+	// The Workflow's capture of the Feature's pages, when it has one: the screenshots taken and not taken, none when it has no capture or skipped it. Advisory: it changes no Signal and posts no comment.
+	private async captureEvidence(): Promise<readonly Shot[]> {
+		const flow = this.workflow?.workflow;
+		if (flow?.capture === undefined || flow.serve === undefined) return [];
+		const { deps, setup } = this;
+		const evidence = await takeEvidence({
+			capture: deps.capture,
+			serve: deps.serve,
+			say: deps.say,
+			note: this.note,
+			feature: this.feature.id,
+			command: flow.serve,
+			config: flow.capture,
+			folder: this.tree.at.folder,
+			env: envOf(setup),
+			port: servePort(setup.portEnv),
+			browser: findBrowser(setup.env),
+			files: () => this.tree.branchFiles()
+		});
+		return evidence?.kind === 'captured' ? evidence.shots : [];
+	}
+
 	private async finish(last: Step): Promise<FeatureOutcome> {
 		const { tracker, codeHost } = this.deps;
 		const id = this.feature.id;
@@ -2331,6 +2358,9 @@ class FeatureRun {
 					}
 				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
+		// the Evidence, on the conditions a Review round runs on, before the Review's first Session
+		const shots =
+			left.length === 0 && red === null && paused === null ? await this.captureEvidence() : [];
 		let review: Review | 'off' | null = 'off';
 		let open: ReviewLeftOpen | null = null;
 		let declined: readonly Declined[] = [];
@@ -2431,6 +2461,7 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
+			evidence: shots,
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
@@ -4697,6 +4728,8 @@ function pullBody(p: {
 	feedback: string | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
+	// the screenshots the build's capture took and did not take; none when it ran no capture
+	evidence: readonly Shot[];
 	// each Ticket built more than once, with its Takes and the winner
 	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
@@ -4746,6 +4779,8 @@ function pullBody(p: {
 		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
 		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
 	}
+	const evidence = evidenceSection(p.evidence);
+	if (evidence !== null) parts.push(evidence);
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);

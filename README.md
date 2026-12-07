@@ -396,6 +396,8 @@ A Workflow with `serve` can also have `capture`, for **Evidence**: screenshots o
 | `capture.viewports` | The screen sizes each page is captured at, each a `name` (lowercase letters, digits and `-`) and a `width` and `height` from 200 to 4000. Left out: `desktop` (1280×800) and `phone` (390×844). |
 | `capture.changed` | Globs relative to the repo's root naming the files of the app's UI, such as `["src/ui/**", "src/**/*.css"]`: Nightjar captures only when the Feature's branch changes one. Left out, every build captures; an empty list is refused. |
 
+The capture runs once per build, after the Steps that run after all Tickets and before the Review, and only on a complete Feature: every Ticket built, the check green and the run not paused. Nightjar starts `serve` on the first reserved port, takes each page at each viewport into `.factory/evidence/` in the Feature's worktree (never committed), and stops `serve` after the last screenshot. The draft pull request gets an `## Evidence` section with a line per page and, under it, a line per viewport: the file's name, or `not taken:` and why, such as no browser found, a `serve` that failed, or a page that took more than 30 seconds. When `capture.changed` matches no file the branch changes, nothing is served or taken, the draft has no Evidence section, and the terminal and the Logbook say which globs nothing matched. The Logbook's `capture` entry counts the screenshots taken and not taken.
+
 Every Session runs its commands in Claude Code's sandbox with no network (see [Limits](#limits)); `localNetwork` opens localhost to a Step, and nothing else. What it holds depends on the machine:
 
 | Machine | What `localNetwork` does |

@@ -135,7 +135,8 @@ printf 'PNG' > "$shot"
 	});
 
 	it('gives a reason for a page that hangs, fails or writes nothing, and still takes the rest', async () => {
-		const shots = await capturing({ timeoutMs: 500, asRoot: false })({
+		// long enough for a shell to start on a machine busy with the whole check; only /hang waits it out
+		const shots = await capturing({ timeoutMs: 5000, asRoot: false })({
 			browser: browser(),
 			port: 4321,
 			paths: ['/hang', '/fail', '/blank', '/ok'],
@@ -144,7 +145,7 @@ printf 'PNG' > "$shot"
 		});
 		expect(shots.map((shot) => shot.path)).toEqual(['/hang', '/fail', '/blank', '/ok']);
 		const [hang, fail, blank, ok] = shots.map(whyOf);
-		expect(hang).toContain('more than 0.5 seconds');
+		expect(hang).toContain('more than 5 seconds');
 		expect(fail).toMatch(/exited with code 3\nit broke/);
 		expect(blank).toBe('the browser wrote no screenshot');
 		expect(ok).toBe('');

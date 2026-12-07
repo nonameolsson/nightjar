@@ -204,6 +204,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				? { line }
 				: { line, more: { label: 'Left', text: entry.left.join('\n') } };
 		}
+		case 'capture':
+			return {
+				line:
+					entry.skipped === true
+						? `Capture skipped${why(entry.why)}`
+						: `Capture took ${count(entry.taken, 'screenshot')}, ${String(entry.notTaken)} not taken`
+			};
 		case 'preflight':
 			return {
 				line:

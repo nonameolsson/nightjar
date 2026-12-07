@@ -68,6 +68,7 @@ import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
 import { startServe } from './serve.js';
+import { capture } from './capture.js';
 import { readTrackerAccount } from './tracker-account.js';
 import { readStatus, StatusFile, statusPath, type Named } from './status.js';
 import { pidAlive } from './status-reader.js';
@@ -371,6 +372,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
 			runSetup: runCheck,
 			serve: startServe,
+			capture,
 			spend,
 			// written on a terminal or not, as the ledger is
 			logbook: fileLogbook(parts.root),
