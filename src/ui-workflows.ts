@@ -11,7 +11,7 @@ import {
 	type Config
 } from './config.js';
 import { AUTOMATIC_ROUNDS } from './feedback-round.js';
-import { escape, html, joinHtml, trusted, type Html } from './html.js';
+import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';
@@ -949,7 +949,7 @@ export async function workflowMain(
 			loopHtml(map),
 			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
 			html`</div>`,
-			html`<script>${trusted(MAP_SCRIPT)}</script>`
+			scriptElement(MAP_SCRIPT)
 		])
 	};
 }
