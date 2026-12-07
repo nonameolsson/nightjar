@@ -687,7 +687,7 @@ export function aboutCard(
 	book: LogbookView,
 	stamp: (at: string) => Html,
 	building = false,
-	// the Workflow's Steps and how each stands, while the Feature builds
+	// the Workflow's Steps and how each stands: now, while the Feature builds, else when its last build ended
 	steps: Html | '' = ''
 ): Html {
 	const sessions = sessionsOfItems(book.items);

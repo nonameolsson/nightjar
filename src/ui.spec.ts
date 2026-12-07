@@ -17,7 +17,7 @@ import { ownLogin } from './fakes/login.js';
 import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
-import { fileLogbook, type Decision, type Place } from './logbook.js';
+import { fileLogbook, type Decision, type LogbookEntry, type Place } from './logbook.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -7014,6 +7014,54 @@ describe('nightjar ui Steps bar', () => {
 		});
 		expect(cardOf(panels(), '272')).not.toContain('wfsteps');
 		expect(panels()).not.toContain('wflist');
+	});
+
+	it("lists a finished build's Workflow Steps on its Logbook page as they stood when it ended, from the Steps its start recorded or, before builds recorded them, from its verdicts", () => {
+		const write = (entry: Record<string, unknown>) =>
+			fileLogbook(root).write({ at: at.toISOString(), feature: '31', ...entry } as LogbookEntry);
+		const started = (steps?: { name: string; point: 'afterEachTicket' | 'afterAllTickets' }[]) =>
+			write({
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'factory/31-a',
+				workflow: 'design',
+				...(steps === undefined ? {} : { steps })
+			});
+		const verdict = (step: string, v: 'done' | 'unmet', ticket?: string) =>
+			write({
+				kind: 'stepVerdict',
+				workflow: 'design',
+				step,
+				verdict: v,
+				left: [],
+				...(ticket === undefined ? {} : { ticket })
+			});
+		const page = () =>
+			logbookPage(readLogbook(root, '31'), readFactory(root, { alive: () => true, now: () => at }));
+		started();
+		write({ kind: 'ticketBuilt', commit: 'abc1234', ticket: '1' });
+		verdict('lint', 'done', '1');
+		write({ kind: 'ticketBuilt', commit: 'def5678', ticket: '2' });
+		verdict('critique', 'unmet');
+		// an entry from before builds named their Steps: the Steps its verdicts name
+		let book = page();
+		expect(book).toContain('<h3>Steps</h3><ol class="steps wflist">');
+		expect(book).toContain('lint <small>after each Ticket · done on 1 of 2 Tickets</small>');
+		expect(book).toContain('critique <small>after all Tickets · its condition unmet</small>');
+		expect(book).not.toContain('polish');
+		// a build that named its Steps lists every one, a Step it never ran said not to have run
+		started([
+			{ name: 'lint', point: 'afterEachTicket' },
+			{ name: 'critique', point: 'afterAllTickets' },
+			{ name: 'polish', point: 'afterAllTickets' }
+		]);
+		book = page();
+		expect(book).toContain('lint <small>after each Ticket · done on 1 of 2 Tickets</small>');
+		expect(book).toContain('polish <small>after all Tickets · not run</small>');
+		expect(book).not.toContain('running now');
+		// a build with no Workflow lists no Steps
+		write({ kind: 'buildStarted', by: 'go', branch: 'factory/31-a', workflow: null });
+		expect(page()).not.toContain('<h3>Steps</h3>');
 	});
 
 	it('shows the Preflight first on the build it ran in, naming its answer and cost, or that it gave none and the build went on', () => {

@@ -737,7 +737,10 @@ async function startFeature(
 		branch,
 		// the branch its own is cut from, which the Fleet shows beside the Build
 		base: base !== null && 'branch' in base ? base.branch : setup.baseBranch,
-		workflow: chosen.kind === 'workflow' ? chosen.name : null
+		workflow: chosen.kind === 'workflow' ? chosen.name : null,
+		...(chosen.kind === 'workflow'
+			? { steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point })) }
+			: {})
 	});
 	await signals.on('working');
 	await signals.off('go');
