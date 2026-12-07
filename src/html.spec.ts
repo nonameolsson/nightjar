@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { escape, html, joinHtml, splitHtml, trusted, type Html } from './html.js';
+import { serverValues } from './browser-script.js';
+import { escape, html, joinHtml, scriptElement, splitHtml, type Html } from './html.js';
 
 describe('html', () => {
 	it('joins its parts as a template literal does, a number as its digits', () => {
@@ -15,13 +16,12 @@ describe('html', () => {
 		expect(html`${[html`x`, [html`y`, [3]]]}`).toBe('xy3');
 	});
 
-	it('takes no text: a string from outside the program is a type error until escaped or named as markup', () => {
+	it('takes no text: a string from outside the program is a type error until escaped', () => {
 		const title: string = 'CSV <export>';
 		// @ts-expect-error -- text must go through escape
 		const unsafe = html`<b>${title}</b>`;
 		expect(unsafe).toBe('<b>CSV <export></b>');
 		expect(html`<b>${escape(title)}</b>`).toBe('<b>CSV &#60;export&#62;</b>');
-		expect(html`<i>${trusted('<svg/>')}</i>`).toBe('<i><svg/></i>');
 	});
 
 	it('takes a string the program wrote itself: a literal, or a union of literals such as a class name', () => {
@@ -69,5 +69,25 @@ describe('splitHtml', () => {
 		const pieces: Html[] = splitHtml(html`<b>1</b><!--m--><i>2</i>`, html`<!--m-->`);
 		expect(pieces).toEqual(['<b>1</b>', '<i>2</i>']);
 		expect(splitHtml(html`<b>1</b>`, html`<!--m-->`)).toEqual(['<b>1</b>']);
+	});
+});
+
+describe('scriptElement', () => {
+	it('inlines a script in an element of its own, and nothing in it can end the element early', () => {
+		const js = serverValues({ a: '</script><b>', b: '</SCRIPT >' });
+		expect(scriptElement(js)).toBe(
+			'<script>const a = "<\\/script><b>";\nconst b = "<\\/SCRIPT >";\n</script>'
+		);
+		expect(scriptElement(serverValues({ less: 'a < b' }))).toBe(
+			'<script>const less = "a < b";\n</script>'
+		);
+	});
+
+	it('takes no text: only src/browser-script.ts makes a Script', () => {
+		const text: string = 'alert(1)';
+		// never run: the call is here for the type checker, which refuses it
+		// @ts-expect-error -- a string is not a Script
+		const refused = () => scriptElement(text);
+		expect(refused).toBeTypeOf('function');
 	});
 });

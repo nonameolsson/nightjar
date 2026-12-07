@@ -2,7 +2,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
-import { liveUsd } from './live-cost.js';
+import { forgetLogsExcept, liveUsd } from './live-cost.js';
 import { everyLogbook } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
@@ -288,6 +288,15 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 	const spent = spends(ledgerPath(root));
 	const titles = titlesOf(view);
 	const slots = new Map((running(view) ? buildViews(view) : []).map((b) => [b.build.feature, b]));
+	// a log whose Session has left its Slot is no longer read, so its cached cost goes
+	forgetLogsExcept(
+		logsPath(root),
+		new Set(
+			[...slots.values()].flatMap((b) =>
+				b.build.session === null ? [] : [join(logsPath(root), `${b.build.session}.jsonl`)]
+			)
+		)
+	);
 	const found: Build[] = [];
 	const features = new Set<ItemId>([...books.keys(), ...slots.keys()]);
 	for (const feature of features) {

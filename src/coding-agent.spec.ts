@@ -1,5 +1,7 @@
 // The Coding agent module over a fake Session: the request each kind of work sends, and how each Session's end reads.
 import { describe, expect, it } from 'vitest';
+import { defined } from './fakes/defined.js';
+import { z } from 'zod';
 import type { BaseReader } from './base-rules.js';
 import {
 	codingAgent,
@@ -88,8 +90,11 @@ const SEALED = {
 	network: { allowedDomains: [] }
 };
 
+const Permitted = z.object({
+	permissions: z.object({ allow: z.array(z.string()), deny: z.array(z.string()) })
+});
 const permissions = (req: SessionRequest | undefined) =>
-	(req?.settings as { permissions: Record<string, string[]> }).permissions;
+	Permitted.parse(defined(req, 'request').settings).permissions;
 
 const buildRequest = (over: Partial<{ ticket: Ticket; model: string }> = {}) => ({
 	kind: 'build' as const,
@@ -155,7 +160,7 @@ describe('a build', () => {
 		expect(req?.log).toBe('/repo/.factory/logs/cut-1.jsonl');
 		expect(req?.tools).toEqual(BUILD_TOOLS);
 		expect(req?.budgetUsd).toBe(15);
-		expect(sessionArgs(req as SessionRequest)).toContain('--resume');
+		expect(sessionArgs(defined(req, 'request'))).toContain('--resume');
 		expect(got).toMatchObject({ kind: 'built', summary: 'Built it', sessionId: 'cut-1' });
 	});
 
@@ -1914,9 +1919,10 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 		// a token beside a config folder wins over it, so the token is what was refused
 		const both = { ...SETUP, env: { ...profile.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		const refused: unknown = expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused');
 		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
 			kind: 'paused',
-			why: expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused') as unknown
+			why: refused
 		});
 	});
 

@@ -468,7 +468,7 @@ The name is the repo as its Code host spells it: `owner/name` on GitHub, `organi
 **One run, many repos (Azure Repos).** On Azure Repos, one run builds in every repo of its project, so a person who works across many repos keeps one clone and one `nightjar --watch` open, not one per repo. The repo the run is started in is its **Home repo**: the run takes its Tracker, person, Signal names, `featureType` and trusted logins from the Home repo's `factory.json`.
 
 - A Feature whose `**Repo:**` line names another repo of the project (`other-app`, `Fabrikam/other-app` or `contoso/Fabrikam/other-app`) is built there. The first time, the run clones that repo into `~/.nightjar/repos/contoso/Fabrikam/other-app`, from the Home repo's `origin` with the repo's name swapped in, so the same git login reaches it. Before each Feature it fetches the repo's default branch again. It cuts the Feature's branch in a worktree of that clone, runs that repo's own `setup` and check, and opens the draft pull request on that repo. `nightjar doctor` lists such a Feature as `would build #12 … in contoso/Fabrikam/other-app`.
-- That repo's own committed `factory.json` gives its check, `setup`, Workflows, Model defaults, `gate` and the Pull-check, Conflict fix and Publish settings. A repo with no committed `factory.json` is not built: the Feature gets needs info and a comment saying why, and no Ticket is started. The same happens when that `factory.json` names another Tracker, organization, project or Signal names than the Home repo's, or a Code host repo other than itself.
+- That repo's own committed `factory.json` gives its check, `setup`, Workflows, Model defaults, `gate`, the Pull-check, Conflict fix and Publish settings, and the `codeHost.trustedChecks` whose failed statuses on its pull requests reach a Session. A repo with no committed `factory.json` is not built: the Feature gets needs info and a comment saying why, and no Ticket is started. The same happens, with a comment naming the setting, when that `factory.json` names another Tracker, organization, project, `featureType` or Signal names than the Home repo's, another `trusted` list (compared without regard to case or order; one left out differs from any list), or a Code host repo other than itself.
 - Once the run builds in more than one repo, it **skips** a Feature with no `**Repo:**` line and says why, as it never guesses which repo is meant. A run that has only ever built in its Home repo builds such a Feature there, as before. A line naming a repo of another project or organization is skipped as before.
 - One `dailyUsd` holds across every repo: a Session starts only when the day's spend in all of them, plus the caps of the Sessions running in the other Slots, plus its own cap, fits under it. A pause (the day's limit, or the plan's usage limit) stops every Slot, whichever repo it came from. The Slots take Features from any repo, and a Feature is never in two Slots.
 - Each repo keeps its own `.factory/`: the ledger, the Logbooks and `status.json` of a fetched repo sit in its clone. The Queue and Waiting on you stay in the Home repo's. The run records each repo it builds in, the Home repo included, in `~/.nightjar/repos.json`; a client lists them with `readRepos()` from `@nonameolsson/nightjar/run` and reads each with `readRun(root)`. `nightjar ui` and the terminal's live block still show the Home repo alone.
@@ -796,6 +796,30 @@ Nightjar's own comments are told apart from people's by the marks it writes: the
 `nightjar diagnose` for a Feature nothing was recorded for on this machine prints a message and exits 1; a wrong argument exits 2.
 
 Working from `nightjar ui` instead, press **Copy Case file** on the Feature's page ([Run](#run)): it copies the Case file `nightjar diagnose 42` would print, with the Tracker and the Code host the page holds, so you need no terminal. The page serves it at `/features/42/case-file.md`.
+
+## Talk to Nightjar from Claude Code: `nightjar mcp`
+
+`nightjar mcp` serves this repo's builds to an MCP client, such as Claude Code or Claude Desktop, so you can ask "what is Nightjar building?" or "why did #42 fail?" in a conversation, and have it give the Go again. Add it once, in the repo:
+
+```bash
+claude mcp add nightjar -- nightjar mcp
+```
+
+The client starts it as a process in the repo and talks to it over stdio; it stops when the client closes it. It serves one repo, the one it starts in, as `nightjar logbook` and `nightjar diagnose` do. Its tools:
+
+| Tool | What it does |
+| --- | --- |
+| `status` | Whether the run is going, the latest Build of each Feature (Queued, Building, Handed back, Draft opened, Failed or Stopped, with why and its draft), and what waits on you, from `.factory/` alone |
+| `case_file` | A Feature's Case file, as `nightjar diagnose` prints it; `offline` makes no Tracker or Code host call |
+| `logbook` | A Feature's Logbook, as `nightjar logbook 42` prints it |
+| `session` | One Session, as `nightjar logbook --session ID` prints it; `full` adds each tool result |
+| `give_go` | Give the Go again, as the page's button does |
+| `take_over` | Take over, as the page's button does |
+| `stop` | Stop a running Build, as the page's button does |
+
+The three that write are the page's own ([ADR 0021](docs/adr/0021-the-fleet-stops-retries-and-hands-back-a-build.md)) and checked by the page's own rule, across this repo and the other repos your runs build in: Give the Go only on a Feature whose latest Build Failed, was Handed back or was Stopped and that does not carry the Go, Take over on one that is Queued, Building, Failed or has its draft, neither on a Feature whose draft merged, and Stop on one in a Slot. A tool refused says why, and changes nothing. Give the Go and Take over write a Signal on the Tracker in the name of the login a build uses, so they need it; the reads of `.factory/` need none. Give the Go starts a build that spends money, so the server tells the client to use it only when you ask.
+
+With no sign-in of its own, `nightjar mcp` can do what you can do in a terminal in the repo, and no more: it listens on no port, and only the client that started it reaches it.
 
 ## Check a Feature before the Go: `nightjar preflight`
 

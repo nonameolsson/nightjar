@@ -420,6 +420,9 @@ describe('nightjar logbook --session ID --follow', () => {
 		writeFileSync(
 			join(dir, '.factory', 'status.json'),
 			JSON.stringify({
+				at: at(0),
+				spentTodayUsd: 0,
+				dailyUsd: 60,
 				pid: PID,
 				recent: [],
 				run: session === null ? 'idle' : 'building',
@@ -626,6 +629,9 @@ describe('nightjar logbook FEATURE --follow', () => {
 		writeFileSync(
 			join(dir, '.factory', 'status.json'),
 			JSON.stringify({
+				at: at(0),
+				spentTodayUsd: 0,
+				dailyUsd: 60,
 				pid: PID,
 				recent: [],
 				run: feature === null ? 'idle' : 'building',

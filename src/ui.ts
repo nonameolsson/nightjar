@@ -38,7 +38,7 @@ import {
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { escape, html, joinHtml, splitHtml, trusted, type Html } from './html.js';
+import { escape, html, joinHtml, scriptElement, splitHtml, type Html } from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
@@ -184,7 +184,13 @@ import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { compareHtml, compareTimeline } from './ui-compare.js';
-import { browserScript, MORPH_SCRIPT, serverValues } from './browser-script.js';
+import {
+	browserScript,
+	joinScripts,
+	MORPH_SCRIPT,
+	serverValues,
+	type Script
+} from './browser-script.js';
 
 export const UI_PORT = 4545;
 const HOST = '127.0.0.1';
@@ -2879,18 +2885,18 @@ ${APP_HEAD}
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
-<script>${trusted(SCRIPT)}</script>
-<script>${trusted(FEATURE_SCRIPT)}</script>
-<script>${trusted(GLANCE_SCRIPT)}</script>
-<script>${trusted(KEY_SCRIPT)}</script>
-<script>${trusted(MORPH_SCRIPT)}</script>
+${scriptElement(SCRIPT)}
+${scriptElement(FEATURE_SCRIPT)}
+${scriptElement(GLANCE_SCRIPT)}
+${scriptElement(KEY_SCRIPT)}
+${scriptElement(MORPH_SCRIPT)}
 </body>
 </html>
 `;
 };
 
 // The browser replaces the panels with each event and counts the clocks itself, so the server pushes only on a change.
-const SCRIPT =
+const SCRIPT = joinScripts(
 	serverValues({
 		two,
 		elapsed,
@@ -2902,21 +2908,26 @@ const SCRIPT =
 		DEFAULT_WINDOW: String(DEFAULT_WINDOW),
 		OUTCOMES: OUTCOMES.map(([k]) => k),
 		STARTS_FOLDED
-	}) +
-	browserScript('morph') +
-	FLEET_SCRIPT +
-	browserScript('page');
+	}),
+	browserScript('morph'),
+	FLEET_SCRIPT,
+	browserScript('page')
+);
 
 // The page's glance: the tab's title and icon, the cards that land on a live event, and Today's window since the person left. The panels script calls glanceBefore and glanceAfter around each swap.
-const GLANCE_SCRIPT =
-	serverValues({ windowStart, sinceText, doneText, tabTitle, tabIcon, DONE_SHOWN }) +
-	browserScript('glance');
+const GLANCE_SCRIPT = joinScripts(
+	serverValues({ windowStart, sinceText, doneText, tabTitle, tabIcon, DONE_SHOWN }),
+	browserScript('glance')
+);
 // The Logbook page's own script: each event brings the page's content again, and the folds the person opened and the link they were on stay as they were.
-const LOGBOOK_SCRIPT =
-	serverValues({ two, elapsed }) + browserScript('morph') + browserScript('logbook');
+const LOGBOOK_SCRIPT = joinScripts(
+	serverValues({ two, elapsed }),
+	browserScript('morph'),
+	browserScript('logbook')
+);
 
 // The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
-const SESSION_SCRIPT = browserScript('morph') + browserScript('session');
+const SESSION_SCRIPT = joinScripts(browserScript('morph'), browserScript('session'));
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
@@ -2934,7 +2945,7 @@ function shell(
 		pages = ''
 	}: {
 		events?: Html | null;
-		scripts?: readonly string[];
+		scripts?: readonly Script[];
 		pages?: Html | '';
 	} = {}
 ): Html {
@@ -2951,15 +2962,15 @@ ${APP_HEAD}
 <a class="skip" href="#panels">Skip to the ${region}</a>
 <div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
-<script>${trusted(SHELL_SCRIPT)}</script>
-${joinHtml(scripts.map((s) => html`<script>${trusted(s)}</script>\n`))}<script>${trusted(KEY_SCRIPT)}</script>
+${scriptElement(SHELL_SCRIPT)}
+${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
 </body>
 </html>
 `;
 }
 
 // A page of one Session, or of two compared, running only the scripts it names.
-const sessionShell = (title: string, main: Html, links: Links, scripts: readonly string[] = []) =>
+const sessionShell = (title: string, main: Html, links: Links, scripts: readonly Script[] = []) =>
 	shell(title, html`Session`, main, links, { scripts });
 
 const headField = (name: Html, value: Html) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;

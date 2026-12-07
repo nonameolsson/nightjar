@@ -51,8 +51,8 @@ describe('loadReviewRules', () => {
 		const fault = await loadReviewRules(baseWith({}), '/w', 'origin/main', {
 			standards: 'docs/s.md'
 		}).catch((got: unknown) => got);
-		expect(fault).toBeInstanceOf(ConfigError);
-		expect((fault as ConfigError).message).toBe(
+		if (!(fault instanceof ConfigError)) throw fault;
+		expect(fault.message).toBe(
 			'factory.json: review.standards: cannot read docs/s.md on origin/main'
 		);
 	});

@@ -171,7 +171,7 @@ describe('the Logbook file', () => {
 		const path = join(root, '.factory', 'logbook', '1.jsonl');
 		expect(logbookPath(root, '1')).toBe(path);
 		const lines = readFileSync(path, 'utf8').split('\n');
-		expect(lines.slice(0, -1).map((l) => JSON.parse(l) as unknown)).toEqual([started, red]);
+		expect(lines.slice(0, -1).map((l): unknown => JSON.parse(l))).toEqual([started, red]);
 		expect(lines.at(-1)).toBe('');
 	});
 

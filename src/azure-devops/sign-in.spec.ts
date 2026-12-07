@@ -69,8 +69,8 @@ describe('signing in to Azure DevOps', () => {
 		const { az } = fakeAz(SIGNED_OUT);
 		const signIn = azureDevOpsSignIn(az, { [PAT_VARIABLE]: '  ' });
 		const fault = await signIn.authorization().catch((e: unknown) => e);
-		expect(fault).toBeInstanceOf(AzureDevOpsFailure);
-		const message = (fault as Error).message;
+		if (!(fault instanceof AzureDevOpsFailure)) throw fault;
+		const message = fault.message;
 		expect(message).toContain('az login');
 		expect(message).toContain(PAT_VARIABLE);
 		expect(message).toContain("Please run 'az login' to setup account.");

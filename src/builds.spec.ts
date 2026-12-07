@@ -411,6 +411,30 @@ describe('the Builds of a repo', () => {
 		expect(read()?.sessionUsd).toBe(23);
 	});
 
+	it('reads a Transcript again once its Session has left the Slot and come back', () => {
+		started('24', 0);
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		const logFile = join(root, '.factory', 'logs', 'live-24.jsonl');
+		const message = (tokens: number) =>
+			JSON.stringify({
+				type: 'assistant',
+				message: { id: 'm1', model: 'claude-opus-5-5', usage: { output_tokens: tokens } }
+			}) + '\n';
+		// same size, different cost: a cached read gives the old cost, a fresh one the new
+		writeFileSync(logFile, message(1_000_000));
+		const file = status();
+		file.doing(slot('24', 'build', 'live-24'));
+		const read = () =>
+			readBuilds(root, readFactory(root, { now: () => now, alive: () => true }), {})[0];
+		expect(read()?.sessionUsd).toBe(20);
+		// the Session leaves its Slot, and the next read drops its cached cost
+		file.finished('24');
+		readBuilds(root, readFactory(root, { now: () => now, alive: () => true }), {});
+		writeFileSync(logFile, message(2_000_000));
+		file.doing(slot('24', 'build', 'live-24'));
+		expect(read()?.sessionUsd).toBe(40);
+	});
+
 	it("counts a Pull-check fix that resumes the build's Session by its own messages, not the build's", () => {
 		started('23', 0);
 		const message = (id: string) =>

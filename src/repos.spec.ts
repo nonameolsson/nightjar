@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NightjarDraft } from './code-host.js';
 import type { Config } from './config.js';
@@ -11,13 +12,15 @@ import { recordRepo } from './repo-record.js';
 import { acrossRepos, disagreement, runLedgers, type RepoWork } from './repos.js';
 import type { Entry } from './spend.js';
 
+// the Home repo's Tracker, as its own type so a case can change one field of it
+const BOARDS: Extract<NonNullable<Config['tracker']>, { type: 'azure-devops' }> = {
+	type: 'azure-devops',
+	organization: 'contoso',
+	project: 'Fabrikam',
+	featureType: 'Product Backlog Item'
+};
 const HOME: Config = {
-	tracker: {
-		type: 'azure-devops',
-		organization: 'contoso',
-		project: 'Fabrikam',
-		featureType: 'Product Backlog Item'
-	},
+	tracker: BOARDS,
 	codeHost: { type: 'azure-devops', organization: 'contoso', project: 'Fabrikam', repo: 'app' },
 	check: 'make check',
 	allowedCommands: [],
@@ -39,17 +42,17 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 	it.each([
 		[
 			'another Tracker',
-			other({ tracker: { type: 'github' } as Config['tracker'] }),
+			other({ tracker: fromPartial<Config['tracker']>({ type: 'github' }) }),
 			"its factory.json names the Tracker `github`, and the Home repo's names `azure-devops`"
 		],
 		[
 			'another organization',
-			other({ tracker: { ...HOME.tracker, organization: 'adatum' } as Config['tracker'] }),
+			other({ tracker: { ...BOARDS, organization: 'adatum' } }),
 			"its factory.json names the organization `adatum`, and the Home repo's names `contoso`"
 		],
 		[
 			'another project',
-			other({ tracker: { ...HOME.tracker, project: 'Tailspin' } as Config['tracker'] }),
+			other({ tracker: { ...BOARDS, project: 'Tailspin' } }),
 			"its factory.json names the project `Tailspin`, and the Home repo's names `Fabrikam`"
 		],
 		[
@@ -58,12 +61,66 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 			"its factory.json names the working Signal `busy`, and the Home repo's names `agent-working`"
 		],
 		[
+			'another featureType',
+			other({ tracker: { ...BOARDS, featureType: 'Epic' } }),
+			"its factory.json names the featureType `Epic`, and the Home repo's names `Product Backlog Item`"
+		],
+		[
+			'trusted logins where the Home repo keeps the Tracker’s default',
+			other({ trusted: ['ann@contoso.com'] }),
+			'its factory.json has `trusted` ["ann@contoso.com"], and the Home repo\'s has no `trusted`'
+		],
+		[
 			'a Code host on another repo',
 			other({ codeHost: { ...HOME.codeHost } }),
 			"its factory.json's codeHost names `contoso/Fabrikam/app`, not this repo"
 		]
 	])('does not when it names %s', (_name, own, why) => {
 		expect(disagreement(HOME, own, NAME)).toBe(why);
+	});
+
+	it('agrees on a featureType and trusted logins named in another case, and logins in another order', () => {
+		const home: Config = { ...HOME, trusted: ['ann@contoso.com', 'bea@contoso.com'] };
+		const own = other({
+			tracker: { ...BOARDS, featureType: 'product backlog item' },
+			trusted: ['BEA@contoso.com', 'ann@contoso.com']
+		});
+		expect(disagreement(home, own, NAME)).toBeNull();
+	});
+
+	it.each([
+		[
+			'a narrower list',
+			['ann@contoso.com'],
+			'its factory.json has `trusted` ["ann@contoso.com"], and the Home repo\'s has `trusted` ["ann@contoso.com","bea@contoso.com"]'
+		],
+		[
+			'no list, which keeps the Tracker’s default',
+			undefined,
+			'its factory.json has no `trusted`, and the Home repo\'s has `trusted` ["ann@contoso.com","bea@contoso.com"]'
+		],
+		[
+			'an empty list',
+			[],
+			'its factory.json has `trusted` [], and the Home repo\'s has `trusted` ["ann@contoso.com","bea@contoso.com"]'
+		]
+	])('does not when its trusted logins are %s', (_name, trusted, why) => {
+		const home: Config = { ...HOME, trusted: ['ann@contoso.com', 'bea@contoso.com'] };
+		const own: Config = { ...other(), ...(trusted === undefined ? {} : { trusted }) };
+		expect(disagreement(home, own, NAME)).toBe(why);
+	});
+
+	it('lets each repo name its own trusted checks', () => {
+		const own = other({
+			codeHost: {
+				type: 'azure-devops',
+				organization: 'contoso',
+				project: 'Fabrikam',
+				repo: 'other',
+				trustedChecks: ['sonar']
+			}
+		});
+		expect(disagreement(HOME, own, NAME)).toBeNull();
 	});
 });
 
@@ -115,8 +172,9 @@ describe('the ledgers of every repo a run builds in', () => {
 });
 
 describe('a pass over the drafts of every repo', () => {
-	const draft = (id: number) => ({ pull: { id, url: `u/${String(id)}` } }) as NightjarDraft;
-	const work = (root: string) => ({ root }) as RepoWork;
+	const draft = (id: number) =>
+		fromPartial<NightjarDraft>({ pull: { id, url: `u/${String(id)}` } });
+	const work = (root: string) => fromPartial<RepoWork>({ root });
 
 	it('lists each repo’s drafts that its pass keeps, and gives back the pass of the repo a draft is in', async () => {
 		const passes = new Map([

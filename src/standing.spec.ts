@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LogbookEntry } from './logbook.js';
+import type { Decision, LogbookEntry, Place } from './logbook.js';
 import {
 	historyOf,
 	logbookMarks,
@@ -276,8 +276,11 @@ describe('who moves next', () => {
 });
 
 describe('historyOf and logbookMarks', () => {
-	const entry = (minute: number, decision: Record<string, unknown>) =>
-		({ ...decision, at: at(minute), feature: '7' }) as LogbookEntry;
+	const entry = (minute: number, decision: Decision & Place): LogbookEntry => ({
+		...decision,
+		at: at(minute),
+		feature: '7'
+	});
 
 	it('reads how the last build ended and the draft it opened from a Logbook, in time order', () => {
 		const marks = logbookMarks([

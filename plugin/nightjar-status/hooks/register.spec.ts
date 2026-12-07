@@ -1,4 +1,4 @@
-import type { EngineInterface } from 'claude-code';
+import type { EngineInterface, Register } from 'claude-code';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Status } from '../../../src/status-shape.js';
 
@@ -65,16 +65,19 @@ function engine(o: { gitDir?: string; file?: Status; alive?: boolean }) {
 	};
 }
 
+// what the plugin hands `on` for an event
+type Hook = Parameters<Parameters<Register>[0]>[1];
+
 // `seen` lives in the module, so each spec loads a fresh one
 async function start(e: ReturnType<typeof engine>) {
 	const { register } = await import('./register.js');
-	let hook: ((...a: never[]) => Promise<unknown>) | undefined;
+	const hooks: Hook[] = [];
 	register((_event, h) => {
-		hook = h;
+		hooks.push(h);
 	});
-	await (hook as unknown as (...a: unknown[]) => Promise<unknown>)(e.$, {}, () =>
-		Promise.resolve('done')
-	);
+	const [hook] = hooks;
+	if (hook === undefined) throw new Error('the plugin registered no hook');
+	await hook(e.$, {}, () => Promise.resolve('done'));
 }
 
 beforeEach(() => vi.resetModules());

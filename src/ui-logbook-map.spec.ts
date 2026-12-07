@@ -3,8 +3,9 @@ import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './l
 import type { Decision, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
-import { escape, html, trusted } from './html.js';
+import { escape, html, joinHtml } from './html.js';
 import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
+import { fromPartial } from '@total-typescript/shoehorn';
 
 let minute = 0;
 const at = () => new Date(Date.UTC(2026, 0, 1, 9, (minute += 1))).toISOString();
@@ -216,7 +217,7 @@ describe('the parts of a build on its Logbook page', () => {
 	});
 
 	it('marks the part building now, and adds it when the Logbook has nothing for it yet', () => {
-		const live = { kind: 'building', ticket: '2', step: 'build' } as Building;
+		const live = fromPartial<Building>({ kind: 'building', ticket: '2', step: 'build' });
 		const started = book(decision({ kind: 'ticketStarted', ticket: '1' }), session());
 		expect(shape(started, live).at(-1)).toEqual({
 			name: 'Ticket #2',
@@ -225,7 +226,7 @@ describe('the parts of a build on its Logbook page', () => {
 			visits: 1,
 			items: 0
 		});
-		const review = { kind: 'building', ticket: null, step: 'reviewRound' } as Building;
+		const review = fromPartial<Building>({ kind: 'building', ticket: null, step: 'reviewRound' });
 		expect(shape(started, review).at(-1)?.name).toBe('Review rounds');
 	});
 
@@ -385,7 +386,7 @@ describe('the parts of a build on its Logbook page', () => {
 
 describe('the run card', () => {
 	const entries = (items: readonly { at: number }[], key: string) =>
-		trusted(items.map((i) => `<li data-key="${key}-${String(i.at)}"></li>`).join(''));
+		joinHtml(items.map((i) => html`<li data-key="${escape(key)}-${i.at}"></li>`));
 
 	it('draws a box per part left to right, a loop over a Ticket with fix rounds, a row per part in the table, and opens the last part', () => {
 		const parts = partsOf(whole(), null);
@@ -411,7 +412,7 @@ describe('the run card', () => {
 	});
 
 	it('rings the part building now and no other, and tags each row with how its part stands', () => {
-		const live = { kind: 'building', ticket: '2', step: 'build' } as Building;
+		const live = fromPartial<Building>({ kind: 'building', ticket: '2', step: 'build' });
 		const failed = book(
 			decision({ kind: 'ticketStarted', ticket: '1' }),
 			decision({ kind: 'fault', ticket: '1', place: 'commit', why: 'boom', passing: false })
@@ -513,12 +514,12 @@ describe('the run card', () => {
 	});
 
 	it('shows the running Session of the part building now, never a zero: running, its ticking time, and its cost when it ends', () => {
-		const live = {
+		const live = fromPartial<Building>({
 			kind: 'building',
 			ticket: '2',
 			step: 'build',
 			startedAt: '2026-01-01T10:00:00.000Z'
-		} as Building;
+		});
 		const started = book(
 			decision({ kind: 'ticketStarted', ticket: '1' }),
 			session(),
@@ -546,7 +547,7 @@ describe('the run card', () => {
 			session({ ticket: '2', costUsd: 1.2, durationMs: 360_000 }),
 			decision({ kind: 'checkRed', report: 'x', round: 1, rounds: 3, ticket: '2' })
 		);
-		const fixing = { ...live, step: 'fix' } as Building;
+		const fixing: Building = { ...live, step: 'fix' };
 		const more = runCard(partsOf(again, fixing), entries);
 		expect(more).toContain('<dt>Sessions</dt><dd>1 done, 1 running</dd>');
 		expect(more).toContain('<dt>Cost</dt><dd>$1.20, more when it ends</dd>');

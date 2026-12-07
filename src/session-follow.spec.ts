@@ -54,6 +54,9 @@ const status = (session: string | null = 'session-1', minute = 0, step = 'build'
 	writeFileSync(
 		join(dir, '.factory', 'status.json'),
 		JSON.stringify({
+			at: at(0),
+			spentTodayUsd: 0,
+			dailyUsd: 60,
 			pid: PID,
 			recent: [],
 			run: session === null ? 'idle' : 'building',
