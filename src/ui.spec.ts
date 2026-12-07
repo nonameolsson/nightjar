@@ -6898,6 +6898,60 @@ describe('nightjar ui Steps bar', () => {
 		expect(cardOf(page, '7')).not.toContain('segname');
 	});
 
+	it("names the Feature's Workflow and its Steps at their points under the bar, the Step whose round runs said to be now", () => {
+		const workflow = {
+			name: 'design',
+			steps: [
+				{ name: 'lint', point: 'afterEachTicket' as const },
+				{ name: 'critique', point: 'afterAllTickets' as const },
+				{ name: 'polish', point: 'afterAllTickets' as const }
+			]
+		};
+		const doing = (step: 'build' | 'step') =>
+			status().doing({
+				kind: 'building',
+				feature: '272',
+				title: 'Custom views',
+				ticket: '2',
+				step,
+				...(step === 'step' ? { stepName: 'lint' } : {}),
+				round: 1,
+				rounds: 1,
+				session: null,
+				startedAt: at.toISOString(),
+				workflow,
+				tickets: [{ id: '2', title: 'Views list', state: 'building' }]
+			});
+		doing('build');
+		let card = cardOf(panels(), '272');
+		expect(card).toContain('<dl class="wfsteps"><dt>Workflow</dt><dd>design</dd>');
+		expect(card).toContain('<dt>After each Ticket</dt><dd><span class="wfname">lint</span></dd>');
+		expect(card).toContain(
+			'<dt>After all Tickets</dt><dd><span class="wfname">critique</span><span aria-hidden="true"> · </span><span class="sr">, </span><span class="wfname">polish</span></dd>'
+		);
+		expect(card).not.toContain('wfnow');
+		doing('step');
+		card = cardOf(panels(), '272');
+		expect(card).toContain(
+			'<span class="wfnow"><span class="wfname">lint</span> <span class="segnow">now</span></span>'
+		);
+		// the card says which Step runs on its Ticket, by name, and no round of a one-round Step
+		expect(card).toContain('<p class="ticket-now">Now: Step lint</p>');
+		// a Feature with no Workflow names none
+		status().doing({
+			kind: 'building',
+			feature: '272',
+			title: 'Custom views',
+			ticket: null,
+			step: 'review',
+			round: null,
+			rounds: null,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		expect(cardOf(panels(), '272')).not.toContain('wfsteps');
+	});
+
 	it('shows the Preflight first on the build it ran in, naming its answer and cost, or that it gave none and the build went on', () => {
 		const preflight = (feature: string, outcome: string, extra: { failure?: 'budget' } = {}) =>
 			record(ledgerFile(), {

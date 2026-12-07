@@ -180,6 +180,7 @@ import {
 	DIFF_CHARS,
 	chooseWorkflow,
 	openWorkflow,
+	type Chosen,
 	type FixEnd,
 	type FixWork,
 	type Halt,
@@ -690,12 +691,13 @@ async function startFeature(
 	deps.say(`${hash(id)} ${feature.title}: building on ${branch}`);
 	beginRun(tracker, id);
 	// the Feature's start, before anything else reads the clock
-	const show = buildingOf(feature, deps.now);
+	const timed = buildingOf(feature, deps.now);
 	const signals = signalsOf(tracker, feature.id, note);
 	const chosen: ReturnType<typeof chooseWorkflow> =
 		setup.refused === undefined
 			? chooseWorkflow(setup, feature.body)
 			: { kind: 'refused', why: setup.refused };
+	const show = withWorkflow(timed, chosen);
 	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
 	const base = baseOf(feature.body);
 	note({
@@ -1223,8 +1225,18 @@ function signalsOf(tracker: Tracker, feature: ItemId, note: Note): FeatureSignal
 type Building = Extract<Doing, { kind: 'building' }>;
 type ShowBuilding = (
 	at: Pick<Building, 'ticket' | 'step' | 'round' | 'rounds' | 'session' | 'tickets'> &
-		Partial<Pick<Building, 'retry'>>
+		Partial<Pick<Building, 'retry' | 'stepName'>>
 ) => Building;
+
+// The Feature's Workflow as its building states show it, so the page can name each Step: nothing with no Workflow.
+function withWorkflow(show: ShowBuilding, chosen: Chosen): ShowBuilding {
+	if (chosen.kind !== 'workflow') return show;
+	const workflow = {
+		name: chosen.name,
+		steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point }))
+	};
+	return (at) => ({ ...show(at), workflow });
+}
 
 // One Feature's building states: the Feature's start in every one, and a fresh start for each step.
 function buildingOf(feature: Feature, now: () => Date): ShowBuilding {
@@ -1671,8 +1683,8 @@ class FeatureRun {
 					...(report.ticket === null ? {} : { ticket: report.ticket }),
 					...(session === undefined ? {} : { session })
 				}),
-			building: (ticket, session, rounds, attempt) =>
-				this.building(ticket, 'step', session, rounds, attempt),
+			building: (ticket, session, rounds, attempt, step) =>
+				this.building(ticket, 'step', session, rounds, attempt, step),
 			dailyPause: () => this.dailyPause(),
 			allowance: allowanceOf(this.deps),
 			aborted: () => this.aborted,
@@ -2512,7 +2524,8 @@ class FeatureRun {
 		step: 'build' | 'quick' | 'rerun' | 'fix' | 'step' | 'feedback' | 'reviewRound' | 'preflight',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
-		attempt = 1
+		attempt = 1,
+		stepName?: string
 	) {
 		this.sessionStartedAt = this.deps.now();
 		this.session = session;
@@ -2521,6 +2534,7 @@ class FeatureRun {
 			step,
 			...rounds,
 			...(attempt > 1 ? { retry: { attempt, of: TRIES } } : {}),
+			...(stepName === undefined ? {} : { stepName }),
 			session,
 			tickets: progress(this.tickets, this.built, ticket)
 		});

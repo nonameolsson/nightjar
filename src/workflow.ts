@@ -218,12 +218,13 @@ export interface StepsRun {
 	readonly log: (entry: StepLog, of: StepRound) => void;
 	// how a Step ended, with the Session that ran it when one did, for the Feature's Logbook
 	readonly verdict: (report: StepReport, session?: string) => void;
-	// tells the status file a Step's round has started
+	// tells the status file a Step's round has started, and which Step it is
 	readonly building: (
 		ticket: ItemId | null,
 		session: string,
 		rounds: { readonly round: number; readonly rounds: number },
-		attempt?: number
+		attempt?: number,
+		step?: string
 	) => void;
 	// why the run pauses before another Session, else null
 	readonly dailyPause: () => string | null;
@@ -417,7 +418,7 @@ export class WorkflowRun {
 				run: (usd, attempt) => {
 					// a first round tried again is a new Session, as the one that failed may have kept its id; a resumed one goes on in its own
 					const id = attempt > 1 && round === 1 && cut === null ? run.newId() : sessionId;
-					run.building(after, id, { round, rounds }, attempt);
+					run.building(after, id, { round, rounds }, attempt, step.name);
 					return run.codingAgent.step({
 						kind: 'step',
 						at: tree.at,

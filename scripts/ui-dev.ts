@@ -1034,6 +1034,15 @@ if (
 		session: 'dev',
 		startedAt: ago(4),
 		featureStartedAt: ago(20),
+		// its Workflow, whose Steps the card names under its Steps bar
+		workflow: {
+			name: 'design',
+			steps: [
+				{ name: 'lint-fix', point: 'afterEachTicket' },
+				{ name: 'critique', point: 'afterAllTickets' },
+				{ name: 'polish', point: 'afterAllTickets' }
+			]
+		},
 		tickets: wholeFeature
 			? [
 					{ id: '1', title: 'Models', state: 'built' },
@@ -1058,10 +1067,19 @@ if (
 			feature: '276',
 			title: 'Weekly digest',
 			ticket: '1',
-			step: 'build',
+			// a Step's round, after its first Ticket's build, which the card names
+			step: 'step',
+			stepName: 'changelog',
 			round: 1,
-			rounds: 3,
+			rounds: 1,
 			session: 'dev-2',
+			workflow: {
+				name: 'default',
+				steps: [
+					{ name: 'changelog', point: 'afterEachTicket' },
+					{ name: 'docs-check', point: 'afterAllTickets' }
+				]
+			},
 			startedAt: ago(2),
 			featureStartedAt: ago(2),
 			tickets: [

@@ -569,6 +569,13 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .segname { color: var(--muted); font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
 .stepsbar.named li.running .segname { color: var(--blue-ink); font-weight: 500; }
 .segnow { margin-left: 4px; }
+/* the Feature's Workflow under its Steps bar: its name and its Steps at each point, the running one in Blue Ink */
+.wfsteps { color: var(--muted); column-gap: 10px; display: grid; font-size: 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 8px 0 0; row-gap: 2px; }
+.wfsteps dt { color: var(--muted); }
+.wfsteps dd { color: var(--ink); margin: 0; overflow-wrap: normal; }
+.wfname { white-space: nowrap; }
+.wfnow .segnow { margin-left: 0; }
+.wfsteps .wfnow { color: var(--blue-ink); font-weight: 500; }
 .seg { border-radius: 2px; display: inline-block; flex: none; height: 8px; width: 18px; }
 .seg.passed { background: var(--built); }
 .seg.retried { background: repeating-linear-gradient(135deg, var(--built) 0 2px, transparent 2px 4px); border: 1px solid var(--built); }

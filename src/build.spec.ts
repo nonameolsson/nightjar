@@ -991,6 +991,39 @@ describe('the ledger and the models', () => {
 		for (const line of lines) expect(line.models).toEqual(models);
 	});
 
+	it("shows the Feature's Workflow and its Steps in every building state, and names the Step whose round runs", async () => {
+		const world = makeWorld();
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		const flow: WorkflowConfig = {
+			steps: [
+				{ name: 'lint', prompt: '/lint', point: 'afterEachTicket' },
+				{ name: 'critique', prompt: '/critique', point: 'afterAllTickets' }
+			]
+		};
+		await buildFeature(deps(world), setup(world, { workflows: { w: flow } }), '1');
+		const building = world.doing.filter((d) => d.kind === 'building');
+		expect(building.length).toBeGreaterThan(0);
+		for (const d of building)
+			expect(d.workflow).toEqual({
+				name: 'w',
+				steps: [
+					{ name: 'lint', point: 'afterEachTicket' },
+					{ name: 'critique', point: 'afterAllTickets' }
+				]
+			});
+		const named = building.filter((d) => d.step === 'step').map((d) => d.stepName);
+		expect(named).toContain('lint');
+		expect(named).toContain('critique');
+	});
+
+	it('shows no Workflow on a Feature that has none', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), setup(world), '1');
+		for (const d of world.doing.filter((d) => d.kind === 'building'))
+			expect(d).not.toHaveProperty('workflow');
+	});
+
 	it('writes no models for a Session that reported none', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');

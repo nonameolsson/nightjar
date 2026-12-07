@@ -507,8 +507,14 @@ function stepLine(doing: Building): Html {
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
-	return html`${where}${escape(stepText(doing.step))}${round}${again}`;
+	return html`${where}${stepWord(doing)}${round}${again}`;
 }
+
+// A step by its words; a Step's round by the Step's name where the status file gives it (`Step changelog`)
+const stepWord = (doing: Building): Html =>
+	doing.step === 'step'
+		? html`Step${doing.stepName === undefined ? '' : html` ${escape(doing.stepName)}`}`
+		: escape(stepText(doing.step));
 
 // The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says.
 function stepParts(doing: Building): { readonly ticket: Html; readonly now: Html } {
@@ -518,17 +524,21 @@ function stepParts(doing: Building): { readonly ticket: Html; readonly now: Html
 		doing.step === 'build' &&
 		(doing.round === null || doing.round === 1) &&
 		doing.retry === undefined;
+	// a Step of one round, or a Ticket's first build round, says no round
 	const round =
-		doing.round === null || doing.rounds === null || (doing.step === 'build' && doing.round === 1)
+		doing.round === null ||
+		doing.rounds === null ||
+		(doing.step === 'build' && doing.round === 1) ||
+		(doing.step === 'step' && doing.rounds === 1)
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
 	const said = stepText(doing.step);
 	// a step that is itself a round counts it in its own name: `Review round 2 of 2`, never `Review round, round 2 of 2`
 	const now =
-		said.endsWith(' round') && round !== ''
+		doing.step !== 'step' && said.endsWith(' round') && round !== ''
 			? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
-			: html`${escape(said)}${round}${again}`;
+			: html`${stepWord(doing)}${round}${again}`;
 	if (at < 0) return { ticket: html``, now };
 	return {
 		ticket: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length})`,
@@ -1648,10 +1658,11 @@ function nest(
 	meta: Html,
 	beneath: Html | '' = '',
 	under: Html | '' = '',
-	lead: Html | '' = ''
+	lead: Html | '' = '',
+	steps: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}${steps}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -1675,8 +1686,36 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
-		waitingTicketsHtml(card, links)
+		waitingTicketsHtml(card, links),
+		'',
+		workflowSteps(doing)
 	);
+}
+
+const POINT_TEXT = {
+	afterEachTicket: 'After each Ticket',
+	afterAllTickets: 'After all Tickets'
+} as const;
+
+// The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, the one whose round runs now in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
+function workflowSteps(doing: Building): Html {
+	const workflow = doing.workflow;
+	if (workflow === undefined) return html``;
+	const running = doing.step === 'step' ? doing.stepName : undefined;
+	const at = (point: keyof typeof POINT_TEXT): Html => {
+		const steps = workflow.steps.filter((s) => s.point === point);
+		if (steps.length === 0) return html``;
+		const names = joinHtml(
+			steps.map((s) =>
+				s.name === running
+					? html`<span class="wfnow"><span class="wfname">${escape(s.name)}</span> <span class="segnow">now</span></span>`
+					: html`<span class="wfname">${escape(s.name)}</span>`
+			),
+			html`<span aria-hidden="true"> · </span><span class="sr">, </span>`
+		);
+		return html`<dt>${POINT_TEXT[point]}</dt><dd>${names}</dd>`;
+	};
+	return html`<dl class="wfsteps"><dt>Workflow</dt><dd>${escape(workflow.name)}</dd>${at('afterEachTicket')}${at('afterAllTickets')}</dl>`;
 }
 
 // What one build in flight is doing: its Tickets in order, its clock and cost, and the tail of its own Session. A paused run's build says it is finishing.
