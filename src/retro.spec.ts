@@ -10,9 +10,14 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
-import { RetroRecordSchema, type RetroFindings, type ReviewAxis } from './prompt.js';
+import {
+	RetroRecordSchema,
+	type RetroFindings,
+	type RetroRecord,
+	type ReviewAxis
+} from './prompt.js';
 import { failuresIn, isFailure, retroName, runRetro, type RetroDeps } from './retro.js';
-import { readRetroRecord } from './retro-record.js';
+import { readRetroRecord, writeRetroRecord } from './retro-record.js';
 import type { Entry } from './spend.js';
 
 const NOW = new Date('2026-11-26T12:00:00Z');
@@ -947,5 +952,198 @@ describe('the Corrections a Retro reads', () => {
 				feature: '3'
 			}
 		]);
+	});
+});
+
+describe('Did the last Retro help?', () => {
+	// a Retro of 20 days before NOW, over the 30 days before it, that made Feature 12: it proposed in navigation and automated checks, and labelled evidence in those and in coding standards
+	const EARLIER: RetroRecord = {
+		at: days(20),
+		session: 's-old',
+		window: { from: days(50), to: days(20), days: 30 },
+		outcome: 'proposed',
+		summary: 'The Sessions could not find the check.',
+		evidence: [
+			{ ref: 'F1', source: 'failure', id: 's-a', at: days(40), category: 'navigation' },
+			{ ref: 'F2', source: 'failure', id: 's-b', at: days(30), category: 'navigation' },
+			{ ref: 'F3', source: 'failure', id: 's-c', at: days(25), category: 'automated checks' },
+			{ ref: 'F4', source: 'failure', id: 's-d', at: days(24), category: 'coding standards' }
+		],
+		proposals: [
+			{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] },
+			{ title: 'Lint the escape', category: 'automated checks', severity: 'low', evidence: ['F3'] },
+			{ title: 'Name the logs', category: 'navigation', severity: 'low', evidence: ['F2'] }
+		],
+		forNightjar: '',
+		plan: '.factory/plans/retro-2026-11-06.md',
+		feature: '12'
+	};
+
+	// Feature `feature`'s pull request on `host`, opened `opened` days before NOW and merged `merged` days before it unless left open, with its Logbook's entries
+	async function pullOf(
+		host: FakeCodeHost,
+		feature: string,
+		opened: number,
+		merged: number | null
+	): Promise<{ readonly url: string; readonly entries: LogbookEntry[] }> {
+		const pull = await host.createDraft({
+			title: 'T',
+			head: `factory/${feature}-x`,
+			base: 'main',
+			body: 'b'
+		});
+		if (merged !== null) host.merge(pull, days(merged));
+		const entries: LogbookEntry[] = [
+			started(opened + 0.5, feature),
+			{ at: days(opened), feature, kind: 'pullOpened', url: pull.url, created: true }
+		];
+		return { url: pull.url, entries };
+	}
+
+	// this Retro's failures: one before the merge and two after it, labelled by its Session
+	const failures = [
+		entry({ session: 's-1', at: days(18) }),
+		entry({ session: 's-2', at: days(3) }),
+		entry({ session: 's-3', at: days(2) })
+	];
+	const labelled: RetroFindings = {
+		evidence: [
+			{ ref: 'F1', category: 'navigation' },
+			{ ref: 'F2', category: 'navigation' },
+			{ ref: 'F3', category: 'tool economy' }
+		],
+		proposals: [],
+		forNightjar: ''
+	};
+
+	it('opens the Feature file with the counts of each category the merged Retro Feature aimed at, before and after its merge, and keeps them in the record', async () => {
+		writeRetroRecord(root, 'retro-2026-11-06', EARLIER);
+		const host = new FakeCodeHost();
+		const twelve = await pullOf(host, '12', 18, 15);
+		logbook([
+			...twelve.entries,
+			// builds of the earlier Retro's window, and of the days after the merge
+			started(30, '4'),
+			started(25, '5'),
+			started(10, '6'),
+			started(5, '7'),
+			started(2, '8')
+		]);
+		const { run, asked, said } = retro(
+			failures,
+			{ ...proposed, findings: labelled },
+			{ codeHost: host }
+		);
+		expect(await run()).toBe(0);
+		expect(asked[0]?.last).toEqual({
+			name: 'retro-2026-11-06',
+			file: '.factory/retros/retro-2026-11-06.json',
+			record: EARLIER,
+			feature: '12',
+			url: twelve.url,
+			mergedAt: days(15)
+		});
+		expect(said).toContain(
+			'the last Retro whose Feature merged is retro-2026-11-06: its Feature #12 merged 2026-11-11, so the retro says whether it helped'
+		);
+		const help = {
+			retro: 'retro-2026-11-06',
+			feature: '12',
+			url: twelve.url,
+			mergedAt: days(15),
+			before: { from: days(50), to: days(20), builds: 2 },
+			after: { from: days(15), to: NOW.toISOString(), builds: 3 },
+			categories: [
+				{ category: 'navigation', before: 2, after: 1 },
+				{ category: 'automated checks', before: 1, after: 0 }
+			]
+		};
+		expect(recordOf('retro-2026-11-26').help).toEqual(help);
+		const file = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
+		expect(file).toBe(
+			FILE_WITH_MARKER.replace(
+				'# Name the check in CLAUDE.md\n\n',
+				`# Name the check in CLAUDE.md
+
+## Did the last Retro help?
+
+The last Retro, \`retro-2026-11-06\`, made Feature #12, whose pull request merged on 2026-11-11 (${twelve.url}). For each category it proposed in, the evidence Nightjar counted before the merge (its record, 2026-10-07 to 2026-11-06, 2 builds) and after it (this Retro, 2026-11-11 to 2026-11-26, 3 builds):
+
+| Category | Before | After |
+| --- | --- | --- |
+| navigation | 2 | 1 |
+| automated checks | 1 | 0 |
+
+`
+			)
+		);
+		// the section is in the Feature's body, which nightjar create reads as it did
+		expect(readFeatureFile(file).feature.body).toContain('## Did the last Retro help?');
+		expect(readFeatureFile(file).tickets).toHaveLength(1);
+	});
+
+	it('keeps the counts in the record of a Retro that proposes nothing', async () => {
+		writeRetroRecord(root, 'retro-2026-11-06', EARLIER);
+		const host = new FakeCodeHost();
+		const twelve = await pullOf(host, '12', 18, 15);
+		logbook(twelve.entries);
+		await retro(failures, { ...nothing, findings: labelled }, { codeHost: host }).run();
+		expect(recordOf('retro-2026-11-26').help?.categories).toEqual([
+			{ category: 'navigation', before: 2, after: 1 },
+			{ category: 'automated checks', before: 1, after: 0 }
+		]);
+	});
+
+	it('picks the newest earlier Retro whose Feature merged after it ran, past one still open and one merged before it ran', async () => {
+		const host = new FakeCodeHost();
+		const twelve = await pullOf(host, '12', 18, 15);
+		const open = await pullOf(host, '13', 8, null);
+		const early = await pullOf(host, '14', 12, 11);
+		logbook([...twelve.entries, ...open.entries, ...early.entries]);
+		writeRetroRecord(root, 'retro-2026-11-06', EARLIER);
+		writeRetroRecord(root, 'retro-2026-11-16', { ...EARLIER, at: days(10), feature: '13' });
+		// its Feature's pull request merged a day before this Retro ran, so not after it
+		writeRetroRecord(root, 'retro-2026-11-16-2', { ...EARLIER, at: days(10), feature: '14' });
+		// a Retro whose Feature was never made
+		const { feature: _none, ...unmade } = EARLIER;
+		writeRetroRecord(root, 'retro-2026-11-21', { ...unmade, at: days(5) });
+		const { run, asked } = retro(failures, { ...proposed, findings: labelled }, { codeHost: host });
+		await run();
+		expect(asked[0]?.last).toMatchObject({ name: 'retro-2026-11-06', feature: '12' });
+	});
+
+	it('writes no section and keeps no counts with no merged earlier Retro Feature', async () => {
+		const host = new FakeCodeHost();
+		const open = await pullOf(host, '12', 18, null);
+		logbook(open.entries);
+		writeRetroRecord(root, 'retro-2026-11-06', EARLIER);
+		const { run, asked, said } = retro(
+			failures,
+			{ ...proposed, findings: labelled },
+			{ codeHost: host }
+		);
+		expect(await run()).toBe(0);
+		expect(asked[0]?.last).toBeNull();
+		expect(said.join('\n')).not.toContain('the last Retro');
+		expect(recordOf('retro-2026-11-26').help).toBeUndefined();
+		expect(readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8')).toBe(
+			FILE_WITH_MARKER
+		);
+	});
+
+	it('writes no section with no earlier record, nor from a Code host that cannot say what merged', async () => {
+		const host = new FakeCodeHost();
+		const twelve = await pullOf(host, '12', 18, 15);
+		logbook(twelve.entries);
+		const none = retro(failures, proposed, { codeHost: host });
+		await none.run();
+		expect(none.asked[0]?.last).toBeNull();
+		rmSync(join(root, '.factory', 'plans'), { recursive: true });
+		rmSync(join(root, '.factory', 'retros'), { recursive: true });
+		writeRetroRecord(root, 'retro-2026-11-06', EARLIER);
+		const blind = retro(failures, proposed, { codeHost: {} });
+		await blind.run();
+		expect(blind.asked[0]?.last).toBeNull();
+		expect(recordOf('retro-2026-11-26').help).toBeUndefined();
 	});
 });

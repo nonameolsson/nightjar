@@ -1356,7 +1356,8 @@ const retroRequest = (): RetroRequest => ({
 	],
 	correctionsMore: 3,
 	correctionsNote: null,
-	base: 'main'
+	base: 'main',
+	last: null
 });
 
 const FEATURE_FILE =
@@ -1440,6 +1441,61 @@ describe('the Retro', () => {
 		expect(sent[0]?.prompt).toContain(
 			'merged pull requests, newest first\n\nNone: this Code host cannot say whether a pull request merged.'
 		);
+	});
+
+	it('hands it the last Retro whose Feature merged, and lets it propose removing guidance that did not help', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro({
+			...retroRequest(),
+			last: {
+				name: 'retro-2026-10-20',
+				file: '.factory/retros/retro-2026-10-20.json',
+				feature: '12',
+				url: 'https://code.example/pull/112',
+				mergedAt: '2026-10-25T10:00:00.000Z',
+				record: {
+					at: '2026-10-20T10:00:00.000Z',
+					session: 's-old',
+					window: {
+						from: '2026-09-20T10:00:00.000Z',
+						to: '2026-10-20T10:00:00.000Z',
+						days: 30
+					},
+					outcome: 'proposed',
+					summary: 'The Sessions could not find the check.',
+					evidence: [
+						{ ref: 'F1', source: 'failure', id: 's-a', at: '2026-10-01', category: 'navigation' },
+						{ ref: 'F2', source: 'failure', id: 's-b', at: '2026-10-02', category: 'navigation' }
+					],
+					proposals: [
+						{
+							title: 'Name the check in CLAUDE.md',
+							category: 'navigation',
+							severity: 'high',
+							evidence: ['F1', 'F2']
+						}
+					],
+					forNightjar: ''
+				}
+			}
+		});
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain('# Did the last Retro help?');
+		expect(prompt).toContain(
+			'The last Retro whose Feature merged is `retro-2026-10-20`, run 2026-10-20T10:00:00.000Z. Its Feature #12 merged 2026-10-25T10:00:00.000Z, in https://code.example/pull/112. Its record is `.factory/retros/retro-2026-10-20.json`'
+		);
+		expect(prompt).toContain('- navigation (high): Name the check in CLAUDE.md');
+		expect(prompt).toContain('over the 30 days it read:\n\n- navigation: 2');
+		expect(prompt).toContain('you may propose removing or rewriting guidance that did not help');
+		expect(prompt.indexOf('# Did the last Retro help?')).toBeLessThan(
+			prompt.indexOf('# The failed and handed-back Sessions')
+		);
+	});
+
+	it('says nothing of a last Retro when none merged', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		expect(sent[0]?.prompt).not.toContain('Did the last Retro help?');
 	});
 
 	it('says a source with nothing in the window has none', async () => {

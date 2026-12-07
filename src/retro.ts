@@ -1,4 +1,4 @@
-// `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, the Review's issues, the Preflight's questions and the Corrections, and proposes changes to the repo's own guidance as a Feature file.
+// `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, the Review's issues, the Preflight's questions and the Corrections, and proposes changes to the repo's own guidance as a Feature file, which opens with whether the last Retro whose Feature merged helped.
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,6 +33,7 @@ import type {
 	RetroRecord
 } from './prompt.js';
 import { correctionsIn } from './retro-corrections.js';
+import { lastMergedRetro, retroHelp, withHelp } from './retro-help.js';
 import { preflightsIn, reviewIssuesIn } from './retro-logbook.js';
 import {
 	recordFile,
@@ -317,6 +318,8 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 	const issues = reviewIssuesIn(books, window);
 	const pulls = await pullStatesNow(d, books, now);
 	const corrections = correctionsIn(books, pulls.states, window);
+	// the last Retro whose Feature merged, whose counts open this Retro's Feature file
+	const last = lastMergedRetro(d.root, books, pulls.states, now);
 	if (
 		failed.length === 0 &&
 		issues.length === 0 &&
@@ -372,6 +375,11 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 	d.say(
 		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')}, ${many(preflights.length, 'Preflight answer')} and ${many(corrections.length, 'Correction')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
+	if (last !== null) {
+		d.say(
+			`the last Retro whose Feature merged is ${last.name}: its Feature #${last.feature} merged ${last.mergedAt.slice(0, 10)}, so the retro says whether it helped`
+		);
+	}
 	const sessionId = d.newId();
 	const got = await d.agent.retro({
 		kind: 'retro',
@@ -386,7 +394,8 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		preflightsMore: preflights.length - listed.preflights.length,
 		correctionsMore: corrections.length - listed.corrections.length,
 		correctionsNote,
-		base: d.baseBranch
+		base: d.baseBranch,
+		last
 	});
 	const end = d.now();
 	d.spend.record({
@@ -417,17 +426,25 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		summary: got.summary,
 		findings: got.findings
 	};
+	// the counts are Nightjar's, from the last Retro's record and this one, never the Session's
+	const withHelpOf = (record: RetroRecord): RetroRecord =>
+		last === null ? record : { ...record, help: retroHelp(last, record, books) };
 	if (got.kind === 'nothing') {
-		writeRetroRecord(d.root, name, recordOf({ ...found, outcome: 'nothing' }));
+		writeRetroRecord(d.root, name, withHelpOf(recordOf({ ...found, outcome: 'nothing' })));
 		d.say(`the retro proposes no change: ${got.summary}`);
 		d.say(`recorded what it found in ${recordFile(name)}`);
 		return 0;
 	}
 	const file = planFile(name);
-	writeRetroRecord(d.root, name, recordOf({ ...found, outcome: 'proposed', plan: file }));
+	const record = withHelpOf(recordOf({ ...found, outcome: 'proposed', plan: file }));
+	writeRetroRecord(d.root, name, record);
 	d.say(`recorded what it found in ${recordFile(name)}`);
-	// the marker is Nightjar's, not the Session's: it is added to the answer last
-	const text = withRetroMarker(withForNightjar(got.featureFile, got.findings.forNightjar), name);
+	// the section and the marker are Nightjar's, not the Session's: they are added to the answer last
+	const answered = withForNightjar(got.featureFile, got.findings.forNightjar);
+	const text = withRetroMarker(
+		record.help === undefined ? answered : withHelp(answered, record.help),
+		name
+	);
 	return written(d, text, file);
 }
 

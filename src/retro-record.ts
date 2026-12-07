@@ -1,5 +1,5 @@
 // A Retro's record, `.factory/retros/<name>.json`: where it is, how it is read and written, and the Feature id `makeFeature` puts in it.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RetroRecordSchema, type RetroRecord } from './prompt.js';
 import type { ItemId } from './tracker.js';
@@ -9,6 +9,8 @@ export const retroMarker = (name: string): string => `<!-- nightjar:retro=${name
 
 // A name is a Retro's own (`retro-2026-11-26`, `-2` for a later one that day), never a path.
 const MARKER = /<!-- nightjar:retro=(retro-\d{4}-\d{2}-\d{2}(?:-\d+)?) -->/;
+// A record's file, by its name.
+const NAME = /^(retro-\d{4}-\d{2}-\d{2}(?:-\d+)?)\.json$/;
 export const RETRO_MARKER_LINE = /^[ \t]*<!-- nightjar:retro=\S+ -->[ \t]*\n?/gm;
 
 // The name of the Retro whose marker is first in a Feature's body; null when it has none.
@@ -29,6 +31,24 @@ export function readRetroRecord(root: string, name: string): RetroRecord | null 
 	} catch {
 		return null;
 	}
+}
+
+// Every record in `.factory/retros/` that parses, by its name; none when the folder is missing.
+export function everyRetroRecord(
+	root: string
+): { readonly name: string; readonly record: RetroRecord }[] {
+	let files: string[];
+	try {
+		files = readdirSync(retrosPath(root));
+	} catch {
+		return [];
+	}
+	return files.flatMap((file) => {
+		const name = NAME.exec(file)?.[1];
+		if (name === undefined) return [];
+		const record = readRetroRecord(root, name);
+		return record === null ? [] : [{ name, record }];
+	});
 }
 
 export function writeRetroRecord(root: string, name: string, record: RetroRecord): void {
