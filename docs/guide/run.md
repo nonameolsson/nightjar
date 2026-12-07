@@ -92,13 +92,9 @@ For a run nobody watches, such as `--watch` overnight, give Claude Code a long-l
    security add-generic-password -a "$USER" -s claude-code-oauth-token -w
    ```
 
-3. Read it into each new shell. Add this line to `~/.zshrc`:
+That is all on macOS: when `CLAUDE_CODE_OAUTH_TOKEN` is not set, Nightjar reads the token from this Keychain item itself, so it reaches the Sessions in any shell, including one an app starts without your `~/.zshrc`. A token you set yourself wins. On Linux, read it into each new shell instead: add `export CLAUDE_CODE_OAUTH_TOKEN="<the token>"` to your shell's startup file, or read it from your own secret store there.
 
-   ```bash
-   export CLAUDE_CODE_OAUTH_TOKEN="$(security find-generic-password -a "$USER" -s claude-code-oauth-token -w)"
-   ```
-
-Open a new terminal and run `nightjar doctor`: it names the account the Sessions run as. `--profile` (or `profile` in your settings) drops this token and uses that profile's folder. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [README: Limits](../../README.md#limits).
+Run `nightjar doctor`: it names the account the Sessions run as, and ends that line with "token from the Keychain" when it used the Keychain's. `--profile` (or `profile` in your settings) drops this token, does not read the Keychain, and uses that profile's folder. `--use-api-key` does not read the Keychain either. To sign a profile in again, run `CLAUDE_CONFIG_DIR=<its folder> claude auth login`. See [README: Limits](../../README.md#limits).
 
 ## See what happened
 
