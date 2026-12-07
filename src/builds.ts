@@ -395,6 +395,10 @@ export interface FoldedBuild {
 	readonly base: string | null;
 	readonly branch: string | null;
 	readonly pullUrl: string | null;
+	// when it ended, the later of the entry that ended it and its last Session's ledger line (the last Session's line, or its start, for a Build no entry ended); null while Building and where no entry gives a time
+	readonly endedAt: string | null;
+	// true when it is Failed only because no entry ended it and no live process holds it: the run that took it was lost, which whether the Feature is Stranded (ADR 0024) says, by the Tracker, and not a fault the run recorded
+	readonly unended: boolean;
 	// the entry that opened it (its `buildStarted`, a fix round's own entry, or the fault of a fix round that wrote none); null for the Slot's work the Logbook has not recorded yet
 	readonly opener: LogbookEntry | null;
 	// the Logbook entries it holds: a build's or Feedback round's from its `buildStarted` up to the next Build's opening, a fix round's from its Session's start to its own entry; none for the Slot's work the Logbook has not recorded yet
@@ -434,6 +438,8 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 		let state: FoldedBuild['state'];
 		let reason: string | null = null;
 		let durationMs: number | null;
+		let endedAt: string | null = null;
+		let unended = false;
 		if (live) {
 			// no duration while it runs: a client counts from `startedAt`, and a view that changed with the clock would never settle
 			state = 'building';
@@ -450,12 +456,14 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			} else {
 				state = 'failed';
 				reason = ENDED_WITHOUT_AN_OUTCOME;
+				unended = true;
 			}
 			const lastLine = lines.at(-1)?.at;
 			const endAt =
 				ended === null ? (lastLine ?? piece.start) : Math.max(Date.parse(ended.at), lastLine ?? 0);
 			durationMs =
 				piece.durationMs ?? (Number.isNaN(piece.start) ? null : Math.max(0, endAt - piece.start));
+			endedAt = Number.isNaN(endAt) ? null : new Date(endAt).toISOString();
 		}
 		return {
 			kind: piece.kind,
@@ -467,11 +475,48 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			base: piece.base,
 			branch: piece.branch,
 			pullUrl: piece.pullUrl,
+			endedAt,
+			unended,
 			opener: piece.opener,
 			entries: piece.entries,
 			lines
 		};
 	});
+}
+
+// The work a Slot holds a Feature for, as the fold takes it.
+export const aliveOf = (slot: Building): NonNullable<FeatureRecord['alive']> => ({
+	kind: kindOfStep(slot.step),
+	startedAt: featureStart(slot)
+});
+
+// How a Feature's latest Build stands, which is all a view keeps of the fold.
+export type LatestBuild = Pick<
+	FoldedBuild,
+	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended'
+>;
+
+// Each Feature's latest Build by the fold, for the surfaces that say how a Feature's last Build ended: the Standing rule and the Logbook page's standing line, so they say what the Fleet says. `books` and `spent` are every Feature's Logbook entries and ledger lines; `holding` is the work a live process holds each Feature for.
+export function latestBuilds(
+	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
+	spent: readonly Spent[],
+	holding: ReadonlyMap<ItemId, NonNullable<FeatureRecord['alive']>>
+): Map<ItemId, LatestBuild> {
+	const lines = new Map<ItemId, Spent[]>();
+	for (const s of spent) lines.set(s.feature, [...(lines.get(s.feature) ?? []), s]);
+	const latest = new Map<ItemId, LatestBuild>();
+	for (const feature of new Set([...books.keys(), ...holding.keys()])) {
+		const folded = foldBuilds({
+			entries: books.get(feature) ?? [],
+			lines: lines.get(feature) ?? [],
+			alive: holding.get(feature) ?? null
+		});
+		const last = folded.at(-1);
+		if (last === undefined) continue;
+		const { kind, state, startedAt, endedAt, reason, pullUrl, unended } = last;
+		latest.set(feature, { kind, state, startedAt, endedAt, reason, pullUrl, unended });
+	}
+	return latest;
 }
 
 // The Logbook entries that open a Build, in order: a Build's `buildStarted`, a fix round's own entry, or the fault of a fix round that wrote none. The Logbook page numbers them as the Fleet numbers the Feature's Builds, so a row of the Fleet opens at its Build.
@@ -493,10 +538,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 		const entries = books.get(feature) ?? [];
 		const own = spent.filter((s) => s.feature === feature);
 		const slot = slots.get(feature);
-		const alive =
-			slot === undefined
-				? null
-				: { kind: kindOfStep(slot.build.step), startedAt: featureStart(slot.build) };
+		const alive = slot === undefined ? null : aliveOf(slot.build);
 		const folded = foldBuilds({ entries, lines: own, alive });
 		folded.forEach((b, i) => {
 			const live = slot !== undefined && i === folded.length - 1;

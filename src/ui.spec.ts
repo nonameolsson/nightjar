@@ -4156,7 +4156,7 @@ describe('nightjar ui Logbook page', () => {
 			return page.indexOf(p);
 		});
 		expect(order).toEqual([...order].sort((a, b) => a - b));
-		expect(page).toContain('<strong>Pull request open</strong> <span>Draft pull request opened');
+		expect(page).toContain('<strong>Draft opened</strong> <span>Draft pull request opened');
 		// the whole Logbook is folded, as the open part's entries are under the map already; the fold keeps its state across a live swap by its key
 		expect(page).toContain(
 			'<details data-key="all"><summary><h2 id="all">Every entry</h2> <small>9 entries</small></summary>'
@@ -4510,7 +4510,7 @@ describe('nightjar ui Logbook page', () => {
 		expect((await get('/')).text).toContain(`<script>${KEY_SCRIPT}</script>`);
 	});
 
-	it("ends its Waiting on you line with the Answer the Board's card gives, and gives none to a failed build", async () => {
+	it("ends its Handed back line with the Answer the Board's card gives, and gives none to a failed build", async () => {
 		writeFileSync(
 			join(root, 'factory.json'),
 			JSON.stringify({
@@ -4534,13 +4534,13 @@ describe('nightjar ui Logbook page', () => {
 		const line = (page: string) => page.split('<p class="lb-standing')[1]?.split('</p>')[0] ?? '';
 		expect((await get('/')).text).toContain(answer);
 		const asks = line((await get('/features/261')).text);
-		expect(asks).toContain('<strong>Waiting on you</strong>');
+		expect(asks).toContain('<strong>Handed back</strong>');
 		expect(asks).toContain(answer);
 		// the Board shows a failed build no Answer, so neither does its Logbook
 		file.refreshed([], { items: [], trackerCannotList: false });
 		file.happened({ kind: 'failed', feature: '261', why: 'git commit failed' });
 		const failed = line((await get('/features/261')).text);
-		expect(failed).toContain('<strong>Waiting on you</strong>');
+		expect(failed).toContain('<strong>Handed back</strong>');
 		expect(failed).not.toContain('Answer');
 	});
 

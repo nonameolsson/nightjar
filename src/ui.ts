@@ -139,12 +139,13 @@ import {
 import { STAGE_TEXT, type BuildCost, type Stage } from './build-cost.js';
 import { STATE_TEXT, stoppedAt, type BuildStage } from './build-stages.js';
 import {
-	historyOf,
+	draftOf,
 	NO_HISTORY,
 	STANDINGS,
 	standingOf,
+	type BuildEnd,
+	type Draft,
 	type History,
-	type Mark,
 	type Mover,
 	type PullFact,
 	type Standing,
@@ -996,18 +997,38 @@ interface Features {
 	readonly standings: ReadonlyMap<string, StandingAnswer>;
 }
 
-// Each Feature's History: its marks from its Logbook and the ledger, and the pull and failed events of status.json, which keep a fault that stopped a run before its Logbook could say so.
+// Each Feature's History: how its latest Build ended by the fold, as the Fleet says it, and the draft its Logbook and status.json say it opened. The pull and failed events of status.json count for the end only when they come after the latest Build's own: a fault that stopped a run before its Logbook could say so.
 function historiesOf(view: FactoryView): Map<string, History> {
-	const marks = new Map<string, Mark[]>();
-	for (const [id, m] of view.marks ?? []) marks.set(id, [...m]);
+	const ends = new Map<string, BuildEnd>();
+	for (const [id, b] of view.latest ?? [])
+		// a Build whose run was lost is the Tracker's to judge, as Stranded (`strandedOf`), not an end the rule reads
+		if (b.state !== 'building' && !b.unended)
+			ends.set(id, { state: b.state, reason: b.reason, at: b.endedAt ?? b.startedAt ?? '' });
+	const drafts = new Map<string, Draft[]>();
+	for (const [id, d] of view.drafts ?? []) drafts.set(id, [...d]);
 	for (const { event } of view.completed) {
-		const mark: Mark =
+		const { feature } = event;
+		const latest = view.latest?.get(feature);
+		const own = ends.get(feature);
+		if (event.kind === 'pull')
+			drafts.set(feature, [
+				...(drafts.get(feature) ?? []),
+				{ at: event.at, url: event.url, created: false }
+			]);
+		const end: BuildEnd =
 			event.kind === 'pull'
-				? { kind: 'pull', at: event.at, url: event.url, created: false }
-				: { kind: 'failed', at: event.at, why: event.why };
-		marks.set(event.feature, [...(marks.get(event.feature) ?? []), mark]);
+				? { state: 'draftOpened', reason: null, at: event.at }
+				: { state: 'failed', reason: event.why, at: event.at };
+		// a Feature with a Build counts an event only past that Build's own end (or its start, while it runs)
+		const since =
+			latest === undefined ? -Infinity : Date.parse(latest.endedAt ?? latest.startedAt ?? '');
+		if (own?.state === end.state || !(Date.parse(event.at) > since)) continue;
+		ends.set(feature, end);
 	}
-	return new Map([...marks].map(([id, m]) => [id, historyOf(m)]));
+	const found = new Map<string, History>();
+	for (const id of new Set([...ends.keys(), ...drafts.keys()]))
+		found.set(id, { last: ends.get(id) ?? null, pull: draftOf(drafts.get(id) ?? []) });
+	return found;
 }
 
 // Whether the repo's factory.json has a watching run publish its ready drafts; false for a repo whose config cannot be read.
@@ -3541,10 +3562,6 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 
 const entriesText = (count: number) => (count === 1 ? '1 entry' : `${String(count)} entries`);
 
-// A decision's line, its Signal names and commands set as code.
-const decisionLine = (entry: LogbookEntry, links: Links) =>
-	escape(decisionText(entry, links.signals).line).replace(/`([^`]*)`/g, '<code>$1</code>');
-
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
 function buildingNow(view: FactoryView, feature: string): string {
 	const doing = liveBuild(view, feature);
@@ -3615,9 +3632,8 @@ export function logbookMain(
 		part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)).join('');
 	const standing = standingLine(
 		parts,
-		book,
+		view.latest?.get(book.feature) ?? null,
 		doing === null ? null : `${stepLine(doing)} ${sessionLink(doing.session)}`,
-		(entry) => decisionLine(entry, links),
 		doing === null ? '' : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
 		strandedLine(book.feature, view, tracker)

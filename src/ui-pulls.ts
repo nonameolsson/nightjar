@@ -9,7 +9,7 @@ import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
 import { publishedByNightjar, publishMarkOf } from './publish.js';
 import { why } from './say.js';
-import { MERGED_DAYS, historyOf, logbookMarks, type History, type PullFact } from './standing.js';
+import { MERGED_DAYS, draftOf, draftsOf, type History, type PullFact } from './standing.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
 import { BRANCH_PREFIX } from './worktree.js';
 
@@ -127,7 +127,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 export function loggedPulls(root: string): Map<string, string> {
 	const found = new Map<string, string>();
 	for (const [feature, entries] of everyLogbook(root)) {
-		const url = historyOf(logbookMarks(entries)).pull?.url;
+		const url = draftOf(draftsOf(entries))?.url;
 		if (url !== undefined) found.set(url, feature);
 	}
 	return found;

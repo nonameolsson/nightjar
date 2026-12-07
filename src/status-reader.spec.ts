@@ -69,7 +69,8 @@ describe('readFactory', () => {
 			tail: [],
 			completed: [],
 			builds: [],
-			marks: new Map(),
+			latest: new Map(),
+			drafts: new Map(),
 			featureCostUsd: 0,
 			builtToday: 0,
 			week: { completed: 0, failed: 0, handed: 0, spentUsd: 0 },
@@ -247,6 +248,66 @@ describe('readFactory', () => {
 			JSON.stringify({ pid: process.pid, recent: [], doing: { kind: 'off' } })
 		);
 		expect(readFactory(root).stopped).toBe(false);
+	});
+
+	describe("each Feature's latest Build, by the fold", () => {
+		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		const write = (feature: string, m: number, entry: Record<string, unknown>) =>
+			fileLogbook(root).write({ at: minute(m), feature, ...entry } as never);
+		const started = (feature: string, m: number) =>
+			write(feature, m, {
+				kind: 'buildStarted',
+				by: 'go',
+				branch: `nightjar/${feature}`,
+				workflow: null
+			});
+		const opened = (feature: string, m: number) =>
+			write(feature, m, {
+				kind: 'pullOpened',
+				url: `https://code.example/pull/${feature}`,
+				created: true
+			});
+
+		it('reads a stopped Conflict fix as a stopped Pull-check fix, and a Pause as Paused', () => {
+			for (const [feature, kind, more] of [
+				['1', 'conflictFix', { conflicting: ['a.ts'] }],
+				['2', 'pullFix', { failing: [] }]
+			] as const) {
+				started(feature, 1);
+				opened(feature, 2);
+				write(feature, 5, { kind, round: 1, rounds: 2, end: 'stopped', ...more });
+			}
+			started('3', 1);
+			write('3', 3, { kind: 'paused', why: 'the limit' });
+			const latest = readFactory(root, { alive: dead }).latest;
+			expect(latest?.get('1')).toMatchObject({ kind: 'conflictFix', state: 'stopped' });
+			expect(latest?.get('2')).toMatchObject({ kind: 'pullCheckFix', state: 'stopped' });
+			expect(latest?.get('3')).toMatchObject({
+				kind: 'build',
+				state: 'paused',
+				reason: 'the limit'
+			});
+		});
+
+		it('reads a Build no entry ended as Building while a live process holds it, else as Failed', () => {
+			started('1', 1);
+			status().doing(building(null));
+			expect(readFactory(root, { alive: live }).latest?.get('1')).toMatchObject({
+				state: 'building'
+			});
+			expect(readFactory(root, { alive: dead }).latest?.get('1')).toMatchObject({
+				state: 'failed',
+				reason: 'the run that took it ended without an outcome'
+			});
+		});
+
+		it("keeps the drafts a Feature's Logbook opened", () => {
+			started('1', 1);
+			opened('1', 2);
+			expect(readFactory(root, { alive: dead }).drafts?.get('1')).toEqual([
+				{ at: minute(2), url: 'https://code.example/pull/1', created: true }
+			]);
+		});
 	});
 
 	describe('the runs that started and never ended', () => {

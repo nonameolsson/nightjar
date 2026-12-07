@@ -396,7 +396,21 @@ const rows: readonly Row[] = [
 		name: 'a build with no end and no live process is Failed, the run that took it having ended without an outcome',
 		entries: [started(0)],
 		lines: [line(7, 'build')],
-		builds: [{ state: 'failed', reason: ENDED_WITHOUT_AN_OUTCOME, durationMs: 7 * 60_000 }]
+		builds: [
+			{
+				state: 'failed',
+				reason: ENDED_WITHOUT_AN_OUTCOME,
+				durationMs: 7 * 60_000,
+				endedAt: t(7),
+				// a lost run, not a fault it recorded: the Tracker says whether the Feature is Stranded
+				unended: true
+			}
+		]
+	},
+	{
+		name: 'a build a fault ended has an end of its own, which is no lost run',
+		entries: [started(0), fault(5, 'in the check', 'boom')],
+		builds: [{ state: 'failed', reason: 'boom', endedAt: t(5), unended: false }]
 	},
 	{
 		name: 'a build with no end that a later run took in as Stranded is Handed back, with why',

@@ -4,6 +4,7 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { buildCost, type BuildCost, type Stage } from './build-cost.js';
+import { aliveOf, latestBuilds, type LatestBuild } from './builds.js';
 import {
 	buildStages,
 	neverRun,
@@ -26,7 +27,7 @@ import {
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { everyLogbook } from './logbook-reader.js';
 import { renderSession } from './session-render.js';
-import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
+import { draftsOf, type Draft } from './standing.js';
 import { lastRunOf, type LastRun } from './stranded.js';
 import {
 	buildsOf,
@@ -76,8 +77,10 @@ export interface FactoryView {
 	readonly builds?: readonly BuildView[];
 	// the pull and failed events in `recent`, oldest first
 	readonly completed: readonly Completed[];
-	// each Feature's marks from its Logbook and the ledger, which with `completed` give its History; absent in a hand-made view
-	readonly marks?: ReadonlyMap<ItemId, readonly Mark[]>;
+	// how each Feature's latest Build stands by the fold (src/builds.ts), from its Logbook, the ledger and the Slots; with `completed` it gives the Feature's History. Absent in a hand-made view
+	readonly latest?: ReadonlyMap<ItemId, LatestBuild>;
+	// the draft pull requests each Feature's Logbook says its builds opened, which with `completed` give the draft it holds; absent in a hand-made view
+	readonly drafts?: ReadonlyMap<ItemId, readonly Draft[]>;
 	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0024): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
 	readonly unended?: ReadonlyMap<ItemId, LastRun>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
@@ -177,20 +180,18 @@ function weekEnds(
 	return { outcomes, handedBack: handed };
 }
 
-// Each Feature's marks, for its Standing: its Logbook's, and the ledger's Sessions a person stopped, which a Logbook does not always record.
-function marksOf(
+// Each Feature's latest Build by the fold, for its Standing and its Logbook page's standing line. A live process holds a Feature while status.json has a Slot on it and its pid is alive.
+function latestOf(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
-	spent: readonly Spent[]
-): Map<ItemId, Mark[]> {
-	const marks = new Map<ItemId, Mark[]>();
-	for (const [feature, entries] of books) marks.set(feature, logbookMarks(entries));
-	for (const s of spent)
-		if (s.outcome.includes(STOPPED_BY_A_PERSON))
-			marks.set(s.feature, [
-				...(marks.get(s.feature) ?? []),
-				{ kind: 'stopped', at: new Date(s.at).toISOString() }
-			]);
-	return marks;
+	spent: readonly Spent[],
+	status: Status | null,
+	stopped: boolean
+): Map<ItemId, LatestBuild> {
+	const live = status !== null && !stopped && status.doing.kind !== 'off';
+	const holding = new Map(
+		(live ? buildsOf(status) : []).map((slot) => [slot.feature, aliveOf(slot)] as const)
+	);
+	return latestBuilds(books, spent, holding);
 }
 
 // The runs that began and never ended: each Feature's last Logbook run with no end, whose process is gone. The process is the one its start names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
@@ -252,11 +253,13 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
 	const unended = unendedIn(books, status, alive);
+	const stopped = status !== null && !alive(status.pid);
 	return {
 		status,
 		builds,
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
-		marks: marksOf(books, spent),
+		latest: latestOf(books, spent, status, stopped),
+		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),
 		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,
 		...(oldest?.cost === undefined ? {} : { featureCost: oldest.cost }),
@@ -264,7 +267,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		medianTicketMs: medianTicketMs(spent),
 		builtToday: builtOn(ledgerPath(root), now),
 		week: lastWeek({ sessions: spent, ...weekEnds(books, done, status?.handedBack ?? []) }, now),
-		stopped: status !== null && !alive(status.pid),
+		stopped,
 		tail: builds[0]?.tail ?? [],
 		completed: done.map((event, i) => {
 			const before = done.slice(0, i).findLast((e) => e.feature === event.feature);

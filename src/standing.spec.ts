@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { LogbookEntry } from './logbook.js';
 import {
-	historyOf,
-	logbookMarks,
+	draftOf,
+	draftsOf,
 	moverOf,
 	NO_HISTORY,
 	standingOf,
+	type BuildEnd,
 	type History,
 	type PullFact,
 	type StandingInput
@@ -13,7 +14,13 @@ import {
 
 const at = (minute: number) => `2026-10-30T08:${String(minute).padStart(2, '0')}:00.000Z`;
 const draft: History = { last: null, pull: { url: 'https://code.example/pull/9', at: at(10) } };
-const failed: History = { last: { kind: 'failed', at: at(20), why: 'check red' }, pull: null };
+// how the latest Build ended, as the fold says it
+const ended = (state: BuildEnd['state'], reason: string | null = null): BuildEnd => ({
+	state,
+	reason,
+	at: at(20)
+});
+const failed: History = { last: ended('failed', 'check red'), pull: null };
 
 // a Feature on the Shelf with nothing known of it, changed by `over`
 const input = (over: Partial<StandingInput> = {}): StandingInput => ({
@@ -53,16 +60,13 @@ describe('standingOf', () => {
 			next: 'nightjar',
 			failed: 'check red'
 		});
-		// a build begun since is not the failed one
-		const again = historyOf([
-			{ kind: 'failed', at: at(20), why: 'check red' },
-			{ kind: 'started', at: at(25) }
-		]);
-		expect(standing({ history: again })).toBe('shelf');
+		// a Build that was handed back, or opened its draft, is no failure
+		expect(standing({ history: { last: ended('handedBack', 'asked'), pull: null } })).toBe('shelf');
+		expect(standing({ history: { last: ended('draftOpened'), pull: null } })).toBe('shelf');
 	});
 
 	it('notes Paused only while the run is paused now, until when the pause has an end', () => {
-		const paused: History = { last: { kind: 'paused', at: at(20), why: 'limit' }, pull: null };
+		const paused: History = { last: ended('paused', 'limit'), pull: null };
 		expect(standingOf(input({ signal: 'go', history: paused }))).toEqual({
 			standing: 'queue',
 			next: 'nightjar'
@@ -92,7 +96,7 @@ describe('standingOf', () => {
 	});
 
 	it('puts a stopped Feature in Pull request with its draft, else on the Shelf, saying a person stopped it', () => {
-		const stopped = { kind: 'stopped', at: at(30) } as const;
+		const stopped = ended('stopped', 'stopped by a person');
 		expect(standingOf(input({ history: { ...draft, last: stopped } }))).toMatchObject({
 			standing: 'pull',
 			stopped: true
@@ -275,34 +279,25 @@ describe('who moves next', () => {
 	});
 });
 
-describe('historyOf and logbookMarks', () => {
+describe('the draft a Feature opened', () => {
 	const entry = (minute: number, decision: Record<string, unknown>) =>
 		({ ...decision, at: at(minute), feature: '7' }) as LogbookEntry;
+	const url = 'https://code.example/pull/9';
 
-	it('reads how the last build ended and the draft it opened from a Logbook, in time order', () => {
-		const marks = logbookMarks([
+	it('is the latest url and when it was opened, which an open pull request given a new body keeps', () => {
+		const drafts = draftsOf([
 			entry(1, { kind: 'buildStarted', by: 'go', branch: 'b', workflow: null }),
-			entry(10, { kind: 'pullOpened', url: 'https://code.example/pull/9', created: true }),
-			entry(20, { kind: 'buildStarted', by: 'feedback', branch: 'b', workflow: null }),
-			// the open one given a new body keeps the time it opened
-			entry(30, { kind: 'pullOpened', url: 'https://code.example/pull/9', created: false }),
+			entry(10, { kind: 'pullOpened', url, created: true }),
+			entry(30, { kind: 'pullOpened', url, created: false }),
 			entry(40, { kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'stopped' })
 		]);
-		expect(historyOf(marks)).toEqual({
-			last: { kind: 'stopped', at: at(40) },
-			pull: { url: 'https://code.example/pull/9', at: at(10) }
+		expect(drafts.map((d) => d.at)).toEqual([at(10), at(30)]);
+		expect(draftOf(drafts)).toEqual({ url, at: at(10) });
+		// a new pull request starts the clock again
+		expect(draftOf([...drafts, { at: at(50), url: `${url}0`, created: true }])).toEqual({
+			url: `${url}0`,
+			at: at(50)
 		});
-	});
-
-	it('reads a fault as a failure, a stop as a stop, and other work as nothing', () => {
-		const marks = logbookMarks([
-			entry(5, { kind: 'thrownAway', branch: null, why: 'stopped by a person' }),
-			entry(6, { kind: 'thrownAway', branch: 'b-attempt', why: 'the check stayed red' }),
-			entry(7, { kind: 'ticketStarted' }),
-			entry(8, { kind: 'fault', place: 'in the check', why: 'boom', passing: false })
-		]);
-		expect(marks.map((m) => m.kind)).toEqual(['stopped', 'failed']);
-		expect(historyOf(marks).last).toEqual({ kind: 'failed', at: at(8), why: 'boom' });
-		expect(historyOf([])).toEqual(NO_HISTORY);
+		expect(draftOf([])).toBeNull();
 	});
 });
