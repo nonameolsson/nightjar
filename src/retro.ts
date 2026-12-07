@@ -13,9 +13,10 @@ import { isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS } from './measures.js';
 import type { RetroFailure } from './prompt.js';
 import { say, why } from './say.js';
-import { runSession } from './session.js';
+import { runSession as runCodingSession } from './session.js';
 import { renderSession } from './session-render.js';
-import type { Entry, LogEntry, Spend } from './spend.js';
+import { ledgerWriter, runSession, sleepFor } from './session-runner.js';
+import type { Entry, Spend } from './spend.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
 // One Session, capped at the review's limits.
@@ -89,19 +90,19 @@ export function retroFile(root: string, now: Date): string {
 	}
 }
 
-// How the Session ended, in the ledger's words.
-function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'failure'> {
+// How the Session ended, in the ledger's words; the Session runner adds a failure's kind.
+function ledgerLine(got: RetroOutcome): string {
 	switch (got.kind) {
 		case 'proposed':
-			return { outcome: 'proposed' };
+			return 'proposed';
 		case 'nothing':
-			return { outcome: 'nothing to propose' };
+			return 'nothing to propose';
 		case 'failed':
-			return { outcome: `failed: ${got.why}`, failure: got.failure };
+			return `failed: ${got.why}`;
 		case 'paused':
-			return { outcome: `paused: ${got.why}` };
+			return `paused: ${got.why}`;
 		case 'aborted':
-			return { outcome: 'stopped by a person' };
+			return 'stopped by a person';
 	}
 }
 
@@ -116,6 +117,9 @@ export interface RetroDeps {
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
 	readonly error: (line: string) => void;
+	// the wait before a Try after a Passing fault, which a person's Stop (`signal`) cuts short
+	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	readonly signal?: AbortSignal;
 	// with --create: the Tracker that makes the Feature, and the Go's name, for the line that says how to build it
 	readonly create?: { readonly writer: Tracker & FeatureWriter; readonly go: string };
 }
@@ -147,30 +151,46 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 	d.say(
 		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
-	const sessionId = d.newId();
-	const got = await d.agent.retro({
-		kind: 'retro',
-		sessionId,
-		folder: d.root,
-		budgetUsd,
-		minutes: RETRO_MINUTES,
-		days: RETRO_DAYS,
-		failures: listed.map((e) => failureOf(d.root, e)),
-		more: failed.length - listed.length
-	});
-	const end = d.now();
-	d.spend.record({
-		at: end.toISOString(),
-		repo: d.repo,
-		feature: '',
-		ticket: null,
-		branch: '',
-		step: 'retro',
-		session: got.sessionId,
-		costUsd: got.costUsd,
-		...ledgerLine(got),
-		durationMs: Math.max(0, end.getTime() - now.getTime())
-	});
+	const failures = listed.map((e) => failureOf(d.root, e));
+	const ledger = ledgerWriter(
+		{ now: d.now, record: (entry) => d.spend.record(entry) },
+		{ repo: d.repo, feature: '', branch: '' }
+	);
+	// the Session runner gives a Passing fault another Try, each on a Session of its own; the Retro writes nothing, so nothing is put back between Tries
+	const ran = await runSession<RetroOutcome>(
+		{
+			newId: d.newId,
+			say: d.say,
+			sleep: d.sleep,
+			now: d.now,
+			allowance: (cap, spent) => d.spend.allowance(cap, spent),
+			...(d.signal === undefined ? {} : { signal: d.signal }),
+			tree: { revert: () => Promise.resolve(), restore: () => Promise.resolve() }
+		},
+		{
+			name: 'the retro',
+			start: { kind: 'fresh' },
+			reset: { to: 'nothing' },
+			usd: budgetUsd,
+			deadline: now.getTime() + RETRO_MINUTES * 60_000,
+			line: { step: 'retro', ticket: null },
+			request: (t) =>
+				d.agent.retro({
+					kind: 'retro',
+					sessionId: t.sessionId,
+					folder: d.root,
+					budgetUsd: t.budgetUsd,
+					minutes: t.minutes ?? RETRO_MINUTES,
+					days: RETRO_DAYS,
+					failures,
+					more: failed.length - listed.length
+				}),
+			building: () => ledger.started(),
+			outcome: ledgerLine,
+			log: ledger.write
+		}
+	);
+	const got = ran.answer;
 	if (got.kind === 'failed' || got.kind === 'paused') {
 		d.error(`the retro's Session ${got.kind === 'failed' ? 'failed' : 'paused'}: ${got.why}`);
 		return 1;
@@ -256,7 +276,7 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			limits: LIMITS,
 			signal: stop.signal
 		},
-		(req) => runSession(req)
+		(req) => runCodingSession(req)
 	);
 	try {
 		return await runRetro({
@@ -269,6 +289,8 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			newId: () => randomUUID(),
 			say,
 			error,
+			sleep: sleepFor,
+			signal: stop.signal,
 			...(create === undefined ? {} : { create })
 		});
 	} finally {

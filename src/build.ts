@@ -415,7 +415,9 @@ interface Cost {
 	readonly models?: readonly ModelUsage[];
 }
 
-const workOf = (step: LogEntry['step']): Work => (step === 'step' ? 'steps' : step);
+// A Retro's line (`retro`) is never a build's, so it has no kind of work here; it reads as a build's.
+const workOf = (step: LogEntry['step']): Work =>
+	step === 'step' ? 'steps' : step === 'retro' ? 'build' : step;
 
 // What building one Ticket left the run to do next.
 type Step =
@@ -1345,6 +1347,10 @@ class FeatureRun {
 			codingAgent: this.deps.codingAgent,
 			newId: this.deps.newId,
 			say: this.deps.say,
+			sleep: this.deps.sleep,
+			now: this.deps.now,
+			allowance: allowanceOf(this.deps),
+			...(this.setup.signal === undefined ? {} : { signal: this.setup.signal }),
 			caps: {
 				...(on.usd === undefined ? {} : { usd: on.usd }),
 				...(on.minutes === undefined ? {} : { minutes: on.minutes })
@@ -1360,7 +1366,7 @@ class FeatureRun {
 			tree: this.tree,
 			log: (entry) => this.log(entry),
 			note: this.note,
-			building: (session) => this.building(null, 'preflight', session, NO_ROUND)
+			building: (session, attempt) => this.building(null, 'preflight', session, NO_ROUND, attempt)
 		});
 		switch (end.kind) {
 			case 'paused':

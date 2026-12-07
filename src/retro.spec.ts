@@ -56,7 +56,7 @@ const proposed: RetroOutcome = {
 // A Retro over `entries`, whose Session answers `answer`; what it asked, said and recorded is kept.
 function retro(
 	entries: readonly Entry[],
-	answer: RetroOutcome = proposed,
+	answer: RetroOutcome | ((req: RetroRequest) => RetroOutcome) = proposed,
 	over: Partial<RetroDeps> = {}
 ) {
 	const spend = memorySpend();
@@ -64,13 +64,14 @@ function retro(
 	const asked: RetroRequest[] = [];
 	const said: string[] = [];
 	const errors: string[] = [];
+	const waits: number[] = [];
 	const deps: RetroDeps = {
 		root,
 		repo: 'o/app',
 		agent: {
 			retro: (req) => {
 				asked.push(req);
-				return Promise.resolve(answer);
+				return Promise.resolve(typeof answer === 'function' ? answer(req) : answer);
 			}
 		},
 		spend,
@@ -79,9 +80,13 @@ function retro(
 		newId: () => 's-retro',
 		say: (line) => said.push(line),
 		error: (line) => errors.push(line),
+		sleep: (ms) => {
+			waits.push(ms);
+			return Promise.resolve();
+		},
 		...over
 	};
-	return { run: () => runRetro(deps), spend, asked, said, errors };
+	return { run: () => runRetro(deps), spend, asked, said, errors, waits };
 }
 
 describe('which Sessions a Retro reads', () => {
@@ -266,6 +271,55 @@ describe('nightjar retro', () => {
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
 		const last = spend.entries().at(-1);
 		expect(last).toMatchObject({ step: 'retro', outcome: 'nothing to propose', costUsd: 0.25 });
+	});
+
+	it('tries again after a Passing fault, each Try on a Session of its own, and writes the later proposal', async () => {
+		let ids = 0;
+		const { run, asked, spend, waits } = retro(
+			[entry()],
+			(req) =>
+				req.sessionId === 's-1'
+					? {
+							kind: 'failed',
+							why: 'overloaded',
+							failure: 'passing',
+							sessionId: req.sessionId,
+							costUsd: 0.5
+						}
+					: { ...proposed, sessionId: req.sessionId },
+			{ newId: () => `s-${String((ids += 1))}` }
+		);
+		expect(await run()).toBe(0);
+		expect(waits).toEqual([30_000]);
+		expect(asked.map((r) => [r.sessionId, r.budgetUsd])).toEqual([
+			['s-1', 3],
+			['s-2', 2.5]
+		]);
+		expect(existsSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'))).toBe(true);
+		expect(
+			spend
+				.entries()
+				.slice(1)
+				.map((e) => [e.session, e.outcome, e.failure])
+		).toEqual([
+			['s-1', 'failed: overloaded', 'passing'],
+			['s-2', 'proposed', undefined]
+		]);
+	});
+
+	it('fails when every Try ends on a Passing fault, naming each reason', async () => {
+		const { run, errors, waits } = retro([entry()], (req) => ({
+			kind: 'failed',
+			why: 'overloaded',
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 0.1
+		}));
+		expect(await run()).toBe(1);
+		expect(waits).toEqual([30_000, 120_000]);
+		expect(errors).toEqual([
+			"the retro's Session failed: try 1: overloaded; try 2: overloaded; try 3: overloaded"
+		]);
 	});
 
 	it('records a Session that failed, with why, and writes no file', async () => {

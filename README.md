@@ -759,7 +759,7 @@ nightjar preflight 42     # buildable, questions, or out of reach with the reaso
 
 It runs the same checks a build does, opens the worktree a build of the Feature would use, runs `setup` there, and then one Preflight Session: Read, Glob and Grep only, in the sandbox, on `preflight.usd` and `preflight.minutes` ($1 and 10 by default) and the Preflight's `model` and `effort`. It runs whether or not `preflight.enabled` is set. It changes no Signal, posts no comment and writes no Status note, so the Feature needs neither the Go nor an assignee. It refuses a Ticket (run it on its Feature) and a Feature a run is building now.
 
-It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. The Session is a ledger line like a build's, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
+It prints the answer: buildable exits 0; questions (numbered) and out of reach (the reason, and where a fix usually goes) exit 1, as do a Preflight that gives no answer, a `setup` that fails, and a day whose limit is spent. A Preflight Session that ends on a Passing fault is tried again, within `preflight.usd` and `preflight.minutes` (a retry starts only with at least $1 left, so the default $1 leaves no room: raise `preflight.usd` to let it retry). The Session is a ledger line like a build's, one per Try, so it counts against the day, and after buildable a build of the Feature on this machine does not run the Preflight again.
 
 ## Learn from failures: `nightjar retro`
 
@@ -774,7 +774,7 @@ It runs the same checks a build does, then reads `.factory/runs.jsonl` for the f
 
 Nightjar checks the file as `nightjar create` would and writes it to `.factory/plans/retro-<date>.md` (`-2`, `-3` for a later Retro on the same day, so an edited file is never written over). A file out of shape is still written, with each fault named, and the command exits 1. With `--create`, Nightjar makes the Feature through the Tracker as `nightjar create` does: the Feature carries no Signal until you assign it and give it the Go.
 
-With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $3 and 10 minutes, the review's limits. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
+With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $3 and 10 minutes, the review's limits; a session that ends on a Passing fault is tried again within them, each Try a line in the ledger. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
 
 ## Limits
 

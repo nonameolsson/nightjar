@@ -65,7 +65,8 @@ function bench(
 		now: () => NOW,
 		newId: () => 's-1',
 		say: (line) => b.said.push(line),
-		error: (line) => b.errors.push(line)
+		error: (line) => b.errors.push(line),
+		sleep: () => Promise.resolve()
 	};
 	const setup: PreflightOnlySetup = {
 		root: '/repo',

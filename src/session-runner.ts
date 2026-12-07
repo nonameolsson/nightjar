@@ -14,6 +14,20 @@ export const RETRY_WAITS_MS = [30_000, 120_000] as const;
 // How many Tries a Session gets in all.
 export const TRIES = RETRY_WAITS_MS.length + 1;
 
+// Waits `ms`, or until `signal` aborts, for a command that runs no Queue of its own.
+export const sleepFor = (ms: number, signal?: AbortSignal): Promise<void> =>
+	new Promise<void>((done) => {
+		const timer = setTimeout(done, ms);
+		signal?.addEventListener(
+			'abort',
+			() => {
+				clearTimeout(timer);
+				done();
+			},
+			{ once: true }
+		);
+	});
+
 // What every answer of the Coding agent carries, whatever its kind.
 export interface Tried {
 	readonly kind: string;

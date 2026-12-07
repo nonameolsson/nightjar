@@ -61,10 +61,8 @@ export interface Entry {
 	readonly axis?: ReviewAxis;
 }
 
-// A ledger line as a piece of a build's work gives it: the run adds where and when. A Retro is never part of a build.
-export interface LogEntry extends Omit<Entry, 'at' | 'repo' | 'feature' | 'branch' | 'step'> {
-	readonly step: BuildStep;
-}
+// A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it.
+export type LogEntry = Omit<Entry, 'at' | 'repo' | 'feature' | 'branch'>;
 
 // What a piece of work with a cap may still spend.
 export interface Allowance {

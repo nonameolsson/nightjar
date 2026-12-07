@@ -16,6 +16,7 @@ import { leasePorts } from './ports.js';
 import { OUT_OF_REACH_FIX, preflight } from './preflight.js';
 import { say, why } from './say.js';
 import { runSession } from './session.js';
+import { sleepFor } from './session-runner.js';
 import type { Spend } from './spend.js';
 import { isStatusNote, type ItemId, type Tracker } from './tracker.js';
 import { chooseWorkflow, type WorkflowSettings } from './workflow.js';
@@ -33,6 +34,9 @@ export interface PreflightOnlyDeps {
 	readonly newId: () => string;
 	readonly say: (line: string) => void;
 	readonly error: (line: string) => void;
+	// the wait before a Try after a Passing fault, which a person's Stop (`signal`) cuts short
+	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	readonly signal?: AbortSignal;
 }
 
 export interface PreflightOnlySetup extends WorkflowSettings {
@@ -114,6 +118,10 @@ export async function runPreflightOnly(
 		codingAgent: d.codingAgent,
 		newId: d.newId,
 		say: d.say,
+		sleep: d.sleep,
+		now: d.now,
+		allowance: (cap, spent) => d.spend.allowance(cap, spent),
+		...(d.signal === undefined ? {} : { signal: d.signal }),
 		caps: {
 			usd: Math.min(s.preflight?.usd ?? DEFAULT_PREFLIGHT.usd, left.usd),
 			...(s.preflight?.minutes === undefined ? {} : { minutes: s.preflight.minutes })
@@ -226,7 +234,9 @@ export async function runPreflightCommand(args: Args, ready: Ready): Promise<num
 				now: () => new Date(),
 				newId: () => randomUUID(),
 				say,
-				error
+				error,
+				sleep: sleepFor,
+				signal: stop.signal
 			},
 			{
 				root,
