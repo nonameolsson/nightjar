@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Script } from './html.js';
 
+// The one place a Script is made: every script below is code this program wrote or ships, never text from outside.
+const script = (js: string) => js as Script;
+
 type Transpiler = {
 	transpileModule: (
 		source: string,
@@ -24,23 +27,27 @@ export function browserScript(name: string): Script {
 
 // The scripts run as classic scripts, as they ran when the page held them as strings: the strict prologue TypeScript adds would change that, and a source map comment points at nothing in a page.
 const tidy = (js: string) =>
-	js.replace(/^"use strict";\n/, '').replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n') as Script;
+	script(js.replace(/^"use strict";\n/, '').replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n'));
 
 // One `const` per value, ahead of the script that reads it: a function as its own source, so it runs in the browser as written and uses nothing from outside itself, else the value as JSON. Each name is declared for the browser in src/browser/<page>-values.d.ts.
 export function serverValues(values: Readonly<Record<string, unknown>>): Script {
-	return Object.entries(values)
-		.map(
-			([name, value]) =>
-				`const ${name} = ${typeof value === 'function' ? String(value) : JSON.stringify(value)};\n`
-		)
-		.join('') as Script;
+	return script(
+		Object.entries(values)
+			.map(
+				([name, value]) =>
+					`const ${name} = ${typeof value === 'function' ? String(value) : JSON.stringify(value)};\n`
+			)
+			.join('')
+	);
 }
 
 // Scripts run one after another, as one.
-export const joinScripts = (...parts: readonly Script[]): Script => parts.join('') as Script;
+export const joinScripts = (...parts: readonly Script[]): Script => script(parts.join(''));
 
 // Idiomorph (0BSD, a runtime dependency), which src/browser/morph.ts calls to put a live event's markup into the page by changing only what changed. A page that swaps on a live event inlines it in a script of its own; it defines one global, `Idiomorph`, and touches nothing as it loads.
-export const MORPH_SCRIPT = readFileSync(
-	createRequire(import.meta.url).resolve('idiomorph/dist/idiomorph.min.js'),
-	'utf8'
-).trim() as Script;
+export const MORPH_SCRIPT = script(
+	readFileSync(
+		createRequire(import.meta.url).resolve('idiomorph/dist/idiomorph.min.js'),
+		'utf8'
+	).trim()
+);
