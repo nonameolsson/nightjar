@@ -78,7 +78,7 @@
 			const got = JSON.parse(e.data as string) as SessionEvent;
 			const stay = atEnd();
 			if (got.head !== shown) {
-				head.innerHTML = got.head;
+				swapIn(head, got.head);
 				shown = got.head;
 			}
 			if (got.items !== '') {
