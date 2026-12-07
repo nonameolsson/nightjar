@@ -496,21 +496,32 @@ export type LatestBuild = Pick<
 	'kind' | 'state' | 'startedAt' | 'endedAt' | 'reason' | 'pullUrl' | 'unended'
 >;
 
-// Each Feature's latest Build by the fold, for the surfaces that say how a Feature's last Build ended: the Standing rule and the Logbook page's standing line, so they say what the Fleet says. `books` and `spent` are every Feature's Logbook entries and ledger lines; `holding` is the work a live process holds each Feature for.
-export function latestBuilds(
+// Every Feature's Builds by the fold, for the surfaces that read how Builds ended across the repo: `books` and `spent` are every Feature's Logbook entries and ledger lines; `holding` is the work a live process holds each Feature for. A Feature with no Build is left out.
+export function foldEvery(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
 	spent: readonly Spent[],
 	holding: ReadonlyMap<ItemId, NonNullable<FeatureRecord['alive']>>
-): Map<ItemId, LatestBuild> {
+): Map<ItemId, FoldedBuild[]> {
 	const lines = new Map<ItemId, Spent[]>();
 	for (const s of spent) lines.set(s.feature, [...(lines.get(s.feature) ?? []), s]);
-	const latest = new Map<ItemId, LatestBuild>();
+	const every = new Map<ItemId, FoldedBuild[]>();
 	for (const feature of new Set([...books.keys(), ...holding.keys()])) {
 		const folded = foldBuilds({
 			entries: books.get(feature) ?? [],
 			lines: lines.get(feature) ?? [],
 			alive: holding.get(feature) ?? null
 		});
+		if (folded.length > 0) every.set(feature, folded);
+	}
+	return every;
+}
+
+// Each Feature's latest Build, for the surfaces that say how a Feature's last Build ended: the Standing rule and the Logbook page's standing line, so they say what the Fleet says.
+export function latestBuilds(
+	every: ReadonlyMap<ItemId, readonly FoldedBuild[]>
+): Map<ItemId, LatestBuild> {
+	const latest = new Map<ItemId, LatestBuild>();
+	for (const [feature, folded] of every) {
 		const last = folded.at(-1);
 		if (last === undefined) continue;
 		const { kind, state, startedAt, endedAt, reason, pullUrl, unended } = last;

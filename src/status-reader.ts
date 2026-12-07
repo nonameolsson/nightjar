@@ -4,7 +4,7 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { buildCost, type BuildCost, type Stage } from './build-cost.js';
-import { aliveOf, latestBuilds, type LatestBuild } from './builds.js';
+import { aliveOf, foldEvery, latestBuilds, type FoldedBuild, type LatestBuild } from './builds.js';
 import {
 	buildStages,
 	neverRun,
@@ -163,35 +163,37 @@ function pullOf(done: readonly Done[], line: Spent): Done | undefined {
 	);
 }
 
-// How the Features ended and who was handed what, for the week: every Logbook's draft pull requests, faults and hand-overs to a person, which each keep a week and more, besides status.json's, which keep a fault that stopped the run before its Feature's Logbook could say so.
-function weekEnds(
+// The faults of status.json's `recent` that no Logbook holds, for the week: a fault that stopped the run before its Feature's Logbook could say so. A Logbook holds one when its Feature's Logbook has a fault entry at or before it with no Build opened since, as the fault entry is written first and the event follows it, in the same Build.
+export function faultsNoLogbookHolds(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
-	done: readonly Done[],
-	handedBack: WeekSource['handedBack']
-): Pick<WeekSource, 'outcomes' | 'handedBack'> {
-	const outcomes: WeekSource['outcomes'][number][] = [...done];
-	const handed = [...handedBack];
-	for (const entries of books.values())
-		for (const e of entries) {
-			if (e.kind === 'pullOpened') outcomes.push({ feature: e.feature, kind: 'pull', at: e.at });
-			if (e.kind === 'fault') outcomes.push({ feature: e.feature, kind: 'failed', at: e.at });
-			if (e.kind === 'handed') handed.push({ feature: e.feature, at: e.at });
+	done: readonly Done[]
+): WeekSource['faults'] {
+	return done.filter((event) => {
+		if (event.kind !== 'failed') return false;
+		const at = Date.parse(event.at);
+		const entries = books.get(event.feature) ?? [];
+		for (let i = entries.length - 1; i >= 0; i--) {
+			const e = entries[i];
+			if (e === undefined || Date.parse(e.at) > at) continue;
+			if (e.kind === 'fault') return false;
+			if (e.kind === 'buildStarted') return true;
 		}
-	return { outcomes, handedBack: handed };
+		return true;
+	});
 }
 
-// Each Feature's latest Build by the fold, for its Standing and its Logbook page's standing line. A live process holds a Feature while status.json has a Slot on it and its pid is alive.
-function latestOf(
+// Every Feature's Builds by the fold, for the week, Standing and the Logbook page's standing line. A live process holds a Feature while status.json has a Slot on it and its pid is alive.
+function foldedOf(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
 	spent: readonly Spent[],
 	status: Status | null,
 	stopped: boolean
-): Map<ItemId, LatestBuild> {
+): Map<ItemId, FoldedBuild[]> {
 	const live = status !== null && !stopped && status.doing.kind !== 'off';
 	const holding = new Map(
 		(live ? buildsOf(status) : []).map((slot) => [slot.feature, aliveOf(slot)] as const)
 	);
-	return latestBuilds(books, spent, holding);
+	return foldEvery(books, spent, holding);
 }
 
 // The runs that began and never ended: each Feature's last Logbook run with no end, whose process is gone. The process is the one its start names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
@@ -254,11 +256,12 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const stoppedByPreflight = preflightStopped(spent, done, never);
 	const unended = unendedIn(books, status, alive);
 	const stopped = status !== null && !alive(status.pid);
+	const folded = foldedOf(books, spent, status, stopped);
 	return {
 		status,
 		builds,
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
-		latest: latestOf(books, spent, status, stopped),
+		latest: latestBuilds(folded),
 		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),
 		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,
@@ -266,7 +269,16 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 		...(oldest?.stages === undefined ? {} : { featureStages: oldest.stages }),
 		medianTicketMs: medianTicketMs(spent),
 		builtToday: builtOn(ledgerPath(root), now),
-		week: lastWeek({ sessions: spent, ...weekEnds(books, done, status?.handedBack ?? []) }, now),
+		week: lastWeek(
+			{
+				sessions: spent,
+				builds: [...folded].flatMap(([feature, builds]) =>
+					builds.map((b) => ({ feature, state: b.state, endedAt: b.endedAt }))
+				),
+				faults: faultsNoLogbookHolds(books, done)
+			},
+			now
+		),
 		stopped,
 		tail: builds[0]?.tail ?? [],
 		completed: done.map((event, i) => {

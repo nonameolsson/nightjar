@@ -2442,15 +2442,30 @@ describe('nightjar ui last seven days', () => {
 		spent(day(24, 0), 1);
 		spent(day(25), 2);
 		spent(day(30, 8), 4.5);
-		statusAt(day(20)).happened({ kind: 'pull', feature: '33', url: 'https://x.test/33' });
-		statusAt(day(25)).happened({ kind: 'pull', feature: '31', url: 'https://x.test/31' });
+		// each Feature's Builds are read from its Logbook, by the fold
+		const logbook = fileLogbook(root);
+		const built = (feature: string, when: Date, ...ends: (Decision & Place)[]) => {
+			logbook.write({
+				at: when.toISOString(),
+				feature,
+				kind: 'buildStarted',
+				by: 'go',
+				branch: 'b',
+				workflow: null
+			});
+			for (const end of ends) logbook.write({ at: when.toISOString(), feature, ...end });
+		};
+		built('33', day(20), { kind: 'pullOpened', url: 'https://x.test/33', created: true });
+		built('31', day(25), { kind: 'pullOpened', url: 'https://x.test/31', created: true });
+		// it failed, and was handed back too: its event in status.json is the same fault, counted once
+		built(
+			'32',
+			day(28),
+			{ kind: 'fault', place: 'in the Review', why: 'check red', passing: false },
+			{ kind: 'handed', to: 'needsInfo', why: 'check red' }
+		);
 		statusAt(day(28)).happened({ kind: 'failed', feature: '32', why: 'check red' });
-		statusAt(day(29)).happened({
-			kind: 'needs-info',
-			feature: '40',
-			ticket: '41',
-			why: 'needs info'
-		});
+		built('40', day(29), { kind: 'handed', to: 'needsInfo', why: 'needs info', ticket: '41' });
 		statusAt(at).doing({ kind: 'idle', nextPollAt: at.toISOString() });
 
 		const overview = panels().split('<div class="overview">')[1] ?? '';
