@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -210,6 +211,11 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
+// An Exploration's throwaway folder under `worktrees`, apart from every Feature's, whose folder starts with its id.
+export function exploreFolder(worktrees: string, id: string): string {
+	return join(worktrees, `explore-${refPart(id)}`);
+}
+
 export type SetupStatus = 'fresh' | 'done' | 'lost' | 'stale';
 
 // The files at a worktree's root that setup installs from: each package manager's lock file, and the files that pin the Node version. When one of them changes after setup ran (a merge of the base, a pull), the installed dependencies no longer match it, so setup runs again.
@@ -323,6 +329,8 @@ export interface Worktree {
 	changed(): Promise<string[]>;
 	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
 	branchFiles(): Promise<string[]>;
+	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
+	branchEdits(): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -826,6 +834,14 @@ export class GitWorktree implements Worktree {
 		return [...new Set(files)].sort();
 	}
 
+	async branchEdits(): Promise<string[]> {
+		const out = await this.git(
+			['diff', '--name-only', '--no-renames', '--diff-filter=MDT', `${this.at.base}...HEAD`],
+			FILE_LIST
+		);
+		return [...new Set(out.split('\n').filter((l) => l !== ''))].sort();
+	}
+
 	async changed(): Promise<string[]> {
 		const tracked = await this.git(['diff', '--name-only', 'HEAD'], FILE_LIST);
 		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
@@ -895,6 +911,42 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	// a branch with commits on both sides takes the remote's in by a merge, and one that clashes stays as it is, and its push says so
 	if (!(await tree.toRemote())) await tree.mergeRemote();
 	return tree;
+};
+
+// A worktree at the base branch on no branch of its own, for work whose changes are never kept, such as an Exploration.
+export interface Scratch {
+	readonly folder: string;
+	// the ref it was made at, such as origin/main
+	readonly base: string;
+	// removes the worktree and everything in it; safe to call twice
+	remove(): Promise<void>;
+}
+
+// Makes a Scratch at `folder`, at what origin's `baseBranch` holds now; one a run that died left there is removed first.
+export type OpenScratch = (
+	root: string,
+	folder: string,
+	baseBranch: string,
+	env: Env
+) => Promise<Scratch>;
+
+export const openScratch: OpenScratch = async (root, folder, baseBranch, env) => {
+	const must = async (args: readonly string[]) => {
+		const got = await inRoot(root, args, env);
+		if (got.missing) throw new GitFailure('git is not on the PATH.');
+		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
+	};
+	// --force, as what ran in it may have left files git ignores or does not know
+	const remove = async () => {
+		if (existsSync(folder)) await inRoot(root, ['worktree', 'remove', '--force', folder], env);
+		rmSync(folder, { recursive: true, force: true });
+		await inRoot(root, ['worktree', 'prune'], env);
+	};
+	await must(['fetch', '-q', 'origin', baseBranch]);
+	await remove();
+	const base = `origin/${baseBranch}`;
+	await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	return { folder, base, remove };
 };
 
 // The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.

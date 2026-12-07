@@ -1,4 +1,5 @@
 // What the Session page's header says of where the Session sits (src/session-where.ts): the repo, the base branch and the Feature's branch, which Build of the Feature it belongs to, its try, its model and effort, and the links on from it: its Feature's Logbook at that Build, its commit on the Code host (or the branch's compare view while it builds) and the draft pull request. A fact the page does not have leaves its field out, an effort a ledger line from before it was recorded included.
+import { html, type Html } from './html.js';
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_EFFORT } from './session.js';
 import type { SessionWhere } from './session-where.js';
@@ -7,13 +8,13 @@ import { EXTERNAL, featureHref, safeUrl, type Links } from './ui-links.js';
 import { ordinal } from './view-text.js';
 
 // The Feature's Logbook, at the Build the Session belongs to where the Logbook names one. `where` null is a Session read with no Builds: the Logbook as a whole.
-export function sessionLogbookLink(feature: string, where: SessionWhere | null): string {
+export function sessionLogbookLink(feature: string, where: SessionWhere | null): Html {
 	const page =
 		where === null || where.home || where.repo === null
 			? featureHref(feature)
 			: featureHref(feature, where.repo);
 	const build = where?.build ?? null;
-	return build === null ? page : `${page}#${buildAnchor(build)}`;
+	return build === null ? page : html`${page}#${buildAnchor(build)}`;
 }
 
 const field = (name: string, value: string) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;

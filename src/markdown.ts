@@ -1,7 +1,9 @@
 // Tracker text as the page shows it: a small Markdown subset (headings, lists, checkboxes, code, quotes, links), with raw HTML stripped and every other character escaped, so a body can never put markup, a script or an event handler on the page.
 
-export const escapeHtml = (text: string) =>
-	text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`);
+import { escape, trusted, type Html } from './html.js';
+
+// text as the page shows it (`escape` in src/html.ts), named for the modules that read it from here
+export const escapeHtml = escape;
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
@@ -94,7 +96,7 @@ function strong(escaped: string): string {
 }
 
 // One line or paragraph of text as inline HTML: code spans first, as nothing inside one is Markdown.
-export function inline(line: string): string {
+export function inline(line: string): Html {
 	const text = unheld(line);
 	let html = '';
 	let at = 0;
@@ -103,7 +105,7 @@ export function inline(line: string): string {
 		html += `<code>${escapeHtml((m[2] ?? '').trim())}</code>`;
 		at = m.index + m[0].length;
 	}
-	return html + emphasis(escapeHtml(text.slice(at)));
+	return trusted(html + emphasis(escapeHtml(text.slice(at))));
 }
 
 interface OpenList {
@@ -112,7 +114,7 @@ interface OpenList {
 }
 
 // Markdown as HTML, safe to set as a page's markup: Tracker text is untrusted (docs/adr/0009).
-export function markdown(source: string, depth = 0): string {
+export function markdown(source: string, depth = 0): Html {
 	const lines = withoutHtml(unheld(source).replace(/\r\n?/g, '\n')).split('\n');
 	const out: string[] = [];
 	let paragraph: string[] = [];
@@ -217,5 +219,5 @@ export function markdown(source: string, depth = 0): string {
 		paragraph.push(line.trim());
 	}
 	endBlock();
-	return out.join('');
+	return trusted(out.join(''));
 }

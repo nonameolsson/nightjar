@@ -1,6 +1,8 @@
 // The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, under a health strip, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
+import { browserScript, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState } from './builds.js';
 import type { ReleaseState } from './code-host.js';
+import { html, joinHtml, type Html } from './html.js';
 import { escapeHtml as escape } from './markdown.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { sameRepo } from './repo-line.js';
@@ -29,29 +31,29 @@ const STAMP: Intl.DateTimeFormatOptions = {
 export const stampHtml = (iso: string) => {
 	const when = new Date(iso);
 	const text = Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
-	return `<time datetime="${escape(iso)}">${escape(text)}</time>`;
+	return html`<time datetime="${escape(iso)}">${escape(text)}</time>`;
 };
 
 // The same words the Logbook's map uses for a piece of work
-const KIND_WORDS: Readonly<Record<BuildKind, string>> = {
+const KIND_WORDS = {
 	// "From the Go", not "Build", so the cell does not read "Build 4th Build"
 	build: 'From the Go',
 	pullCheckFix: 'Pull-check fix',
 	conflictFix: 'Conflict fix',
 	feedbackRound: 'Feedback round'
-};
+} as const satisfies Readonly<Record<BuildKind, string>>;
 
-export const BUILD_STATE_WORDS: Readonly<Record<BuildState, string>> = {
+export const BUILD_STATE_WORDS = {
 	queued: 'Queued',
 	building: 'Building',
 	handedBack: 'Handed back',
 	draftOpened: 'Draft opened',
 	failed: 'Failed',
 	stopped: 'Stopped'
-};
+} as const satisfies Readonly<Record<BuildState, string>>;
 
 // The anchor of a Build in its Feature's Logbook page: the Logbook numbers the Builds as the Fleet does
-export const buildAnchor = (nth: number) => `build-${String(nth)}`;
+export const buildAnchor = (nth: number) => html`build-${nth}`;
 
 // Why a repo of the Fleet lists no Builds from its .factory/: its folder is gone from disk (`missing`), its .factory/ could not be read (`unreadable`), or the run has not fetched it yet and only a Feature of the Tracker names it (`unfetched`). The Queued Builds the Tracker names stay in every case.
 export type RepoProblem = 'missing' | 'unreadable' | 'unfetched';
@@ -108,7 +110,9 @@ function titleOf(feature: string, recorded: string | null, input: FleetInput): s
 // What is wrong with a Building Build: Stuck (it has written no Logbook entry and no Transcript line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
 export type Trouble = 'stuck' | 'costly';
 
-const TROUBLE_WORDS: Readonly<Record<Trouble, string>> = { stuck: 'Stuck', costly: 'Costly' };
+const TROUBLE_WORDS = { stuck: 'Stuck', costly: 'Costly' } as const satisfies Readonly<
+	Record<Trouble, string>
+>;
 
 // The troubles of a Build at `now`, Stuck first. Only a Build in a Slot has any; a Build with no time or cost to go by has none.
 export function troublesOf(b: Build, now: Date, limits: FleetLimits): Trouble[] {
@@ -156,41 +160,42 @@ function troubleTitle(t: Trouble, b: Build, input: FleetInput): string {
 }
 
 // A Build's state with its mark, and a trouble beside it with a mark of its own shape and its word, so no trouble is told by its hue alone
-function stateHtml(b: Build, troubles: readonly Trouble[], input: FleetInput): string {
-	const trouble = troubles
-		.map(
+function stateHtml(b: Build, troubles: readonly Trouble[], input: FleetInput): Html {
+	const trouble = joinHtml(
+		troubles.map(
 			(t) =>
-				` <span class="trouble" data-trouble="${t}" title="${escape(troubleTitle(t, b, input))}"><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
+				html` <span class="trouble" data-trouble="${t}" title="${escape(troubleTitle(t, b, input))}"><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
 		)
-		.join('');
-	return `<span class="bmark" data-bstate="${b.state}" aria-hidden="true"></span>${BUILD_STATE_WORDS[b.state]}${trouble}`;
+	);
+	return html`<span class="bmark" data-bstate="${b.state}" aria-hidden="true"></span>${BUILD_STATE_WORDS[b.state]}${trouble}`;
 }
 
 // A Feature's Logbook page in its own repo: the Home repo's at `/features/<id>`, another's with that repo named, which the page reads from its recorded root. None for a repo whose .factory/ the page cannot read.
-export function logbookHref(repo: FleetRepo | undefined, feature: string): string | null {
+export function logbookHref(repo: FleetRepo | undefined, feature: string): Html | null {
 	if (repo === undefined) return null;
 	if (repo.home) return featureHref(feature);
 	return repo.root === null || repo.problem !== null ? null : featureHref(feature, repo.name);
 }
 
-const outLink = (href: string, text: string, title: string) =>
-	`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
+const outLink = (href: string, text: Html, title: string) =>
+	html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
 
 // The Actions cell of a Feature's line: a button for each action offered on its latest Build, and the place the press's result shows, which the page script fills (and fills again after a live swap)
-function actionsCell(b: Build, title: string, context: ActionContext, at: RowContext): string {
+function actionsCell(b: Build, title: string, context: ActionContext, at: RowContext): Html {
 	const id = idText(b.feature);
 	const named = title === id ? id : `${id}, ${title}`;
 	// Stop last, apart from Take over, so a press meant for one does not land on the other
 	const offered = offeredActions(b, context, at).sort(
 		(x, y) => Number(x === 'stop') - Number(y === 'stop')
 	);
-	const buttons = offered
-		.map(
+	const buttons = joinHtml(
+		offered.map(
 			(a) =>
-				`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-faction="${a}" data-ftarget="${escape(b.feature)}" aria-label="${ACTION_WORDS[a].button} ${escape(named)}" title="${ACTION_WORDS[a].hint}">${ACTION_WORDS[a].button}</button>`
-		)
-		.join(' ');
-	return `<td class="col-act"><div class="cell">${buttons}<span class="fresult" data-fresult role="status" hidden></span></div></td>`;
+				html`<button type="button" class="fact${a === 'stop' ? ' stop' : ''}" data-faction="${a}" data-ftarget="${escape(b.feature)}" aria-label="${escape(ACTION_WORDS[a].button)} ${escape(named)}" title="${escape(ACTION_WORDS[a].hint)}">${escape(ACTION_WORDS[a].button)}</button>`
+		),
+		html` `
+	);
+	return html`<td class="col-act"><div class="cell">${buttons}<span class="fresult" data-fresult role="status" hidden></span></div></td>`;
 }
 
 // One Feature in one repo: its Builds newest first, so the first is the latest, which its line speaks for and an action belongs to
@@ -228,13 +233,13 @@ function endedAt(b: Build): string | null {
 }
 
 // What a Build is doing now, or why it ended as it did; a reason a newer Build of the same Feature gave already is named by that Build, so a repeated fault is read once
-function saidHtml(b: Build, sameAs: number | null): string {
+function saidHtml(b: Build, sameAs: number | null): Html {
 	if (b.state === 'building' && b.lastStep !== null)
-		return `<code class="clip" title="${escape(b.lastStep)}">${escape(b.lastStep)}</code>`;
-	if (b.reason === null) return '';
+		return html`<code class="clip" title="${escape(b.lastStep)}">${escape(b.lastStep)}</code>`;
+	if (b.reason === null) return html``;
 	if (sameAs !== null)
-		return `<span class="clip same" title="${escape(b.reason)}">Same reason as the ${ordinal(sameAs)} Build</span>`;
-	return `<span class="clip" title="${escape(b.reason)}">${escape(b.reason)}</span>`;
+		return html`<span class="clip same" title="${escape(b.reason)}">Same reason as the ${escape(ordinal(sameAs))} Build</span>`;
+	return html`<span class="clip" title="${escape(b.reason)}">${escape(b.reason)}</span>`;
 }
 
 // One Build in its Feature's history: what kind it was, its state, its base, when it began, how long it ran, its cost, what it did or why it ended, and its links
@@ -243,36 +248,37 @@ function buildRow(
 	sameAs: number | null,
 	standing: Standing | null,
 	input: FleetInput
-): string {
+): Html {
 	const book = logbookHref(repo, b.feature);
 	// a running Build counts in the browser, as the Table's does, so the row stays the same between events
-	let time = '';
+	let time: Html | '' = '';
 	if (b.state === 'building' && b.startedAt !== null)
-		time = `<time data-since="${escape(b.startedAt)}"></time>`;
-	else if (b.durationMs !== null) time = `<time class="took">${elapsed(b.durationMs)}</time>`;
-	const out: string[] = [];
+		time = html`<time data-since="${escape(b.startedAt)}"></time>`;
+	else if (b.durationMs !== null)
+		time = html`<time class="took">${escape(elapsed(b.durationMs))}</time>`;
+	const out: Html[] = [];
 	if (book !== null)
 		out.push(
-			`<a class="act" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook at the ${ordinal(b.nth)} Build">Logbook</a>`
+			html`<a class="act" href="${book}#${buildAnchor(b.nth)}" title="Open the Logbook at the ${escape(ordinal(b.nth))} Build">Logbook</a>`
 		);
 	if (b.pullUrl !== null && safeUrl(b.pullUrl))
-		out.push(outLink(b.pullUrl, 'pull request', 'Open the draft pull request'));
+		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request'));
 	// the branch is pushed to the Build's own repo, so its compare view is that repo's
 	const compare =
 		b.state === 'building' && b.branch !== null ? repo.compare(b.branch, b.base) : null;
-	if (compare !== null) out.push(outLink(compare, 'compare', "Compare the Feature's branch"));
-	return (
-		`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${troubles.length === 0 ? '' : ` data-trouble="${troubles.join(' ')}"`}${standing === null ? '' : ` data-standing="${standing}"`}>` +
-		`<td class="col-kind">${KIND_WORDS[b.kind]} <small>${ordinal(b.nth)} Build</small></td>` +
-		`<td class="col-bstate">${stateHtml(b, troubles, input)}</td>` +
-		`<td class="col-base">${b.base === null ? '' : `<code>${escape(b.base)}</code>`}</td>` +
-		`<td class="col-time">${b.startedAt === null ? '' : stampHtml(b.startedAt)}</td>` +
-		`<td class="col-time">${time}</td>` +
-		`<td class="cost">${b.state === 'queued' ? '' : dollars(b.costUsd)}</td>` +
-		`<td class="col-outcome"><div class="cell">${saidHtml(b, sameAs)}</div></td>` +
-		`<td class="col-links"><div class="cell">${out.join(' ')}</div></td>` +
-		'</tr>'
-	);
+	if (compare !== null) out.push(outLink(compare, html`compare`, "Compare the Feature's branch"));
+	return joinHtml([
+		html`<tr data-bstate="${b.state}" data-kind="${b.kind}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${standing === null ? html`` : html` data-standing="${standing}"`}>`,
+		html`<td class="col-kind">${KIND_WORDS[b.kind]} <small>${escape(ordinal(b.nth))} Build</small></td>`,
+		html`<td class="col-bstate">${stateHtml(b, troubles, input)}</td>`,
+		html`<td class="col-base">${b.base === null ? html`` : html`<code>${escape(b.base)}</code>`}</td>`,
+		html`<td class="col-time">${b.startedAt === null ? html`` : stampHtml(b.startedAt)}</td>`,
+		html`<td class="col-time">${time}</td>`,
+		html`<td class="cost">${b.state === 'queued' ? html`` : escape(dollars(b.costUsd))}</td>`,
+		html`<td class="col-outcome"><div class="cell">${saidHtml(b, sameAs)}</div></td>`,
+		html`<td class="col-links"><div class="cell">${joinHtml(out, html` `)}</div></td>`,
+		html`</tr>`
+	]);
 }
 
 const BUILD_COLUMNS = [
@@ -290,22 +296,24 @@ const BUILD_COLUMNS = [
 const RUN_MARKS = 12;
 
 // A Feature's Builds as a run of their state marks, oldest first and the latest ringed, each opening the Logbook at that Build, so the person reads how its Builds went before opening it. One Build draws none: its mark would repeat the state beside it.
-function runHtml(s: Shelved): string {
-	if (s.lines.length === 1) return '';
+function runHtml(s: Shelved): Html {
+	if (s.lines.length === 1) return html``;
 	const book = logbookHref(s.repo, s.latest.build.feature);
 	const oldest = [...s.lines].reverse();
 	const shown = oldest.slice(-RUN_MARKS);
 	const earlier = oldest.length - shown.length;
 	const marks = shown.map(({ build: b }) => {
 		const latest = b === s.latest.build;
-		const words = `${ordinal(b.nth)} Build, ${latest ? 'the latest, ' : ''}${KIND_WORDS[b.kind]}: ${BUILD_STATE_WORDS[b.state]}`;
+		const words = escape(
+			`${ordinal(b.nth)} Build, ${latest ? 'the latest, ' : ''}${KIND_WORDS[b.kind]}: ${BUILD_STATE_WORDS[b.state]}`
+		);
 		const last = latest ? ' data-last' : '';
-		const mark = `<i class="bmark" data-bstate="${b.state}" aria-hidden="true"></i>`;
+		const mark = html`<i class="bmark" data-bstate="${b.state}" aria-hidden="true"></i>`;
 		return book === null
-			? `<span class="bhit"${last} role="img" aria-label="${words}" title="${words}">${mark}</span>`
-			: `<a class="bhit"${last} href="${book}#${buildAnchor(b.nth)}" aria-label="${words}" title="${words}">${mark}</a>`;
+			? html`<span class="bhit"${last} role="img" aria-label="${words}" title="${words}">${mark}</span>`
+			: html`<a class="bhit"${last} href="${book}#${buildAnchor(b.nth)}" aria-label="${words}" title="${words}">${mark}</a>`;
 	});
-	return `<span class="buildrun">${earlier === 0 ? '' : `<small>${String(earlier)} earlier</small>`}${marks.join('')}</span>`;
+	return html`<span class="buildrun">${earlier === 0 ? html`` : html`<small>${earlier} earlier</small>`}${joinHtml(marks)}</span>`;
 }
 
 // One Feature's line on its repo's shelf: its latest Build's state with the button that opens its history, its id and title, the run of its Builds' marks, its Standing, when its latest Build ended or how long it runs, what all its Builds cost, and the actions on it; its history follows as a hidden row the page script opens.
@@ -316,7 +324,7 @@ function featureLines(
 	sweep: string | null,
 	context: ActionContext | null,
 	width: number
-): string {
+): Html {
 	const { repo, build: b, troubles } = s.latest;
 	const standing = repo.standingOf(b.feature);
 	const title = titleOf(b.feature, b.title, input);
@@ -324,13 +332,13 @@ function featureLines(
 	const name =
 		book === null
 			? escape(title)
-			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(title)}">${escape(title)}</a>`;
-	const count = s.lines.length === 1 ? '1 Build' : `${String(s.lines.length)} Builds`;
-	const id = `fleet-builds-${String(index)}`;
-	const toggle = `<button type="button" class="fopen" data-fopen="${escape(s.key)}" aria-expanded="false" aria-controls="${id}" aria-label="Show the ${count} of ${escape(title === idText(b.feature) ? title : `${idText(b.feature)}, ${title}`)}" title="Show its ${count}"></button>`;
-	let time = '';
+			: html`<a class="open" href="${book}" title="Open the Logbook of ${escape(title)}">${escape(title)}</a>`;
+	const count = s.lines.length === 1 ? html`1 Build` : html`${s.lines.length} Builds`;
+	const id = html`fleet-builds-${index}`;
+	const toggle = html`<button type="button" class="fopen" data-fopen="${escape(s.key)}" aria-expanded="false" aria-controls="${id}" aria-label="Show the ${count} of ${escape(title === idText(b.feature) ? title : `${idText(b.feature)}, ${title}`)}" title="Show its ${count}"></button>`;
+	let time: Html | '' = '';
 	if (b.state === 'building' && b.startedAt !== null)
-		time = `running <time data-since="${escape(b.startedAt)}"></time>`;
+		time = html`running <time data-since="${escape(b.startedAt)}"></time>`;
 	else {
 		const ended = endedAt(b);
 		if (ended !== null) time = stampHtml(ended);
@@ -339,10 +347,10 @@ function featureLines(
 	const why = b.state === 'failed' || b.state === 'handedBack' ? b.reason : null;
 	const subtitle =
 		why !== null
-			? `<small class="why" title="${escape(why)}">${escape(why)}</small>`
+			? html`<small class="why" title="${escape(why)}">${escape(why)}</small>`
 			: b.kind === 'build' && b.nth === 1
-				? ''
-				: `<small>${KIND_WORDS[b.kind]}, ${ordinal(b.nth)} Build</small>`;
+				? html``
+				: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
 	const spent = s.lines.reduce(
 		(sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd),
 		0
@@ -356,24 +364,26 @@ function featureLines(
 		if (reason !== null && sameAs === null) firstWith.set(reason, l.build.nth);
 		return buildRow(l, sameAs, standing, input);
 	});
-	const head = BUILD_COLUMNS.map(
-		([cls, n]) => `<th${cls === '' ? '' : ` class="${cls}"`}>${n}</th>`
-	).join('');
-	return (
-		`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${String(b.nth)}"${troubles.length === 0 ? '' : ` data-trouble="${troubles.join(' ')}"`}${needsYou(s.latest) ? ' data-need' : ''}${standing === null ? '' : ` data-standing="${standing}"`}${bases.length === 0 ? '' : ` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? '' : ` data-started="${escape(b.startedAt)}"`}${sweep === null ? '' : ` data-sweep="${escape(sweep)}"`}>` +
-		`<td class="col-bstate"${b.reason === null || b.state === 'building' ? '' : ` title="${escape(b.reason)}"`}><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>` +
-		`<td>${idHtml(b.feature, input.links)}</td>` +
-		`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span>${subtitle}</div></td>` +
-		`<td class="col-run">${runHtml(s)}</td>` +
-		`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? '' : input.standingWords[standing]}</td>` +
-		`<td class="col-time">${time}</td>` +
-		`<td class="cost" title="What its ${count} cost">${dollars(spent)}</td>` +
-		(context === null
-			? ''
-			: actionsCell(b, title, context, { latest: true, merged: standing === 'merged' })) +
-		'</tr>' +
-		`<tr class="fbuilds" data-fbuilds="${escape(s.key)}" id="${id}" hidden><td colspan="${String(width)}"><table class="builds" aria-label="The Builds of ${escape(idText(b.feature))}, newest first"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></td></tr>`
+	const head = joinHtml(
+		BUILD_COLUMNS.map(
+			([cls, n]) => html`<th${cls === '' ? html`` : html` class="${cls}"`}>${n}</th>`
+		)
 	);
+	return joinHtml([
+		html`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${needsYou(s.latest) ? ' data-need' : ''}${standing === null ? html`` : html` data-standing="${standing}"`}${bases.length === 0 ? html`` : html` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? html`` : html` data-started="${escape(b.startedAt)}"`}${sweep === null ? html`` : html` data-sweep="${escape(sweep)}"`}>`,
+		html`<td class="col-bstate"${b.reason === null || b.state === 'building' ? html`` : html` title="${escape(b.reason)}"`}><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>`,
+		html`<td>${idHtml(b.feature, input.links)}</td>`,
+		html`<td class="col-title"><div class="cell"><span class="clip" title="${escape(title)}">${name}</span>${subtitle}</div></td>`,
+		html`<td class="col-run">${runHtml(s)}</td>`,
+		html`<td${standing === null ? '' : ' class="col-state"'}>${standing === null ? html`` : escape(input.standingWords[standing])}</td>`,
+		html`<td class="col-time">${time}</td>`,
+		html`<td class="cost" title="What its ${count} cost">${escape(dollars(spent))}</td>`,
+		context === null
+			? html``
+			: actionsCell(b, title, context, { latest: true, merged: standing === 'merged' }),
+		html`</tr>`,
+		html`<tr class="fbuilds" data-fbuilds="${escape(s.key)}" id="${id}" hidden><td colspan="${width}"><table class="builds" aria-label="The Builds of ${escape(idText(b.feature))}, newest first"><thead><tr>${head}</tr></thead><tbody>${joinHtml(rows)}</tbody></table></td></tr>`
+	]);
 }
 
 const COLUMNS = [
@@ -387,18 +397,18 @@ const COLUMNS = [
 ] as const;
 
 // the columns, with Actions last where the page offers them
-const columnsOf = (input: FleetInput): readonly (readonly [string, string])[] =>
+const columnsOf = (
+	input: FleetInput
+): readonly (readonly ['' | 'col-time' | 'col-cost' | 'col-act', string])[] =>
 	input.actions === undefined ? COLUMNS : [...COLUMNS, ['col-act', 'Actions']];
 
 // The Key holds only the trouble marks: the state chips already name each state beside its mark
-const STATE_KEY = `<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${(
-	Object.keys(TROUBLE_WORDS) as Trouble[]
-)
-	.map(
+const STATE_KEY = html`<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
+	(Object.keys(TROUBLE_WORDS) as Trouble[]).map(
 		(t) =>
-			`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
+			html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
 	)
-	.join('')}</p>`;
+)}</p>`;
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -409,11 +419,12 @@ function failedLately(b: Build, now: Date): boolean {
 	return !Number.isNaN(ended) && ended > now.getTime() - DAY_MS && ended <= now.getTime();
 }
 
-const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => string>> = {
+const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => Html>> = {
 	missing: (r) =>
-		`is missing: its folder${r.root === null ? '' : ` <code>${escape(r.root)}</code>`} is gone from disk, so only its Queue is listed`,
-	unreadable: () => 'could not be read: its .factory/ failed to load, so only its Queue is listed',
-	unfetched: () => 'is not fetched yet: the run fetches it when it builds there'
+		html`is missing: its folder${r.root === null ? html`` : html` <code>${escape(r.root)}</code>`} is gone from disk, so only its Queue is listed`,
+	unreadable: () =>
+		html`could not be read: its .factory/ failed to load, so only its Queue is listed`,
+	unfetched: () => html`is not fetched yet: the run fetches it when it builds there`
 };
 
 // A Feature whose latest Build waits on the person or should be looked at now: its line is washed
@@ -421,39 +432,41 @@ const needsYou = (l: Line): boolean =>
 	l.build.state === 'failed' || l.build.state === 'handedBack' || l.troubles.length > 0;
 
 // The health of the Fleet, counted in Features by their latest Build: building now, Queued, Failed in the last 24 hours, needing the person, and the spend today across repos, which opens into each repo's. Building, Queued and need you are switches that show only those Features. A repo that cannot be listed has its note beneath.
-function strip(shelved: readonly Shelved[], input: FleetInput): string {
+function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	const latest = shelved.map((s) => s.latest);
 	const count = (state: BuildState) => latest.filter((l) => l.build.state === state).length;
 	const failed = latest.filter((l) => failedLately(l.build, input.now)).length;
 	const needYou = latest.filter(needsYou).length;
-	const toggle = (state: BuildState, words: string) =>
-		`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${String(count(state))}</b></button>`;
+	const toggle = (state: BuildState, words: Html) =>
+		html`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${count(state)}</b></button>`;
 	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
-	const spent = [...input.repos]
-		.sort((a, b) => b.spentTodayUsd - a.spentTodayUsd || a.name.localeCompare(b.name))
-		.map(
-			(r) =>
-				`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.problem === 'missing' ? 'missing' : dollars(r.spentTodayUsd)}</b></li>`
-		)
-		.join('');
-	const noted = input.repos
-		.flatMap((r) => (r.problem === null ? [] : [{ repo: r, problem: r.problem }]))
-		.map(
-			({ repo: r, problem }) =>
-				`<p class="fleetnote" data-repo="${escape(r.name)}" data-problem="${problem}"><code>${escape(r.name)}</code> ${PROBLEM_WORDS[problem](r)}</p>`
-		)
-		.join('');
-	const repos =
-		input.repos.length === 1 ? 'in 1 repo' : `across ${String(input.repos.length)} repos`;
-	return (
-		'<section class="fleetstrip" aria-label="Fleet health"><div class="stats">' +
-		toggle('building', 'building now') +
-		toggle('queued', 'queued') +
-		`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${String(failed)}</b></div>` +
-		`<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>need you</span> <b>${String(needYou)}</b></button>` +
-		`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${dollars(total)}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>` +
-		`</div>${noted}</section>`
+	const spent = joinHtml(
+		[...input.repos]
+			.sort((a, b) => b.spentTodayUsd - a.spentTodayUsd || a.name.localeCompare(b.name))
+			.map(
+				(r) =>
+					html`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.problem === 'missing' ? html`missing` : escape(dollars(r.spentTodayUsd))}</b></li>`
+			)
 	);
+	const noted = joinHtml(
+		input.repos
+			.flatMap((r) => (r.problem === null ? [] : [{ repo: r, problem: r.problem }]))
+			.map(
+				({ repo: r, problem }) =>
+					html`<p class="fleetnote" data-repo="${escape(r.name)}" data-problem="${problem}"><code>${escape(r.name)}</code> ${PROBLEM_WORDS[problem](r)}</p>`
+			)
+	);
+	const repos =
+		input.repos.length === 1 ? html`in 1 repo` : html`across ${input.repos.length} repos`;
+	return joinHtml([
+		html`<section class="fleetstrip" aria-label="Fleet health"><div class="stats">`,
+		toggle('building', html`building now`),
+		toggle('queued', html`queued`),
+		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed}</b></div>`,
+		html`<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false"${needYou > 0 ? ' data-ask' : ''} title="Features whose latest Build Failed, was Handed back, or is Stuck or Costly"><span>need you</span> <b>${needYou}</b></button>`,
+		html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>${repos}</small></summary><ul>${spent}</ul></details></div>`,
+		html`</div>${noted}</section>`
+	]);
 }
 
 // The time ranges of the filter, by the length of the span before now that a Build began in; 0 is no limit
@@ -467,18 +480,18 @@ const RANGES = [
 const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever the range';
 
 // The filters: the latest Build's state as chips, the time range, the repo, the Feature and the base branch as menus, and the switch that opens every Feature's history. Every one is a native button or select, so a keyboard reaches and presses it; the page script applies them.
-function filters(lines: readonly Line[], input: FleetInput): string {
+function filters(lines: readonly Line[], input: FleetInput): Html {
 	const sweeps = input.sweeps?.reads ?? [];
-	const states = (Object.keys(BUILD_STATE_WORDS) as BuildState[])
-		.map(
+	const states = joinHtml(
+		(Object.keys(BUILD_STATE_WORDS) as BuildState[]).map(
 			(s) =>
-				`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
+				html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
 		)
-		.join('');
+	);
 	// one native select, not four chips, so the filter bar stays short; "any" is its value with no limit
-	const ranges = `<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${RANGES.map(
-		([k, name]) => `<option value="${k}">${name}</option>`
-	).join('')}</select></label>`;
+	const ranges = html`<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${joinHtml(
+		RANGES.map(([k, name]) => html`<option value="${k}">${name}</option>`)
+	)}</select></label>`;
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 	const titles = new Map<string, string>();
 	for (const { build: b } of lines)
@@ -487,10 +500,10 @@ function filters(lines: readonly Line[], input: FleetInput): string {
 				b.feature,
 				b.title !== null && b.title !== '' ? b.title : (input.titles?.get(b.feature) ?? '')
 			);
-	const menu = (key: string, label: string, any: string, items: readonly [string, string][]) =>
-		`<label class="fpick"><span class="chips-label">${label}</span><select data-ffilter="${key}"><option value="">${any}</option>${items
-			.map(([value, text]) => `<option value="${escape(value)}">${escape(text)}</option>`)
-			.join('')}</select></label>`;
+	const menu = (key: Html, label: Html, any: Html, items: readonly [string, string][]) =>
+		html`<label class="fpick"><span class="chips-label">${label}</span><select data-ffilter="${key}"><option value="">${any}</option>${joinHtml(
+			items.map(([value, text]) => html`<option value="${escape(value)}">${escape(text)}</option>`)
+		)}</select></label>`;
 	const repos = [...new Set(lines.map((l) => l.repo.name))].sort(natural);
 	const features = [...titles]
 		.map(([id, title]): [string, string] => [id, `${idText(id)} ${title}`.trim()])
@@ -501,49 +514,49 @@ function filters(lines: readonly Line[], input: FleetInput): string {
 	// only a Sweep with a Feature that has a Build narrows anything, but every Sweep the page reads is offered, so a person can pick one that has none yet
 	const sweepMenu =
 		sweeps.length === 0
-			? ''
+			? html``
 			: menu(
-					'sweep',
-					'Sweep',
-					'Any Sweep',
+					html`sweep`,
+					html`Sweep`,
+					html`Any Sweep`,
 					sweeps.map((s): [string, string] => [s.id, `${idText(s.id)} ${s.title}`.trim()])
 				);
-	return (
-		'<div class="filters fleetfilters">' +
-		`<div class="chips" role="group" aria-label="Latest Build's state">${states}</div>` +
-		`<div class="chips">${ranges}${menu(
-			'repo',
-			'Repo',
-			'Any repo',
+	return joinHtml([
+		html`<div class="filters fleetfilters">`,
+		html`<div class="chips" role="group" aria-label="Latest Build's state">${states}</div>`,
+		html`<div class="chips">${ranges}${menu(
+			html`repo`,
+			html`Repo`,
+			html`Any repo`,
 			repos.map((r) => [r, r])
-		)}${menu('feature', 'Feature', 'Any Feature', features)}${menu(
-			'base',
-			'Base',
-			'Any base',
+		)}${menu(html`feature`, html`Feature`, html`Any Feature`, features)}${menu(
+			html`base`,
+			html`Base`,
+			html`Any base`,
 			bases.map((b) => [b, b])
-		)}${sweepMenu}</div>` +
-		'</div><p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>'
-	);
+		)}${sweepMenu}</div>`,
+		html`</div><p class="meta"><span data-fshown></span> <button type="button" class="fclear" data-fclear hidden>Clear filters</button></p>`
+	]);
 }
 
-const DRAFT_WORDS: Readonly<Record<DraftWord, string>> = {
+const DRAFT_WORDS = {
 	draft: 'Draft',
 	published: 'Published',
 	merged: 'Merged',
 	closed: 'Closed'
-};
+} as const satisfies Readonly<Record<DraftWord, string>>;
 
-const CHECKS_WORDS: Readonly<Record<ChecksWord, string>> = {
+const CHECKS_WORDS = {
 	green: 'Green',
 	red: 'Red',
 	running: 'Running'
-};
+} as const satisfies Readonly<Record<ChecksWord, string>>;
 
-const RELEASE_WORDS: Readonly<Record<ReleaseState, string>> = {
+const RELEASE_WORDS = {
 	'in release': 'In release',
 	'not yet': 'Not yet',
 	'no release branch': 'No release branch'
-};
+} as const satisfies Readonly<Record<ReleaseState, string>>;
 
 // a cell with nothing to say yet
 const NONE = '<span class="none" title="not known">-</span>';
@@ -559,7 +572,7 @@ function gridRow(
 	latest: Line | undefined,
 	repo: FleetRepo | undefined,
 	input: FleetInput
-): string {
+): Html {
 	const { links } = input;
 	const b = latest?.build;
 	const standing = (latest?.repo ?? repo)?.standingOf(row.feature) ?? null;
@@ -568,39 +581,39 @@ function gridRow(
 	const name =
 		book === null
 			? escape(text)
-			: `<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(text)}</a>`;
+			: html`<a class="open" href="${book}" title="Open the Logbook of ${escape(text)}">${escape(text)}</a>`;
 	const named = row.repo ?? 'no Repo line';
-	const out: string[] = [];
+	const out: Html[] = [];
 	if (b?.pullUrl != null && safeUrl(b.pullUrl))
-		out.push(outLink(b.pullUrl, 'pull request', 'Open the draft pull request'));
+		out.push(outLink(b.pullUrl, html`pull request`, 'Open the draft pull request'));
 	const draft =
 		row.draft === null
 			? NONE
-			: `<i class="prk ${row.draft}" aria-hidden="true"></i>${DRAFT_WORDS[row.draft]}`;
+			: html`<i class="prk ${row.draft}" aria-hidden="true"></i>${DRAFT_WORDS[row.draft]}`;
 	const checks =
 		row.checks === null
 			? NONE
-			: `<i class="cmark" data-checks="${row.checks}" aria-hidden="true"></i>${CHECKS_WORDS[row.checks]}`;
+			: html`<i class="cmark" data-checks="${row.checks}" aria-hidden="true"></i>${CHECKS_WORDS[row.checks]}`;
 	// the release cell speaks only of a merged change; a draft not merged has none to move
 	const release =
 		row.release === null
 			? NONE
-			: `<i class="rmark" data-release="${row.release.replace(/ /g, '-')}" aria-hidden="true"></i>${RELEASE_WORDS[row.release]}`;
-	return (
-		`<tr data-sstate="${b === undefined ? 'none' : b.state}" data-feature="${escape(row.feature)}" data-repo="${escape(named)}" data-insweep="${String(row.inSweep)}"${row.draft === null ? '' : ` data-draft="${row.draft}"`}${row.checks === null ? '' : ` data-checks="${row.checks}"`}${row.release === null ? '' : ` data-release="${row.release}"`}${standing === null ? '' : ` data-standing="${standing}"`}>` +
-		`<td class="col-repo"><div class="cell"><span class="clip" title="${escape(named)}">${escape(named)}</span>${row.inSweep ? '' : ' <span class="outsweep" title="This repo is no longer on the Sweep’s Repos line; its Feature is kept as it is">no longer in the Sweep</span>'}</div></td>` +
-		`<td class="col-title"><div class="cell">${idHtml(row.feature, links)}<span class="clip" title="${escape(text)}">${name}</span></div></td>` +
-		`<td class="col-bstate">${latest === undefined || b === undefined ? '<span class="none">No Build yet</span>' : stateHtml(b, latest.troubles, input)}</td>` +
-		`<td class="col-draft">${draft}</td>` +
-		`<td class="col-checks">${checks}</td>` +
-		`<td class="col-release">${release}</td>` +
-		`<td class="col-links"><div class="cell">${out.join(' ')}</div></td>` +
-		'</tr>'
-	);
+			: html`<i class="rmark" data-release="${escape(row.release.replace(/ /g, '-'))}" aria-hidden="true"></i>${RELEASE_WORDS[row.release]}`;
+	return joinHtml([
+		html`<tr data-sstate="${b === undefined ? 'none' : b.state}" data-feature="${escape(row.feature)}" data-repo="${escape(named)}" data-insweep="${row.inSweep ? 'true' : 'false'}"${row.draft === null ? html`` : html` data-draft="${row.draft}"`}${row.checks === null ? html`` : html` data-checks="${row.checks}"`}${row.release === null ? html`` : html` data-release="${row.release}"`}${standing === null ? html`` : html` data-standing="${standing}"`}>`,
+		html`<td class="col-repo"><div class="cell"><span class="clip" title="${escape(named)}">${escape(named)}</span>${row.inSweep ? '' : ' <span class="outsweep" title="This repo is no longer on the Sweep’s Repos line; its Feature is kept as it is">no longer in the Sweep</span>'}</div></td>`,
+		html`<td class="col-title"><div class="cell">${idHtml(row.feature, links)}<span class="clip" title="${escape(text)}">${name}</span></div></td>`,
+		html`<td class="col-bstate">${latest === undefined || b === undefined ? html`<span class="none">No Build yet</span>` : stateHtml(b, latest.troubles, input)}</td>`,
+		html`<td class="col-draft">${draft}</td>`,
+		html`<td class="col-checks">${checks}</td>`,
+		html`<td class="col-release">${release}</td>`,
+		html`<td class="col-links"><div class="cell">${joinHtml(out, html` `)}</div></td>`,
+		html`</tr>`
+	]);
 }
 
 // A Sweep as a grid (docs/adr/0023): one row per Feature under it, so one per repo, problems first as the Fleet's Features are, a repo whose Build failed at the top and a repo with no Build yet at the bottom, and within them by repo.
-function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput): string {
+function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput): Html {
 	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 	const entries = sweep.rows.map((row) => {
 		const repo =
@@ -617,32 +630,34 @@ function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput):
 		(a, b) => gridRank(a.latest) - gridRank(b.latest) || natural(a.row.repo ?? '', b.row.repo ?? '')
 	);
 	const out = sweep.rows.filter((r) => !r.inSweep).length;
-	const count = `${String(sweep.rows.length)} ${sweep.rows.length === 1 ? 'repo' : 'repos'}`;
-	const head = ['Repo', 'Feature', 'Build', 'Draft', 'Pull checks', 'Release', 'Links']
-		.map((name) => `<th>${name}</th>`)
-		.join('');
-	const title = sweep.title === '' ? idText(sweep.id) : sweep.title;
-	return (
-		`<section class="sweepgrid" data-sweepgrid="${escape(sweep.id)}" aria-label="Sweep ${escape(idText(sweep.id))}">` +
-		`<h3>${idHtml(sweep.id, input.links)} <span class="clip" title="${escape(title)}">${escape(title)}</span> <small>${count}${out === 0 ? '' : `, ${String(out)} no longer in the Sweep`}</small></h3>` +
-		(sweep.rows.length === 0
-			? '<p class="empty">no Feature under it yet: run <code>nightjar sweep</code></p>'
-			: `<div class="scroll" tabindex="0" role="region" aria-label="Sweep ${escape(idText(sweep.id))} by repo"><table><thead><tr>${head}</tr></thead><tbody>${entries
-					.map((e) => gridRow(e.row, e.latest, e.repo, input))
-					.join('')}</tbody></table></div>`) +
-		'</section>'
+	const count = html`${sweep.rows.length} ${sweep.rows.length === 1 ? 'repo' : 'repos'}`;
+	const head = joinHtml(
+		(['Repo', 'Feature', 'Build', 'Draft', 'Pull checks', 'Release', 'Links'] as const).map(
+			(name) => html`<th>${name}</th>`
+		)
 	);
+	const title = sweep.title === '' ? idText(sweep.id) : sweep.title;
+	return joinHtml([
+		html`<section class="sweepgrid" data-sweepgrid="${escape(sweep.id)}" aria-label="Sweep ${escape(idText(sweep.id))}">`,
+		html`<h3>${idHtml(sweep.id, input.links)} <span class="clip" title="${escape(title)}">${escape(title)}</span> <small>${count}${out === 0 ? html`` : html`, ${out} no longer in the Sweep`}</small></h3>`,
+		sweep.rows.length === 0
+			? html`<p class="empty">no Feature under it yet: run <code>nightjar sweep</code></p>`
+			: html`<div class="scroll" tabindex="0" role="region" aria-label="Sweep ${escape(idText(sweep.id))} by repo"><table><thead><tr>${head}</tr></thead><tbody>${joinHtml(
+					entries.map((e) => gridRow(e.row, e.latest, e.repo, input))
+				)}</tbody></table></div>`,
+		html`</section>`
+	]);
 }
 
 // The Sweeps' grids, above the Builds; a read that failed says so beneath, whatever grids the last good read left
-function sweepGrids(lines: readonly Line[], input: FleetInput): string {
+function sweepGrids(lines: readonly Line[], input: FleetInput): Html {
 	const known = input.sweeps;
-	if (known === undefined) return '';
+	if (known === undefined) return html``;
 	const fault =
 		known.fault === null
-			? ''
-			: `<p class="fleetnote" data-sweeps-fault>The Sweeps could not be read: ${escape(known.fault.why)}</p>`;
-	return `${fault}${known.reads.map((s) => sweepGrid(s, lines, input)).join('')}`;
+			? html``
+			: html`<p class="fleetnote" data-sweeps-fault>The Sweeps could not be read: ${escape(known.fault.why)}</p>`;
+	return html`${fault}${joinHtml(known.reads.map((s) => sweepGrid(s, lines, input)))}`;
 }
 
 // One repo's shelf: its name, what it holds and what it spent today, then a line per Feature, those that need the person first
@@ -653,15 +668,17 @@ function shelf(
 	input: FleetInput,
 	sweepOf: ReadonlyMap<string, string>,
 	context: ActionContext | null
-): string {
+): Html {
 	const columns = columnsOf(input);
-	const head = columns
-		.map(([cls, name]) => `<th${cls === '' ? '' : ` class="${cls}"`}>${name}</th>`)
-		.join('');
+	const head = joinHtml(
+		columns.map(
+			([cls, name]) => html`<th${cls === '' ? html`` : html` class="${cls}"`}>${escape(name)}</th>`
+		)
+	);
 	const builds = shelved.reduce((sum, s) => sum + s.lines.length, 0);
-	const said = `${shelved.length === 1 ? '1 Feature' : `${String(shelved.length)} Features`}, ${builds === 1 ? '1 Build' : `${String(builds)} Builds`}, ${repo.problem === 'missing' ? 'missing' : `${dollars(repo.spentTodayUsd)} today`}`;
-	const lines = shelved
-		.map((s, i) =>
+	const said = html`${shelved.length === 1 ? html`1 Feature` : html`${shelved.length} Features`}, ${builds === 1 ? html`1 Build` : html`${builds} Builds`}, ${repo.problem === 'missing' ? html`missing` : html`${escape(dollars(repo.spentTodayUsd))} today`}`;
+	const lines = joinHtml(
+		shelved.map((s, i) =>
 			featureLines(
 				s,
 				start + i,
@@ -671,20 +688,19 @@ function shelf(
 				columns.length
 			)
 		)
-		.join('');
-	return (
-		`<section class="shelf" data-shelf="${escape(repo.name)}" aria-label="${escape(repo.name)}">` +
-		// one repo needs no heading: the run header names it and the strip holds its spend
-		(input.repos.length === 1
-			? ''
-			: `<h3><span class="clip" title="${escape(repo.name)}">${escape(repo.name)}</span> <small>${said}</small></h3>`) +
-		`<div class="scroll" tabindex="0" role="region" aria-label="Features of ${escape(repo.name)}"><table><thead><tr>${head}</tr></thead><tbody>${lines}</tbody></table></div>` +
-		'</section>'
 	);
+	return joinHtml([
+		html`<section class="shelf" data-shelf="${escape(repo.name)}" aria-label="${escape(repo.name)}">`,
+		input.repos.length === 1
+			? html``
+			: html`<h3><span class="clip" title="${escape(repo.name)}">${escape(repo.name)}</span> <small>${said}</small></h3>`,
+		html`<div class="scroll" tabindex="0" role="region" aria-label="Features of ${escape(repo.name)}"><table><thead><tr>${head}</tr></thead><tbody>${lines}</tbody></table></div>`,
+		html`</section>`
+	]);
 }
 
 // The Fleet's panel: the health strip, then a grid for each Sweep, then a shelf per repo, the repo with the worst trouble first, each holding a line per Feature in the problems-first order of its latest Build, on Paper unless it is in trouble, with its Builds as a run of marks and its history beneath for the page script to open. The filters narrow the lines in the browser.
-export function fleetPanel(input: FleetInput): string {
+export function fleetPanel(input: FleetInput): Html {
 	const lines = input.repos.flatMap((repo) =>
 		repo.builds.map((build): Line => ({
 			repo,
@@ -716,209 +732,22 @@ export function fleetPanel(input: FleetInput): string {
 		start += own.length;
 		return html;
 	});
-	const features = shelved.length === 1 ? '1 Feature' : `${String(shelved.length)} Features`;
-	const builds = lines.length === 1 ? '1 Build' : `${String(lines.length)} Builds`;
+	const features = shelved.length === 1 ? html`1 Feature` : html`${shelved.length} Features`;
+	const builds = lines.length === 1 ? html`1 Build` : html`${lines.length} Builds`;
 	const body =
 		lines.length === 0
-			? '<p class="empty">no Builds yet</p>'
-			: `${filters(lines, input)}<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall aria-pressed="false">Open every Feature</button></div>${shelves.join('')}`;
-	return `<div class="fleet">${strip(shelved, input)}${keyOf(STATE_KEY)}${sweepGrids(lines, input)}${body}</div>`;
+			? html`<p class="empty">no Builds yet</p>`
+			: html`${filters(lines, input)}<div class="fleetcount chips"><p class="meta">${features}, ${builds}</p><button type="button" data-fall aria-pressed="false">Open every Feature</button></div>${joinHtml(shelves)}`;
+	return html`<div class="fleet">${strip(shelved, input)}${keyOf(STATE_KEY)}${sweepGrids(lines, input)}${body}</div>`;
 }
 
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
-export const FLEET_SCRIPT = `
-const FLEET_STATES = ${JSON.stringify(Object.keys(BUILD_STATE_WORDS))};
-const FLEET_RANGES = ${JSON.stringify(Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])))};
-const FLEET_MENUS = ['repo', 'feature', 'base', 'sweep'];
-const FLEET_DONE = ${JSON.stringify(Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])))};
-const FLEET_FAILED = ${JSON.stringify(Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])))};
-const FLEET_BUTTON = ${JSON.stringify(Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])))};
-// Stop ends a running Session and Give the Go starts paid work, so each asks for a second press
-const FLEET_ASK = { stop: 'Stop it?', giveGo: 'Give the Go?' };
-// the button pressed once and waiting for its second press, by its line and action
-let fleetArmed = null;
-function showArmed() {
-	for (const b of document.querySelectorAll('button[data-faction]')) {
-		const tr = b.closest('tr');
-		const armed = fleetArmed !== null && tr !== null && fleetArmed.key === fleetRowKey(tr) && fleetArmed.action === b.dataset.faction;
-		b.dataset.armed = String(armed);
-		b.textContent = armed ? FLEET_ASK[b.dataset.faction] : FLEET_BUTTON[b.dataset.faction];
-	}
-}
-// what each press said, by the line it was made on, kept across a live swap
-let fleetResults = {};
-let fleetState = { states: [], need: false, range: 'any', repo: '', feature: '', base: '', sweep: '', all: false, open: [] };
-try {
-	const kept = JSON.parse(localStorage.getItem('nightjar-fleet'));
-	if (kept && typeof kept === 'object') {
-		const text = (v) => (typeof v === 'string' ? v : '');
-		fleetState = {
-			states: Array.isArray(kept.states) ? kept.states.filter((s) => FLEET_STATES.includes(s)) : [],
-			need: kept.need === true,
-			range: typeof kept.range === 'string' && Object.hasOwn(FLEET_RANGES, kept.range) ? kept.range : 'any',
-			repo: text(kept.repo),
-			feature: text(kept.feature),
-			base: text(kept.base),
-			sweep: text(kept.sweep),
-			all: kept.all === true,
-			open: Array.isArray(kept.open) ? kept.open.filter((k) => typeof k === 'string') : []
-		};
-	}
-} catch {}
-function saveFleet() {
-	try { localStorage.setItem('nightjar-fleet', JSON.stringify(fleetState)); } catch {}
-}
-function applyFleet() {
-	for (const sel of document.querySelectorAll('select[data-ffilter]')) {
-		const k = sel.dataset.ffilter;
-		if (k === 'range') {
-			sel.value = fleetState.range;
-			continue;
-		}
-		if (!FLEET_MENUS.includes(k)) continue;
-		if (fleetState[k] !== '' && !Array.from(sel.options || []).some((o) => o.value === fleetState[k])) {
-			fleetState[k] = '';
-			saveFleet();
-		}
-		sel.value = fleetState[k];
-	}
-	const now = Date.now();
-	const within = FLEET_RANGES[fleetState.range];
-	const lines = Array.from(document.querySelectorAll('tr[data-fline]'));
-	// a Feature opened that the Fleet no longer lists is forgotten, so the stored list does not grow without end
-	if (lines.length > 0) {
-		const keys = new Set(lines.map((l) => l.dataset.fline));
-		const open = fleetState.open.filter((k) => keys.has(k));
-		if (open.length !== fleetState.open.length) {
-			fleetState = { ...fleetState, open };
-			saveFleet();
-		}
-	}
-	// a Feature whose latest Build is in a Slot, or waiting for one, is current, so no range hides it
-	const shows = (d) =>
-		(fleetState.states.length === 0 || fleetState.states.includes(d.lstate)) &&
-		(!fleetState.need || d.need !== undefined) &&
-		(fleetState.repo === '' || d.repo === fleetState.repo) &&
-		(fleetState.feature === '' || d.feature === fleetState.feature) &&
-		(fleetState.base === '' || (d.bases || '').split(' ').includes(fleetState.base)) &&
-		(fleetState.sweep === '' || d.sweep === fleetState.sweep) &&
-		(within === 0 || d.lstate === 'queued' || d.lstate === 'building' || !d.started || now - Date.parse(d.started) <= within);
-	const shown = new Set();
-	for (const l of lines) {
-		l.hidden = !shows(l.dataset);
-		if (!l.hidden) shown.add(l.dataset.fline);
-	}
-	const opened = (k) => fleetState.all || fleetState.open.includes(k);
-	for (const h of document.querySelectorAll('tr[data-fbuilds]')) h.hidden = !shown.has(h.dataset.fbuilds) || !opened(h.dataset.fbuilds);
-	for (const b of document.querySelectorAll('button[data-fopen]')) attr(b, 'aria-expanded', String(opened(b.dataset.fopen)));
-	// a shelf whose every line a filter hides goes too, its heading with it
-	const repos = new Set(lines.filter((l) => !l.hidden).map((l) => l.dataset.repo));
-	for (const s of document.querySelectorAll('[data-shelf]')) s.hidden = !repos.has(s.dataset.shelf);
-	// a Sweep chosen leaves only its grid, as it leaves only its Features
-	for (const g of document.querySelectorAll('[data-sweepgrid]')) g.hidden = fleetState.sweep !== '' && g.dataset.sweepgrid !== fleetState.sweep;
-	const filtered = fleetState.states.length > 0 || fleetState.need || fleetState.range !== 'any' || fleetState.repo !== '' || fleetState.feature !== '' || fleetState.base !== '' || fleetState.sweep !== '';
-	for (const b of document.querySelectorAll('button[data-fclear]')) b.hidden = !filtered;
-	for (const n of document.querySelectorAll('[data-fshown]')) n.textContent = filtered ? 'Showing ' + shown.size + ' of ' + lines.length + (lines.length === 1 ? ' Feature' : ' Features') : '';
-	const on = (b, yes) => { b.dataset.on = String(yes); attr(b, 'aria-pressed', b.dataset.on); };
-	for (const b of document.querySelectorAll('button[data-fchip]')) on(b, fleetState.states.includes(b.dataset.fchip));
-	for (const b of document.querySelectorAll('button[data-fall]')) on(b, fleetState.all);
-	for (const b of document.querySelectorAll('button[data-fneed]')) on(b, fleetState.need);
-	showFleetResults();
-	if (fleetArmed !== null) showArmed();
-}
-const fleetRowKey = (tr) => JSON.stringify([tr.dataset.repo, tr.dataset.feature, tr.dataset.nth]);
-// writes each line's result where its line says it
-function showFleetResults() {
-	// a page the server drew has every result hidden, so with nothing pressed there is nothing to write
-	if (Object.keys(fleetResults).length === 0) return;
-	for (const tr of document.querySelectorAll('tr[data-fline]')) {
-		const out = tr.querySelector && tr.querySelector('[data-fresult]');
-		if (!out) continue;
-		const r = fleetResults[fleetRowKey(tr)];
-		out.hidden = !r;
-		out.textContent = r ? r.text : '';
-		out.dataset.ok = r ? String(r.ok) : '';
-	}
-}
-// a press on Stop, Give the Go or Take over: the page posts it to its own server, which asks the run to stop the Build or puts the Signal on in the person's name, and the line says how it went
-async function fleetAct(button) {
-	const tr = button.closest('tr');
-	const action = button.dataset.faction;
-	if (!tr || !FLEET_DONE[action]) return;
-	const key = fleetRowKey(tr);
-	for (const b of tr.querySelectorAll('button[data-faction]')) b.disabled = true;
-	fleetResults[key] = { ok: true, text: 'Working' };
-	showFleetResults();
-	let result;
-	try {
-		const res = await fetch('${ACTION_PATH}' + action + '?feature=' + encodeURIComponent(button.dataset.ftarget), { method: 'POST' });
-		let said = '';
-		try { said = (await res.json()).why || ''; } catch {}
-		result = res.ok
-			? { ok: true, text: FLEET_DONE[action] }
-			: { ok: false, text: FLEET_FAILED[action] + ': ' + (said || 'the page answered ' + res.status) };
-	} catch (fault) {
-		result = { ok: false, text: FLEET_FAILED[action] + ': the page did not answer' };
-	}
-	fleetResults[key] = result;
-	// only this line's: another line's press may still be in flight
-	for (const b of tr.querySelectorAll('button[data-faction]')) b.disabled = false;
-	showFleetResults();
-}
-// a press on one of the chips, a Feature's open button, the switch that opens them all, or an action; true when it was one
-function fleetClick(t) {
-	const act = t && t.closest('[data-faction]');
-	const tr = act && act.closest('tr');
-	const key = tr ? fleetRowKey(tr) : null;
-	const action = act ? act.dataset.faction : null;
-	const confirmed = fleetArmed !== null && fleetArmed.key === key && fleetArmed.action === action;
-	if (fleetArmed !== null) {
-		fleetArmed = null;
-		showArmed();
-	}
-	if (act) {
-		if (FLEET_ASK[action] && !confirmed) {
-			fleetArmed = { key, action };
-			showArmed();
-		} else fleetAct(act);
-		return true;
-	}
-	const chip = t && t.closest('[data-fchip]');
-	const opener = t && t.closest('[data-fopen]');
-	const all = t && t.closest('[data-fall]');
-	const need = t && t.closest('[data-fneed]');
-	const clear = t && t.closest('[data-fclear]');
-	if (clear) {
-		fleetState = { ...fleetState, states: [], need: false, range: 'any', repo: '', feature: '', base: '', sweep: '' };
-	} else if (need) {
-		fleetState = { ...fleetState, need: !fleetState.need };
-	} else if (chip) {
-		const s = chip.dataset.fchip;
-		fleetState = { ...fleetState, states: fleetState.states.includes(s) ? fleetState.states.filter((x) => x !== s) : [...fleetState.states, s] };
-	} else if (opener) {
-		const k = opener.dataset.fopen;
-		// closing one Feature while every one is open leaves the others open
-		const open = fleetState.all
-			? Array.from(document.querySelectorAll('tr[data-fline]')).map((l) => l.dataset.fline).filter((x) => x !== k)
-			: fleetState.open.includes(k) ? fleetState.open.filter((x) => x !== k) : [...fleetState.open, k];
-		fleetState = { ...fleetState, all: false, open };
-	} else if (all) {
-		fleetState = { ...fleetState, all: !fleetState.all };
-	} else return false;
-	saveFleet();
-	applyFleet();
-	return true;
-}
-// a choice in one of the menus
-function fleetChange(e) {
-	const menu = e.target && e.target.closest ? e.target.closest('[data-ffilter]') : null;
-	if (!menu) return;
-	if (menu.dataset.ffilter === 'range') {
-		fleetState = { ...fleetState, range: Object.hasOwn(FLEET_RANGES, menu.value) ? menu.value : 'any' };
-	} else if (FLEET_MENUS.includes(menu.dataset.ffilter)) {
-		fleetState = { ...fleetState, [menu.dataset.ffilter]: menu.value };
-	} else return;
-	saveFleet();
-	applyFleet();
-}
-`;
+export const FLEET_SCRIPT =
+	serverValues({
+		FLEET_STATES: Object.keys(BUILD_STATE_WORDS),
+		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
+		FLEET_DONE: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].done])),
+		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
+		FLEET_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
+		ACTION_PATH
+	}) + browserScript('fleet');

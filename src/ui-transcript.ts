@@ -1,5 +1,6 @@
 // The Session page's Transcript: a timeline of its Passages, split at each resume, each Passage the Coding agent's words then a line per Tool call; and the words or the Tool call selected, whole, in a pane beside it (under it on a narrow page).
 import type { SessionView } from './logbook-reader.js';
+import { browserScript } from './browser-script.js';
 import { escapeHtml as escape } from './markdown.js';
 import {
 	callField as field,
@@ -406,98 +407,5 @@ export function transcriptView(
 	);
 }
 
-// The page's own script: `#passage-<n>` or `#call-<n>` selects that line on load, opening the fold it is in, as a jump from the bar does; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a line's text and says so.
-// A running Session's page draws its Transcript again on each push (SESSION_SCRIPT), so the script listens on `#panels`, which stays, and finds the lines anew each time. It hears `transcript-drawn` (the line to select once the view is new) and says `line-chosen` when the person, not the page, selects one, which stops following. It runs in a block of its own, as every script of the page shares one scope.
-export const TRANSCRIPT_SCRIPT = `{
-const panels = document.getElementById('panels');
-const stacked = matchMedia('(max-width: 899px)');
-const links = () => Array.from(panels.querySelectorAll('.tx-list a[data-at]'));
-const select = (at, how) => {
-	const all = links();
-	const link = all.find((a) => a.dataset.at === at) || all[0];
-	if (!link) return;
-	const pane = document.getElementById('tx-pane');
-	// a Tool call inside a fold the person did not open: the address that names it opens its fold
-	const fold = link.closest('.tx-fold > details');
-	if (how.open && fold) fold.open = true;
-	for (const a of all) {
-		const on = a === link;
-		a.tabIndex = on ? 0 : -1;
-		if (on) a.setAttribute('aria-current', 'true');
-		else a.removeAttribute('aria-current');
-	}
-	for (const d of pane.querySelectorAll('.tx-detail')) d.hidden = d.dataset.at !== link.dataset.at;
-	pane.scrollTop = 0;
-	if (how.address) history.replaceState(null, '', '#' + link.dataset.at);
-	if (how.scroll) link.scrollIntoView({ block: 'nearest' });
-	if (how.focus) link.focus({ preventScroll: !how.scroll });
-	if (how.pane) {
-		if (stacked.matches) pane.scrollIntoView({ block: 'start' });
-		pane.focus({ preventScroll: true });
-	}
-	if (how.person) panels.dispatchEvent(new CustomEvent('line-chosen'));
-};
-const asked = () => {
-	const m = /^#((?:passage|call)-\\d+)$/.exec(location.hash);
-	return m ? m[1] : null;
-};
-const first = asked();
-select(first, { scroll: first !== null, open: first !== null, person: first !== null });
-// a running Session's page drew its Transcript again: the line it names is selected, as the page and not the person chose it
-panels.addEventListener('transcript-drawn', (e) => select(e.detail, {}));
-panels.addEventListener('click', (e) => {
-	const copy = e.target.closest && e.target.closest('[data-copy-line]');
-	if (copy) {
-		// the line's text as the server wrote it, secrets already hidden
-		const detail = copy.closest('.tx-detail');
-		const said = detail.querySelector('.tx-copied');
-		const tell = (text) => {
-			said.textContent = text;
-			setTimeout(() => { if (said.textContent === text) said.textContent = ''; }, 3000);
-		};
-		const text = detail.querySelector('template[data-copy-text]').content.textContent;
-		try {
-			navigator.clipboard.writeText(text).then(() => tell('Copied.'), () => tell('The browser would not copy it.'));
-		} catch {
-			tell('The browser would not copy it.');
-		}
-		return;
-	}
-	// a jump from the bar selects its Tool call, opening the fold it is in, and takes focus to its line
-	const jump = e.target.closest && e.target.closest('a[data-jump]');
-	if (jump) {
-		e.preventDefault();
-		select(jump.dataset.jump, { address: true, scroll: true, open: true, focus: true, person: true });
-		return;
-	}
-	const a = e.target.closest && e.target.closest('.tx-list a[data-at]');
-	if (!a) return;
-	e.preventDefault();
-	// Enter on a link is a click with no detail: it opens the line in the pane
-	select(a.dataset.at, { address: true, pane: e.detail === 0 || stacked.matches, person: true });
-});
-panels.addEventListener('keydown', (e) => {
-	const a = e.target.closest && e.target.closest('.tx-list a[data-at], .tx-fold summary');
-	const pane = document.getElementById('tx-pane');
-	if (a) {
-		// the lines on show: a Tool call in a closed fold is not one, its fold's own line is
-		const shown = Array.from(panels.querySelectorAll('.tx-list a[data-at], .tx-fold summary'))
-			.filter((s) => !s.closest('details:not([open]) > ol'));
-		const i = shown.indexOf(a);
-		const to = e.key === 'ArrowDown' ? shown[i + 1] : e.key === 'ArrowUp' ? shown[i - 1]
-			: e.key === 'Home' ? shown[0] : e.key === 'End' ? shown[shown.length - 1] : null;
-		if (!to) return;
-		e.preventDefault();
-		if (to.dataset.at) select(to.dataset.at, { address: true, focus: true, scroll: true, person: true });
-		else to.focus();
-	} else if (e.key === 'Escape' && pane && pane.contains(e.target)) {
-		const on = links().find((l) => l.tabIndex === 0);
-		if (on) on.focus();
-	}
-});
-addEventListener('hashchange', () => {
-	const at = asked();
-	if (at) select(at, { scroll: true, open: true, person: true });
-});
-}
-`;
+// The Transcript's own script, src/browser/transcript.ts: it selects a line, answers the keys and copies a line as text.
+export const TRANSCRIPT_SCRIPT = browserScript('transcript');

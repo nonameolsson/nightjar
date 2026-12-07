@@ -1,0 +1,7 @@
+{
+	// A Logbook page: the shell's script, the Logbook's own, the map's and the Key (`shell` in src/ui.ts). A Workflow's page runs the same less the Logbook's.
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": ["logbook-values.d.ts", "shell.ts", "morph.ts", "logbook.ts", "map.ts", "key.ts"]
+}

@@ -510,6 +510,15 @@ class MemoryWorktree implements Worktree {
 			].sort()
 		);
 
+	// a file the branch's own commits write that a base commit it forked from or took in wrote too
+	branchEdits = () => {
+		const onBase = new Set(this.base.slice(0, this.holdsOfBase()).flatMap((c) => [...c.keys()]));
+		const own = this.folder.commits.filter((c) => c.mergedBase === undefined);
+		return Promise.resolve(
+			[...new Set(own.flatMap((c) => [...c.files.keys()]))].filter((f) => onBase.has(f)).sort()
+		);
+	};
+
 	discard(before: string, ticket: string) {
 		const kept = [
 			...this.folder.commits.slice(Number(before)).flatMap((c) => [...c.files.keys()]),

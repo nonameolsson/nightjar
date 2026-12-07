@@ -1,0 +1,15 @@
+{
+	// The Board's page: the panels script with the Fleet's half, the drawer, the glance and the Key (`SCRIPT`, `FEATURE_SCRIPT`, `GLANCE_SCRIPT` and `KEY_SCRIPT` in src/ui.ts).
+	"extends": "./tsconfig.json",
+	"compilerOptions": { "noEmit": true, "noCheck": false },
+	"include": [],
+	"files": [
+		"board-values.d.ts",
+		"morph.ts",
+		"fleet.ts",
+		"page.ts",
+		"feature.ts",
+		"glance.ts",
+		"key.ts"
+	]
+}

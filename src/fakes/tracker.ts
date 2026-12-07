@@ -7,6 +7,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	Standing,
 	Sweep,
@@ -18,10 +19,12 @@ import type {
 } from '../tracker.js';
 import {
 	isStatusNote,
+	oldestFirst,
 	sourcedFrom,
 	statusNoteOf,
 	waitingFrom,
 	type SourcedFeature,
+	type WaitingExploration,
 	type WaitingFeature
 } from '../tracker.js';
 
@@ -176,6 +179,27 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 					open: item.open,
 					at: item.at ?? new Date(Date.UTC(2026, 9, 30, 8, i + 1)).toISOString()
 				}))
+			)
+		);
+
+	// each item is taken as made a minute after the one added before it, unless it says when
+	explorations = (person: string): Promise<WaitingExploration[]> =>
+		Promise.resolve(
+			oldestFirst(
+				[...this.items.values()]
+					.map((item, i) => ({ item, i }))
+					.filter(
+						({ item }) =>
+							item.open &&
+							item.assignees.includes(person) &&
+							item.signals.includes('explore') &&
+							!item.signals.includes('working')
+					)
+					.map(({ item, i }) => ({
+						id: item.id,
+						title: item.title,
+						createdAt: item.at ?? new Date(Date.UTC(2026, 9, 30, 8, i + 1)).toISOString()
+					}))
 			)
 		);
 
@@ -348,6 +372,22 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 			this.put({ ...item, assignees: [...item.assignees, person] });
 		}
 		return Promise.resolve();
+	};
+
+	// the items named as `#<id>` in the body, then in the comments oldest first, each once, never the item itself; a `#` that names no item is skipped
+	referenced = (id: ItemId, max: number): Promise<ReferencedItem[]> => {
+		const item = this.get(id);
+		const texts = [item.body, ...item.comments.map((c) => c.body)];
+		const named = texts.flatMap((text) => [...text.matchAll(/#([\w-]+)/g)].map((m) => m[1] ?? ''));
+		const found: ReferencedItem[] = [];
+		for (const ref of new Set(named)) {
+			const other = this.items.get(ref);
+			if (other === undefined || ref === id) continue;
+			if (found.length >= max) break;
+			const { title, body, comments } = other;
+			found.push({ id: ref, title, body, comments: [...comments] });
+		}
+		return Promise.resolve(found);
 	};
 
 	trusts = (person: string): Promise<boolean> =>

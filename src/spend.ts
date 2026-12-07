@@ -48,8 +48,8 @@ export interface Entry {
 	readonly feature: string;
 	readonly ticket: string | null;
 	readonly branch: string;
-	// 'retro' is a Retro, which works on no Feature, so its feature and branch are empty
-	readonly step: BuildStep | 'retro';
+	// 'retro' is a Retro, which works on no Feature, so its feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
+	readonly step: BuildStep | 'retro' | 'explore';
 	readonly session: string;
 	readonly costUsd: number;
 	readonly outcome: string;

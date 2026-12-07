@@ -4,7 +4,7 @@ const HEADING = /^(#{1,6})\s/;
 const CRITERIA = /^(#{1,6})\s+Acceptance criteria\s*$/i;
 const CHECKBOX = /^\s*[-*]\s+\[[ xX]\]\s+\S/;
 const FENCE = /^\s*(```|~~~)/;
-// the lines the build reads a Ticket's model and effort from (ticketLine in coding-agent.ts), and its Takes
+// the lines the build reads a Ticket's model and effort from (ticketLine), and its Takes
 const SETTING = /^(?:\*\*)?(Model|Effort|Takes):(?:\*\*)?(.*)$/i;
 const TAKES = /^(?:\*\*)?Takes:(?:\*\*)?(.*)$/i;
 const MIN_TAKES = 2;
@@ -35,6 +35,25 @@ export function takesOf(body: string): Takes | { readonly fault: string } | null
 	const models = value.split(',').map((m) => m.trim().toLowerCase());
 	const words = models.every((m) => /^\S+$/.test(m) && !/^\d+$/.test(m));
 	return words && models.length >= MIN_TAKES && models.length <= MAX_TAKES ? { models } : fault;
+}
+
+// A Ticket's own `**Model:**` and `**Effort:**` line, its first word lower-cased; none when the line is absent or empty (a value stays on its own line).
+export function ticketLine(body: string, name: string): string | undefined {
+	const match = new RegExp(
+		`^(?:\\*\\*)?${name}:(?:\\*\\*)?[^\\S\\r\\n]*(?!\\*\\*)(\\S+)`,
+		'im'
+	).exec(body);
+	return match?.[1]?.toLowerCase();
+}
+
+// A Ticket's Model and Effort as the build reads them; a key is absent where the Ticket sets none, so the repo's default holds.
+export function ticketSettings(body: string): { model?: string; effort?: string } {
+	const model = ticketLine(body, 'Model');
+	const effort = ticketLine(body, 'Effort');
+	return {
+		...(model === undefined ? {} : { model }),
+		...(effort === undefined ? {} : { effort })
+	};
 }
 
 // Whether the lines hold an "Acceptance criteria" heading with a checklist item under it,
