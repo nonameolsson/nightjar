@@ -219,12 +219,16 @@ _Avoid_: alert, base-red issue, base report
 The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run. It needs `tests` in `factory.json`, and is advisory: it changes no Signal, verdict or Publish.
 _Avoid_: baseline test, mutation test, test validation
 
+**Proof round**:
+The Ticket's Session resumed once, after a Proof run that left a test file not proven, with those files and the Proof run's output: it makes each file fail on the base, or says why it cannot. A round that changed files gets the quick command, the check and its fix rounds, then the Proof run once more. A Ticket gets at most one; it counts toward the Ticket's money cap, not its fix rounds, and none starts when the cap or the day's limit leaves no room. A round that gives up or leaves the check red is undone, and the Ticket commits its work from before it.
+_Avoid_: test round, proof fix
+
 **Proven**:
 A test file whose command fails on the base with a failing test named in the file: it shows what the Feature changed.
 _Avoid_: verified, validated
 
 **Not proven**:
-A test file whose command passes on the base: it passes without the Feature's change, so it shows nothing of it.
+A test file whose command passes on the base: it passes without the Feature's change, so it shows nothing of it. One still not proven after the Proof round keeps the reason the Session gave.
 _Avoid_: weak test, useless test
 
 **Not run**:

@@ -5,10 +5,12 @@ import type { TestsConfig } from './config.js';
 import {
 	commandFor,
 	NOT_RUN,
+	proofReport,
 	proofRun,
 	proofSection,
 	testsToProve,
 	verdictsOf,
+	withReasons,
 	type ProofResult,
 	type ProofSeams
 } from './proof.js';
@@ -92,8 +94,31 @@ describe('proofRun', () => {
 			seams({ openBaseWorktree: () => Promise.reject(new GitFailure('no git')) }),
 			work
 		);
-		expect(got).toEqual([
-			{ ticket: '2', file: 'src/a.spec.ts', verdict: 'not run', reason: NOT_RUN.worktree }
+		expect(got).toEqual({
+			results: [
+				{ ticket: '2', file: 'src/a.spec.ts', verdict: 'not run', reason: NOT_RUN.worktree }
+			],
+			commands: []
+		});
+	});
+
+	it('gives each command it ran with its files and its report, a green one too', async () => {
+		const tree: BaseWorktree = {
+			at: { folder: '/w/.base' },
+			setupStatus: () => Promise.resolve('done'),
+			markSetUp: () => Promise.resolve(),
+			copyIn: (_from, files) => Promise.resolve([...files]),
+			putBack: () => Promise.resolve()
+		};
+		const got = await proofRun(
+			seams({
+				openBaseWorktree: () => Promise.resolve(tree),
+				runCheck: () => Promise.resolve({ ok: true, tail: 'The output:\n1 passed' })
+			}),
+			work
+		);
+		expect(got.commands).toEqual([
+			{ command: "unit 'src/a.spec.ts'", files: ['src/a.spec.ts'], report: 'The output:\n1 passed' }
 		]);
 	});
 
@@ -133,6 +158,44 @@ describe('proofRun', () => {
 		await before;
 		await expect(running).rejects.toThrow('boom');
 		expect(order).toEqual(['earlier use ends', 'copied', 'put back']);
+	});
+});
+
+describe('proofReport', () => {
+	it('holds the report of each command that ran a file not proven, and no other', () => {
+		const report = proofReport(
+			[
+				{ command: "unit 'a.spec.ts'", files: ['a.spec.ts'], report: 'Failing tests (1)' },
+				{ command: "e2e 'b.e2e.ts'", files: ['b.e2e.ts'], report: 'The output:\n1 passed' }
+			],
+			['b.e2e.ts']
+		);
+		expect(report).toBe("## `e2e 'b.e2e.ts'` on the base\n\nThe output:\n1 passed");
+	});
+});
+
+describe('withReasons', () => {
+	it('puts the reason beside a file still not proven, and leaves a file proven or not run alone', () => {
+		const results: ProofResult[] = [
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'not proven' },
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'proven' },
+			{ ticket: '2', file: 'c.spec.ts', verdict: 'not run', reason: NOT_RUN.unnamed }
+		];
+		const reasons = new Map([
+			['a.spec.ts', 'The base already escapes quotes.'],
+			['b.spec.ts', 'unused'],
+			['c.spec.ts', 'unused']
+		]);
+		expect(withReasons(results, reasons)).toEqual([
+			{
+				ticket: '2',
+				file: 'a.spec.ts',
+				verdict: 'not proven',
+				reason: 'The base already escapes quotes.'
+			},
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'proven' },
+			{ ticket: '2', file: 'c.spec.ts', verdict: 'not run', reason: NOT_RUN.unnamed }
+		]);
 	});
 });
 

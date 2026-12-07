@@ -406,6 +406,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			// the quick command runs as the check does, outside the sandbox (ADR 0005), and its report keeps the same rules
 			runQuick: (command, cwd, env) =>
 				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
+			// a Proof run's command runs as the check does, in the base worktree, and keeps a green run's output for a Proof round
+			runProof: (command, cwd, env) =>
+				runCheck(command, cwd, env, { gate: own.gate ?? {}, green: true }),
 			runSetup: runCheck,
 			serve: startServe,
 			spend,

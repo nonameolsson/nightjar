@@ -3,6 +3,7 @@ import { gateReport } from './gate.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	PROOF_SCHEMA,
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
 	STEP_SCHEMA,
@@ -11,6 +12,7 @@ import {
 	feedbackPrompt,
 	freshPullChecksPrompt,
 	fixPrompt,
+	proofPrompt,
 	questionList,
 	questionRounds,
 	quickPrompt,
@@ -115,6 +117,48 @@ describe('readBuildAnswer assumptions', () => {
 		expect(field.items).toEqual({ type: 'string', maxLength: 300 });
 		expect(field.description).toContain('Not a restatement of what you built');
 		expect(BUILD_SCHEMA.required).not.toContain('assumptions');
+	});
+});
+
+describe('the Proof round', () => {
+	it('reads the files a built answer says cannot fail on the base, trimmed, and drops an item without a file or a reason', () => {
+		const got = readBuildAnswer({
+			outcome: 'built',
+			summary: 'done',
+			notProven: [
+				{ file: ' e2e/a.e2e.ts ', reason: ' The base has it too. ' },
+				{ file: 'b.spec.ts', reason: '' },
+				{ file: 'c.spec.ts' },
+				'd.spec.ts'
+			]
+		});
+		expect(got).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			assumptions: [],
+			notProven: [{ file: 'e2e/a.e2e.ts', reason: 'The base has it too.' }]
+		});
+	});
+
+	it('asks for the build answer with an optional list of the files that cannot fail on the base, and the build alone for neither', () => {
+		expect(PROOF_SCHEMA.required).toEqual(BUILD_SCHEMA.required);
+		expect(PROOF_SCHEMA.properties.notProven.items.required).toEqual(['file', 'reason']);
+		expect(BUILD_SCHEMA.properties).not.toHaveProperty('notProven');
+	});
+
+	it("names the files, the base's output, its one round and the quick command, and asks for a reason where a file cannot fail", () => {
+		const prompt = proofPrompt(
+			['e2e/a.e2e.ts'],
+			'npm run check',
+			'## `e2e a` on the base\n\nThe output:\n1 passed',
+			'npm run lint'
+		);
+		expect(prompt).toContain('- `e2e/a.e2e.ts`');
+		expect(prompt).toContain('This is your one Proof round');
+		expect(prompt).toContain('`notProven`');
+		expect(prompt).toContain('Run the quick command, `npm run lint`');
+		expect(prompt).toContain('do not delete a test or weaken what it checks');
+		expect(prompt.endsWith('The output:\n1 passed')).toBe(true);
 	});
 });
 

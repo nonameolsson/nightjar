@@ -1,4 +1,4 @@
-// The Proof run (GLOSSARY.md): the test files a Ticket added or changed, run on the base commit its branch holds, in the base worktree and outside the sandbox (ADR 0005, ADR 0029). A file red there with a failing test named in it is proven: it shows what the Feature changed. One green there is not proven: it passes without the change. One red with no failing test named in it is not run. Proof is advisory: it changes no Signal, no verdict and no Publish.
+// The Proof run (GLOSSARY.md): the test files a Ticket added or changed, run on the base commit its branch holds, in the base worktree and outside the sandbox (ADR 0005, ADR 0029). A file red there with a failing test named in it is proven: it shows what the Feature changed. One green there is not proven: it passes without the change. One red with no failing test named in it is not run. A Ticket with a file not proven gets one Proof round (src/build.ts), whose Session tightens the test or says why it cannot fail on the base. Proof is advisory: it changes no Signal, no verdict and no Publish.
 import { posix } from 'node:path';
 import type { BaseTurns } from './base-turns.js';
 import type { CheckResult, RunCheck } from './check.js';
@@ -77,10 +77,25 @@ export function verdictsOf(
 const notRun = (ticket: ItemId, files: readonly string[], reason: string): ProofResult[] =>
 	files.map((file) => ({ ticket, file, verdict: 'not run', reason }));
 
+// One entry's command as it ran on the base, with the files it ran and its report: the gate report of a red run, the output cut as a fix round's report is of a green one.
+export interface ProofCommand {
+	readonly command: string;
+	readonly files: readonly string[];
+	readonly report: string;
+}
+
+// What a Proof run gives: each file's verdict, and each command it ran, which a Proof round is handed.
+export interface ProofRunEnd {
+	readonly results: readonly ProofResult[];
+	readonly commands: readonly ProofCommand[];
+}
+
+const NOTHING: ProofRunEnd = { results: [], commands: [] };
+
 export interface ProofSeams {
 	readonly openBaseWorktree: OpenBaseWorktree;
 	readonly runSetup: RunCheck;
-	// runs an entry's command as the check runs, reading a red one with the repo's gate
+	// runs an entry's command as the check runs, reading a red one with the repo's gate, and keeping a green one's output as its report too
 	readonly runCheck: RunCheck;
 	// the base worktree's turns, which the Base runs take too
 	readonly turns: BaseTurns;
@@ -107,11 +122,15 @@ export interface ProofWork {
 }
 
 // The Ticket's Proof run, in its turn in the base worktree: setup when the worktree needs it, the Ticket's test files and the Feature's support files copied in, each entry's command on its own files, and the worktree left as the base commit has it before the next turn. No result when there is nothing to prove.
-export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<ProofResult[]> {
+export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<ProofRunEnd> {
 	const groups = testsToProve(work.changed, work.tests);
-	if (groups.length === 0) return [];
+	if (groups.length === 0) return NOTHING;
 	const all = groups.flatMap((g) => g.files);
 	const short = work.commit.slice(0, 9);
+	const none = (reason: string): ProofRunEnd => ({
+		results: notRun(work.ticket, all, reason),
+		commands: []
+	});
 	return seams.turns.take(async () => {
 		let tree;
 		try {
@@ -119,36 +138,57 @@ export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<Proo
 		} catch (fault) {
 			if (!(fault instanceof GitFailure)) throw fault;
 			seams.say(`proof ${short}: the base worktree could not open: ${fault.message}`);
-			return notRun(work.ticket, all, NOT_RUN.worktree);
+			return none(NOT_RUN.worktree);
 		}
 		try {
 			const command = work.setupCommand;
 			if (command !== undefined && (await tree.setupStatus()) !== 'done') {
 				seams.say(`proof ${short}: setup: ${command}`);
 				const got = await seams.runSetup(command, tree.at.folder, work.runEnv);
-				if (!got.ok) return notRun(work.ticket, all, NOT_RUN.setup);
+				if (!got.ok) return none(NOT_RUN.setup);
 				await tree.markSetUp();
 			}
 			const support = work.tests.flatMap((entry) => entry.support ?? []);
 			const helpers = work.featureFiles.filter((file) => matches(file, support));
 			const copied = new Set(await tree.copyIn(work.from, [...new Set([...all, ...helpers])]));
 			const results: ProofResult[] = [];
+			const commands: ProofCommand[] = [];
 			for (const group of groups) {
 				// a file the Ticket deleted has nothing to run
 				const files = group.files.filter((file) => copied.has(file));
 				if (files.length === 0) continue;
 				seams.say(`proof ${short}: running ${String(files.length)} test file(s) on the base`);
-				const check = await seams.runCheck(
-					commandFor(group.entry.run, files),
-					tree.at.folder,
-					work.runEnv
-				);
+				const run = commandFor(group.entry.run, files);
+				const check = await seams.runCheck(run, tree.at.folder, work.runEnv);
 				results.push(...verdictsOf(work.ticket, files, check));
+				commands.push({ command: run, files, report: check.tail });
 			}
-			return results;
+			return { results, commands };
 		} finally {
 			await tree.putBack();
 		}
+	});
+}
+
+// What a Proof round is handed: each command that ran a file not proven, with its report on the base.
+export function proofReport(
+	commands: readonly ProofCommand[],
+	notProven: readonly string[]
+): string {
+	return commands
+		.filter((c) => c.files.some((file) => notProven.includes(file)))
+		.map((c) => `## \`${c.command}\` on the base\n\n${c.report === '' ? '(no output)' : c.report}`)
+		.join('\n\n');
+}
+
+// The results with the reason the Proof round gave beside each file still not proven.
+export function withReasons(
+	results: readonly ProofResult[],
+	reasons: ReadonlyMap<string, string>
+): ProofResult[] {
+	return results.map((r) => {
+		const reason = r.verdict === 'not proven' ? reasons.get(r.file) : undefined;
+		return reason === undefined ? r : { ...r, reason };
 	});
 }
 
@@ -162,7 +202,7 @@ export function proofCounts(results: readonly ProofResult[]): {
 	return { proven: of('proven'), notProven: of('not proven'), notRun: of('not run') };
 }
 
-// The draft's Proof section: each Ticket in the order built, with each of its test files and the verdict, the reason beside one not run and the criterion it shows when named; null when no file ran.
+// The draft's Proof section: each Ticket in the order built, with each of its test files and the verdict, the reason beside one not run or, as its Proof round gave it, one not proven, and the criterion it shows when named; null when no file ran.
 export function proofSection(
 	results: readonly ProofResult[],
 	ref: (id: ItemId) => string,
@@ -182,5 +222,5 @@ export function proofSection(
 			});
 		return `${head}\n\n${lines.join('\n')}`;
 	});
-	return `## Proof\n\nNightjar ran each Ticket's new and changed test files on the base commit this branch holds, outside the sandbox. A file that fails there is **proven**: it shows what the Feature changed. One that passes there is **not proven**: it passes without the change. One that failed with no failing test named in it is **not run**. Proof changes no verdict.\n\n${each.join('\n\n')}`;
+	return `## Proof\n\nNightjar ran each Ticket's new and changed test files on the base commit this branch holds, outside the sandbox. A file that fails there is **proven**: it shows what the Feature changed. One that passes there is **not proven**: it passes without the change, and where the Session said why it cannot fail there, its reason follows. One that failed with no failing test named in it is **not run**. Proof changes no verdict.\n\n${each.join('\n\n')}`;
 }

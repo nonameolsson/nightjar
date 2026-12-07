@@ -203,6 +203,18 @@ describe('buildStages', () => {
 		expect(buildStages(gaveUp, { end: 'failed' })[0]?.state).toBe('failed');
 	});
 
+	it('marks a Ticket that had a Proof round as passed after a round, its fix rounds too, and a running Proof round as its stage', () => {
+		const built = line('build', 'built', { session: 'a' });
+		const proof = (outcome: string) => line('proof', outcome, { ticket: '2', session: 'a' });
+		const lines = [built, proof('proof round'), proof('round 1')];
+		expect(buildStages(lines, { end: 'pull' })[0]).toMatchObject({
+			stage: 'tickets',
+			state: 'retried',
+			sessions: 3
+		});
+		expect(runningStage({ step: 'proof', ticket: '2' })).toBe('tickets');
+	});
+
 	it("shows the check's re-run before a fix round as the stage of the work it checks", () => {
 		expect(runningStage({ step: 'rerun', ticket: '2' })).toBe('tickets');
 		expect(runningStage({ step: 'rerun', ticket: null })).toBe('steps');

@@ -18,6 +18,7 @@ const EntrySchema = z.looseObject({
 		'build',
 		'quick',
 		'fix',
+		'proof',
 		'judge',
 		'review',
 		'step',

@@ -762,7 +762,16 @@ A test that passes without the Feature's change shows nothing, yet it reads as g
 - A runner whose output the default `failingTest` pattern (a `FAIL name` line, as Vitest prints) does not read needs a `gate` whose `failingTest` names its failing tests with their file, or every red file comes out not run.
 - There is no Proof run for a repo without `tests`, for a Ticket whose every changed file matches a `files` or `support` glob (a Ticket that only adds tests), for a Feature whose Workflow has `output: "note"`, or for a Ticket whose check stayed red. A Ticket built with Takes gets one on the winning Take only.
 
-The draft gets a `## Proof` section listing, per Ticket, each test file and its verdict, with the reason beside one not run; it is left out when no file ran. The Logbook gets a `proof` decision per Ticket with how many files were proven, not proven and not run, and each file's verdict. Proof is advisory: it changes no Signal, no Review verdict and no Publish decision.
+When a file is not proven, Nightjar resumes the Ticket's Session once, in a **Proof round**: these tests pass without your change, so make them fail without it, or say why they cannot. The Session is handed the files and the output of the commands that ran them on the base, cut from the middle as a fix round's report is.
+
+- Its answer is the build answer, which may now list, per file, why it cannot fail on the base (a test of behaviour the base already has, say).
+- After a round that changed files, the quick command, the check and its fix rounds run as after any Session, and then the Proof run once more; the Ticket's commit holds what the round changed. A round that changed nothing runs nothing again.
+- A file still not proven keeps the Session's reason in the Proof section.
+- A Ticket gets at most one Proof round, and none for a file not run or on the winning Take of Takes. It counts toward the Ticket's money cap (`limits.ticketUsd`), not its fix rounds, and it is not started when what is left of that cap, or of the day's limit, is under $1.
+- Proof never stops a build: a round that gives up, fails, is paused, or leaves the check red after its fix rounds is undone, and the Ticket commits its green work from before the round with the first Proof run's verdicts. A pause then comes once the Ticket is committed.
+- The ledger records the round and its fix rounds as step `proof`, and the draft's cost lines show it as `Proof round`. The status file, the live view and `nightjar ui` show it as `Proof round`; in the Steps bar the Tickets stage is passed after a round, as after a Quick round.
+
+The draft gets a `## Proof` section listing, per Ticket, each test file and its verdict, with the reason beside one not run, or beside one not proven when the Proof round gave one; it is left out when no file ran. The Logbook gets a `proof` decision per Ticket, from its last Proof run, with how many files were proven, not proven and not run, and each file's verdict. Proof is advisory: it changes no Signal, no Review verdict and no Publish decision.
 
 ## The Logbook
 

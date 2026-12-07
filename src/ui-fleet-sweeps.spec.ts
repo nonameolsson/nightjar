@@ -24,6 +24,9 @@ const WEB = 'contoso/Fabrikam/web';
 const SHOP = 'contoso/Fabrikam/shop';
 const LIB = 'contoso/Fabrikam/lib';
 
+// how long a spec waits for the page to show what the Tracker's read brings: the read and the page's render take over a second when the whole suite runs at once
+const READ = { timeout: 5000 };
+
 // noon on the machine's own day
 const at = new Date(2026, 9, 30, 12, 0);
 const ago = (minutes: number) => new Date(at.getTime() - minutes * 60_000).toISOString();
@@ -253,7 +256,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, READ);
 		const grid = gridOf(await get(), '40');
 		expect(rowsOf(grid)).toHaveLength(5);
 		const app = rowOf(grid, '50');
@@ -289,7 +292,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, READ);
 		const grid = gridOf(await get(), '40');
 		expect(cell(rowOf(grid, '51'), 'col-links')).toContain('href="https://code.example/pull/100"');
 		expect(rowOf(grid, '50')).toContain('href="/features/50"');
@@ -302,7 +305,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, READ);
 		const grid = gridOf(await get(), '40');
 		expect(rowOf(grid, '52')).toContain('data-insweep="false"');
 		expect(cell(rowOf(grid, '52'), 'col-repo')).toContain('no longer in the Sweep');
@@ -318,7 +321,7 @@ describe('the Fleet’s Sweep grid', () => {
 		await open(tracker());
 		await vi.waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
-		});
+		}, READ);
 		const order = rowsOf(gridOf(await get(), '40')).map((r) => /data-feature="(\w+)"/.exec(r)?.[1]);
 		expect(order).toEqual(['50', '52', '54', '51', '53']);
 	});

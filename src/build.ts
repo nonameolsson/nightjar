@@ -30,7 +30,15 @@ import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
-import { proofCounts, proofRun, proofSection, type ProofResult } from './proof.js';
+import {
+	proofCounts,
+	proofReport,
+	proofRun,
+	proofSection,
+	withReasons,
+	type ProofResult,
+	type ProofRunEnd
+} from './proof.js';
 import {
 	PREFLIGHT_SENTENCE,
 	OUT_OF_REACH_FIX,
@@ -265,6 +273,8 @@ export interface Deps {
 	readonly runCheck: RunCheck;
 	// factory.json's quickCheck, run through the same shell and environment as the check, outside the sandbox
 	readonly runQuick: RunCheck;
+	// a factory.json `tests` entry's command in a Proof run, run as the check is, outside the sandbox; a green run keeps its output, which a Proof round is handed
+	readonly runProof: RunCheck;
 	// the worktree setup command, run through the same shell as the check
 	readonly runSetup: RunCheck;
 	// starts a Workflow's serve command
@@ -439,11 +449,12 @@ const allowanceOf =
 		deps.spend.allowance(cap, spent);
 const hash = (id: ItemId) => `#${id}`;
 
-// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', and the judge of its Takes 'judge'.
+// The kind of work a Session's cost is split under in the pull request; a Step's fix rounds belong to 'steps', a Feedback round's to 'feedback', a Review round's to 'reviewRound'; a Ticket's Quick rounds are 'quick', its Proof round and the fix rounds after it 'proof', and the judge of its Takes 'judge'.
 type Work =
 	| 'build'
 	| 'quick'
 	| 'fix'
+	| 'proof'
 	| 'judge'
 	| 'steps'
 	| 'review'
@@ -2382,7 +2393,7 @@ class FeatureRun {
 	): Promise<Step> {
 		const { sessionId, test } = o;
 		// the quick command and its Quick rounds, then the check, come first in the fix rounds' own hands, as after every Session
-		const fixed = await this.fixUntilGreen({
+		const checked = await this.fixUntilGreen({
 			ticket: ticket.id,
 			name: hash(ticket.id),
 			sessionId,
@@ -2391,6 +2402,12 @@ class FeatureRun {
 			of: { kind: 'build' as const, ...this.output },
 			...(o.resumed === undefined ? {} : { resumed: o.resumed })
 		});
+		// a green check gets the Proof run, and a file it leaves not proven the Ticket's one Proof round, with its own check and fix rounds; a pause that came after a green check is the run's once the Ticket is committed
+		const proved =
+			checked.halt === undefined && checked.check.ok
+				? await this.proveWithRound(ticket, before, sessionId, checked)
+				: { fixed: checked };
+		const { fixed } = proved;
 		const summaries = [...o.summaries, ...fixed.summaries];
 		const summary = summaries.join('\n\n');
 		if (fixed.halt !== undefined) {
@@ -2413,7 +2430,6 @@ class FeatureRun {
 		}
 		// the build Session's Assumptions, then each Quick and fix round's in order, an exact repeat kept once
 		const assumptions = [...new Set([...(o.assumptions ?? []), ...(fixed.assumptions ?? [])])];
-		if (fixed.check.ok) await this.prove(ticket, before);
 		if (
 			!(await this.tree.commitTicket(
 				ticket.id,
@@ -2427,19 +2443,180 @@ class FeatureRun {
 			await this.handBackUnchanged(ticket, before, sessionId);
 			return NEXT;
 		}
-		return this.committed(ticket, sessionId, fixed, test);
+		return this.committed(ticket, sessionId, fixed, test, proved.after);
 	}
 
-	// The Ticket's Proof run, once its check is green: the test files its work changed since `before`, run on the base commit the branch holds (src/proof.ts). None for a repo without `tests` or a note Workflow; it changes no Signal and no outcome, and its results go to the Logbook and the pull request's Proof section.
+	// The Ticket's Proof run once its check is green, and, when it leaves a file not proven, the Ticket's one Proof round (GLOSSARY.md): its Session resumed with those files and the Proof run's report of them, within what is left of the Ticket's cap and of the day, counted as no fix round. A round that changed files gets the quick command, the check and its fix rounds, logged under it, and then the Proof run once more. A file still not proven keeps the reason the round gave for it. Proof stops no build: a round that gave up, failed, was paused, or left the check red is undone, so the Ticket commits the green work from before it with the first Proof run's results, and a pause in it (`after`) comes once the Ticket is committed. Only a person's stop is a halt before the commit, as in any Session.
+	private async proveWithRound(
+		ticket: Ticket,
+		before: string,
+		sessionId: string,
+		fixed: FixEnd
+	): Promise<{ readonly fixed: FixEnd; readonly after?: Halt }> {
+		const first = await this.proofRunOf(ticket, before);
+		if (first === null) return { fixed };
+		const notProven = first.results.filter((r) => r.verdict === 'not proven').map((r) => r.file);
+		const keepFirst = (spent: number, after?: Halt) => {
+			this.noteProof(ticket, first.commit, first.results);
+			return { fixed: { ...fixed, spent }, ...(after === undefined ? {} : { after }) };
+		};
+		if (notProven.length === 0) return keepFirst(fixed.spent);
+		const name = hash(ticket.id);
+		const allowance = allowanceOf(this.deps);
+		const cap = this.setup.limits.ticketUsd;
+		// what is left of the Ticket's cap, and of the day's limit, is the most the round may spend
+		const dayLeft = this.setup.limits.dailyUsd - this.deps.spend.today(this.deps.now());
+		const budget = Math.min(allowance(cap, fixed.spent).usd, dayLeft);
+		if (!allowance(budget, 0).enough) {
+			this.deps.say(
+				`${name}: ${String(notProven.length)} test file(s) pass on the base, and what is left of the Ticket's cap or the day leaves no room for a Proof round`
+			);
+			return keepFirst(fixed.spent);
+		}
+		this.deps.say(
+			`${name}: ${String(notProven.length)} test file(s) pass on the base, Proof round`
+		);
+		const mark = await this.tree.snapshot();
+		const of = { kind: 'build' as const, ...this.output };
+		const { outcome: got, earlierUsd } = await retryPassing<FixOutcome>({
+			budgetUsd: budget,
+			enough: (usd) => allowance(usd, 0).enough,
+			reset: () => this.tree.restore(mark),
+			sleep: this.deps.sleep,
+			signal: this.setup.signal,
+			run: (usd, attempt) => {
+				this.building(ticket.id, 'proof', sessionId, { round: null, rounds: null }, attempt);
+				return this.deps.codingAgent.fix({
+					kind: 'fix',
+					at: this.tree.at,
+					of,
+					resume: sessionId,
+					round: 1,
+					tail: proofReport(first.commands, notProven),
+					proof: { files: notProven },
+					budgetUsd: usd
+				});
+			},
+			record: (failed) =>
+				this.log({
+					ticket: ticket.id,
+					step: 'proof',
+					session: sessionId,
+					costUsd: failed.costUsd,
+					...sessionFactsOf(failed),
+					outcome: `failed: ${failed.why}`,
+					failure: 'passing'
+				}),
+			retrying: (attempt, why) =>
+				this.deps.say(
+					`${name}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
+				)
+		});
+		const spent = fixed.spent + got.costUsd + earlierUsd;
+		const entry = {
+			ticket: ticket.id,
+			step: 'proof' as const,
+			session: sessionId,
+			costUsd: got.costUsd,
+			...sessionFactsOf(got)
+		};
+		if (got.kind === 'paused') {
+			this.log({ ...entry, outcome: `paused: ${got.why}` });
+			await this.tree.restore(mark);
+			return keepFirst(spent, { kind: 'paused', why: got.why, ...pauseFacts(got) });
+		}
+		const gaveUp = got.kind !== 'fixed';
+		this.log({
+			...entry,
+			outcome: `proof round${gaveUp ? ' gave up' : ''}`,
+			...(got.kind === 'failed' ? { failure: got.failure } : {})
+		});
+		if (got.kind === 'aborted') return { fixed: { ...fixed, spent, halt: { kind: 'aborted' } } };
+		if (got.kind !== 'fixed') {
+			await this.tree.restore(mark);
+			return keepFirst(spent);
+		}
+		// the reasons the round gave, for the files it was handed alone
+		const reasons = new Map(
+			(got.notProven ?? []).filter((n) => notProven.includes(n.file)).map((n) => [n.file, n.reason])
+		);
+		const withRound = (end: FixEnd): FixEnd => ({
+			...end,
+			summaries: [...fixed.summaries, got.summary, ...end.summaries],
+			assumptions: [
+				...(fixed.assumptions ?? []),
+				...(got.assumptions ?? []),
+				...(end.assumptions ?? [])
+			]
+		});
+		// a round that only said why changed nothing for the check or the base to see
+		if ((await this.tree.snapshot()) === mark) {
+			this.noteProof(ticket, first.commit, withReasons(first.results, reasons));
+			return { fixed: withRound({ ...fixed, spent, summaries: [], assumptions: [] }) };
+		}
+		const checked = await this.fixProof({
+			ticket: ticket.id,
+			name,
+			sessionId,
+			cap,
+			spent,
+			of
+		});
+		if (checked.halt?.kind === 'aborted') {
+			return { fixed: { ...fixed, spent: checked.spent, halt: checked.halt } };
+		}
+		if (checked.halt !== undefined || !checked.check.ok) {
+			this.deps.say(
+				`${name}: the check ${checked.halt === undefined ? 'stayed red' : 'was paused'} after the Proof round, so the Ticket keeps its work from before it`
+			);
+			await this.tree.restore(mark);
+			return keepFirst(checked.spent, checked.halt);
+		}
+		const again = await this.proofRunOf(ticket, before);
+		if (again !== null) this.noteProof(ticket, again.commit, withReasons(again.results, reasons));
+		return { fixed: withRound(checked) };
+	}
+
+	// The Proof round's quick command, check and fix rounds: shown as the Ticket's, and logged under the Proof round.
+	private async fixProof(o: FixWork): Promise<FixEnd> {
+		const ended = await fixUntilGreen(
+			{
+				deps: this.deps,
+				setup: this.setup,
+				tree: this.tree,
+				building: (ticket, session, rounds, attempt) =>
+					this.building(ticket, 'fix', session, rounds, attempt),
+				quicking: (ticket, session, rounds, attempt) =>
+					this.building(ticket, 'quick', session, rounds, attempt),
+				rerunning: (ticket, session) => this.rerunning(ticket, session),
+				log: (entry) => this.log({ ...entry, step: 'proof' }),
+				note: this.note
+			},
+			o
+		);
+		this.noteCheck(o.ticket, ended);
+		return ended;
+	}
+
+	// The Ticket's Proof run with no Proof round, for the winning Take of a Ticket built in Takes, which is already committed.
 	private async prove(ticket: Ticket, before: string): Promise<void> {
+		const run = await this.proofRunOf(ticket, before);
+		if (run !== null) this.noteProof(ticket, run.commit, run.results);
+	}
+
+	// The Ticket's Proof run: the test files its work changed since `before`, run on the base commit the branch holds (src/proof.ts). Null for a repo without `tests` or a note Workflow, and when the Ticket has nothing to prove.
+	private async proofRunOf(
+		ticket: Ticket,
+		before: string
+	): Promise<(ProofRunEnd & { readonly commit: string }) | null> {
 		const tests = this.setup.tests ?? [];
-		if (tests.length === 0 || this.output.output === 'note') return;
+		if (tests.length === 0 || this.output.output === 'note') return null;
 		const commit = await this.tree.baseCommit();
-		const results = await proofRun(
+		const ran = await proofRun(
 			{
 				openBaseWorktree: this.deps.openBaseWorktree,
 				runSetup: this.deps.runSetup,
-				runCheck: this.deps.runCheck,
+				runCheck: this.deps.runProof,
 				turns: this.deps.baseTurns,
 				say: this.deps.say
 			},
@@ -2457,7 +2634,11 @@ class FeatureRun {
 				...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand })
 			}
 		);
-		if (results.length === 0) return;
+		return ran.results.length === 0 ? null : { ...ran, commit };
+	}
+
+	// A Ticket's last Proof run, kept for the pull request's Proof section and written to the Logbook; it changes no Signal and no outcome.
+	private noteProof(ticket: Ticket, commit: string, results: readonly ProofResult[]): void {
 		this.proofs.push(...results);
 		this.note({
 			kind: 'proof',
@@ -2563,7 +2744,16 @@ class FeatureRun {
 
 	private building(
 		ticket: ItemId | null,
-		step: 'build' | 'quick' | 'rerun' | 'fix' | 'step' | 'feedback' | 'reviewRound' | 'preflight',
+		step:
+			| 'build'
+			| 'quick'
+			| 'rerun'
+			| 'fix'
+			| 'proof'
+			| 'step'
+			| 'feedback'
+			| 'reviewRound'
+			| 'preflight',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
 		attempt = 1
@@ -5288,6 +5478,7 @@ function costSection(
 			['build', 'build'],
 			['Quick rounds', 'quick'],
 			['fix', 'fix'],
+			['Proof round', 'proof'],
 			['judge', 'judge'],
 			['Steps', 'steps']
 		];

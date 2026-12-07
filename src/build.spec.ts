@@ -570,16 +570,18 @@ function deps(world: World): Deps {
 					return world.preflightAgent(req);
 				})
 		},
-		runCheck: (command, cwd, env) => {
-			// a Proof run's command, which the specs name `unit …` or `e2e …`, on the base
-			if (cwd === baseTree(world) && /^(unit|e2e) /.test(command)) {
-				const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
-				world.proofRuns.push({ command, env, held: [...held].sort() });
-				const output = world.proofOutput(command);
-				if (output === null) return Promise.resolve({ ok: true, tail: '' });
-				const red = gateReport(output, {}, () => null, CHECK_OUTPUT);
-				return Promise.resolve({ ok: false, tail: red.report, failing: red.failing });
+		// a Proof run's command, on the base; a green one keeps its output, as the real one does
+		runProof: (command, cwd, env) => {
+			const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
+			world.proofRuns.push({ command, env, held: [...held].sort() });
+			const output = world.proofOutput(command);
+			if (output === null) {
+				return Promise.resolve({ ok: true, tail: `The output:\n${command}: all passed` });
 			}
+			const red = gateReport(output, {}, () => null);
+			return Promise.resolve({ ok: false, tail: red.report, failing: red.failing });
+		},
+		runCheck: (command, cwd, env) => {
 			// the check knows the tree it runs in: the base worktree answers as the base does
 			if (cwd === baseTree(world)) {
 				world.baseChecks.push(cwd);
@@ -2767,6 +2769,193 @@ describe('buildFeature', () => {
 			expect(untracked(world, baseTree(world))).toEqual([]);
 			expect(git(world, baseTree(world), 'status', '--porcelain')).toBe('');
 			expect(proofsOf(world)[0]).toMatchObject({ base: held, proven: 1, notProven: 1, notRun: 1 });
+		});
+
+		describe('the Proof round', () => {
+			const E2E = 'e2e/marks.e2e.ts';
+			const proofRounds = (world: World) => askedOf(world, 'fix').filter((r) => r.proof);
+			const proofLines = (world: World) => world.spend.entries().filter((e) => e.step === 'proof');
+			const sessionOf = (world: World, ticket: string) =>
+				askedOf(world, 'build').find((r) => r.ticket.id === ticket)?.sessionId;
+			// once the round has run, the end-to-end test fails on the base too, naming its file
+			const tightened = (command: string) =>
+				command.startsWith('e2e') ? failingTest('flow', '2.0s', E2E) : onBase(command);
+
+			it("resumes the Ticket's Session once with its files not proven and the Proof run's output, runs the check and the Proof run again, and commits what the round changed", async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) {
+						writeFileSync(join(req.at.folder, E2E), 'tighter\n');
+						world.proofOutput = tightened;
+					}
+					return {
+						kind: 'fixed',
+						summary: 'Tightened the flow test.',
+						sessionId: req.resume,
+						costUsd: 1
+					};
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofRounds(world)).toHaveLength(1);
+				const round = proofRounds(world)[0];
+				expect(round?.resume).toBe(sessionOf(world, '3'));
+				expect(round?.proof?.files).toEqual([E2E]);
+				expect(round?.tail).toBe(
+					`## \`e2e '${E2E}'\` on the base\n\nThe output:\ne2e '${E2E}': all passed`
+				);
+				// one check per Ticket, and one after the round
+				expect(world.checks).toHaveLength(3);
+				expect(world.proofRuns.map((r) => r.command)).toEqual([
+					"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					`e2e '${E2E}'`,
+					"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					`e2e '${E2E}'`
+				]);
+				// the Logbook keeps the last Proof run alone
+				expect(proofsOf(world)).toHaveLength(1);
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'proven' });
+				expect(proofSectionOf(world)).toContain(`- \`${E2E}\`: proven`);
+				expect(git(world, tree(), 'show', `HEAD:${E2E}`)).toBe('tighter');
+				expect(git(world, tree(), 'log', '-1', '--format=%B')).toContain(
+					'Tightened the flow test.'
+				);
+				expect(world.host.pulls[0]?.body).toContain('Proof round $1.00');
+			});
+
+			it("logs the round and its fix rounds as step `proof`, counts them as no fix round of the Ticket's, and shows it as a Proof round", async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) {
+						world.trees.write(req.at.folder, E2E, 'tighter\n');
+						world.proofOutput = tightened;
+						// the tightened test breaks the check once
+						world.checkOk = false;
+					} else world.checkOk = true;
+					return { kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 };
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofLines(world).map((e) => [e.ticket, e.outcome])).toEqual([
+					['3', 'proof round'],
+					['3', 'round 1']
+				]);
+				expect(world.spend.entries().filter((e) => e.step === 'fix')).toEqual([]);
+				expect(world.doing).toContainEqual(
+					expect.objectContaining({ kind: 'building', ticket: '3', step: 'proof' })
+				);
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'proven' });
+			});
+
+			it('keeps the reason the round gives for a file that cannot fail on the base, and runs nothing again when it changed no file', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				const reason = 'The base already draws the marks page; the test guards it.';
+				world.fixAgent = (req) => ({
+					kind: 'fixed',
+					summary: 'Left the flow test as it is.',
+					notProven: [
+						{ file: E2E, reason },
+						{ file: 'src/other.spec.ts', reason: 'not handed to it' }
+					],
+					sessionId: req.resume,
+					costUsd: 1
+				});
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofRounds(world)).toHaveLength(1);
+				expect(world.checks).toHaveLength(2);
+				expect(world.proofRuns).toHaveLength(2);
+				expect(proofsOf(world)[0]?.files).toContainEqual({
+					file: E2E,
+					verdict: 'not proven',
+					reason
+				});
+				expect(proofSectionOf(world)).toContain(`- \`${E2E}\`: not proven: ${reason}`);
+				expect(proofSectionOf(world)).not.toContain('not handed to it');
+			});
+
+			it('never starts a second round, and keeps the reason for a file the round left not proven', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) write(world, req.at.folder, 'src/marks.ts');
+					return {
+						kind: 'fixed',
+						summary: 'Tried.',
+						notProven: [{ file: E2E, reason: 'No browser assertion tells the two apart.' }],
+						sessionId: req.resume,
+						costUsd: 1
+					};
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofRounds(world)).toHaveLength(1);
+				expect(world.proofRuns).toHaveLength(4);
+				expect(proofSectionOf(world)).toContain(
+					`- \`${E2E}\`: not proven: No browser assertion tells the two apart.`
+				);
+			});
+
+			it('starts no round for a file not run', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = () => 'build failed\nno test named';
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofsOf(world)[0]).toMatchObject({ notRun: 3 });
+				expect(proofRounds(world)).toEqual([]);
+			});
+
+			it.each<[string, Partial<Setup['limits']>]>([
+				// the build of #3 spent $3 of it
+				["the Ticket's cap", { ticketUsd: 3.5 }],
+				// #2 and #3 spent $6 of it
+				["the day's limit", { dailyUsd: 6.5 }]
+			])('starts no round when %s leaves no room for it', async (_what, limits) => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				await buildFeature(
+					deps(world),
+					setup(world, { tests: TESTS, limits: { ...LIMITS, ...limits } }),
+					'1'
+				);
+
+				expect(proofRounds(world)).toEqual([]);
+				expect(proofLines(world)).toEqual([]);
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
+				expect(world.tracker.signalsOf('3')).not.toContain('human');
+			});
+
+			it('undoes a round that leaves the check red, and commits the green work from before it with the first Proof run', async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.fixAgent = (req) => {
+					if (req.proof !== undefined) {
+						writeFileSync(join(req.at.folder, E2E), 'broken\n');
+						world.checkOk = false;
+					}
+					return { kind: 'fixed', summary: 'Broke it.', sessionId: req.resume, costUsd: 1 };
+				};
+				const got = await buildFeature(
+					deps(world),
+					setup(world, { tests: TESTS, limits: { ...LIMITS, fixRounds: 1 } }),
+					'1'
+				);
+
+				expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+				expect(git(world, tree(), 'show', `HEAD:${E2E}`)).toBe('work');
+				expect(git(world, tree(), 'log', '-1', '--format=%B')).not.toContain('Broke it.');
+				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
+			});
 		});
 	});
 

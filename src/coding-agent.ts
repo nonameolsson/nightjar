@@ -14,6 +14,7 @@ import {
 	FEEDBACK_SCHEMA,
 	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
+	PROOF_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
@@ -28,6 +29,7 @@ import {
 	freshPullChecksPrompt,
 	judgePrompt,
 	preflightPrompt,
+	proofPrompt,
 	pullChecksPrompt,
 	quickPrompt,
 	readBuildAnswer,
@@ -50,6 +52,7 @@ import {
 	type ExploreAnswer,
 	type FeedbackItem,
 	type JudgedTake,
+	type NotProven,
 	type OnBase,
 	type RetroFailure,
 	type Question,
@@ -186,6 +189,8 @@ export interface FixRequest extends Work {
 	readonly tail: string;
 	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of QUICK_ROUNDS
 	readonly quick?: string;
+	// set for a Proof round (GLOSSARY.md): the Ticket's test files that passed on the base commit, and `tail` is the Proof run's report of them
+	readonly proof?: { readonly files: readonly string[] };
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
 	// what the Base run said, when one answered: the base passes `outside`, and `red` are the Base failures; left out with no answer
@@ -369,7 +374,13 @@ export type BuildOutcome = Outcome<
 
 export type FixOutcome = Outcome<
 	// `assumptions`: the Assumptions a build's fix or Quick round named; left out when it named none
-	| { readonly kind: 'fixed'; readonly summary: string; readonly assumptions?: readonly string[] }
+	// `notProven`: in a Proof round, each test file the Session says cannot fail on the base, with why; left out when it named none
+	| {
+			readonly kind: 'fixed';
+			readonly summary: string;
+			readonly assumptions?: readonly string[];
+			readonly notProven?: readonly NotProven[];
+	  }
 	| { readonly kind: 'gaveUp' }
 >;
 
@@ -626,6 +637,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	const fix = (req: FixRequest) => {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
+			if (req.proof !== undefined) {
+				return proofPrompt(req.proof.files, setup.check, req.tail, setup.quickCheck);
+			}
 			if (req.quick !== undefined) {
 				return quickPrompt(
 					req.round,
@@ -673,7 +687,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...(req.of.kind === 'reviewRound'
 					? { schema: REVIEW_ROUND_SCHEMA, ...pick(setup.review) }
 					: {}),
-				...(req.of.kind === 'build' || req.of.kind === 'reviewRound' ? noting(req.of.output) : {})
+				...(req.of.kind === 'build' || req.of.kind === 'reviewRound' ? noting(req.of.output) : {}),
+				// a Proof round's answer is the build answer, which may say why a test cannot fail on the base
+				...(req.proof === undefined ? {} : { schema: PROOF_SCHEMA })
 			}),
 			(output) => {
 				if (req.of.kind === 'reviewRound') {
@@ -707,7 +723,11 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 								// only a build's own rounds are told to name them
 								...(req.of.kind !== 'build' || answer.assumptions.length === 0
 									? {}
-									: { assumptions: answer.assumptions })
+									: { assumptions: answer.assumptions }),
+								// only a Proof round is asked why a test cannot fail on the base
+								...(req.proof === undefined || answer.notProven === undefined
+									? {}
+									: { notProven: answer.notProven })
 							}
 						: { kind: 'gaveUp' as const };
 				}

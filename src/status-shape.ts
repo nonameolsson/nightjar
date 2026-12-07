@@ -69,6 +69,7 @@ export interface Building {
 		| 'quick'
 		| 'rerun'
 		| 'fix'
+		| 'proof'
 		| 'review'
 		| 'step'
 		| 'pullChecks'

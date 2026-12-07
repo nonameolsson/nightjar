@@ -48,6 +48,33 @@ export const BUILD_SCHEMA = {
 	required: ['outcome', 'summary', 'questions']
 } as const;
 
+// A Proof round's answer: the build answer, with each test file that cannot fail on the base and why.
+export const PROOF_SCHEMA = {
+	...BUILD_SCHEMA,
+	properties: {
+		...BUILD_SCHEMA.properties,
+		notProven: {
+			type: 'array',
+			items: {
+				type: 'object',
+				properties: {
+					file: { type: 'string', description: 'The test file, as the Proof run named it' },
+					reason: { type: 'string', maxLength: 300 }
+				},
+				required: ['file', 'reason']
+			},
+			description:
+				'Each test file you leave passing on the base, with one plain sentence on why it cannot fail there. Leave out a file you made fail on the base'
+		}
+	}
+} as const;
+
+// A test file the Session says cannot fail on the base, with why.
+export interface NotProven {
+	readonly file: string;
+	readonly reason: string;
+}
+
 export interface Question {
 	readonly question: string;
 	readonly recommendation: string;
@@ -60,6 +87,8 @@ export type BuildAnswer =
 			readonly test?: string;
 			// the Assumptions the Session named, trimmed, none blank; empty when it named none
 			readonly assumptions: readonly string[];
+			// a Proof round's: the test files it says cannot fail on the base, each with its reason, trimmed; left out when it named none
+			readonly notProven?: readonly NotProven[];
 	  }
 	| { readonly outcome: 'questions'; readonly summary: string; readonly questions: Question[] };
 
@@ -75,11 +104,20 @@ export function readBuildAnswer(output: unknown): BuildAnswer | null {
 			.filter((a): a is string => typeof a === 'string')
 			.map((a) => a.trim())
 			.filter((a) => a !== '');
+		const notProven = (Array.isArray(output.notProven) ? (output.notProven as unknown[]) : [])
+			.filter(isRecord)
+			.flatMap((n) =>
+				typeof n.file === 'string' && typeof n.reason === 'string'
+					? [{ file: n.file.trim(), reason: n.reason.trim() }]
+					: []
+			)
+			.filter((n) => n.file !== '' && n.reason !== '');
 		return {
 			outcome: 'built',
 			summary: output.summary,
 			...(test === '' ? {} : { test }),
-			assumptions
+			assumptions,
+			...(notProven.length === 0 ? {} : { notProven })
 		};
 	}
 	if (output.outcome !== 'questions' || !Array.isArray(output.questions)) return null;
@@ -446,6 +484,35 @@ export function quickPrompt(
 	return `The repo's quick command, ${code(quick)}, fails after your work. Nightjar runs it outside the sandbox before the check, ${code(check)}, and the check does not run while it fails. This is Quick round ${String(round)} of ${String(rounds)}; it uses up none of the fix rounds a red check gets. These are the rules:
 
 ${redRules(report, quick, [], undefined, assumptions)}
+
+${report}`;
+}
+
+// A Proof round (GLOSSARY.md): the Ticket's Session, resumed once because the test `files` it added or changed pass on the base commit its branch holds, without its change; `report` is the Proof run's output of the commands that ran them. `quick` is factory.json's quickCheck, when it is set.
+export function proofPrompt(
+	files: readonly string[],
+	check: string,
+	report: string,
+	quick?: string
+): string {
+	const runFirst =
+		quick === undefined
+			? 'Run the parts of the check that run here before you answer, such as its typecheck and lint'
+			: `Run the quick command, ${code(quick)}, and the parts of the check that run here before you answer, such as its typecheck and lint`;
+	return `These test files you added or changed pass without your change:
+
+${files.map((file) => `- ${code(file)}`).join('\n')}
+
+Nightjar copied them onto the base commit your branch holds, without the rest of your work, and ran them there outside the sandbox: they passed. A test that passes without your change does not show what your change does. This is your one Proof round; it uses up none of the fix rounds a red check gets. These are the rules:
+
+- Make each of these files fail on the base commit and pass with your change: assert on what your change makes true and the base does not. Do not change what you built to make a test fail, and do not delete a test or weaken what it checks.
+- When a file cannot fail on the base, such as a test of behaviour the base already has, leave it as it is and name it in the \`notProven\` list of your answer, with one plain sentence on why. Leave out a file you made fail on the base.
+- Do not commit or push; Nightjar commits your work.
+- Answer with the same structured output as in your last answer, its summary saying what you changed (one line, then detail).
+- Name the Assumptions you make in this round, and only those, in the \`assumptions\` list of your answer, at most 5. Leave the list empty when you made none.
+- ${runFirst}. After you, Nightjar runs the check, with fix rounds if it fails, and then these files on the base again.
+- The sandbox you run in has no network and opens no port, so a test that needs them cannot run here; Nightjar's own run, outside the sandbox, is what the report below shows. You may still edit such a test: the next run verifies the edit.
+- The report cuts a long output from the middle.
 
 ${report}`;
 }

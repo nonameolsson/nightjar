@@ -58,6 +58,7 @@ const STEP_WORDS = {
 	build: 'Building Tickets',
 	quick: 'Quick rounds',
 	fix: 'Fix rounds',
+	proof: 'Proof rounds',
 	judge: 'Judging Takes',
 	step: 'Step rounds',
 	review: 'Reviewing the diff',
