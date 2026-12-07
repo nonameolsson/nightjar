@@ -473,6 +473,17 @@ tr[hidden] { display: none; }
 @keyframes grow-up { from { transform: scaleY(0); } }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
+/* the Retros section, under every period: a small table a Retro, its measures as rows and the Builds before and after its Feature merged as columns, in Ink and Muted alone, as a lower number is not always the Retro's doing */
+.retros > .meta { font-size: 13px; margin: 0 0 4px; max-width: 70ch; text-wrap: pretty; }
+.measures .retros h4 { color: var(--ink); font-size: 14px; margin: 18px 0 4px; }
+.retros table { font-size: 13px; width: auto; }
+.retros tbody tr { height: 28px; }
+.retros :is(th, td) { padding: 4px 28px 4px 0; }
+.retros thead th { font-weight: 500; }
+.retros tbody th { color: var(--muted); font-weight: 400; min-width: 12rem; white-space: normal; }
+.retros td b { font-weight: 600; }
+.retros .unlinked { color: var(--muted); font-size: 13px; list-style: none; margin: 14px 0 0; max-width: 75ch; padding: 0; }
+.retros .unlinked li { padding-block: 2px; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
 .entry > .who a.book-link { margin-left: 0; }

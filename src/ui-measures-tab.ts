@@ -1,7 +1,14 @@
-// The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, led by what was lost or reworked. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
+// The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, led by what was lost or reworked, and under them whether each Retro's Feature helped. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
 import { escape, html, joinHtml, type Html } from './html.js';
-import type { Autonomy } from './measures.js';
+import { MEASURE_DAYS, type Autonomy } from './measures.js';
 import {
+	FEWEST_BUILDS,
+	type MergedRetro,
+	type RetroMeasures,
+	type RetroSide
+} from './measures-retros.js';
+import {
+	dayKey,
 	DEFAULT_WINDOW,
 	isRework,
 	WINDOW_DAYS,
@@ -858,13 +865,98 @@ function windowHtml(w: WindowMeasures, note: string | null, fault: string | null
 	return html`<section class="mwin" data-window="${w.days}" aria-label="The last ${w.days} days"><p class="meta compared">${compared}</p>${leadHtml(w)}${changeFirstHtml(w)}${faultHtml(fault)}${headlineHtml(w)}${noted}${lostHtml(w)}${moneyHtml(w)}${flowHtml(w.flow, w.sessions, w.days)}</section>`;
 }
 
+// A rate as the Retros section gives it, to one place.
+const rate = (n: number, of: number): Html => escape((n / of).toFixed(1));
+
+// One side's figure: from FEWEST_BUILDS Builds, its share or rate in bold with the counts it rests on beside it; under that, or with nothing to divide by, the counts alone.
+const sideCell = (s: RetroSide, value: Html | null, counts: Html) =>
+	html`<td>${s.builds >= FEWEST_BUILDS && value !== null ? html`<b>${value}</b> <small>${counts}</small>` : counts}</td>`;
+
+// Per Build: what a side's Builds raised or ran, over how many Builds.
+const perBuild = (s: RetroSide, n: number, one: string) =>
+	sideCell(
+		s,
+		s.builds === 0 ? null : rate(n, s.builds),
+		html`${plural(n, one)}, ${plural(s.builds, 'Build')}`
+	);
+
+// The measures a Retro's table compares, a row each; issues of no axis only where a side has some.
+function retroRows(r: MergedRetro): Html {
+	const row = (name: string, cell: (s: RetroSide) => Html) =>
+		html`<tr><th scope="row">${escape(name)}</th>${cell(r.before)}${cell(r.after)}</tr>`;
+	const rows = [
+		row('Sessions that failed or were handed back', (s) =>
+			sideCell(
+				s,
+				s.sessions === 0 ? null : percent(s.failed / s.sessions),
+				s.sessions === 0 ? html`no Sessions` : html`${s.failed} of ${plural(s.sessions, 'Session')}`
+			)
+		),
+		row('Fix rounds per Ticket', (s) =>
+			sideCell(
+				s,
+				s.tickets === 0 ? null : rate(s.fixRounds, s.tickets),
+				html`${plural(s.fixRounds, 'fix round')}, ${plural(s.tickets, 'Ticket')}`
+			)
+		),
+		row('Spec issues per Build', (s) => perBuild(s, s.spec, 'issue')),
+		row('Standards issues per Build', (s) => perBuild(s, s.standards, 'issue')),
+		...(r.before.noAxis + r.after.noAxis === 0
+			? []
+			: [row('Review issues of no axis per Build', (s) => perBuild(s, s.noAxis, 'issue'))]),
+		row('Review rounds per Build', (s) => perBuild(s, s.reviewRounds, 'Review round')),
+		row("A person's commits per merged pull request", (s) =>
+			sideCell(
+				s,
+				s.merged === 0 ? null : rate(s.personCommits, s.merged),
+				s.merged === 0
+					? html`none merged`
+					: html`${plural(s.personCommits, 'commit')}, ${s.merged} merged`
+			)
+		)
+	];
+	return joinHtml(rows);
+}
+
+// One Retro whose Feature merged: what it made and when that merged, then its table, the window before the merge beside the window after it, which says "so far" until it has its 30 days.
+function mergedRetroHtml(r: MergedRetro): Html {
+	const days = (s: RetroSide) => Math.floor((Date.parse(s.to) - Date.parse(s.from)) / 86_400_000);
+	const after = days(r.after);
+	const afterSpan = r.soFar
+		? html`${after === 0 ? html`under a day` : plural(after, 'day')} so far`
+		: plural(after, 'day');
+	const merged = dayWords(dayKey(Date.parse(r.mergedAt)));
+	return html`<div class="retro"><h4>${code(r.retro)} made <a class="open" href="${featureHref(r.feature)}">${escape(idText(r.feature))}</a>, merged ${escape(merged)}</h4><table><caption class="sr">The Builds before and after the Feature ${escape(idText(r.feature))} of ${escape(r.retro)} merged</caption><thead><tr><td></td><th scope="col">Before <small>${plural(days(r.before), 'day')}, ${plural(r.before.builds, 'Build')}</small></th><th scope="col">After <small>${afterSpan}, ${plural(r.after.builds, 'Build')}</small></th></tr></thead><tbody>${retroRows(r)}</tbody></table></div>`;
+}
+
+// The Retros section, under every period, as it counts its own 30 days either side of each merge: a table for each Retro whose Feature merged, the newest first, then each Retro whose proposed Feature no Feature is linked to.
+function retrosHtml(r: RetroMeasures): Html {
+	const head = html`<h3>Retros <small>the Builds before and after each Retro's Feature merged</small></h3>`;
+	const body =
+		r.merged === null
+			? html`<p class="empty">No Retro's Feature is measured: which pull requests merged is not known here.</p>`
+			: r.merged.length === 0
+				? html`<p class="empty">No Retro's Feature has merged yet. When one does, this compares the Builds of the ${MEASURE_DAYS} days before its merge with those after it.</p>`
+				: html`<p class="meta">Each compares the Builds started in the ${MEASURE_DAYS} days before a Retro's Feature merged with those started after it. A side of fewer than ${FEWEST_BUILDS} Builds shows its counts alone.</p>${joinHtml(r.merged.map(mergedRetroHtml))}`;
+	const unlinked =
+		r.unlinked.length === 0
+			? html``
+			: html`<ul class="unlinked">${joinHtml(
+					r.unlinked.map(
+						(u) =>
+							html`<li>${code(u.retro)} proposed a Feature that is not linked to it: not made yet, or made without its file${u.plan === null ? html`` : html`, ${code(u.plan)}`}, so it is not measured.</li>`
+					)
+				)}</ul>`;
+	return html`<section class="retros">${head}${body}${unlinked}</section>`;
+}
+
 // Where the user's guide says what each measure counts, opened beside the period switch.
 export const MEASURES_GUIDE =
 	'https://github.com/nonameolsson/nightjar/blob/main/docs/guide/run.md#see-how-the-factory-is-doing';
 
 const FIRST_RUN = html`<p class="empty firstrun">No Session is recorded yet. The numbers fill in as Nightjar builds: the first draft pull request gives the median cost and time to a pull request, and the first merge gives Autonomy and the spend per merged pull request.</p>`;
 
-// The Measures tab: the window switch, then one section per window, the picked one shown.
+// The Measures tab: the window switch, then one section per window, the picked one shown, and the Retros under them, the same in each.
 export function measuresTab(view: MeasuresView | undefined): Html {
 	if (view === undefined) return html``;
 	const windows = view.windows;
@@ -887,7 +979,7 @@ export function measuresTab(view: MeasuresView | undefined): Html {
 			? html``
 			: html` <small>merges read ${escape(clock(view.readAt))}, once an hour</small>`;
 	const guide = html`<a class="ext guide" href="${MEASURES_GUIDE}" ${EXTERNAL}>How these are counted</a>`;
-	return html`<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="mtools">${guide}${periods}</div></div>${empty ? FIRST_RUN : joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}</div>`;
+	return html`<div class="measures"><div class="mhead"><h2>Measures${read}</h2><div class="mtools">${guide}${periods}</div></div>${empty ? FIRST_RUN : html`${joinHtml(windows.map((w) => windowHtml(w, view.note, view.fault)))}${retrosHtml(view.retros)}`}</div>`;
 }
 
 // The Overview's line of the Measures, under its counts of the last seven days: the last 30 days' Lost or reworked first, with its share of that month's spend, then the merged pull requests, Autonomy and both costs, named as the tab names them, and the way to the tab.

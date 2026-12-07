@@ -1,4 +1,4 @@
-// The Measures tab's data for `nightjar ui`: the ledger, the Logbooks and the pull states cached under .factory/, and the watch that keeps those pull states read, an hour apart at the most.
+// The Measures tab's data for `nightjar ui`: the ledger, the Logbooks, the Retros' records and the pull states cached under .factory/, and the watch that keeps those pull states read, an hour apart at the most.
 import { readBuilds } from './builds.js';
 import type { CodeHost } from './code-host.js';
 import { loadConfig } from './config.js';
@@ -11,7 +11,9 @@ import {
 	readPullStates,
 	refreshPullStates
 } from './measures-cache.js';
+import { retroMeasures, type RetroMeasures } from './measures-retros.js';
 import { WINDOW_DAYS, windowMeasures, type WindowMeasures } from './measures-window.js';
+import { everyRetroRecord } from './retro-record.js';
 import { why } from './say.js';
 import { readFactory, type FactoryView } from './status-reader.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
@@ -46,6 +48,8 @@ export interface MeasuresView {
 	readonly fault: string | null;
 	// when the Code host was last asked about the pull requests, as an ISO time; null when it never was, or cannot be
 	readonly readAt: string | null;
+	// each Retro whose Feature merged, before and after, and each whose Feature is not linked
+	readonly retros: RetroMeasures;
 }
 
 // Whether the repo's factory.json names a quickCheck, so the page never advises adding one it has; false for a config that cannot be read.
@@ -106,7 +110,14 @@ export function measuresView(
 		windows,
 		note,
 		fault: faultNote,
-		readAt: pullStates === null ? null : (cache?.readAt ?? null)
+		readAt: pullStates === null ? null : (cache?.readAt ?? null),
+		retros: retroMeasures({
+			records: everyRetroRecord(root),
+			logbooks,
+			entries,
+			pullStates,
+			now
+		})
 	};
 }
 

@@ -15,7 +15,7 @@ const timeOf = (at: string): number | null => {
 };
 
 // The first of a Feature's pull requests, as its Logbook records them, to merge after `after` and up to `until`.
-function mergeOf(
+export function mergeOf(
 	entries: readonly LogbookEntry[],
 	states: NonNullable<PullStates>,
 	after: number,

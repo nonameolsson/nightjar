@@ -14,7 +14,7 @@ Asks one read-only Session whether a Feature can be built as written: a missing 
 
 ## Learn from failures: `nightjar retro`
 
-Reads the last 30 days of failed or handed-back Sessions, the Review's issues, the Preflight's questions and the Corrections (what you changed on Nightjar's pull requests before merging them), and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build. What each Retro found is kept in `.factory/retros/`, and once a Retro's Feature has merged, the next Retro's file opens with "Did the last Retro help?": the categories it aimed at, counted before the merge and after. Costs at most $5.
+Reads the last 30 days of failed or handed-back Sessions, the Review's issues, the Preflight's questions and the Corrections (what you changed on Nightjar's pull requests before merging them), and proposes changes to your repo's guidance (CLAUDE.md, standards, a lint rule) as a Feature file you can read and build. What each Retro found is kept in `.factory/retros/`, and once a Retro's Feature has merged, the next Retro's file opens with "Did the last Retro help?": the categories it aimed at, counted before the merge and after. The Measures tab of `nightjar ui` shows the same without running a model: under **Retros**, each merged Retro Feature's Builds in the 30 days before and after its merge. Costs at most $5.
 [README: nightjar retro](../../README.md#learn-from-failures-nightjar-retro)
 
 ## Tune the review

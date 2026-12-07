@@ -8,6 +8,8 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { record } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { measuresPath, PULL_STATES_EVERY_MS, refreshPullStates } from './measures-cache.js';
+import type { RetroRecord } from './prompt.js';
+import { writeRetroRecord } from './retro-record.js';
 import { readFactory } from './status-reader.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
@@ -73,6 +75,28 @@ async function opened(host: FakeCodeHost): Promise<{ one: Pull; two: Pull }> {
 		two: await open('factory/2-b', '2', [NIGHTJAR, 'Fix a typo'])
 	};
 }
+
+// A Retro that ran before the pull requests opened and made Feature #1, and one whose Feature is not linked; #1's pull request merges after the Builds of #1 and #2 began.
+const merging = new Date(2026, 9, 30, 8, 45).toISOString();
+function retros(): void {
+	const record = (feature?: string): RetroRecord => ({
+		at: new Date(2026, 9, 30, 8, 0).toISOString(),
+		session: 's-retro',
+		window: { from: new Date(2026, 8, 30).toISOString(), to: started, days: 30 },
+		outcome: 'proposed',
+		summary: 'S.',
+		evidence: [],
+		proposals: [],
+		forNightjar: '',
+		plan: `.factory/plans/retro-2026-10-${feature === undefined ? '29' : '30'}.md`,
+		...(feature === undefined ? {} : { feature })
+	});
+	writeRetroRecord(root, 'retro-2026-10-30', record('1'));
+	writeRetroRecord(root, 'retro-2026-10-29', record());
+}
+// the Retros section of a page, from its heading to its end
+const retrosOf = (html: string) =>
+	html.split('<section class="retros">')[1]?.split('</section>')[0] ?? '';
 
 describe('watchMeasures', () => {
 	it('asks the Code host at most once an hour, however often it looks, and never again about a merged pull request', async () => {
@@ -418,6 +442,47 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(line(html)).not.toContain('Lost or reworked');
 	});
 
+	it('measures a Retro whose Feature merged by the Builds before and after the merge, and names one not linked', async () => {
+		const host = new FakeCodeHost();
+		const { one, two } = await opened(host);
+		retros();
+		host.merge(one, merging);
+		await refreshPullStates({
+			path: measuresPath(root),
+			codeHost: host,
+			urls: [one.url, two.url],
+			now: at
+		});
+		const r = retrosOf(tab(panels(NO_HOST_YET)));
+		expect(r).toContain(
+			'<h4><code>retro-2026-10-30</code> made <a class="open" href="/features/1">#1</a>, merged Oct 30</h4>'
+		);
+		// both Builds began before the merge, fewer than five, so counts alone; the after side has had under a day
+		expect(r).toContain(
+			'<th scope="col">Before <small>30 days, 2 Builds</small></th><th scope="col">After <small>under a day so far, 0 Builds</small></th>'
+		);
+		expect(r).toContain(
+			'<tr><th scope="row">Sessions that failed or were handed back</th><td>0 of 2 Sessions</td><td>no Sessions</td></tr>'
+		);
+		expect(r).toContain(
+			'<tr><th scope="row">A person&#39;s commits per merged pull request</th><td>0 commits, 1 merged</td><td>none merged</td></tr>'
+		);
+		expect(r).toContain(
+			'<li><code>retro-2026-10-29</code> proposed a Feature that is not linked to it: not made yet, or made without its file, <code>.factory/plans/retro-2026-10-29.md</code>, so it is not measured.</li>'
+		);
+	});
+
+	it('says no Retro Feature has merged yet', async () => {
+		const host = new FakeCodeHost();
+		await opened(host);
+		retros();
+		expect(retrosOf(tab(panels(NO_HOST_YET)))).toContain("No Retro's Feature has merged yet.");
+		// a Code host that cannot say what merged measures none
+		expect(retrosOf(tab(panels(NO_PULL_STATE)))).toContain(
+			"No Retro's Feature is measured: which pull requests merged is not known here."
+		);
+	});
+
 	it('counts a Session by its kind of outcome, so none of its free text reaches the page', () => {
 		mkdirSync(join(root, '.factory'), { recursive: true });
 		record(ledgerFile(), {
@@ -493,6 +558,30 @@ describe('the Measures tab of nightjar ui', () => {
 		expect(page).toContain('this page has no Code host');
 		expect(measuresView(root, NO_CODE_HOST, at).note).toContain('no Code host');
 		expect(measuresView(root, NO_CODE_HOST, at).note).not.toContain('pullState');
+	});
+
+	it('shows the Retros section, a Retro Feature measured once the Code host says it merged', async () => {
+		const host = new FakeCodeHost();
+		const { one } = await opened(host);
+		retros();
+		host.merge(one, merging);
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			codeHost: () => Promise.resolve(host)
+		});
+		await vi.waitFor(async () => {
+			expect(retrosOf(await get('/'))).toContain(
+				'<h4><code>retro-2026-10-30</code> made <a class="open" href="/features/1">#1</a>, merged Oct 30</h4>'
+			);
+		});
+		const r = retrosOf(await get('/'));
+		expect(r).toContain('After <small>under a day so far, 0 Builds</small>');
+		expect(r).toContain(
+			'<code>retro-2026-10-29</code> proposed a Feature that is not linked to it'
+		);
 	});
 
 	it('says what will fill the tab for a repo with no history', async () => {
