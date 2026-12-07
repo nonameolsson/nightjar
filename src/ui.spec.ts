@@ -14,10 +14,10 @@ import { Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
+import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
-import { escapeHtml } from './markdown.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -4430,7 +4430,7 @@ describe('nightjar ui Session page', () => {
 			const page = (await get('/sessions/sess-1')).text;
 			const context = contextOf(page);
 			expect(context).toContain('Prompt it was given');
-			expect(context).toContain(`Build Ticket #266 ${escapeHtml('<now>')}.`);
+			expect(context).toContain(`Build Ticket #266 ${escape('<now>')}.`);
 			expect(context).toContain('- it shows a prompt');
 			expect(context).toContain('<li><code>Read</code></li>');
 			expect(context).toContain('<li><code>mcp__docs__search</code></li>');
@@ -4513,12 +4513,12 @@ describe('nightjar ui Session page', () => {
 			expect(first).toContain('Results <small>3</small>');
 			expect(first).toContain('Quick command failed');
 			expect(first).toContain('<code>npm run typecheck</code>');
-			expect(first).toContain(`TS2322: ${escapeHtml('<T>')} is not assignable`);
+			expect(first).toContain(`TS2322: ${escape('<T>')} is not assignable`);
 			expect(first).not.toContain('<T>');
 			expect(first).toContain('Check red <small>fix round 1 of 3</small>');
 			expect(first).toContain('FAIL src/a.spec.ts\n  expected 1, got 2');
 			expect(first).toContain('Flake re-run');
-			expect(first).toContain(`<code>a ${escapeHtml('>')} flaky one</code>`);
+			expect(first).toContain(`<code>a ${escape('>')} flaky one</code>`);
 			expect(first).not.toContain('the other Ticket’s report');
 			// the results come after the Transcript
 			const page = (await get('/sessions/sess-1')).text;
@@ -4929,7 +4929,7 @@ describe('nightjar ui Session page', () => {
 			writeFileSync(join(home, '.claude', 'projects', 'p', 'sess-1.jsonl'), '');
 		};
 		const offered = (page: string) => {
-			const command = escapeHtml(copyCommand(worktree(), 'sess-1'));
+			const command = escape(copyCommand(worktree(), 'sess-1'));
 			return page.includes(
 				`<p class="more">Open a copy in Claude Code: <code>${command}</code> <button type="button" class="copy" data-copy="${command}">copy</button></p>`
 			);

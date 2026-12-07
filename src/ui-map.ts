@@ -1,7 +1,6 @@
 // The drawing a map of `nightjar ui` is made of, shared by a Workflow's page and a Feature's Logbook: boxes left to right joined by arrows, a dashed line over the top for a box that goes round again, a Map and Table switch, and the script that opens a box's detail under the map.
 import { browserScript } from './browser-script.js';
-import { html, joinHtml, type Html } from './html.js';
-import { escapeHtml as escape } from './markdown.js';
+import { escape, html, joinHtml, type Html } from './html.js';
 
 // A number for an SVG attribute, to a tenth.
 export const n = (value: number): Html => html`${Math.round(value * 10) / 10}`;

@@ -1,8 +1,7 @@
 // Where the page sends a click: a Feature or Ticket on the Tracker, the pull requests on the Code host.
 import { loadConfig } from './config.js';
 import { repoFromRemote } from './github/api.js';
-import { html, type Html } from './html.js';
-import { escapeHtml } from './markdown.js';
+import { escape, html, type Html } from './html.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { idText } from './view-text.js';
 
@@ -41,17 +40,17 @@ export const safeUrl = (url: string) => /^https?:\/\//.test(url);
 
 // A Feature's Logbook page, its id made safe as one part of the path; `repo` names another repo the person's run builds in, whose Logbook the page reads from that repo's recorded root
 export const featureHref = (id: string, repo?: string) =>
-	escapeHtml(
+	escape(
 		`/features/${encodeURIComponent(id)}${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
 	);
 
 // An id, as a link to its page on the Tracker when the page knows one
 export const idHtml = (id: string, links: Links = NO_LINKS): Html => {
-	const text = escapeHtml(idText(id));
+	const text = escape(idText(id));
 	const href = links.issue(id);
 	return href === null
 		? text
-		: html`<a class="ext" href="${escapeHtml(href)}" ${EXTERNAL} title="Open ${text} on ${escapeHtml(links.tracker ?? 'the Tracker')}">${text}</a>`;
+		: html`<a class="ext" href="${escape(href)}" ${EXTERNAL} title="Open ${text} on ${escape(links.tracker ?? 'the Tracker')}">${text}</a>`;
 };
 
 const part = (text: string) => text.split('/').map(encodeURIComponent).join('/');

@@ -2,8 +2,7 @@
 import { browserScript, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState } from './builds.js';
 import type { ReleaseState } from './code-host.js';
-import { html, joinHtml, type Html } from './html.js';
-import { escapeHtml as escape } from './markdown.js';
+import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
 import { sameRepo } from './repo-line.js';
 import type { Standing } from './standing.js';

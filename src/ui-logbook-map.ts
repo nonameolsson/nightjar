@@ -9,8 +9,7 @@ import {
 } from './logbook-reader.js';
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
-import { html, joinHtml, type Html } from './html.js';
-import { escapeHtml as escape } from './markdown.js';
+import { escape, html, joinHtml, type Html } from './html.js';
 import type { Building } from './status.js';
 import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';

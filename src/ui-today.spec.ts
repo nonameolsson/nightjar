@@ -8,11 +8,11 @@ import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { escape } from './html.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
 import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
-import { escapeHtml } from './markdown.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
@@ -236,7 +236,7 @@ describe('Today', () => {
 			expect(words).toContain('your own use of Claude spends against it too');
 			expect(words).toContain('(in 3 h)');
 			expect(words).toContain('its work is kept');
-			expect(today).toContain(escapeHtml(words));
+			expect(today).toContain(escape(words));
 		});
 
 		it('says it once on Today: Running does not repeat the Pause line', async () => {
@@ -252,7 +252,7 @@ describe('Today', () => {
 			const html = await page();
 			expect(notices(html)).toEqual(['warning']);
 			const warning = { window: 'weekly', fill: 82, resetsAt, readAt: at.toISOString() } as const;
-			expect(todayOf(html)).toContain(escapeHtml(warningWords(warning, at)));
+			expect(todayOf(html)).toContain(escape(warningWords(warning, at)));
 			expect(warningWords(warning, at)).toContain('82% used');
 			expect(warningWords(warning, at)).toContain('read just now');
 			// no Pause is said while only a warning stands
@@ -280,7 +280,7 @@ describe('Today', () => {
 			} as const;
 			const words = overageWords(reading, at);
 			expect(words).toContain('Spending past your plan into paid overage');
-			expect(todayOf(html)).toContain(escapeHtml(words));
+			expect(todayOf(html)).toContain(escape(words));
 			expect(todayOf(html)).not.toContain('data-notice="pause"');
 			// the run is already past its plan, so it is not headed as nearly at a limit
 			expect(todayOf(html)).toContain('aria-label="Past your plan"');
@@ -335,7 +335,7 @@ describe('Today', () => {
 				);
 				expect(words).toContain("Claude's weekly usage limit");
 				expect(words).toContain('your own use of Claude spends against it too');
-				expect(todayOf(html)).toContain(escapeHtml(words));
+				expect(todayOf(html)).toContain(escape(words));
 			});
 
 			it('says it beside an idle run, and once only when a run waits on it as its own Pause', async () => {

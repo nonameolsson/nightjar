@@ -38,8 +38,7 @@ import {
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { html, joinHtml, splitHtml, trusted, type Html } from './html.js';
-import { escapeHtml as escape } from './markdown.js';
+import { escape, html, joinHtml, splitHtml, trusted, type Html } from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
