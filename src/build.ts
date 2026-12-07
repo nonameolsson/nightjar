@@ -7,6 +7,7 @@ import {
 	ticketLine,
 	type BuildOutcome,
 	type CodingAgent,
+	type ConflictsOutcome,
 	type Fixing,
 	type FixOutcome,
 	type JudgeOutcome,
@@ -115,7 +116,16 @@ import {
 	type TakeRun,
 	type TicketTakes
 } from './takes.js';
-import { ledgerEntry, runSession, TRIES, type Runner } from './session-runner.js';
+import {
+	ledgerWriter,
+	runSession,
+	TRIES,
+	type LedgerWriter,
+	type RoundWork,
+	type Runner,
+	type Start,
+	type Tried
+} from './session-runner.js';
 import { reviewRound } from './review-round.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
 import { reviewText } from './review-threads.js';
@@ -1204,9 +1214,10 @@ class FeatureRun {
 	private steps: WorkflowRun | null = null;
 	// what the status file shows now, so a Ticket built can change its Tickets alone
 	private shown: Doing | null = null;
-	// when the Feature's build began, and when the session now running did
+	// when the Feature's build began
 	private readonly startedAt: Date;
-	private sessionStartedAt: Date;
+	// writes each Session's ledger line, timed from when it started
+	private readonly ledger: LedgerWriter;
 	// the Session the run was last in, which the Status note's Logbook line names
 	private session: string | null = null;
 	// the comments that handed Tickets back this run, by Ticket, which the Status note's Ticket list links
@@ -1243,7 +1254,10 @@ class FeatureRun {
 		private readonly started?: Asked
 	) {
 		this.startedAt = deps.now();
-		this.sessionStartedAt = this.startedAt;
+		this.ledger = ledgerWriter(
+			{ now: deps.now, record: (e) => deps.spend.record(e) },
+			{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
 	}
@@ -1564,10 +1578,7 @@ class FeatureRun {
 			...(stepRound === undefined ? {} : { stepRound }),
 			...sessionFactsOf(entry)
 		});
-		const at = this.deps.now();
-		const place = { repo: this.setup.repo, feature: this.feature.id, branch: this.tree.at.branch };
-		this.deps.spend.record(ledgerEntry(place, entry, this.sessionStartedAt, at));
-		this.sessionStartedAt = at;
+		this.ledger.write(entry);
 	}
 
 	// Hands a Ticket to a person: no code kept on the branch, the reason on the Ticket in a comment that stands on its own. `session` is the Session that ended the Ticket, when one ran; `ask.output` is quoted only while no pull request holds the Feature's output.
@@ -2276,7 +2287,7 @@ class FeatureRun {
 		rounds: { readonly round: number | null; readonly rounds: number | null },
 		attempt = 1
 	) {
-		this.sessionStartedAt = this.deps.now();
+		this.ledger.started();
 		this.session = session;
 		this.shown = this.show({
 			ticket,
@@ -3559,15 +3570,18 @@ async function fixRedDraft(
 		draft,
 		session,
 		round,
-		note
+		note,
+		where
 	});
+	// the Session the round ended in: a fresh round's last Try's
+	const last = where.run.session ?? session.id;
 	note({
 		kind: 'pullFix',
 		round,
 		rounds: setup.limits.pullFixRounds,
 		failing: draft.checks.failed.map((f) => ({ check: f.check, job: f.job, step: f.step })),
 		...revisitEnd(got),
-		session: session.id
+		session: last
 	});
 	// a push that faulted ends the round as any fault does: in the Logbook with its stack, naming the round for the hand-back
 	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
@@ -3580,7 +3594,7 @@ async function fixRedDraft(
 		await handOverPullChecks(
 			deps,
 			setup,
-			{ feature, note, built: await tree.built(), session: session.id },
+			{ feature, note, built: await tree.built(), session: last },
 			draft,
 			why,
 			body
@@ -3854,7 +3868,7 @@ async function openRevisit(
 	return { kind: 'open', feature, note, signals, tree };
 }
 
-// A round of a revisit pass's fix: the Feature, the worktree of its draft's branch, the pull request, and the Session the round runs in.
+// A round of a revisit pass's fix: the Feature, the worktree of its draft's branch, the pull request, and the Session the round is named by until its own runs: the resumed one, or the id its first fresh Try runs under.
 interface RevisitRun {
 	readonly feature: Feature;
 	readonly tree: Worktree;
@@ -3862,7 +3876,12 @@ interface RevisitRun {
 	readonly session: string;
 	readonly round: number;
 	readonly note: Note;
+	// where the fix is, for a fault that escapes it: it names the Session the round is in
+	readonly where: Where;
 }
+
+// What a round's Session is to its revisit pass: how it starts, its Coding agent call and how its ledger line words each answer. The pass adds the rest: the reset to the commit before the round, its dollars and minutes, its building mark and its ledger lines.
+type RevisitSession<R extends Tried> = Pick<RoundWork<R>, 'start' | 'request' | 'outcome'>;
 
 // What one pass's rounds are: the ledger step they are logged under and shown as, their limits, and the attempt branch a round that does not finish is kept on.
 interface RevisitPass {
@@ -3877,21 +3896,38 @@ interface RevisitPass {
 	readonly carries: 'pullFix' | 'conflictFix';
 }
 
-// What a round of either revisit pass does alike, from its start: it shows itself, its check's fix rounds too, as its pass's round; logs each Session to the ledger under its pass's step; keeps to its pass's dollars and minutes; throws what it left away onto its attempt branch when it does not finish; and pushes a fix that is green and committed.
+// What a round of either revisit pass does alike, from its start: it shows itself, its check's fix rounds too, as its pass's round; runs its Session through the Session runner, each Try after a Passing fault from the commit before the round; logs each Session to the ledger under its pass's step; keeps to its pass's dollars and minutes; throws what it left away onto its attempt branch when it does not finish; and pushes a fix that is green and committed.
 async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: RevisitPass) {
-	const { feature, tree, pull, session, round, note } = o;
+	const { feature, tree, pull, round, note, where } = o;
 	const { name, cap, minutes } = pass;
 	const show = buildingOf(feature, deps.now);
-	let sessionStartedAt = deps.now();
-	const building = () => {
-		sessionStartedAt = deps.now();
-		deps.status.doing(show({ ticket: null, step: pass.step, round, rounds: pass.rounds, session }));
+	// the Session the round is in: once its own ran, the one its last Try ran under, which its fix rounds resume and its commit names
+	let session = o.session;
+	const ledger = ledgerWriter(
+		{ now: deps.now, record: (e) => deps.spend.record(e) },
+		{ repo: setup.repo, feature: feature.id, branch: tree.at.branch }
+	);
+	const building = (id: string, attempt = 1) => {
+		ledger.started();
+		deps.status.doing(
+			show({
+				ticket: null,
+				step: pass.step,
+				round,
+				rounds: pass.rounds,
+				...(attempt > 1 ? { retry: { attempt, of: TRIES } } : {}),
+				session: id
+			})
+		);
 	};
+	// every line of the round, its check's fix rounds' too, under the pass's step
 	const log = (entry: LogEntry) => {
-		const at = deps.now();
-		const place = { repo: setup.repo, feature: feature.id, branch: tree.at.branch };
-		deps.spend.record(ledgerEntry(place, { ...entry, step: pass.step }, sessionStartedAt, at));
-		sessionStartedAt = at;
+		ledger.write({ ...entry, step: pass.step });
+	};
+	// the round, and a fault that escapes it, are in Session `id` from here on
+	const inSession = (id: string) => {
+		session = id;
+		where.run = { ...where.run, session: id };
 	};
 	const before = await tree.head();
 	// Takes the branch back to `before`; what the round left is kept on its attempt branch, which the Logbook names with `why`.
@@ -3900,10 +3936,29 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		if (side !== null) note({ kind: 'thrownAway', branch: side, why, session });
 		return side;
 	};
-	building();
+	building(session);
 	const deadline = deps.now().getTime() + minutes * 60_000;
 	return {
-		log,
+		// the Session the round is in now
+		session: () => session,
+		// The round's own Session: a Try that ends on a Passing fault is followed by another from the commit before the round, while the pass's dollars and minutes leave room after the wait.
+		run: async <R extends Tried>(work: RevisitSession<R>) => {
+			const ran = await runSession<R>(runnerOf(deps, setup, tree), {
+				...work,
+				name,
+				reset: { to: 'commit', commit: before },
+				usd: cap,
+				deadline,
+				line: { step: pass.step, ticket: null },
+				building: (id, attempt) => {
+					inSession(id);
+					building(id, attempt);
+				},
+				log
+			});
+			inSession(ran.sessionId);
+			return ran;
+		},
 		// The round given up, what it left thrown away; the attempt branch that keeps it, if any, is in the end.
 		gaveUp: async (why: string, usd: number) => {
 			const side = await throwAway(why);
@@ -3926,9 +3981,11 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 					deps,
 					setup,
 					tree,
-					building,
+					building: (_ticket, id, _rounds, attempt) => {
+						building(id, attempt);
+					},
 					quicking: (_ticket, id, quick, attempt) => {
-						sessionStartedAt = deps.now();
+						ledger.started();
 						deps.status.doing(
 							show({
 								ticket: null,
@@ -3940,7 +3997,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 						);
 					},
 					rerunning: (_ticket, id) => {
-						sessionStartedAt = deps.now();
+						ledger.started();
 						deps.status.doing(
 							show({ ticket: null, step: 'rerun', round: null, rounds: null, session: id })
 						);
@@ -4000,13 +4057,12 @@ async function pullFixRound(
 	}
 ): Promise<PullFixRound> {
 	const { feature, tree, draft, round } = o;
-	const session = o.session.id;
 	const { pullFixUsd: cap, pullFixMinutes: minutes } = setup.limits;
 	// the whole round, the check's own fix rounds too, shows as the Pull-check fix it is
 	const r = await revisitRound(
 		deps,
 		setup,
-		{ ...o, session },
+		{ ...o, session: o.session.id },
 		{
 			step: 'pullChecks',
 			name: `Pull-check fix ${String(round)}`,
@@ -4020,49 +4076,54 @@ async function pullFixRound(
 	// a new Session knows nothing of the work: it is given the Feature and the branch's diff as it stands
 	const fresh =
 		o.session.kind === 'fresh' ? { feature, diff: await tree.diff(DIFF_CHARS) } : undefined;
-	const got = await deps.codingAgent.fix({
-		kind: 'fix',
-		at: tree.at,
-		of: fresh === undefined ? { kind: 'pullChecks' } : { kind: 'pullChecks', fresh },
-		resume: session,
-		round,
-		tail: pullChecksReport(draft.checks.failed),
-		budgetUsd: cap,
-		minutes
+	// a fresh round's every Try is a new Session, the first under the id the round was opened with; a resumed round's resumes the head commit's each Try
+	const start: Start =
+		o.session.kind === 'fresh'
+			? { kind: 'fresh', first: o.session.id }
+			: { kind: 'resume', sessionId: o.session.id };
+	const { answer: got, usd } = await r.run<FixOutcome>({
+		start,
+		request: (t) =>
+			deps.codingAgent.fix({
+				kind: 'fix',
+				at: tree.at,
+				of: fresh === undefined ? { kind: 'pullChecks' } : { kind: 'pullChecks', fresh },
+				resume: t.sessionId,
+				round,
+				tail: pullChecksReport(draft.checks.failed),
+				budgetUsd: t.budgetUsd,
+				...(t.minutes === undefined ? {} : { minutes: t.minutes })
+			}),
+		outcome: (answer) => {
+			switch (answer.kind) {
+				case 'paused':
+					return `paused: ${answer.why}`;
+				case 'aborted':
+					return STOPPED;
+				case 'failed':
+					return `pull checks ${String(round)} failed: ${answer.why}`;
+				case 'gaveUp':
+					return `pull checks ${String(round)} gave up`;
+				case 'fixed':
+					return `pull checks ${String(round)}`;
+			}
+		}
 	});
-	const entry = {
-		ticket: null,
-		step: 'pullChecks' as const,
-		session,
-		costUsd: got.costUsd,
-		...sessionFactsOf(got)
-	};
 	switch (got.kind) {
 		case 'paused':
-			r.log({ ...entry, outcome: `paused: ${got.why}` });
-			return r.halted(got);
 		case 'aborted':
-			r.log({ ...entry, outcome: 'stopped by a person' });
 			return r.halted(got);
 		case 'failed':
-			r.log({
-				...entry,
-				outcome: `pull checks ${String(round)} failed: ${got.why}`,
-				failure: got.failure
-			});
-			return r.gaveUp(got.why, got.costUsd);
+			return r.gaveUp(got.why, usd);
 		case 'gaveUp':
-			r.log({ ...entry, outcome: `pull checks ${String(round)} gave up` });
-			return r.gaveUp('the Session could not fix the Pull checks', got.costUsd);
-		case 'fixed':
-			r.log({ ...entry, outcome: `pull checks ${String(round)}` });
+			return r.gaveUp('the Session could not fix the Pull checks', usd);
 	}
-	// the quick command and then the check run first, in the fix rounds' own hands
-	const fixed = await r.fixRounds(got.costUsd, undefined, { kind: 'build' });
+	// the quick command and then the check run first, in the fix rounds' own hands, which resume the Session the last Try ran under
+	const fixed = await r.fixRounds(usd, undefined, { kind: 'build' });
 	if (fixed.halt !== undefined) return r.halted(fixed.halt);
 	if (!fixed.check.ok) return r.gaveUp(r.stillRed(fixed.spent), fixed.spent);
 	const summary = [got.summary, ...fixed.summaries].join('\n\n');
-	if (!(await tree.commitPullFix(round, summary, session))) {
+	if (!(await tree.commitPullFix(round, summary, r.session()))) {
 		return r.gaveUp('the Session changed no file', fixed.spent);
 	}
 	return r.push(summary, fixed.spent);
@@ -4137,8 +4198,11 @@ async function resolveConflicting(
 		pull,
 		session,
 		round,
-		note
+		note,
+		where
 	});
+	// the Session the fix ended in: its last Try's
+	const last = where.run.session ?? session;
 	// a push that faulted ends the fix as any fault does: in the Logbook with its stack, naming the fix for the hand-back
 	if (got.kind === 'faulted') return { ...got, fault: faultAt(got.fault, where.run, note) };
 	// every Conflict fix that ran says so in the body, the one that gave up too
@@ -4158,7 +4222,7 @@ async function resolveConflicting(
 			},
 			true
 		);
-		await handOverConflicts(deps, setup, await handing(session), pull, why, tried, body);
+		await handOverConflicts(deps, setup, await handing(last), pull, why, tried, body);
 		return got;
 	}
 	if (got.kind === 'fixed') {
@@ -4199,7 +4263,7 @@ async function conflictFixRound(
 		rounds: setup.limits.conflictFixRounds,
 		conflicting: [...conflicting],
 		...revisitEnd(got),
-		session: o.session
+		session: r.session()
 	});
 	return got;
 }
@@ -4213,7 +4277,7 @@ async function resolveMerge(
 	conflicting: readonly string[]
 ): Promise<ConflictFixRound> {
 	const { feature, tree, session, round } = o;
-	const { conflictFixUsd: cap, conflictFixMinutes: minutes } = setup.limits;
+	const { conflictFixMinutes: minutes } = setup.limits;
 	const gaveUp = async (why: string, usd: number): Promise<ConflictFixRound> => ({
 		...(await r.gaveUp(why, usd)),
 		conflicting
@@ -4249,46 +4313,52 @@ async function resolveMerge(
 	// a new Session resolves the conflicts the merge stopped on, or fixes a check that fails on a merge with none; the usual fix rounds resume it
 	if (first === undefined || !first.ok) {
 		if (stopped) deps.say(`${hash(feature.id)}: the merge stopped on ${conflicting.join(', ')}`);
-		const got = await deps.codingAgent.conflicts({
-			kind: 'conflicts',
-			at: tree.at,
-			sessionId: session,
-			feature,
-			files: conflicting,
-			baseCommits: await tree.baseCommits(DIFF_CHARS),
-			...(first === undefined ? {} : { report: first.tail }),
-			budgetUsd: cap,
-			minutes
+		const baseCommits = await tree.baseCommits(DIFF_CHARS);
+		const report = first === undefined ? {} : { report: first.tail };
+		// every Try is a new Session, the first under the id the fix was opened with; each starts again from the commit before the merge, so it merges the base once more
+		const { answer: got, usd } = await r.run<ConflictsOutcome>({
+			start: { kind: 'fresh', first: session },
+			request: async (t) => {
+				if (t.attempt > 1) await tree.mergeBase();
+				return deps.codingAgent.conflicts({
+					kind: 'conflicts',
+					at: tree.at,
+					sessionId: t.sessionId,
+					feature,
+					files: conflicting,
+					baseCommits,
+					...report,
+					budgetUsd: t.budgetUsd,
+					minutes: t.minutes ?? minutes
+				});
+			},
+			outcome: (answer) => {
+				switch (answer.kind) {
+					case 'paused':
+						return `paused: ${answer.why}`;
+					case 'aborted':
+						return STOPPED;
+					case 'failed':
+						return `conflicts ${String(round)} failed: ${answer.why}`;
+					case 'blocked':
+						return `conflicts ${String(round)} blocked`;
+					case 'resolved':
+						return `conflicts ${String(round)}`;
+				}
+			}
 		});
-		const entry = {
-			ticket: null,
-			step: 'conflicts' as const,
-			session,
-			costUsd: got.costUsd,
-			...sessionFactsOf(got)
-		};
 		switch (got.kind) {
 			case 'paused':
-				r.log({ ...entry, outcome: `paused: ${got.why}` });
-				return r.halted(got);
 			case 'aborted':
-				r.log({ ...entry, outcome: STOPPED });
 				return r.halted(got);
 			case 'failed':
-				r.log({
-					...entry,
-					outcome: `conflicts ${String(round)} failed: ${got.why}`,
-					failure: got.failure
-				});
-				return gaveUp(got.why, got.costUsd);
+				return gaveUp(got.why, usd);
 			case 'blocked':
-				r.log({ ...entry, outcome: `conflicts ${String(round)} blocked` });
-				return gaveUp(`the Session is blocked: ${got.blocker}`, got.costUsd);
+				return gaveUp(`the Session is blocked: ${got.blocker}`, usd);
 			case 'resolved':
-				r.log({ ...entry, outcome: `conflicts ${String(round)}` });
 				summary = got.summary;
 				files = got.files;
-				spent = got.costUsd;
+				spent = usd;
 		}
 		if (stopped) {
 			if (files.length === 0) return gaveUp('the Session resolved no file', spent);
@@ -4307,7 +4377,7 @@ async function resolveMerge(
 	const marked = await markers();
 	if (marked !== null) return gaveUp(marked, fixed.spent);
 	const all = [summary, ...fixed.summaries].join('\n\n');
-	if (!(await tree.commitConflictFix(round, all, session))) {
+	if (!(await tree.commitConflictFix(round, all, r.session()))) {
 		return gaveUp('no merge was left to commit', fixed.spent);
 	}
 	const pushed = await r.push(all, fixed.spent);

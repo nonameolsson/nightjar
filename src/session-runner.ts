@@ -32,9 +32,13 @@ export interface Stopped {
 	readonly costUsd: 0;
 }
 
-// How each Try's Session starts: a new Session with an id of its own each Try, said on the terminal when `said` words it; or the Session `sessionId` resumed, the same one each Try.
+// How each Try's Session starts: a new Session with an id of its own each Try, said on the terminal when `said` words it, the first Try's being `first` when the work already named one; or the Session `sessionId` resumed, the same one each Try.
 export type Start =
-	| { readonly kind: 'fresh'; readonly said?: (sessionId: string) => string }
+	| {
+			readonly kind: 'fresh';
+			readonly said?: (sessionId: string) => string;
+			readonly first?: string;
+	  }
 	| { readonly kind: 'resume'; readonly sessionId: string };
 
 // Where the worktree goes back to between Tries: a commit, a snapshot of uncommitted work, or nowhere, for work that writes nothing.
@@ -143,7 +147,12 @@ export async function runSession<R extends Tried>(
 	};
 	for (let attempt = 1; ; attempt += 1) {
 		const { start } = work;
-		const sessionId = start.kind === 'resume' ? start.sessionId : runner.newId();
+		const sessionId =
+			start.kind === 'resume'
+				? start.sessionId
+				: attempt === 1 && start.first !== undefined
+					? start.first
+					: runner.newId();
 		if (start.kind === 'fresh' && start.said !== undefined) runner.say(start.said(sessionId));
 		work.building(sessionId, attempt);
 		const minutes = minutesLeft(runner.now().getTime(), work.deadline);
@@ -199,3 +208,28 @@ export const ledgerEntry = (
 	durationMs: Math.max(0, at.getTime() - startedAt.getTime()),
 	...logged
 });
+
+// Writes a piece of work's ledger lines: each Session's line, timed from when it started.
+export interface LedgerWriter {
+	// a Session starts now
+	readonly started: () => void;
+	readonly write: (logged: LogEntry) => void;
+}
+
+// The one writer of ledger lines, a build's and a revisit pass's alike: each line is built by `ledgerEntry` at `place` and handed to `record`; a line written with no Session started since the last is timed from that line.
+export function ledgerWriter(
+	seams: { readonly now: () => Date; readonly record: (entry: Entry) => void },
+	place: LedgerPlace
+): LedgerWriter {
+	let startedAt = seams.now();
+	return {
+		started: () => {
+			startedAt = seams.now();
+		},
+		write: (logged) => {
+			const at = seams.now();
+			seams.record(ledgerEntry(place, logged, startedAt, at));
+			startedAt = at;
+		}
+	};
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Failure } from './session.js';
 import {
+	ledgerWriter,
 	RETRY_WAITS_MS,
 	runSession,
 	TRIES,
@@ -9,7 +10,7 @@ import {
 	type Start,
 	type Try
 } from './session-runner.js';
-import type { LogEntry, ModelUsage } from './spend.js';
+import type { Entry, LogEntry, ModelUsage } from './spend.js';
 import { memorySpend } from './fakes/spend.js';
 
 type Answer =
@@ -256,6 +257,14 @@ describe('runSession', () => {
 		expect(b.retrying).toEqual([2]);
 	});
 
+	it('runs the first fresh Try under the id the work already named, and each later one under a new id', async () => {
+		const start: Start = { kind: 'fresh', first: 'named-1' };
+		const b = bench([failed('passing'), failed('passing'), done], { start });
+		const ran = await b.run();
+		expect(b.tries.map((t) => t.sessionId)).toEqual(['named-1', 's-1', 's-2']);
+		expect(ran.sessionId).toBe('s-2');
+	});
+
 	it('resumes the same Session in each Try of a resumed one, and hands its id back', async () => {
 		const start: Start = { kind: 'resume', sessionId: 'built-1' };
 		const b = bench([failed('passing'), done], { start });
@@ -272,5 +281,43 @@ describe('runSession', () => {
 		expect(ran.usd).toBe(1);
 		expect(b.tries).toHaveLength(1);
 		expect(b.lines).toHaveLength(1);
+	});
+});
+
+describe('ledgerWriter', () => {
+	it('writes each line where the work ran, timed from when its Session started, or else from the line before', () => {
+		let clock = T0;
+		const entries: Entry[] = [];
+		const ledger = ledgerWriter(
+			{ now: () => new Date(clock), record: (e) => entries.push(e) },
+			{ repo: 'o/app', feature: '1', branch: 'factory/1-x' }
+		);
+		const line = { step: 'pullChecks', ticket: null, session: 's-1', costUsd: 1 } as const;
+		clock += 60_000;
+		ledger.started();
+		clock += 90_000;
+		ledger.write({ ...line, outcome: 'pull checks 1' });
+		clock += 30_000;
+		ledger.write({ ...line, outcome: 'round 1' });
+		expect(entries).toEqual([
+			{
+				at: new Date(T0 + 150_000).toISOString(),
+				repo: 'o/app',
+				feature: '1',
+				branch: 'factory/1-x',
+				durationMs: 90_000,
+				...line,
+				outcome: 'pull checks 1'
+			},
+			{
+				at: new Date(T0 + 180_000).toISOString(),
+				repo: 'o/app',
+				feature: '1',
+				branch: 'factory/1-x',
+				durationMs: 30_000,
+				...line,
+				outcome: 'round 1'
+			}
+		]);
 	});
 });
