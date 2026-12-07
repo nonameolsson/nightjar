@@ -224,8 +224,12 @@ A Session that fixes the failed Pull checks on Nightjar's own draft pull request
 _Avoid_: CI fix, autofix, red fix
 
 **Conflict fix**:
-A Session that resolves the merge conflicts between Nightjar's own draft pull request and its base, after Nightjar merges the base into the Feature's branch, landed as one merge commit. It runs under `--watch` where the repo turns it on, before a Pull-check fix, and stops for good once a person engages. A branch that is only behind its base gets none.
+A Session that resolves the merge conflicts between Nightjar's own draft pull request and its base, after Nightjar merges the base into the Feature's branch, landed as one merge commit. It runs under `--watch` where the repo turns it on, before a Pull-check fix, and stops for good once a person engages. A branch that is only behind its base gets none: the next build run's Base merge takes the base in.
 _Avoid_: rebase, sync, update branch, merge fix
+
+**Base merge**:
+The merge of the base into a Feature's branch that a build run makes before its first Ticket, when the branch is behind the base: a clean one is one commit with a `Factory-Base` trailer naming the base commit, pushed with the run's next push; one that would conflict is undone, and the run builds on the branch as it stood, the conflict left to a Conflict fix. It runs on the Go alone, draft or none, engaged or not; a revisit pass never makes one, and it is never a rebase (docs/adr/0034).
+_Avoid_: sync, update branch, catch-up (the merge of a merged pull request's base, docs/adr/0017), rebase
 
 **Feedback**:
 What a person or a check said on a Feature's draft pull request that Nightjar may answer: a review comment, on a line or in the conversation, a review with a body, or a failed check on the head commit. Its id carries its kind (`comment:123`, `review:45`, `check:678`). Feedback from an author Nightjar does not trust never reaches the Coding agent, and Nightjar's own words, which end with its footer, are never feedback. It is answered once a `Factory-Feedback` trailer on the branch names it.
