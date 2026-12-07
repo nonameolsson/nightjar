@@ -192,6 +192,13 @@ td.col-state .mover { margin-left: 10px; }
 .steps li.built { color: var(--muted); }
 .steps li.building { font-weight: 500; }
 .steps li.need small { color: var(--ask); }
+/* Building now's lists, each named: its Tickets, then its Workflow's Steps */
+.dlist { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
+.dlist + .steps { margin-top: 4px; }
+.steps > li > .wf-mark { left: 0; position: absolute; top: 6px; }
+.wflist li.wf-live { font-weight: 500; }
+.wflist li.wf-live small { color: var(--blue-ink); }
+.wflist li small { color: var(--muted); }
 .meters { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 .meters div { background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
 .meters small { display: block; font-size: 11.5px; }

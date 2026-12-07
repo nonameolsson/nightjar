@@ -6970,6 +6970,12 @@ describe('nightjar ui Steps bar', () => {
 		expect(card).toContain(item('live', 'polish', 'running now'));
 		doing('build');
 		expect(cardOf(panels(), '272')).toContain(item('failed', 'polish', 'its condition unmet'));
+		// the drawer's Building now names its Tickets and lists the Workflow's Steps, each with when it runs and how it stands
+		const drawer = panels();
+		expect(drawer).toContain('<p class="dlist">Tickets</p>');
+		expect(drawer).toContain('<p class="dlist">Workflow design</p><ol class="steps wflist">');
+		expect(drawer).toContain('lint <small>after each Ticket · done on 2 of 2 Tickets</small>');
+		expect(drawer).toContain('polish <small>after all Tickets · its condition unmet</small>');
 		// a Feature with no Workflow names none
 		status().doing({
 			kind: 'building',
@@ -6983,6 +6989,7 @@ describe('nightjar ui Steps bar', () => {
 			startedAt: at.toISOString()
 		});
 		expect(cardOf(panels(), '272')).not.toContain('wfsteps');
+		expect(panels()).not.toContain('wflist');
 	});
 
 	it('shows the Preflight first on the build it ran in, naming its answer and cost, or that it gave none and the build went on', () => {

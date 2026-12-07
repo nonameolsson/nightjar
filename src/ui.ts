@@ -504,8 +504,9 @@ function stepLine(doing: Building): Html {
 		at < 0
 			? html``
 			: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length}), `;
+	// a Step of one round says no round
 	const round =
-		doing.round === null || doing.rounds === null
+		doing.round === null || doing.rounds === null || (doing.step === 'step' && doing.rounds === 1)
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
@@ -1744,6 +1745,32 @@ function stepStands(
 	return { state: 'done', said: `done on ${count} Tickets`, count };
 }
 
+const POINT_SAID = {
+	afterEachTicket: 'after each Ticket',
+	afterAllTickets: 'after all Tickets'
+} as const;
+
+// The Feature's Workflow in the drawer's Building now, under its Tickets: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
+function workflowList(doing: Building, ended: readonly StepEnded[]): Html {
+	const workflow = doing.workflow;
+	if (workflow === undefined) return html``;
+	const order = [
+		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
+		...workflow.steps.filter((s) => s.point === 'afterAllTickets')
+	];
+	const items = joinHtml(
+		order.map((s) => {
+			const stands = stepStands(s, doing, ended);
+			return html`<li class="wf-${stands.state}">${stateIcon(stands.state)}${escape(s.name)} <small>${POINT_SAID[s.point]} · ${escape(stands.said)}</small></li>`;
+		})
+	);
+	const list =
+		order.length === 0
+			? html`<p class="sub">no Steps</p>`
+			: html`<ol class="steps wflist">${items}</ol>`;
+	return html`<p class="dlist">Workflow ${escape(workflow.name)}</p>${list}`;
+}
+
 // The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, each led by a mark of how it stands, the Logbook's own (a filled disc done, a half-filled ring running, a ring with a cross ended not done, a small dot not run yet). A Step after each Ticket counts the Tickets it is done on; the one whose round runs is in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
 function workflowSteps(doing: Building, ended: readonly StepEnded[]): Html {
 	const workflow = doing.workflow;
@@ -1783,7 +1810,8 @@ function detail(card: BuildingCard, links: Links): Html {
 	return joinHtml([
 		html`<aside class="detail" aria-label="Building now"><p class="dk"><i></i>Building now</p>`,
 		html`<h3>${feature(card, links)}</h3><p class="sub">${finishingText(card.finishing)}${stepLine(doing)}</p>`,
-		steps === '' ? html`` : html`<ol class="steps">${steps}</ol>`,
+		steps === '' ? html`` : html`<p class="dlist">Tickets</p><ol class="steps">${steps}</ol>`,
+		workflowList(doing, card.stepsEnded ?? []),
 		html`<div class="meters"><div><small>Elapsed</small><b><time data-since="${escape(featureStart(doing))}"></time></b></div><div><small>Cost</small><b>${escape(dollars(card.costUsd))}</b></div></div>`,
 		costFold(card.cost, foldKey('now', doing.feature, featureStart(doing)), SPLIT_SUMMARY),
 		tail === '' ? html`` : html`<pre>${tail}</pre>`,
