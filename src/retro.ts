@@ -25,7 +25,7 @@ export const RETRO_DAYS = MEASURE_DAYS;
 
 // The most failed Sessions the prompt lists, the latest; the Session finds the others in the ledger.
 const MAX_FAILURES = 20;
-// What of each transcript the prompt holds: its last rendered lines (the agent's text, its tool calls and their results), each cut to LINE_CHARS, and all cut to TAIL_CHARS.
+// What of each Transcript the prompt holds: its last rendered lines (the agent's text, its Tool calls and their results), each cut to LINE_CHARS, and all cut to TAIL_CHARS.
 const TAIL_LINES = 30;
 const LINE_CHARS = 400;
 const TAIL_CHARS = 3000;
@@ -50,7 +50,7 @@ export function failuresIn(entries: readonly Entry[], now: Date): Entry[] {
 	});
 }
 
-// The end of a Session's transcript as the views render it in full; empty when it has none on this machine.
+// The end of a Session's Transcript as the views render it in full; empty when it has none on this machine.
 function tailOf(root: string, session: string): string {
 	if (!isSessionId(session)) return '';
 	let text: string;

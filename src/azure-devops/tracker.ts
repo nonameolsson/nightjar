@@ -1,6 +1,7 @@
-// Azure DevOps Boards as a Tracker: a work item's state is never read or set (docs/adr/0002).
+// Azure DevOps Boards as a Tracker: a work item's state is read and set only to close a Feature Nightjar made (`closeFeature`); no Signal is ever a state (docs/adr/0002).
 import { z } from 'zod';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, signalsFrom, type Signal, type SignalNames } from '../signals.js';
+import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
 	Blocker,
@@ -9,22 +10,29 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	Standing,
+	Sweep,
+	SweepMaker,
 	Ticket,
 	TicketCount,
 	TicketReference,
 	Tracker
 } from '../tracker.js';
 import {
+	oldestFirst,
 	sourcedFrom,
 	statusNoteOf,
 	waitingFrom,
 	type SourcedFeature,
+	type WaitingExploration,
 	type WaitingFeature
 } from '../tracker.js';
+import { reposOf } from '../repo-line.js';
 import { markerSearch } from '../template.js';
 import { AzureDevOpsFailure, type AzureDevOpsApi } from './api.js';
+import { referencesIn } from './references.js';
 import { plainText } from './text.js';
 import { AzureTrust, IdentityRefSchema, same } from './trust.js';
 
@@ -65,6 +73,23 @@ const ItemsSchema = z.looseObject({ value: z.array(ItemSchema.nullable()) });
 
 const WiqlSchema = z.looseObject({ workItems: z.array(z.looseObject({ id: z.int() })) });
 
+// A level of the backlog: a higher rank is a higher level (Task 0, then the requirement level, the Feature level, the Epic level).
+const BacklogLevelSchema = z.looseObject({
+	rank: z.number(),
+	workItemTypes: z.array(z.looseObject({ name: z.string() }))
+});
+
+const BacklogConfigurationSchema = z.looseObject({
+	portfolioBacklogs: z.array(BacklogLevelSchema),
+	requirementBacklog: BacklogLevelSchema,
+	taskBacklog: BacklogLevelSchema
+});
+
+// The states of a work item type, each in the category Azure DevOps files it under.
+const StatesSchema = z.looseObject({
+	value: z.array(z.looseObject({ name: z.string(), category: z.string().nullish() }))
+});
+
 const CommentsSchema = z.looseObject({
 	comments: z.array(
 		z.looseObject({
@@ -94,26 +119,31 @@ const tagsOf = (item: Item): string[] =>
 		.filter((t) => t !== '');
 
 // The id a link names, from its address .../_apis/wit/workItems/<id>.
-const linked = (item: Item, rel: string): number[] =>
+const linksWhere = (item: Item, wanted: (rel: string) => boolean): number[] =>
 	(item.relations ?? []).flatMap((r) => {
-		const id = r.rel === rel ? /\/workItems\/(\d+)$/i.exec(r.url)?.[1] : undefined;
+		const id = wanted(r.rel) ? /\/workItems\/(\d+)$/i.exec(r.url)?.[1] : undefined;
 		return id === undefined ? [] : [Number(id)];
 	});
+
+const linked = (item: Item, rel: string): number[] => linksWhere(item, (r) => r === rel);
+
+// How many references are tried for each one asked for, so unreadable ones cost a bounded number of reads.
+const REFERENCE_TRIES = 4;
 
 // A team's process ranks its backlog by one of these; an item no one has ordered has neither.
 const RANKS = ['Microsoft.VSTS.Common.StackRank', 'Microsoft.VSTS.Common.BacklogPriority'];
 
-const rankOf = (item: Item): number => {
+const rankOf = (item: Item): number | undefined => {
 	for (const field of RANKS) {
 		const value = item.fields[field];
 		if (typeof value === 'number') return value;
 	}
-	return Infinity;
+	return undefined;
 };
 
 const quoted = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
-export class AzureBoardsTracker implements Tracker, FeatureWriter {
+export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	private readonly project: string;
 	private readonly trust: AzureTrust;
 
@@ -129,8 +159,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 	}
 
 	private signalsOf(item: Item): Signal[] {
-		const tags = tagsOf(item);
-		return SIGNALS.filter((s) => tags.some((t) => same(t, this.names[s])));
+		return signalsFrom(tagsOf(item), this.names);
 	}
 
 	private body(item: Item): string {
@@ -212,7 +241,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 	async shelf(person: string, max: number): Promise<Shelf> {
 		const items = await this.assignedItems(person, `find the Features assigned to ${person}`, '');
 		const shelved = items
-			.filter((i) => i.fields[CLOSED_DATE] === undefined && this.signalsOf(i).length === 0)
+			.filter(
+				(i) => i.fields[CLOSED_DATE] === undefined && featureSignals(this.signalsOf(i)).length === 0
+			)
 			.map((i) => ({ item: i, updated: text(i.fields[CHANGED_DATE]) }))
 			.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || b.item.id - a.item.id);
 		return {
@@ -225,13 +256,44 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 		};
 	}
 
-	// Every work item of `featureType` assigned to `person`, open or closed, with its fields and links; `more` adds WIQL clauses.
-	private async assignedItems(person: string, what: string, more: string): Promise<Item[]> {
+	// The open work items assigned to `person` that carry the explore Signal and not the working Signal, oldest first. Any type will do: a Feature is explored as any work item is.
+	async explorations(person: string): Promise<WaitingExploration[]> {
+		const items = await this.assignedItems(
+			person,
+			`find the work items to explore, assigned with ${this.names.explore}`,
+			` AND [System.Tags] CONTAINS ${quoted(this.names.explore)}`,
+			false
+		);
+		return oldestFirst(
+			items
+				.filter((i) => {
+					const signals = this.signalsOf(i);
+					return (
+						i.fields[CLOSED_DATE] === undefined &&
+						signals.includes('explore') &&
+						!signals.includes('working')
+					);
+				})
+				.map((i) => ({
+					id: String(i.id),
+					title: text(i.fields['System.Title']),
+					createdAt: text(i.fields['System.CreatedDate'])
+				}))
+		);
+	}
+
+	// Every work item assigned to `person`, open or closed, with its fields and links: of `featureType` unless `onlyFeatures` is false; `more` adds WIQL clauses.
+	private async assignedItems(
+		person: string,
+		what: string,
+		more: string,
+		onlyFeatures = true
+	): Promise<Item[]> {
 		// @Me matches the signed-in person however the directory spells their name
 		const assignee = same(person, await this.me()) ? '@Me' : quoted(person);
 		const query =
 			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
-			` AND [System.WorkItemType] = ${quoted(this.settings.featureType)}` +
+			(onlyFeatures ? ` AND [System.WorkItemType] = ${quoted(this.settings.featureType)}` : '') +
 			` AND [System.AssignedTo] = ${assignee}` +
 			more +
 			' ORDER BY [System.Id]';
@@ -299,7 +361,11 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 
 	async tickets(featureId: ItemId): Promise<Ticket[]> {
 		const order = linked(await this.item(workItem(featureId)), CHILD);
-		const children = await this.items(order, true);
+		return this.ticketsOf(order, await this.items(order, true));
+	}
+
+	// `children` of an item whose child links are `order`, as Tickets: each with its blockers, in the backlog's order.
+	private async ticketsOf(order: readonly number[], children: readonly Item[]): Promise<Ticket[]> {
 		const byId = new Map(children.map((c) => [c.id, c]));
 		const outside = [
 			...new Set(children.flatMap((c) => linked(c, PREDECESSOR)).filter((id) => !byId.has(id)))
@@ -310,12 +376,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 				const found = byId.get(id) ?? others.get(id);
 				return found ? [{ id: String(id), open: found.fields[CLOSED_DATE] === undefined }] : [];
 			});
-		// the backlog's order, and the order of the links where the backlog has none
-		const ranked = children
-			.map((child) => ({ child, rank: rankOf(child), at: order.indexOf(child.id) }))
-			.sort((a, b) => a.rank - b.rank || a.at - b.at)
-			.map((r) => r.child);
-		return ranked.map((child) => ({
+		// the backlog's order, and the order of the links where the backlog has none; the API's reply order is not the links'
+		const linkOrder = order.flatMap((id) => byId.get(id) ?? []);
+		return rankOrder(linkOrder, rankOf).map((child) => ({
 			id: String(child.id),
 			title: text(child.fields['System.Title']),
 			body: this.body(child),
@@ -374,6 +437,39 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 			});
 		}
 		return comments;
+	}
+
+	// The work items the item links to (all but its children, which a Feature has by the dozen) and those its description and comments refer to as `AB#12`, `#12` or a link, each read with its comments: the links first, then the texts, in the order they appear. Only these are read: what they refer to is not followed. A reference Azure DevOps gives no work item for is skipped, and the tries are capped, as anyone may write a thousand references.
+	async referenced(id: ItemId, max: number): Promise<ReferencedItem[]> {
+		const n = workItem(id);
+		const subject = await this.item(n);
+		const texts = [this.body(subject), ...(await this.comments(id)).map((c) => c.body)];
+		const candidates = [
+			...new Set([
+				...linksWhere(subject, (rel) => rel !== CHILD),
+				...texts.flatMap((t) => referencesIn(t, this.api.organization).map(Number))
+			])
+		]
+			.filter((ref) => ref !== n)
+			.slice(0, max * REFERENCE_TRIES);
+		if (candidates.length === 0) return [];
+		const found: ReferencedItem[] = [];
+		// one read for all of them, kept in the order they were referred to: an item Azure DevOps cannot show is left out, and the next takes its place
+		const read = new Map((await this.items(candidates, true)).map((i) => [i.id, i]));
+		for (const item of candidates.flatMap((ref) => read.get(ref) ?? [])) {
+			if (found.length >= max) break;
+			try {
+				found.push({
+					id: String(item.id),
+					title: text(item.fields['System.Title']),
+					body: this.body(item),
+					comments: await this.comments(String(item.id))
+				});
+			} catch {
+				// one whose comments cannot be read is left out too
+			}
+		}
+		return found;
 	}
 
 	trusts(person: string): Promise<boolean> {
@@ -471,6 +567,51 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 		});
 	}
 
+	// Moves the work item to the first state of its own type that Azure DevOps files under Completed, as Closed on Agile and Done on Scrum; Azure DevOps then stamps its Closed Date. One already closed is left as it is, so a person's Removed stays so. Never Removed, which rules an item out.
+	async closeFeature(id: ItemId): Promise<void> {
+		const n = String(workItem(id));
+		const item = await this.item(Number(n));
+		if (item.fields[CLOSED_DATE] !== undefined) return;
+		const type = text(item.fields['System.WorkItemType']);
+		const { value } = await this.api.parse(
+			`read the states of ${type}`,
+			{
+				method: 'GET',
+				url: this.api.at(
+					`${this.project}/_apis/wit/workitemtypes/${encodeURIComponent(type)}/states?${API}`
+				)
+			},
+			StatesSchema
+		);
+		const completed = value.find((s) => s.category === 'Completed');
+		if (completed === undefined) {
+			throw new AzureDevOpsFailure(
+				`The work item type ${type} has no completed state, so work item ${n} is left open.`
+			);
+		}
+		await this.api.call(`set work item ${n} to ${completed.name}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [{ op: 'add', path: '/fields/System.State', value: completed.name }],
+			contentType: 'application/json-patch+json'
+		});
+	}
+
+	// The title and description only, written as Markdown as `create` writes them; the state, the tags and the assignee stay as they are.
+	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
+		const n = String(workItem(id));
+		await this.api.call(`rewrite work item ${n}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [
+				{ op: 'add', path: '/fields/System.Title', value: title },
+				{ op: 'add', path: '/fields/System.Description', value: body },
+				{ op: 'add', path: '/multilineFieldsFormat/System.Description', value: 'Markdown' }
+			],
+			contentType: 'application/json-patch+json'
+		});
+	}
+
 	reference(id: ItemId): TicketReference {
 		return { id, text: `AB#${String(workItem(id))}` };
 	}
@@ -521,5 +662,85 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter {
 			body: [{ op: 'add', path: '/relations/-', value: this.link(PREDECESSOR, blocker) }],
 			contentType: 'application/json-patch+json'
 		});
+	}
+
+	createFeatureUnder(sweep: ItemId, feature: ItemText): Promise<ItemId> {
+		return this.create(this.settings.featureType, feature, [this.link(PARENT, sweep)]);
+	}
+
+	// The work item types one level above `featureType` on the project's backlog: the next level up from the one that holds it. Empty when no level holds `featureType`; a string when it is on the top level.
+	private async sweepTypes(): Promise<string[] | string> {
+		const config = await this.api.parse(
+			`read the backlog levels of ${this.settings.project}`,
+			{ method: 'GET', url: this.api.at(`${this.project}/_apis/work/backlogconfiguration?${API}`) },
+			BacklogConfigurationSchema
+		);
+		const levels = [...config.portfolioBacklogs, config.requirementBacklog, config.taskBacklog];
+		const own = levels.find((l) =>
+			l.workItemTypes.some((t) => same(t.name, this.settings.featureType))
+		);
+		if (own === undefined) {
+			return `${this.settings.featureType}, the work item type of a Feature, is on no level of the backlog of ${this.settings.project}, so Nightjar cannot tell which type is one level above it.`;
+		}
+		const above = levels.filter((l) => l.rank > own.rank).sort((a, b) => a.rank - b.rank)[0];
+		if (above === undefined) {
+			return `${this.settings.featureType}, the work item type of a Feature, is the top level of the backlog of ${this.settings.project}, so no type is one level above it for a Sweep.`;
+		}
+		return above.workItemTypes.map((t) => t.name);
+	}
+
+	// The open Sweeps (docs/adr/0023), oldest first: WIQL finds the open items of the type one level above `featureType` whose description holds `Repos`, and the `**Repos:**` line itself is read from each.
+	async sweeps(): Promise<ItemId[]> {
+		const types = await this.sweepTypes();
+		if (typeof types === 'string') return [];
+		const ids: number[] = [];
+		// the WIQL here joins its clauses by AND only, so each type is asked for alone
+		for (const type of types) {
+			const query =
+				'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
+				` AND [System.WorkItemType] = ${quoted(type)}` +
+				` AND [System.Description] CONTAINS ${quoted('Repos')}` +
+				' ORDER BY [System.Id]';
+			const found = await this.api.parse(
+				`find the ${type} items that are Sweeps`,
+				{
+					method: 'POST',
+					url: this.api.at(`${this.project}/_apis/wit/wiql?${API}`),
+					body: { query }
+				},
+				WiqlSchema
+			);
+			ids.push(...found.workItems.map((w) => w.id));
+		}
+		const items = await this.items(ids, true);
+		return items
+			.filter((i) => i.fields[CLOSED_DATE] === undefined && reposOf(this.body(i)) !== null)
+			.sort((a, b) => a.id - b.id)
+			.map((i) => String(i.id));
+	}
+
+	// A Sweep is an item of the type one level above `featureType` (docs/adr/0023); its children of `featureType` are its Features and the others its Tickets.
+	async sweep(id: ItemId): Promise<Sweep | string> {
+		const item = await this.item(workItem(id));
+		const type = text(item.fields['System.WorkItemType']);
+		const types = await this.sweepTypes();
+		if (typeof types === 'string') return types;
+		if (!types.some((t) => same(t, type))) {
+			return `${this.reference(id).text} is a ${type}; a Sweep is an item of type ${types.join(' or ')}, one level above ${this.settings.featureType}, the type of a Feature.`;
+		}
+		const order = linked(item, CHILD);
+		const children = await this.items(order, true);
+		const isFeature = (c: Item) =>
+			same(text(c.fields['System.WorkItemType']), this.settings.featureType);
+		return {
+			id,
+			title: text(item.fields['System.Title']),
+			body: this.body(item),
+			tickets: await this.ticketsOf(
+				order,
+				children.filter((c) => !isFeature(c))
+			),
+			features: children.filter(isFeature).map((c) => this.toFeature(c))
+		};
 	}
 }

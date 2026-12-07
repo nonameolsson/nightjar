@@ -37,6 +37,8 @@ export function logbookMarks(entries: readonly LogbookEntry[]): Mark[] {
 				return [{ kind: 'paused', at, why: e.why }];
 			case 'handed':
 				return [{ kind: 'handed', at }];
+			case 'stopped':
+				return [{ kind: 'stopped', at }];
 			case 'thrownAway':
 				return e.why === STOPPED_BY_A_PERSON ? [{ kind: 'stopped', at }] : [];
 			case 'feedbackRound':
@@ -94,7 +96,7 @@ export interface StandingInput {
 	readonly held: string | null;
 	// the Signal it carries, as the Tracker read lists it: the Go, needs info or needs a person (both `waiting`), or none
 	readonly signal: 'go' | 'waiting' | null;
-	// true when the Tracker lists it (on the Shelf, the Queue or Waiting on you); false when its lists are whole and it is on none, so it is closed or not the person's; undefined when the page cannot tell
+	// true when the Tracker lists it (on the Shelf, the Queue or Waiting on you); false when its lists are whole and it is on none, so it is closed, not the person's, or keeps a Signal the Shelf leaves out (an open pull request still stands); undefined when the page cannot tell
 	readonly listed: boolean | undefined;
 	readonly history: History;
 	// the pause the run is under; null when it is not paused
@@ -105,6 +107,8 @@ export interface StandingInput {
 	readonly pullWork?: boolean;
 	// the moment the page is drawn, which the 7 days of Merged are counted back from; without it a merged pull request is always recent
 	readonly now?: string;
+	// the Feature is Stranded (`strandedOf`, docs/adr/0024): the run that took it at `startedAt` ended without an outcome, the last thing it recorded being `reason`. It is Waiting on you, whatever else the page knows of it: the Tracker's lists hold it nowhere, or on the Shelf, and its Logbook may show a draft.
+	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 }
 
 // Where the Feature stands, and the facts its card shows.
@@ -120,6 +124,8 @@ export interface StandingAnswer {
 	readonly paused?: { readonly until: string | null };
 	// a person stopped its last build
 	readonly stopped?: true;
+	// the run that took it ended without an outcome; the next run repairs it, or the Go again sends it on
+	readonly stranded?: { readonly startedAt: string; readonly reason: string };
 	// its pull request, and when it opened (merged: when it merged). Its state is `unknown` while the page knows it only from a Logbook, which says a draft opened and nothing after; `closed` on the Shelf, where a closed pull request sends a Feature back
 	readonly pull?: {
 		readonly url: string;
@@ -181,13 +187,19 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 	})();
 	const merged: StandingAnswer = { standing: 'merged', since: pull?.at ?? '', ...pr };
 	if (i.held !== null) return { standing: 'building', since: i.held, ...pr };
-	// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
-	if (i.listed === false) return recentMerge ? merged : null;
+	// a run that took it and ended without an outcome leaves it with the person, though the Tracker lists it on no Standing of its own, or its Logbook shows a draft
+	if (i.stranded !== undefined) return { standing: 'waiting', stranded: i.stranded, ...pr };
 	const notes = {
 		...(last?.kind === 'failed' ? { failed: last.why } : {}),
 		...(last?.kind === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
 		...(last?.kind === 'stopped' ? { stopped: true as const } : {})
 	};
+	if (i.listed === false) {
+		// the lists leave out an open Feature that keeps a Signal other than the Go (the Shelf skips them), and one closed while its pull request stays open; the Code host gives a Feature an open pull request only when it is the person's (pullFacts), so that pull request keeps it on the Board. A Logbook's draft alone, its state unknown, does not.
+		if (pull?.state === 'open') return { standing: 'pull', since: pull.at, ...notes, ...pr };
+		// a merge closes its Feature, so the Tracker's lists hold it nowhere; Merged still shows it
+		return recentMerge ? merged : null;
+	}
 	if (i.signal === 'waiting' || (i.signal === null && last?.kind === 'failed'))
 		return { standing: 'waiting', ...notes, ...pr };
 	if (i.signal === 'go') return { standing: 'queue', ...notes, ...pr };

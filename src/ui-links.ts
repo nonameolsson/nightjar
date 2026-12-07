@@ -1,6 +1,7 @@
 // Where the page sends a click: a Feature or Ticket on the Tracker, the pull requests on the Code host.
 import { loadConfig } from './config.js';
 import { repoFromRemote } from './github/api.js';
+import { html, type Html } from './html.js';
 import { escapeHtml } from './markdown.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { idText } from './view-text.js';
@@ -14,6 +15,8 @@ export interface Links {
 	// the open issues assigned to a person on the Tracker, where its address can say so; else all its issues; null with no Tracker page
 	readonly assigned: (person: string) => string | null;
 	readonly pulls: string | null;
+	// a branch's compare view on the Code host, against `base` (the Code host's own default branch when null); null with no Code host page
+	readonly compare: (branch: string, base: string | null) => string | null;
 	readonly signals: SignalNames;
 }
 
@@ -23,19 +26,29 @@ export const NO_LINKS: Links = {
 	issues: null,
 	assigned: () => null,
 	pulls: null,
+	compare: () => null,
 	signals: DEFAULT_SIGNAL_NAMES
 };
 
 // a link that opens elsewhere, in a new tab that cannot reach back to the page
-export const EXTERNAL = 'target="_blank" rel="noreferrer noopener"';
+export const EXTERNAL = html`target="_blank" rel="noreferrer noopener"`;
+
+// a javascript: link in a pull request url would run on click
+export const safeUrl = (url: string) => /^https?:\/\//.test(url);
+
+// A Feature's Logbook page, its id made safe as one part of the path; `repo` names another repo the person's run builds in, whose Logbook the page reads from that repo's recorded root
+export const featureHref = (id: string, repo?: string) =>
+	escapeHtml(
+		`/features/${encodeURIComponent(id)}${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
+	);
 
 // An id, as a link to its page on the Tracker when the page knows one
-export const idHtml = (id: string, links: Links = NO_LINKS) => {
+export const idHtml = (id: string, links: Links = NO_LINKS): Html => {
 	const text = escapeHtml(idText(id));
 	const href = links.issue(id);
 	return href === null
 		? text
-		: `<a class="ext" href="${escapeHtml(href)}" ${EXTERNAL} title="Open ${text} on ${links.tracker ?? 'the Tracker'}">${text}</a>`;
+		: html`<a class="ext" href="${escapeHtml(href)}" ${EXTERNAL} title="Open ${text} on ${escapeHtml(links.tracker ?? 'the Tracker')}">${text}</a>`;
 };
 
 const part = (text: string) => text.split('/').map(encodeURIComponent).join('/');
@@ -77,11 +90,21 @@ export function linksFor(root: string, origin: string | null): Links {
 	}
 
 	let pulls: string | null = null;
+	let compare: Links['compare'] = () => null;
 	if (codeHost.type === 'github') {
 		const repo = codeHost.repo ?? fromOrigin;
-		if (repo !== null) pulls = `https://github.com/${part(repo)}/pulls`;
-	} else if (codeHost.type === 'azure-devops')
-		pulls = `${azure(codeHost.organization, codeHost.project)}/_git/${part(codeHost.repo)}/pullrequests`;
+		if (repo !== null) {
+			const site = `https://github.com/${part(repo)}`;
+			pulls = `${site}/pulls`;
+			compare = (branch, base) =>
+				`${site}/compare/${base === null ? '' : `${part(base)}...`}${part(branch)}`;
+		}
+	} else if (codeHost.type === 'azure-devops') {
+		const site = `${azure(codeHost.organization, codeHost.project)}/_git/${part(codeHost.repo)}`;
+		pulls = `${site}/pullrequests`;
+		compare = (branch, base) =>
+			`${site}/branchCompare?${base === null ? '' : `baseVersion=GB${encodeURIComponent(base)}&`}targetVersion=GB${encodeURIComponent(branch)}`;
+	}
 
-	return { tracker: name, issue, issues, assigned, pulls, signals: config.signals };
+	return { tracker: name, issue, issues, assigned, pulls, compare, signals: config.signals };
 }

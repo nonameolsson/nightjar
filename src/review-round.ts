@@ -3,7 +3,7 @@ import type { CodingAgent } from './coding-agent.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Declined, Review } from './prompt.js';
-import { modelsOf, type Allowance, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import type { Worktree } from './worktree.js';
@@ -86,7 +86,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			step: 'reviewRound',
 			session: got.sessionId,
 			costUsd: got.costUsd,
-			...modelsOf(got),
+			...sessionFactsOf(got),
 			outcome,
 			...extra
 		});

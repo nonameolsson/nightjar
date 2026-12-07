@@ -16,14 +16,28 @@ From GitHub (`gh api`, see `issue-tracker.md`):
 Only on the person's machine:
 
 - **The Logbook**, `.factory/logbook/<id>.jsonl`: each Session, each gate report a fix round got, each Review's issues, each Signal.
-- **The Session transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
+- **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
 - **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
 
-When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot.
+When the cause is on the machine, ask for the Case file: `nightjar diagnose <id> --out case-file.md` (or **Copy Case file** on the Feature's page in `nightjar ui`). It holds the Logbook, the last gate report, the refused calls, the end of each failed Session, the faults, the cost, the worktree and the branch against `main`, and the Tracker and pull request. Say so, rather than guessing from a screenshot. `nightjar logbook --session <id> --full` shows one Session whole when the Case file cut it. A Session whose summary says a tool or command was denied had it refused by its settings: the `Refused calls` section names the command `allowedCommands` did not allow.
+
+The general playbook (where each command runs, a refused command, a fault, a Stranded Feature, a stale branch, handing a Feature back) is the `/nightjar:diagnose` skill in `plugin/nightjar/skills/diagnose/SKILL.md`. This page keeps what is about Nightjar's own source.
 
 ## Where each command runs
 
 Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). Nightjar's own `setup`, check and `serve` run outside it (`src/check.ts`). A check a Session runs can fail where Nightjar's passes, so "Check red" in the Logbook is Nightjar's own run, and its gate report is the real cause. A "check could not run" comment means the shell found no command or could not start it, which no fix round can mend: look at the worktree (`node_modules`, the Node version), not the code. Before a build or a revisit, Nightjar reruns the repo's `setup` when the worktree was never set up, or when a folder the last setup left (any top-level folder git ignores, such as `node_modules`) is gone, or when a lock file, `.nvmrc` or `mise.toml` changed after it ran (`SETUP_INPUTS` in `src/worktree.ts`), as a merge of `main` that bumped a dependency does (a Conflict fix reruns it after its own merge of the base too, before the check); so a "could not run" check, or a check that refuses a stale `node_modules`, is rarer on a reused worktree now. When that rerun itself fails, the Feature stops with a "the setup command … could not run again" comment (a draft's revisit is left alone) before any Session or check, with the end of the setup's output: read that, and fix the machine or the `setup` command.
+
+## Stopped on a fault
+
+"Stopped on a fault" with a stack trace is Nightjar's own code failing, not the Session's work or the check. The trace names the line in `src/` (`src/cli.ts` turns on source maps); a trace from a release before that names `dist/<file>.js`, whose source is `src/<file>.ts`.
+
+1. Read the trace in `src/` and find which call failed.
+2. A git or shell fault often turns on the person's worktree or repo, which only they can read: give them the command to run in `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>` and ask for its output, rather than settling on a cause from the code alone.
+3. Fix it test-first: a spec that fails with the person's exact message. `src/worktree.spec.ts` runs the worktree over a real git repo.
+
+## A Session's command was refused
+
+The skill says how to read a refused command. In this repo, `CLAUDE.md` names the commands a Session may run and `factory.json`'s `allowedCommands` lists them (`src/settings.ts`, `defaultMode: dontAsk`); `CLAUDE.md` or a Ticket naming a command the list refuses is the cause as often as the list: fix whichever is wrong.
 
 ## What you can't do from a cloud session
 

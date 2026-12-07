@@ -30,8 +30,29 @@ describe('loadPersonConfig', () => {
 		expect(loadPersonConfig({ HOME: dir })).toEqual({
 			dailyUsd: 60,
 			pollSeconds: 120,
-			parallel: 1
+			parallel: 1,
+			stuckMinutes: 10,
+			costlyShare: 0.8
 		});
+	});
+
+	it('gives a Stuck time of 10 minutes and a Costly share of 0.8 when left out, reads others, and refuses the rest naming the field', () => {
+		write(join(dir, '.config'), { stuckMinutes: 3, costlyShare: 0.5 });
+		const person = loadPersonConfig({ HOME: dir });
+		expect(person.stuckMinutes).toBe(3);
+		expect(person.costlyShare).toBe(0.5);
+		write(join(dir, '.config'), { costlyShare: 1 });
+		expect(loadPersonConfig({ HOME: dir }).costlyShare).toBe(1);
+		for (const bad of [0, -5, 'ten']) {
+			write(join(dir, '.config'), { stuckMinutes: bad });
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/stuckMinutes: /);
+		}
+		for (const bad of [0, 1.5, 80]) {
+			write(join(dir, '.config'), { costlyShare: bad });
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/costlyShare: .*at most 1/);
+		}
+		write(join(dir, '.config'), { costlyShare: '80%' });
+		expect(() => loadPersonConfig({ HOME: dir })).toThrow(/costlyShare: /);
 	});
 
 	it('gives 1 Slot when parallel is left out, reads one from 1 to 8, and refuses the rest naming the field', () => {
@@ -51,6 +72,8 @@ describe('loadPersonConfig', () => {
 			dailyUsd: 25,
 			pollSeconds: 120,
 			parallel: 1,
+			stuckMinutes: 10,
+			costlyShare: 0.8,
 			assignee: 'zed'
 		});
 	});
@@ -61,6 +84,8 @@ describe('loadPersonConfig', () => {
 			dailyUsd: 60,
 			pollSeconds: 120,
 			parallel: 1,
+			stuckMinutes: 10,
+			costlyShare: 0.8,
 			profile: 'work'
 		});
 	});
@@ -103,7 +128,9 @@ describe('loadPersonConfig', () => {
 		expect(loadPersonConfig({ HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg') })).toEqual({
 			dailyUsd: 10,
 			pollSeconds: 120,
-			parallel: 1
+			parallel: 1,
+			stuckMinutes: 10,
+			costlyShare: 0.8
 		});
 	});
 

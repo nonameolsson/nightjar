@@ -1,7 +1,7 @@
-// `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir and a fake Tracker, to work on the page without a run.
+// `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir kept per scenario, and a fake Tracker, to work on the page without a run.
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -14,24 +14,33 @@ import type { Entry } from '../src/spend.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
 import { StatusFile } from '../src/status.js';
+import { repoLine, sameRepo } from '../src/repo-line.js';
+import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import { preflightOutOfReachStep, preflightQuestionsStep } from '../src/next-step.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
-import { detailFrom, listsFrom } from '../src/ui-tracker.js';
+import { sweepsReader } from '../src/ui-sweeps.js';
+import { detailFrom, listsFrom, remoteFrom } from '../src/ui-tracker.js';
+import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 
 const SCENARIOS = [
 	'building',
 	'two-builds',
 	'review-round',
 	'conflict-fix',
+	'fleet',
+	'many-repos',
+	'sweep',
 	'idle',
 	'paused',
 	'stopped',
 	'off',
 	'shelf',
-	'preflight-stopped'
+	'preflight-stopped',
+	'long-session',
+	'measures'
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -71,8 +80,23 @@ if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
 	process.exit(code);
 }
 
-const root = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
-mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+// Serving, the mock root is one folder per scenario, kept across restarts so a file added by hand under .factory/logs/ stays: each start empties the rest and writes it again, as the ledger and the Logbook only append. `--get` reads a fresh folder of its own and removes it.
+const kept = get === undefined;
+const root = kept
+	? join(tmpdir(), 'nightjar-ui-dev', scenario)
+	: mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
+const logs = join(root, '.factory', 'logs');
+mkdirSync(logs, { recursive: true });
+// everything but the path down to .factory/logs/
+const empty = (dir: string, keep: string) => {
+	for (const name of readdirSync(dir)) {
+		if (name !== keep) rmSync(join(dir, name), { recursive: true, force: true });
+	}
+};
+if (kept) {
+	empty(root, '.factory');
+	empty(join(root, '.factory'), 'logs');
+}
 // placeholder repo names only: scripts/leak-check.ts rejects a real one
 // two Workflows for the Workflows page (/workflows): one with Steps at both points, the default, and one that writes a note
 writeFileSync(
@@ -159,9 +183,12 @@ const ran = (
 	session: string,
 	costUsd: number,
 	outcome: string,
-	failure?: Entry['failure']
+	failure?: Entry['failure'],
+	axis?: Entry['axis'],
+	refused?: Entry['refused']
 ) =>
 	record(ledger, {
+		...(refused === undefined ? {} : { refused }),
 		models: models(costUsd),
 		at: ago(minutes),
 		repo: 'o/app',
@@ -173,7 +200,8 @@ const ran = (
 		costUsd,
 		outcome,
 		durationMs: 4 * 60_000,
-		...(failure === undefined ? {} : { failure })
+		...(failure === undefined ? {} : { failure }),
+		...(axis === undefined ? {} : { axis })
 	});
 
 // #268 was built before the Logbook and before the ledger named models: a clean build, its Sessions only, and the notes that say so
@@ -189,15 +217,18 @@ ran('270', 47, '1', 'fix', 's-270-1', 0.5, 'round 3 gave up', 'lasting');
 ran('271', 140, '1', 'build', 's-271-1a', 0.3, 'failed: overloaded', 'passing');
 ran('271', 135, '1', 'build', 's-271-1', 1.6, 'built');
 ran('271', 132, '1', 'fix', 's-271-1', 0.5, 'round 1');
-ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built');
+ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built', undefined, undefined, [
+	'Bash: npm test -- src/bulk-form.spec.ts'
+]);
 ran('271', 117, null, 'step', 's-271-polish-1', 0.6, 'Polish: round 1');
 ran('271', 114, null, 'step', 's-271-polish-2', 0.6, 'Polish: round 2');
 ran('271', 110, null, 'review', 's-271-r1', 0.8, 'changes');
 ran('271', 105, null, 'reviewRound', 's-271-rr', 1.1, 'fixed');
 ran('271', 100, null, 'review', 's-271-r2', 0.7, 'approve');
 if (scenario === 'review-round') {
-	// the Review that asked for changes, then the Review round that is running
-	session('272', null, 12, 0.7);
+	// the Review of two axes that asked for changes (Standards found two issues, Spec approved), then the Review round that is running
+	ran('272', 12, null, 'review', 's-272-standards', 0.4, 'changes', undefined, 'standards');
+	ran('272', 11, null, 'review', 's-272-spec', 0.3, 'approve', undefined, 'spec');
 	record(ledger, {
 		at: ago(3),
 		repo: 'o/app',
@@ -261,17 +292,31 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed
-function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
-	const lines = steps.flatMap(([text, command, output = 'ok']) => {
-		const call = { type: 'tool_use', name: 'Bash', input: { command } };
-		const result = { type: 'tool_result', tool_use_id: 't', content: `$ ${command}\n${output}` };
+// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result. A fourth `true` is a call the Session's settings refused, which the closing `result` line lists in `permission_denials`.
+function transcript(id: string, steps: readonly (readonly [string, string, string?, boolean?])[]) {
+	const denials: object[] = [];
+	const lines: object[] = steps.flatMap(([text, command, output = 'ok', refused = false], i) => {
+		const callId = `${id}-t${String(i)}`;
+		const edit = command.startsWith('edit ') ? command.slice(5) : null;
+		const call =
+			edit === null
+				? { type: 'tool_use', id: callId, name: 'Bash', input: { command } }
+				: { type: 'tool_use', id: callId, name: 'Edit', input: { file_path: edit } };
+		if (refused)
+			denials.push({ tool_name: call.name, tool_use_id: callId, tool_input: call.input });
+		const result = {
+			type: 'tool_result',
+			tool_use_id: callId,
+			content: edit === null && !refused ? `$ ${command}\n${output}` : output,
+			is_error: refused || /FAIL|error|fatal/.test(output)
+		};
 		return [
 			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
 			{ type: 'assistant', message: { content: [call] } },
 			{ type: 'user', message: { content: [result] } }
 		];
 	});
+	if (denials.length > 0) lines.push({ type: 'result', permission_denials: denials });
 	const text = lines.map((l) => JSON.stringify(l)).join('\n');
 	writeFileSync(join(root, '.factory', 'logs', `${id}.jsonl`), text);
 }
@@ -290,13 +335,21 @@ transcript('s-271-1', [
 	],
 	[
 		'The page size cut the selection; selecting across pages.',
-		'npm test -- table',
-		' Tests  42 passed'
+		'edit src/table.ts',
+		'The file src/table.ts has been updated.'
 	],
+	['Running the table specs again.', 'npm test -- table', ' Tests  42 passed'],
 	['Committing Ticket 1.', 'git commit -m "Bulk edit: select rows"']
 ]);
+// one call of #271's second Ticket was refused, as `allowedCommands` listed `npm test` alone; its ledger line lists it too
 transcript('s-271-2', [
 	['Adding the bulk edit form.', 'npm run lint'],
+	[
+		'Running the form spec alone.',
+		'npm test -- src/bulk-form.spec.ts',
+		"Claude requested permissions to use Bash, but you haven't granted it yet.",
+		true
+	],
 	['Lint is clean; running the whole suite.', 'npm test', ' Tests  57 passed (57)']
 ]);
 transcript('s-271-polish-1', [
@@ -320,6 +373,27 @@ transcript('s-271-r1', [
 transcript('s-271-rr', [['Adding undo to the bulk edit.', 'npm test', ' Tests  60 passed (60)']]);
 transcript('s-271-r2', [
 	['Undo is in and tested; approving.', 'npm test', ' Tests  60 passed (60)']
+]);
+// #272's Review, one Session for each of its two axes
+transcript('s-272-standards', [
+	[
+		'Reading CODING_STANDARDS.md and the diff against the base branch.',
+		'git diff main...nightjar/272 --stat',
+		' 4 files changed, 96 insertions(+), 3 deletions(-)'
+	],
+	['Two files break the standards; asking for changes.', 'npm test', ' Tests  31 passed (31)']
+]);
+transcript('s-272-spec', [
+	[
+		'Reading the Feature and its Tickets, then the diff.',
+		'git diff main...nightjar/272 --stat',
+		' 4 files changed, 96 insertions(+), 3 deletions(-)'
+	],
+	[
+		'The code does what the Tickets ask, and it is tested; approving.',
+		'npm test',
+		' Tests  31 passed (31)'
+	]
 ]);
 // #262's Session, whose commit failed on the signing agent
 transcript('s-262-1', [
@@ -359,7 +433,13 @@ ran('264', 46, null, 'review', 's-264-r2', 0.6, 'changes');
 const logbook = fileLogbook(root);
 const note = (minutes: number, entry: Decision & Place) =>
 	logbook.write({ at: ago(minutes), feature: '270', ...entry });
-note(56, { kind: 'buildStarted', by: 'go', branch: 'nightjar/270', workflow: null });
+note(56, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/270',
+	base: 'main',
+	workflow: null
+});
 note(56, { kind: 'signal', signal: 'working', on: true });
 note(55, { kind: 'setup', command: 'npm ci', ok: true });
 note(55, { kind: 'ticketStarted', ticket: '1' });
@@ -390,7 +470,13 @@ const entry = (feature: string, minutes: number, e: Decision & Place) =>
 	logbook.write({ at: ago(minutes), feature, ...e });
 
 // #271's Logbook: the hard build, so every kind of entry the page draws shows once
-entry('271', 141, { kind: 'buildStarted', by: 'go', branch: 'nightjar/271', workflow: 'design' });
+entry('271', 141, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/271',
+	base: 'main',
+	workflow: 'design'
+});
 entry('271', 141, { kind: 'preflight', answer: 'buildable' });
 entry('271', 141, { kind: 'setup', command: 'npm ci', ok: true });
 entry('271', 140, { kind: 'ticketStarted', ticket: '1' });
@@ -436,8 +522,12 @@ entry('271', 108, {
 	verdict: 'changes',
 	summary: 'Bulk edit works, but a person cannot undo it.',
 	issues: [
-		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit' },
-		{ file: 'src/bulk-bar.ts', problem: 'the bar does not say how many rows are picked' }
+		{ file: 'src/bulk.ts', line: 58, problem: 'no undo after a bulk edit', fix: 'agent' },
+		{
+			file: 'src/bulk-bar.ts',
+			problem: 'the bar does not say how many rows are picked',
+			fix: 'agent'
+		}
 	],
 	session: 's-271-r1'
 });
@@ -463,6 +553,15 @@ entry('271', 30, {
 	conflicting: ['src/table.ts', 'package-lock.json'],
 	end: 'pushed'
 });
+// a request for changes on the pull request starts a Feedback round, a Build of its own
+entry('271', 21, {
+	kind: 'buildStarted',
+	by: 'feedback',
+	asked: 'r-900',
+	branch: 'nightjar/271',
+	base: 'main',
+	workflow: 'design'
+});
 entry('271', 20, {
 	kind: 'feedbackRound',
 	end: 'answered',
@@ -472,7 +571,13 @@ entry('271', 20, {
 });
 
 // #262's Logbook: the commit failed, so it waits on the person
-entry('262', 31, { kind: 'buildStarted', by: 'go', branch: 'nightjar/262', workflow: null });
+entry('262', 31, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/262',
+	base: 'main',
+	workflow: null
+});
 entry('262', 31, { kind: 'signal', signal: 'working', on: true });
 entry('262', 31, { kind: 'setup', command: 'npm ci', ok: true });
 entry('262', 31, { kind: 'ticketStarted', ticket: '1' });
@@ -495,7 +600,13 @@ entry('262', 26, {
 });
 
 // #264's Logbook: the Review kept asking for changes after its rounds, so a person takes it
-entry('264', 66, { kind: 'buildStarted', by: 'go', branch: 'nightjar/264', workflow: null });
+entry('264', 66, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/264',
+	base: 'main',
+	workflow: null
+});
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: false });
 entry('264', 66, { kind: 'setup', command: 'npm ci', ok: true });
 entry('264', 65, { kind: 'ticketStarted', ticket: '1' });
@@ -514,13 +625,68 @@ entry('264', 45, {
 	verdict: 'changes',
 	summary: 'The state check is in, but the token is still logged.',
 	issues: [
-		{ file: 'src/sso/callback.ts', line: 41, problem: 'the access token is written to the log' }
+		{
+			file: 'src/sso/callback.ts',
+			line: 41,
+			problem: 'the access token is written to the log',
+			fix: 'agent'
+		},
+		{
+			file: 'src/sso/session.ts',
+			problem: 'a session lasts 30 days: keep that, or sign people out sooner?',
+			fix: 'person'
+		}
 	],
 	session: 's-264-r2'
 });
 entry('264', 44, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/305', created: true });
 entry('264', 44, { kind: 'handed', to: 'human', why: 'Its Review still asks for changes.' });
 
+// #280's Logbook: a person stopped its build, so the Fleet has a Build of each state
+ran('280', 9, '1', 'build', 's-280-1', 0.4, 'stopped by a person');
+entry('280', 12, {
+	kind: 'buildStarted',
+	by: 'go',
+	branch: 'nightjar/280',
+	base: 'main',
+	workflow: null
+});
+entry('280', 9, { kind: 'thrownAway', branch: null, why: 'stopped by a person', ticket: '1' });
+// #272's Logbook, in `review-round`: a Review of two axes that asked for changes, so a Review round is running
+if (scenario === 'review-round') {
+	entry('272', 14, { kind: 'buildStarted', by: 'go', branch: 'nightjar/272', workflow: null });
+	entry('272', 13, { kind: 'ticketBuilt', commit: 'a41c0d2', ticket: '1' });
+	entry('272', 12, {
+		kind: 'review',
+		axis: 'standards',
+		verdict: 'changes',
+		summary: 'Two files break the coding standards.',
+		issues: [
+			{
+				file: 'src/export.ts',
+				line: 31,
+				problem: 'the function has two jobs; split it',
+				fix: 'agent',
+				axis: 'standards'
+			},
+			{
+				file: 'src/export.ts',
+				problem: 'a public name the glossary does not know: keep it, or rename it?',
+				fix: 'person',
+				axis: 'standards'
+			}
+		],
+		session: 's-272-standards'
+	});
+	entry('272', 11, {
+		kind: 'review',
+		axis: 'spec',
+		verdict: 'approve',
+		summary: 'The export does what the Tickets ask and is tested.',
+		issues: [],
+		session: 's-272-spec'
+	});
+}
 // The drafts the Code host stand-in holds below, as each Feature's Logbook shows it opened: #268 and #266 merged since this morning, #260 two days ago, and #269 is open with a conflict
 const DAY = 24 * 60;
 entry('268', 70, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/301', created: true });
@@ -726,6 +892,16 @@ tracker
 	.add({ id: '269', title: 'Slack alerts', assignees: ['ann'] });
 if (scenario === 'preflight-stopped')
 	tracker.add({ id: '287', title: 'Export to CSV', assignees: ['ann'] });
+// the Feature a run is building carries the working Signal. In `stopped` its run is gone and nothing took the Signal off, so the page finds it Stranded and shows it in Waiting on you.
+if (
+	scenario === 'building' ||
+	scenario === 'two-builds' ||
+	scenario === 'stopped' ||
+	scenario === 'review-round' ||
+	scenario === 'conflict-fix' ||
+	scenario === 'long-session'
+)
+	tracker.add({ id: '272', title: 'Custom <views>', assignees: ['ann'], signals: ['working'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
 if (scenario === 'shelf') {
 	for (let i = 1; i <= SHELF_MAX + 7; i += 1) {
@@ -739,7 +915,11 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
-	scenario === 'conflict-fix'
+	scenario === 'conflict-fix' ||
+	scenario === 'fleet' ||
+	scenario === 'many-repos' ||
+	scenario === 'sweep' ||
+	scenario === 'long-session'
 ) {
 	const log = (name: string, texts: readonly string[]) =>
 		writeFileSync(
@@ -750,7 +930,7 @@ if (
 				)
 				.join('\n')
 		);
-	// the Session in flight: its text, its tool calls and what they printed
+	// the Session in flight: its text, its Tool calls and what they printed
 	transcript('dev', [
 		['Reading the views list and its spec.', 'cat src/views.ts'],
 		[
@@ -758,7 +938,12 @@ if (
 			'npm test -- views',
 			' FAIL  src/views.spec.ts > lists views by name\n  expected "Mine" before "Team"\n Tests  1 failed | 18 passed'
 		],
-		['Sorting by name, not by date.', 'npm test -- views', ' Tests  19 passed (19)'],
+		[
+			'Sorting by name, not by date.',
+			'edit src/views.ts',
+			'The file src/views.ts has been updated.'
+		],
+		['Running the views specs again.', 'npm test -- views', ' Tests  19 passed (19)'],
 		['The list renders; now the share links.', 'npm run lint', '0 problems']
 	]);
 	transcript('s-272-1', [
@@ -770,10 +955,21 @@ if (
 			'[nightjar/272 a1b2c3d] Custom views: models'
 		]
 	]);
+	// `long-session`: the same two Sessions as Claude Code writes them, the running one and Ticket 1's, ended
+	if (scenario === 'long-session') {
+		writeFileSync(join(logs, 'dev.jsonl'), streamJson('dev', RUNNING, false));
+		writeFileSync(join(logs, 's-272-1.jsonl'), streamJson('s-272-1', FINISHED, true));
+	}
 	// the build in flight writes its Logbook as it goes: open /features/272 to watch it
 	const building = (minutes: number, entry: Decision & Place) =>
 		logbook.write({ at: ago(minutes), feature: '272', ...entry });
-	building(20, { kind: 'buildStarted', by: 'go', branch: 'nightjar/272', workflow: 'default' });
+	building(20, {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'nightjar/272',
+		base: 'main',
+		workflow: 'default'
+	});
 	building(20, { kind: 'signal', signal: 'working', on: true });
 	building(20, { kind: 'preflight', answer: 'buildable' });
 	building(20, { kind: 'setup', command: 'npm ci', ok: true });
@@ -862,6 +1058,266 @@ if (
 	file.doing({ kind: 'off' });
 }
 
+// `many-repos`: the Fleet over several repos. The run's Home repo is this folder; each other repo has a folder of its own with its .factory/, as a run that fetched it leaves, and one is recorded though its folder is gone. Queued Features name their repos in a Repo line, one a repo the run has not fetched yet. `sweep` is the same world with a Sweep over it, drawn as a grid.
+const repos: RecordedRepo[] = [];
+const siblings: string[] = [];
+if (scenario === 'many-repos' || scenario === 'sweep') {
+	const home = 'contoso/Fabrikam/app';
+	const api = 'contoso/Fabrikam/api';
+	const web = 'contoso/Fabrikam/web';
+	const gone = 'contoso/Fabrikam/legacy';
+	const folder = () => {
+		const dir = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-repo-'));
+		siblings.push(dir);
+		mkdirSync(join(dir, '.factory'), { recursive: true });
+		return dir;
+	};
+	// a build that began `minutes` ago in the repo and, with `lasted`, ended in a fault that long after; its Session cost `costUsd`
+	const buildIn = (
+		dir: string,
+		name: string,
+		feature: string,
+		minutes: number,
+		lasted: number | null,
+		costUsd: number
+	) => {
+		const book = fileLogbook(dir);
+		book.write({
+			at: ago(minutes),
+			feature,
+			kind: 'buildStarted',
+			by: 'go',
+			branch: `factory/${feature}`,
+			base: 'main',
+			workflow: null
+		});
+		if (lasted !== null) {
+			book.write({
+				at: ago(minutes - lasted),
+				feature,
+				kind: 'fault',
+				place: 'while building Ticket #1',
+				why: 'the check failed after 3 fix rounds',
+				passing: false
+			});
+		}
+		record(join(dir, '.factory', 'runs.jsonl'), {
+			at: ago(minutes - (lasted ?? 0)),
+			repo: name,
+			feature,
+			ticket: null,
+			branch: `factory/${feature}`,
+			step: 'build',
+			session: `s-${name}-${feature}`,
+			costUsd,
+			outcome: lasted === null ? 'built' : 'failed',
+			durationMs: (lasted ?? 5) * 60_000
+		});
+	};
+	const apiDir = folder();
+	const webDir = folder();
+	const goneDir = folder();
+	rmSync(goneDir, { recursive: true, force: true });
+	buildIn(apiDir, api, '502', 7, null, 0.8);
+	buildIn(apiDir, api, '503', 300, 12, 3.4);
+	buildIn(webDir, web, '504', 180, 25, 5.1);
+	// the api repo's run has a Build in a Slot; the web repo's run is off
+	new StatusFile({
+		path: join(apiDir, '.factory', 'status.json'),
+		spend: fileSpend(join(apiDir, '.factory', 'runs.jsonl')),
+		now: () => new Date(),
+		pid: process.pid,
+		dailyUsd: 8
+	}).doing({
+		kind: 'building',
+		feature: '502',
+		title: 'Rate limit the API',
+		ticket: '1',
+		step: 'build',
+		round: 1,
+		rounds: 3,
+		session: null,
+		startedAt: ago(7),
+		featureStartedAt: ago(7)
+	});
+	tracker
+		.add({
+			id: '505',
+			title: 'Rate limit the web client',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: repoLine(web)
+		})
+		.add({
+			id: '506',
+			title: 'Rate limit the mobile client',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: repoLine('mobile')
+		})
+		.add({
+			id: '507',
+			title: 'Retire the legacy login',
+			assignees: ['ann'],
+			signals: ['go'],
+			body: repoLine(gone)
+		});
+	repos.push(
+		{ name: home, root },
+		{ name: api, root: apiDir },
+		{ name: web, root: webDir },
+		{ name: gone, root: goneDir }
+	);
+}
+
+// `measures`: six months of past Features for the Measures tab, the last 30 days cheaper than the 30 before, each built, reworked, failed, handed back or stopped, its ledger lines and Logbook as a run writes them, and what the Code host said of its draft already in .factory/measures.json, read a minute ago
+// the drafts it opened, which the Code host stand-in holds below
+const pastPulls: { feature: string; title: string; id: number; opened: number; merged?: number }[] =
+	[];
+if (scenario === 'measures') {
+	let seed = 7;
+	// the same history on every start
+	const random = () => {
+		seed = (seed * 16807) % 2147483647;
+		return (seed - 1) / 2147483646;
+	};
+	const chance = (p: number) => random() < p;
+	const between = (low: number, high: number) => low + random() * (high - low);
+	const TITLES = [
+		'Saved views',
+		'Audit export',
+		'Team invites',
+		'Dark charts',
+		'CSV import',
+		'Billing page',
+		'Search filters',
+		'Webhook log',
+		'Bulk archive',
+		'Usage alerts',
+		'API tokens',
+		'Weekly digest'
+	];
+	const REFUSED = [
+		'Bash: curl https://registry.example.com/pkg',
+		'Bash: npm run e2e',
+		'Bash: docker compose up -d',
+		'Bash: git push'
+	];
+	const states: Record<
+		string,
+		{ merged: boolean; mergedAt?: string; commits: { message: string; at: string }[] }
+	> = {};
+	const DAY_MIN = 24 * 60;
+	for (let i = 0; i < 64; i += 1) {
+		const feature = String(100 + i);
+		// more Features lately, none in the last few hours
+		const start = Math.round(DAY_MIN * (2 + 174 * random() ** 1.3));
+		const recent = start < 30 * DAY_MIN;
+		const thrift = recent ? 0.75 : 1;
+		const title = `${TITLES[i % TITLES.length] ?? 'Feature'} ${String(Math.floor(i / TITLES.length) + 1)}`;
+		const branch = `nightjar/${feature}`;
+		let t = start;
+		const line = (
+			step: Entry['step'],
+			costUsd: number,
+			outcome: string,
+			more: Partial<Entry> = {}
+		) => {
+			t -= Math.round(between(4, 14));
+			const usd = Math.round(costUsd * thrift * 100) / 100;
+			record(ledger, {
+				at: ago(t),
+				repo: 'o/app',
+				feature,
+				ticket: step === 'build' || step === 'fix' || step === 'quick' ? '1' : null,
+				branch,
+				step,
+				session: `h-${feature}-${String(t)}`,
+				costUsd: usd,
+				models: models(usd),
+				outcome,
+				durationMs: Math.round(between(2, 12) * 60_000),
+				...more
+			});
+		};
+		const log = (e: Decision & Place) => logbook.write({ at: ago(t), feature, ...e });
+		log({ kind: 'buildStarted', by: 'go', branch, base: 'main', workflow: null });
+		const setupFails = chance(0.03);
+		log({ kind: 'setup', command: 'npm ci', ok: !setupFails });
+		if (setupFails) {
+			log({ kind: 'fault', place: 'in setup', why: 'npm ci exited with 1', passing: false });
+			continue;
+		}
+		const tickets = 1 + Math.floor(random() * 3);
+		for (let k = 0; k < tickets; k += 1) {
+			if (chance(0.06))
+				line('build', between(0.2, 0.5), 'failed: overloaded', { failure: 'passing' });
+			line(
+				'build',
+				between(0.6, 2.4),
+				'built',
+				chance(0.12)
+					? { refused: [REFUSED[Math.floor(random() * REFUSED.length)] ?? 'Bash: npm run e2e'] }
+					: {}
+			);
+			if (chance(0.15)) line('quick', between(0.1, 0.3), 'round 1');
+			if (chance(0.3)) line('fix', between(0.3, 0.9), 'round 1');
+			if (chance(0.08))
+				log({ kind: 'flaky', tests: ['src/sync.spec.ts > retries after a timeout'] });
+		}
+		const end = random();
+		if (end < 0.1) {
+			line('fix', between(0.4, 1), 'round 3 gave up', { failure: 'lasting' });
+			log({ kind: 'handed', to: 'human', why: 'the check stayed red after 3 fix rounds' });
+			continue;
+		}
+		if (end < 0.18) {
+			log({
+				kind: 'fault',
+				place: 'in the build',
+				why: 'git commit failed: the index is locked',
+				passing: false
+			});
+			continue;
+		}
+		if (end < 0.23) {
+			log({ kind: 'stopped' });
+			continue;
+		}
+		line('review', between(0.4, 0.9), chance(0.3) ? 'changes' : 'approve');
+		if (chance(0.25)) line('reviewRound', between(0.6, 1.4), 'fixed');
+		t -= 3;
+		const url = `https://github.com/o/app/pull/${String(500 + i)}`;
+		log({ kind: 'pullOpened', url, created: true });
+		if (chance(0.1)) line('pullChecks', between(0.3, 0.8), 'pushed');
+		if (chance(0.06)) line('conflicts', between(0.3, 0.7), 'pushed');
+		if (chance(0.15)) line('feedback', between(0.5, 1.2), 'answered');
+		if (chance(0.05))
+			log({ kind: 'paused', why: 'Rate limit: the model resets at 4:00 PM', until: ago(t - 60) });
+		const ours = { message: ticketCommitMessage(feature, title, 'Built it.', 'dev'), at: ago(t) };
+		const merges = t > 2 * DAY_MIN && chance(0.85);
+		const mergedAt = t - Math.round(between(3 * 60, 3 * DAY_MIN));
+		states[url] = {
+			merged: merges,
+			...(merges ? { mergedAt: ago(mergedAt) } : {}),
+			commits: chance(recent ? 0.9 : 0.75)
+				? [ours]
+				: [ours, { message: 'Tidy the copy', at: ago(t - 60) }]
+		};
+		pastPulls.push({
+			feature,
+			title,
+			id: 500 + i,
+			opened: t,
+			...(merges ? { merged: mergedAt } : {})
+		});
+	}
+	writeFileSync(
+		join(root, '.factory', 'measures.json'),
+		JSON.stringify({ readAt: ago(1), states }, null, '\t')
+	);
+}
+
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
 const codeHost = new FakeCodeHost();
 codeHost.commitsAt = () => [ticketCommitMessage('277', 'Ticket 277', 'Built it.', 'dev')];
@@ -909,9 +1365,125 @@ await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
 await pull('260', 'Rate limits', 290, 3 * DAY, { mergedMinutes: 2 * DAY });
+for (const p of pastPulls) {
+	await pull(
+		p.feature,
+		p.title,
+		p.id,
+		p.opened,
+		p.merged === undefined ? {} : { mergedMinutes: p.merged }
+	);
+}
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
 
-const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
+// `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
+let sweeps: Parameters<typeof startUi>[0]['sweeps'];
+if (scenario === 'sweep') {
+	const names = {
+		app: 'contoso/Fabrikam/app',
+		api: 'contoso/Fabrikam/api',
+		web: 'contoso/Fabrikam/web',
+		mobile: 'contoso/Fabrikam/mobile',
+		lib: 'contoso/Fabrikam/lib'
+	};
+	const hosts = new Map<string, FakeCodeHost>([
+		[names.app, codeHost],
+		[names.api, new FakeCodeHost()],
+		[names.web, new FakeCodeHost()],
+		[names.mobile, new FakeCodeHost()],
+		[names.lib, new FakeCodeHost()]
+	]);
+	const hostOf = (repo: string): FakeCodeHost => {
+		const found = hosts.get(repo);
+		if (found === undefined) throw new Error(`no Code host for ${repo}`);
+		return found;
+	};
+	const rootOf = (repo: string): string => {
+		const found = repos.find((r) => r.name === repo);
+		if (found === undefined) throw new Error(`no folder for ${repo}`);
+		return found.root;
+	};
+	// a Feature's Build in the repo, begun `minutes` ago, with the draft pull request it opened `opened` minutes ago
+	const built = async (repo: string, feature: string, minutes: number, opened: number | null) => {
+		const book = fileLogbook(rootOf(repo));
+		book.write({
+			at: ago(minutes),
+			feature,
+			kind: 'buildStarted',
+			by: 'go',
+			branch: `factory/${feature}-sweep`,
+			base: 'main',
+			workflow: null
+		});
+		if (opened === null) return null;
+		const pull = await hostOf(repo).createDraft({
+			title: `Feature ${feature}`,
+			head: `factory/${feature}-sweep`,
+			base: 'main',
+			body: `Nightjar built #${feature}.\n\n${featureMarker(feature)}`
+		});
+		book.write({ at: ago(opened), feature, kind: 'pullOpened', url: pull.url, created: true });
+		return pull;
+	};
+	const appPull = await built(names.app, '601', 200, 190);
+	if (appPull !== null) {
+		hostOf(names.app).merge(appPull);
+		hostOf(names.app).setRelease(appPull, 'in release');
+	}
+	const apiPull = await built(names.api, '602', 90, 80);
+	if (apiPull !== null) {
+		hostOf(names.api).setChecks(apiPull, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: 'test', step: 'run', logTail: 'expected 200, got 500' }]
+		});
+		fileLogbook(rootOf(names.api)).write({
+			at: ago(70),
+			feature: '602',
+			kind: 'fault',
+			place: 'while building Ticket #6021',
+			why: 'the check failed after 3 fix rounds',
+			passing: false
+		});
+	}
+	const webPull = await built(names.web, '603', 60, 50);
+	if (webPull !== null) {
+		hostOf(names.web).merge(webPull);
+		hostOf(names.web).setRelease(webPull, 'not yet');
+	}
+	const feature = (id: string, title: string, repo: string) => {
+		tracker.add({ id, title, body: repoLine(repo), children: [`${id}1`] });
+		tracker.add({ id: `${id}1`, title: `Ticket of ${id}` });
+	};
+	tracker.add({
+		id: '600',
+		title: 'Move to the new logger',
+		body: '**Repos:** app, api, mobile, lib\n\nReplace the print calls with the logger.',
+		children: ['6000', '601', '602', '603', '604', '605']
+	});
+	tracker.add({ id: '6000', title: 'Add the logger' });
+	feature('601', 'Move to the new logger: app', names.app);
+	feature('602', 'Move to the new logger: api', names.api);
+	feature('603', 'Move to the new logger: web', names.web);
+	feature('604', 'Move to the new logger: mobile', names.mobile);
+	feature('605', 'Move to the new logger: lib', names.lib);
+	sweeps = sweepsReader({
+		access: {
+			tracker,
+			home: names.app,
+			codeHostOf: (repo) => [...hosts].find(([name]) => sameRepo(name, repo))?.[1]
+		},
+		rootOf: (repo) => repos.find((r) => sameRepo(r.name, repo))?.root ?? null
+	});
+}
+
+const page = () =>
+	Promise.resolve({
+		tracker,
+		codeHost,
+		hosts: { tracker, codeHost },
+		person: 'ann',
+		workflows: []
+	});
 const ui = await startUi({
 	root,
 	// a one-shot read takes any free port, beside a dev server on its own
@@ -919,11 +1491,16 @@ const ui = await startUi({
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
-	feature: detailFrom(page)
+	feature: detailFrom(page),
+	// a Feature's Case file reads the same fake Tracker and Code host
+	remote: remoteFrom(page),
+	repos: () => repos,
+	...(sweeps === undefined ? {} : { sweeps })
 });
 const stop = async (code: number) => {
 	await ui.close();
-	rmSync(root, { recursive: true, force: true });
+	if (!kept) rmSync(root, { recursive: true, force: true });
+	for (const dir of siblings) rmSync(dir, { recursive: true, force: true });
 	process.exit(code);
 };
 

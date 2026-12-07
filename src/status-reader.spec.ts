@@ -252,6 +252,65 @@ describe('readFactory', () => {
 		expect(readFactory(root).stopped).toBe(false);
 	});
 
+	describe('the runs that started and never ended', () => {
+		const logbook = () => fileLogbook(root);
+		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
+		// a run's start: the build begins, then working is put on, naming the process that did it when `pid` is given
+		const took = (feature: string, m: number, pid?: number) => {
+			logbook().write({
+				at: minute(m),
+				feature,
+				kind: 'buildStarted',
+				by: 'go',
+				branch: `nightjar/${feature}`,
+				workflow: null
+			});
+			logbook().write({
+				at: minute(m),
+				feature,
+				kind: 'signal',
+				signal: 'working',
+				on: true,
+				...(pid === undefined ? {} : { pid })
+			});
+		};
+		const letGo = (feature: string, m: number) =>
+			logbook().write({ at: minute(m), feature, kind: 'signal', signal: 'working', on: false });
+
+		it('keeps a run no process holds, with the process its start names and the branch it named', () => {
+			took('1', 1, 4242);
+			const run = readFactory(root, { alive: dead }).unended?.get('1');
+			expect(run).toMatchObject({
+				startedAt: minute(1),
+				endedAt: null,
+				pid: 4242,
+				branch: 'nightjar/1'
+			});
+		});
+
+		it('leaves out a run whose process is alive, and a run that ended', () => {
+			took('1', 1, 4242);
+			took('2', 2, 4343);
+			letGo('2', 5);
+			const alive = (pid: number) => pid === 4242;
+			expect(readFactory(root, { alive }).unended).toBeUndefined();
+			// the same runs, their process gone: only the one that never ended
+			expect([...(readFactory(root, { alive: dead }).unended?.keys() ?? [])]).toEqual(['1']);
+		});
+
+		it("judges a start that names no process by the one status.json names, the run's before it", () => {
+			took('1', 1);
+			status().doing({ kind: 'idle', nextPollAt: at.toISOString() });
+			// status.json's pid is 42
+			expect(readFactory(root, { alive: (pid) => pid === 42 }).unended).toBeUndefined();
+			expect([...(readFactory(root, { alive: dead }).unended?.keys() ?? [])]).toEqual(['1']);
+		});
+
+		it('is empty with no Logbook', () => {
+			expect(readFactory(root, { alive: dead }).unended).toBeUndefined();
+		});
+	});
+
 	it('reads an old status.json that lacks the newer fields', () => {
 		writeFileSync(
 			join(root, '.factory', 'status.json'),
@@ -297,7 +356,7 @@ describe('readFactory', () => {
 		expect(view.featureCostUsd).toBe(4);
 	});
 
-	it('tails the session: assistant text, and each tool call by its command or file, without results', () => {
+	it('tails the session: assistant text, and each Tool call by its command or file, without results', () => {
 		status().doing(building('s1'));
 		log('s1', [
 			{ type: 'system', subtype: 'init' },

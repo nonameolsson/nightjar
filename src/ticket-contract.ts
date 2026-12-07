@@ -4,8 +4,57 @@ const HEADING = /^(#{1,6})\s/;
 const CRITERIA = /^(#{1,6})\s+Acceptance criteria\s*$/i;
 const CHECKBOX = /^\s*[-*]\s+\[[ xX]\]\s+\S/;
 const FENCE = /^\s*(```|~~~)/;
-// the lines the build reads a Ticket's model and effort from (ticketLine in coding-agent.ts)
-const SETTING = /^(?:\*\*)?(Model|Effort):(?:\*\*)?(.*)$/i;
+// the lines the build reads a Ticket's model and effort from (ticketLine), and its Takes
+const SETTING = /^(?:\*\*)?(Model|Effort|Takes):(?:\*\*)?(.*)$/i;
+const TAKES = /^(?:\*\*)?Takes:(?:\*\*)?(.*)$/i;
+const MIN_TAKES = 2;
+const MAX_TAKES = 4;
+
+// what a Takes line must hold, after "its **Takes:** line"
+export const TAKES_RULE =
+	'must be a number from 2 to 4 or 2 to 4 model names, such as `**Takes:** 3` or `**Takes:** opus, sonnet`';
+const TAKES_FAULT = `Its **Takes:** line ${TAKES_RULE}.`;
+
+// How many times a Ticket asks to be built: so many Takes on its own model, or one Take on each model named, in order.
+export type Takes = { readonly count: number } | { readonly models: readonly string[] };
+
+// A Ticket's `**Takes:**` line, the first when there are several: null when there is none, a fault when it is out of the contract.
+export function takesOf(body: string): Takes | { readonly fault: string } | null {
+	const line = body
+		.replace(/\r\n/g, '\n')
+		.split('\n')
+		.map((l) => TAKES.exec(l.trim()))
+		.find((m) => m !== null);
+	if (line === undefined) return null;
+	const value = (line[1] ?? '').trim();
+	const fault = { fault: TAKES_FAULT };
+	if (/^\d+$/.test(value)) {
+		const count = Number(value);
+		return count >= MIN_TAKES && count <= MAX_TAKES ? { count } : fault;
+	}
+	const models = value.split(',').map((m) => m.trim().toLowerCase());
+	const words = models.every((m) => /^\S+$/.test(m) && !/^\d+$/.test(m));
+	return words && models.length >= MIN_TAKES && models.length <= MAX_TAKES ? { models } : fault;
+}
+
+// A Ticket's own `**Model:**` and `**Effort:**` line, its first word lower-cased; none when the line is absent or empty (a value stays on its own line).
+export function ticketLine(body: string, name: string): string | undefined {
+	const match = new RegExp(
+		`^(?:\\*\\*)?${name}:(?:\\*\\*)?[^\\S\\r\\n]*(?!\\*\\*)(\\S+)`,
+		'im'
+	).exec(body);
+	return match?.[1]?.toLowerCase();
+}
+
+// A Ticket's Model and Effort as the build reads them; a key is absent where the Ticket sets none, so the repo's default holds.
+export function ticketSettings(body: string): { model?: string; effort?: string } {
+	const model = ticketLine(body, 'Model');
+	const effort = ticketLine(body, 'Effort');
+	return {
+		...(model === undefined ? {} : { model }),
+		...(effort === undefined ? {} : { effort })
+	};
+}
 
 // Whether the lines hold an "Acceptance criteria" heading with a checklist item under it,
 // before the next heading of its level or above. A code block holds neither.
@@ -44,13 +93,16 @@ export function acceptanceCriteria(body: string): string | null {
 	return under === null ? null : found.join('\n').trim();
 }
 
-// The names of the Model and Effort lines that are there with no value, as "Model".
+// The names of the Model, Effort and Takes lines that are there with no value, as "Model".
 export function emptySettings(lines: readonly string[]): string[] {
 	return lines.flatMap((line) => {
 		const setting = SETTING.exec(line.trim());
 		return setting !== null && (setting[2] ?? '').trim() === '' ? [setting[1] ?? ''] : [];
 	});
 }
+
+// Whether a setting's name, as emptySettings gives it, is the Takes line.
+export const isTakes = (name: string) => name.toLowerCase() === 'takes';
 
 // What a Ticket's body lacks against the contract, each fault worded for a person; none when it holds.
 export function ticketFaults(body: string): string[] {
@@ -61,8 +113,11 @@ export function ticketFaults(body: string): string[] {
 			'It has no "Acceptance criteria" heading with a checklist under it; add the heading with "- [ ]" items.'
 		);
 	}
-	for (const name of emptySettings(lines)) {
+	// an empty Takes line is named by its own fault, which says what it takes
+	for (const name of emptySettings(lines).filter((n) => !isTakes(n))) {
 		faults.push(`Its **${name}:** line has no value; give it one or leave the line out.`);
 	}
+	const takes = takesOf(body);
+	if (takes !== null && 'fault' in takes) faults.push(takes.fault);
 	return faults;
 }

@@ -6,11 +6,13 @@ import {
 	againSentence,
 	buildingSentence,
 	excerptOf,
+	feedbackAnsweredSentence,
 	headline,
 	logbookLine,
 	readAgain,
 	readStatusNote,
 	statusNoteText,
+	strandedSentence,
 	withEarlier,
 	untilText,
 	waitingCommentText,
@@ -154,10 +156,62 @@ describe('buildingSentence', () => {
 		);
 	});
 
+	it('says which Take of a Ticket with a Takes line builds, until it is built', () => {
+		expect(buildingSentence({ ticket, take: { k: 2, of: 3 } })).toBe(
+			'Ticket 3 of 5, take 2 of 3: Share the function'
+		);
+		expect(buildingSentence({ ticket, take: { k: 2, of: 3 }, retry: { attempt: 2, of: 3 } })).toBe(
+			'Ticket 3 of 5, take 2 of 3: Share the function, retrying after a fault (try 2 of 3)'
+		);
+		expect(buildingSentence({ ticket: null, take: { k: 1, of: 2 } })).toBe(
+			'Nightjar is building this issue, take 1 of 2.'
+		);
+		expect(buildingSentence({ ticket, take: { k: 3, of: 3 }, built: true })).toBe(
+			'Ticket 3 of 5 built: Share the function'
+		);
+	});
+
 	it('names no Ticket of a Lone issue', () => {
 		expect(buildingSentence({ ticket: null })).toBe('Nightjar is building this issue.');
 		expect(buildingSentence({ ticket: null, retry: { attempt: 3, of: 3 } })).toBe(
 			'Nightjar is building this issue, retrying after a fault (try 3 of 3).'
+		);
+	});
+
+	it('names the pull request and the replies of a Feedback round, in the plural', () => {
+		expect(buildingSentence({ ticket: null, feedbackRound: { pull: 12, replies: 3 } })).toBe(
+			'Feedback round on #12, answering 3 replies.'
+		);
+	});
+
+	it('says 1 reply of a Feedback round in the singular', () => {
+		expect(buildingSentence({ ticket: null, feedbackRound: { pull: 12, replies: 1 } })).toBe(
+			'Feedback round on #12, answering 1 reply.'
+		);
+	});
+});
+
+describe('feedbackAnsweredSentence', () => {
+	it('says what the round answered when it answered every reply', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 2, left: 0 })).toBe(
+			'Feedback round on #12 answered 2 replies.'
+		);
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, left: 0 })).toBe(
+			'Feedback round on #12 answered 1 reply.'
+		);
+	});
+
+	it('says how many it left unanswered, which the pull request lists', () => {
+		expect(feedbackAnsweredSentence({ pull: 12, answered: 1, left: 2 })).toBe(
+			'Feedback round on #12 answered 1 of 3 replies; 2 left unanswered, listed in the pull request.'
+		);
+	});
+});
+
+describe('strandedSentence', () => {
+	it('says when the run that took the Feature began, in UTC, and that it ended without an outcome', () => {
+		expect(headline('waiting', strandedSentence('2026-12-03T14:14:59.000Z'))).toBe(
+			'**Waiting on you**: the run that took this Feature at 14:14 UTC ended without an outcome.'
 		);
 	});
 });
@@ -269,7 +323,7 @@ describe('waitingCommentText', () => {
 		expect(text).not.toContain('```');
 		expect(text).not.toContain('expected 1 to be 2');
 		expect(text).toContain(
-			'The full report is in the pull request https://example.test/o/app/pull/9, in its “The check fails” section.'
+			'More in the pull request https://example.test/o/app/pull/9, in its “The check fails” section.'
 		);
 	});
 

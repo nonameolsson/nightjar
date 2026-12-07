@@ -1,12 +1,20 @@
 // `doctor` and `init` run their checks and list each failure; a build stops at the first. Each failure says how to fix it.
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { makeAdapters, type Adapters } from './adapters.js';
-import { accountLine, parseAccount, profileEnv } from './account.js';
+import {
+	accountLine,
+	keychainArgs,
+	parseAccount,
+	profileEnv,
+	withKeychainToken
+} from './account.js';
 import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
-import { loadConfig, loadRules, type Config } from './config.js';
+import { checkReviewStandards, loadConfig, loadRules, type Config } from './config.js';
 import { installs } from './install-commands.js';
+import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
 import type { GhRunner } from './github/api.js';
 import { loadPersonConfig, type PersonConfig } from './person-config.js';
@@ -83,7 +91,11 @@ export interface Found {
 	readonly person: PersonConfig;
 	readonly adapters: Adapters;
 	readonly me: string;
-	readonly claude: { readonly version: string; readonly login: string | null };
+	readonly claude: {
+		readonly version: string;
+		readonly login: string | null;
+		readonly env: Env;
+	};
 	readonly signs: 'signs' | 'unsigned';
 	readonly workflowProblems: Readonly<Record<string, string>>;
 	readonly sandbox: SandboxFinding;
@@ -93,9 +105,19 @@ const CLAUDE_INSTALL = 'https://claude.com/claude-code';
 
 const check = checksOver<Found, CheckOptions>();
 
-// the environment of every session, under the profile --profile or config.json names
-const sessionEnv = (o: CheckOptions, person: PersonConfig | undefined) =>
-	profileEnv(o.profile ?? person?.profile, o.env);
+// the environment of every session, under the profile --profile or config.json names; with none, on macOS, the Keychain's token when the environment has none
+async function sessionEnv(o: CheckOptions, person: PersonConfig | undefined, root: string) {
+	const profile = o.profile ?? person?.profile;
+	// a profile drops the token on purpose, and a token could win over the API key a person chose
+	if (profile !== undefined || o.useApiKey || o.os.platform !== 'darwin') {
+		return { env: profileEnv(profile, o.env), fromKeychain: false };
+	}
+	const user = o.env.USER ?? userInfo().username;
+	return withKeychainToken(o.env, async () => {
+		const got = await run('security', keychainArgs(user), root, o.env);
+		return got.ok ? got.out : null;
+	});
+}
 
 async function claudeVersion(root: string, env: Env, useApiKey: boolean) {
 	const got = await run('claude', ['--version'], root, env);
@@ -206,6 +228,7 @@ const factoryCheck = check({
 	unmet: 'needs a git checkout',
 	run: ({ root }) => {
 		const config = loadConfig(root);
+		checkReviewStandards(root, config);
 		return {
 			found: { loaded: { config, rules: loadRules(root, config) } },
 			detail: 'read',
@@ -342,27 +365,47 @@ export const publishCheck = check({
 	}
 });
 
-// a warning only: an install in allowedCommands cannot fetch in a sandbox, but the build still runs
+// warnings only: an install in allowedCommands cannot fetch in a sandbox, and a test runner allowed only as written cannot run one file, but the build still runs
 export const installsCheck = check({
 	name: 'allowedCommands',
 	needs: ['loaded'],
 	unmet: null,
 	run: ({ loaded }) => {
+		const top = loaded.config.allowedCommands;
 		const commandLists = [
-			{ owner: '', commands: loaded.config.allowedCommands },
+			{ owner: '', commands: top, all: top },
 			...Object.entries(loaded.config.workflows ?? {}).map(([name, w]) => ({
 				owner: `Workflow ${name}: `,
-				commands: w.allowedCommands ?? []
+				commands: w.allowedCommands ?? [],
+				// a Step may run the top-level commands too
+				all: [...top, ...(w.allowedCommands ?? [])]
 			}))
 		];
-		const lines = commandLists.flatMap(({ owner, commands }) =>
-			commands.filter(installs).map((command): Line => ({
-				name: 'allowedCommands',
-				status: 'warn',
-				detail: `${owner}"${command}" installs packages, and a Session has no network to fetch them; move it to "setup", which Nightjar runs itself.`,
-				summary: null
-			}))
-		);
+		const warn = (detail: string): Line => ({
+			name: 'allowedCommands',
+			status: 'warn',
+			detail,
+			summary: null
+		});
+		const lines = commandLists.flatMap(({ owner, commands, all }) => [
+			...commands
+				.filter(installs)
+				.map((command) =>
+					warn(
+						`${owner}"${command}" installs packages, and a Session has no network to fetch them; move it to "setup", which Nightjar runs itself.`
+					)
+				),
+			...commands.flatMap((command) => {
+				const wider = narrowRunner(command, all);
+				return wider === null
+					? []
+					: [
+							warn(
+								`${owner}"${command}" runs only as written, so a Session cannot add arguments to it, such as one test file to run; add "${wider}" beside it.`
+							)
+						];
+			})
+		]);
 		return { lines };
 	}
 });
@@ -414,12 +457,12 @@ const claudeCheck = check({
 	name: 'claude',
 	needs: [],
 	run: async ({ root, person }, o) => {
-		const { version, detail, login } = await claudeVersion(
-			root ?? o.cwd,
-			sessionEnv(o, person),
-			o.useApiKey
-		);
-		return { found: { claude: { version, login } }, detail, summary: `claude ${version}` };
+		const folder = root ?? o.cwd;
+		const { env, fromKeychain } = await sessionEnv(o, person, folder);
+		const got = await claudeVersion(folder, env, o.useApiKey);
+		const detail = fromKeychain ? `${got.detail}, token from the Keychain` : got.detail;
+		const { version, login } = got;
+		return { found: { claude: { version, login, env } }, detail, summary: `claude ${version}` };
 	}
 });
 
@@ -675,7 +718,7 @@ export async function checkMachine(o: CheckOptions): Promise<Checked> {
 		return { ...report, ready: null, refusal: failed?.detail ?? 'the checks did not finish' };
 	}
 	const ready: Ready = {
-		env: sessionEnv(o, person),
+		env: claude.env,
 		login: claude.login,
 		root,
 		config: loaded.config,

@@ -1,6 +1,6 @@
 // `nightjar doctor` by its output, over a machine of stand-ins for gh, az and claude.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -148,6 +148,63 @@ describe('nightjar doctor', () => {
 		expect(out).toContain(
 			`  ok    claude: 2.1.314 (Claude Code), ann@x.io, Acme, max plan, claude.ai login, config ${m.env.HOME}/.claude-work`
 		);
+	});
+
+	describe("on macOS, the token in the Keychain item the guide's setup makes", () => {
+		const MAC: Os = { platform: 'darwin', kernel: '' };
+		// a `security` that holds one token, for ann, under the guide's service name
+		const keychain = () => {
+			const path = join(m.base, 'bin', 'security');
+			writeFileSync(
+				path,
+				`#!/bin/bash\necho "$*" >> "${m.base}/security-calls.txt"\n[ "$*" = "find-generic-password -a ann -s claude-code-oauth-token -w" ] && echo kc-tok && exit 0\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`,
+				{ mode: 0o755 }
+			);
+		};
+		const onMac = (over: { env?: Record<string, string>; argv?: string[] } = {}) =>
+			runNightjar(over.argv ?? ['doctor'], {
+				os: MAC,
+				cwd: m.root,
+				env: { ...m.env, USER: 'ann', ...over.env },
+				gh: github.gh
+			});
+		const asked = () => {
+			try {
+				return readFileSync(join(m.base, 'security-calls.txt'), 'utf8');
+			} catch {
+				return '';
+			}
+		};
+
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig(GITHUB);
+			keychain();
+		});
+
+		it('gives the sessions that token when the environment holds none, and says where it came from', async () => {
+			expect(await onMac({ env: { CLAUDE_CONFIG_DIR: '/signed-out' } })).toBe(0);
+			expect(m.calls('claude')).toContain('auth status --json [dir=/signed-out token=kc-tok]');
+			expect(out.join('\n')).toMatch(/ok {4}claude: .*, token from the Keychain/);
+		});
+
+		it('keeps a token the environment already holds, without asking the Keychain', async () => {
+			expect(await onMac({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'env-tok' } })).toBe(0);
+			expect(m.calls('claude')).toContain('token=env-tok');
+			expect(asked()).toBe('');
+		});
+
+		it('leaves the Keychain alone under --profile, whose folder the token would beat', async () => {
+			expect(await onMac({ argv: ['doctor', '--profile', 'work'] })).toBe(0);
+			expect(m.calls('claude')).toContain(`[dir=${m.env.HOME}/.claude-work token=]`);
+			expect(asked()).toBe('');
+		});
+
+		it('goes on with the environment as it is when the Keychain has no such item', async () => {
+			expect(await onMac({ env: { USER: 'bob' } })).toBe(0);
+			expect(m.calls('claude')).toContain('auth status --json [dir= token=]');
+			expect(out.join('\n')).not.toContain('Keychain');
+		});
 	});
 
 	it("takes the profile from the person's config.json when --profile is not given", async () => {
@@ -425,7 +482,8 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 			expect(warned[0], command).toContain('move it to "setup"');
 			m.remove();
 		}
-	});
+		// one machine and one doctor run for each of 17 commands: slow when the specs run side by side
+	}, 300_000);
 
 	it('does not warn on commands that only look alike', async () => {
 		const code = await over([
@@ -442,7 +500,7 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 			'bundle exec rspec'
 		]);
 		expect(code).toBe(0);
-		expect(out.join('\n')).not.toContain('allowedCommands');
+		expect(out.join('\n')).not.toContain('installs packages');
 	});
 
 	it('warns on an install command in a Workflow too, naming the Workflow', async () => {
@@ -454,6 +512,30 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 		};
 		expect(await over(['make check'], { workflows })).toBe(0);
 		expect(out.join('\n')).toMatch(/warn {2}allowedCommands: .*Workflow quick.*"npm ci"/);
+	});
+	it('warns on a test runner allowed only as written, naming the pattern to add', async () => {
+		expect(await over(['make check', 'npm test'])).toBe(0);
+		expect(err).toEqual([]);
+		const warned = out.filter((line) => line.startsWith('  warn  allowedCommands: '));
+		expect(warned).toEqual([
+			'  warn  allowedCommands: "npm test" runs only as written, so a Session cannot add arguments to it, such as one test file to run; add "npm test -- *" beside it.'
+		]);
+	});
+
+	it('does not warn on a test runner a wider pattern beside it lets take arguments', async () => {
+		expect(await over(['make check', 'npm test', 'npm test -- *'])).toBe(0);
+		expect(out.join('\n')).not.toContain('allowedCommands');
+	});
+
+	it("takes a Workflow's test runner as widened by a top-level pattern", async () => {
+		const workflows = {
+			quick: {
+				allowedCommands: ['pytest'],
+				steps: [{ name: 'tidy', prompt: 'tidy up', point: 'afterAllTickets' }]
+			}
+		};
+		expect(await over(['pytest *'], { workflows })).toBe(0);
+		expect(out.join('\n')).not.toContain('allowedCommands');
 	});
 });
 
@@ -795,6 +877,19 @@ describe('nightjar doctor over Workflows', () => {
 		expect(Object.keys(checked.ready?.workflowProblems ?? {})).toEqual(['mixed']);
 	});
 
+	it('finds nothing wrong with the docs Workflow Nightjar ships, as a repo copies it', async () => {
+		m = machine();
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		m.writeConfig({ ...GITHUB, workflows: { docs } });
+		expect(await start()).toBe(0);
+		expect(out).toContain('  ok    Workflow docs: 2 Steps');
+		expect(err.join('\n')).not.toMatch(/Workflow docs/);
+		// no skill named, so no headless claude session to list skills
+		expect(m.calls('claude')).not.toMatch(/^-p /m);
+	});
+
 	it('does not start a claude session when no Step names a skill', async () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, workflows: { quick: WORKFLOWS.quick } });
@@ -1032,5 +1127,59 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		const adapters = { tracker, codeHost: host } as unknown as Adapters;
 		await dryRunReady({ adapters, assignee: 'ann', config });
 		expect(out).toEqual([`nightjar: would resolve conflicts on #20 Done 20, on ${pull.url}`]);
+	});
+});
+
+describe('nightjar doctor and Explorations', () => {
+	const ready = (tracker: Adapters['tracker']) => {
+		m = machine();
+		m.writeConfig(GITHUB);
+		return {
+			adapters: { tracker, codeHost: new FakeCodeHost() } as unknown as Adapters,
+			assignee: 'ann',
+			config: loadConfig(m.root)
+		};
+	};
+
+	it('lists the Explorations it would run, oldest first, and runs none', async () => {
+		const tracker = new FakeTracker('ann');
+		tracker.add({
+			id: '10',
+			title: 'Slow page',
+			assignees: ['ann'],
+			signals: ['explore'],
+			at: '2026-10-30T09:00:00.000Z'
+		});
+		tracker.add({
+			id: '11',
+			title: 'Flaky test',
+			assignees: ['ann'],
+			signals: ['explore'],
+			at: '2026-10-30T08:00:00.000Z'
+		});
+		// being explored by another run, or someone else's
+		tracker.add({ id: '12', title: 'Busy', assignees: ['ann'], signals: ['explore', 'working'] });
+		tracker.add({ id: '13', title: 'Theirs', assignees: ['bob'], signals: ['explore'] });
+		await dryRunReady(ready(tracker));
+		expect(out).toEqual([
+			'nightjar: would explore #11 Flaky test',
+			'nightjar: would explore #10 Slow page'
+		]);
+		expect(tracker.signalsOf('10')).toEqual(['explore']);
+		expect(tracker.said('10')).toEqual([]);
+	});
+
+	it('says explore: not supported for a Tracker without explorations, and still lists the Features', async () => {
+		const tracker = new FakeTracker('ann');
+		tracker.add({ id: '1', title: 'One', assignees: ['ann'], signals: ['go'], children: ['2'] });
+		tracker.add({ id: '2', title: 'Ticket' });
+		const { explorations: _gone, ...older } = tracker;
+		await dryRunReady(ready(older));
+		expect(out).toEqual(['nightjar: would build #1 One', 'nightjar: explore: not supported']);
+	});
+
+	it('says nothing of Explorations for a Tracker that finds none', async () => {
+		await dryRunReady(ready(new FakeTracker('ann')));
+		expect(out.join('\n')).not.toContain('explore');
 	});
 });

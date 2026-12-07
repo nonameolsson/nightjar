@@ -1,8 +1,8 @@
 // What the Azure Boards Tracker does beyond the contract, over a fake Azure DevOps.
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
-import { AzureDevOpsApi } from './api.js';
-import { FakeAzureDevOps } from './fake-azure-devops.js';
+import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
+import { FakeAzureDevOps, type FakeProcess } from './fake-azure-devops.js';
 import { AzureBoardsTracker } from './tracker.js';
 
 const ANN = 'ann@contoso.com';
@@ -205,4 +205,300 @@ describe('AzureBoardsTracker', () => {
 			]);
 		}
 	);
+
+	it('breaks rank ties by link order when the API answers the children in another order', async () => {
+		const { ado, tracker } = setUp();
+		ado.replyById = true;
+		const field = 'Microsoft.VSTS.Common.StackRank';
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		const unrankedB = ado.workItem({ type: 'Task', title: 'Unranked B' });
+		const tiedB = ado.workItem({ type: 'Task', title: 'Tied B', rank: { field, value: 1000 } });
+		const unrankedA = ado.workItem({ type: 'Task', title: 'Unranked A' });
+		const tiedA = ado.workItem({ type: 'Task', title: 'Tied A', rank: { field, value: 1000 } });
+		for (const child of [tiedA, unrankedA, tiedB, unrankedB]) ado.addChild(feature, child);
+		expect((await tracker.tickets(String(feature))).map((t) => t.title)).toEqual([
+			'Tied A',
+			'Tied B',
+			'Unranked A',
+			'Unranked B'
+		]);
+	});
+
+	it('lists the open Sweeps for the Fleet: items one level above the Feature type that carry a Repos line', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', ANN);
+		const tracker = new AzureBoardsTracker(
+			new AzureDevOpsApi('contoso', ado.signIn(), ado.request),
+			{ project: 'Fabrikam', featureType: 'Feature' },
+			DEFAULT_SIGNAL_NAMES
+		);
+		const first = ado.workItem({ type: 'Epic', title: 'One', description: '**Repos:** app, api' });
+		const second = ado.workItem({
+			type: 'Epic',
+			title: 'Two',
+			description: 'Rename.\n\n**Repos:** web'
+		});
+		// the word alone is no Repos line, a closed Sweep is not shown, and a Feature is not one level above itself
+		ado.workItem({ type: 'Epic', title: 'No line', description: 'The Repos are many.' });
+		ado.workItem({ type: 'Epic', title: 'Done', description: '**Repos:** app', closed: true });
+		ado.workItem({ type: 'Feature', title: 'A Feature', description: '**Repos:** app' });
+		expect(await tracker.sweeps()).toEqual([String(first), String(second)]);
+	});
+
+	describe('closeFeature', () => {
+		const stateOfAfterClosing = async (
+			process: FakeProcess,
+			type: string
+		): Promise<[string | undefined, boolean]> => {
+			const { ado, tracker } = setUp();
+			ado.process = process;
+			const id = ado.workItem({ type, title: 'Base is red', state: 'New' });
+			await tracker.closeFeature(String(id));
+			return [ado.stateOf(id), ado.isClosed(id)];
+		};
+
+		it("moves the work item to its type's completed state, and Azure DevOps stamps it closed", async () => {
+			expect(await stateOfAfterClosing({ system: 'Agile' }, 'Feature')).toEqual(['Closed', true]);
+			expect(await stateOfAfterClosing({ system: 'Scrum' }, 'Feature')).toEqual(['Done', true]);
+			expect(await stateOfAfterClosing({ system: 'Scrum' }, 'Product Backlog Item')).toEqual([
+				'Done',
+				true
+			]);
+			expect(await stateOfAfterClosing({ system: 'CMMI' }, 'Requirement')).toEqual([
+				'Closed',
+				true
+			]);
+			expect(await stateOfAfterClosing({ system: 'Basic' }, 'Issue')).toEqual(['Done', true]);
+			expect(
+				await stateOfAfterClosing({ inherited: 'Fabrikam', from: 'Scrum' }, 'Feature')
+			).toEqual(['Done', true]);
+		});
+
+		it('reads the completed state from the work item type, the one whose category is Completed', async () => {
+			const { ado, tracker } = setUp();
+			ado.setStates('Feature', [
+				{ name: 'Proposed', category: 'Proposed' },
+				{ name: 'Shipped', category: 'Completed' },
+				{ name: 'Cut', category: 'Removed' }
+			]);
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			await tracker.closeFeature(String(id));
+			expect(ado.stateOf(id)).toBe('Shipped');
+			// it is never moved to Removed, which rules the item out
+			expect(ado.asked.map((c) => [c.method, c.body])).toContainEqual([
+				'PATCH',
+				[{ op: 'add', path: '/fields/System.State', value: 'Shipped' }]
+			]);
+		});
+
+		it('changes nothing else on the work item and nothing on any other', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({
+				type: 'Feature',
+				title: 'Base is red',
+				assignedTo: ANN,
+				tags: ['someday']
+			});
+			const other = ado.workItem({ type: 'Feature', title: 'Another' });
+			await tracker.closeFeature(String(id));
+			expect(ado.tagsOf(id)).toEqual(['someday']);
+			expect(ado.stateOf(other)).toBe('New');
+			expect(ado.isClosed(other)).toBe(false);
+		});
+
+		it('leaves a work item already in a closed state as it is, and sends no change', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Done', state: 'Removed', closed: true });
+			await tracker.closeFeature(String(id));
+			expect(ado.stateOf(id)).toBe('Removed');
+			expect(ado.asked.filter((c) => c.method === 'PATCH')).toEqual([]);
+		});
+
+		it('is a fault, naming the type, when the type has no completed state', async () => {
+			const { ado, tracker } = setUp();
+			ado.setStates('Feature', [{ name: 'New', category: 'Proposed' }]);
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			await expect(tracker.closeFeature(String(id))).rejects.toThrow(
+				/Feature has no completed state/
+			);
+			expect(ado.stateOf(id)).toBe('New');
+		});
+
+		it('is a fault, naming the work item, when Azure DevOps refuses the change', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			ado.failNext(/workitems\/1\?/, 403);
+			const closing = tracker.closeFeature(String(id));
+			await expect(closing).rejects.toThrow(AzureDevOpsFailure);
+			await expect(closing).rejects.toThrow(/set work item 1 to Closed/);
+			expect(ado.isClosed(id)).toBe(false);
+		});
+
+		it('refuses an id that is no work item number', async () => {
+			const { tracker } = setUp();
+			await expect(tracker.closeFeature('PROJ-1')).rejects.toThrow(AzureDevOpsFailure);
+		});
+	});
+	describe('rewriteFeature', () => {
+		it('rewrites the title and description as Markdown, and leaves the state, tags, assignee and every other work item as they are', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({
+				type: 'Feature',
+				title: 'Base is red',
+				description: 'old',
+				assignedTo: ANN,
+				tags: ['someday']
+			});
+			const other = ado.workItem({ type: 'Feature', title: 'Another', description: 'same' });
+			await tracker.rewriteFeature(String(id), { title: 'Base is green', body: 'new **body**' });
+			expect(await tracker.feature(String(id))).toMatchObject({
+				title: 'Base is green',
+				body: 'new **body**'
+			});
+			expect(ado.tagsOf(id)).toEqual(['someday']);
+			expect(ado.stateOf(id)).toBe('New');
+			expect(await tracker.feature(String(other))).toMatchObject({
+				title: 'Another',
+				body: 'same'
+			});
+		});
+
+		it('is a fault, naming the work item, when Azure DevOps refuses the change, and refuses an id that is no work item number', async () => {
+			const { ado, tracker } = setUp();
+			const id = ado.workItem({ type: 'Feature', title: 'Base is red' });
+			ado.failNext(/workitems\/1\?/, 403);
+			await expect(tracker.rewriteFeature(String(id), { title: 't', body: 'b' })).rejects.toThrow(
+				/rewrite work item 1/
+			);
+			await expect(tracker.rewriteFeature('PROJ-1', { title: 't', body: 'b' })).rejects.toThrow(
+				AzureDevOpsFailure
+			);
+		});
+	});
+});
+
+describe('AzureBoardsTracker explorations', () => {
+	it('shows the explore Signal as a tag, set and cleared as the other Signals are', async () => {
+		const { ado, tracker } = setUp();
+		const bug = ado.workItem({ type: 'Bug', title: 'Slow', assignedTo: ANN, tags: ['perf'] });
+		await tracker.addSignal(String(bug), 'explore');
+		expect(ado.tagsOf(bug)).toEqual(['perf', DEFAULT_SIGNAL_NAMES.explore]);
+		expect((await tracker.standing(String(bug))).signals).toEqual(['explore']);
+		await tracker.removeSignal(String(bug), 'explore');
+		expect(ado.tagsOf(bug)).toEqual(['perf']);
+	});
+
+	it('explores a work item of any type, not only the type that plays the Feature', async () => {
+		const { ado, tracker } = setUp();
+		const tagged = { assignedTo: ANN, tags: [DEFAULT_SIGNAL_NAMES.explore] };
+		const bug = ado.workItem({ type: 'Bug', title: 'A bug', ...tagged });
+		const task = ado.workItem({ type: 'Task', title: 'A task', ...tagged });
+		const pbi = ado.workItem({ type: 'Product Backlog Item', title: 'A PBI', ...tagged });
+		expect((await tracker.explorations(ANN)).map((e) => e.id)).toEqual(
+			[bug, task, pbi].map(String)
+		);
+	});
+
+	it('asks for the assigned items that carry the tag the name in factory.json gives', async () => {
+		const { ado, tracker } = setUp();
+		await tracker.explorations(ANN);
+		const query = JSON.stringify(ado.asked.at(-1)?.body);
+		expect(query).toContain(`[System.Tags] CONTAINS '${DEFAULT_SIGNAL_NAMES.explore}'`);
+		expect(query).toContain('[System.AssignedTo] = @Me');
+		expect(query).not.toContain('WorkItemType');
+	});
+
+	it('gives each its id, title and creation time, with the oldest first', async () => {
+		const { ado, tracker } = setUp();
+		const tagged = { type: 'Bug', assignedTo: ANN, tags: [DEFAULT_SIGNAL_NAMES.explore] };
+		const first = ado.workItem({ ...tagged, title: 'First' });
+		const second = ado.workItem({ ...tagged, title: 'Second' });
+		const found = await tracker.explorations(ANN);
+		expect(found.map(({ id, title }) => ({ id, title }))).toEqual([
+			{ id: String(first), title: 'First' },
+			{ id: String(second), title: 'Second' }
+		]);
+		expect(found.every((e) => !Number.isNaN(Date.parse(e.createdAt)))).toBe(true);
+	});
+});
+
+describe('AzureBoardsTracker referenced', () => {
+	const EDIT = 'https://dev.azure.com/contoso/Fabrikam/_workitems/edit';
+
+	// work item 1 is the subject, with the description given; items 2 to 7 follow
+	function world(subject: string) {
+		const { ado, tracker } = setUp();
+		ado.workItem({ type: 'Bug', title: 'Subject', description: subject });
+		for (let n = 2; n <= 7; n += 1) {
+			ado.workItem({ type: 'Bug', title: `Item ${String(n)}`, description: `Body ${String(n)}` });
+		}
+		// the ids of the work items read, in one call or more
+		const read = () =>
+			ado.asked.flatMap((c) => {
+				const ids = /\/workitems\?ids=([\d,]+)/i.exec(c.url)?.[1];
+				return ids === undefined ? [] : ids.split(',').map(Number);
+			});
+		return { ado, tracker, read };
+	}
+
+	it('reads each work item the description names, as AB#N, #N or a link of this organization', async () => {
+		const { tracker } = world(
+			`See AB#2, #3, ${EDIT}/4 and https://dev.azure.com/other/Fabrikam/_workitems/edit/5.`
+		);
+		expect((await tracker.referenced('1', 5)).map((r) => r.id)).toEqual(['2', '3', '4']);
+	});
+
+	it('reads a mention in a comment the web editor wrote as HTML', async () => {
+		const { ado, tracker } = world('Nothing here.');
+		ado.say(1, ANN, `<div>See <a href="${EDIT}/3" data-vss-mention="version:2.0,3">#3</a>.</div>`, {
+			html: true
+		});
+		expect((await tracker.referenced('1', 5)).map((r) => r.id)).toEqual(['3']);
+	});
+
+	it("reads the work items it links to, but not its children, before the texts' references", async () => {
+		const { ado, tracker } = world('Mentions #7.');
+		ado.relate(1, 4);
+		ado.addChild(1, 2);
+		ado.precede(3, 1);
+		ado.say(1, ANN, 'Also #5.');
+		expect((await tracker.referenced('1', 5)).map((r) => r.id)).toEqual(['4', '3', '7', '5']);
+	});
+
+	it('gives each its title, description and every comment, trusted or not', async () => {
+		const { ado, tracker } = world('See #2.');
+		ado.say(2, ANN, 'First.');
+		ado.say(2, 'stranger@contoso.com', 'Second.');
+		const [got] = await tracker.referenced('1', 5);
+		expect([got?.id, got?.title, got?.body]).toEqual(['2', 'Item 2', 'Body 2']);
+		expect(got?.comments.map((c) => [c.author, c.body, c.trusted])).toEqual([
+			[ANN, 'First.', true],
+			['stranger@contoso.com', 'Second.', false]
+		]);
+	});
+
+	it('reads at most as many as asked for, and follows no reference of what it reads', async () => {
+		const { ado, tracker } = world('See #2 #3 #4 #5 #6 #7.');
+		ado.say(2, ANN, 'Also #1 and #7.');
+		expect((await tracker.referenced('1', 2)).map((r) => r.id)).toEqual(['2', '3']);
+	});
+
+	it('skips a reference Azure DevOps gives no work item for, and reads the next in its place', async () => {
+		const { tracker } = world('See #99, #2 and #3.');
+		expect((await tracker.referenced('1', 2)).map((r) => r.id)).toEqual(['2', '3']);
+	});
+
+	it('tries only a few unreadable references for each one asked for', async () => {
+		const missing = Array.from({ length: 30 }, (_, i) => `#${String(100 + i)}`).join(' ');
+		const { tracker, read } = world(`${missing} #2`);
+		expect(await tracker.referenced('1', 2)).toEqual([]);
+		// the subject, then 2 * 4 tries
+		expect(read()).toHaveLength(1 + 8);
+	});
+
+	it('gives nothing for a work item that refers to nothing, and fails for one it cannot read', async () => {
+		const { tracker } = world('Nothing to see.');
+		expect(await tracker.referenced('1', 5)).toEqual([]);
+		await expect(tracker.referenced('77', 5)).rejects.toThrow();
+		await expect(tracker.referenced('PROJ-1', 5)).rejects.toThrow();
+	});
 });

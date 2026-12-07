@@ -1,6 +1,6 @@
 // The Code host contract (docs/adr/0001): what every Code host Adapter must do, fake, built in or a repo's own.
 import assert from 'node:assert/strict';
-import type { CodeHost, Pull, PullChecks } from '../code-host.js';
+import type { CodeHost, CommitCheckState, Pull, PullChecks } from '../code-host.js';
 import type { ContractCase } from './case.js';
 
 // A pull request as the host shows it to a person.
@@ -130,6 +130,8 @@ export interface DraftsWorld {
 	readonly fork?: (pull: Pull) => Promise<void>;
 	// a person merges it, which closes it; the pullState suite needs it
 	readonly merge?: (pull: Pull) => Promise<void>;
+	// the Code host's own checks on a commit reach `state`, as `commitChecks` reads them; the commitChecks suite needs it
+	readonly commitChecks?: (commit: string, state: CommitCheckState) => Promise<void>;
 }
 
 // Makes a Code host with an empty repo that has only its base branch.

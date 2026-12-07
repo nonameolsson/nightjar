@@ -22,6 +22,12 @@ function decoded(part: string): string {
 	}
 }
 
+// The remote of `repo`, another repo of the project `url` is a remote of, in the same form, so git reaches it with the login that reaches `url`; null when `url` is no Azure Repos remote.
+export function siblingRemote(url: string, repo: string): string | null {
+	if (azureRepoFromRemote(url) === null) return null;
+	return url.trim().replace(/[^/]+\/?$/, encodeURIComponent(repo));
+}
+
 export function azureRepoFromRemote(url: string): AzureRepo | null {
 	for (const form of FORMS) {
 		const match = form.exec(url.trim());

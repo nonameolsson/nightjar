@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # update-impeccable starts it on its branch, whose push starts nothing by itself
+  workflow_dispatch:
 
 permissions:
   contents: read

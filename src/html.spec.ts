@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { escape, html, joinHtml, trusted, type Html } from './html.js';
+
+describe('html', () => {
+	it('joins its parts as a template literal does, a number as its digits', () => {
+		const name = escape('Saved filters');
+		expect(html`<b>${name}</b> ${3}`).toBe('<b>Saved filters</b> 3');
+		expect(html`<i>${''}</i>`).toBe('<i></i>');
+		expect(html``).toBe('');
+	});
+
+	it('joins an array with nothing between its items, at any depth', () => {
+		const items = ['a', 'b'].map((t) => html`<li>${escape(t)}</li>`);
+		expect(html`<ul>${items}</ul>`).toBe('<ul><li>a</li><li>b</li></ul>');
+		expect(html`${[html`x`, [html`y`, [3]]]}`).toBe('xy3');
+	});
+
+	it('takes no text: a string from outside the program is a type error until escaped or named as markup', () => {
+		const title: string = 'CSV <export>';
+		// @ts-expect-error -- text must go through escape
+		const unsafe = html`<b>${title}</b>`;
+		expect(unsafe).toBe('<b>CSV <export></b>');
+		expect(html`<b>${escape(title)}</b>`).toBe('<b>CSV &#60;export&#62;</b>');
+		expect(html`<i>${trusted('<svg/>')}</i>`).toBe('<i><svg/></i>');
+	});
+
+	it('takes a string the program wrote itself: a literal, or a union of literals such as a class name', () => {
+		const state = ['pull', 'merged'][0] === 'pull' ? 'pull' : 'merged';
+		expect(html`<p class="${state}">${'<b>no spec</b>'}</p>`).toBe(
+			'<p class="pull"><b>no spec</b></p>'
+		);
+		const missing: { maybe?: Html } = {};
+		// @ts-expect-error -- nothing is not markup: say what goes there instead
+		expect(html`${missing.maybe}`).toBe('undefined');
+	});
+
+	it('is a string at run time, so it goes wherever a string goes', () => {
+		const h: Html = html`<p>${escape('a & b')}</p>`;
+		const s: string = h;
+		expect(typeof h).toBe('string');
+		expect(s.length).toBe(16);
+	});
+});
+
+describe('escape', () => {
+	it('writes each character that could open a tag, end an attribute or start an entity as a reference', () => {
+		expect(escape(`<a href="x" title='y'>&</a>`)).toBe(
+			'&#60;a href=&#34;x&#34; title=&#39;y&#39;&#62;&#38;&#60;/a&#62;'
+		);
+		expect(escape('plain text')).toBe('plain text');
+	});
+	it('takes no markup, so nothing is escaped twice', () => {
+		const time = html`<time>07:40</time>`;
+		// @ts-expect-error -- markup is not text: it would show its tags
+		expect(escape(time)).toBe('&#60;time&#62;07:40&#60;/time&#62;');
+	});
+});
+
+describe('joinHtml', () => {
+	it('joins markup with markup between', () => {
+		expect(joinHtml([html`<b>1</b>`, html`<b>2</b>`], html`<br>`)).toBe('<b>1</b><br><b>2</b>');
+		expect(joinHtml([html`a`, html`b`])).toBe('ab');
+		expect(joinHtml([])).toBe('');
+	});
+});

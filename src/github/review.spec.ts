@@ -1,5 +1,6 @@
 // The GitHub Code host's postReview, over the fake GitHub; the reviewThreads contract holds what every Code host keeps.
 import { describe, expect, it } from 'vitest';
+import type { Review } from '../code-host.js';
 import { FOOTER } from '../footer.js';
 import type { Run } from '../git.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
@@ -9,12 +10,12 @@ import { FakeGitHub } from './fake-github.js';
 
 const noGit: GitRunner = () => Promise.resolve(failed('no git here'));
 
-const REVIEW = {
-	verdict: 'changes' as const,
+const REVIEW: Review = {
+	verdict: 'changes',
 	summary: 'One bug.',
 	issues: [
-		{ file: 'src/a.ts', line: 2, problem: 'Escape it.' },
-		{ file: 'src/a.ts', line: 9, problem: 'Off the diff.' }
+		{ file: 'src/a.ts', line: 2, problem: 'Escape it.', fix: 'agent' },
+		{ file: 'src/a.ts', line: 9, problem: 'Off the diff.', fix: 'agent' }
 	]
 };
 
@@ -53,7 +54,12 @@ describe('GitHubCodeHost postReview', () => {
 		const host = new GitHubCodeHost('o/r', github.gh, noGit);
 		const pull = await host.createDraft(DRAFT);
 		github.files(pull.id, [{ path: 'src/a.ts', hunks: [{ from: 1, to: 3 }] }]);
-		const issues = [1, 2, 3].map((line) => ({ file: 'src/a.ts', line, problem: 'Here.' }));
+		const issues = [1, 2, 3].map((line) => ({
+			file: 'src/a.ts',
+			line,
+			problem: 'Here.',
+			fix: 'agent' as const
+		}));
 		const first = await host.postReview(pull, { ...REVIEW, issues });
 		const before = github.calls.length;
 

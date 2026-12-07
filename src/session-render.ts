@@ -1,20 +1,24 @@
-// One rendering of a Session's transcript (`.factory/logs/<session>.jsonl`, the Coding agent's stream-json) for every view.
+// One rendering of a Session's Transcript (`.factory/logs/<session>.jsonl`, the Coding agent's stream-json) for every view.
 import { z } from 'zod';
 
-// summary: the Coding agent's text and one line per tool call; full: each tool result as well
+// summary: the Coding agent's text and one line per Tool call; full: each tool result as well
 export type SessionMode = 'summary' | 'full';
 
+// `refused`: a tool call the Session's settings refused, as the transcript's `result` line lists it in `permission_denials`; absent otherwise, and on every line of a Session still running, which has no `result` line yet
 export interface SessionLine {
 	readonly kind: 'text' | 'tool' | 'result';
 	readonly text: string;
+	readonly refused?: true;
+	// a result the tool reported as an error (a command that exited non-zero, an edit that did not apply); set only when true
+	readonly failed?: true;
 }
 
-// a tool call is cut to this many characters so it stays one line
+// a Tool call is cut to this many characters so it stays one line
 const CALL_MAX = 200;
 // a tool result is cut to this many characters
 const RESULT_MAX = 2000;
 
-// The argument that says most about a tool call, the first of these that the call has.
+// The argument that says most about a Tool call, the first of these that the call has.
 const MAIN_ARGUMENTS = [
 	'command',
 	'file_path',
@@ -33,10 +37,14 @@ const Line = z.looseObject({
 const Blocks = z.array(z.looseObject({ type: z.string() }));
 const Text = z.looseObject({ text: z.string() });
 const ToolUse = z.looseObject({
+	id: z.string().optional(),
 	name: z.string(),
 	input: z.record(z.string(), z.unknown()).optional()
 });
-const ToolResult = z.looseObject({ content: z.unknown().optional() });
+const ToolResult = z.looseObject({
+	content: z.unknown().optional(),
+	is_error: z.boolean().optional()
+});
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -45,7 +53,8 @@ const cut = (text: string, max: number) => {
 	return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`;
 };
 
-function call(name: string, input: Record<string, unknown> | undefined): string {
+// A tool call as one line: its name and its main argument, as the transcript and a ledger line's `refused` both show it.
+export function call(name: string, input: Record<string, unknown> | undefined): string {
 	for (const key of MAIN_ARGUMENTS) {
 		const value = input?.[key];
 		if (typeof value === 'string' && oneLine(value) !== '') {
@@ -62,14 +71,36 @@ function resultText(content: unknown): string {
 	return blocks.success ? blocks.data.map((b) => b.text ?? '').join('\n') : '';
 }
 
-function shown(raw: string, mode: SessionMode): SessionLine[] {
-	let value: unknown;
+const parsed = (raw: string): unknown => {
 	try {
-		value = JSON.parse(raw);
+		return JSON.parse(raw);
 	} catch {
-		return [];
+		return undefined;
 	}
-	const line = Line.safeParse(value);
+};
+
+const Denials = z.looseObject({
+	type: z.literal('result'),
+	permission_denials: z.array(z.unknown())
+});
+const Denial = z.looseObject({ tool_use_id: z.string() });
+
+// The ids of the tool calls a transcript's `result` line lists in `permission_denials`; none without such a line.
+function refusedIds(lines: readonly string[]): Set<string> {
+	const ids = new Set<string>();
+	for (const raw of lines) {
+		const line = Denials.safeParse(parsed(raw));
+		if (!line.success) continue;
+		for (const denial of line.data.permission_denials) {
+			const got = Denial.safeParse(denial);
+			if (got.success) ids.add(got.data.tool_use_id);
+		}
+	}
+	return ids;
+}
+
+function shown(raw: string, mode: SessionMode, refused: ReadonlySet<string>): SessionLine[] {
+	const line = Line.safeParse(parsed(raw));
 	if (!line.success) return [];
 	const { type } = line.data;
 	if (type !== 'assistant' && !(type === 'user' && mode === 'full')) return [];
@@ -84,20 +115,32 @@ function shown(raw: string, mode: SessionMode): SessionLine[] {
 			}
 		} else if (type === 'assistant' && block.type === 'tool_use') {
 			const got = ToolUse.safeParse(block);
-			if (got.success) out.push({ kind: 'tool', text: call(got.data.name, got.data.input) });
+			if (got.success) {
+				const text = call(got.data.name, got.data.input);
+				const { id } = got.data;
+				out.push(
+					id !== undefined && refused.has(id)
+						? { kind: 'tool', text, refused: true }
+						: { kind: 'tool', text }
+				);
+			}
 		} else if (type === 'user' && block.type === 'tool_result') {
 			const got = ToolResult.safeParse(block);
 			const text = got.success ? resultText(got.data.content).trim() : '';
-			if (text !== '') out.push({ kind: 'result', text: cut(text, RESULT_MAX) });
+			const failed = got.success && got.data.is_error === true;
+			// an empty result says nothing, but an empty failure still says the call failed
+			if (text === '' && !failed) continue;
+			out.push({ kind: 'result', text: cut(text, RESULT_MAX), ...(failed ? { failed } : {}) });
 		}
 	}
 	return out;
 }
 
-// What a view shows of a transcript, in order. A line that does not parse, or a kind this does not know, is skipped.
+// What a view shows of a Transcript, in order. A line that does not parse, or a kind this does not know, is skipped. A tool call the `result` line lists as refused is marked so.
 export function renderSession(
 	lines: readonly string[],
 	mode: SessionMode = 'summary'
 ): SessionLine[] {
-	return lines.flatMap((raw) => shown(raw, mode));
+	const refused = refusedIds(lines);
+	return lines.flatMap((raw) => shown(raw, mode, refused));
 }

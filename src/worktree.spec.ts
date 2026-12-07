@@ -4,13 +4,94 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryWorktrees } from './fakes/worktree.js';
+import { OUTPUT_LIMIT } from './git.js';
 import {
+	assumptionsOf,
+	BASE_WORKTREE,
 	branchFor,
+	exploreFolder,
+	openScratch,
+	branchPushed,
+	openBaseWorktree,
 	openWorktree,
+	ticketAssumptionsOf,
+	ticketCommitMessage,
+	trailersOf,
+	takeBranch,
 	worktreesFor,
 	type OpenWorktree,
 	type Worktree
 } from './worktree.js';
+
+describe('ticketCommitMessage', () => {
+	it('puts an Assumptions paragraph of `- ` lines between the summary and the trailers', () => {
+		expect(ticketCommitMessage('2', 'Share it', 'Done.\n', 's1', undefined, ['One.', 'Two.'])).toBe(
+			'Share it (#2)\n\nDone.\n\nAssumptions:\n- One.\n- Two.\n\nFactory-Ticket: #2\nFactory-Session: s1'
+		);
+	});
+
+	it('has no such paragraph when there are none, or only blank ones', () => {
+		const plain = 'Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Session: s1';
+		expect(ticketCommitMessage('2', 'Share it', 'Done.', 's1')).toBe(plain);
+		expect(ticketCommitMessage('2', 'Share it', 'Done.', 's1', undefined, [])).toBe(plain);
+		expect(ticketCommitMessage('2', 'Share it', 'Done.', 's1', undefined, ['  ', '\n'])).toBe(
+			plain
+		);
+	});
+
+	it('keeps each Assumption on one line', () => {
+		const message = ticketCommitMessage('2', 'Share it', 'Done.', 's1', undefined, ['A\n\nB  C']);
+		expect(message).toContain('Assumptions:\n- A B C\n\nFactory-Ticket');
+	});
+
+	it('reads the same trailers with the paragraph as without it', () => {
+		const without = ticketCommitMessage('2', 'Share it', 'Done.', 's1');
+		const withThem = ticketCommitMessage('2', 'Share it', 'Done.', 's1', undefined, [
+			'One.',
+			'Key: value'
+		]);
+		expect(trailersOf(withThem)).toEqual(trailersOf(without));
+		expect(trailersOf(withThem)).toEqual(
+			new Map([
+				['Factory-Ticket', '#2'],
+				['Factory-Session', 's1']
+			])
+		);
+	});
+});
+
+describe('assumptionsOf', () => {
+	it('reads back what the message lists, and none when it lists none', () => {
+		const listed = ticketCommitMessage('2', 'T', 'Done.', 's', undefined, [
+			'One.',
+			'Two, with: a colon.'
+		]);
+		expect(assumptionsOf(listed)).toEqual(['One.', 'Two, with: a colon.']);
+		expect(assumptionsOf(ticketCommitMessage('2', 'T', 'Done.', 's'))).toEqual([]);
+		expect(assumptionsOf('By hand')).toEqual([]);
+	});
+
+	it('reads only the paragraph just before the trailers', () => {
+		const message =
+			'T (#2)\n\nAssumptions:\n- In the summary.\n\nMore summary.\n\nFactory-Ticket: #2';
+		expect(assumptionsOf(message)).toEqual([]);
+	});
+});
+
+describe('ticketAssumptionsOf', () => {
+	it('gives each Ticket commit its Assumptions in order, and skips the commits that built none', () => {
+		expect(
+			ticketAssumptionsOf([
+				ticketCommitMessage('2', 'A', 'Done.', 's', undefined, ['One.']),
+				'By hand',
+				ticketCommitMessage('3', 'B', 'Done.', 's')
+			])
+		).toEqual([
+			{ ticket: '2', assumptions: ['One.'] },
+			{ ticket: '3', assumptions: [] }
+		]);
+	});
+});
 
 describe('worktreesFor', () => {
 	it('keeps the worktrees in a Nightjar folder in the home directory, one per checkout', () => {
@@ -47,6 +128,8 @@ interface Harness {
 	left(tree: Worktree): string[];
 	// the first lines of the branch's own commits, newest first
 	subjects(tree: Worktree): string[];
+	// the whole message of the branch's newest commit
+	message(tree: Worktree): string;
 	// the files a side branch keeps
 	kept(tree: Worktree, side: string): string[];
 	// a person's own commit of one file on the branch, with no trailer
@@ -99,6 +182,7 @@ function gitHarness(): Harness {
 		has: (tree, file) => existsSync(join(tree.at.folder, file)),
 		left: (tree) => lines(inTree(tree, 'status', '--porcelain')).map((l) => l.slice(3)),
 		subjects: (tree) => lines(inTree(tree, 'log', '--format=%s', `${tree.at.base}..HEAD`)),
+		message: (tree) => inTree(tree, 'log', '-1', '--format=%B'),
 		kept: (tree, side) => lines(inTree(tree, 'show', '--name-only', '--format=', side)),
 		personCommit: (tree, file) => {
 			writeFileSync(join(tree.at.folder, file), 'by hand\n');
@@ -127,6 +211,7 @@ function memoryHarness(): Harness {
 		has: (tree, file) => trees.has(tree.at.folder, file),
 		left: (tree) => trees.left(tree.at.folder),
 		subjects: (tree) => trees.subjects(tree.at.folder),
+		message: (tree) => (trees.messages(tree.at.folder)[0] ?? '').trim(),
 		kept: (_tree, side) => trees.sides.get(side) ?? [],
 		personCommit: (tree, file) => trees.commitAsPerson(tree.at.folder, 'By hand', file),
 		moveBase: (baseBranch, file, text) => {
@@ -158,6 +243,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.stepsDone()).toEqual(new Set());
 		expect(await tree.setupStatus()).toBe('fresh');
 		expect(world.left(tree)).toEqual([]);
+	});
+
+	it('names the base commit the branch holds, which a move of the base changes only once it is merged in', async () => {
+		const { world, branch, tree } = await fresh();
+		const held = await tree.baseCommit();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1');
+		world.moveBase('main', `moved-${branch.replace(/\W/g, '-')}.txt`, 'from the base\n');
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.baseCommit()).toBe(held);
+		await reopened.mergeBase();
+		await reopened.commitConflictFix(1, 'Took it.', 's2');
+		expect(await reopened.baseCommit()).not.toBe(held);
 	});
 
 	it('reads a file of the worktree, and says none when it has none', async () => {
@@ -195,6 +293,74 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.has(tree, 'a.txt')).toBe(true);
 	});
 
+	it('writes a Ticket’s Assumptions between its summary and its trailers, and reads them back', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1', undefined, [
+			'Used the older helper.',
+			'Put it in\nsrc/a.ts, as the others are.'
+		]);
+		expect(world.message(tree)).toBe(
+			[
+				'Share it (#2)',
+				'',
+				'Done.',
+				'',
+				'Assumptions:',
+				'- Used the older helper.',
+				'- Put it in src/a.ts, as the others are.',
+				'',
+				'Factory-Ticket: #2',
+				'Factory-Session: s1'
+			].join('\n')
+		);
+		expect(await tree.headTrailers()).toEqual(
+			new Map([
+				['Factory-Ticket', '#2'],
+				['Factory-Session', 's1']
+			])
+		);
+		expect(await tree.built()).toEqual(new Set(['2']));
+		expect(await tree.assumptions()).toEqual([
+			{
+				ticket: '2',
+				assumptions: ['Used the older helper.', 'Put it in src/a.ts, as the others are.']
+			}
+		]);
+	});
+
+	it('writes no Assumptions paragraph for a Ticket that named none', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1', undefined, []);
+		expect(world.message(tree)).toBe(
+			'Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Session: s1'
+		);
+		expect(await tree.assumptions()).toEqual([{ ticket: '2', assumptions: [] }]);
+	});
+
+	it('reads back each built Ticket’s Assumptions in the order built, from the branch’s own commits', async () => {
+		const { world, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1', undefined, ['First.']);
+		world.personCommit(tree, 'hand.txt');
+		world.write(tree, 'b.txt');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2', undefined, ['Second.', 'Third.']);
+		world.write(tree, 'c.txt');
+		await tree.commitStep({
+			workflow: 'w',
+			step: 'lint',
+			key: 'w/lint',
+			after: '3',
+			summary: 'ok',
+			session: 's'
+		});
+		expect(await tree.assumptions()).toEqual([
+			{ ticket: '2', assumptions: ['First.'] },
+			{ ticket: '3', assumptions: ['Second.', 'Third.'] }
+		]);
+	});
+
 	it('commits what a Step left under its key, and says when it left nothing', async () => {
 		const { world, tree } = await fresh();
 		const step = {
@@ -212,6 +378,38 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.subjects(tree)).toEqual(['w: lint (after #2)']);
 		expect(await tree.stepsDone()).toEqual(new Set(['w/lint']));
 		expect(await tree.built()).toEqual(new Set());
+	});
+
+	it('keeps a Take on a side branch, counts the lines it changes, and moves the branch to it', async () => {
+		const { world, branch, tree } = await fresh();
+		const before = await tree.head();
+		world.write(tree, 'a.txt');
+		world.write(tree, 'b.txt');
+		expect(await tree.commitTicket('2', 'Share it', 'Done.', 's1', { k: 2, of: 3 })).toBe(true);
+		expect((await tree.headTrailers()).get('Factory-Take')).toBe('2/3');
+		expect(await tree.linesSince(before)).toBe(2);
+		const diff = await tree.diffSince(before, 60_000);
+		expect(diff.truncated).toBe(false);
+		expect(diff.text).toContain('+++ b/a.txt');
+		expect(diff.text).toContain('+++ b/b.txt');
+		expect(await tree.diffSince(before, 10)).toEqual({
+			text: diff.text.slice(0, 10),
+			truncated: true
+		});
+		const side = takeBranch(branch, '2', 2);
+		expect(side).toBe(`${branch}-take-2-2`);
+		await tree.keep(side);
+		await tree.revert(before);
+		expect(await tree.ahead()).toBe(0);
+		expect(world.has(tree, 'a.txt')).toBe(false);
+
+		await tree.adopt(side);
+		expect(world.subjects(tree)).toEqual(['Share it (#2)']);
+		expect(await tree.built()).toEqual(new Set(['2']));
+		expect(world.has(tree, 'b.txt')).toBe(true);
+		expect(world.left(tree)).toEqual([]);
+		// the side branch is gone once the branch holds its commit
+		await expect(tree.adopt(side)).rejects.toThrow();
 	});
 
 	it('discards what a session left onto a side branch, and leaves the worktree clean', async () => {
@@ -502,6 +700,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
 
+	it('lists the files the branch edits that its base had, not those it adds or the base wrote since', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const tree = await reopen();
+		world.write(tree, 'seed.txt');
+		await tree.commitTicket('3', 'Change the seed', 'Done.', 's2');
+		moveBase('later.txt', 'from the base\n');
+		const merging = await reopen();
+		await merging.mergeBase();
+		await merging.commitConflictFix(1, 'Took it.', 's5');
+
+		expect(await merging.branchEdits()).toEqual(['seed.txt']);
+	});
+
 	it('keeps a thrown-away Conflict fix on the -attempt-conflicts side branch, and the merge is gone', async () => {
 		const { world, branch, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');
@@ -710,6 +921,100 @@ describe('the git worktree setup', () => {
 	});
 });
 
+describe('the base worktree', () => {
+	const root = () => join(repo, 'app');
+	const folders = () => join(repo, 'base-worktrees');
+	// a base branch of its own, with node_modules ignored, and the commit each change makes on it
+	const based = (() => {
+		let n = 0;
+		return () => {
+			const world = gitHarness();
+			const base = `based-${String((n += 1))}`;
+			const commit = (file: string, text: string) => {
+				world.moveBase(base, file, text);
+				return sh('--git-dir', join(repo, 'origin.git'), 'rev-parse', base);
+			};
+			return { commit, fetch: () => sh('-C', root(), 'fetch', '-q', 'origin', base) };
+		};
+	})();
+	const inBase = (folder: string, ...args: string[]) => sh('-C', folder, ...args);
+
+	it('is one folder beside the Feature worktrees, checked out detached at the base commit', async () => {
+		const { commit, fetch } = based();
+		const at = commit('.gitignore', 'node_modules/\n');
+		fetch();
+		const tree = await openBaseWorktree(root(), folders(), at, env);
+		expect(tree.at.folder).toBe(join(folders(), BASE_WORKTREE));
+		expect(inBase(tree.at.folder, 'rev-parse', 'HEAD')).toBe(at);
+		expect(() => inBase(tree.at.folder, 'symbolic-ref', '-q', 'HEAD')).toThrow();
+	});
+
+	it('is reused for another base commit, reset and cleaned of what the last Base run left', async () => {
+		const { commit, fetch } = based();
+		const first = commit('.gitignore', 'node_modules/\n');
+		const second = commit('b.txt', 'b\n');
+		fetch();
+		const tree = await openBaseWorktree(root(), folders(), first, env);
+		writeFileSync(join(tree.at.folder, 'left.txt'), 'by the check\n');
+		writeFileSync(join(tree.at.folder, '.gitignore'), 'changed\n');
+		const again = await openBaseWorktree(root(), folders(), second, env);
+		expect(again.at.folder).toBe(tree.at.folder);
+		expect(inBase(again.at.folder, 'rev-parse', 'HEAD')).toBe(second);
+		expect(inBase(again.at.folder, 'status', '--porcelain')).toBe('');
+		expect(existsSync(join(again.at.folder, 'left.txt'))).toBe(false);
+	});
+
+	it('runs setup again only when a file it installs from changed between base commits', async () => {
+		const { commit, fetch } = based();
+		const first = commit('.gitignore', 'node_modules/\n');
+		const readme = commit('README.md', 'not an input\n');
+		const lock = commit('package-lock.json', '{}\n');
+		fetch();
+		const tree = await openBaseWorktree(root(), folders(), first, env);
+		mkdirSync(join(tree.at.folder, 'node_modules'), { recursive: true });
+		writeFileSync(join(tree.at.folder, 'node_modules', 'pkg'), 'x\n');
+		await tree.markSetUp();
+		// what setup installed is ignored, so cleaning keeps it
+		expect(await (await openBaseWorktree(root(), folders(), readme, env)).setupStatus()).toBe(
+			'done'
+		);
+		expect(await (await openBaseWorktree(root(), folders(), lock, env)).setupStatus()).toBe(
+			'stale'
+		);
+	});
+});
+
+// macOS refuses a path past 1024 bytes (ENAMETOOLONG); its temp folder takes up to about 120 of them
+const WITHIN_PATH_MAX = 1024 - 200;
+
+describe('the git worktree after a setup that left many files', () => {
+	it('lists more changed files than 16 MB of names', async () => {
+		const world = gitHarness();
+		world.moveBase('many-files', 'README.md', 'many\n');
+		const tree = await world.open(
+			'/unused',
+			world.worktrees,
+			'factory/many-files',
+			'many-files',
+			{}
+		);
+		// long names a few folders down, so twenty thousand files make more than 16 MB of paths and none passes PATH_MAX
+		const folders = Array.from({ length: 3 }, (_, i) => `${String(i)}${'d'.repeat(200)}`);
+		const deep = join(tree.at.folder, ...folders);
+		mkdirSync(deep, { recursive: true });
+		const names = Array.from({ length: 22_000 }, (_, i) => `${String(i)}${'f'.repeat(195)}`);
+		for (const name of names) writeFileSync(join(deep, name), '');
+		const paths = names.map((name) => join(...folders, name));
+		expect(Math.max(...paths.map((p) => Buffer.byteLength(p)))).toBeLessThanOrEqual(
+			WITHIN_PATH_MAX
+		);
+		expect(paths.reduce((sum, p) => sum + Buffer.byteLength(p) + 1, 0)).toBeGreaterThan(
+			OUTPUT_LIMIT
+		);
+		expect(await tree.changed()).toHaveLength(names.length);
+	});
+});
+
 describe('the git worktree under the repo’s own commit hook', () => {
 	it('commits what a Session left though a pre-commit hook would refuse it', async () => {
 		const world = gitHarness();
@@ -779,6 +1084,20 @@ describe('the git worktree against its remote', () => {
 
 	it('says so when the remote has no such branch', async () => {
 		expect(await (await open('factory/nowhere')).toRemote()).toBe(false);
+	});
+
+	// what the comment on a Stranded Feature says of its branch
+	it("says whether the branch's head is on the remote", async () => {
+		const app = join(repo, 'app');
+		const { branch, tree } = await pushed();
+		expect(await branchPushed(app, branch, env)).toBe(true);
+		writeFileSync(join(tree.at.folder, 'b.txt'), 'work\n');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2');
+		expect(await branchPushed(app, branch, env)).toBe(false);
+		const local = await open(`factory/r${String((n += 1))}-local`);
+		writeFileSync(join(local.at.folder, 'a.txt'), 'work\n');
+		await local.commitTicket('2', 'Share it', 'Done.', 's1');
+		expect(await branchPushed(app, local.at.branch, env)).toBe(false);
 	});
 
 	it('stays where it is when it is at the remote', async () => {
@@ -973,6 +1292,45 @@ describe('the git worktree against its remote', () => {
 			expect(inTree(tree, 'rev-parse', `${branch}-attempt-push`)).toBe(mine);
 			expect(await tree.head()).toBe(theirs);
 		});
+	});
+});
+
+describe('openScratch, the throwaway worktree of an Exploration', () => {
+	const app = () => join(repo, 'app');
+	const branches = () => sh('-C', app(), 'branch', '--list', '--all', '--format=%(refname:short)');
+
+	it('is made at the base branch on no branch, and is gone with what was left in it once removed', async () => {
+		const before = branches();
+		const folder = exploreFolder(join(repo, 'scratch'), '42');
+		const scratch = await openScratch(app(), folder, 'main', env);
+		expect(scratch.folder).toBe(folder);
+		expect(scratch.base).toBe('origin/main');
+		expect(existsSync(join(folder, 'README.md'))).toBe(true);
+		expect(sh('-C', folder, 'rev-parse', 'HEAD')).toBe(sh('-C', app(), 'rev-parse', 'origin/main'));
+		expect(sh('-C', folder, 'branch', '--show-current')).toBe('');
+		expect(branches()).toBe(before);
+
+		writeFileSync(join(folder, 'repro.spec.ts'), 'a failing test\n');
+		mkdirSync(join(folder, 'node_modules'));
+		await scratch.remove();
+		expect(existsSync(folder)).toBe(false);
+		expect(sh('-C', app(), 'worktree', 'list')).not.toContain(folder);
+		await scratch.remove();
+	});
+
+	it('removes the one a run that died left, and makes it again', async () => {
+		const folder = exploreFolder(join(repo, 'scratch'), '43');
+		await openScratch(app(), folder, 'main', env);
+		writeFileSync(join(folder, 'left.txt'), 'left by a run that died\n');
+		const again = await openScratch(app(), folder, 'main', env);
+		expect(existsSync(join(folder, 'left.txt'))).toBe(false);
+		expect(existsSync(join(folder, 'README.md'))).toBe(true);
+		await again.remove();
+	});
+
+	it('keeps its folder apart from every Feature branch folder', () => {
+		expect(exploreFolder('/w', '42')).toBe('/w/explore-42');
+		expect(exploreFolder('/w', 'team/a b')).toBe('/w/explore-team-a-b');
 	});
 });
 

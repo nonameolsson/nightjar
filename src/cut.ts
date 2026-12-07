@@ -1,8 +1,16 @@
 // A Session Claude's usage limit cut off (docs/adr/0019): what the next build needs to resume it as the same piece of work under the same cap. The worktree keeps it beside the work the Session left, which stays as it was until then.
 import { z } from 'zod';
+import { ISSUE_FIXERS, REVIEW_AXES } from './prompt.js';
 import type { Halt } from './workflow.js';
 
-const Issue = z.object({ file: z.string(), line: z.number().optional(), problem: z.string() });
+// a Review issue as the round was given it; a note written before issues named who fixes them holds only issues a Session fixes
+const Issue = z.object({
+	file: z.string(),
+	line: z.number().optional(),
+	problem: z.string(),
+	fix: z.enum(ISSUE_FIXERS).default('agent'),
+	axis: z.enum(REVIEW_AXES).optional()
+});
 
 const CutSchema = z.object({
 	// the piece of work whose Session it was: a Ticket's (its build, a Quick round or a fix round), a Step's, a Review round's or a Feedback round's

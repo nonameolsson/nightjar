@@ -1,5 +1,7 @@
 // Starts a Session for one piece of work and says how it ended; what the Coding agent is told and allowed lives here.
 import { join, relative } from 'node:path';
+import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './base-rules.js';
+import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
 import { QUICK_ROUNDS } from './config.js';
@@ -8,39 +10,53 @@ import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
 	CUT_PROMPT,
+	EXPLORE_SCHEMA,
 	FEEDBACK_SCHEMA,
+	JUDGE_SCHEMA,
 	PREFLIGHT_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
+	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
+	explorePrompt,
+	type EarlierWriteUp,
 	feedbackPrompt,
 	fixPrompt,
 	freshPullChecksPrompt,
+	judgePrompt,
 	preflightPrompt,
 	pullChecksPrompt,
 	quickPrompt,
 	readBuildAnswer,
 	readConflictsAnswer,
+	readExploreAnswer,
 	readFeedbackAnswer,
+	readJudgeAnswer,
 	readPreflightAnswer,
 	readRetroAnswer,
+	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
 	retroPrompt,
-	reviewPrompt,
 	reviewRoundPrompt,
+	specPrompt,
+	standardsPrompt,
 	stepPrompt,
 	stepRoundPrompt,
+	type ExploreAnswer,
 	type FeedbackItem,
+	type JudgedTake,
+	type OnBase,
 	type RetroFailure,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
-	type Review
+	type Review,
+	type ReviewAxis
 } from './prompt.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
@@ -55,8 +71,9 @@ import {
 	stepTools,
 	type StepExtras
 } from './settings.js';
-import { modelsOf, type ModelUsage } from './spend.js';
-import type { Comment, Feature, Ticket } from './tracker.js';
+import { sessionFactsOf, type ModelUsage } from './spend.js';
+import { ticketSettings } from './ticket-contract.js';
+import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 import type { StepConfig, WorkflowConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
 
@@ -74,7 +91,12 @@ export interface AgentSetup {
 	// factory.json's quickCheck, which a fix round runs before it answers
 	readonly quickCheck?: string;
 	readonly allowedCommands: readonly string[];
+	// the text the Sessions but the Review carry, read from the checkout; the Review reads its own from the base branch
 	readonly rules?: string;
+	// the files the Review reads from the base branch besides CLAUDE.md and AGENTS.md
+	readonly reviewFiles?: ReviewFiles;
+	// reads a file of the base branch for the Review; git show when left out
+	readonly readBase?: BaseReader;
 	readonly plugins?: readonly string[];
 	readonly portEnv?: Readonly<Record<string, string>>;
 	readonly allowApiKey: boolean;
@@ -109,11 +131,7 @@ export const envOf = (setup: Pick<AgentSetup, 'env' | 'portEnv'>): Env => ({
 
 export const logsPath = (root: string) => join(root, '.factory', 'logs');
 
-// A Ticket's own `**Model:**` and `**Effort:**` lines.
-export function ticketLine(body: string, name: string): string | undefined {
-	const match = new RegExp(`^(?:\\*\\*)?${name}:(?:\\*\\*)?\\s*(\\S+)`, 'im').exec(body);
-	return match?.[1]?.toLowerCase();
-}
+export { ticketLine } from './ticket-contract.js';
 
 // What every request carries: the Feature's worktree, and what is left of the work's budget.
 interface Work {
@@ -136,6 +154,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
+	readonly model?: string;
 }
 
 // A Step's fix rounds run with the Step's own extras and model, so a fix can do what the Step could; a Pull-check fix runs as the build it fixes; a Feedback round's fix keeps its answer's shape.
@@ -168,6 +188,8 @@ export interface FixRequest extends Work {
 	readonly quick?: string;
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
+	// what the Base run said, when one answered: the base passes `outside`, and `red` are the Base failures; left out with no answer
+	readonly onBase?: OnBase;
 	// the most minutes the Session may run, what is left of its work's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
 }
@@ -226,13 +248,25 @@ export interface ConflictsRequest extends Work {
 	readonly minutes: number;
 }
 
+// One axis of the Review, a Session of its own: Standards is given the rules the base branch has and never the Feature, Spec the Feature and its Tickets and never the rules.
 export interface ReviewRequest extends Work {
 	readonly kind: 'review';
+	readonly axis: ReviewAxis;
 	readonly sessionId: string;
 	readonly feature: Feature;
 	readonly tickets: readonly Ticket[];
-	// the issues a Review round declined earlier in the build, each with its reason
+	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+}
+
+// The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
+export interface JudgeRequest extends Work {
+	readonly kind: 'judge';
+	readonly sessionId: string;
+	readonly feature: Feature;
+	readonly ticket: Ticket;
+	// the green Takes, in the order they ran, each diff cut to an equal share of DIFF_CHARS
+	readonly takes: readonly JudgedTake[];
 }
 
 // The Preflight: one reading Session before a Feature's first Ticket, which says whether the Feature can be built in the sandbox.
@@ -256,7 +290,7 @@ export interface PreflightRequest extends Work {
 export interface RetroRequest {
 	readonly kind: 'retro';
 	readonly sessionId: string;
-	// the main checkout, whose .factory/logs/ holds the transcripts it reads
+	// the main checkout, whose .factory/logs/ holds the Transcripts it reads
 	readonly folder: string;
 	readonly budgetUsd: number;
 	readonly minutes: number;
@@ -267,42 +301,76 @@ export interface RetroRequest {
 	readonly more: number;
 }
 
+// An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
+export interface ExploreRequest {
+	readonly kind: 'explore';
+	readonly sessionId: string;
+	readonly folder: string;
+	// the ref the worktree was made at, such as origin/main
+	readonly base: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	readonly issue: Feature;
+	// every comment on the issue, trusted or not: the prompt marks them all as untrusted data
+	readonly comments: readonly Comment[];
+	// the items the body and comments refer to, read by the Tracker: the agent has no network. Empty when the Tracker cannot read them.
+	readonly referenced: readonly ReferencedItem[];
+	// Nightjar's own earlier write-up of this issue, when there is one. It is not among `comments`; `seen` is how many of them came before it, so the rest are new.
+	readonly earlier?: EarlierWriteUp;
+	// factory.json's setup, which ran in the worktree before the Session
+	readonly setupCommand?: string;
+	// factory.json's explore.serve, running in the worktree: the Session may reach localhost
+	readonly serve?: string;
+}
+
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
-	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `limit` says which limit it was, none for a pause that is no limit's (an API key in use)
+	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `limit` says which limit it was, none for a pause that is no limit's (an API key in use, a failed login); `signedOut` when the Sessions' login failed to authenticate, which no wait mends
 	| {
 			readonly kind: 'paused';
 			readonly why: string;
 			readonly resetsAt?: number;
 			readonly limit?: LimitFacts;
+			readonly signedOut?: true;
 	  }
 	| { readonly kind: 'aborted' };
 
-// What a pause carries from one outcome to the next besides its words: the reset (`resetsAt`) and the limit's facts; nothing it has none of.
-export const resetOf = (pause: {
+// What a pause carries from one outcome to the next besides its words: the reset (`resetsAt`), the limit's facts and `signedOut`; nothing it has none of.
+export const pauseFacts = (pause: {
 	readonly resetsAt?: number;
 	readonly limit?: LimitFacts;
-}): { readonly resetsAt?: number; readonly limit?: LimitFacts } => ({
+	readonly signedOut?: true;
+}): { readonly resetsAt?: number; readonly limit?: LimitFacts; readonly signedOut?: true } => ({
 	...(pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt }),
-	...(pause.limit === undefined ? {} : { limit: pause.limit })
+	...(pause.limit === undefined ? {} : { limit: pause.limit }),
+	...(pause.signedOut === true ? { signedOut: true as const } : {})
 });
 
-// `models`: what each model did in the Session, when it reported that
+// `models`: what each model did in the Session, when it reported that; `refused`: each tool call its settings refused, when any was
 type Outcome<T> = (T | Ended) & {
 	readonly sessionId: string;
 	readonly costUsd: number;
 	readonly models?: readonly ModelUsage[];
+	readonly refused?: readonly string[];
 };
 
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
-	| { readonly kind: 'built'; readonly summary: string; readonly test?: string }
+	// `assumptions`: the Assumptions the Session named; left out when it named none
+	| {
+			readonly kind: 'built';
+			readonly summary: string;
+			readonly test?: string;
+			readonly assumptions?: readonly string[];
+	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
 
 export type FixOutcome = Outcome<
-	{ readonly kind: 'fixed'; readonly summary: string } | { readonly kind: 'gaveUp' }
+	// `assumptions`: the Assumptions a build's fix or Quick round named; left out when it named none
+	| { readonly kind: 'fixed'; readonly summary: string; readonly assumptions?: readonly string[] }
+	| { readonly kind: 'gaveUp' }
 >;
 
 export type StepOutcome = Outcome<
@@ -336,7 +404,17 @@ export type ConflictsOutcome = Outcome<
 	| { readonly kind: 'blocked'; readonly blocker: string }
 >;
 
-export type ReviewOutcome = Outcome<{ readonly kind: 'reviewed'; readonly review: Review }>;
+// `skipped`: the Standards axis, when the base branch has none of the files it reviews against; no Session ran
+export type ReviewOutcome = Outcome<
+	{ readonly kind: 'reviewed'; readonly review: Review } | { readonly kind: 'skipped' }
+>;
+
+// `winner`: always the number of a green Take the judge was shown; any other answer is a failure, out of shape
+export type JudgeOutcome = Outcome<{
+	readonly kind: 'picked';
+	readonly winner: number;
+	readonly reason: string;
+}>;
 
 export type PreflightOutcome = Outcome<{
 	readonly kind: 'answered';
@@ -349,6 +427,11 @@ export type RetroOutcome = Outcome<
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
 
+export type ExploreOutcome = Outcome<{
+	readonly kind: 'explored';
+	readonly answer: ExploreAnswer;
+}>;
+
 export interface CodingAgent {
 	build(req: BuildRequest): Promise<BuildOutcome>;
 	fix(req: FixRequest): Promise<FixOutcome>;
@@ -357,33 +440,53 @@ export interface CodingAgent {
 	conflicts(req: ConflictsRequest): Promise<ConflictsOutcome>;
 	review(req: ReviewRequest): Promise<ReviewOutcome>;
 	reviewRound(req: ReviewRoundRequest): Promise<ReviewRoundOutcome>;
+	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
+	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
 const API_KEY_PAUSE =
 	'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
+
+const SIGNED_OUT_PAUSE = "the Sessions' Claude Code login failed to authenticate";
+
+// How to sign the Sessions in again: under --profile in its folder, which no token reaches (account.ts); otherwise with a login or a token from `claude setup-token`.
+function signedOutPause(env: Env): string {
+	// a token wins over the config folder, so it is the login that failed whenever it is set; --profile drops it (account.ts)
+	if (env.CLAUDE_CODE_OAUTH_TOKEN !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; CLAUDE_CODE_OAUTH_TOKEN was refused: make a new one with \`claude setup-token\`, or unset it and sign in with \`claude auth login\``;
+	}
+	if (env.CLAUDE_CONFIG_DIR !== undefined) {
+		return `${SIGNED_OUT_PAUSE}; sign in again with \`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR} claude auth login\``;
+	}
+	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
+}
 
 // Why a session that could not go on pauses the run: the limit's words (limit.ts) with no work in them, as the build loop adds the work in flight.
 const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
 		| (Extract<SessionResult, { kind: 'rate-limited' }> & { readonly now: Date })
+		| { readonly kind: 'signed-out' },
+	env: Env
 ) =>
 	result.kind === 'api-key'
 		? API_KEY_PAUSE
-		: pauseWords(
-				{
-					limit: result.limit,
-					window: result.window,
-					fill: result.fill,
-					...(result.reserve === undefined ? {} : { reserve: result.reserve }),
-					...(result.overageUsedUp === true ? { overageUsedUp: true } : {}),
-					reset: isoOf(result.resetsAt),
-					work: null
-				},
-				result.now
-			);
+		: result.kind === 'signed-out'
+			? signedOutPause(env)
+			: pauseWords(
+					{
+						limit: result.limit,
+						window: result.window,
+						fill: result.fill,
+						...(result.reserve === undefined ? {} : { reserve: result.reserve }),
+						...(result.overageUsedUp === true ? { overageUsedUp: true } : {}),
+						reset: isoOf(result.resetsAt),
+						work: null
+					},
+					result.now
+				);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	// A CLI flag, then the work's own setting, then the repo's defaults.
@@ -429,18 +532,22 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const ended = {
 			sessionId: result.sessionId,
 			costUsd: 'costUsd' in result ? result.costUsd : 0,
-			...('models' in result ? modelsOf(result) : {})
+			...(result.kind === 'done' || result.kind === 'stopped' ? sessionFactsOf(result) : {})
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
 		if (result.kind === 'day-over') {
 			return { kind: 'paused', why: result.why, limit: DAILY_LIMIT, ...ended };
 		}
-		if (result.kind === 'api-key') return { kind: 'paused', why: pauseWhy(result), ...ended };
+		if (result.kind === 'api-key')
+			return { kind: 'paused', why: pauseWhy(result, req.env), ...ended };
+		if (result.kind === 'signed-out') {
+			return { kind: 'paused', why: pauseWhy(result, req.env), signedOut: true, ...ended };
+		}
 		if (result.kind === 'rate-limited') {
 			const { limit, window, fill, resetsAt, reserve, overageUsedUp } = result;
 			return {
 				kind: 'paused',
-				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }),
+				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }, req.env),
 				...(resetsAt === null ? {} : { resetsAt }),
 				limit: {
 					limit,
@@ -488,8 +595,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...noting(req.output),
 				sessionId: req.sessionId,
 				...pick({
-					model: ticketLine(req.ticket.body, 'Model'),
-					effort: ticketLine(req.ticket.body, 'Effort')
+					...ticketSettings(req.ticket.body),
+					...(req.model === undefined ? {} : { model: req.model })
 				})
 			}),
 			(output) => {
@@ -499,7 +606,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					? {
 							kind: 'built' as const,
 							summary: answer.summary,
-							...(answer.test === undefined ? {} : { test: answer.test })
+							...(answer.test === undefined ? {} : { test: answer.test }),
+							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
@@ -519,7 +627,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		const fresh = req.of.kind === 'pullChecks' ? req.of.fresh : undefined;
 		const prompt = (): string => {
 			if (req.quick !== undefined) {
-				return quickPrompt(req.round, QUICK_ROUNDS, req.quick, setup.check, req.tail);
+				return quickPrompt(
+					req.round,
+					QUICK_ROUNDS,
+					req.quick,
+					setup.check,
+					req.tail,
+					req.of.kind === 'build'
+				);
 			}
 			if (req.of.kind !== 'pullChecks') {
 				return fixPrompt(
@@ -528,7 +643,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					setup.check,
 					req.tail,
 					setup.quickCheck,
-					req.outside
+					req.outside,
+					req.onBase,
+					req.of.kind === 'build'
 				);
 			}
 			if (fresh === undefined) return pullChecksPrompt(setup.check, req.tail, setup.quickCheck);
@@ -584,7 +701,14 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					const answer = readBuildAnswer(output);
 					if (answer === null) return null;
 					return answer.outcome === 'built'
-						? { kind: 'fixed' as const, summary: answer.summary }
+						? {
+								kind: 'fixed' as const,
+								summary: answer.summary,
+								// only a build's own rounds are told to name them
+								...(req.of.kind !== 'build' || answer.assumptions.length === 0
+									? {}
+									: { assumptions: answer.assumptions })
+							}
 						: { kind: 'gaveUp' as const };
 				}
 				const answer = readStepAnswer(output);
@@ -722,6 +846,27 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// The judge reads as the Review does, with its tools, settings and minutes, on the Review's model and effort; an answer that names no green Take it was shown is out of shape.
+	const judge = (req: JudgeRequest) =>
+		outcomeOf(
+			request(req, {
+				prompt: judgePrompt({ feature: req.feature, ticket: req.ticket, takes: req.takes }),
+				sessionId: req.sessionId,
+				schema: JUDGE_SCHEMA,
+				tools: REVIEW_TOOLS,
+				settings: reviewSettings(),
+				minutes: setup.limits.reviewMinutes,
+				...pick(setup.review)
+			}),
+			(output) => {
+				const answer = readJudgeAnswer(
+					output,
+					req.takes.map((t) => t.k)
+				);
+				return answer === null ? null : { kind: 'picked' as const, ...answer };
+			}
+		);
+
 	// The Preflight reads and writes nothing, in the sandbox, on its own model and effort: its tools, settings and rules are fixed here, and a Workflow reaches only the description of its Steps. It loads no plugin, as it has no Skill tool to use one with.
 	const preflight = (req: PreflightRequest) => {
 		const workflow = req.workflow;
@@ -798,6 +943,40 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
+	// An Exploration runs as a build does, with its tools and the repo's allowedCommands in the sandbox, on the build's defaults; with a serve command running, its commands reach localhost and nothing else.
+	const explore = (req: ExploreRequest) =>
+		outcomeOf(
+			request(
+				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
+				{
+					prompt: explorePrompt({
+						issue: req.issue,
+						comments: req.comments,
+						referenced: req.referenced,
+						...(req.earlier === undefined ? {} : { earlier: req.earlier }),
+						allowed: setup.allowedCommands,
+						check: setup.check,
+						base: req.base,
+						...(setup.rules === undefined ? {} : { rules: setup.rules }),
+						...(req.setupCommand === undefined ? {} : { setup: req.setupCommand }),
+						...(req.serve === undefined ? {} : { serve: req.serve })
+					}),
+					sessionId: req.sessionId,
+					schema: EXPLORE_SCHEMA,
+					settings: buildSettings(
+						setup.allowedCommands,
+						req.serve === undefined ? {} : { localNetwork: true }
+					),
+					minutes: req.minutes,
+					...pick()
+				}
+			),
+			(output) => {
+				const answer = readExploreAnswer(output);
+				return answer === null ? null : { kind: 'explored' as const, answer };
+			}
+		);
+
 	return {
 		build,
 		fix,
@@ -805,23 +984,58 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		feedback,
 		conflicts,
 		reviewRound,
+		judge,
 		preflight,
 		retro,
-		review: (req) =>
-			outcomeOf(
-				request(req, {
-					prompt: reviewPrompt(req.feature, req.at.base, req.tickets, setup.rules, req.declined),
+		explore,
+		review: async (req) => {
+			const ask = (prompt: string, spec = false) =>
+				outcomeOf(
+					request(req, {
+						prompt,
+						sessionId: req.sessionId,
+						schema: spec ? SPEC_REVIEW_SCHEMA : REVIEW_SCHEMA,
+						tools: REVIEW_TOOLS,
+						settings: reviewSettings(),
+						minutes: setup.limits.reviewMinutes,
+						...pick(setup.review)
+					}),
+					(output) => {
+						const review = readReview(output);
+						if (review === null) return null;
+						// only the Spec axis answers the acceptance criteria
+						const criteria = spec ? readCriteria(output) : [];
+						return {
+							kind: 'reviewed' as const,
+							review: criteria.length === 0 ? review : { ...review, criteria }
+						};
+					}
+				);
+			// Spec carries no rules: Standards holds the code to them
+			if (req.axis === 'spec') {
+				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined), true);
+			}
+			// Standards' rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
+			let rules: string | null;
+			try {
+				rules = await loadReviewRules(
+					setup.readBase ?? gitShow(envOf(setup)),
+					req.at.folder,
+					req.at.base,
+					setup.reviewFiles
+				);
+			} catch (fault) {
+				if (!(fault instanceof ConfigError)) throw fault;
+				return {
+					kind: 'failed',
+					why: fault.message,
+					failure: 'lasting',
 					sessionId: req.sessionId,
-					schema: REVIEW_SCHEMA,
-					tools: REVIEW_TOOLS,
-					settings: reviewSettings(),
-					minutes: setup.limits.reviewMinutes,
-					...pick(setup.review)
-				}),
-				(output) => {
-					const review = readReview(output);
-					return review === null ? null : { kind: 'reviewed' as const, review };
-				}
-			)
+					costUsd: 0
+				};
+			}
+			if (rules === null) return { kind: 'skipped', sessionId: req.sessionId, costUsd: 0 };
+			return ask(standardsPrompt(req.at.base, rules, req.declined));
+		}
 	};
 }

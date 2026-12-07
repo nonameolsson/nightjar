@@ -5,7 +5,7 @@ import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Note } from './logbook.js';
 import type { WaitingComment } from './status-note.js';
-import { modelsOf, type Allowance, type Entry, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Allowance, type Entry, type LogEntry } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import { FEEDBACK_ASKED_TRAILER, FEEDBACK_TRAILER, trailersOf, type Worktree } from './worktree.js';
@@ -63,6 +63,8 @@ export interface FeedbackRoundContext {
 	// writes the Feature's Logbook
 	readonly note: Note;
 	readonly building: (session: string) => void;
+	// the round has feedback to answer and is about to start its Session: the Status note says which pull request and how many replies
+	readonly started: (round: { readonly pull: number; readonly replies: number }) => Promise<void>;
 	// the id of the request for changes that started a round with no Go, which its commit names
 	readonly asked?: string;
 	// the round's Session a run before kept when the usage limit cut it off, taken as the round starts it: it goes on in place of a new one; null for none
@@ -103,6 +105,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	ctx.say(
 		`${name}: ${String(todo.length)} unanswered on ${pull.url}, ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`
 	);
+	await ctx.started({ pull: pull.id, replies: todo.length });
 	ctx.building(sessionId);
 	const got = await ctx.codingAgent.feedback({
 		kind: 'feedback',
@@ -117,7 +120,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	const earlier = resumed?.summaries ?? [];
 	const entry = { ticket: null, step: 'feedback' as const, session: got.sessionId };
 	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
-		ctx.log({ ...entry, costUsd: got.costUsd, ...modelsOf(got), outcome, ...extra });
+		ctx.log({ ...entry, costUsd: got.costUsd, ...sessionFactsOf(got), outcome, ...extra });
 
 	// what the Session said of each piece; a piece it left out is not answered
 	const said = new Map(got.kind === 'answered' ? got.items.map((i) => [i.id, i]) : []);
@@ -290,14 +293,14 @@ export function feedbackLine(u: Unanswered): string {
 // What a reply to answered feedback says; the Code host adds the footer.
 export const replyText = (commit: string, note: string) => `Answered in ${commit}: ${note}`;
 
-// What a Feature whose round was thrown away tells a person: why, and each piece left unanswered. The pull request's Feedback section holds the rest.
+// What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
 export function thrownAwayAsk(
 	end: Extract<FeedbackRoundEnd, { kind: 'failed' }>
 ): Pick<WaitingComment, 'sentence' | 'cause' | 'pull'> {
 	const kept = end.side === null ? '' : ` The attempt is kept on branch \`${end.side}\`.`;
 	return {
-		sentence: 'Nightjar could not answer the feedback on its pull request.',
-		cause: `Its Feedback round was thrown away: ${end.why}.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
+		sentence: `Nightjar could not answer the feedback on its pull request: ${end.why}.`,
+		cause: `Its Feedback round was thrown away.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
 		pull: { url: end.pull.url, section: 'Feedback' }
 	};
 }

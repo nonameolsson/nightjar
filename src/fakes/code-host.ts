@@ -4,6 +4,7 @@ import type {
 	BotPull,
 	ChangeRequest,
 	CodeHost,
+	CommitCheckState,
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
@@ -16,6 +17,7 @@ import type {
 	PullChecks,
 	PullCommit,
 	PullState,
+	ReleaseState,
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
@@ -209,9 +211,40 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve({
 			merged: found.merged === true,
 			...(found.mergedAt === undefined ? {} : { mergedAt: found.mergedAt }),
+			title: found.title,
 			commits: this.branchCommits.get(found.head) ?? []
 		});
 	};
+
+	// where each merged pull request's change stands against the release branches, by pull request id; a spec sets it, and a pull request it never set has no release branch to be on
+	private readonly releases = new Map<number, ReleaseState>();
+	// how many times each pull request's release state was asked
+	readonly releaseReads = new Map<number, number>();
+
+	releaseState = (pull: Pull): Promise<ReleaseState> => {
+		this.releaseReads.set(pull.id, (this.releaseReads.get(pull.id) ?? 0) + 1);
+		return Promise.resolve(this.releases.get(pull.id) ?? 'no release branch');
+	};
+
+	// what the host says of the pull request's change against the newest release/ branch
+	setRelease(pull: Pull, state: ReleaseState): void {
+		this.releases.set(pull.id, state);
+	}
+
+	// what the Code host's own checks say of each commit, by commit; a commit a spec never set has none
+	private readonly commitStates = new Map<string, CommitCheckState>();
+	// every commit whose checks were asked, in the order asked
+	readonly commitCheckReads: string[] = [];
+
+	commitChecks = (commit: string): Promise<CommitCheckState> => {
+		this.commitCheckReads.push(commit);
+		return Promise.resolve(this.commitStates.get(commit) ?? 'none');
+	};
+
+	// what the host's own checks say of the commit, which a person's or a pull request's makes no difference to
+	setCommitChecks(commit: string, state: CommitCheckState): void {
+		this.commitStates.set(commit, state);
+	}
 
 	// in the order they were opened, which is the order of their ids
 	nightjarDrafts = (listing: DraftsListing = {}): Promise<NightjarDraft[]> => {
@@ -244,6 +277,7 @@ export class FakeCodeHost implements CodeHost {
 		const listed = open.map((p): OpenPull => ({
 			pull: { id: p.id, url: p.url },
 			branch: p.head,
+			title: p.title,
 			body: p.body,
 			commits: this.branchCommits.get(p.head) ?? [],
 			changesRequested: this.asked.get(p.id) ?? []

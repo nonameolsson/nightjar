@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildCost } from './build-cost.js';
 import { memorySpend } from './fakes/spend.js';
 import {
 	heldSession,
@@ -15,6 +16,7 @@ import {
 	type SessionRequest,
 	type SessionResult
 } from './session.js';
+import { sessionFactsOf } from './spend.js';
 
 const init = (apiKeySource = 'none') => ({ type: 'system', subtype: 'init', apiKeySource });
 const result = (over: Record<string, unknown> = {}) => ({
@@ -25,6 +27,45 @@ const result = (over: Record<string, unknown> = {}) => ({
 	structured_output: { outcome: 'built' },
 	...over
 });
+
+// What Claude Code 2.1.337 reported for one Session run three times: on haiku, resumed on sonnet, and resumed again.
+// A resumed run's `total_cost_usd` and `modelUsage` are the whole Session's so far; `model_usage_since_last_result` is the run's own.
+const used = (costUSD: number, outputTokens: number) => ({
+	inputTokens: 2,
+	outputTokens,
+	cacheReadInputTokens: 100,
+	cacheCreationInputTokens: 50,
+	costUSD
+});
+const HAIKU = 'claude-haiku-5-5';
+const SONNET = 'claude-sonnet-5-5';
+const runs = [
+	{
+		total_cost_usd: 0.00242,
+		modelUsage: { [HAIKU]: used(0.00242, 5) },
+		model_usage_since_last_result: { [HAIKU]: used(0.00242, 5) }
+	},
+	{
+		total_cost_usd: 0.05087,
+		modelUsage: { [HAIKU]: used(0.00242, 5), [SONNET]: used(0.04845, 40) },
+		model_usage_since_last_result: { [SONNET]: used(0.04845, 40) }
+	},
+	{
+		total_cost_usd: 0.05387,
+		modelUsage: {
+			[HAIKU]: used(0.00242, 5),
+			[SONNET]: {
+				...used(0.05145, 46),
+				inputTokens: 4,
+				cacheReadInputTokens: 200,
+				cacheCreationInputTokens: 100
+			}
+		},
+		model_usage_since_last_result: { [SONNET]: used(0.003, 6) }
+	}
+] as const;
+// a run's result line as a Claude Code too old to give `model_usage_since_last_result` writes it
+const withoutSince = ({ model_usage_since_last_result: _, ...line }: (typeof runs)[number]) => line;
 
 describe('settle', () => {
 	it('answers with the structured output and the cost', () => {
@@ -95,6 +136,63 @@ describe('settle', () => {
 		});
 	});
 
+	it('names what an error result says, not its subtype, when Claude Code sends is_error with success', () => {
+		const refused = result({
+			is_error: true,
+			subtype: 'success',
+			result: '  API Error: 400 {"type":"error","error":{"message":"prompt is too long"}}\n'
+		});
+		expect(settle(refused, false)).toEqual({
+			kind: 'stopped',
+			costUsd: 1.25,
+			why: 'it ended with an error: API Error: 400 {"type":"error","error":{"message":"prompt is too long"}}',
+			failure: 'lasting'
+		});
+	});
+
+	it('hides credentials in an error result, and cuts a long one', () => {
+		const said = result({
+			is_error: true,
+			subtype: 'success',
+			result: `Invalid API key sk-ant-api03-${'a'.repeat(40)} with Authorization: Bearer abcdefghijklmnop ${'x'.repeat(300)}`
+		});
+		const why = (settle(said, false) as { why: string }).why;
+		expect(why).toMatch(
+			/^it ended with an error: Invalid API key \[hidden\] with Authorization: Bearer \[hidden\] x+…$/
+		);
+		expect(why).not.toContain('sk-ant');
+		expect(why.length).toBeLessThan(260);
+	});
+
+	it('falls back to the subtype for an error result with no text, but never to success', () => {
+		for (const text of [undefined, '', '   ']) {
+			expect(
+				settle(result({ is_error: true, subtype: 'success', result: text }), false)
+			).toMatchObject({
+				kind: 'stopped',
+				why: 'it ended with an error and gave no reason',
+				failure: 'lasting'
+			});
+			expect(
+				settle(result({ is_error: true, subtype: 'error_during_execution', result: text }), false)
+			).toMatchObject({ why: 'it ended with error_during_execution' });
+		}
+	});
+
+	it('counts an error result that names an overload or the network as a passing fault', () => {
+		for (const text of [
+			'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+			'API Error: Connection error. (fetch failed)'
+		]) {
+			expect(
+				settle(result({ is_error: true, subtype: 'success', result: text }), false)
+			).toMatchObject({
+				why: `it ended with an error: ${text}`,
+				failure: 'passing'
+			});
+		}
+	});
+
 	it('gives no models for a result without modelUsage, or with one it cannot read', () => {
 		const unreadable = [undefined, {}, 'none', { 'model-a': 'x' }];
 		for (const modelUsage of unreadable) {
@@ -116,6 +214,48 @@ describe('settle', () => {
 				}
 			]
 		});
+	});
+
+	it('names each refused tool call, in order, for a done and a stopped Session', () => {
+		const permission_denials = [
+			{
+				tool_name: 'Bash',
+				tool_use_id: 'toolu_1',
+				tool_input: { command: 'npm test -- src/a.spec.ts', description: 'Run a spec' }
+			},
+			{ tool_name: 'WebFetch', tool_use_id: 'toolu_2', tool_input: { url: 'https://x.io' } }
+		];
+		const refused = ['Bash: npm test -- src/a.spec.ts', 'WebFetch: https://x.io'];
+		expect(settle(result({ permission_denials }), false)).toEqual({
+			kind: 'done',
+			costUsd: 1.25,
+			refused,
+			output: { outcome: 'built' }
+		});
+		const failed = result({ permission_denials, is_error: true, subtype: 'error_max_turns' });
+		expect(settle(failed, false)).toMatchObject({ kind: 'stopped', refused });
+		const unanswered = result({ permission_denials, structured_output: undefined });
+		expect(settle(unanswered, false)).toMatchObject({ kind: 'stopped', refused });
+	});
+
+	it('gives no refused calls when permission_denials is missing, empty or not a list', () => {
+		for (const permission_denials of [undefined, [], 'Bash', { tool_name: 'Bash' }]) {
+			expect(settle(result({ permission_denials }), false)).not.toHaveProperty('refused');
+		}
+	});
+
+	it('skips a denial that is not an object with a string tool_name', () => {
+		const permission_denials = [
+			'Bash',
+			null,
+			{ tool_name: 3 },
+			{ tool_use_id: 'toolu_1' },
+			{ tool_name: 'Edit', tool_input: 'not an object' }
+		];
+		expect(settle(result({ permission_denials }), false)).toMatchObject({ refused: ['Edit'] });
+		expect(
+			settle(result({ permission_denials: [null, { tool_name: 1 }] }), false)
+		).not.toHaveProperty('refused');
 	});
 
 	const limitLine = (info: Record<string, unknown>) => ({
@@ -272,15 +412,18 @@ describe('settle', () => {
 			window: 'fiveHour',
 			fill: 100
 		});
-		expect(settle(using, false, false)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
-		expect(settle(using, false, true)).toBeNull();
+		expect(settle(using, false, undefined, false)).toMatchObject({
+			kind: 'rate-limited',
+			limit: 'overage'
+		});
+		expect(settle(using, false, undefined, true)).toBeNull();
 		// a refused window the plan lets go on into overage is the same move, not a plain usage limit
 		const refused = limitLine({ status: 'rejected', overageStatus: 'allowed', ...five });
 		expect(settle(refused, false)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
-		expect(settle(refused, false, true)).toBeNull();
+		expect(settle(refused, false, undefined, true)).toBeNull();
 		// the paid overage itself refused is the end of it, whatever the person allows
 		const spent = limitLine({ status: 'rejected', rateLimitType: 'overage', resetsAt: 1793390400 });
-		expect(settle(spent, false, true)).toMatchObject({
+		expect(settle(spent, false, undefined, true)).toMatchObject({
 			kind: 'rate-limited',
 			limit: 'overage',
 			overageUsedUp: true
@@ -302,6 +445,38 @@ describe('settle', () => {
 		expect(overageOf({ type: 'result' })).toBeNull();
 	});
 
+	it('settles as signed out on an answer the API refused for its login', () => {
+		const refused = {
+			type: 'assistant',
+			error: 'authentication_failed',
+			message: { content: [{ type: 'text', text: 'Failed to authenticate. API Error: 401' }] }
+		};
+		expect(settle(refused, false)).toEqual({ kind: 'signed-out' });
+		expect(settle({ type: 'assistant', message: { content: [] } }, false)).toBeNull();
+		// a retry of a refused call may yet go through
+		expect(
+			settle({ type: 'system', subtype: 'api_retry', error: 'authentication_failed' }, false)
+		).toBeNull();
+	});
+
+	it('settles as signed out on a result that failed to authenticate', () => {
+		const structured = result({
+			is_error: true,
+			api_error_status: 401,
+			api_error_type: 'authentication_error',
+			result: 'Failed to authenticate. API Error: 401 OAuth access token is invalid.',
+			total_cost_usd: 0
+		});
+		expect(settle(structured, false)).toEqual({ kind: 'signed-out' });
+		// a result with only the text says so in its first words
+		const text = result({
+			is_error: true,
+			result: 'Failed to authenticate: this login reached its time limit and cannot be renewed.',
+			total_cost_usd: 0
+		});
+		expect(settle(text, false)).toEqual({ kind: 'signed-out' });
+	});
+
 	it('names the stop of a result that is an error, or that has no structured output', () => {
 		expect(
 			settle(
@@ -320,6 +495,82 @@ describe('settle', () => {
 			costUsd: 1.25,
 			why: 'it gave no structured answer',
 			failure: 'lasting'
+		});
+	});
+
+	it("counts only a resumed Session's own run, by what Claude Code says it used since the last result", () => {
+		const before = { costUsd: 0.00242, models: [] };
+		expect(settle(result(runs[1]), false, before)).toEqual({
+			kind: 'done',
+			costUsd: 0.04845,
+			models: [
+				{
+					model: SONNET,
+					inputTokens: 2,
+					outputTokens: 40,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.04845
+				}
+			],
+			output: { outcome: 'built' }
+		});
+	});
+
+	it('takes what the Session had spent before off a resumed run that says nothing of its own use', () => {
+		const before = {
+			costUsd: 0.05087,
+			models: [
+				{
+					model: HAIKU,
+					inputTokens: 2,
+					outputTokens: 5,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.00242
+				},
+				{
+					model: SONNET,
+					inputTokens: 2,
+					outputTokens: 40,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.04845
+				}
+			]
+		};
+		// haiku did nothing this run, so only sonnet is named
+		expect(settle(result(withoutSince(runs[2])), false, before)).toEqual({
+			kind: 'done',
+			costUsd: 0.003,
+			models: [
+				{
+					model: SONNET,
+					inputTokens: 2,
+					outputTokens: 6,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.003
+				}
+			],
+			output: { outcome: 'built' }
+		});
+	});
+
+	it("takes a resumed run's total as its own when it is below what the Session had spent before", () => {
+		const before = { costUsd: 2, models: [] };
+		expect(settle(result({ total_cost_usd: 0.5 }), false, before)).toMatchObject({
+			kind: 'done',
+			costUsd: 0.5
+		});
+	});
+
+	it('counts only its own run in a resumed Session that stopped at its budget', () => {
+		const line = result({ ...withoutSince(runs[1]), subtype: 'error_max_budget_usd' });
+		expect(settle(line, false, { costUsd: 0.00242, models: [] })).toMatchObject({
+			kind: 'stopped',
+			costUsd: 0.04845,
+			failure: 'budget'
 		});
 	});
 });
@@ -481,6 +732,43 @@ describe('runSession', () => {
 			expect(told).toEqual([{ window: 'fiveHour', fill: 100, resetsAt: 1793390400 }]);
 		});
 	});
+	// Claude Code reports a resumed Session's whole cost so far in its result line; the ledger must hold each dollar once.
+	it.each([
+		['says what each run used since the last result', (run: (typeof runs)[number]) => run],
+		['says only what the whole Session used', withoutSince]
+	])(
+		'records each dollar of a Session it resumes twice once, when Claude Code %s',
+		async (_, line) => {
+			const log = join(dir, '.factory', 'logs', 's-1.jsonl');
+			const spend = memorySpend();
+			const morning = new Date(2026, 9, 30, 8);
+			for (const [i, run] of runs.entries()) {
+				const command = fake([init(), result(line(run))]);
+				const req = request({ cwd: dir, log, ...(i === 0 ? {} : { resume: 's-1' }) });
+				const got = await runSession(req, command);
+				if (got.kind !== 'done') throw new Error(`run ${String(i + 1)} did not finish`);
+				spend.record({
+					at: morning.toISOString(),
+					repo: 'o/app',
+					feature: '1',
+					ticket: '2',
+					branch: 'factory/1-a',
+					step: i === 0 ? 'build' : 'fix',
+					session: 's-1',
+					costUsd: got.costUsd,
+					outcome: 'built',
+					...sessionFactsOf(got)
+				});
+			}
+			const cost = buildCost(spend.entries());
+			expect(spend.today(morning)).toBeCloseTo(0.05387, 10);
+			expect(cost.usd).toBeCloseTo(0.05387, 10);
+			expect(cost.models.map((m) => [m.model, m.costUsd, m.outputTokens])).toEqual([
+				[SONNET, expect.closeTo(0.05145, 10), 46],
+				[HAIKU, 0.00242, 5]
+			]);
+		}
+	);
 
 	it('runs every session with a one-hour prompt cache', async () => {
 		const path = join(dir, 'claude');
@@ -490,8 +778,8 @@ describe('runSession', () => {
 		expect(readFileSync(join(dir, 'ttl.txt'), 'utf8').trim()).toBe('1h');
 	});
 
-	// The first real run died here: its log's open error escaped every catch and left the Feature agent-working.
-	it('makes the folder of its log', async () => {
+	// The first real run died here: its Transcript's open error escaped every catch and left the Feature agent-working.
+	it('makes the folder of its Transcript', async () => {
 		const command = fake([init(), result()]);
 		const log = join(dir, '.factory', 'logs', 'run.jsonl');
 		const got = await runSession(request({ cwd: dir, log }), command);
@@ -528,6 +816,40 @@ describe('runSession', () => {
 		chmodSync(path, 0o755);
 		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
 		expect(got).toMatchObject({ kind: 'stopped', failure: 'passing' });
+	});
+
+	it('settles as signed out when claude says on stderr that it failed to authenticate', async () => {
+		const path = join(dir, 'claude');
+		const line = JSON.stringify(result({ is_error: true, total_cost_usd: 0 }));
+		writeFileSync(
+			path,
+			`#!/bin/sh\necho 'Failed to authenticate: this login reached its time limit and cannot be renewed.' >&2\necho '${line}'\n`
+		);
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got).toEqual({ kind: 'signed-out', sessionId: '11111111-2222-4333-8444-555555555555' });
+	});
+
+	it('keeps the reason of a result that named one, whatever stderr says of the login', async () => {
+		const path = join(dir, 'claude');
+		const line = JSON.stringify(
+			result({ is_error: true, subtype: 'error_max_turns', total_cost_usd: 1.2 })
+		);
+		writeFileSync(
+			path,
+			`#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\necho '${line}'\n`
+		);
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got).toMatchObject({ kind: 'stopped', why: 'it ended with error_max_turns' });
+	});
+
+	it('settles as signed out when claude exits with no result after failing to authenticate', async () => {
+		const path = join(dir, 'claude');
+		writeFileSync(path, "#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\nexit 1\n");
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got.kind).toBe('signed-out');
 	});
 
 	it('calls a claude that cannot start a passing failure', async () => {

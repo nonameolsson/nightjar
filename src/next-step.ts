@@ -36,6 +36,8 @@ const FEEDBACK_WHY =
 	'Read why above: answer the feedback yourself on the pull request, or make it clear enough to act on there.';
 const FIX_THE_FAULT =
 	'Fix what the fault above names first: in the repo, in its setup, or on the machine that ran Nightjar.';
+const STRANDED_WHY =
+	'Read what the run last recorded above, and settle it first if it names something to fix.';
 
 export type TicketHandBack = 'answer' | 'retry' | 'human';
 
@@ -60,14 +62,25 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 
 export function featureAfterRunStep(
 	n: SignalNames,
-	why: { readonly waiting: boolean; readonly red: boolean; readonly broken?: boolean }
+	why: {
+		readonly waiting: boolean;
+		readonly red: boolean;
+		readonly broken?: boolean;
+		// the check command and the Feature's branch, so a red check's step says what to run where
+		readonly check?: { readonly command: string; readonly branch: string };
+	}
 ): NextStep {
+	const fixRed =
+		why.check === undefined
+			? 'Fix the failing check on the branch.'
+			: `Run ${tag(why.check.command)} on the branch ${tag(why.check.branch)}, fix what fails, and push the fix to that branch.`;
+	const red = why.red && why.broken !== true;
 	const todo = [
 		...(why.red
 			? [
 					why.broken === true
 						? "Make the check run in the Feature's worktree, such as installing its dependencies there."
-						: 'Fix the failing check on the branch.'
+						: fixRed
 				]
 			: []),
 		...(why.waiting
@@ -79,7 +92,12 @@ export function featureAfterRunStep(
 	if (todo.length === 0) {
 		return ['Add a Ticket to the Feature, or close the Feature if it is done.'];
 	}
-	return [...todo, `${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch.`];
+	// the next build takes in what a person pushed to the branch (src/worktree.ts)
+	const goesOn =
+		red && why.check !== undefined
+			? 'Nightjar takes in your push and goes on from the branch.'
+			: 'Nightjar goes on from the branch.';
+	return [...todo, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
 }
 
 // The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.
@@ -166,17 +184,36 @@ export function faultStep(
 	return [task, back];
 }
 
+// An Exploration's write-up: the person weighs it, and builds the fix or has the issue explored again.
+export const exploredStep = (n: SignalNames): NextStep => [
+	'Read the write-up above and check its cause against the code.',
+	`To have the fix built, make it a Feature with Tickets, assign it to yourself and add ${tag(n.go)}.`,
+	`To explore again, say in a comment here where to look, then add ${tag(n.explore)} again ${KEEP}. The next Exploration reads your comment.`
+];
+
+// An Exploration that gave no answer: its Signals are off, so a person puts the explore Signal back once the reason is dealt with.
+export const exploreFailedStep = (n: SignalNames): NextStep => [
+	"Read the reason above, and fix what it names where it is the machine's or the repo's.",
+	`To explore again, add ${tag(n.explore)} again ${KEEP}.`
+];
+
 // A person stopped the run: whatever made them stop is theirs to settle before the Go.
 export const stoppedStep = (n: SignalNames): NextStep => [
 	'Settle whatever made you stop the run, on the branch or in the Tickets.',
 	`${HAND_BACK} add ${tag(n.go)} to this Feature ${KEEP}. Nightjar goes on from the branch.`
 ];
 
+// A run ended without an outcome and a later run took the Feature in (docs/adr/0024): the reason it recorded may name something to settle, and the Go builds it again from the branch.
+export const strandedStep = (n: SignalNames): NextStep => [
+	STRANDED_WHY,
+	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again, going on from the branch.`
+];
+
 // Where Nightjar's comment on the Tracker holds what a line points "above" or "here" at
 const IN_COMMENT = "in Nightjar's comment on the Tracker";
 
-// How a page that shows a Next step without its comment words each line that points at the comment's own layout: at what the page shows (the reason folded under Details, when `details`; the waiting Tickets and a Ticket's reason sit above its Next step on a card too, so those lines stay), else at the comment on the Tracker or the pull request that holds it. Keyed by the comment's own words, so a status file written before this reads the same.
-const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
+// How a page that shows a Next step without its comment words each line that points at the comment's own layout: at what the page shows (the reason it shows over the step, when `shown`; the waiting Tickets and a Ticket's reason sit above its Next step on a card too, so those lines stay), else at the comment on the Tracker or the pull request that holds it. Keyed by the comment's own words, so a status file written before this reads the same.
+const ON_PAGE: ReadonlyMap<string, (shown: boolean) => string> = new Map([
 	[ANSWER_HERE, () => "Reply on the Tracker to the questions in Nightjar's comment."],
 	[
 		BUILD_IT,
@@ -184,8 +221,8 @@ const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
 	],
 	[
 		FIX_THE_CAUSE,
-		(details: boolean) =>
-			details ? 'Fix the cause under Details.' : `Fix the cause named ${IN_COMMENT}.`
+		(shown: boolean) =>
+			shown ? 'Fix the cause it stopped on.' : `Fix the cause named ${IN_COMMENT}.`
 	],
 	[
 		OUT_OF_REACH,
@@ -202,19 +239,21 @@ const ON_PAGE: ReadonlyMap<string, (details: boolean) => string> = new Map([
 	],
 	[
 		FEEDBACK_WHY,
-		(details: boolean) =>
-			FEEDBACK_WHY.replace('why above', details ? 'why under Details' : `why ${IN_COMMENT}`)
+		(shown: boolean) =>
+			FEEDBACK_WHY.replace('Read why above', shown ? 'Read why' : `Read why ${IN_COMMENT}`)
 	],
 	[
 		FIX_THE_FAULT,
-		(details: boolean) =>
-			FIX_THE_FAULT.replace(
-				'the fault above',
-				details ? 'the fault under Details' : `the fault ${IN_COMMENT}`
-			)
+		(shown: boolean) =>
+			FIX_THE_FAULT.replace('the fault above', shown ? 'the fault' : `the fault ${IN_COMMENT}`)
+	],
+	[
+		STRANDED_WHY,
+		(shown: boolean) =>
+			STRANDED_WHY.replace('recorded above', shown ? 'recorded' : `recorded, ${IN_COMMENT}`)
 	]
 ]);
 
-// A Next step's line as a page words it; `details` when the page folds the recorded reason under Details.
-export const pageStepLine = (line: string, o: { readonly details: boolean }): string =>
-	ON_PAGE.get(line)?.(o.details) ?? line;
+// A Next step's line as a page words it; `shown` when the page shows the recorded reason over the step.
+export const pageStepLine = (line: string, o: { readonly shown: boolean }): string =>
+	ON_PAGE.get(line)?.(o.shown) ?? line;

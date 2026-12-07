@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigError, configJsonSchemaText, loadConfig, loadRules } from './config.js';
+import {
+	checkReviewStandards,
+	ConfigError,
+	configJsonSchemaText,
+	loadConfig,
+	loadRules
+} from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { packageVersion } from './version.js';
 
@@ -110,6 +116,30 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/^factory\.json: preflight\.minutes: /m);
 		write({ ...VALID, preflight: { prompt: 'Check more.' } });
 		expect(refusal()).toMatch(/prompt/);
+	});
+
+	it("loads an Exploration's caps and serve, and leaves them out when not set", () => {
+		const explore = { usd: 8, minutes: 45, serve: 'npm run dev' };
+		const ports = { count: 1, env: ['PORT'] };
+		write({ ...VALID, ports, explore });
+		expect(loadConfig(root)).toMatchObject({ explore });
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('explore');
+	});
+
+	it('refuses an Exploration setting it does not know, caps not above 0, and serve without ports', () => {
+		write({ ...VALID, explore: { usd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.usd: /m);
+		write({ ...VALID, explore: { minutes: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.minutes: /m);
+		write({ ...VALID, explore: { serve: ' ' } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.serve: serve is empty/m);
+		write({ ...VALID, explore: { serve: 'npm run dev' } });
+		expect(refusal()).toMatch(
+			/^factory\.json: explore\.serve: serve needs ports, to reserve its port/m
+		);
+		write({ ...VALID, explore: { allowedCommands: ['curl *'] } });
+		expect(refusal()).toMatch(/allowedCommands/);
 	});
 
 	it('lets no Workflow switch the Preflight on or off', () => {
@@ -413,6 +443,22 @@ describe('loadConfig', () => {
 	});
 });
 
+describe('checkReviewStandards', () => {
+	it('passes when review.standards is left out or names a file the checkout has', () => {
+		expect(() => checkReviewStandards(root, loadValid())).not.toThrow();
+		writeFileSync(join(root, 'standards.md'), 'Small functions.\n');
+		const config = { ...loadValid(), review: { standards: 'standards.md' } };
+		expect(() => checkReviewStandards(root, config)).not.toThrow();
+	});
+
+	it('refuses a review.standards the checkout lacks, naming it, so no Review fails on it later', () => {
+		const config = { ...loadValid(), review: { standards: 'missing.md' } };
+		expect(() => checkReviewStandards(root, config)).toThrow(
+			/factory\.json: review\.standards: cannot read missing\.md/
+		);
+	});
+});
+
 describe('loadRules', () => {
 	it('is null without a rules file, else the text of the file named, from the repo root', () => {
 		const config = { ...loadValid(), rules: 'rules.md' };
@@ -446,8 +492,18 @@ describe('Signal names in factory.json', () => {
 			ready: 'ready-for-agent',
 			working: 'agent-working',
 			needsInfo: 'needs-info',
-			human: 'ready-for-human'
+			human: 'ready-for-human',
+			explore: 'factory-explore'
 		});
+	});
+
+	it('renames the explore Signal, and refuses it a name another Signal has', () => {
+		write({ ...VALID, signals: { explore: 'look-into-it' } });
+		expect(loadConfig(root).signals.explore).toBe('look-into-it');
+		write({ ...VALID, signals: { explore: 'factory-go' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*another Signal/m);
+		write({ ...VALID, signals: { explore: 'wontfix' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*never reads or sets/m);
 	});
 
 	it('renames one Signal and leaves the rest at their defaults', () => {
@@ -933,6 +989,42 @@ describe('workflows', () => {
 		expect(prompt).toMatch(/Sources/);
 		expect(prompt).toMatch(/Recommendation/);
 		expect(prompt).toMatch(/no code change/);
+	});
+
+	it('accepts the docs Workflow Nightjar ships: find lists what the diff made wrong, update fixes it, on any machine', () => {
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { docs } });
+		const flow = loadConfig(root).workflows?.docs;
+		expect(flow).not.toHaveProperty('prompt');
+		expect(flow).not.toHaveProperty('output');
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([
+			['find', 'afterAllTickets'],
+			['update', 'afterAllTickets']
+		]);
+		const [find, update] = flow?.steps ?? [];
+		// inline prompts: a repo copies one file, and an @file prompt would need a second
+		expect(find?.prompt).not.toMatch(/^@/);
+		expect(update?.prompt).not.toMatch(/^@/);
+		// no Step names a skill, which a headless Session may not load
+		expect(`${find?.prompt ?? ''} ${update?.prompt ?? ''}`).not.toMatch(/(^|\s)\/[a-z]/);
+		expect(find?.until).toBeUndefined();
+		expect(find?.prompt).toMatch(/notes folder/);
+		expect(find?.prompt).toMatch(/file:line/);
+		expect(find?.prompt).toMatch(/worst first/);
+		expect(find?.prompt).toMatch(/Change no file/);
+		expect(update?.prompt).toMatch(/list in the notes folder/);
+		expect(update?.prompt).toMatch(/Change only docs/);
+		expect(update?.prompt).toMatch(/When it is missing/);
+		expect(update?.prompt).toMatch(/Feature's diff alone/);
+		expect(update?.until).toMatch(/empty/);
+		expect(update?.until).toMatch(/person must decide/);
+		expect(update?.maxRounds).toBe(3);
+		expect(update?.budgetUsd).toBeGreaterThan(0);
 	});
 
 	it('refuses a default that names no Workflow', () => {

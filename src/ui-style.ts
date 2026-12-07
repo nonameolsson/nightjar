@@ -4,11 +4,11 @@
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 export const STYLE = `
-:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #c93a3f; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
 :root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
-:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); }
+:root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
 * { box-sizing: border-box; }
 body { background-color: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); font-feature-settings: 'tnum' 1; margin: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; --gut: 24px; }
 ::selection { background: var(--accent-bg); }
@@ -30,24 +30,26 @@ header { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; p
 h1 { font-size: 16px; font-weight: 600; }
 header span { color: var(--muted); font-size: 12px; }
 h1 b { color: var(--muted); font-weight: 400; margin-right: 2px; }
-header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+header .state { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 12px; font-weight: 500; padding: 1px 8px; }
 header .stale { color: var(--ask); }
-#cards, #measures .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
+/* A run held until the person acts (off, stopped, or Paused on the Daily limit) is theirs to move, so its state chip and the line under the header take Waiting on you's amber: its strong wash, its 2px edge and its diamond, as the Your move band does while it holds a card */
+header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); color: var(--ink); outline: 1px solid var(--ask); outline-offset: -1px; }
+.held { align-items: baseline; background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); border: 2px solid var(--ask); border-radius: 6px; color: var(--ink); display: flex; font-size: 12.5px; gap: 8px; margin: 4px 0 10px; max-width: 100%; padding: 6px 10px; text-wrap: pretty; width: fit-content; }
+.held b { font-weight: 600; }
+.held button.copy { background: var(--bg); }
+.held button.copy:hover { background: var(--surface-2); }
+.held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
+#cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
-#yours { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 0 10px; }
-#yours h2 { align-items: center; display: inline-flex; font-weight: 600; gap: 8px; }
-#yours h2::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg); width: 8px; }
-#yours ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; min-width: 0; padding: 0; }
-#yours li { align-items: baseline; display: inline-flex; gap: 6px; list-style: none; max-width: 100%; min-width: 0; }
-#yours li button.open { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#yours a.act { align-self: center; height: 24px; }
+/* the Overview's Measures line sets its link to the tab on the stats' baseline, not centred in its 24px reach */
+#measures-line .stats { align-items: baseline; }
 .empty, small, .meta { color: var(--muted); }
 small { font-size: 12px; }
 .empty { margin: 8px 0; }
 .note { font-size: 12.5px; }
 ul, ol { list-style: none; margin: 4px 0; padding: 0; }
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); margin: 8px 0 0; max-height: 14rem; overflow: auto; padding: 8px 10px; white-space: pre-wrap; }
-#panels[data-view="today"] :is(.board, .table, .overview), #panels[data-view="board"] :is(.today, .overview, .table), #panels[data-view="table"] :is(.today, .overview, .board), #panels[data-view="overview"] :is(.today, .board, .table) { display: none; }
+#panels[data-view="today"] :is(.board, .table, .overview, .fleet, .measures), #panels[data-view="board"] :is(.today, .table, .overview, .fleet, .measures), #panels[data-view="table"] :is(.today, .board, .overview, .fleet, .measures), #panels[data-view="overview"] :is(.today, .board, .table, .fleet, .measures), #panels[data-view="fleet"] :is(.today, .board, .table, .overview, .measures), #panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet) { display: none; }
 .egg, .slot:empty { border-radius: 50%; display: inline-block; flex: none; height: 14px; position: relative; vertical-align: middle; width: 14px; }
 .egg { background: var(--built); }
 .egg::after { border: solid var(--on-fill); border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; left: 5px; position: absolute; top: 2.5px; transform: rotate(45deg); width: 3px; }
@@ -120,14 +122,17 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now .label .ring { margin-right: 6px; }
 .entry.building .now .label { display: inline-flex; margin-right: 0; vertical-align: -3px; }
 .entry.building .now .label + p { display: inline; }
+.entry.building .now .label:has(.ring) ~ p.ticket-title { padding-left: 20px; }
 .ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
 .ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
 .mover { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 500; gap: 6px; }
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
+.now p.ticket-title { color: var(--ink); font-size: 12.5px; margin-top: 2px; }
+.who .untitled { color: var(--muted); font-weight: 400; }
 .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
-.mover.nightjar .mv { background: var(--blue); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+.mover.nightjar .mv { background: var(--purple); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
 .mover .mw { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1; }
 td.col-state .mover { margin-left: 10px; }
 .facts { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }
@@ -143,7 +148,11 @@ td.col-state .mover { margin-left: 10px; }
 .under { grid-area: under; }
 .under > p { font-size: 12.5px; margin-top: 2px; text-wrap: pretty; }
 .under > .plain { color: var(--ink); }
-.raw p { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; }
+.cause { color: var(--ink); overflow-wrap: anywhere; }
+.under > .cause { font-weight: 500; }
+.raw p, .move .cause { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
+.move .cause { font-size: 12.5px; }
+.move .nexts { margin-bottom: 6px; }
 .nexts .first { color: var(--ink); font-size: 12.5px; margin-top: 4px; text-wrap: pretty; }
 .nexts .first > span { color: var(--muted); font-weight: 500; margin-right: 2px; }
 .next, .raw { color: var(--muted); font-size: 12.5px; margin: 0; }
@@ -160,8 +169,8 @@ td.col-state .mover { margin-left: 10px; }
 .key .standings > div { display: contents; }
 .key .standings dt { color: var(--ink); font-weight: 500; }
 .key .standings dd { margin: 0; }
-.next ol { list-style: decimal; margin: 0; padding-left: 1.6em; }
-.next li { padding: 1px 0; }
+:is(.next, .nexts) ol { font-size: 12.5px; list-style: decimal; margin: 0; padding-left: 1.6em; }
+:is(.next, .nexts) li { padding: 1px 0; }
 .tickets .reason { color: var(--muted); font-size: 12.5px; }
 .tickets .next { margin-left: 4px; }
 .entry.waiting .now .label { color: var(--ask); }
@@ -194,14 +203,15 @@ td.col-state .mover { margin-left: 10px; }
 .chips button[data-on="true"] { background: var(--surface-3); border-color: var(--surface-3); color: var(--ink); font-weight: 500; }
 .filters { align-items: center; display: flex; flex-wrap: wrap; gap: 0 20px; }
 .chips-label { align-self: center; color: var(--muted); font-size: 12.5px; }
-[data-shown] { font-size: 12.5px; margin: 0 0 8px; }
-[data-shown]:empty { display: none; }
+[data-shown], [data-fshown] { font-size: 12.5px; margin: 0 0 8px; }
+[data-shown]:empty, [data-fshown]:empty { display: none; }
 .week { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 4px 0; }
 .week li { padding: 0; }
 .week b { color: var(--ink); font-size: 16px; font-weight: 600; margin-right: 4px; }
 a.count { align-items: center; color: var(--ink); display: inline-flex; min-height: 24px; text-decoration: none; }
 a.count:hover { text-decoration: underline; }
-.scroll { overflow-x: auto; }
+/* positioned, so a visually hidden span in a wide table is clipped with it rather than widening the page */
+.scroll { overflow-x: auto; position: relative; }
 .sr, .skip:not(:focus) { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .skip { background: var(--bg); color: var(--blue-ink); left: 8px; padding: 8px 12px; top: 8px; z-index: 4; }
 .scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -235,7 +245,7 @@ td.progress .cell { gap: 10px; }
 td.progress .eggs { flex: none; flex-wrap: nowrap; gap: 3px; }
 td.progress .stepsbar { flex: none; margin: 0; order: 1; }
 td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
-th button { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: 11.5px; font-weight: 500; min-height: 24px; padding: 0; }
+th button { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 500; min-height: 24px; padding: 0; }
 th button[data-on="true"] { color: var(--ink); }
 th button[data-on="true"]::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; display: inline-block; height: 0.4em; margin-left: 0.6em; transform: rotate(45deg) translateY(-0.2em); width: 0.4em; }
 th button[data-dir="asc"]::after { transform: rotate(-135deg) translate(-0.1em, -0.1em); }
@@ -259,6 +269,210 @@ tr[hidden] { display: none; }
 .overview section#waiting > h2::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .overview section#pull > h2::before { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .overview pre { background: var(--bg); }
+/* The Measures tab: a window switch, then each window led by what it lost or reworked and the one or two rows to change first, six figures on hairlines, Lost or reworked as a ranked ledger of folds, where the money went, and the flow with its Sessions. A hue on this tab is always a state: money lost or reworked in Fault Red (the lead's wash, its dollars, Lost or reworked's bars and the rework bars), what to change first in Waiting on you's amber, as the Your move band is, the Daily limit's amber, and the marks of the Flow, which wear their Build state's hue and shape; every other bar is one ink */
+/* the tab's type: a 14px body at 1.45, secondary lines one step down at 13px, labels 13px 500 Muted, section heads 16px, the title, the figures and the Flow's counts 20px, the lead's dollars 32px; prose at 1.5 to about 70 characters */
+.measures { font-size: 14px; line-height: 1.45; max-width: 76rem; }
+.measures small { font-size: 13px; }
+.measures code { font-size: 13px; }
+.mhead { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; margin: 0 0 2px; }
+.mhead h2 { align-items: baseline; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 20px; font-weight: 600; gap: 2px 12px; letter-spacing: -0.01em; }
+.mhead h2 small { font-weight: 400; letter-spacing: 0; }
+.mtools { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.mtools .guide { color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.mtools .guide:hover { color: var(--ink); }
+/* the period keys, shown where a keyboard is likely: each a small key cap in the mono that marks what is typed */
+.mtools .keys { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.mtools kbd { background: var(--surface-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; color: var(--ink); display: inline-block; font: 12px/1.4 var(--mono); min-width: 1.6em; padding: 0 4px; text-align: center; }
+.windows { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; display: inline-flex; gap: 2px; padding: 2px; }
+.windows button { background: none; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; min-height: 24px; padding: 0 10px; }
+.windows button:hover { color: var(--ink); }
+/* the picked period as the Table's chips show a pressed one, on Surface 3, with a Muted edge at least 3:1 on both fills in both schemes; no outline of its own, so the page focus ring shows on it */
+.windows button[aria-pressed="true"] { background: var(--surface-3); border-color: var(--muted); color: var(--ink); font-weight: 500; }
+.mwin { display: none; }
+#panels:not([data-window]) .mwin[data-window="30"], #panels[data-window="7"] .mwin[data-window="7"], #panels[data-window="30"] .mwin[data-window="30"], #panels[data-window="90"] .mwin[data-window="90"] { display: grid; }
+/* a window is one column of sections; from 900px the lead and Change first share a row, each its own washed region, the lead the wider */
+.mwin { column-gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.mwin > * { grid-column: 1 / -1; min-width: 0; }
+.mwin .compared { margin: 0 0 10px; }
+/* the window's weightiest line, a region washed in Fault Red as a Mat is in its Standing's hue: what it lost or reworked as the page's one 32px figure in Fault Red, the sentence going on under it at 16px, so the figures below read as its context. A window that lost nothing sits on Paper Wash, its figure in Ink */
+.lead { background: color-mix(in oklab, var(--fault) var(--wash-strong), var(--bg)); border: 1px solid color-mix(in oklab, var(--fault) var(--edge), var(--bg)); border-radius: 8px; margin: 16px 0; padding: 16px 20px 18px; }
+.lead p { margin: 0; text-wrap: pretty; }
+.lead > p:first-child { font-size: 16px; }
+.lead b { font-weight: 600; }
+.lead > p:first-child > b:first-child { color: var(--fault); display: block; font-size: 32px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; margin-bottom: 4px; }
+/* a window that spent and lost nothing ran clean: Built Green's wash and edge, its Nothing in Built Green; one that spent nothing sits on Paper Wash */
+.lead[data-lost="clean"] { background: color-mix(in oklab, var(--built) var(--wash-strong), var(--bg)); border-color: color-mix(in oklab, var(--built) var(--edge), var(--bg)); }
+.lead[data-lost="clean"] > p:first-child > b:first-child { color: var(--built); }
+.lead[data-lost="idle"] { background: var(--surface-2); border-color: var(--line); }
+.lead .since { margin-top: 6px; }
+.lead .delta { color: var(--ink); font-size: 13px; }
+.lead .since small { color: var(--ink); font-size: 13px; }
+/* six figures, or three where the Code host cannot say what merged: three to a row, all on one row on a wide window, so no row is left with an empty, Hairline-filled cell. Each figure's name, value, change and definition sit on rows it shares with the figures beside it, so a name that wraps to two lines leaves every value on one line */
+.headline { background: var(--line); border-block: 1px solid var(--line); display: grid; gap: 1px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.figure { background: var(--bg); display: grid; grid-row: span 4; grid-template-rows: subgrid; padding: 12px 16px 14px 0; row-gap: 4px; }
+.figure + .figure { padding-left: 16px; }
+.figure dt { align-self: end; color: var(--muted); font-size: 13px; font-weight: 500; }
+.figure dd { margin: 0; }
+.figure dd b { display: block; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.figure dd small { display: block; margin-top: 2px; text-wrap: pretty; }
+/* a figure's definition: its name with a dotted underline, as the Cost fold's dollars have, opening a line under it; its reach, 24px to a pointer and 44px to a finger, is a box around it, so the figure does not move and the focus ring keeps to the name */
+.define > summary { cursor: pointer; display: inline-block; list-style: none; position: relative; text-decoration: underline dotted; text-underline-offset: 3px; }
+.define > summary::after { content: ""; inset: -4px 0; position: absolute; }
+.define > summary::-webkit-details-marker { display: none; }
+.define > summary:hover, .define[open] > summary { color: var(--ink); }
+.define > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the definition opens under the figure's change, so its value stays where it was; a screen reader hears it in the fold, where it opens */
+.figure > .def { color: var(--ink); display: none; font-size: 13px; margin: 4px 0 2px; max-width: 40ch; text-wrap: pretty; }
+.figure:has(.define[open]) > .def { display: block; }
+.delta { align-items: baseline; color: var(--muted); display: inline-flex; font-size: 13px; gap: 5px; text-wrap: pretty; }
+.arrow { align-self: center; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); flex: none; height: 7px; width: 8px; }
+.arrow[data-way="down"] { transform: rotate(180deg); }
+.measures h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 16px; font-weight: 600; gap: 2px 10px; letter-spacing: -0.005em; margin: 36px 0 8px; text-wrap: balance; }
+.measures h3 small { font-weight: 400; }
+.measures h4 { color: var(--muted); font-size: 13px; font-weight: 500; margin: 12px 0 6px; }
+.measures h4 small { font-weight: 400; }
+.measures .lede { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0 0 10px; max-width: 70ch; text-wrap: pretty; }
+/* the lede's one sentence, then how each Session is counted, folded on the same line as a figure's definition is */
+.measures .lede > p, .measures .lede > .define { display: inline; margin: 0; }
+.lost { border-top: 1px solid var(--line); }
+.lost:last-child { border-bottom: 1px solid var(--line); }
+.lost > summary { align-items: center; cursor: pointer; display: grid; gap: 2px 16px; grid-template-columns: 12px minmax(0, 25rem) 9.5rem 6.5rem minmax(9rem, 1fr); list-style: none; min-height: 36px; padding: 6px 8px 6px 0; }
+.lost > summary::-webkit-details-marker { display: none; }
+.lost > summary::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 5px; justify-self: center; transform: rotate(-45deg); width: 5px; }
+.lost[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost > summary:hover { background: var(--surface-2); }
+.lost > summary:hover::before { border-color: var(--ink); }
+.lost > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lost .what { font-weight: 500; }
+.lost .amount { text-align: right; white-space: nowrap; }
+.lost .amount b { font-weight: 600; }
+.lost .share { color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
+.lost summary .delta { justify-self: start; }
+/* what of a row's dollars no change to the repo prevents, under its amount */
+.lost .notyours { color: var(--muted); font-size: 13px; grid-column: 3; grid-row: 2; text-align: right; }
+/* as long as the row's share of the window's spend, in Fault Red as the lead's dollars are; the other bars' --bar is 55% Ink, at least 3:1 on Paper in both schemes */
+.lostbar { display: block; grid-column: 2; grid-row: 2; height: 6px; }
+.lostbar i, .meter i { background: var(--bar); border-radius: 2px; display: block; height: 100%; }
+.lostbar i, .ranked li[data-rework] .meter i { background: var(--fault); }
+/* the key in the heading of the bars by kind of work: a short Fault Red bar, then its words */
+.rework-key { background: var(--fault); border-radius: 2px; display: inline-block; height: 8px; margin-right: 6px; vertical-align: 0; width: 14px; }
+.lost .body { padding: 0 8px 12px 28px; }
+.lost .fix { font-size: 14px; line-height: 1.5; margin: 2px 0 8px; max-width: 70ch; text-wrap: pretty; }
+.lost .fix code { white-space: nowrap; }
+/* the commands to copy into allowedCommands, which may run long, wrap where they must */
+.measures .fix code.paste { overflow-wrap: anywhere; white-space: normal; }
+/* why the other refused calls cannot be added starts a line of its own, so the copy button ends the list it copies rather than sitting mid-sentence */
+.lost .fix .denied { display: block; margin-top: 4px; }
+/* an item's dollars end where the row's amount does: under a capped name, 25rem and a 16px gap past the 28px the body is indented, the amount's 9.5rem on; and where the name is squeezed, 15.5rem and 32px of the share and change columns short of the row's end */
+.lost .items { margin: 0; }
+.lost .body > .items, .lost .rest { max-width: min(calc(34.5rem + 16px), calc(100% - 15.5rem - 32px)); }
+.lost .items li { align-items: center; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0 10px; min-height: 28px; padding: 2px 0; }
+.lost .items li > b { font-weight: 500; margin-left: auto; }
+.lost .items .said { color: var(--muted); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.lost .items code { overflow-wrap: anywhere; }
+.lost .items .reason { align-items: baseline; padding: 4px 0; }
+.lost .items .why { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.lost .items .why .said { margin-left: 6px; white-space: nowrap; }
+.lost .items .builds { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 0 18px; margin: 0; padding: 0 0 0 14px; }
+.lost .items .builds li { border-top: 0; gap: 0 6px; min-height: 24px; padding: 0; }
+.lost .items .builds small { color: var(--muted); }
+.lost .rest > summary { align-items: center; border-top: 1px solid var(--line); color: var(--muted); cursor: pointer; display: flex; font-size: 13px; gap: 8px; list-style: none; min-height: 28px; }
+.lost .rest > summary::-webkit-details-marker { display: none; }
+.lost .rest > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.lost .rest[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.lost .rest > summary:hover { color: var(--ink); }
+.lost .rest > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mspend { display: grid; gap: 4px 48px; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); }
+.ranked li { align-items: center; display: grid; gap: 2px 12px; grid-template-columns: minmax(7rem, 10rem) minmax(4rem, 1fr) minmax(5rem, auto); min-height: 26px; }
+.ranked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ranked .name code { background: none; padding: 0; }
+.meter { display: block; height: 8px; }
+.ranked .val { text-align: right; white-space: nowrap; }
+.ranked .val b { font-weight: 500; }
+.daily { margin-top: 14px; }
+/* every day's dollars as a table, in a fold under the chart, so a keyboard and a finger read a day the columns only show */
+.days > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: 13px; gap: 8px; list-style: none; margin-top: 6px; min-height: 28px; }
+.days > summary::-webkit-details-marker { display: none; }
+.days > summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; transform: rotate(-45deg); width: 4px; }
+.days[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.days > summary:hover { color: var(--ink); }
+.days > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.days table { font-size: 13px; width: auto; }
+.days tbody tr { height: 26px; }
+.days th { color: var(--muted); font-weight: 400; padding: 2px 32px 2px 0; }
+.days td { padding: 2px 0; text-align: right; }
+/* the daily chart: its scale on the left (the costliest day and the Daily limit, each at its height), the columns, and a date every so often under them */
+.chart { column-gap: 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); margin-top: 14px; }
+.scale { block-size: 96px; color: var(--muted); display: grid; font-size: 12px; grid-template-rows: minmax(0, 1fr); justify-items: end; }
+.scale span { align-self: end; grid-area: 1 / 1; line-height: 1.2; position: relative; transform: translateY(50%); white-space: nowrap; }
+.scale span[data-place="above"] { transform: none; }
+.scale span[data-place="below"] { transform: translateY(100%); }
+.columns { block-size: 96px; border-bottom: 1px solid var(--bar); position: relative; }
+.columns ol { align-items: stretch; display: flex; gap: clamp(1px, 0.25%, 2px); height: 100%; margin: 0; }
+.columns li { align-items: flex-end; display: flex; flex: 1; min-width: 0; }
+.columns li i { background: var(--bar); border-radius: 2px 2px 0 0; display: block; position: relative; width: 100%; }
+.columns li:hover i { background: var(--ink); }
+/* a day over the Daily limit: Waiting on you's amber, and the run header's plus mark above it */
+.columns li[data-over] i { background: var(--ask); }
+.columns li[data-over] i::before { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); content: ""; height: 7px; left: 50%; position: absolute; top: -10px; transform: translateX(-50%); width: 7px; }
+.dlimit { border-top: 1px dashed var(--ask); left: 0; pointer-events: none; position: absolute; right: 0; }
+.ticks { block-size: 18px; color: var(--muted); font-size: 12px; grid-column: 2; position: relative; }
+.ticks span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.ticks span[data-end] { right: 0; transform: none; }
+.stages { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0; }
+.stage { align-items: baseline; display: inline-flex; gap: 6px; }
+.stage b { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.stages.off { color: var(--muted); font-size: 13px; }
+.stages.off .stage b { color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.2; }
+/* the chevron leads the stage it points at, 14px from the stage before it as the gap is */
+.then { align-self: center; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; flex: none; height: 6px; margin-right: 8px; transform: rotate(-45deg); width: 6px; }
+.shape { align-self: center; background: var(--h); flex: none; height: 10px; width: 10px; }
+.stage[data-shape="began"] { --h: var(--purple); }
+.stage[data-shape="began"] .shape { border-radius: 2px; }
+.stage[data-shape="building"] { --h: var(--blue); }
+.stage[data-shape="building"] .shape { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="pull"] { --h: var(--built); }
+.stage[data-shape="pull"] .shape { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.stage[data-shape="merged"] { --h: var(--ink); }
+.stage[data-shape="merged"] .shape { border-radius: 50%; }
+.stage[data-shape="waiting"] { --h: var(--ask); }
+/* turned, the 8px diamond spans 11.3px: its margin keeps its points inside the column */
+.stage[data-shape="waiting"] .shape { border-radius: 1px; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+.stage[data-shape="failed"] { --h: var(--fault); }
+.stage[data-shape="failed"] .shape { background: linear-gradient(45deg, transparent 42%, var(--h) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--h) 42% 58%, transparent 58%); border: 1.5px solid var(--h); border-radius: 50%; }
+.stage[data-shape="stopped"] { --h: var(--gray); }
+.stage[data-shape="stopped"] .shape { background: none; border: 1.5px solid var(--h); border-radius: 2px; }
+.lostlist .quiet { font-size: 13px; margin: 8px 0 0; text-wrap: pretty; }
+.flow .sessions { margin: 10px 0 0; }
+/* beside the lead from 900px, under it below: what to change first, the person's move, so a region in Waiting on you's amber wash and edge with its diamond, as the Your move band is; a line a row, its name linked to the row and its dollars 8px after it (the space and 4px), the dollars kept on the link's last line where it wraps on a phone; each line 24px tall, so the links stand a finger apart; what to change is in the row the link opens */
+.measures .first { background: color-mix(in oklab, var(--ask) var(--wash-strong), var(--bg)); border: 1px solid color-mix(in oklab, var(--ask) var(--edge), var(--bg)); border-radius: 8px; margin: 0 0 16px; padding: 14px 18px 16px; }
+.measures .first h3 { align-items: center; color: var(--ink); font-size: 14px; font-weight: 600; gap: 8px; margin: 0 0 6px; }
+.measures .first h3::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+.measures .first ol { list-style: none; margin: 0; padding: 0; }
+.measures .first li { padding-block: 3px; text-wrap: pretty; }
+.measures .first li > a { display: inline; font-weight: 500; }
+.measures .first li > b { font-weight: 600; margin-left: 4px; white-space: nowrap; }
+.measures .first li > b small { color: var(--ink); font-weight: 400; }
+/* the Code host could not be read: in Ink over the figures it leaves stale, led by Waiting on you's amber diamond, as a fault the person acts on */
+.mwin .fault { align-items: baseline; display: flex; font-size: 14px; gap: 8px; margin: 0 0 12px; max-width: 75ch; text-wrap: pretty; }
+.mwin .fault::before { background: var(--ask); border-radius: 1px; content: ""; flex: none; height: 8px; margin-inline: 2px; transform: rotate(45deg); width: 8px; }
+.mwin .fault code { white-space: nowrap; }
+/* Lost or reworked's heading, with Open all at its right, a text button whose words follow the rows */
+.losthead { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 28px 0 4px; }
+.measures .losthead h3 { margin: 0; }
+.openall { background: none; border: 0; border-radius: 4px; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; margin-right: -8px; min-height: 24px; padding: 0 8px; }
+.openall:hover { color: var(--ink); }
+.lost .back { font-size: 13px; margin-top: 6px; }
+/* a row a Change first link opened: its summary in Focus Blue's wash for a moment, so the eye finds it, then back to Paper */
+.lost > summary[data-flash] { animation: flash 1800ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes flash { 0%, 25% { background: var(--accent-bg); } }
+/* a period picked draws its bars from nothing: a ledger bar grows from its left end, a day's column from the baseline, 560ms on the one curve; a live swap redraws none */
+.mwin[data-drawn] :is(.lostbar i, .meter i) { animation: grow-across 560ms cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: left center; }
+.mwin[data-drawn] .columns li i { animation: grow-up 560ms cubic-bezier(0.16, 1, 0.3, 1) backwards; transform-origin: center bottom; }
+@keyframes grow-across { from { transform: scaleX(0); } }
+@keyframes grow-up { from { transform: scaleY(0); } }
+.measures .meta b { color: var(--ink); font-weight: 500; }
+.measures .firstrun { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
 .entry > .who a.book-link { margin-left: 0; }
@@ -282,8 +496,11 @@ button.copy { background: none; border: 1px solid var(--line); border-radius: 6p
 button.copy:hover { background: var(--surface-2); }
 button.open { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; min-height: 24px; padding: 0; text-align: left; }
 button.open:hover { text-decoration: underline; text-underline-offset: 2px; }
+:is(.who, .col-title) button.open { text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+:is(.who, .col-title) button.open:hover { text-decoration-color: currentColor; }
 a.open { align-items: center; display: inline-flex; min-height: 24px; }
-a.book-link { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; }
+a.book-link { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; text-decoration-color: color-mix(in oklab, var(--muted) 30%, var(--bg)); }
+a.book-link:hover { color: var(--ink); text-decoration-color: currentColor; }
 #feature { background: var(--bg); border: 0; border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); color: var(--ink); height: 100%; inset: 0 0 0 auto; margin: 0; max-height: none; max-width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0; width: 640px; }
 #feature::backdrop { background: var(--scrim); }
 .fp { min-height: 100%; padding: 14px 24px 32px; }
@@ -360,10 +577,10 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .bar a.open { border-radius: 6px; color: var(--muted); font-size: 12.5px; height: 28px; padding: 0 10px; text-decoration: none; }
 .bar a.open:hover { background: var(--surface-2); color: var(--ink); }
 .part { border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 500; margin: 20px 0 4px; padding-top: 10px; }
-header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; }
+header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; margin-left: 6px; }
 .run { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 10px 14px; }
 .run dl { display: grid; gap: 6px 20px; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); margin: 0; }
-.run dt { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.run dt { color: var(--muted); font-size: 12px; font-weight: 500; }
 .run dd { margin: 0; overflow-wrap: anywhere; }
 .run .more { margin: 8px 0 0; padding: 0; }
 .book .run dl { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 2px 0; margin: 2px 0 0; }
@@ -371,18 +588,61 @@ header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; 
 .book .run dl > div:first-child + div::before { content: none; }
 .book .run dl > div { display: flex; }
 .book .run dt, .book .run dl > div:first-child { clip: rect(0 0 0 0); clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
-.log { margin: 8px 0 0; }
-.log li { overflow-wrap: anywhere; padding: 4px 0; }
-.log p { margin: 0; }
-.log .tool { background: var(--surface-2); border-radius: 6px; color: var(--muted); font: 12px/1.5 var(--mono); padding: 3px 10px; }
-.log .result { padding-left: 10px; }
-.log summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 2px 0; }
+.log { margin: 4px 0 0; }
+.log li { overflow-wrap: anywhere; }
+.log > li { padding: 10px 0; }
+.log > li + li { border-top: 1px solid var(--line); }
+.log > li.say { --mk: var(--gray); --mk-bg: var(--bg); padding-inline-start: 22px; position: relative; }
+.log > li.say.changed { --mk: var(--built); }
+.log.live > li.say:last-child { --mk: var(--blue); }
+.log > li.say.failed { --mk: var(--fault); }
+.log > li.say::before { background: var(--mk); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; inset-inline-start: 7px; position: absolute; top: 20px; translate: -50% -50%; width: 6px; }
+[dir="rtl"] .log > li.say::before { translate: 50% -50%; }
+.log > li.say.changed::before { height: 10px; width: 10px; }
+.log.live > li.say:last-child:not(.failed)::before { background: conic-gradient(var(--mk) 0 50%, transparent 0); border: 1.5px solid var(--mk); box-shadow: inset 0 0 0 1.5px var(--mk-bg); height: 11px; width: 11px; }
+.log > li.say.failed::before { background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat, linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--mk) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat; border: 1.5px solid var(--mk); height: 11px; width: 11px; }
+/* in a forced palette the marks keep their shapes in the system's text colour; the fold's words still say which failed or changed a file */
+@media (forced-colors: active) {
+	.log > li.say, .log > li.say.changed, .log.live > li.say:last-child, .log > li.say.failed { --mk: CanvasText; --mk-bg: Canvas; }
+	.log > li.say::before { forced-color-adjust: none; }
+}
+.log .say > p { line-height: 1.5; margin: 0; max-width: 72ch; text-wrap: pretty; }
+/* words in a right-to-left language read in their own direction but keep to the page's side, by their mark */
+.log [dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
+.log .calls { margin-top: 2px; }
+.log .say.cont > .calls { margin-top: 0; }
+.log summary { align-items: center; color: var(--muted); column-gap: 6px; cursor: pointer; display: inline-flex; flex-wrap: wrap; font-size: 12px; list-style: none; min-height: 24px; }
+.log summary::-webkit-details-marker { display: none; }
+.log summary::before { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; flex: none; height: 5px; transform: rotate(-45deg); width: 5px; }
+.log details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.log summary:hover { color: var(--ink); }
+.log summary small { font-size: inherit; }
+.log summary small::before, .log summary em::before, .log .out > span small::before { color: var(--muted); content: "·"; content: "·" / ""; margin-inline-end: 6px; }
+.log summary em { color: var(--fault); font-style: normal; font-weight: 500; }
+.run dl > div.refused { grid-column: 1 / -1; }
+.run .refused code { display: inline-block; margin: 0 4px 2px 0; }
+.book .run dl > div.refused { flex-basis: 100%; }
+.book .run dl > div.refused::before { content: none; }
+.book .run dl > div.refused dt { clip: auto; clip-path: none; height: auto; margin-inline-end: 6px; overflow: visible; position: static; white-space: normal; width: auto; }
 .log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.log pre { max-height: 24rem; }
+.log .calls > ol { margin: 2px 0 4px; padding-inline-start: 13px; }
+.log .call { color: var(--muted); font: 12px/1.6 var(--mono); padding: 2px 0; }
+.log .call b { color: var(--ink); font-weight: 600; }
+.log .call.change b { color: var(--built); }
+.log .call .tag { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); font: 500 11.5px var(--sans); margin-inline-start: 6px; padding: 0 8px; }
+.log .out { padding-inline-start: 13px; }
+.log .out > span { align-items: center; display: inline-flex; font-size: 11.5px; gap: 6px; min-height: 20px; }
+.log .out > span small { color: var(--muted); font-size: inherit; }
+.log .out.failed > span { color: var(--fault); }
+.log .out summary { font-size: 11.5px; min-height: 20px; }
+.log pre { margin: 2px 0 6px; max-height: 24rem; }
+.log .out.failed summary { color: var(--fault); }
+.log .out.failed pre { background: color-mix(in oklab, var(--fault) var(--tint), var(--bg)); border-color: color-mix(in oklab, var(--fault) var(--edge), var(--bg)); color: var(--ink); }
 .book { margin: 12px 0 0; }
 .book > li { border-top: 1px solid var(--line); overflow-wrap: anywhere; padding: 8px 0 8px 24px; position: relative; }
 .book > li:first-child { border-top: 0; }
 .book > li::before { background: var(--gray); border-radius: 50%; box-sizing: border-box; content: ""; height: 6px; left: 4px; position: absolute; top: 14px; width: 6px; }
+.book > li.review::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
 .book > li.session::before { background: none; border: 1.5px solid var(--gray); height: 10px; left: 2px; top: 15px; width: 10px; }
 .book > li.handed::before { background: linear-gradient(var(--on-fill), var(--on-fill)) 6px 3px / 2px 5px no-repeat, linear-gradient(var(--on-fill), var(--on-fill)) 6px 9px / 2px 2px no-repeat, var(--ask); height: 14px; left: 0; top: 10px; width: 14px; }
 .book > li.live::before { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); box-shadow: inset 0 0 0 1.5px var(--bg); height: 14px; left: 0; top: 13px; width: 14px; }
@@ -391,6 +651,12 @@ header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; 
 .book .when { margin: 0 0 6px; }
 .book .run { border: 0; border-radius: 0; margin: 0; padding: 0; }
 #feature .book .run { border-top: 0; margin-top: 0; padding-top: 0; }
+.book .axes, .book .axis-sessions { list-style: none; margin: 4px 0 0; padding: 0; }
+.book .axes > li { border-top: 1px solid var(--line); margin: 8px 0 0; padding: 8px 0 0 12px; }
+.book .axes > li > p { font-size: 12.5px; margin: 0; }
+.book .axes small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.book .axis-summary { color: var(--muted); margin-top: 2px; }
+.book .axis-sessions > li { padding: 6px 0 0; }
 .book .label { color: var(--blue-ink); font-weight: 600; margin-right: 6px; }
 .book summary { color: var(--muted); cursor: pointer; font-size: 12px; min-height: 24px; padding: 4px 0 2px; }
 .book summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -403,7 +669,7 @@ header span.state { color: var(--blue-ink); font-weight: 600; margin-left: 6px; 
 .wf-row h2 a:hover { text-decoration-color: currentColor; }
 .wf-gets { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .wf-sum { display: grid; gap: 10px 24px; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin: 0; }
-.wf-sum dt { color: var(--muted); font-size: 11.5px; font-weight: 500; margin-bottom: 2px; }
+.wf-sum dt { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 2px; }
 .wf-sum dd { margin: 0; overflow-wrap: anywhere; }
 .wf-sum a.ext, .decision.pullOpened a.ext, .md a.ext { text-decoration: underline; }
 .wf-wide { grid-column: 1 / -1; }
@@ -462,7 +728,7 @@ header + .meta { margin: 2px 0 0; }
 .wm-cap-label { color: var(--muted); }
 .wm-cap { font-weight: 500; }
 .wf-facts { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); margin: 14px 0 0; }
-.wf-facts dt { color: var(--muted); font-size: 11.5px; font-weight: 500; margin-bottom: 2px; }
+.wf-facts dt { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 2px; }
 .wf-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .wf-facts .wf-wide { grid-column: 1 / -1; }
 .wf-facts .wf-wide dd, .wf-gets { max-width: 75ch; }
@@ -569,7 +835,7 @@ header + .meta { margin: 2px 0 0; }
 .now p.merged-pr { align-items: center; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 /* Waiting on you holds still and stands out by weight: with a Feature in it, its Mat takes a strong wash and a 2px edge of its hue all round, as a Logbook's part in flight does; the padding gives back the extra pixel */
 .mat[data-state="waiting"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border: 2px solid var(--h); padding: 7px 9px 9px; }
-/* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. The run header's Your move line would say the first band again, so Today leaves it out */
+/* Today: three bands in one column at every width, in the order a person comes back to them. Only Your move carries Waiting on you's amber, its strong wash and 2px edge while it holds a card, as that Mat does; Done and Running each hold more than one Standing, so they stay on Paper, and each card keeps its own Standing's hue on its edge and its Mat's mark beside its words. */
 .today { display: flex; flex-direction: column; gap: 24px; }
 .band { --h: var(--muted); border: 2px solid transparent; border-radius: 8px; padding: 0 9px; }
 .band[data-band="yours"] { --h: var(--ask); }
@@ -614,7 +880,6 @@ header + .meta { margin: 2px 0 0; }
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: 8px 2px 0; }
-body:has(#panels[data-view="today"]) #yours { display: none; }
 tbody tr[data-state] { background: color-mix(in oklab, var(--h) var(--wash), var(--bg)); }
 tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); }
 .chips button[data-chip] { --h: var(--blue); border-color: color-mix(in oklab, var(--h) var(--edge), var(--line)); color: var(--ink); }
@@ -630,6 +895,132 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 #cards .stat.limit b { font-weight: 600; }
 #cards .stat.limit span { color: var(--muted); }
 .over-mark { background: var(--ask); clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); display: inline-block; height: 9px; margin-right: 5px; vertical-align: -1px; width: 9px; }
+.fleet th { color: var(--muted); font-size: 12px; font-weight: 500; }
+.fleet tbody tr { background: var(--bg); }
+.fleet tbody tr:hover { background: var(--surface-2); }
+.fleet tbody tr:is(.fline[data-lstate="failed"], [data-sstate="failed"]) { --pw: var(--fault); }
+.fleet tbody tr:is(.fline[data-lstate="handedBack"], [data-sstate="handedBack"], .fline[data-trouble], [data-sstate]:has(.tmark)) { --pw: var(--ask); }
+.fleet tbody tr:is(.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]), [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))) { background: color-mix(in oklab, var(--pw) var(--wash), var(--bg)); }
+.fleet tbody tr:is(.fline:is([data-lstate="failed"], [data-lstate="handedBack"], [data-trouble]), [data-sstate]:is([data-sstate="failed"], [data-sstate="handedBack"], :has(.tmark))):hover { background: color-mix(in oklab, var(--pw) var(--wash-strong), var(--bg)); }
+.fleet :is(th, td).col-act { background: inherit; box-shadow: inset 1px 0 0 var(--line); position: sticky; right: 0; }
+.fleet th.col-act { background: var(--bg); }
+.fleet tr:not([data-standing]) { --h: var(--gray); }
+.fleet tr[data-standing="waiting"] { --h: var(--ask); }
+.fleet tr[data-standing="queue"] { --h: var(--purple); }
+.fleet tr[data-standing="shelf"] { --h: var(--gray); }
+.fleet tr[data-standing="pull"] { --h: var(--built); }
+.fleet tr[data-standing="merged"] { --h: var(--ink); }
+.fleet td.col-kind small { margin-left: 4px; }
+.fleet td.col-base code { display: inline-block; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.fleet td.col-outcome code { background: none; padding: 0; }
+.fleet td.col-links { width: 1%; }
+.fleet td.col-links a.act { flex: none; }
+.fleet td.col-act { width: 1%; }
+.fleet td.col-act .cell { flex-wrap: wrap; gap: 6px; }
+button.fact { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; flex: none; font: inherit; font-size: 12.5px; height: 28px; min-height: 24px; padding: 0 10px; white-space: nowrap; }
+button.fact:hover { background: var(--surface-2); }
+button.fact:disabled { color: var(--muted); cursor: default; }
+button.fact.stop { margin-left: 8px; }
+button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) var(--wash), var(--bg)); border-color: var(--fault); color: var(--fault); font-weight: 600; }
+.fresult { color: var(--muted); font-size: 12px; max-width: 22rem; white-space: normal; }
+.fresult[data-ok="false"] { color: var(--fault); font-weight: 500; }
+.fresult[data-ok="false"]::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); content: ""; display: inline-block; height: 10px; margin-right: 6px; vertical-align: -1px; width: 10px; }
+.fleet tr:is(.fline[data-lstate="failed"], [data-bstate="failed"]) td.col-bstate { color: var(--fault); }
+.fleet tr[data-sstate="failed"] td.col-bstate, .fleet tr[data-checks="red"] td.col-checks { color: var(--fault); }
+.bmark { --bh: var(--gray); background: var(--bh); border-radius: 50%; display: inline-block; flex: none; height: 10px; margin-right: 8px; vertical-align: -1px; width: 10px; }
+.bmark[data-bstate="queued"] { --bh: var(--purple); border-radius: 2px; }
+.bmark[data-bstate="building"] { --bh: var(--blue); background: conic-gradient(var(--bh) 0 50%, transparent 0); border: 1.5px solid var(--bh); }
+.bmark[data-bstate="handedBack"] { --bh: var(--ask); border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
+.bmark[data-bstate="draftOpened"] { --bh: var(--built); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
+.bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
+.fleetlegend .bmark { margin-right: 0; }
+.fleetfilters .chips button .bmark { margin-right: 6px; }
+.fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }
+.fleetfilters select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 12.5px; max-width: 16rem; min-height: 24px; padding: 2px 6px; }
+.fleetfilters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleet .shelf { margin: 0 0 20px; }
+.fleet .shelf[hidden] { display: none; }
+.fleet .shelf h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 14px; font-weight: 600; gap: 4px 10px; margin: 16px 0 6px; }
+.fleet .shelf h3 small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.fleet .shelf h3 .clip { max-width: 40rem; }
+.fleet tr.fline td.col-bstate .cell { gap: 6px; }
+.fleet tr.fline td.col-title { width: 34%; }
+.fleet tr.fline td.col-title .clip { min-width: 8ch; }
+.fleet tr.fline td.col-title small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fleet tr.fline td.col-title small.why { max-width: 28rem; }
+.fleet .fleetcount { align-items: center; column-gap: 12px; }
+.fleet .fleetcount .meta { margin: 0; }
+button.fclear { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; min-height: 24px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
+button.fclear[hidden] { display: none; }
+button.fclear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleet tr.fline .trouble { margin-left: 6px; }
+button.fopen { align-items: center; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; display: inline-flex; flex: none; height: 24px; justify-content: center; padding: 0; width: 24px; }
+button.fopen::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; height: 6px; transform: rotate(-45deg); width: 6px; }
+button.fopen[aria-expanded="true"]::after { transform: translateY(-2px) rotate(45deg); }
+button.fopen:hover { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+button.fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleet .buildrun { align-items: center; display: inline-flex; margin-left: -7px; }
+.fleet .buildrun .bhit { align-items: center; border-radius: 6px; display: inline-flex; height: 24px; justify-content: center; width: 24px; }
+.fleet .buildrun a.bhit:hover { background: var(--surface-2); }
+.fleet .buildrun a.bhit:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.fleet .buildrun .bmark { margin-right: 0; }
+.fleet .buildrun small { margin: 0 3px 0 7px; }
+.fleet .buildrun [data-last] .bmark { outline: 1.5px solid var(--ink); outline-offset: 2px; }
+.fleet .buildrun [data-last] .bmark[data-bstate="handedBack"] { outline-offset: 1px; }
+.fleet tbody tr.fbuilds, .fleet tbody tr.fbuilds:hover { background: var(--bg); }
+.fleet tr.fbuilds > td { padding: 2px 10px 12px 44px; white-space: normal; }
+.fleet table.builds th { border-bottom-color: var(--line); padding-top: 4px; }
+.fleet table.builds :is(th, td) { padding-left: 8px; padding-right: 8px; }
+.fleet table.builds td:first-child { color: var(--ink); }
+.fleet table.builds tr:last-child td { border-bottom: 0; }
+.fleet table.builds tbody tr { height: 32px; }
+.fleet table.builds td.col-outcome { width: 40%; }
+.fleet .same { color: var(--muted); font-style: normal; }
+.tmark { --th: var(--ask); background: var(--th); display: inline-block; flex: none; height: 10px; margin-right: 5px; vertical-align: -1px; width: 10px; }
+.tmark[data-trouble="stuck"] { background: linear-gradient(90deg, var(--th) 0 35%, transparent 35% 65%, var(--th) 65%); }
+.tmark[data-trouble="costly"] { background: linear-gradient(90deg, var(--th) 0 80%, transparent 80%); border: 1.5px solid var(--th); border-radius: 2px; height: 8px; vertical-align: 0; width: 14px; }
+.fleet .trouble { font-weight: 500; margin-left: 8px; white-space: nowrap; }
+.fleetlegend .tmark { margin-right: 0; }
+.fleet td.col-repo { max-width: 0; min-width: 9rem; width: 14%; }
+.fleet td.col-repo .clip { color: var(--muted); }
+button.stat { background: none; border: 1px solid transparent; border-radius: 9999px; color: inherit; cursor: pointer; font: inherit; margin: -3px -8px; min-height: 24px; padding: 2px 8px; }
+button.stat b { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+button.stat:hover { background: var(--surface-2); }
+button.stat[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); }
+button.stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fleetstrip .stat[data-hot] b { color: var(--fault); font-weight: 600; }
+.fleetstrip .stat[data-ask] b { color: var(--ask); font-weight: 600; }
+body:has(#panels[data-view="fleet"]) #cards { display: none; }
+.fleetstrip details.spend summary { align-items: baseline; cursor: pointer; display: inline-flex; gap: 6px; list-style: none; min-height: 24px; }
+.fleetstrip details.spend summary::-webkit-details-marker { display: none; }
+.fleetstrip details.spend summary b { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.fleetstrip details.spend summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fleetstrip .spend ul { list-style: none; margin: 4px 0 6px; min-width: 16rem; padding: 0; }
+.fleetstrip .spend li { align-items: baseline; border-bottom: 1px solid var(--line); display: flex; gap: 16px; justify-content: space-between; padding: 3px 0; }
+.fleetstrip .spend li .clip { max-width: 24rem; }
+.fleetnote { color: var(--ask); font-size: 12px; margin: 0 0 4px; }
+.fleetnote code { background: none; padding: 0; }
+.sweepgrid { margin: 0 0 20px; }
+.sweepgrid[hidden] { display: none; }
+.sweepgrid h3 { align-items: baseline; display: flex; flex-wrap: wrap; font-size: 13px; font-weight: 600; gap: 4px 8px; margin: 12px 0 6px; }
+.sweepgrid h3 small { color: var(--muted); font-weight: 400; }
+.sweepgrid h3 .clip { max-width: 40rem; }
+.fleet td:is(.col-draft, .col-checks, .col-release) { white-space: nowrap; }
+.fleet .none { color: var(--muted); }
+.fleet td.col-title .cell { gap: 8px; }
+.outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
+.prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
+.prk.closed { background: linear-gradient(135deg, transparent 42%, var(--gray) 42% 58%, transparent 58%); border-radius: 50%; }
+.cmark, .rmark { display: inline-block; flex: none; margin-right: 6px; vertical-align: -1px; }
+.cmark { background: var(--gray); border-radius: 50%; height: 10px; width: 10px; }
+.cmark[data-checks="green"] { background: var(--built); }
+.cmark[data-checks="red"] { background: linear-gradient(45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--fault) 42% 58%, transparent 58%); border: 1.5px solid var(--fault); }
+.cmark[data-checks="running"] { background: conic-gradient(var(--blue) 0 50%, transparent 0); border: 1.5px solid var(--blue); }
+.rmark { background: var(--gray); border-radius: 1px; height: 4px; width: 14px; vertical-align: 2px; }
+.rmark[data-release="in-release"] { background: var(--built); }
+.rmark[data-release="not-yet"] { background: none; border: 1.5px dashed var(--gray); height: 6px; vertical-align: 1px; }
+.rmark[data-release="no-release-branch"] { background: none; border-top: 1.5px solid var(--gray); border-radius: 0; height: 0; vertical-align: 3px; }
 #cards .stat:nth-child(2) b { color: var(--built); font-weight: 600; }
 #cards .stat:nth-child(3) b { color: var(--ask); font-weight: 600; }
 .wm-by-agent { --h: var(--blue); }
@@ -650,9 +1041,9 @@ tbody tr[data-state]:hover { background: color-mix(in oklab, var(--h) var(--wash
 .tally.pulse { animation: pulse 900ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes land { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes pulse { from { outline: 2px solid var(--h); outline-offset: 0; } to { outline: 2px solid transparent; outline-offset: 6px; } }
-button, a.act, .wf-nav a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
+button, a.act, a.book-link, .wf-nav a, .entry, .mat button.fold { transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, text-decoration-color 120ms ease-out; }
 .wm-box { transition: fill 150ms ease-out, stroke 150ms ease-out; }
-button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
+button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1); }
 #feature[open] { animation: drawer-in 260ms cubic-bezier(0.16, 1, 0.3, 1); }
 #feature[open]::backdrop { animation: scrim-in 200ms ease-out; }
 .wf-box.wf-in { animation: panel-in 220ms cubic-bezier(0.16, 1, 0.3, 1); }
@@ -667,8 +1058,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @keyframes shuttle { to { background-position: 100% 0; } }
 @supports (interpolate-size: allow-keywords) {
 	:root { interpolate-size: allow-keywords; }
-	:is(.key, .next, .raw, .lb-all details)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
-	:is(.key, .next, .raw, .lb-all details)[open]::details-content { block-size: auto; }
+	:is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { block-size: 0; overflow: clip; transition: block-size 220ms cubic-bezier(0.16, 1, 0.3, 1), content-visibility 220ms allow-discrete; }
+	:is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)[open]::details-content { block-size: auto; }
 }
 @container board (min-width: 1200px) {
 	.mats { align-items: flex-start; flex-direction: row; gap: 12px; }
@@ -696,26 +1087,72 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 }
 @media (min-width: 900px) {
 	.wf-row { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.4fr); }
+	.mwin { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+	.mwin > .lead:has(+ .first) { grid-column: 1; }
+	.mwin > .lead + .first { align-self: stretch; grid-column: 2; margin-top: 16px; }
+}
+@media (min-width: 761px) and (max-width: 1179px) {
+	.figure:nth-child(3n + 1) { padding-left: 0; }
+}
+@media (min-width: 1180px) {
+	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
-	th button, #views a, .chips button, button.copy, button.fold, a.act, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a { min-height: 44px; }
+	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
+	.define > summary::after { inset-block: -14px; }
+	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
+	.lost .items a.open { position: relative; }
+	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
+}
+/* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
+@media (pointer: coarse), (max-width: 760px) {
+	.mtools .keys { display: none; }
+	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
+	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
+	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
 }
 @media (max-height: 480px), (max-width: 400px) {
 	body { height: auto; overflow: visible; }
 	#scroll { overflow: visible; }
 }
 @media (max-width: 760px) {
+	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
-	#cards, #measures .stats { gap: 2px 14px; }
+	#cards, #measures-line .stats { gap: 2px 14px; }
 	.mark { margin-right: 12px; }
 	.bar { flex-wrap: wrap; }
+	/* six tabs fit one line at 390px; narrower, they wrap within the nav rather than push the page sideways */
+	#views { flex-wrap: wrap; min-width: 0; }
+	#views a { padding-inline: 8px; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
+	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
+	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
+	.lost .notyours { grid-row: auto; }
+	.lostbar { grid-row: auto; }
+	.lost .body { padding-left: 0; }
+	/* the desktop's cap ends an item's dollars under the row's amount column, which a phone does not have; here they end at the row's edge */
+	.lost .body > .items, .lost .rest { max-width: none; }
+	.headline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.figure, .figure + .figure { padding-inline: 0 12px; }
+	.figure:nth-child(even) { padding-inline: 12px 0; }
+	/* an odd last figure takes the whole row, so no empty cell shows the Hairline's fill */
+	.figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
+	/* the name keeps room for its words; a long small, such as a kind of rework's share in Builds that did not land, wraps within its column rather than squeezing the name, and the dollars, wrapped over two or three lines, stay on the name's line */
+	.ranked li { align-items: baseline; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); padding-block: 2px; }
+	/* the bar goes under its name, as wide as the name's column, so a small share draws more than a tick; the dollars stand beside both */
+	.ranked .meter { align-self: start; grid-column: 1; grid-row: 2; }
+	.ranked .val { grid-row: 1 / span 2; white-space: normal; }
+	.ranked .val small { display: block; }
+	/* a bar under 5% of the spend would be a stray tick this narrow, so it goes; its dollars are said beside it */
+	.lostbar[data-small], .meter i[data-small] { display: none; }
+	/* where the dates would crowd, every other one goes */
+	.ticks span[data-minor] { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
 `;

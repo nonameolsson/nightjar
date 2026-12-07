@@ -1,0 +1,136 @@
+// The pieces of the run's repos a spec can reach alone; a run that builds in two repos end to end is in many-repos.spec.ts.
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { NightjarDraft } from './code-host.js';
+import type { Config } from './config.js';
+import { DEFAULT_SIGNAL_NAMES as DEFAULT_SIGNALS } from './signals.js';
+import { ledgerPath, readEntries } from './ledger.js';
+import { recordRepo } from './repo-record.js';
+import { acrossRepos, disagreement, runLedgers, type RepoWork } from './repos.js';
+import type { Entry } from './spend.js';
+
+const HOME: Config = {
+	tracker: {
+		type: 'azure-devops',
+		organization: 'contoso',
+		project: 'Fabrikam',
+		featureType: 'Product Backlog Item'
+	},
+	codeHost: { type: 'azure-devops', organization: 'contoso', project: 'Fabrikam', repo: 'app' },
+	check: 'make check',
+	allowedCommands: [],
+	signals: DEFAULT_SIGNALS
+};
+const other = (change: Partial<Config> = {}): Config => ({
+	...HOME,
+	codeHost: { type: 'azure-devops', organization: 'contoso', project: 'Fabrikam', repo: 'other' },
+	...change
+});
+const NAME = 'contoso/Fabrikam/other';
+
+describe('whether a repo’s factory.json agrees with the Home repo’s', () => {
+	it('agrees when it names the same Tracker and Signals, and itself as its Code host, whatever the case', () => {
+		expect(disagreement(HOME, other(), NAME)).toBeNull();
+		expect(disagreement(HOME, other(), 'Contoso/fabrikam/Other')).toBeNull();
+	});
+
+	it.each([
+		[
+			'another Tracker',
+			other({ tracker: { type: 'github' } as Config['tracker'] }),
+			"its factory.json names the Tracker `github`, and the Home repo's names `azure-devops`"
+		],
+		[
+			'another organization',
+			other({ tracker: { ...HOME.tracker, organization: 'adatum' } as Config['tracker'] }),
+			"its factory.json names the organization `adatum`, and the Home repo's names `contoso`"
+		],
+		[
+			'another project',
+			other({ tracker: { ...HOME.tracker, project: 'Tailspin' } as Config['tracker'] }),
+			"its factory.json names the project `Tailspin`, and the Home repo's names `Fabrikam`"
+		],
+		[
+			'another Signal name',
+			other({ signals: { ...DEFAULT_SIGNALS, working: 'busy' } }),
+			"its factory.json names the working Signal `busy`, and the Home repo's names `agent-working`"
+		],
+		[
+			'a Code host on another repo',
+			other({ codeHost: { ...HOME.codeHost } }),
+			"its factory.json's codeHost names `contoso/Fabrikam/app`, not this repo"
+		]
+	])('does not when it names %s', (_name, own, why) => {
+		expect(disagreement(HOME, own, NAME)).toBe(why);
+	});
+});
+
+describe('the ledgers of every repo a run builds in', () => {
+	let home: string;
+	beforeEach(() => {
+		home = mkdtempSync(join(tmpdir(), 'nightjar-ledgers-'));
+	});
+	afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+	const line = (repo: string, at: string, costUsd: number): Entry => ({
+		at,
+		repo,
+		feature: '1',
+		ticket: null,
+		branch: 'factory/1-x',
+		step: 'build',
+		session: at,
+		costUsd,
+		outcome: 'built'
+	});
+
+	it('writes each line to its own repo’s ledger, and reads every repo’s, the recorded ones too, oldest first', () => {
+		const app = join(home, 'app');
+		const otherRoot = join(home, 'other');
+		const earlier = join(home, 'earlier');
+		mkdirSync(earlier);
+		const store = runLedgers({
+			homeRoot: app,
+			homeDir: home,
+			roots: new Map([
+				['o/app', app],
+				['o/other', otherRoot]
+			])
+		});
+		store.append(line('o/other', '2026-12-02T10:00:00.000Z', 2));
+		store.append(line('o/app', '2026-12-02T09:00:00.000Z', 1));
+		// a repo no map names goes to the Home repo's
+		store.append(line('o/unknown', '2026-12-02T11:00:00.000Z', 4));
+		// a repo an earlier run built in, which only the record names
+		recordRepo(home, { name: 'o/earlier', root: earlier });
+		runLedgers({ homeRoot: earlier, homeDir: home, roots: new Map() }).append(
+			line('o/earlier', '2026-12-02T08:00:00.000Z', 8)
+		);
+		expect(readEntries(ledgerPath(otherRoot)).map((e) => e.costUsd)).toEqual([2]);
+		expect(readEntries(ledgerPath(app)).map((e) => e.costUsd)).toEqual([1, 4]);
+		expect(store.read().map((e) => e.costUsd)).toEqual([8, 1, 2, 4]);
+	});
+});
+
+describe('a pass over the drafts of every repo', () => {
+	const draft = (id: number) => ({ pull: { id, url: `u/${String(id)}` } }) as NightjarDraft;
+	const work = (root: string) => ({ root }) as RepoWork;
+
+	it('lists each repo’s drafts that its pass keeps, and gives back the pass of the repo a draft is in', async () => {
+		const passes = new Map([
+			['/app', { drafts: () => Promise.resolve([draft(1), draft(2)]), name: 'app' }],
+			['/other', { drafts: () => Promise.resolve([draft(3)]), name: 'other' }]
+		]);
+		const across = acrossRepos(
+			{ known: () => Promise.resolve([work('/app'), work('/off'), work('/other')]) },
+			(w) => passes.get(w.root) ?? null,
+			(_pass, d) => d.pull.id !== 2
+		);
+		const listed = await across.drafts();
+		expect(listed.map((d) => d.pull.id)).toEqual([1, 3]);
+		expect(listed.map((d) => across.owner(d).name)).toEqual(['app', 'other']);
+		expect(() => across.owner(draft(9))).toThrow('no repo of this run lists u/9');
+	});
+});

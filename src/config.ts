@@ -115,6 +115,9 @@ export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 // The Preflight's caps when factory.json names none.
 export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
 
+// An Exploration's caps when factory.json names none.
+export const DEFAULT_EXPLORE = { usd: 3, minutes: 20 } as const;
+
 // How many Quick rounds one piece of work may get while its quickCheck is red: a fixed limit beside the fix rounds', with no key.
 export const QUICK_ROUNDS = 2;
 
@@ -360,8 +363,19 @@ const Signals = z
 		ready: signalName(DEFAULT_SIGNAL_NAMES.ready, 'A Ticket that is ready to be built'),
 		working: signalName(DEFAULT_SIGNAL_NAMES.working, 'Nightjar is working on it'),
 		needsInfo: signalName(DEFAULT_SIGNAL_NAMES.needsInfo, 'Nightjar needs an answer to go on'),
-		human: signalName(DEFAULT_SIGNAL_NAMES.human, 'A person has to take it from here')
+		human: signalName(DEFAULT_SIGNAL_NAMES.human, 'A person has to take it from here'),
+		explore: signalName(
+			DEFAULT_SIGNAL_NAMES.explore,
+			'The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building'
+		)
 	})
+	.refine(
+		(s) =>
+			[s.go, s.ready, s.working, s.needsInfo, s.human].every(
+				(name) => name.trim().toLowerCase() !== s.explore.trim().toLowerCase()
+			),
+		{ path: ['explore'], error: 'this name is another Signal’s; explore needs a mark of its own' }
+	)
 	.prefault({})
 	.meta({
 		description:
@@ -508,6 +522,10 @@ export const ConfigSchema = z
 				effort: effortField.meta({
 					description: "The review session's own effort; else the default effort"
 				}),
+				standards: z.string().regex(/\S/, 'a standards file path is empty').optional().meta({
+					description:
+						'The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the checkout lacks stops Nightjar at start, and one the base branch lacks fails the Review.'
+				}),
 				fixRounds: z
 					.number()
 					.int()
@@ -554,6 +572,32 @@ export const ConfigSchema = z
 			.meta({
 				description:
 					"A read-only session, in the sandbox, that reads a Feature, its Tickets and the repo before the first Ticket is built and says whether the Feature's sessions can build it there. One that gives no answer lets the build go on, and the draft pull request says why."
+			}),
+		explore: z
+			.strictObject({
+				usd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most an Exploration may cost in dollars; ${String(DEFAULT_EXPLORE.usd)} when left out`
+					}),
+				minutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes an Exploration may run; ${String(DEFAULT_EXPLORE.minutes)} when left out`
+					}),
+				serve: z.string().regex(/\S/, 'serve is empty').optional().meta({
+					description:
+						"A command started in the background in an Exploration's worktree before its Session and stopped after it, such as a dev server, which the Session may then reach on localhost. It reads its port from the variables of ports.env, so it needs ports."
+				})
+			})
+			.optional()
+			.meta({
+				description:
+					'An Exploration: one Session, in the sandbox and in a worktree thrown away after it, that investigates an issue carrying the explore Signal and posts its cause as one comment, building nothing'
 			}),
 		signals: Signals,
 		workflows: z.record(oneLine('a Workflow name'), Workflow).optional().meta({
@@ -689,6 +733,10 @@ export const ConfigSchema = z
 			c.ports !== undefined || Object.values(c.workflows ?? {}).every((w) => w.serve === undefined),
 		{ path: ['workflows'], error: 'a Workflow with serve needs ports, to reserve its port' }
 	)
+	.refine((c) => c.ports !== undefined || c.explore?.serve === undefined, {
+		path: ['explore', 'serve'],
+		error: 'serve needs ports, to reserve its port'
+	})
 	.meta({ title: 'Nightjar factory.json' });
 
 export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema' | 'nightjar'> & {
@@ -704,6 +752,18 @@ export function configJsonSchema(): object {
 // schema/factory.schema.json as npm run schema writes it, compared as text so the committed file never drifts in key order.
 export function configJsonSchemaText(): string {
 	return `${JSON.stringify(configJsonSchema(), null, '\t')}\n`;
+}
+
+// Refuses a review.standards the checkout lacks, at start, as a rules file that cannot be read is: else every Review's Standards axis fails on it, and no build is approved.
+// The Review reads the file from the base branch; this reads the checkout, which a run keeps on the base branch.
+export function checkReviewStandards(root: string, config: Config): void {
+	const standards = config.review?.standards;
+	if (standards === undefined) return;
+	try {
+		readFileSync(join(root, standards), 'utf8');
+	} catch {
+		throw new ConfigError(`${CONFIG_FILE}: review.standards: cannot read ${standards} in ${root}`);
+	}
 }
 
 // The repo's CLAUDE.md and AGENTS.md, then the rules file factory.json names, each under its file name; null when there is none.

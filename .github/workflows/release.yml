@@ -42,10 +42,10 @@ jobs:
       # Record the released version on main (pushes with the RELEASE_DEPLOY_KEY deploy key, which the Main ruleset lets bypass).
       - name: Bump package.json on main
         run: |
-          cp package.json package-lock.json "$RUNNER_TEMP/"
           git fetch origin main
-          git checkout -f main
-          cp "$RUNNER_TEMP/package.json" "$RUNNER_TEMP/package-lock.json" .
+          git checkout -f -B main origin/main
+          # Only the version changes: copying the tag's files over main would undo what merged after the tag (a dependency, say).
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
           if git diff --quiet; then echo "main already at ${TAG#v}"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

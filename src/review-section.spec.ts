@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { Review } from './prompt.js';
+import type { Declined, Review, ReviewIssue } from './prompt.js';
 import { reviewSection, type ReviewSession } from './review-section.js';
 
-const ISSUE = { file: 'src/marks.ts', line: 3, problem: 'It escapes twice.' };
+const ISSUE: ReviewIssue = {
+	file: 'src/marks.ts',
+	line: 3,
+	problem: 'It escapes twice.',
+	fix: 'agent'
+};
+const DECLINED: Declined[] = [
+	{ file: 'README.md', problem: 'Not described.', fix: 'agent', reason: 'It is internal.' }
+];
 const changes: Review = { verdict: 'changes', summary: 'One bug.', issues: [ISSUE] };
 const approve: Review = { verdict: 'approve', summary: 'Good.', issues: [] };
 const review = (r: Review | null): ReviewSession => ({ kind: 'review', review: r });
@@ -26,9 +34,28 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
+	it('lists the criteria under the Review, ticked when met and with the status in words otherwise', () => {
+		const criteria = [
+			{ ticket: 101, criterion: 'it escapes', status: 'met', evidence: 'src/a.ts:2' },
+			{ ticket: 101, criterion: 'it keeps', status: 'not met', evidence: 'src/a.ts:9' },
+			{ ticket: 102, criterion: 'it logs', status: 'unverified', evidence: '' }
+		] as const;
+		expect(reviewSection([review({ ...changes, criteria: [...criteria] })])).toContain(
+			'One bug.\n\n- [x] #101 it escapes (src/a.ts:2)\n- [ ] #101 not met: it keeps (src/a.ts:9)\n- [ ] #102 unverified: it logs'
+		);
+	});
+
 	it('lists what the last Review still asks for as open', () => {
 		const section = reviewSection([review(changes)]);
 		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');
+	});
+
+	it("marks an issue that is a person's to settle in the open list", () => {
+		const call: ReviewIssue = { file: 'src/cache.ts', problem: 'Pick a size.', fix: 'person' };
+		const section = reviewSection([review({ ...changes, issues: [ISSUE, call] })]);
+		expect(section).toContain(
+			"### Still open\n\n- `src/marks.ts:3`: It escapes twice.\n- `src/cache.ts`: Pick a size. (a person's to settle)"
+		);
 	});
 
 	it('lists nothing as open when a round fixed the issues and no Review read the result', () => {
@@ -57,8 +84,7 @@ describe('the Review section of a pull request', () => {
 	});
 
 	it('ends with the issues declined, each with its reason, after those still open', () => {
-		const declined = [{ file: 'README.md', problem: 'Not described.', reason: 'It is internal.' }];
-		const section = reviewSection([review(changes)], declined);
+		const section = reviewSection([review(changes)], DECLINED);
 		expect(
 			section.endsWith(
 				'### Issues declined\n\n- `README.md`: Not described.\n  Reason: It is internal.'
@@ -75,12 +101,9 @@ describe('the Review section of a pull request', () => {
 		const url = 'https://code.example/pull/1#review-2';
 
 		it('gives the last Review its issue count and the link, and leaves every other block as it was', () => {
-			const declined = [
-				{ file: 'README.md', problem: 'Not described.', reason: 'It is internal.' }
-			];
 			const sessions = [review(changes), fixed, review(changes)];
-			const plain = reviewSection(sessions, declined);
-			const linked = reviewSection(sessions, declined, url);
+			const plain = reviewSection(sessions, DECLINED);
+			const linked = reviewSection(sessions, DECLINED, url);
 			expect(linked).toBe(
 				plain.replace(
 					'### Review 2: Changes asked\n\nOne bug.',
