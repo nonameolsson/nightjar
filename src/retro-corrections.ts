@@ -12,9 +12,9 @@ const MESSAGE_CHARS = 500;
 const cut = (text: string) =>
 	text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS - 1)}…` : text;
 
-// A reply that picks one of a Review's Choices (docs/adr/0020): a comment whose first word is a Choice's letter, or a number and a letter for a `Decision N` comment. A pick is a decision, not a Correction.
+// A reply that picks one of a Review's Choices (docs/adr/0020): a comment whose first word is a Choice's letter, or a number and a letter for a `Decision N` comment. A pick is a decision, not a Correction. The letter must stand alone or have punctuation after it ("B", "B. keep it"), so Feedback that opens with the article ("A test is missing.") stays a Correction.
 export const isPick = (f: Pick<RetroFeedback, 'id' | 'text'>): boolean =>
-	f.id.startsWith('comment:') && /^\s*(?:\d+\s+)?[A-D](?=$|[\s.:,;)!?])/.test(f.text);
+	f.id.startsWith('comment:') && /^\s*(?:\d+\s+)?[A-D](?=\s*$|[.:,;)!?])/.test(f.text);
 
 // The pull requests the Logbooks record that merged in the window with a person's commit or answered Feedback, newest merged first. A pull request merged in the window counts whenever it was opened; one the Code host has not said merged, or not said when, does not.
 export function correctionsIn(

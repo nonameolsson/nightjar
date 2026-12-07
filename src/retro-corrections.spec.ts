@@ -33,6 +33,10 @@ describe('isPick', () => {
 		['comment:1', 'A', true],
 		['comment:1', 'B. the Queue writes it', true],
 		['comment:1', '2 C', true],
+		['comment:1', ' D \n', true],
+		['comment:1', 'A: it reads better', true],
+		['comment:1', 'A test is missing.', false],
+		['comment:1', '2 A test is missing.', false],
 		['comment:1', 'Keep the old name.', false],
 		['comment:1', 'Also rename it', false],
 		['review:1', 'B', false]
