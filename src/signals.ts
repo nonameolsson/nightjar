@@ -5,6 +5,12 @@ export type Signal = (typeof SIGNALS)[number];
 
 export type SignalNames = Readonly<Record<Signal, string>>;
 
+// The Signals among an item's marks (labels, tags) under the repo's Signal names, matched ignoring case, in the order of SIGNALS. Other marks are not Signals.
+export function signalsFrom(marks: readonly string[], names: SignalNames): Signal[] {
+	const lower = new Set(marks.map((m) => m.toLowerCase()));
+	return SIGNALS.filter((s) => lower.has(names[s].toLowerCase()));
+}
+
 // A Feature's Signals that count: ready belongs to a Ticket, so a stray one on a Feature (a Lone issue too) is left out wherever a Feature's Signals decide whether it has one.
 export const featureSignals = (signals: readonly Signal[]): Signal[] =>
 	signals.filter((s) => s !== 'ready');

@@ -206,6 +206,24 @@ describe('AzureBoardsTracker', () => {
 		}
 	);
 
+	it('breaks rank ties by link order when the API answers the children in another order', async () => {
+		const { ado, tracker } = setUp();
+		ado.replyById = true;
+		const field = 'Microsoft.VSTS.Common.StackRank';
+		const feature = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		const unrankedB = ado.workItem({ type: 'Task', title: 'Unranked B' });
+		const tiedB = ado.workItem({ type: 'Task', title: 'Tied B', rank: { field, value: 1000 } });
+		const unrankedA = ado.workItem({ type: 'Task', title: 'Unranked A' });
+		const tiedA = ado.workItem({ type: 'Task', title: 'Tied A', rank: { field, value: 1000 } });
+		for (const child of [tiedA, unrankedA, tiedB, unrankedB]) ado.addChild(feature, child);
+		expect((await tracker.tickets(String(feature))).map((t) => t.title)).toEqual([
+			'Tied A',
+			'Tied B',
+			'Unranked A',
+			'Unranked B'
+		]);
+	});
+
 	it('lists the open Sweeps for the Fleet: items one level above the Feature type that carry a Repos line', async () => {
 		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', ANN);
 		const tracker = new AzureBoardsTracker(

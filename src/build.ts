@@ -4,7 +4,6 @@ import type { CodeHost, NightjarDraft, PostedReview, Pull } from './code-host.js
 import {
 	envOf,
 	pauseFacts,
-	ticketLine,
 	type BuildOutcome,
 	type CodingAgent,
 	type Fixing,
@@ -107,7 +106,7 @@ import {
 } from './next-step.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
-import { takesOf, ticketFaults, type Takes } from './ticket-contract.js';
+import { takesOf, ticketFaults, ticketSettings, type Takes } from './ticket-contract.js';
 import {
 	pickTake,
 	shareDiffs,
@@ -1836,7 +1835,7 @@ class FeatureRun {
 			const model =
 				this.setup.model ??
 				listed ??
-				ticketLine(ticket.body, 'Model') ??
+				ticketSettings(ticket.body).model ??
 				this.setup.defaults?.model ??
 				null;
 			if (k > 1 && !this.dayCovers()) {

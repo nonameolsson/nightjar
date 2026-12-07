@@ -70,6 +70,7 @@ import {
 	type StepExtras
 } from './settings.js';
 import { sessionFactsOf, type ModelUsage } from './spend.js';
+import { ticketSettings } from './ticket-contract.js';
 import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 import type { StepConfig, WorkflowConfig } from './workflow.js';
 import type { FeatureBranch } from './worktree.js';
@@ -120,11 +121,7 @@ export const envOf = (setup: Pick<AgentSetup, 'env' | 'portEnv'>): Env => ({
 
 export const logsPath = (root: string) => join(root, '.factory', 'logs');
 
-// A Ticket's own `**Model:**` and `**Effort:**` lines.
-export function ticketLine(body: string, name: string): string | undefined {
-	const match = new RegExp(`^(?:\\*\\*)?${name}:(?:\\*\\*)?\\s*(\\S+)`, 'im').exec(body);
-	return match?.[1]?.toLowerCase();
-}
+export { ticketLine } from './ticket-contract.js';
 
 // What every request carries: the Feature's worktree, and what is left of the work's budget.
 interface Work {
@@ -560,8 +557,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...noting(req.output),
 				sessionId: req.sessionId,
 				...pick({
-					model: req.model ?? ticketLine(req.ticket.body, 'Model'),
-					effort: ticketLine(req.ticket.body, 'Effort')
+					...ticketSettings(req.ticket.body),
+					...(req.model === undefined ? {} : { model: req.model })
 				})
 			}),
 			(output) => {

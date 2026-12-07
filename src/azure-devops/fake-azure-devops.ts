@@ -303,6 +303,8 @@ export class FakeAzureDevOps {
 	private changeClock = Date.UTC(2026, 10, 1, 9, 0);
 	// every call it answered, in order
 	readonly asked: Asked[] = [];
+	// the batch read answers in id order, not the order asked: the API does not promise the order asked
+	replyById = false;
 	private readonly faults: { match: RegExp; status: number }[] = [];
 	private readonly repositories = new Map<string, Repository>();
 	private readonly pulls: FakePullRequest[] = [];
@@ -1570,7 +1572,7 @@ export class FakeAzureDevOps {
 		if (ids.length === 0 || ids.length > 200)
 			throw fault(`ids takes 1 to 200 ids, not ${String(ids.length)}`);
 		const value = [];
-		for (const id of ids) {
+		for (const id of this.replyById ? [...ids].sort((x, y) => x - y) : ids) {
 			const item = this.items.get(id);
 			if (item === undefined && omit === null) {
 				return refusal(
