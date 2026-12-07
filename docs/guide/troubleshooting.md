@@ -77,6 +77,10 @@ The daily limit (or your Claude plan's limit) was reached. Nightjar waits and ca
 
 If it says the Claude Code login **failed to authenticate**, your login expired or was signed out. Nightjar left the labels as they were. A `--watch` run stops on it rather than trying again every 30 minutes. Sign in again with `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login for unattended runs](run.md#keep-the-login-for-unattended-runs).
 
+## The costs look about twice what they should
+
+A Nightjar from before the fix recorded each Quick round and fix round at the whole session's cost so far, so the ledger counted a build's dollars again for every round. Repair the ledger once in each repo, with no run going there: `nightjar repair-ledger --dry-run` shows what it would change, and `nightjar repair-ledger` changes it, keeping the old file beside it ([the README](../../README.md#repair-an-older-ledger-nightjar-repair-ledger) has the details).
+
 ## Still stuck?
 
 Read what happened, step by step:
