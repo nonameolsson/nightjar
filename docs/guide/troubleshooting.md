@@ -91,4 +91,6 @@ To ask Claude Code why, give it the Feature's Case file, one Markdown document o
 nightjar diagnose 42 --out case.md
 ```
 
+In `nightjar ui`, the same Case file is one press away: open the Feature's page and press **Copy Case file** at the top, then paste it into the conversation. It needs no terminal, and it holds the same sections as `nightjar diagnose 42`.
+
 If the Tracker or your login is the trouble, `--offline` makes the Case file without calling either. Tokens and your home folder are taken out, and it is capped near 60 KB, so paste or attach it as it is ([Diagnose a stuck Feature](../../README.md#diagnose-a-stuck-feature-nightjar-diagnose)).
