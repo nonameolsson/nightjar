@@ -19,14 +19,26 @@ export interface FixStop {
 	readonly cap: number;
 }
 
-// How each cause names itself, in front of "ended the fix rounds".
+const ofRounds = (s: FixStop) => `${String(s.rounds)} of ${String(s.limit)} fix rounds`;
+
+// How each cause says what stopped the rounds, with the rounds that ran of the limit, so a person knows which limit to change.
 const CAUSE_TEXT: Readonly<Record<StopCause, (stop: FixStop) => string>> = {
-	'money cap': (s) => `the money cap (${dollars(s.spent)} of ${dollars(s.cap)}) ended`,
-	'round count': () => 'the round count ended',
-	// the last round left the failure the one before it left (src/gate.ts says what the same failure is)
-	'same failure': () => 'the same failure twice in a row ended'
+	'money cap': (s) =>
+		`the money cap (${dollars(s.spent)} of ${dollars(s.cap)}) was reached after ${ofRounds(s)}`,
+	'round count': (s) =>
+		s.rounds >= s.limit
+			? `Nightjar ran all ${String(s.limit)} fix rounds`
+			: `Nightjar ran out of fix rounds after ${ofRounds(s)}`,
+	// the last round left the failure the one before it left (src/gate.ts says what the same failure is), so another would likely leave it too
+	'same failure': (s) =>
+		`a fix round left the same failure as before, so Nightjar stopped after ${ofRounds(s)}`
 };
 
-// The cause as a clause: `the money cap ($14.00 of $15.00) ended the fix rounds after 1 of 3`.
-export const stopClause = (stop: FixStop): string =>
-	`${CAUSE_TEXT[stop.cause](stop)} the fix rounds after ${String(stop.rounds)} of ${String(stop.limit)}`;
+// The cause as a clause, lower case and with no full stop: `the money cap ($14.00 of $15.00) was reached after 1 of 3 fix rounds`.
+export const stopClause = (stop: FixStop): string => CAUSE_TEXT[stop.cause](stop);
+
+// The cause as a sentence of its own.
+export const stopSentence = (stop: FixStop): string => {
+	const clause = stopClause(stop);
+	return `${clause.charAt(0).toUpperCase()}${clause.slice(1)}.`;
+};

@@ -7,6 +7,8 @@ export interface NewIssue {
 	readonly title: string;
 	readonly body: string | null;
 	readonly state: 'open' | 'closed';
+	// why it was closed; a closed issue made with none was closed as completed
+	readonly stateReason?: 'completed' | 'not_planned';
 	readonly labels: readonly string[];
 	readonly assignees: readonly string[];
 }
@@ -232,6 +234,7 @@ export class FakeGitHub {
 	readonly personId = 583231;
 	private signedOut = false;
 	private labelsRefused = false;
+	private glanceRefused = false;
 	// every call gh was asked, in order
 	readonly calls: GhCall[] = [];
 
@@ -279,6 +282,7 @@ export class FakeGitHub {
 		this.pullAt(pull);
 		const id = this.nextId();
 		this.lineComments.push({ ...comment, id, pull, createdAt: this.stamp() });
+		this.touch(pull);
 		return id;
 	}
 
@@ -302,6 +306,7 @@ export class FakeGitHub {
 			inReplyTo: first.inReplyTo ?? first.id,
 			review
 		});
+		this.touch(first.pull);
 		return id;
 	}
 
@@ -347,6 +352,7 @@ export class FakeGitHub {
 			state: review.state ?? 'COMMENTED',
 			submittedAt: this.stamp()
 		});
+		this.touch(pull);
 		return id;
 	}
 
@@ -414,6 +420,10 @@ export class FakeGitHub {
 			branch,
 			commits.map((c) => known.get(c.sha) ?? { ...c, date: this.stamp() })
 		);
+		// as GitHub has it, a push moves the updated_at of each pull request of the branch
+		for (const issue of this.issues.values()) {
+			if (issue.pull?.head === branch) this.touch(issue.number);
+		}
 	}
 
 	// The commit pull request `number`'s head branch points at.
@@ -464,9 +474,15 @@ export class FakeGitHub {
 		this.forked.add(number);
 	}
 
-	// A person closes issue or pull request `number`.
-	close(number: number): void {
-		this.change(number, () => ({ state: 'closed' }));
+	// A person closes issue or pull request `number`, as completed unless they rule it out.
+	close(number: number, reason: 'completed' | 'not_planned' = 'completed'): void {
+		this.change(number, () => ({ state: 'closed', stateReason: reason }));
+	}
+
+	// Why issue `number` was closed, as GitHub's `state_reason` says; undefined while it is open.
+	closedAs(number: number): 'completed' | 'not_planned' | undefined {
+		const issue = this.get(number);
+		return issue.state === 'closed' ? (issue.stateReason ?? 'completed') : undefined;
 	}
 
 	// A person merges pull request `number`, which closes it.
@@ -493,6 +509,11 @@ export class FakeGitHub {
 	// From now on the repo refuses new labels, as a token without the right to write them does.
 	refuseLabels(): void {
 		this.labelsRefused = true;
+	}
+
+	// GitHub refuses the GraphQL glance at the open pull requests, as a token without GraphQL would.
+	refuseGlance(): void {
+		this.glanceRefused = true;
 	}
 
 	readonly gh: GhRunner = (args) => {
@@ -569,6 +590,7 @@ export class FakeGitHub {
 				)
 			);
 		}
+		if (method === 'PATCH' && rest === '') return this.edit(issue, call);
 		if (method === 'POST' && rest === '/labels') return this.label(issue, call);
 		if (method === 'POST' && rest === '/assignees') return this.assign(issue, call);
 		const label = /^\/labels\/([^/]+)$/.exec(rest);
@@ -666,12 +688,19 @@ export class FakeGitHub {
 				(head === null || head === `${owner}:${i.pull.head}`)
 		);
 		if (query.get('direction') !== 'asc') found.reverse();
-		return page(found, query).map((i) => this.renderPull(i));
+		// as GitHub has it, the list leaves `mergeable` out; only a single pull request says it
+		return page(found, query).map((i) => {
+			const { mergeable: _single, ...listed } = this.renderPull(i);
+			return listed;
+		});
 	}
 
 	// GraphQL as far as Nightjar asks: marking a draft pull request ready for review by its node id, listing a pull request's line threads, and resolving one.
 	private graphql(call: GhCall): Run {
 		const query = call.fields.query;
+		if (typeof query === 'string' && query.includes('statusCheckRollup')) {
+			return this.glance();
+		}
 		if (typeof query === 'string' && query.includes('resolveReviewThread')) {
 			return this.resolveThread(call);
 		}
@@ -762,6 +791,7 @@ export class FakeGitHub {
 			draft: issue.pull?.draft ?? false,
 			merged: this.merged.has(issue.number),
 			created_at: this.createdAt(issue.number),
+			updated_at: this.updatedAt(issue.number),
 			head: {
 				ref: head,
 				sha: this.shaOf(issue.number),
@@ -787,6 +817,53 @@ export class FakeGitHub {
 				return { sha: c.sha, commit: { message: c.message, author: who, committer: who } };
 			})
 		);
+	}
+
+	// The glance: each open pull request's mergeable and the roll-up of its head commit's check runs and commit statuses.
+	private glance(): Run {
+		if (this.glanceRefused) return failed('gh: Resource not accessible by integration (HTTP 403)');
+		const mergeable = (n: number) => {
+			const known = this.mergeable.has(n) ? this.mergeable.get(n) : true;
+			if (known === null || known === undefined) return 'UNKNOWN';
+			return known ? 'MERGEABLE' : 'CONFLICTING';
+		};
+		const counts = (states: readonly string[]) =>
+			[...new Set(states)].map((state) => ({
+				state,
+				count: states.filter((s) => s === state).length
+			}));
+		const rollup = (oid: string) => {
+			const runs = this.checkRuns
+				.filter((r) => r.commit === oid)
+				.map((r) => {
+					const status = r.status ?? 'completed';
+					return (status === 'completed' ? (r.conclusion ?? 'neutral') : status).toUpperCase();
+				});
+			const statuses = (this.statuses.get(oid) ?? []).map((st) => st.state.toUpperCase());
+			if (runs.length + statuses.length === 0) return null;
+			const all = [...runs, ...statuses];
+			const red = all.some((x) => ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED'].includes(x));
+			const going = all.some((x) => ['QUEUED', 'IN_PROGRESS', 'PENDING'].includes(x));
+			return {
+				state: red ? 'FAILURE' : going ? 'PENDING' : 'SUCCESS',
+				contexts: {
+					totalCount: all.length,
+					checkRunCountsByState: counts(runs),
+					statusContextCountsByState: counts(statuses)
+				}
+			};
+		};
+		const nodes = [...this.issues.values()]
+			.filter((i) => i.pull !== undefined && i.state === 'open')
+			.map((i) => {
+				const oid = this.shaOf(i.number);
+				return {
+					number: i.number,
+					mergeable: mergeable(i.number),
+					commits: { nodes: [{ commit: { oid, statusCheckRollup: rollup(oid) } }] }
+				};
+			});
+		return ok({ data: { repository: { pullRequests: { nodes } } } });
 	}
 
 	// The check runs on a commit, or its combined status: the latest status of each context.
@@ -828,6 +905,31 @@ export class FakeGitHub {
 		const labels = [...issue.labels, ...added];
 		this.change(issue.number, () => ({ labels }));
 		return ok(labels.map((name) => ({ name })));
+	}
+
+	// Closes or reopens an issue, or rewrites its title and body; `state_reason` says why, and GitHub answers 422 for one it does not know. Any other field is not Nightjar's to change, so the fake fails on it.
+	private edit(issue: Issue, call: GhCall): Run {
+		const { state, state_reason: reason, title, body, ...rest } = call.fields;
+		if (Object.keys(rest).length > 0) {
+			throw new Error(
+				`the fake GitHub edits only state, state_reason, title and body: ${Object.keys(rest).join()}`
+			);
+		}
+		if (state === undefined && (title !== undefined || body !== undefined)) {
+			if (typeof title !== 'string' || title.trim() === '') return INVALID('title is missing');
+			if (typeof body !== 'string') return INVALID('body is missing');
+			this.change(issue.number, () => ({ title, body }));
+			return ok(this.render(this.get(issue.number)));
+		}
+		if (state !== 'open' && state !== 'closed') return INVALID('state is not open or closed');
+		if (reason !== undefined && reason !== 'completed' && reason !== 'not_planned') {
+			return INVALID('state_reason is not known');
+		}
+		this.change(issue.number, () => ({
+			state,
+			...(state === 'closed' ? { stateReason: reason ?? 'completed' } : {})
+		}));
+		return ok(this.render(this.get(issue.number)));
 	}
 
 	// GitHub assigns only the signed-in person and the repo's collaborators, and drops anyone else without a word.
@@ -1095,6 +1197,7 @@ export class FakeGitHub {
 				review: review.id
 			});
 		}
+		this.touch(number);
 		return ok(this.renderReview(review));
 	}
 
@@ -1128,6 +1231,7 @@ export class FakeGitHub {
 			title: issue.title,
 			body: issue.body,
 			state: issue.state,
+			state_reason: issue.state === 'closed' ? (issue.stateReason ?? 'completed') : null,
 			created_at: this.createdAt(issue.number),
 			updated_at: this.updatedAt(issue.number),
 			labels: issue.labels.map((name) => ({ name })),

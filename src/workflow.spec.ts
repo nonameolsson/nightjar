@@ -590,7 +590,8 @@ describe('the Steps of a Workflow', () => {
 		const steps = await open(b, { steps: [critique] });
 		expect(await steps.runAt('afterAllTickets', null)).toEqual({
 			kind: 'paused',
-			why: 'the daily limit'
+			why: 'the daily limit',
+			limit: { limit: 'daily', window: null, fill: null }
 		});
 		b.dailyPause = null;
 		b.aborted = true;

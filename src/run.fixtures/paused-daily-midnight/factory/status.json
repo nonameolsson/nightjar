@@ -1,0 +1,33 @@
+{
+	"format": 1,
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 60.25,
+	"dailyUsd": 60,
+	"slots": 1,
+	"doing": {
+		"kind": "paused",
+		"why": "Your daily limit for this repo, $60.00, was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it. It resets at Tue 1 Dec 00:00 (in 12 h 10 min), and the run goes on then. Feature #7 was in flight; its work is kept.",
+		"until": "2026-12-01T00:00:00.000Z",
+		"limit": "daily",
+		"window": null,
+		"fill": null,
+		"usd": 60,
+		"reset": "2026-12-01T00:00:00.000Z",
+		"work": { "feature": "7", "ticket": null, "kept": true }
+	},
+	"run": "paused",
+	"builds": [],
+	"pause": {
+		"why": "Your daily limit for this repo, $60.00, was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it. It resets at Tue 1 Dec 00:00 (in 12 h 10 min), and the run goes on then. Feature #7 was in flight; its work is kept.",
+		"until": "2026-12-01T00:00:00.000Z",
+		"limit": "daily",
+		"window": null,
+		"fill": null,
+		"usd": 60,
+		"reset": "2026-12-01T00:00:00.000Z",
+		"work": { "feature": "7", "ticket": null, "kept": true }
+	},
+	"recent": [],
+	"codeMoved": null
+}

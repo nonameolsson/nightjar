@@ -35,6 +35,8 @@ export const resumes = (step: Entry['step']): step is 'quick' | 'fix' =>
 
 const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix'>, Stage>> = {
 	build: 'tickets',
+	// the judge picks the Ticket's commit among its Takes, so it is part of building the Ticket
+	judge: 'tickets',
 	step: 'steps',
 	review: 'review',
 	reviewRound: 'reviewRounds',
@@ -44,7 +46,9 @@ const OWN: Readonly<Record<Exclude<Entry['step'], 'quick' | 'fix'>, Stage>> = {
 	feedback: 'feedback',
 	preflight: 'preflight',
 	// a Retro works on no Feature, so no build's lines hold one; the entry only keeps the table total
-	retro: 'tickets'
+	retro: 'tickets',
+	// an Exploration builds nothing, and its line sits on the issue before any build of it; the entry only keeps the table total
+	explore: 'tickets'
 };
 
 // The stage of each line, in order. A Quick round or a fix round belongs to the work whose Session it resumes; one whose Session the lines do not hold is a Ticket's, or with no Ticket a Step's after all Tickets.

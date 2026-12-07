@@ -23,7 +23,9 @@ import {
 	spends,
 	type Spent
 } from './ledger.js';
+import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
+import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
 import { renderSession } from './session-render.js';
 import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
@@ -55,9 +57,9 @@ export interface Completed {
 // One busy Slot's build as a view shows it: its own Session tail and what its sessions cost.
 export interface BuildView {
 	readonly build: Building;
-	// the last readable lines of this build's Session log, oldest first
+	// the last readable lines of this build's Session's Transcript, oldest first
 	readonly tail: readonly string[];
-	// the latest tool call in the end of that log, as the views word it; null with none, and absent in a hand-made view
+	// the latest Tool call in the end of that Transcript, as the views word it; null with none, and absent in a hand-made view
 	readonly lastCall?: string | null;
 	// what this build's sessions cost since it started
 	readonly costUsd: number;
@@ -70,7 +72,7 @@ export interface FactoryView {
 	readonly status: Status | null;
 	// status.json's pid is not alive, whatever `doing` says
 	readonly stopped: boolean;
-	// the last readable lines of the oldest build's Session log, oldest first
+	// the last readable lines of the oldest build's Session's Transcript, oldest first
 	readonly tail: readonly string[];
 	// one entry per busy Slot, oldest first; absent in a hand-made view, where `buildViews` makes one from `tail` and `featureCostUsd`
 	readonly builds?: readonly BuildView[];
@@ -94,6 +96,8 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
+	// the Pause the Claude login holds (docs/adr/0019), read whether or not a run is going and shared by every repo on the login; absent when there is none or it has reset
+	readonly loginPause?: LoginPause;
 }
 
 export interface ReadOptions {
@@ -101,10 +105,12 @@ export interface ReadOptions {
 	// how many lines of the session to keep
 	readonly tail?: number;
 	readonly now?: () => Date;
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read; the process's own by default
+	readonly env?: Env;
 }
 
 const TAIL_LINES = 20;
-// the end of a log is enough for a tail; a line cut at the start of it does not parse and is skipped
+// the end of a Transcript is enough for a tail; a line cut at the start of it does not parse and is skipped
 const TAIL_BYTES = 256 * 1024;
 
 export function pidAlive(pid: number): boolean {
@@ -135,7 +141,7 @@ function readEnd(path: string): string | null {
 	}
 }
 
-// The end of a Session's log: its last readable lines, and its latest tool call in that stretch
+// The end of a Session's Transcript: its last readable lines, and its latest Tool call in that stretch
 function sessionEnd(
 	root: string,
 	session: string | null,
@@ -251,10 +257,12 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const oldest = builds[0];
 	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
+	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const unended = unendedIn(books, status, alive);
 	return {
 		status,
 		builds,
+		...(loginPause === null ? {} : { loginPause }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		marks: marksOf(books, spent),
 		...(unended.size === 0 ? {} : { unended }),

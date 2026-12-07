@@ -3,10 +3,13 @@ import { describe, it } from 'vitest';
 import {
 	DEFAULT_SIGNAL_NAMES,
 	assignContract,
+	explorationsContract,
 	featureWriterContract,
+	referencedContract,
 	shelfContract,
 	sourcesContract,
 	statusNoteContract,
+	closeFeatureContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract,
@@ -23,7 +26,8 @@ const CONFIGURED: SignalNames = {
 	ready: 'agent-may-build',
 	working: 'agent-on-it',
 	needsInfo: 'agent-asks',
-	human: 'for-a-person'
+	human: 'for-a-person',
+	explore: 'look-into-it'
 };
 
 // A project name with a space, as many have, so every address must encode it.
@@ -138,6 +142,27 @@ describe('AzureBoardsTracker meets the statusNote contract', () => {
 	}
 });
 
+describe('AzureBoardsTracker meets the referenced contract', () => {
+	for (const trust of ['Contributors', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = azureBoardsTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of referencedContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('AzureBoardsTracker meets the explorations contract', () => {
+	for (const [label, names, trust] of [
+		['default', DEFAULT_SIGNAL_NAMES, 'Contributors'],
+		['configured', CONFIGURED, 'trusted list']
+	] as const) {
+		describe(`with the ${label} Signal names`, () => {
+			const harness = azureBoardsTracker(names, trust);
+			for (const c of explorationsContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
 describe('AzureBoardsTracker meets the shelf contract', () => {
 	for (const [label, names, trust] of [
 		['default', DEFAULT_SIGNAL_NAMES, 'Contributors'],
@@ -146,6 +171,15 @@ describe('AzureBoardsTracker meets the shelf contract', () => {
 		describe(`with the ${label} Signal names`, () => {
 			const harness = azureBoardsTracker(names, trust);
 			for (const c of shelfContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('AzureBoardsTracker meets the closeFeature contract', () => {
+	for (const trust of ['Contributors', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = azureBoardsTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of closeFeatureContract) it(c.name, () => c.run(harness));
 		});
 	}
 });

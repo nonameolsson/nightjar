@@ -1,0 +1,34 @@
+{
+	"format": 1,
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 12.5,
+	"dailyUsd": 60,
+	"usageReserve": 20,
+	"slots": 1,
+	"doing": {
+		"kind": "paused",
+		"why": "Your weekly usage is at 80%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.",
+		"until": "2026-12-03T09:00:00.000Z",
+		"limit": "reserve",
+		"window": "weekly",
+		"fill": 80,
+		"reserve": 20,
+		"reset": "2026-12-03T09:00:00.000Z",
+		"work": null
+	},
+	"run": "paused",
+	"builds": [],
+	"pause": {
+		"why": "Your weekly usage is at 80%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.",
+		"until": "2026-12-03T09:00:00.000Z",
+		"limit": "reserve",
+		"window": "weekly",
+		"fill": 80,
+		"reserve": 20,
+		"reset": "2026-12-03T09:00:00.000Z",
+		"work": null
+	},
+	"recent": [],
+	"codeMoved": null
+}

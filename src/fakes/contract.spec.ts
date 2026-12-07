@@ -4,16 +4,20 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	explorationsContract,
+	commitChecksContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	referencedContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
 	statusNoteContract,
+	closeFeatureContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract
@@ -52,7 +56,19 @@ describe('FakeTracker meets the statusNote contract', () => {
 	for (const c of statusNoteContract) it(c.name, () => c.run(fakeTrackerHarness));
 });
 
-describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, featuresFrom, assign, ticketCounts, shelf and statusNote contracts', () => {
+describe('FakeTracker meets the referenced contract', () => {
+	for (const c of referencedContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
+describe('FakeTracker meets the explorations contract', () => {
+	for (const c of explorationsContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
+describe('FakeTracker meets the closeFeature contract', () => {
+	for (const c of closeFeatureContract) it(c.name, () => c.run(fakeTrackerHarness));
+});
+
+describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, featuresFrom, assign, ticketCounts, shelf, statusNote, referenced, explorations and closeFeature contracts', () => {
 	const keyed = keyedTrackerHarness('PROJ-');
 	for (const c of [
 		...trackerContract,
@@ -62,7 +78,10 @@ describe('FakeTracker keyed as PROJ-N meets the Tracker, creation, waitingOn, fe
 		...assignContract,
 		...ticketCountsContract,
 		...shelfContract,
-		...statusNoteContract
+		...statusNoteContract,
+		...referencedContract,
+		...explorationsContract,
+		...closeFeatureContract
 	]) {
 		it(c.name, () => c.run(keyed));
 	}
@@ -98,4 +117,8 @@ describe('FakeCodeHost meets the pullState contract', () => {
 
 describe('FakeCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(fakeCodeHostHarness));
+});
+
+describe('FakeCodeHost meets the commitChecks contract', () => {
+	for (const c of commitChecksContract) it(c.name, () => c.run(fakeCodeHostHarness));
 });

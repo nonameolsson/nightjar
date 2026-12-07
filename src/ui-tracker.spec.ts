@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -27,6 +28,8 @@ import {
 } from './ui-tracker.js';
 import { ticketCommitMessage } from './worktree.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 const at = new Date(Date.UTC(2026, 9, 30, 9, 0));
 
 // #1 with the Go and two Tickets, one closed; #4 a lone issue that needs info; #5 a lone issue that needs a person
@@ -350,13 +353,13 @@ describe('the page over what it read of the Tracker', () => {
 
 	it('shows the Queue and Waiting on you while nightjar is off, and when it read them', async () => {
 		const html = panels({ last: await read(), fault: null });
-		expect(html).toContain('<span class="state">off</span>');
+		expect(html).toContain('<span class="state" data-yours>off</span>');
 		expect(html).not.toContain('not known while nightjar is off');
 		expect(mat(html, 'queue')).toContain('Saved filters');
 		expect(mat(html, 'queue')).toContain('1 of 2 built');
 		expect(mat(html, 'waiting')).toContain('Audit log');
 		expect(mat(html, 'waiting')).toContain('needs a person');
-		expect(html).toMatch(/waiting on you<\/span> <b>2<\/b>/);
+		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
 		expect(html).toContain(`Tracker read <time datetime="${at.toISOString()}">`);
 		expect(html.split('<div class="table">')[1]).toContain('data-title="Saved filters"');
 		expect(html.split('<div class="overview">')[1]).toContain('Audit log');
@@ -623,9 +626,9 @@ describe('the page over what it read of the Tracker', () => {
 		const html = renderPanels(root, view, NO_LINKS, lists, true);
 		const opener = /<button type="button" class="open" data-feature="(\d+)"/g;
 		const opened = (part: string) => [...part.matchAll(opener)].map((m) => m[1]);
-		// the run header names only what waits on the person: its Your move line opens them too
+		// the run header only counts what waits on the person: Today's Your move band opens them
 		const [top = '', main = ''] = html.split('<!--main-->');
-		expect(opened(top).sort()).toEqual(['4', '5']);
+		expect(opened(top)).toEqual([]);
 		const [today = '', views = ''] = main.split('<div class="board">');
 		const [board = '', rest = ''] = views.split('<div class="table">');
 		const [table = '', overview = ''] = rest.split('<div class="overview">');
@@ -714,9 +717,9 @@ describe('the page over what it read of the Tracker', () => {
 			expect(where(html, 'Old idea')).toEqual(['waiting']);
 			expect(where(html, 'Reports')).toEqual(['waiting']);
 			expect(card(html, 'waiting', 'Old idea')).toContain('last build failed');
-			expect(card(html, 'waiting', 'Old idea')).toContain('<p>push refused</p>');
-			expect(card(html, 'waiting', 'Reports')).toContain('<p>check red</p>');
-			expect(html).toMatch(/waiting on you<\/span> <b>4<\/b>/);
+			expect(card(html, 'waiting', 'Old idea')).toContain('<p class="cause">push refused</p>');
+			expect(card(html, 'waiting', 'Reports')).toContain('<p class="cause">check red</p>');
+			expect(html).toMatch(/your move<\/span> <b data-moves="4">4<\/b>/);
 		});
 
 		it('keeps a failed Feature given the Go again in the Queue, with its failure on its card', async () => {
@@ -810,12 +813,13 @@ describe('the page over what it read of the Tracker', () => {
 			// the page as `nightjar ui` draws it: the Tracker read told which Features a run left unended
 			const strandedPage = async (
 				from: ReadingTracker = tracker(),
-				alive: (pid: number) => boolean = () => false
+				alive: (pid: number) => boolean = () => false,
+				links: Links = NO_LINKS
 			) => {
 				const last = await readUpcoming({ tracker: from, person: 'ann' }, () => at, [
 					...unendedRuns(root, alive).keys()
 				]);
-				return renderPanels(root, readFactory(root, { now: () => at, alive }), NO_LINKS, {
+				return renderPanels(root, readFactory(root, { now: () => at, alive }), links, {
 					last,
 					fault: null
 				});
@@ -836,6 +840,29 @@ describe('the page over what it read of the Tracker', () => {
 				expect(table).toMatch(/<tr data-state="waiting"[^>]*data-title="Digest"/);
 				expect(table).toContain(`${SENTENCE} Last recorded: stopped by a person`);
 				expect(overview).toContain(`${SENTENCE} Last recorded: stopped by a person`);
+			});
+
+			it('leads its card with what the run last recorded, and gives the Go on the Tracker as its action, in the drawer too', async () => {
+				status();
+				took('10', 20);
+				log('10', 30, { kind: 'thrownAway', branch: null, why: 'stopped by a person' });
+				const links: Links = {
+					...NO_LINKS,
+					tracker: 'GitHub',
+					issue: (id) => `https://github.com/o/app/issues/${id}`
+				};
+				const html = await strandedPage(tracker(), () => false, links);
+				const digest = card(html, 'waiting', 'Digest');
+				expect(digest).toContain('<p class="cause">Last recorded: stopped by a person</p>');
+				const go =
+					'<a class="act ext" href="https://github.com/o/app/issues/10" target="_blank" rel="noreferrer noopener" aria-label="Give the Go to #10 on GitHub">Give the Go</a>';
+				expect(digest).toContain(go);
+				expect(digest).not.toContain('>Answer</a>');
+				const drawer =
+					html.split('<div data-drawer="10">')[1]?.split('<section class="where">')[0] ?? '';
+				expect(drawer).toContain(SENTENCE);
+				expect(drawer).toContain('Last recorded: stopped by a person');
+				expect(drawer).toContain(go);
 			});
 
 			it('shows it only once the Tracker was read of it, and never a Feature of another person or one whose run ended', async () => {

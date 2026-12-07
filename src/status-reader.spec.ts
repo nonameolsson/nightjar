@@ -3,11 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 
+// the machine's own Claude login and its Pause never reach a read
+ownLogin();
 let root: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-reader-'));
@@ -353,7 +356,7 @@ describe('readFactory', () => {
 		expect(view.featureCostUsd).toBe(4);
 	});
 
-	it('tails the session: assistant text, and each tool call by its command or file, without results', () => {
+	it('tails the session: assistant text, and each Tool call by its command or file, without results', () => {
 		status().doing(building('s1'));
 		log('s1', [
 			{ type: 'system', subtype: 'init' },

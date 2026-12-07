@@ -31,7 +31,8 @@ Each Ticket is a **vertical slice**: one change that builds, passes the repo's c
 - what to build, enough for an agent with no other context: the files or modules it touches, the behaviour it adds;
 - acceptance criteria an agent can check from the diff and the tests;
 - the Tickets above it that must be built first;
-- `**Model:**` and `**Effort:**` lines only for a Ticket that needs a stronger or a lighter model than the repo's default.
+- `**Model:**` and `**Effort:**` lines only for a Ticket that needs a stronger or a lighter model than the repo's default;
+- a `**Takes:**` line only for a hard Ticket where a wrong approach would be costly: `**Takes:** 3` builds it three times on its own model, `**Takes:** opus, sonnet` once on each model named (2 to 4 either way), and the best green Take becomes its commit. Each Take costs a whole build, so leave it out of every other Ticket.
 
 Done when every part of the agreed idea lands in exactly one Ticket, and every Ticket has acceptance criteria.
 
@@ -80,7 +81,7 @@ Write it to `.factory/plans/<short-name>.md`, in exactly this shape:
 
 When the Feature comes from existing issues, end the spec's first paragraph with `Replaces <reference>.`, one per issue, in the Tracker's own form (`#12`, `AB#12`, or a URL). It is plain text; Nightjar does not parse it.
 
-Number the Tickets 1, 2, 3 in build order. `**Blocked by:**` names Tickets above it by number, comma separated.
+Number the Tickets 1, 2, 3 in build order. `**Blocked by:**` names Tickets above it by number, comma separated. A `**Takes:**` line sits beside `**Model:**` and `**Effort:**`.
 
 ## 5. Check it
 

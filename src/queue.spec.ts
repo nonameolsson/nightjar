@@ -1,5 +1,10 @@
 // --once, --watch and --dry-run over the in-memory Tracker, with the build loop scripted.
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fileLoginPauses } from './login-pause.js';
+import { pauseWords } from './limit.js';
 import {
 	conflictsHandedOver,
 	featureMarker,
@@ -14,6 +19,7 @@ import {
 	type RedDraft
 } from './build.js';
 import type { ConflictState, OpenPull, PullChecks } from './code-host.js';
+import type { ExploreEnd } from './explore.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
@@ -36,6 +42,7 @@ import {
 	queue,
 	slotSay,
 	takeInStranded,
+	wakeSource,
 	type PortEnv,
 	type QueueDeps
 } from './queue.js';
@@ -225,6 +232,108 @@ describe('queue --watch', () => {
 		expect(w.sleeps).toEqual([45_000, 45_000]);
 	});
 
+	describe('a wake from the page', () => {
+		it('ends the idle wait, and several wakes cause one poll', async () => {
+			const w = world();
+			const wake = wakeSource();
+			await queue(
+				{
+					...w.deps,
+					wake,
+					// a sleep that ends only on its signal: the first is woken twice, the second stops the run
+					sleep: (ms, signal) => {
+						w.sleeps.push(ms);
+						return new Promise<void>((done) => {
+							signal?.addEventListener('abort', () => done());
+							if (w.sleeps.length === 1) {
+								wake.fire();
+								wake.fire();
+							} else w.stop.abort();
+						});
+					}
+				},
+				false
+			);
+			expect(w.sleeps).toEqual([120_000, 120_000]);
+		});
+
+		it('polls at once on a wake taken between polls, after that poll read the Tracker, and only once', async () => {
+			const w = world();
+			await w.tracker.removeSignal('2', 'go');
+			await w.tracker.removeSignal('4', 'go');
+			const wake = wakeSource();
+			let looks = 0;
+			await queue(
+				{
+					...w.deps,
+					wake,
+					// the Go given on the page while the run checks for newer code, after its poll found no work: the wake comes with no sleep to end
+					newer: async () => {
+						looks += 1;
+						if (looks === 1) {
+							await w.tracker.addSignal('4', 'go');
+							wake.fire();
+							wake.fire();
+						}
+						return null;
+					},
+					sleep: (ms) => {
+						w.sleeps.push(ms);
+						w.trail.push('sleep');
+						if (w.sleeps.length >= 2) w.stop.abort();
+						return Promise.resolve();
+					}
+				},
+				false
+			);
+			// the Feature is built before any sleep, and the next idle wait sleeps its full length
+			expect(w.trail.filter((t) => !t.startsWith('refresh'))).toEqual([
+				'build 4',
+				'sleep',
+				'sleep'
+			]);
+			expect(w.sleeps).toEqual([120_000, 120_000]);
+		});
+
+		it.each(['the daily limit was reached', 'the plan usage limit was reached'])(
+			'leaves a pause at its full length: %s',
+			async (why) => {
+				const w = world();
+				const wake = wakeSource();
+				// whether a wake fired during each sleep ended it
+				const cut: boolean[] = [];
+				await queue(
+					{
+						...w.deps,
+						wake,
+						build: async ({ id }) => {
+							w.built.push(id);
+							await w.tracker.removeSignal(id, 'go');
+							await w.tracker.addSignal(id, 'go');
+							return {
+								kind: 'pull',
+								pull: { id: 1, url: 'https://example.test/pull/1' },
+								built: [],
+								waiting: [],
+								pause: { why }
+							};
+						},
+						sleep: (ms, signal) => {
+							w.sleeps.push(ms);
+							wake.fire();
+							cut.push(signal?.aborted === true);
+							if (w.sleeps.length >= 2) w.stop.abort();
+							return Promise.resolve();
+						}
+					},
+					false
+				);
+				expect(w.sleeps).toEqual([30 * 60_000, 30 * 60_000]);
+				expect(cut).toEqual([false, false]);
+			}
+		);
+	});
+
 	// a paused build that had commits to push ends as a pull request, with the pause beside it
 	describe('when a build that opened a pull request paused', () => {
 		const pausedPull = (w: ReturnType<typeof world>): QueueDeps => ({
@@ -270,6 +379,213 @@ describe('queue --watch', () => {
 			expect(said).toHaveLength(1);
 			expect(said[0]).toContain('the plan usage limit was reached');
 		});
+	});
+});
+
+describe('queue --watch with Explorations', () => {
+	const issue = (id: string, more: Partial<NewItem> = {}): NewItem => ({
+		id,
+		title: `Issue ${id}`,
+		assignees: ['ann'],
+		signals: ['explore'],
+		...more
+	});
+
+	// an Exploration that takes the explore Signal off, as a write-up does; `explored` is the ids it was asked for
+	function exploring(w: ReturnType<typeof world>, end: () => ExploreEnd = () => ({ code: 0 })) {
+		const explored: string[] = [];
+		w.deps = {
+			...w.deps,
+			explore: async (id) => {
+				explored.push(id);
+				w.trail.push(`explore ${id}`);
+				const got = end();
+				if (got.code === 0) await w.tracker.removeSignal(id, 'explore');
+				return got;
+			}
+		};
+		return explored;
+	}
+
+	const order = (w: ReturnType<typeof world>) =>
+		w.trail.filter((t) => t.startsWith('explore ') || t.startsWith('build '));
+
+	it('explores a waiting issue before it builds a Feature with the Go, the oldest first', async () => {
+		const w = world();
+		w.tracker.add(issue('10', { at: '2026-10-30T09:00:00.000Z' }));
+		w.tracker.add(issue('11', { at: '2026-10-30T08:00:00.000Z' }));
+		const explored = exploring(w);
+		expect(await queue(w.deps, false)).toBe(130);
+		expect(explored).toEqual(['11', '10']);
+		expect(order(w)).toEqual(['explore 11', 'explore 10', 'build 2', 'build 4']);
+	});
+
+	it('keeps the Features it did not build in the Queue while it explores', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		exploring(w);
+		await queue(w.deps, false);
+		const first = w.trail.findIndex((t) => t.startsWith('refresh'));
+		expect(w.trail[first]).toBe('refresh 2,4');
+		expect(w.trail.indexOf('explore 10')).toBeGreaterThan(first);
+	});
+
+	it('leaves out an issue that carries the working Signal, is assigned to someone else or is closed', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		w.tracker.add(issue('12', { signals: ['explore', 'working'] }));
+		w.tracker.add(issue('13', { assignees: ['bob'] }));
+		w.tracker.add(issue('14', { assignees: [] }));
+		w.tracker.add(issue('15', { open: false }));
+		w.tracker.add(issue('16', { signals: [] }));
+		const explored = exploring(w);
+		await queue(w.deps, false);
+		expect(explored).toEqual(['10']);
+	});
+
+	it('explores nothing under --once, which builds as it did', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w);
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(explored).toEqual([]);
+		expect(w.built).toEqual(['2']);
+	});
+
+	it('goes on with Features on a Tracker that cannot find Explorations', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w);
+		const { explorations: _gone, ...older } = w.tracker;
+		await queue({ ...w.deps, tracker: older }, false);
+		expect(explored).toEqual([]);
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('takes no Exploration when the run has no way to explore', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		await queue(w.deps, false);
+		expect(w.built).toEqual(['2', '4']);
+		expect(w.tracker.signalsOf('10')).toEqual(['explore']);
+	});
+
+	it('does not take an issue again while it carries the Signal after an Exploration that gave no write-up', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w, () => ({ code: 2 }));
+		await queue(w.deps, false);
+		expect(explored).toEqual(['10']);
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('explores an issue again when a person adds the Signal again', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored: string[] = [];
+		w.deps = {
+			...w.deps,
+			// an Exploration that gave no answer still takes the Signal off, as its comment is its answer
+			explore: async (id) => {
+				explored.push(id);
+				await w.tracker.removeSignal(id, 'explore');
+				return { code: 1 };
+			}
+		};
+		const sleep = w.deps.sleep;
+		let slept = 0;
+		w.deps = {
+			...w.deps,
+			sleep: async (ms, signal) => {
+				slept += 1;
+				if (slept === 1) await w.tracker.addSignal('10', 'explore');
+				return sleep(ms, signal);
+			}
+		};
+		await queue(w.deps, false);
+		expect(explored).toEqual(['10', '10']);
+	});
+
+	it('goes on with the other work when an Exploration stops on a fault, and does not take it again', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored: string[] = [];
+		w.deps = {
+			...w.deps,
+			explore: (id) => {
+				explored.push(id);
+				return Promise.reject(new Error('the Tracker is down'));
+			}
+		};
+		expect(await queue(w.deps, false)).toBe(130);
+		expect(explored).toEqual(['10']);
+		expect(w.built).toEqual(['2', '4']);
+		expect(w.lines).toContain('#10: the Exploration stopped on a fault: the Tracker is down');
+	});
+
+	it("waits out a pause the day's limit asks, and explores the issue after it, with no comment on the issue", async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const explored = exploring(w, () => ({ code: 1, paused: 'the daily limit was reached' }));
+		await queue(w.deps, false);
+		expect(w.sleeps).toEqual([PAUSE_MS, PAUSE_MS]);
+		expect(w.doing[0]).toMatchObject({ kind: 'paused', why: 'the daily limit was reached' });
+		expect(explored).toEqual(['10', '10']);
+		expect(w.built).toEqual([]);
+		expect(w.tracker.said('10')).toEqual([]);
+	});
+
+	it("waits until the plan's usage limit resets when an Exploration's Session met it, and explores the issue after it", async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const resetsAt = Math.floor(new Date(2026, 9, 30, 9, 45).getTime() / 1000);
+		const explored = exploring(w, () => ({
+			code: 1,
+			paused: "the plan's usage limit was reached",
+			resetsAt
+		}));
+		await queue(w.deps, false);
+		expect(w.sleeps[0]).toBe(45 * 60_000);
+		expect(w.doing[0]).toMatchObject({
+			kind: 'paused',
+			why: "the plan's usage limit was reached"
+		});
+		expect(explored).toEqual(['10', '10']);
+		expect(w.tracker.said('10')).toEqual([]);
+	});
+
+	it('says a read of the waiting issues that failed, and builds on', async () => {
+		const w = world();
+		exploring(w);
+		const { explorations: _gone, ...rest } = w.tracker;
+		w.deps = {
+			...w.deps,
+			tracker: { ...rest, explorations: () => Promise.reject(new Error('rate limited')) }
+		};
+		await queue(w.deps, false);
+		expect(w.lines).toContain('could not read what waits to be explored: rate limited');
+		expect(w.built).toEqual(['2', '4']);
+	});
+
+	it('gives the Exploration the block of ports its Slot claimed and says its lines under its own id', async () => {
+		const w = world();
+		w.tracker.add(issue('10'));
+		const seen: (PortEnv | undefined)[] = [];
+		w.deps = {
+			...w.deps,
+			slots: 2,
+			claimPorts: () =>
+				Promise.resolve({ ports: '4000-4001', env: { PORT: '4000' }, release: () => undefined }),
+			explore: async (id, say, portEnv) => {
+				seen.push(portEnv);
+				say(`#${id}: exploring`);
+				await w.tracker.removeSignal(id, 'explore');
+				return { code: 0 };
+			}
+		};
+		await queue(w.deps, false);
+		expect(seen[0]).toEqual({ PORT: '4000' });
+		expect(w.lines).toContain('#10: exploring');
 	});
 });
 
@@ -403,6 +719,17 @@ describe('queue --watch with the Pull-check pass', () => {
 		await d.open('22');
 		await queue(w.deps, false);
 		expect(work(w.trail)).toEqual(['fix 20', 'fix 22', 'build 2', 'build 4']);
+	});
+
+	it('fixes a red draft whose Feature carries only a stray ready, and leaves one that carries another Signal too', async () => {
+		const w = world();
+		const d = withDrafts(w);
+		d.done('20', { signals: ['ready'] });
+		await d.open('20');
+		d.done('22', { signals: ['ready', 'needsInfo'] });
+		await d.open('22');
+		await queue(w.deps, false);
+		expect(d.fixed).toEqual(['20']);
 	});
 
 	it("leaves alone a draft that is pending, green, engaged, unmarked, on another person's Feature or on one holding a Signal", async () => {
@@ -676,6 +1003,17 @@ describe('queue --watch with the Conflict fix pass', () => {
 		expect(handed).toMatchObject([
 			{ feature: '20', draft: { pull, branch: 'factory/20-done', conflicts: 'yes' } }
 		]);
+	});
+
+	it('resolves a draft whose Feature carries only a stray ready, and leaves one that carries another Signal too', async () => {
+		const w = world();
+		const c = withConflicts(w);
+		c.done('20', { signals: ['ready'] });
+		await c.conflicting('20');
+		c.done('22', { signals: ['ready', 'human'] });
+		await c.conflicting('22');
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
 	});
 
 	it("leaves alone a draft that does not conflict, or whose state is unknown, and one engaged, unmarked, on another person's Feature or on one holding a Signal", async () => {
@@ -1053,6 +1391,27 @@ describe('queue with several Slots', () => {
 		expect(await run).toBe(130);
 	});
 
+	it('looks again at once on a wake while a Slot is free beside a running one, not after the poll', async () => {
+		const w = world();
+		await w.tracker.removeSignal('4', 'go');
+		const s = slotted(w, 2);
+		const wake = wakeSource();
+		w.deps = { ...w.deps, wake };
+		const run = queue(w.deps, false);
+		await settle();
+		expect(s.running()).toEqual(['2']);
+		expect(s.naps.map((n) => n.ms)).toEqual([120_000]);
+		// the Go given on the page, then its wake: the free Slot's sleep ends without its tick
+		await w.tracker.addSignal('4', 'go');
+		wake.fire();
+		await settle();
+		expect(s.running()).toEqual(['2', '4']);
+		s.stop.abort();
+		await s.end('2');
+		await s.end('4');
+		expect(await run).toBe(130);
+	});
+
 	it('never takes a red draft of a Feature being built in another Slot', async () => {
 		const w = world();
 		const s = slotted(w, 2);
@@ -1224,6 +1583,50 @@ describe('queue with several Slots', () => {
 			await run;
 		});
 
+		it("writes the limit's facts and the work in flight with the pause, and the reset as its until", async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			const limit = { limit: 'usage', window: 'weekly', fill: 100 } as const;
+			const work = { feature: '2', ticket: '3', kept: false };
+			await s.end('2', { kind: 'paused', why: LIMIT, resetsAt: epoch(45), limit, work });
+			expect(w.doing.at(-1)).toEqual({
+				kind: 'paused',
+				why: LIMIT,
+				until: at(45).toISOString(),
+				...limit,
+				reset: at(45).toISOString(),
+				work
+			});
+			await s.end('4');
+			s.naps[0]?.wake();
+			await settle();
+			s.stop.abort();
+			await s.end('10');
+			await s.end('12');
+			await run;
+		});
+
+		it('ends --watch, once its Slots are empty, on a Session whose login failed, which no wait mends', async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			const why =
+				"the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`";
+			await s.end('2', { kind: 'paused', why, signedOut: true });
+			// no wait, and no claim in the free Slot; the running one finishes
+			await settle();
+			expect(s.naps).toEqual([]);
+			expect(s.running()).toEqual(['4']);
+			await s.end('4');
+			expect(await run).toBe(1);
+			expect(w.built).toEqual(['2', '4']);
+			expect(w.lines).toContain(`stopped: ${why}`);
+			expect(w.tracker.said('2').filter((c) => c.startsWith('Nightjar paused'))).toEqual([]);
+		});
+
 		it('resumes after PAUSE_MS when the limit gave no reset time, or one already past', async () => {
 			for (const resetsAt of [undefined, epoch(-5)]) {
 				const w = four();
@@ -1246,6 +1649,21 @@ describe('queue with several Slots', () => {
 				await s.end('12');
 				await run;
 			}
+		});
+
+		it("waits out the window's full length on a Pause on the Usage reserve that gave no reset, starting no Session to look sooner", async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			const limit = { limit: 'reserve', window: 'fiveHour', fill: 80, reserve: 20 } as const;
+			await s.end('2', { kind: 'paused', why: LIMIT, limit });
+			expect(s.naps.map((n) => n.ms)).toEqual([5 * 60 * 60_000]);
+			expect(w.doing.at(-1)).toMatchObject({ kind: 'paused', until: at(5 * 60).toISOString() });
+			await s.end('4');
+			s.stop.abort();
+			s.naps[0]?.wake();
+			await run;
 		});
 
 		it('pauses the run when a Session ends on the limit after its pull request was opened', async () => {
@@ -1292,6 +1710,207 @@ describe('queue with several Slots', () => {
 			expect(await run).toBe(1);
 			expect(w.built).toEqual(['2', '4']);
 			expect(s.naps).toEqual([]);
+		});
+
+		describe('stored per Claude login, across repos (docs/adr/0019)', () => {
+			const FIVE_HOUR = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+			const folders: string[] = [];
+			afterEach(() => {
+				for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+			});
+			// one login's folder, and a clock each run reads that a spec moves
+			function login() {
+				const folder = mkdtempSync(join(tmpdir(), 'nightjar-login-'));
+				folders.push(folder);
+				const file = join(folder, 'nightjar-pause.json');
+				return { file, store: fileLoginPauses(file) };
+			}
+			const clock = (start: Date) => {
+				const time = { at: start };
+				return { time, now: () => time.at };
+			};
+
+			it('stores a usage-limit Pause, and a second run on the login in another repo waits on it without starting a Session', async () => {
+				const { file, store } = login();
+				const first = world();
+				const one = clock(at(0));
+				const a = slotted(first, 1);
+				first.deps = { ...first.deps, login: store, now: one.now };
+				const runA = queue(first.deps, false);
+				await settle();
+				await a.end('2', { kind: 'paused', why: LIMIT, resetsAt: epoch(45), limit: FIVE_HOUR });
+				expect(existsSync(file)).toBe(true);
+
+				// the other repo's run starts before the reset
+				const second = world();
+				const two = clock(at(10));
+				const b = slotted(second, 1);
+				second.deps = { ...second.deps, login: store, now: two.now };
+				const runB = queue(second.deps, false);
+				await settle();
+				expect(second.built).toEqual([]);
+				expect(b.running()).toEqual([]);
+				expect(second.lines).toEqual([
+					"paused: Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 09:45 (in 35 min), and the run goes on then."
+				]);
+				expect(second.doing.at(-1)).toMatchObject({
+					kind: 'paused',
+					...FIVE_HOUR,
+					reset: at(45).toISOString(),
+					until: at(45).toISOString()
+				});
+				expect(b.naps.map((n) => n.ms)).toEqual([35 * 60_000]);
+
+				// the reset passes: the Pause is forgotten and the run goes on
+				two.time.at = at(46);
+				b.naps[0]?.wake();
+				await settle();
+				expect(existsSync(file)).toBe(false);
+				expect(second.built).toEqual(['2']);
+				b.stop.abort();
+				await b.end('2');
+				await runB;
+				one.time.at = at(46);
+				a.stop.abort();
+				await runA;
+			});
+
+			it('--once says it is paused, takes no work and ends with 1', async () => {
+				const { store } = login();
+				store.write(
+					{
+						...FIVE_HOUR,
+						reset: at(45).toISOString(),
+						until: at(45).toISOString(),
+						at: at(0).toISOString()
+					},
+					at(0)
+				);
+				const w = world();
+				w.deps = { ...w.deps, login: store };
+				expect(await queue(w.deps, true)).toBe(1);
+				expect(w.built).toEqual([]);
+				expect(w.lines.map((l) => l.slice(0, 40))).toEqual([
+					"paused: Claude's five-hour usage limit w"
+				]);
+			});
+
+			it("takes no work while the login's Usage reserve Pause holds, says it is the reserve with the day and time it goes on, and goes on once that window has reset", async () => {
+				const { store } = login();
+				store.write(
+					{
+						limit: 'reserve',
+						window: 'weekly',
+						fill: 80,
+						reserve: 20,
+						reset: at(3000).toISOString(),
+						until: at(3000).toISOString(),
+						at: at(0).toISOString()
+					},
+					at(0)
+				);
+				const w = world();
+				const c = clock(at(10));
+				const s = slotted(w, 1);
+				w.deps = { ...w.deps, login: store, now: c.now };
+				const run = queue(w.deps, false);
+				await settle();
+				expect(w.built).toEqual([]);
+				expect(s.running()).toEqual([]);
+				expect(w.lines).toHaveLength(1);
+				expect(w.lines[0]).toContain(
+					'paused: Your weekly usage is at 80%, you keep 20%: that is your Usage reserve.'
+				);
+				expect(w.lines[0]).toContain('It resets at Sun 1 Nov 11:00');
+				// the status keeps the reserve, so a client's words say "you keep 20%", not "you keep the rest"
+				expect(w.doing.at(-1)).toMatchObject({
+					kind: 'paused',
+					limit: 'reserve',
+					window: 'weekly',
+					fill: 80,
+					reserve: 20,
+					until: at(3000).toISOString()
+				});
+				const held = w.doing.at(-1);
+				if (held?.kind !== 'paused') throw new Error('not paused');
+				const data = {
+					limit: held.limit ?? 'reserve',
+					window: held.window ?? null,
+					fill: held.fill ?? null,
+					reserve: held.reserve ?? null,
+					reset: held.reset ?? null,
+					work: null
+				};
+				expect(pauseWords(data, c.now())).toContain('you keep 20%');
+				// the whole wait, with no Session started to look again
+				expect(s.naps.map((n) => n.ms)).toEqual([at(3000).getTime() - at(10).getTime()]);
+
+				c.time.at = at(3001);
+				s.naps[0]?.wake();
+				await settle();
+				expect(w.built).toEqual(['2']);
+				s.stop.abort();
+				await s.end('2');
+				await run;
+			});
+
+			it('forgets a Pause whose reset has passed, and builds', async () => {
+				const { store } = login();
+				store.write(
+					{
+						...FIVE_HOUR,
+						reset: at(-5).toISOString(),
+						until: at(-5).toISOString(),
+						at: at(-60).toISOString()
+					},
+					at(-60)
+				);
+				const w = world();
+				w.deps = { ...w.deps, login: store };
+				expect(await queue(w.deps, true)).toBe(0);
+				expect(w.built).toEqual(['2']);
+			});
+
+			it("stores the daily limit's Pause nowhere: it is the repo's", async () => {
+				const { file, store } = login();
+				const w = world();
+				const s = slotted(w, 1);
+				w.deps = { ...w.deps, login: store };
+				const run = queue(w.deps, false);
+				await settle();
+				await s.end('2', {
+					kind: 'paused',
+					why: 'the daily limit was reached',
+					resetsAt: epoch(45),
+					limit: { limit: 'daily', window: null, fill: null }
+				});
+				expect(existsSync(file)).toBe(false);
+				s.stop.abort();
+				await run;
+			});
+
+			it('keeps the longer of two Pauses', () => {
+				const { store } = login();
+				const week = {
+					limit: 'usage',
+					window: 'weekly',
+					fill: 100,
+					reset: at(5000).toISOString(),
+					until: at(5000).toISOString(),
+					at: at(0).toISOString()
+				} as const;
+				store.write(week, at(0));
+				store.write(
+					{
+						...FIVE_HOUR,
+						reset: at(45).toISOString(),
+						until: at(45).toISOString(),
+						at: at(1).toISOString()
+					},
+					at(1)
+				);
+				expect(store.read(at(2))).toEqual(week);
+			});
 		});
 	});
 
@@ -2095,6 +2714,76 @@ describe('dryRun', () => {
 		expect(w.lines).toEqual(['would build #2 Older', 'would build #4 Later']);
 		expect(w.built).toEqual([]);
 	});
+
+	describe('with Explorations', () => {
+		const waiting = (w: ReturnType<typeof world>) => {
+			w.tracker.add({
+				id: '10',
+				title: 'Slow page',
+				assignees: ['ann'],
+				signals: ['explore'],
+				at: '2026-10-30T09:00:00.000Z'
+			});
+			w.tracker.add({
+				id: '11',
+				title: 'Flaky test',
+				assignees: ['ann'],
+				signals: ['explore'],
+				at: '2026-10-30T08:00:00.000Z'
+			});
+			// never run: carries the working Signal
+			w.tracker.add({
+				id: '12',
+				title: 'Being explored',
+				assignees: ['ann'],
+				signals: ['explore', 'working']
+			});
+			w.tracker.add({ id: '13', title: 'Not mine', assignees: ['bob'], signals: ['explore'] });
+		};
+
+		it('lists the issues it would explore, oldest first and ahead of the Features', async () => {
+			const w = world();
+			waiting(w);
+			await dryRun(w.deps);
+			expect(w.lines).toEqual([
+				'would explore #11 Flaky test',
+				'would explore #10 Slow page',
+				'would build #2 Older',
+				'would build #4 Later'
+			]);
+		});
+
+		it('says it has nothing to do only when nothing waits to be explored either', async () => {
+			const w = world();
+			await w.tracker.removeSignal('2', 'go');
+			await w.tracker.removeSignal('4', 'go');
+			await dryRun(w.deps);
+			expect(w.lines).toEqual(['no Feature with the Go is assigned to ann']);
+			w.lines.length = 0;
+			waiting(w);
+			await dryRun(w.deps);
+			expect(w.lines.some((l) => l.startsWith('no Feature'))).toBe(false);
+			expect(w.lines).toContain('would explore #11 Flaky test');
+		});
+
+		it('says explore: not supported for a Tracker that cannot find Explorations, and lists the Features', async () => {
+			const w = world();
+			waiting(w);
+			const { explorations: _gone, ...older } = w.tracker;
+			await dryRun({ ...w.deps, tracker: older });
+			expect(w.lines).toEqual([
+				'would build #2 Older',
+				'would build #4 Later',
+				'explore: not supported'
+			]);
+		});
+
+		it('does not say it of a Tracker that can', async () => {
+			const w = world();
+			await dryRun(w.deps);
+			expect(w.lines).not.toContain('explore: not supported');
+		});
+	});
 });
 
 describe('dryRun with Publish', () => {
@@ -2183,6 +2872,17 @@ describe('dryRun with the Conflict fix', () => {
 		expect(w.lines).toHaveLength(1);
 		expect(w.lines[0]).not.toContain('would');
 		w.lines.length = 0;
+		const conflicting = await c.conflicting('20');
+		await dry(w);
+		expect(w.lines).toEqual([`would resolve conflicts on #20 Done 20, on ${conflicting.url}`]);
+	});
+
+	it('lists a draft whose Feature carries only a stray ready as it would one with no Signal', async () => {
+		const w = world();
+		await w.tracker.removeSignal('2', 'go');
+		await w.tracker.removeSignal('4', 'go');
+		const c = withConflicts(w);
+		c.done('20', { signals: ['ready'] });
 		const conflicting = await c.conflicting('20');
 		await dry(w);
 		expect(w.lines).toEqual([`would resolve conflicts on #20 Done 20, on ${conflicting.url}`]);
@@ -3288,10 +3988,31 @@ describe('the Stranded Features', () => {
 		);
 	});
 
-	it('leaves alone a Feature already handed back, or with the Go', async () => {
-		for (const signals of [['needsInfo'], ['human'], ['go'], ['working', 'go']] as Signal[][]) {
+	it('leaves alone a Feature already handed back, or with the Go and no working', async () => {
+		for (const signals of [['needsInfo'], ['human'], ['go']] as Signal[][]) {
 			await untouched(await strandedWorld(signals, { note: 'building' }), signals);
 		}
+	});
+
+	it('takes in a Pause that died between putting the Go back and taking working off', async () => {
+		const w = await strandedWorld(['working', 'go'], {
+			entries: [
+				{ kind: 'buildStarted', by: 'go', branch: 'factory/10-dropped', workflow: null },
+				{ kind: 'signal', signal: 'working', on: true, pid: 4242 },
+				{ kind: 'paused', why: 'the daily limit' },
+				{ kind: 'signal', signal: 'go', on: true }
+			]
+		});
+		expect(await queue(w.deps, true)).toBe(0);
+		expect(w.built).toEqual(['2']);
+		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
+		expect(w.tracker.said('10')[0]).toContain(
+			'The last thing it recorded: it paused: the daily limit.'
+		);
+		const kinds = (w.logbook.read('10') ?? [])
+			.slice(4)
+			.map((e) => (e.kind === 'signal' ? `${e.signal} ${e.on ? 'on' : 'off'}` : e.kind));
+		expect(kinds).toEqual(['needsInfo on', 'working off', 'stranded']);
 	});
 
 	it('leaves alone a Feature with no Signal whose note a run ended on', async () => {
