@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-	escape,
-	html,
-	joinHtml,
-	scriptElement,
-	splitHtml,
-	type Html,
-	type Script
-} from './html.js';
+import { serverValues } from './browser-script.js';
+import { escape, html, joinHtml, scriptElement, splitHtml, type Html } from './html.js';
 
 describe('html', () => {
 	it('joins its parts as a template literal does, a number as its digits', () => {
@@ -81,11 +74,13 @@ describe('splitHtml', () => {
 
 describe('scriptElement', () => {
 	it('inlines a script in an element of its own, and nothing in it can end the element early', () => {
-		const js = 'const a = "</script><b>"; const b = "</SCRIPT >";' as Script;
+		const js = serverValues({ a: '</script><b>', b: '</SCRIPT >' });
 		expect(scriptElement(js)).toBe(
-			'<script>const a = "<\\/script><b>"; const b = "<\\/SCRIPT >";</script>'
+			'<script>const a = "<\\/script><b>";\nconst b = "<\\/SCRIPT >";\n</script>'
 		);
-		expect(scriptElement('let x = 1 < 2;' as Script)).toBe('<script>let x = 1 < 2;</script>');
+		expect(scriptElement(serverValues({ less: 'a < b' }))).toBe(
+			'<script>const less = "a < b";\n</script>'
+		);
 	});
 
 	it('takes no text: a string is a type error until the program names it a script', () => {
