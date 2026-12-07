@@ -17,6 +17,8 @@ export interface Links {
 	readonly pulls: string | null;
 	// a branch's compare view on the Code host, against `base` (the Code host's own default branch when null); null with no Code host page
 	readonly compare: (branch: string, base: string | null) => string | null;
+	// a commit on the Code host; null with no Code host page
+	readonly commit: (sha: string) => string | null;
 	readonly signals: SignalNames;
 }
 
@@ -27,6 +29,7 @@ export const NO_LINKS: Links = {
 	assigned: () => null,
 	pulls: null,
 	compare: () => null,
+	commit: () => null,
 	signals: DEFAULT_SIGNAL_NAMES
 };
 
@@ -91,6 +94,7 @@ export function linksFor(root: string, origin: string | null): Links {
 
 	let pulls: string | null = null;
 	let compare: Links['compare'] = () => null;
+	let commit: Links['commit'] = () => null;
 	if (codeHost.type === 'github') {
 		const repo = codeHost.repo ?? fromOrigin;
 		if (repo !== null) {
@@ -98,13 +102,24 @@ export function linksFor(root: string, origin: string | null): Links {
 			pulls = `${site}/pulls`;
 			compare = (branch, base) =>
 				`${site}/compare/${base === null ? '' : `${part(base)}...`}${part(branch)}`;
+			commit = (sha) => `${site}/commit/${encodeURIComponent(sha)}`;
 		}
 	} else if (codeHost.type === 'azure-devops') {
 		const site = `${azure(codeHost.organization, codeHost.project)}/_git/${part(codeHost.repo)}`;
 		pulls = `${site}/pullrequests`;
 		compare = (branch, base) =>
 			`${site}/branchCompare?${base === null ? '' : `baseVersion=GB${encodeURIComponent(base)}&`}targetVersion=GB${encodeURIComponent(branch)}`;
+		commit = (sha) => `${site}/commit/${encodeURIComponent(sha)}`;
 	}
 
-	return { tracker: name, issue, issues, assigned, pulls, compare, signals: config.signals };
+	return {
+		tracker: name,
+		issue,
+		issues,
+		assigned,
+		pulls,
+		compare,
+		commit,
+		signals: config.signals
+	};
 }

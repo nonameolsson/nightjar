@@ -48,12 +48,14 @@ export type Failure = 'passing' | 'budget' | 'lasting';
 
 // `models`: what each model did, when the `result` line said; absent otherwise
 // `refused`: each tool call the Session's settings refused, as one line (`Bash: npm test`), in order; absent when none was
+// `effort`: the effort it was started with, or `default` when none was named and Claude Code chose; absent from a stand-in that does not say
 export type Settled =
 	| {
 			readonly kind: 'done';
 			readonly costUsd: number;
 			readonly models?: readonly ModelUsage[];
 			readonly refused?: readonly string[];
+			readonly effort?: string;
 			readonly output: unknown;
 	  }
 	| {
@@ -61,6 +63,7 @@ export type Settled =
 			readonly costUsd: number;
 			readonly models?: readonly ModelUsage[];
 			readonly refused?: readonly string[];
+			readonly effort?: string;
 			readonly why: string;
 			readonly failure: Failure;
 	  }
@@ -196,6 +199,25 @@ export interface SpentBefore {
 
 const NOTHING_SPENT: SpentBefore = { costUsd: 0, models: [] };
 
+// What a Session had spent by the end of the run whose `result` line this is, as the line says.
+export const spentBy = (line: Record<string, unknown>): SpentBefore => ({
+	costUsd: count(line.total_cost_usd),
+	models: modelsOf(line.modelUsage) ?? []
+});
+
+// The `result` lines of a Transcript's text, in order: one per run of its Session that ended on one.
+export function resultLines(text: string): Record<string, unknown>[] {
+	return text.split('\n').flatMap((raw) => {
+		if (!raw.includes('"result"')) return [];
+		try {
+			const line: unknown = JSON.parse(raw);
+			return isObject(line) && line.type === 'result' ? [line] : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
 // What the Session whose Transcript is at `log` had spent, by the Transcript's last `result` line: nothing when it has none or cannot be read.
 export function spentBefore(log: string): SpentBefore {
 	let text: string;
@@ -204,23 +226,8 @@ export function spentBefore(log: string): SpentBefore {
 	} catch {
 		return NOTHING_SPENT;
 	}
-	const lines = text.split('\n');
-	for (let i = lines.length - 1; i >= 0; i--) {
-		const raw = lines[i] ?? '';
-		if (!raw.includes('"result"')) continue;
-		let line: unknown;
-		try {
-			line = JSON.parse(raw);
-		} catch {
-			continue;
-		}
-		if (!isObject(line) || line.type !== 'result') continue;
-		return {
-			costUsd: count(line.total_cost_usd),
-			models: modelsOf(line.modelUsage) ?? []
-		};
-	}
-	return NOTHING_SPENT;
+	const last = resultLines(text).at(-1);
+	return last === undefined ? NOTHING_SPENT : spentBy(last);
 }
 
 // a count without the float's dust, so a ledger line reads 0.04845, not 0.04845000000000001
@@ -247,7 +254,7 @@ function usedSince(models: readonly ModelUsage[], before: readonly ModelUsage[])
 }
 
 // What this run of the Session spent, by its `result` line. A run that resumes a Session (`before` given) reports in `total_cost_usd` and `modelUsage` the whole Session's spend so far, its earlier runs' too: its own is `model_usage_since_last_result`, where Claude Code gives it, else the whole less what the Session had spent `before`. A total below `before` is the run's own already, from a Claude Code that did not carry the Session's cost over.
-function ownSpend(
+export function ownSpend(
 	line: Record<string, unknown>,
 	before: SpentBefore | undefined
 ): { readonly costUsd: number; readonly models?: readonly ModelUsage[] } {
@@ -404,6 +411,12 @@ export function overageOf(line: unknown): LimitReading | null {
 
 const TAIL = 2000;
 
+// The effort a ledger line names for a Session started with none: Claude Code's own default for the model.
+export const DEFAULT_EFFORT = 'default';
+
+// The line Nightjar writes at the start of each process of a Session, before Claude Code's own: the prompt that process was given. Its type is Nightjar's own, so a reader of Claude Code's lines passes over it.
+export const promptLine = (prompt: string) => ({ type: 'nightjar', subtype: 'prompt', prompt });
+
 // A last line naming an overload, a 5xx error or a network fault; a fault that stops a build is sorted by it too (fault.ts).
 export const PASSING_LINE =
 	/overloaded|\b5\d\d\b|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|socket hang up|network|fetch failed/i;
@@ -414,6 +427,8 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 	// read before this run adds to the Transcript
 	const before = req.resume === undefined ? undefined : spentBefore(req.log);
 	const log = createWriteStream(req.log, { flags: 'a' });
+	// Claude Code does not print a prompt given with -p back, so the Transcript holds it only from this line
+	log.write(`${JSON.stringify(promptLine(req.prompt))}\n`);
 	return new Promise((done) => {
 		const child = spawn(command, sessionArgs(req), {
 			cwd: req.cwd,
@@ -440,7 +455,12 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			clearTimeout(timer);
 			req.signal?.removeEventListener('abort', abort);
 			stop();
-			const result = { ...outcome, sessionId: req.resume ?? req.sessionId };
+			const ran = outcome.kind === 'done' || outcome.kind === 'stopped';
+			const result = {
+				...outcome,
+				...(ran ? { effort: req.effort ?? DEFAULT_EFFORT } : {}),
+				sessionId: req.resume ?? req.sessionId
+			};
 			// a log that failed is already closed, and would never call back
 			if (log.errored) done(result);
 			else log.end(() => done(result));

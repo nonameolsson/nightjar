@@ -1,4 +1,4 @@
-// What the Fleet lets the person do to a Build from its row (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
+// What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Build, BuildState } from './builds.js';
 import { fileLogbook } from './logbook.js';
@@ -102,8 +102,19 @@ export function stillOffered(
 	repos: readonly ActionRepo[],
 	goes: ReadonlySet<ItemId>
 ): boolean {
+	const { latest, context } = fleetLines(repos, goes);
+	return latest.some(
+		({ build, repo }) =>
+			build.feature === feature && lineActions(build, repo, context).includes(action)
+	);
+}
+
+// The latest Build of each Feature in each repo, as the Fleet's shelves hold them, and what the Fleet knows of the Features beside them
+function fleetLines(
+	repos: readonly ActionRepo[],
+	goes: ReadonlySet<ItemId>
+): { latest: { build: Build; repo: ActionRepo }[]; context: ActionContext } {
 	const builds = repos.flatMap((r) => r.builds);
-	// the latest Build of each Feature in each repo, as the Fleet's shelves hold them
 	const latest = repos.flatMap((r) => {
 		const newest = new Map<ItemId, Build>();
 		for (const b of r.builds) {
@@ -117,13 +128,29 @@ export function stillOffered(
 		building: new Set(builds.filter((b) => b.state === 'building').map((b) => b.feature)),
 		latest: new Set(latest.map((l) => l.build))
 	};
-	return latest.some(
-		({ build, repo }) =>
-			build.feature === feature &&
-			offeredActions(build, context, {
-				latest: true,
-				merged: repo.standingOf(feature) === 'merged'
-			}).includes(action)
+	return { latest, context };
+}
+
+// The actions a Feature's line offers on its latest Build in its repo
+const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
+	offeredActions(build, context, {
+		latest: true,
+		merged: repo.standingOf(build.feature) === 'merged'
+	});
+
+// The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. Stop last, as on the line.
+export function buildActions(
+	feature: ItemId,
+	nth: number,
+	repo: ActionRepo,
+	repos: readonly ActionRepo[],
+	goes: ReadonlySet<ItemId>
+): FleetAction[] {
+	const { latest, context } = fleetLines(repos, goes);
+	const line = latest.find((l) => l.repo === repo && l.build.feature === feature);
+	if (line === undefined || line.build.nth !== nth) return [];
+	return lineActions(line.build, repo, context).sort(
+		(x, y) => Number(x === 'stop') - Number(y === 'stop')
 	);
 }
 

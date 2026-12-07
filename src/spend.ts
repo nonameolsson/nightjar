@@ -26,13 +26,19 @@ export interface ModelUsage {
 	readonly costUsd: number;
 }
 
-// The `models` and `refused` a ledger line gets from a Session's outcome, each only when the Session had it.
+// The `models`, `refused` and `effort` a ledger line gets from a Session's outcome, each only when the Session had it.
 export const sessionFactsOf = (from: {
 	readonly models?: readonly ModelUsage[] | undefined;
 	readonly refused?: readonly string[] | undefined;
-}): { readonly models?: readonly ModelUsage[]; readonly refused?: readonly string[] } => ({
+	readonly effort?: string | undefined;
+}): {
+	readonly models?: readonly ModelUsage[];
+	readonly refused?: readonly string[];
+	readonly effort?: string;
+} => ({
 	...(from.models === undefined ? {} : { models: from.models }),
-	...(from.refused === undefined ? {} : { refused: from.refused })
+	...(from.refused === undefined ? {} : { refused: from.refused }),
+	...(from.effort === undefined ? {} : { effort: from.effort })
 });
 
 // One Session's line in the ledger.
@@ -55,6 +61,8 @@ export interface Entry {
 	readonly models?: readonly ModelUsage[];
 	// each tool call the session's settings refused, as one line (`Bash: npm test`); absent when none was, and in older lines
 	readonly refused?: readonly string[];
+	// the effort it was started with, or `default` when none was named; older lines lack it
+	readonly effort?: string;
 	// what a Preflight answered, when it gave an answer; absent for one that gave none and for every other kind
 	readonly answer?: PreflightAnswer['answer'];
 	// the Review's axis, on a Review's line; older lines lack it
