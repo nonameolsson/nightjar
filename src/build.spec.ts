@@ -2618,6 +2618,7 @@ describe('buildFeature', () => {
 			);
 
 			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			const ports: unknown = expect.objectContaining(PORTS);
 			const copied = [
 				'e2e/marks.e2e.ts',
 				'src/escape.spec.ts',
@@ -2627,12 +2628,12 @@ describe('buildFeature', () => {
 			expect(world.proofRuns).toEqual([
 				{
 					command: "unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
-					env: expect.objectContaining(PORTS) as unknown,
+					env: ports,
 					held: copied
 				},
 				{
 					command: "e2e 'e2e/marks.e2e.ts'",
-					env: expect.objectContaining(PORTS) as unknown,
+					env: ports,
 					held: copied
 				}
 			]);
@@ -2745,6 +2746,32 @@ describe('buildFeature', () => {
 			const proved = await ends({ tests: TESTS });
 			expect(proved.proofs).toBe(1);
 			expect({ ...proved, proofs: 0 }).toEqual({ ...without, proofs: 0 });
+		});
+
+		it("hands the Review's Spec axis the Proof results, and its Standards axis never", async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			// a base branch with a rules file, so the Standards axis runs too
+			world.standardsAgent = (req) => reviewed(req, 'approve');
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			const reviews = askedOf(world, 'review');
+			const spec = reviews.filter((r) => r.axis === 'spec');
+			const standards = reviews.filter((r) => r.axis === 'standards');
+			expect(spec).toHaveLength(1);
+			expect(standards).toHaveLength(1);
+			expect(spec[0]?.proofs).toEqual([
+				{
+					ticket: '3',
+					file: 'src/escape.spec.ts',
+					verdict: 'not run',
+					reason: 'it failed on the base with no failing test named in it'
+				},
+				{ ticket: '3', file: 'src/marks.spec.ts', verdict: 'proven' },
+				{ ticket: '3', file: 'e2e/marks.e2e.ts', verdict: 'not proven' }
+			]);
+			expect(standards[0]).not.toHaveProperty('proofs');
 		});
 
 		it("runs once, on the winning Take's files alone, with no Proof round though a file is not proven", async () => {
