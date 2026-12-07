@@ -102,7 +102,7 @@ Run `nightjar doctor`: it names the account the Sessions run as, and ends that l
 nightjar logbook 42
 ```
 
-prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript.
+prints every Session and decision on Feature 42, with the path of each Session's Transcript. `nightjar ui` shows the same at `/features/42`, where each Session links to its Transcript. When a Feature is stuck, `nightjar diagnose 42` prints its Case file, to paste into a conversation with Claude Code ([Troubleshooting](troubleshooting.md#still-stuck)).
 
 ## See how the factory is doing
 

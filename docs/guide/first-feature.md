@@ -23,7 +23,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 4. **Let it check your repo.** `init` writes `factory.json`, adds `.factory/` to `.gitignore` and the section to your agent file, creates the Signal labels on GitHub, then runs your check once. If the check fails now, fix that first: a check that fails on a clean checkout will stop every Ticket.
 
-5. **Take the skills, or not.** `init` asks whether to copy the `nightjar-setup` and `nightjar-feature` skills into `.claude/skills`, so your Coding agent can write Features with you. A no copies nothing.
+5. **Take the skills, or not.** `init` asks whether to copy the `nightjar-setup`, `nightjar-feature` and `nightjar-diagnose` skills into `.claude/skills`, so your Coding agent can write Features with you. A no copies nothing.
 
 6. **Type one sentence.** `init` asks what to build and offers a safe first one: *"Add a short 'Built with Nightjar' note to the README"*. Press Enter to take it. It shows the Feature and its one Ticket, and asks before it makes them on your Tracker.
 

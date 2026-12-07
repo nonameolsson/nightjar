@@ -1096,7 +1096,7 @@ async function settleAtTerminal(
 
 // what a dry run says of the tour's skills offer
 const SKILLS_OFFER_DRY =
-	'the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+	'the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
 
 // What this run would do without --dry-run, each answer taken as --yes takes it: nothing is asked, written or created. `known` is the pair whose logins were checked.
 async function showDryRun(
@@ -1160,7 +1160,7 @@ const SKILLS_QUESTION = 'Copy the Nightjar skills into .claude/skills?';
 // The tour's offer of the skills that let an agent write Features: asked once of a person at a terminal, and on a yes copied as `--skills` copies them; a no changes nothing.
 async function offerSkills(root: string, prompter: Prompter): Promise<void> {
 	prompter.note(
-		'The skills nightjar-setup and nightjar-feature teach your Coding agent to set up Nightjar and to write Features. A skill already in .claude/skills is kept as it is.'
+		'The skills nightjar-setup, nightjar-feature and nightjar-diagnose teach your Coding agent to set up Nightjar, to write Features and to diagnose a stuck one. A skill already in .claude/skills is kept as it is.'
 	);
 	if (orCancel(await prompter.confirm(SKILLS_QUESTION, true), SKILLS_QUESTION)) copySkills(root);
 	else say('left .claude/skills as it is; `nightjar init --skills` copies the skills later');
@@ -1483,7 +1483,7 @@ const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skil
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
-  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup and nightjar-feature, and stop
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature and nightjar-diagnose, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
              and name each value that lacks a flag; asks, writes and creates nothing
@@ -1551,7 +1551,7 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 
 // the nightjar plugin's skills, each copied as nightjar-<folder> so the copy is named as in the plugin's /nightjar:<folder>
 const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
-const SKILLS = ['setup', 'feature'];
+const SKILLS = ['setup', 'feature', 'diagnose'];
 
 // Copies the nightjar plugin's skills into the root's .claude/skills, saying what became of each; one that is there is kept as it is.
 function copySkills(root: string): void {
