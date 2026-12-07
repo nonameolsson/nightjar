@@ -281,7 +281,11 @@ describe('runSession', () => {
 		expect(ran.answer).toEqual({ kind: 'aborted', sessionId: 's-1', costUsd: 0 });
 		expect(ran.usd).toBe(1);
 		expect(b.tries).toHaveLength(1);
-		expect(b.lines).toHaveLength(1);
+		// the failed Try's line, then the Stop's, at no cost, worded as the work words a Stop
+		expect(b.lines.map((l) => [l.session, l.outcome, l.costUsd])).toEqual([
+			['s-1', 'failed, tried again: overloaded', 1],
+			['s-1', 'aborted', 0]
+		]);
 	});
 });
 

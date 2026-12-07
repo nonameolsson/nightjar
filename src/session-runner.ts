@@ -39,7 +39,7 @@ export interface Tried {
 
 type Failed = Tried & { readonly kind: 'failed'; readonly why: string; readonly failure: Failure };
 
-// A person's Stop during the wait before a Try: no Session ran, so it cost nothing and has no ledger line.
+// A person's Stop during the wait before a Try: no Session ran, so it cost nothing; its ledger line, worded by the work, says it was stopped.
 export interface Stopped {
 	readonly kind: 'aborted';
 	readonly sessionId: string;
@@ -198,7 +198,10 @@ export async function runSession<R extends Tried>(
 		await reset();
 		await runner.sleep(wait, runner.signal);
 		if (runner.signal?.aborted === true) {
-			return { answer: { kind: 'aborted', sessionId, costUsd: 0 }, sessionId, usd };
+			const stopped: Stopped = { kind: 'aborted', sessionId, costUsd: 0 };
+			// the Stop gets its own line, at no cost, worded as the work words a Stop during a Session: every Coding agent answer has this `aborted` shape
+			write(sessionId, stopped as unknown as R, false);
+			return { answer: stopped, sessionId, usd };
 		}
 	}
 }

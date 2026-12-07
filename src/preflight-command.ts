@@ -16,7 +16,7 @@ import { leasePorts } from './ports.js';
 import { OUT_OF_REACH_FIX, preflight } from './preflight.js';
 import { say, why } from './say.js';
 import { runSession } from './session.js';
-import { sleepFor } from './session-runner.js';
+import { ledgerWriter, sleepFor } from './session-runner.js';
 import type { Spend } from './spend.js';
 import { isStatusNote, type ItemId, type Tracker } from './tracker.js';
 import { chooseWorkflow, type WorkflowSettings } from './workflow.js';
@@ -113,7 +113,10 @@ export async function runPreflightOnly(
 		d.error(ran.tail);
 		return 1;
 	}
-	let started = now;
+	const ledger = ledgerWriter(
+		{ now: d.now, record: (entry) => d.spend.record(entry) },
+		{ repo: s.repo, feature: id, branch: tree.at.branch }
+	);
 	const end = await preflight({
 		codingAgent: d.codingAgent,
 		newId: d.newId,
@@ -132,21 +135,9 @@ export async function runPreflightOnly(
 		featureComments: comments.filter((c) => c.trusted && !isStatusNote(c.body)),
 		workflow: chosen.kind === 'workflow' ? { name: chosen.name, workflow: chosen.workflow } : null,
 		tree,
-		log: (entry) => {
-			const at = d.now();
-			d.spend.record({
-				at: at.toISOString(),
-				repo: s.repo,
-				feature: id,
-				branch: tree.at.branch,
-				durationMs: Math.max(0, at.getTime() - started.getTime()),
-				...entry
-			});
-		},
+		log: ledger.write,
 		note,
-		building: () => {
-			started = d.now();
-		}
+		building: () => ledger.started()
 	});
 	switch (end.kind) {
 		case 'paused':

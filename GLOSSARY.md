@@ -256,6 +256,10 @@ _Avoid_: bot, AI, model, worker
 One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job, trace
 
+**Session runner**:
+What runs one Session of any kind of work, from its Session id to its ledger lines (`src/session-runner.ts`). A Session that ends on a Passing fault (an overload, a 5xx error or a network fault, or `claude` not starting) gets another Try from the same starting point, after 30 seconds and then after 2 minutes, three Tries in all, while the work's money and minutes leave room after the wait. Each Try is its own ledger line. The Coding agent below it stays one call, one Session.
+_Avoid_: retry helper, retry loop, session manager
+
 **Helper**:
 A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review and the Retro.
 _Avoid_: agent, subagent, worker, sub-session
