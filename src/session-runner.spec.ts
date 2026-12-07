@@ -11,6 +11,7 @@ import {
 	type Try
 } from './session-runner.js';
 import type { Entry, LogEntry, ModelUsage } from './spend.js';
+import { defined } from './fakes/defined.js';
 import { memorySpend } from './fakes/spend.js';
 
 type Answer =
@@ -167,7 +168,7 @@ describe('runSession', () => {
 	])('never tries %s again', async (_name, answer) => {
 		const b = bench([answer]);
 		const ran = await b.run();
-		expect(ran.answer).toEqual(answer(b.tries[0] as Try));
+		expect(ran.answer).toEqual(answer(defined(b.tries[0])));
 		expect(b.waits).toEqual([]);
 		expect(b.reverts).toEqual([]);
 		expect(b.lines).toHaveLength(1);
