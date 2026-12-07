@@ -1,8 +1,8 @@
 // The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009).
 import { browserScript, serverValues } from './browser-script.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
-import { html, joinHtml, type Html } from './html.js';
-import { escapeHtml as escape, inline, markdown } from './markdown.js';
+import { escape, html, joinHtml, type Html } from './html.js';
+import { inline, markdown } from './markdown.js';
 import { why } from './say.js';
 import type { Signal } from './signals.js';
 import { acceptanceCriteria } from './ticket-contract.js';

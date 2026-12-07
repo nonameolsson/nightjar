@@ -11,8 +11,7 @@ import {
 	type Config
 } from './config.js';
 import { AUTOMATIC_ROUNDS } from './feedback-round.js';
-import { html, joinHtml, trusted, type Html } from './html.js';
-import { escapeHtml as escape } from './markdown.js';
+import { escape, html, joinHtml, trusted, type Html } from './html.js';
 import { why } from './say.js';
 import { promptOf, skillsNamed } from './workflow.js';
 import { readInside } from './worktree.js';

@@ -2,9 +2,6 @@
 
 import { escape, trusted, type Html } from './html.js';
 
-// text as the page shows it (`escape` in src/html.ts), named for the modules that read it from here
-export const escapeHtml = escape;
-
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
@@ -101,11 +98,11 @@ export function inline(line: string): Html {
 	let html = '';
 	let at = 0;
 	for (const m of text.matchAll(CODE_SPAN)) {
-		html += emphasis(escapeHtml(text.slice(at, m.index)));
-		html += `<code>${escapeHtml((m[2] ?? '').trim())}</code>`;
+		html += emphasis(escape(text.slice(at, m.index)));
+		html += `<code>${escape((m[2] ?? '').trim())}</code>`;
 		at = m.index + m[0].length;
 	}
-	return trusted(html + emphasis(escapeHtml(text.slice(at))));
+	return trusted(html + emphasis(escape(text.slice(at))));
 }
 
 interface OpenList {
@@ -144,7 +141,7 @@ export function markdown(source: string, depth = 0): Html {
 				if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) break;
 				code.push(lines[i] ?? '');
 			}
-			out.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);
+			out.push(`<pre><code>${escape(code.join('\n'))}</code></pre>`);
 			continue;
 		}
 		if (line.trim() === '') {

@@ -1,6 +1,5 @@
 // The Measures tab of `nightjar ui` (`/#measures`), and the line of it the Overview keeps: how the factory worked over 7, 30 or 90 days beside the days before, led by what was lost or reworked. Every window is drawn at once and the page shows the one picked, so the choice needs nothing stored and survives each swap of the panels; the page script keeps it in the URL (`#measures/90`).
-import { html, joinHtml, type Html } from './html.js';
-import { escapeHtml as escape } from './markdown.js';
+import { escape, html, joinHtml, type Html } from './html.js';
 import type { Autonomy } from './measures.js';
 import {
 	DEFAULT_WINDOW,
