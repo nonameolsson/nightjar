@@ -24,13 +24,15 @@ type Safe<V> = V extends Html | number
 const part = (value: HtmlValue): string =>
 	typeof value === 'object' ? value.map(part).join('') : String(value);
 
+// What a caller may pass is the first signature, which the type checker holds each value to; the body reads them as what that check leaves, markup, numbers and strings.
 export function html<const T extends readonly unknown[]>(
 	strings: TemplateStringsArray,
 	...values: T & { readonly [K in keyof T]: Safe<T[K]> }
-): Html {
+): Html;
+export function html(strings: TemplateStringsArray, ...values: readonly HtmlValue[]): Html {
 	let out = strings[0] ?? '';
-	values.forEach((value: unknown, i: number) => {
-		out += part(value as HtmlValue) + (strings[i + 1] ?? '');
+	values.forEach((value, i) => {
+		out += part(value) + (strings[i + 1] ?? '');
 	});
 	return markup(out);
 }
