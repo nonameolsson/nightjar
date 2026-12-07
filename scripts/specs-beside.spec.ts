@@ -17,7 +17,6 @@ const GRANDFATHERED = new Set([
 	'src/log-tail.ts',
 	'src/main.ts',
 	'src/review-round.ts',
-	'src/say.ts',
 	'src/signals.ts',
 	'src/skills.ts',
 	'src/tracker.ts',

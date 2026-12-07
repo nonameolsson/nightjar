@@ -1,5 +1,7 @@
 // The shape of .factory/status.json, defined once for the writer and the plugin; types only, so the plugin can import it.
 
+import type { LimitWarning, PauseData } from './limit.js';
+
 // A Feature or Ticket as a view names it.
 export interface Named {
 	readonly id: string;
@@ -88,10 +90,16 @@ export interface Building {
 	readonly tickets?: TicketProgress[];
 }
 
+// A Pause as data, beside its words: the limit, its window and fill where known, the limit's reset (an ISO time, null when it gave none) and the work it kept. A Pause that is no limit's (an API key in use) has none of it, and so does a file from before Nightjar wrote it.
+export type PauseDetail = Partial<PauseData>;
+
+// Why the run is paused: its words, and until when the run tries again (null when that is not known).
+export type PauseState = { readonly why: string; readonly until: string | null } & PauseDetail;
+
 export type Doing =
 	| { readonly kind: 'idle'; readonly nextPollAt: string }
 	| Building
-	| { readonly kind: 'paused'; readonly why: string; readonly until: string | null }
+	| ({ readonly kind: 'paused' } & PauseState)
 	| { readonly kind: 'off' };
 
 // What the run as a whole is doing: `paused` holds while Sessions still run, `building` when at least one Slot is busy and the run is not paused.
@@ -159,6 +167,12 @@ export interface Status {
 	readonly pid: number;
 	readonly spentTodayUsd: number;
 	readonly dailyUsd: number;
+	// the person's Usage reserve in percent, written when one is kept; older files and runs with none lack it
+	readonly usageReserve?: number;
+	// true when the person's `useOverage` lets the run spend past the plan into paid overage; older files and runs without it lack it
+	readonly useOverage?: boolean;
+	// the latest reading of a limit event that said the run spends past the plan, while `useOverage` lets it; the run drops it once the window resets. Older files lack it.
+	readonly spendingOverage?: LimitWarning;
 	// the run's number of Slots; older files lack it
 	readonly slots?: number;
 	// the oldest build when any Slot is busy, so a reader of an older file still reads a newer one; else the run's own state
@@ -168,7 +182,9 @@ export interface Status {
 	// one entry per busy Slot, oldest first; older files lack it, and then `doing` is the one build
 	readonly builds?: Building[];
 	// why the run is paused and until when (null when the reset time is unknown), while `run` is `paused`; builds may still run
-	readonly pause?: { readonly why: string; readonly until: string | null };
+	readonly pause?: PauseState;
+	// the latest `allowed_warning` reading of each usage window, which the run keeps across restarts until the window resets; older files lack it
+	readonly warnings?: LimitWarning[];
 	// the last ten, oldest first; a reader toasts each seq it has not seen
 	readonly recent: Event[];
 	// the last hand-back of each Feature and Ticket, oldest first, kept after `recent` moves on; older files lack it

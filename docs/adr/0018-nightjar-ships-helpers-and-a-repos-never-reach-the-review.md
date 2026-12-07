@@ -16,4 +16,4 @@ The Review is what holds a build to its spec and the repo's rules, and it stays 
 
 - The fixed Sessions' instructions stay in Nightjar's prompts, where specs test them; shipped skills are a library a Step names, and the first ships when a Workflow template needs it.
 - The check reader runs on the smallest model, reads only, and has no `factory.json` setting; a repo that wants another adds its own Helper.
-- A Helper's Moves show under the call that started them on the Session page; cost stays one number per Session.
+- A Helper's Tool calls show under the Tool call that started them on the Session page; cost stays one number per Session.

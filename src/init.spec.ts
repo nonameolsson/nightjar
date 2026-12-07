@@ -1,6 +1,6 @@
 // `nightjar init` over a machine of stand-ins and scripted answers, so it needs no terminal.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AzureDevOpsApi } from './azure-devops/api.js';
@@ -278,7 +278,8 @@ describe('nightjar init on GitHub', () => {
 			'ready-for-agent',
 			'agent-working',
 			'needs-info',
-			'ready-for-human'
+			'ready-for-human',
+			'factory-explore'
 		]) {
 			expect(github.repoLabelNames()).toContain(name);
 			expect(out).toContain(`nightjar: created the label ${name}`);
@@ -748,7 +749,7 @@ describe('nightjar init shows what it will do, and asks before it writes', () =>
 		expect(shown).toContain('    \t"check": "make check",');
 		expect(shown).toContain('    \t\t"repo": "acme/widgets"');
 		expect(shown).toContain(
-			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human'
+			'  create the Signal labels on acme/widgets: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore'
 		);
 		expect(shown).toContain('    GitHub CLI for the Tracker, on acme/widgets');
 		expect(shown).toContain('    GitHub CLI for the Code host, on o/r');
@@ -1038,7 +1039,14 @@ describe('nightjar init --dry-run', () => {
 		writeFileSync(join(m.root, 'Makefile'), 'check:\n\techo ok\n');
 		expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
 		expect(err).toEqual([]);
-		expect(out).toEqual([
+		// the agent file's section follows the summary
+		const section = out.indexOf(
+			'nightjar: would create AGENTS.md with a Nightjar section, as follows:'
+		);
+		expect(section).toBeGreaterThan(-1);
+		expect(out.at(section + 1)).toBe('  <!-- nightjar:begin -->');
+		expect(out.at(-1)).toBe('  <!-- nightjar:end -->');
+		expect(out.slice(0, section)).toEqual([
 			'nightjar: detected `make check` from Makefile "check"',
 			OPENING,
 			'  GitHub Issues + GitHub, repo o/r',
@@ -1060,7 +1068,7 @@ describe('nightjar init --dry-run', () => {
 			'      \t\t"make check"',
 			'      \t]',
 			'      }',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -1192,8 +1200,25 @@ describe('nightjar init on a terminal', () => {
 	const SUMMARY_QUESTION = 'Set up Nightjar like this?';
 	// each prompt shown, with the answer it offered
 	let offered: [string, unknown][];
+	// each time the person was asked to add the Nightjar section: the question, the answer offered, and whether factory.json was written by then
+	let sections: [string, unknown, boolean][];
 	beforeEach(() => {
 		offered = [];
+		sections = [];
+	});
+
+	// the answer to "Add this section to AGENTS.md?", which is not one of the picks: most specs take the section
+	let sectionAnswer: boolean | null;
+	beforeEach(() => {
+		sectionAnswer = true;
+	});
+
+	// the tour's offer of the skills, which is not one of the picks: each time it was asked with the answer offered, and the answer given (most specs decline)
+	let skillOffers: [string, unknown][];
+	let skillsAnswer: boolean | null;
+	beforeEach(() => {
+		skillOffers = [];
+		skillsAnswer = false;
 	});
 
 	// scripted picks; a pick is a value, or a list of values for a multi-select
@@ -1224,7 +1249,17 @@ describe('nightjar init on a terminal', () => {
 				offered.push([message, initial]);
 				return Promise.resolve(left.shift() as string[]);
 			},
-			confirm: (message, initial) => Promise.resolve(next(message, initial) as boolean | null),
+			confirm: (message, initial) => {
+				if (message.startsWith('Copy the Nightjar skills')) {
+					skillOffers.push([message, initial]);
+					return Promise.resolve(skillsAnswer);
+				}
+				if (message.startsWith('Add this section to ')) {
+					sections.push([message, initial, existsSync(written())]);
+					return Promise.resolve(sectionAnswer);
+				}
+				return Promise.resolve(next(message, initial) as boolean | null);
+			},
 			note: (text) => void transcript.push(text)
 		};
 	}
@@ -1300,6 +1335,183 @@ describe('nightjar init on a terminal', () => {
 		expect(commits.stdout.trim()).toBe('0');
 	});
 
+	it('shows the Nightjar section and its file before it writes anything, and adds it on a yes', async () => {
+		makefile('check');
+		expect(await initUi([true])).toBe(0);
+		// asked once, with factory.json not yet written
+		expect(sections).toEqual([['Add this section to AGENTS.md?', true, false]]);
+		const shown = out.indexOf(
+			'nightjar: init would create AGENTS.md with a Nightjar section, as follows:'
+		);
+		expect(shown).toBeGreaterThan(-1);
+		expect(out.slice(shown + 1, shown + 3)).toEqual(['  <!-- nightjar:begin -->', '  ## Nightjar']);
+		expect(out).toContain('  <!-- nightjar:end -->');
+		const written = readFileSync(join(m.root, 'AGENTS.md'), 'utf8');
+		expect(written.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(out).toContain(
+			'nightjar: added a Nightjar section to AGENTS.md, on how to file work Nightjar can build'
+		);
+	});
+
+	it('names the existing file it adds the section to', async () => {
+		makefile('check');
+		writeFileSync(join(m.root, 'CLAUDE.md'), '# Mine\n');
+		expect(await initUi([true])).toBe(0);
+		expect(sections.map(([question]) => question)).toEqual(['Add this section to CLAUDE.md?']);
+		expect(out).toContain('nightjar: init would add a Nightjar section to CLAUDE.md, as follows:');
+	});
+
+	it('leaves the agent file alone on a no, and still sets up the rest', async () => {
+		makefile('check');
+		writeFileSync(join(m.root, 'AGENTS.md'), '# Mine\n');
+		sectionAnswer = false;
+		expect(await initUi([true])).toBe(0);
+		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toBe('# Mine\n');
+		expect(out).toContain('nightjar: left AGENTS.md as it is: no Nightjar section was added');
+		expect(m.readConfig()).toMatchObject({ check: 'make check' });
+		expect(readFileSync(gitignore(), 'utf8')).toBe('.factory/\n');
+		expect(github.repoLabelNames()).toContain('factory-go');
+		expect(out.at(-1)).toBe(ansiRecap());
+	});
+
+	it('makes no agent file on a no where there is none', async () => {
+		makefile('check');
+		sectionAnswer = false;
+		expect(await initUi([true])).toBe(0);
+		expect(existsSync(join(m.root, 'AGENTS.md'))).toBe(false);
+		expect(existsSync(join(m.root, 'CLAUDE.md'))).toBe(false);
+	});
+
+	it('writes nothing when the person cancels at the section', async () => {
+		makefile('check');
+		sectionAnswer = null;
+		expect(await initUi([true])).toBe(2);
+		expect(err).toContain('nightjar: cancelled at: Add this section to AGENTS.md?');
+		expect(existsSync(written())).toBe(false);
+		expect(existsSync(join(m.root, 'AGENTS.md'))).toBe(false);
+		expect(existsSync(gitignore())).toBe(false);
+	});
+
+	it('does not ask about a file that holds Nightjar guidance already', async () => {
+		makefile('check');
+		const own = '# Mine\n\n## Nightjar\n\nFile work with nightjar create.\n';
+		writeFileSync(join(m.root, 'AGENTS.md'), own);
+		expect(await initUi([true])).toBe(0);
+		expect(sections).toEqual([]);
+		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toBe(own);
+		expect(out).toContain(
+			'nightjar: kept AGENTS.md: it has a Nightjar heading of its own, so no section was added'
+		);
+	});
+
+	it('--yes takes the section with no prompt on a terminal', async () => {
+		const argv = ['init', '--yes', '--check', 'make check', '--no-tour'];
+		expect(await tourUi([], argv)).toBe(0);
+		expect(sections).toEqual([]);
+		expect(readFileSync(join(m.root, 'AGENTS.md'), 'utf8')).toContain('<!-- nightjar:begin -->');
+	});
+
+	describe('offering the Nightjar skills', () => {
+		const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
+		const SKILLS_ASKED = [['Copy the Nightjar skills into .claude/skills?', true]];
+
+		beforeEach(() => {
+			github = new FakeGitHub('o/r', 'ann');
+			makefile('check');
+		});
+
+		it('asks once in the tour, and on a yes installs the three skills as --skills does', async () => {
+			skillsAnswer = true;
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(skillOffers).toEqual(SKILLS_ASKED);
+			for (const name of ['nightjar-setup', 'nightjar-feature', 'nightjar-diagnose'])
+				expect(readFileSync(skillFile(name), 'utf8')).toMatch(
+					new RegExp(`^---\\nname: ${name}\\n`)
+				);
+			expect(out).toContain('nightjar: installed the skill nightjar-diagnose in .claude/skills');
+			expect(out).toContain('nightjar: installed the skill nightjar-setup in .claude/skills');
+			expect(out).toContain('nightjar: installed the skill nightjar-feature in .claude/skills');
+			// the tour goes on to the first Feature
+			expect(issuesOpened()).toHaveLength(2);
+		});
+
+		it('keeps a skill that is there already, and says so', async () => {
+			skillsAnswer = true;
+			const kept = skillFile('nightjar-feature');
+			mkdirSync(join(m.root, '.claude', 'skills', 'nightjar-feature'), { recursive: true });
+			writeFileSync(kept, 'mine');
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(readFileSync(kept, 'utf8')).toBe('mine');
+			expect(out).toContain(
+				'nightjar: kept the skill nightjar-feature: it is in .claude/skills already'
+			);
+			expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
+		});
+
+		it('copies nothing on a no, and the tour goes on', async () => {
+			skillsAnswer = false;
+			expect(await tourUi([true, '', true])).toBe(0);
+			expect(skillOffers).toEqual(SKILLS_ASKED);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+			expect(out.join('\n')).toContain('left .claude/skills as it is');
+			expect(issuesOpened()).toHaveLength(2);
+		});
+
+		it('ends init at a cancel, naming the question', async () => {
+			skillsAnswer = null;
+			expect(await tourUi([true])).toBe(2);
+			expect(err.join('\n')).toContain(
+				'cancelled at: Copy the Nightjar skills into .claude/skills?'
+			);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+
+		it.each([
+			['under --yes', ['init', '--yes', '--check', 'make check']],
+			['under --no-tour', ['init', '--no-tour']],
+			['under --dry-run', ['init', '--dry-run']]
+		])('does not ask, %s', async (_how, argv) => {
+			skillsAnswer = true;
+			await tourUi([true], argv);
+			expect(skillOffers).toEqual([]);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+
+		const WOULD_OFFER =
+			'nightjar: the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
+
+		it('names the skills it would offer under --dry-run at a terminal', async () => {
+			expect(await tourUi([], ['init', '--dry-run'])).toBe(0);
+			expect(out).toContain(WOULD_OFFER);
+		});
+
+		it.each([
+			['with --yes', ['init', '--dry-run', '--yes']],
+			['with --no-tour', ['init', '--dry-run', '--no-tour']]
+		])('names no skills offer under --dry-run %s, which would not ask', async (_how, argv) => {
+			expect(await tourUi([], argv)).toBe(0);
+			expect(out).not.toContain(WOULD_OFFER);
+		});
+
+		it('does not ask piped answers, which copy nothing', async () => {
+			expect(await init(['github', '', 'github', '', 'make check', '', ''], {}, ['init'])).toBe(0);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+
+		it('does not ask where factory.json is there already', async () => {
+			skillsAnswer = true;
+			m.writeConfig({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: []
+			});
+			expect(await tourUi([])).toBe(0);
+			expect(skillOffers).toEqual([]);
+			expect(existsSync(join(m.root, '.claude'))).toBe(false);
+		});
+	});
+
 	it('shows one summary of the guesses and of what it will do, before it writes', async () => {
 		makefile('check');
 		writeFileSync(join(m.root, 'package.json'), '{"scripts":{"lint":"x"}}');
@@ -1313,7 +1525,7 @@ describe('nightjar init on a terminal', () => {
 			'  write:',
 			'    factory.json',
 			'    .gitignore, adding the line .factory/',
-			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human',
+			'  create the Signal labels on o/r: factory-go, ready-for-agent, agent-working, needs-info, ready-for-human, factory-explore',
 			'  logins checked:',
 			'    GitHub CLI for the Tracker, on o/r',
 			'    GitHub CLI for the Code host, on o/r',
@@ -1931,7 +2143,9 @@ describe('nightjar init on a terminal', () => {
 				{ kind: 'pull', feature: '1', url: pull }
 			]);
 			// the checkout holds only what init wrote; the work is on the branch
-			expect(git(m.root, 'status', '--porcelain')).toBe('?? .gitignore\n?? factory.json');
+			expect(git(m.root, 'status', '--porcelain')).toBe(
+				'?? .gitignore\n?? AGENTS.md\n?? factory.json'
+			);
 		});
 
 		it('never gives the Go or assigns the Feature itself', async () => {
@@ -2159,13 +2373,158 @@ describe('nightjar init from an Azure DevOps origin', () => {
 	});
 });
 
+describe('nightjar init adds a Nightjar section to the agent file', () => {
+	const piped = ['github', '', 'github', '', 'make check', '', ''];
+	const file = (name: string) => join(m.root, name);
+	const read = (name: string) => readFileSync(file(name), 'utf8');
+	const added = (name: string) => `nightjar: added a Nightjar section to ${name}`;
+	const said = () =>
+		out.filter((l) => l.startsWith('nightjar: ') && l.includes('Nightjar section'));
+
+	it('creates AGENTS.md with the section where neither file is there', async () => {
+		expect(await init(piped)).toBe(0);
+		const section = read('AGENTS.md');
+		expect(section.startsWith('<!-- nightjar:begin -->\n## Nightjar\n')).toBe(true);
+		expect(section).toContain('GitHub Issues');
+		expect(section).toContain('`ready-for-agent`');
+		expect(section).toContain('`factory-go`');
+		expect(existsSync(file('CLAUDE.md'))).toBe(false);
+		expect(said()).toEqual([`${added('AGENTS.md')}, on how to file work Nightjar can build`]);
+	});
+
+	it('appends to an existing CLAUDE.md, leaving its text as it is', async () => {
+		writeFileSync(file('CLAUDE.md'), '# Mine\n\nUse tabs.\n');
+		expect(await init(piped)).toBe(0);
+		const text = read('CLAUDE.md');
+		expect(text.startsWith('# Mine\n\nUse tabs.\n\n<!-- nightjar:begin -->\n## Nightjar\n')).toBe(
+			true
+		);
+		expect(existsSync(file('AGENTS.md'))).toBe(false);
+	});
+
+	it('adds it to AGENTS.md alone when both files are there', async () => {
+		writeFileSync(file('AGENTS.md'), '# Agents\n');
+		writeFileSync(file('CLAUDE.md'), '# Claude\n');
+		expect(await init(piped)).toBe(0);
+		expect(read('AGENTS.md')).toContain('<!-- nightjar:begin -->');
+		expect(read('AGENTS.md').startsWith('# Agents\n\n')).toBe(true);
+		expect(read('CLAUDE.md')).toBe('# Claude\n');
+	});
+
+	it('adds it under --yes, which asks nothing', async () => {
+		expect(await init([], {}, ['init', '--yes', '--check', 'make check'])).toBe(0);
+		expect(asked).toEqual([]);
+		expect(read('AGENTS.md')).toContain('<!-- nightjar:end -->');
+	});
+
+	it('adds nothing a second time, and says it is there', async () => {
+		await init(piped);
+		const once = read('AGENTS.md');
+		// a lost factory.json is a new setup again; the marker keeps the file as it is
+		rmSync(written());
+		expect(await init(piped)).toBe(0);
+		expect(read('AGENTS.md')).toBe(once);
+		expect(out).toContain('nightjar: kept AGENTS.md: it holds the Nightjar section already');
+	});
+
+	it('leaves a file that has a Nightjar heading of its own, and says so', async () => {
+		const own = '# Mine\n\n## Nightjar\n\nFile work with nightjar create.\n';
+		writeFileSync(file('AGENTS.md'), own);
+		expect(await init(piped)).toBe(0);
+		expect(read('AGENTS.md')).toBe(own);
+		expect(out).toContain(
+			'nightjar: kept AGENTS.md: it has a Nightjar heading of its own, so no section was added'
+		);
+	});
+
+	it('touches no agent file when factory.json is already there', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		});
+		writeFileSync(file('CLAUDE.md'), '# Mine\n');
+		expect(await init([])).toBe(0);
+		expect(read('CLAUDE.md')).toBe('# Mine\n');
+		expect(existsSync(file('AGENTS.md'))).toBe(false);
+		expect(said()).toEqual([]);
+	});
+
+	it('names the file and the section under --dry-run, and writes none', async () => {
+		writeFileSync(file('AGENTS.md'), '# Mine\n');
+		expect(await init([], {}, ['init', '--dry-run', '--yes', '--check', 'make check'])).toBe(0);
+		expect(read('AGENTS.md')).toBe('# Mine\n');
+		expect(said()).toEqual(['nightjar: would add a Nightjar section to AGENTS.md, as follows:']);
+		expect(out).toContain('  ## Nightjar');
+		expect(out.join('\n')).toContain('`factory-go`');
+		expect(asked).toEqual([]);
+	});
+
+	it('says under --dry-run that it would make the file where there is none', async () => {
+		expect(await init([], {}, ['init', '--dry-run', '--yes', '--check', 'make check'])).toBe(0);
+		expect(existsSync(file('AGENTS.md'))).toBe(false);
+		expect(said()).toEqual([
+			'nightjar: would create AGENTS.md with a Nightjar section, as follows:'
+		]);
+	});
+
+	it('says under --dry-run that it would keep a file with a section already', async () => {
+		writeFileSync(file('CLAUDE.md'), '# Mine\n\n<!-- nightjar:begin -->\nold\n');
+		expect(await init([], {}, ['init', '--dry-run', '--yes', '--check', 'make check'])).toBe(0);
+		expect(said()).toEqual([
+			'nightjar: would keep CLAUDE.md: it holds the Nightjar section already'
+		]);
+		expect(out).not.toContain('  ## Nightjar');
+	});
+
+	it('says nothing of the agent file under --dry-run when factory.json is there', async () => {
+		m.writeConfig({
+			tracker: { type: 'github' },
+			codeHost: { type: 'github' },
+			check: 'make check',
+			allowedCommands: []
+		});
+		expect(await init([], {}, ['init', '--dry-run'])).toBe(0);
+		expect(said()).toEqual([]);
+	});
+
+	it('shows tags and the Ticket type on Azure DevOps', async () => {
+		const answers = [
+			'azure-devops',
+			'contoso',
+			'Fabrikam',
+			'',
+			'User Story',
+			'azure-devops',
+			'',
+			'',
+			'fabrikam-app',
+			'make check',
+			'',
+			''
+		];
+		expect(await init(answers)).toBe(0);
+		const section = read('AGENTS.md');
+		expect(section).toContain('Azure DevOps Boards');
+		expect(section).toContain('shown as tags');
+		expect(section).toContain('as a `User Story` work item');
+		expect(section).not.toContain('labels');
+	});
+});
+
 describe('nightjar init --skills', () => {
 	const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
 
-	it('copies the two shipped skills into .claude/skills and stops before the interview', async () => {
+	it('copies the three shipped skills into .claude/skills and stops before the interview', async () => {
 		expect(await init([], {}, ['init', '--skills'])).toBe(0);
 		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
 		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
+		expect(existsSync(skillFile('nightjar-diagnose'))).toBe(true);
+		expect(readFileSync(skillFile('nightjar-diagnose'), 'utf8')).toMatch(
+			/^---\nname: nightjar-diagnose\n/
+		);
+		expect(out.join('\n')).toContain('installed the skill nightjar-diagnose');
 		// the nightjar plugin's skills, each renamed as the folder it is copied to
 		expect(readFileSync(skillFile('nightjar-setup'), 'utf8')).toMatch(
 			/^---\nname: nightjar-setup\n/

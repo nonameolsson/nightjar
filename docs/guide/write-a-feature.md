@@ -89,14 +89,16 @@ Put these on a line of their own in a body:
 | ------------------------ | ------- | --------------------------------------------------- |
 | `**Model:** opus`        | Ticket  | Build this Ticket on a stronger model               |
 | `**Effort:** high`       | Ticket  | Have the agent think harder on this Ticket          |
+| `**Takes:** 3`           | Ticket  | Build a hard Ticket 2 to 4 times and keep the best green Take; `**Takes:** opus, sonnet` builds one on each model ([the Ticket contract](../ticket-contract.md)) |
 | `**Workflow:** bug`      | Feature | Add a Workflow's Steps to this build ([Workflows](workflows.md)) |
 
 ## Tips
 
 - **Small Tickets build better.** If a Ticket needs "and" twice in its title, split it.
 - **Write acceptance criteria you could check yourself.** "Works well" can't be checked. "The choice is still there after a reload" can.
-- **Keep work that depends on each other in one Feature.** A Ticket blocked by another Feature's Ticket waits until that Feature's pull request is merged.
-- **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs `nightjar create`.
+- **Keep work that depends on each other in one Feature.** A Ticket blocked by another Feature's Ticket waits until that Feature's pull request is merged. Put that link on the Ticket that needs the other work, not on the Feature: Nightjar reads only a Ticket's links, so a Feature blocked by another Feature builds at once.
+- **In Claude Code**, the `/nightjar:feature` skill writes the file with you and runs `nightjar create`. Without the plugin, `nightjar init` offers to copy it into `.claude/skills` ([README](../../README.md#write-a-feature)).
+- **Your agent already knows these rules.** `nightjar init` adds a short Nightjar section to your `AGENTS.md` or `CLAUDE.md`, after asking, so an agent files work with `nightjar create` and leaves the Go to you ([README](../../README.md#set-up-nightjar-init)).
 
 More detail: [the Ticket contract](../ticket-contract.md) and [README: Write a Feature](../../README.md#write-a-feature).
 

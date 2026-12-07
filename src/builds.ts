@@ -39,15 +39,17 @@ export interface Build {
 	readonly base: string | null;
 	// the Feature's branch, where the Logbook names it
 	readonly branch: string | null;
-	// the latest tool call of the running Session, else the latest Logbook entry; only while Building
+	// the latest Tool call of the running Session, else the latest Logbook entry; only while Building
 	readonly lastStep: string | null;
 	// why it Failed or was Handed back or Stopped, in one line
 	readonly reason: string | null;
+	// set on a Failed Build whose fault its Logbook marks as one that goes away by itself (GLOSSARY.md: Passing fault), which no change to the repo prevents
+	readonly passingFault?: true;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
-	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's log file, and the start of the step the Slot is in; null otherwise, and where no file gives a time
+	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
 	readonly lastActivityAt: string | null;
-	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its log's token usage (src/live-cost.ts); null otherwise
+	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its Transcript's token usage (src/live-cost.ts); null otherwise
 	readonly sessionUsd: number | null;
 	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
@@ -73,7 +75,7 @@ interface Piece {
 	// the entries from its opening to the next piece's, for a build or a Feedback round, whose end is a decision of its own
 	readonly entries: LogbookEntry[];
 	// a fix round's end, which its one Logbook entry says
-	ended?: { state: Ended; at: string; reason: string | null };
+	ended?: { state: Ended; at: string; reason: string | null; passing?: true };
 	// how long its Session ran, where the ledger says
 	durationMs?: number;
 	base: string | null;
@@ -153,7 +155,12 @@ function piecesOf(entries: readonly LogbookEntry[], spent: readonly Spent[]): Pi
 		} else if (e.kind === 'fault' && FIX_FAULT.test(e.place)) {
 			// a fix round that faulted in its Session writes no entry of its own
 			const fix = FIX_FAULT.exec(e.place)?.[1] === 'Conflict fix' ? 'conflictFix' : 'pullCheckFix';
-			added(fix, Date.parse(e.at)).ended = { state: 'failed', at: e.at, reason: oneLine(e.why) };
+			added(fix, Date.parse(e.at)).ended = {
+				state: 'failed',
+				at: e.at,
+				reason: oneLine(e.why),
+				...(e.passing ? { passing: true as const } : {})
+			};
 			open = null;
 		} else if (open !== null) {
 			if (e.kind === 'pullOpened') {
@@ -169,7 +176,13 @@ function piecesOf(entries: readonly LogbookEntry[], spent: readonly Spent[]): Pi
 // How a build or a Feedback round ended, from its decisions: a fault is a failure; a Session or round a person stopped is stopped; else the last of a draft pull request, a hand-over to a person and a pause. Null when none of them is there yet.
 function endOf(piece: Piece): NonNullable<Piece['ended']> | null {
 	const fault = piece.entries.findLast((e) => e.kind === 'fault');
-	if (fault?.kind === 'fault') return { state: 'failed', at: fault.at, reason: oneLine(fault.why) };
+	if (fault?.kind === 'fault')
+		return {
+			state: 'failed',
+			at: fault.at,
+			reason: oneLine(fault.why),
+			...(fault.passing ? { passing: true as const } : {})
+		};
 	const stopped = piece.entries.findLast(
 		(e) =>
 			e.kind === 'stopped' ||
@@ -194,7 +207,7 @@ function endOf(piece: Piece): NonNullable<Piece['ended']> | null {
 	}
 }
 
-// What the Fleet shows of a Build in flight: the running Session's latest tool call, else the Feature's latest Logbook entry.
+// What the Fleet shows of a Build in flight: the running Session's latest Tool call, else the Feature's latest Logbook entry.
 function lastStepOf(
 	lastCall: string | null | undefined,
 	entries: readonly LogbookEntry[],
@@ -206,7 +219,7 @@ function lastStepOf(
 	return entry === undefined ? null : oneLine(decisionText(entry, signals).line);
 }
 
-// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's log, and the start of the step. A file that is not there gives no time; null when none does.
+// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's Transcript, and the start of the step. A file that is not there gives no time; null when none does.
 function lastActivity(
 	root: string,
 	slot: Building,
@@ -217,19 +230,18 @@ function lastActivity(
 		try {
 			times.push(statSync(join(logsPath(root), `${slot.session}.jsonl`)).mtimeMs);
 		} catch {
-			// no log written yet
+			// no Transcript written yet
 		}
 	}
 	const known = times.filter((t) => !Number.isNaN(t));
 	return known.length === 0 ? null : new Date(Math.max(...known)).toISOString();
 }
 
-// What the running work has cost so far: a Ticket's own ended Sessions since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else the ended Sessions since the step began, and the running Session's spend as its log estimates it (src/live-cost.ts), which the ledger learns only when it ends. The running Session's own ledger line is left out, so a Session that just ended is not counted twice.
+// What the running work has cost so far: a Ticket's own ended Sessions and rounds since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else those since the step began, and the run in flight as its Transcript estimates it (src/live-cost.ts), which the ledger learns only when it ends. The estimate counts only what follows the Transcript's last `result` line, so a run that just ended is not counted twice, nor are the earlier runs of a Session a round resumes.
 function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const since = Date.parse(slot.ticket === null ? slot.startedAt : featureStart(slot));
 	const ended = own
 		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
-		.filter((s) => s.session !== slot.session)
 		.reduce((sum, s) => sum + s.costUsd, 0);
 	const running =
 		slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
@@ -351,6 +363,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				branch: piece.branch,
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,
 				reason,
+				...(state === 'failed' && ended?.passing === true ? { passingFault: true as const } : {}),
 				pullUrl: piece.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,

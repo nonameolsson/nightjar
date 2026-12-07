@@ -41,6 +41,9 @@ export interface PullChecks {
 	readonly failed: readonly FailedCheck[];
 }
 
+// What the Code host's own checks say of one commit, whatever pull request it is on: `passed` when every check finished green, a skip or a neutral result, `failed` when one finished red (even while others still run), `pending` when none is red and one has not finished, and `none` when the Code host has no check on it.
+export type CommitCheckState = 'passed' | 'failed' | 'pending' | 'none';
+
 // An open pull request on one of Nightjar's branches, as the revisit pass reads it: a draft, or one Nightjar published itself (docs/adr/0006).
 export interface NightjarDraft {
 	readonly pull: Pull;
@@ -189,4 +192,6 @@ export interface CodeHost {
 	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
 	// optional, so a Code host module written before it still loads: the merged pull requests whose head is `branch`, newest first; a Code host without it leaves a branch whose pull request merged as it is, and the next build goes on from its old commits
 	mergedPulls?(branch: string): Promise<MergedPull[]>;
+	// optional, so a Code host module written before it still loads: what the Code host's own checks say of `commit`, read now (`CommitCheckState`), as the report of a red base asks it to tell a failure only this machine has from one the base has everywhere. Read-only. A caller treats a Code host without it, and a read that rejects, as "can't tell".
+	commitChecks?(commit: string): Promise<CommitCheckState>;
 }

@@ -203,6 +203,7 @@ export async function runPreflightCommand(args: Args, ready: Ready): Promise<num
 			allowedCommands: config.allowedCommands,
 			...(ready.rules === null ? {} : { rules: ready.rules }),
 			allowApiKey: args.useApiKey,
+			...(ready.person.useOverage === true ? { useOverage: true } : {}),
 			env: ready.env,
 			...portEnv,
 			...(args.model === undefined ? {} : { model: args.model }),

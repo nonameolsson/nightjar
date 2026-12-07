@@ -156,6 +156,21 @@ describe('buildingSentence', () => {
 		);
 	});
 
+	it('says which Take of a Ticket with a Takes line builds, until it is built', () => {
+		expect(buildingSentence({ ticket, take: { k: 2, of: 3 } })).toBe(
+			'Ticket 3 of 5, take 2 of 3: Share the function'
+		);
+		expect(buildingSentence({ ticket, take: { k: 2, of: 3 }, retry: { attempt: 2, of: 3 } })).toBe(
+			'Ticket 3 of 5, take 2 of 3: Share the function, retrying after a fault (try 2 of 3)'
+		);
+		expect(buildingSentence({ ticket: null, take: { k: 1, of: 2 } })).toBe(
+			'Nightjar is building this issue, take 1 of 2.'
+		);
+		expect(buildingSentence({ ticket, take: { k: 3, of: 3 }, built: true })).toBe(
+			'Ticket 3 of 5 built: Share the function'
+		);
+	});
+
 	it('names no Ticket of a Lone issue', () => {
 		expect(buildingSentence({ ticket: null })).toBe('Nightjar is building this issue.');
 		expect(buildingSentence({ ticket: null, retry: { attempt: 3, of: 3 } })).toBe(
@@ -202,20 +217,31 @@ describe('strandedSentence', () => {
 });
 
 describe('a paused note', () => {
-	it('says until when, in UTC, between the state word and the sentence', () => {
-		const note = text({
-			state: 'paused',
-			until: '2026-10-30T09:30:00.000Z',
-			sentence: 'The plan’s usage limit was reached.'
-		});
+	it("says until when, in the person's local time with its weekday and date, between the state word and the sentence", () => {
+		const until = '2026-10-30T09:30:00.000Z';
+		const note = text({ state: 'paused', until, sentence: 'The plan’s usage limit was reached.' });
 		expect(note.split('\n')[1]).toBe(
-			'**Paused** until 2026-10-30 09:30 UTC: The plan’s usage limit was reached.'
+			`**Paused** until ${untilText(until)}: The plan’s usage limit was reached.`
 		);
+		expect(untilText(until, 'UTC')).toBe('Fri 30 Oct 09:30');
+		// a daily limit's local midnight reads as midnight where the person is
+		expect(untilText('2026-11-30T23:00:00.000Z', 'Europe/Stockholm')).toBe('Tue 1 Dec 00:00');
 	});
 
 	it('gives no time when nothing tries the Feature again on its own', () => {
 		expect(headline('paused', 'The day is over.')).toBe('**Paused**: The day is over.');
-		expect(untilText('2026-10-30T21:05:59.000Z')).toBe('2026-10-30 21:05 UTC');
+	});
+
+	it('reads back a paused headline, in local time and as a note written before said it in UTC', () => {
+		const said = 'The plan’s usage limit was reached.';
+		const local = headline('paused', said, '2026-10-30T09:30:00.000Z');
+		const utc = `**Paused** until 2026-10-30 09:30 UTC: ${said}`;
+		for (const line of [local, utc]) {
+			expect(readStatusNote(`${line}\n`, '2026-10-30T00:00:00Z').current).toMatchObject({
+				state: 'paused',
+				sentence: said
+			});
+		}
 	});
 });
 
@@ -297,7 +323,7 @@ describe('waitingCommentText', () => {
 		expect(text).not.toContain('```');
 		expect(text).not.toContain('expected 1 to be 2');
 		expect(text).toContain(
-			'The full report is in the pull request https://example.test/o/app/pull/9, in its “The check fails” section.'
+			'More in the pull request https://example.test/o/app/pull/9, in its “The check fails” section.'
 		);
 	});
 

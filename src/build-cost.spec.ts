@@ -50,6 +50,12 @@ describe('the stages of a build', () => {
 		expect(stagesOf(lines)).toEqual(['tickets', 'tickets', 'steps', 'steps', 'steps', 'steps']);
 	});
 
+	it('counts the judge of a Ticket’s Takes under the Tickets, with its Takes', () => {
+		const lines = [line('build', 'a', 3), line('build', 'b', 3), line('judge', 'c', 0.5)];
+		expect(stagesOf(lines)).toEqual(['tickets', 'tickets', 'tickets']);
+		expect(buildCost(lines).stages).toEqual([{ stage: 'tickets', usd: 6.5, sessions: 3 }]);
+	});
+
 	it('files a fix round whose Session it has not seen under the Ticket, or with no Ticket under Steps', () => {
 		// the build ran before the window the lines were read for
 		expect(stagesOf([line('fix', 'x', 1), line('fix', 'y', 1, { ticket: null })])).toEqual([

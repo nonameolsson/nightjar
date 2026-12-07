@@ -14,11 +14,13 @@ describe('createSignalLabels', () => {
 			'ready-for-agent',
 			'agent-working',
 			'needs-info',
-			'ready-for-human'
+			'ready-for-human',
+			'factory-explore'
 		]);
 		expect(calls[0]?.fields.description).toMatch(/^Nightjar: /);
 		expect(said).toContain('created the label factory-go');
-		expect(said).toHaveLength(5);
+		expect(said).toContain('created the label factory-explore');
+		expect(said).toHaveLength(6);
 	});
 
 	it('leaves a label that exists as it is', async () => {
@@ -40,7 +42,8 @@ describe('createSignalLabels', () => {
 			'ready-for-agent',
 			'agent-working',
 			'needs-info',
-			'ready-for-human'
+			'ready-for-human',
+			'factory-explore'
 		]);
 	});
 

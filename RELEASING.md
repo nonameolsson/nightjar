@@ -20,7 +20,7 @@ In the repo's Settings > Secrets and variables > Actions, add a secret `NPM_TOKE
 From a green `main`:
 
 1. On GitHub: Releases > Draft a new release. Create a new tag `vX.Y.Z` (targeting `main`), generate the notes, and publish. A tag with a suffix (`v1.2.3-rc.1`) is a prerelease and publishes under the `next` dist-tag.
-2. The `release` workflow runs on the published release: sets `package.json` (and the lockfile) to the tag's version, runs `npm run check`, runs `npm publish --provenance` with `NPM_TOKEN`, then commits `Release X.Y.Z` to `main` with the bumped version.
+2. The `release` workflow runs on the published release: sets `package.json` (and the lockfile) to the tag's version, runs `npm run check`, runs `npm publish --provenance` with `NPM_TOKEN`, then commits `Release X.Y.Z` to `main`, changing only the version there, so whatever merged after the tag stays.
 3. In an empty folder: `npx @nonameolsson/nightjar --help` prints the usage.
 
 Nobody runs `npm version` or `npm publish` by hand, and `package.json` on `main` only changes through that bump commit. If `main` is branch-protected, the last step pushes with the `RELEASE_DEPLOY_KEY` secret, a write deploy key on the ruleset's bypass list (`github-actions[bot]` cannot be added to it). Without that, the step fails (the package is already published by then; bump the version in a pull request).

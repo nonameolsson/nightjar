@@ -19,7 +19,7 @@ import { join } from 'node:path';
 const GH = String.raw`#!/bin/bash
 echo "$*" >> "$FAKE_GH_CALLS"
 issue() { printf '{"number":%s,"title":"%s","body":"## Acceptance criteria\\n- [ ] It works","state":"open","labels":[{"name":"ready-for-agent"}],"assignees":[{"login":"ann"}],"user":{"login":"ann"}%s}' "$1" "$2" "$3"; }
-feature() { printf '{"number":1,"title":"One escape","body":"%s","state":"open","labels":[{"name":"%s"}],"assignees":[{"login":"%s"}],"user":{"login":"ann"},"sub_issues_summary":{"total":1}}' "@{FAKE_GH_FEATURE_BODY}" "@{FAKE_GH_FEATURE_LABEL:-factory-go}" "@{FAKE_GH_FEATURE_ASSIGNEE:-ann}"; }
+feature() { printf '{"number":1,"title":"One escape","body":"%s","state":"open","labels":[{"name":"%s"}],"assignees":[{"login":"%s"}],"user":{"login":"ann"},"created_at":"2026-10-30T08:00:00Z","sub_issues_summary":{"total":1}}' "@{FAKE_GH_FEATURE_BODY}" "@{FAKE_GH_FEATURE_LABEL:-factory-go}" "@{FAKE_GH_FEATURE_ASSIGNEE:-ann}"; }
 for a in "$@"; do case "$a" in
   user) echo '{"login":"ann"}'; exit 0 ;;
   repos/o/r/labels) echo '{}'; exit 0 ;;
@@ -54,12 +54,15 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // does, and each call notes the CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN it ran with.
 // A headless session prints its init line with the skills of FAKE_CLAUDE_SKILLS (comma separated).
 // A session Nightjar starts for a Ticket (it has a session id) writes built.txt, port.txt and login.txt in its
-// folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing; the review session approves. A Feedback round's session (its schema
+// folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
+// prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, or with
 // FAKE_CLAUDE_RETRO_NOTHING proposes nothing. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
 // FAKE_CLAUDE_OUT_OF_REACH says out of reach. A session Nightjar starts in a folder whose path holds FAKE_CLAUDE_LIMITED_IN
-// meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing.
+// meets the plan's usage limit, which resets at FAKE_CLAUDE_RESETS_AT (epoch seconds), and does nothing. With FAKE_CLAUDE_REFUSED, a
+// session's result line lists one refused Bash call, of that command (plain text: no quote or backslash), in its permission_denials. With FAKE_CLAUDE_EXPIRED, every session's login has expired: it says so on stderr, as Claude Code
+// does, and ends with an error result that names no reason.
 const CLAUDE = String.raw`#!/bin/bash
 echo "$* [dir=$CLAUDE_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN]" >> "$FAKE_CLAUDE_CALLS"
 case "$*" in
@@ -73,6 +76,11 @@ case "$*" in
     echo "{\"type\":\"system\",\"subtype\":\"init\",\"apiKeySource\":\"none\",\"skills\":[$skills]}"
     case "$*" in
       *--session-id*|*--resume*)
+        if [ -n "$FAKE_CLAUDE_EXPIRED" ]; then
+          echo 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run claude auth login to sign in again' >&2
+          echo '{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0}'
+          exit 1
+        fi
         if [ -n "$FAKE_CLAUDE_LIMITED_IN" ] && [[ "$PWD" == *"$FAKE_CLAUDE_LIMITED_IN"* ]]; then
           echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":@{FAKE_CLAUDE_RESETS_AT:-0}}}"
           exit 0
@@ -97,6 +105,10 @@ case "$*" in
             out="{\"outcome\":\"answered\",\"summary\":\"Answered it.\",\"items\":[{\"feedbackId\":\"$id\",\"answered\":true,\"note\":\"Changed it.\"}],\"blocker\":\"\"}" ;;
           *'"agent","person"'*) out='{"summary":"Reads well.","issues":[]}' ;;
           *)
+            if [ -n "$FAKE_CLAUDE_LIMIT" ]; then
+              echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_LIMIT}}"
+              exit 0
+            fi
             if [ -n "$FAKE_CLAUDE_QUESTIONS" ]; then
               echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":{\"outcome\":\"questions\",\"summary\":\"\",\"questions\":[{\"question\":\"Which README?\",\"recommendation\":\"README.md\"}]}}"
               exit 0
@@ -106,7 +118,9 @@ case "$*" in
             echo "@{CLAUDE_CONFIG_DIR:-none} @{CLAUDE_CODE_OAUTH_TOKEN:-notoken}" > login.txt
             out='{"outcome":"built","summary":"Shared it.","questions":[]}' ;;
         esac
-        echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":$out}" ;;
+        denials=""
+        if [ -n "$FAKE_CLAUDE_REFUSED" ]; then denials=",\"permission_denials\":[{\"tool_name\":\"Bash\",\"tool_use_id\":\"toolu_1\",\"tool_input\":{\"command\":\"$FAKE_CLAUDE_REFUSED\"}}]"; fi
+        echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5$denials,\"structured_output\":$out}" ;;
     esac ;;
 esac`;
 

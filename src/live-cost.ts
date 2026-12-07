@@ -1,4 +1,4 @@
-// What a running Session has cost so far. `claude -p` says a Session's cost only in its last line, so while it runs the cost is estimated from the token usage each of its messages reports in the stream log, priced by the model that wrote it. The Fleet's Costly reads it.
+// What a running Session has cost so far. `claude -p` says a Session's cost only in its last line, so while it runs the cost is estimated from the token usage each of its messages reports in its Transcript, priced by the model that wrote it. The Fleet's Costly reads it.
 import { readFileSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -48,7 +48,7 @@ export function usdOf(model: string, usage: Usage): number | null {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
-// the last read of each log, by its path, so a log that has not grown is not read again
+// the last read of each Transcript, by its path, so a Transcript that has not grown is not read again
 const read = new Map<string, { readonly size: number; readonly usd: number }>();
 
 // Drops from the cache each log in the folder `dir` that is not in `keep`, the logs of the Sessions still in a Slot, so a long-running `nightjar ui` does not hold one entry per log it ever read. Logs outside `dir` (another repo's) stay.
@@ -58,7 +58,7 @@ export function forgetLogsExcept(dir: string, keep: ReadonlySet<string>): void {
 	}
 }
 
-// What the Session whose stream log is at `log` has cost so far, estimated: each message once, by the last usage the log gives it (a message of several blocks is logged once per block), a Helper's messages too. 0 while it has written no log.
+// What the run in flight of the Session whose Transcript is at `log` has cost so far, estimated: each message since the Transcript's last `result` line once, by the last usage the Transcript gives it (a message of several blocks is logged once per block), a Helper's messages too. A Quick round or a fix round resumes a Session, adding to its Transcript, and the runs before it ended on a `result` line and are in the ledger already. 0 while it has written no log, and once the run has written its `result` line.
 export function liveUsd(log: string): number {
 	let size: number;
 	try {
@@ -82,7 +82,9 @@ export function liveUsd(log: string): number {
 		} catch {
 			continue;
 		}
-		if (!isObject(got) || got.type !== 'assistant' || !isObject(got.message)) continue;
+		if (!isObject(got)) continue;
+		if (got.type === 'result') last.clear();
+		if (got.type !== 'assistant' || !isObject(got.message)) continue;
 		const { id, model, usage } = got.message;
 		if (typeof id !== 'string' || typeof model !== 'string' || !isObject(usage)) continue;
 		const usd = usdOf(model, usage);

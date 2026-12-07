@@ -279,7 +279,7 @@ describe('a run started in its Home repo', () => {
 		);
 		const id = feature('One escape', `**Repo:** ${HOME_REPO}`);
 		expect(await run(['--once'], { now: () => NOON })).toBe(1);
-		expect(out.join('\n')).toMatch(/reached the daily limit of \$5\.00/);
+		expect(out.join('\n')).toMatch(/Your daily limit for this repo, \$5\.00, was reached/);
 		expect(sessions()).toEqual([]);
 		expect(ado.tagsOf(id)).toContain('factory-go');
 		expect(draftsOn('fabrikam-app')).toHaveLength(0);

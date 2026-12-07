@@ -6,6 +6,7 @@ import { STOP_CAUSES } from './fix-stop.js';
 import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
+import { PICK_RULES, TAKE_OUTCOMES } from './takes.js';
 import type { ItemId } from './tracker.js';
 
 // `fix` is left out of the entries logged before issues said who fixes them, and `axis` of those logged before the Review had axes
@@ -71,6 +72,26 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch
 	z.object({ kind: z.literal('ticketBuilt'), commit: z.string() }),
+	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it.
+	z.object({
+		kind: z.literal('take'),
+		take: z.number(),
+		of: z.number(),
+		model: z.string().nullable(),
+		outcome: z.enum(TAKE_OUTCOMES),
+		why: z.string().optional(),
+		rounds: z.number(),
+		lines: z.number(),
+		branch: z.string().nullable()
+	}),
+	// the Take whose commit became the Ticket's, and the rule that picked it: `judge` with the judge's `reason`, else the fixed rule's, with `unjudged`, why the judge left the pick to it, when a judge ran
+	z.object({
+		kind: z.literal('picked'),
+		take: z.number(),
+		rule: z.enum(PICK_RULES),
+		reason: z.string().optional(),
+		unjudged: z.string().optional()
+	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`
 	z.object({
 		kind: z.literal('checkRed'),
@@ -88,6 +109,16 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the check was red on failing tests none in a file the Feature changed, and its re-run on the same commit was green: `tests` are the flaky ones, and no fix round was spent
 	z.object({ kind: z.literal('flaky'), tests: z.array(z.string()) }),
+	// the check on the base commit the branch holds, `base`, after a red re-run whose failing tests were all outside the Feature's change (docs/adr/0029): `tests` are the tests it failed, the Base failures; `reason` says why it gave no answer; `verdicts` judge each failing test the base's (red on the base too, no fix round) or the Feature's own; `shared` when another Ticket or Feature on that commit ran it
+	z.object({
+		kind: z.literal('baseRun'),
+		base: z.string(),
+		outcome: z.enum(['red', 'green', 'none']),
+		reason: z.enum(['setup', 'broken', 'unnamed']).optional(),
+		tests: z.array(z.string()),
+		verdicts: z.array(z.object({ test: z.string(), on: z.enum(['base', 'feature']) })),
+		shared: z.boolean()
+	}),
 	// the fix rounds ended with the check still red: `cause` is the limit that ended them, after `rounds` of the `limit` rounds, with `spent` of the `cap` dollars
 	z.object({
 		kind: z.literal('fixStopped'),
@@ -134,8 +165,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body
 	z.object({ kind: z.literal('pullOpened'), url: z.string(), created: z.boolean() }),
-	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out
+	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out; with the entry's Session, that Session was cut off by Claude's usage limit and its work kept for it to go on
 	z.object({ kind: z.literal('paused'), why: z.string(), until: z.string().optional() }),
+	// the entry's Session, which Claude's usage limit cut off, goes on after the reset as the same piece of work: the Logbook's Pause stands between its two halves
+	z.object({ kind: z.literal('sessionResumed') }),
 	// a Feedback round of the Session in the entry: the Feedback ids it answered, and those it left with the reason for each
 	z.object({
 		kind: z.literal('feedbackRound'),
