@@ -3220,8 +3220,10 @@ class FeatureRun {
 		};
 	}
 
-	private review(done: readonly Ticket[], declined: readonly Declined[] = []) {
+	private async review(done: readonly Ticket[], declined: readonly Declined[] = []) {
 		this.place = { kind: 'review' };
+		// the Spec axis is shown the Proof results, with the criterion each file shows read back from the branch's trailers
+		const proofs = withCriteria(this.proofs, await this.tree.testsShown());
 		return reviewFeature(
 			this.deps,
 			this.setup,
@@ -3232,7 +3234,8 @@ class FeatureRun {
 			progress(this.tickets, this.built, null),
 			this.show,
 			(e) => this.log(e),
-			this.note
+			this.note,
+			proofs
 		);
 	}
 
@@ -5082,7 +5085,8 @@ async function reviewFeature(
 	tickets: TicketProgress[],
 	show: ShowBuilding,
 	log: (entry: LogEntry) => void,
-	note: Note
+	note: Note,
+	proofs: readonly ProofResult[] = []
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const ended = await Promise.all(
@@ -5100,7 +5104,8 @@ async function reviewFeature(
 				show,
 				log,
 				note,
-				axis
+				axis,
+				proofs
 			})
 		)
 	);
@@ -5124,6 +5129,8 @@ async function reviewAxis(o: {
 	readonly log: (entry: LogEntry) => void;
 	readonly note: Note;
 	readonly axis: ReviewAxis;
+	// the Proof results; only the Spec axis's request carries them
+	readonly proofs: readonly ProofResult[];
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
 	const name = AXIS_NAMES[axis];
@@ -5157,6 +5164,7 @@ async function reviewAxis(o: {
 				feature,
 				tickets: built,
 				declined,
+				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
 				budgetUsd
 			});
 		},

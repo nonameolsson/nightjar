@@ -472,6 +472,30 @@ describe('specPrompt', () => {
 	it('names the event payload block of a Source as data too', () => {
 		expect(specPrompt(feature, 'main', tickets)).toContain(`"${PAYLOAD_HEADING}"`);
 	});
+
+	it('lists each Proof result with its verdict and criterion, and says what each verdict counts as', () => {
+		const prompt = specPrompt(
+			feature,
+			'main',
+			tickets,
+			[],
+			[
+				{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criterion: 'it saves' },
+				{ ticket: '2', file: 'b.spec.ts', verdict: 'not proven', reason: 'a pure helper' },
+				{ ticket: '2', file: 'c.spec.ts', verdict: 'not run', reason: 'setup failed on the base' }
+			]
+		);
+		expect(prompt).toContain('- #2 `a.spec.ts`: proven, shows: it saves');
+		expect(prompt).toContain('- #2 `b.spec.ts`: not proven (a pure helper)');
+		expect(prompt).toContain('- #2 `c.spec.ts`: not run (setup failed on the base)');
+		expect(prompt).toContain('evidence Nightjar produced');
+		expect(prompt).toContain('neither is evidence');
+	});
+
+	it('is the same prompt with no Proof results', () => {
+		expect(specPrompt(feature, 'main', tickets, [], [])).toBe(specPrompt(feature, 'main', tickets));
+		expect(specPrompt(feature, 'main', tickets)).not.toContain('Proof');
+	});
 });
 
 describe.each([

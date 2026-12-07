@@ -63,6 +63,7 @@ import {
 	type Review,
 	type ReviewAxis
 } from './prompt.js';
+import type { ProofResult } from './proof.js';
 import type { Failure, Session, SessionRequest, SessionResult } from './session.js';
 import {
 	BUILD_TOOLS,
@@ -266,6 +267,8 @@ export interface ReviewRequest extends Work {
 	readonly tickets: readonly Ticket[];
 	// the issues of this axis a Review round declined earlier in the build, each with its reason
 	readonly declined: readonly Declined[];
+	// the build's per-file Proof results, given to the Spec axis only; the Standards axis is never given them
+	readonly proofs?: readonly ProofResult[];
 }
 
 // The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
@@ -1043,7 +1046,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				);
 			// Spec carries no rules: Standards holds the code to them
 			if (req.axis === 'spec') {
-				return ask(specPrompt(req.feature, req.at.base, req.tickets, req.declined), true);
+				return ask(
+					specPrompt(req.feature, req.at.base, req.tickets, req.declined, req.proofs),
+					true
+				);
 			}
 			// Standards' rules are the base branch's, so a Feature that edits them is reviewed against the version it started from.
 			let rules: string | null;

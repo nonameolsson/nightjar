@@ -1,6 +1,7 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
 import type { Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
+import type { ProofResult } from './proof.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
@@ -1024,7 +1025,8 @@ export function specPrompt(
 	feature: Feature,
 	base: string,
 	tickets: readonly Ticket[],
-	declined: readonly Declined[] = []
+	declined: readonly Declined[] = [],
+	proofs: readonly ProofResult[] = []
 ): string {
 	const list = tickets.map((t) => `- #${t.id} ${t.title}\n\n${t.body}`).join('\n\n');
 	return `You review a Feature branch that Nightjar built with nobody at the keyboard, on the Review's Spec axis: you hold it to the Feature and its Tickets below. Another Session holds the code to the repo's rules, so leave conventions and style to it. You only read: change no file, and run nothing but git diff, git log and git show.
@@ -1044,7 +1046,18 @@ ${feature.body}
 
 # Its Tickets built on this branch
 
-${list}${declinedEarlier(declined)}`;
+${list}${proofEvidence(proofs)}${declinedEarlier(declined)}`;
+}
+
+// The Proof results the Spec axis is shown: each test file with its verdict and the criterion it shows, and what each verdict counts as. Nothing when no file was run, so a build without Proof gets the prompt it always had.
+function proofEvidence(proofs: readonly ProofResult[]): string {
+	if (proofs.length === 0) return '';
+	const lines = proofs.map((r) => {
+		const reason = r.reason === undefined ? '' : ` (${r.reason})`;
+		const shows = r.criterion === undefined ? '' : `, shows: ${r.criterion}`;
+		return `- #${r.ticket} \`${r.file}\`: ${r.verdict}${reason}${shows}`;
+	});
+	return `\n\n# Proof of the tests the Tickets wrote\n\nNightjar ran each Ticket's new and changed test files on the base commit, outside the sandbox. A "proven" file failed there: it is evidence Nightjar produced that the test shows what the Feature changed, so cite it as evidence for a criterion it shows. A "not proven" file passed on the base without the change, and a "not run" file could not be judged: neither is evidence, so treat a criterion resting only on one with doubt. Proof does not decide your issues or the verdict.\n\n${lines.join('\n')}`;
 }
 
 // The judge (docs/adr/0027) answers with the Take it picks and why; Nightjar holds `winner` to the green Takes it was shown.
