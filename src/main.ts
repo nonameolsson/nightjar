@@ -28,6 +28,7 @@ import { runInitCommand, type TourBuild } from './init.js';
 import { runContractCommand } from './contract/command.js';
 import { runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
+import { runMcpCommand } from './mcp-command.js';
 import { runSweepCommand } from './sweep.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
@@ -196,6 +197,7 @@ export async function runNightjar(
 	if (argv[0] === 'intake') return runIntakeCommand(argv.slice(1), host);
 	if (argv[0] === 'logbook') return runLogbookCommand(argv.slice(1), host);
 	if (argv[0] === 'diagnose') return runDiagnoseCommand(argv.slice(1), host);
+	if (argv[0] === 'mcp') return runMcpCommand(argv.slice(1), host);
 	if (argv[0] === 'repair-ledger') return runRepairLedgerCommand(argv.slice(1), host);
 	const args = parseArgs(argv);
 	if (typeof args === 'string') {

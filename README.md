@@ -797,6 +797,30 @@ Nightjar's own comments are told apart from people's by the marks it writes: the
 
 Working from `nightjar ui` instead, press **Copy Case file** on the Feature's page ([Run](#run)): it copies the Case file `nightjar diagnose 42` would print, with the Tracker and the Code host the page holds, so you need no terminal. The page serves it at `/features/42/case-file.md`.
 
+## Talk to Nightjar from Claude Code: `nightjar mcp`
+
+`nightjar mcp` serves this repo's builds to an MCP client, such as Claude Code or Claude Desktop, so you can ask "what is Nightjar building?" or "why did #42 fail?" in a conversation, and have it give the Go again. Add it once, in the repo:
+
+```bash
+claude mcp add nightjar -- nightjar mcp
+```
+
+The client starts it as a process in the repo and talks to it over stdio; it stops when the client closes it. It serves one repo, the one it starts in, as `nightjar logbook` and `nightjar diagnose` do. Its tools:
+
+| Tool | What it does |
+| --- | --- |
+| `status` | Whether the run is going, the latest Build of each Feature (Queued, Building, Handed back, Draft opened, Failed or Stopped, with why and its draft), and what waits on you, from `.factory/` alone |
+| `case_file` | A Feature's Case file, as `nightjar diagnose` prints it; `offline` makes no Tracker or Code host call |
+| `logbook` | A Feature's Logbook, as `nightjar logbook 42` prints it |
+| `session` | One Session, as `nightjar logbook --session ID` prints it; `full` adds each tool result |
+| `give_go` | Give the Go again, as the page's button does |
+| `take_over` | Take over, as the page's button does |
+| `stop` | Stop a running Build, as the page's button does |
+
+The three that write are the page's own ([ADR 0021](docs/adr/0021-the-fleet-stops-retries-and-hands-back-a-build.md)) and checked by the page's own rule, across this repo and the other repos your runs build in: Give the Go only on a Feature whose latest Build Failed, was Handed back or was Stopped and that does not carry the Go, Take over on one that is Queued, Building, Failed or has its draft, neither on a Feature whose draft merged, and Stop on one in a Slot. A tool refused says why, and changes nothing. Give the Go and Take over write a Signal on the Tracker in the name of the login a build uses, so they need it; the reads of `.factory/` need none. Give the Go starts a build that spends money, so the server tells the client to use it only when you ask.
+
+With no sign-in of its own, `nightjar mcp` can do what you can do in a terminal in the repo, and no more: it listens on no port, and only the client that started it reaches it.
+
 ## Check a Feature before the Go: `nightjar preflight`
 
 The Preflight a build runs before its first Ticket, on demand. Run it once you have written a Feature and its Tickets, before you give it the Go, to learn whether its Sessions can build it in the sandbox: a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, a decision the Tickets leave open.

@@ -60,8 +60,11 @@ function parseDiagnoseArgs(argv: readonly string[]): DiagnoseArgs | string {
 	return { feature, out, offline };
 }
 
-// The Adapters that answer the Tracker and Code host reads, or why there are none: a missing or broken factory.json, or a login the Adapters need to be made. A fault here is no reason to lose the rest of the Case file.
-async function remoteOf(root: string, host: DiagnoseHost): Promise<Remote> {
+// The Adapters that answer the Tracker and Code host reads (`nightjar diagnose`'s and `nightjar mcp`'s), or why there are none: a missing or broken factory.json, or a login the Adapters need to be made. A fault here is no reason to lose the rest of the Case file.
+export async function remoteOf(
+	root: string,
+	host: Omit<DiagnoseHost, 'cwd' | 'alive' | 'now'>
+): Promise<Remote> {
 	try {
 		const config = loadConfig(root);
 		const adapters = await makeAdapters(
