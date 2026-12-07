@@ -473,17 +473,33 @@ tr[hidden] { display: none; }
 @keyframes grow-up { from { transform: scaleY(0); } }
 .measures .meta b { color: var(--ink); font-weight: 500; }
 .measures .firstrun { line-height: 1.5; max-width: 70ch; text-wrap: pretty; }
-/* the Retros section, under every period: a small table a Retro, its measures as rows and the Builds before and after its Feature merged as columns, in Ink and Muted alone, as a lower number is not always the Retro's doing */
+/* the Retros section, under every period and set apart from them by a Hairline, as it counts its own 30 days: a small table a Retro, its measures as rows and the Builds before and after its Feature merged as columns, each figure over its counts, right-aligned in tabular figures, then the change as the tab's arrow and words, in Ink and Muted alone, as a lower number is not always the Retro's doing */
+.measures .retros { border-top: 1px solid var(--line); margin-top: 36px; }
+.measures .retros > h3 { margin-top: 12px; }
 .retros > .meta { font-size: 13px; margin: 0 0 4px; max-width: 70ch; text-wrap: pretty; }
-.measures .retros h4 { color: var(--ink); font-size: 14px; margin: 18px 0 4px; }
+.measures .retros h4 { align-items: baseline; color: var(--ink); display: flex; flex-wrap: wrap; font-size: 14px; gap: 2px 8px; margin: 18px 0 4px; }
+.retros h4 small { color: var(--muted); font-size: 13px; font-weight: 400; }
 .retros table { font-size: 13px; width: auto; }
-.retros tbody tr { height: 28px; }
-.retros :is(th, td) { padding: 4px 28px 4px 0; }
-.retros thead th { font-weight: 500; }
-.retros tbody th { color: var(--muted); font-weight: 400; min-width: 12rem; white-space: normal; }
+.retros tbody tr { border-top: 1px solid var(--line); }
+.retros :is(th, td) { padding: 5px 0 5px 24px; vertical-align: top; }
+.retros :is(th, td):first-child { padding-left: 0; }
+.retros thead :is(th, td) { padding-bottom: 6px; }
+.retros thead th { font-weight: 500; text-align: right; }
+.retros thead th small, .retros td small { color: var(--muted); display: block; font-weight: 400; }
+.retros tbody th { color: var(--muted); font-weight: 400; min-width: 12rem; text-align: left; white-space: normal; }
+.retros td { font-variant-numeric: tabular-nums; text-align: right; }
 .retros td b { font-weight: 600; }
-.retros .unlinked { color: var(--muted); font-size: 13px; list-style: none; margin: 14px 0 0; max-width: 75ch; padding: 0; }
-.retros .unlinked li { padding-block: 2px; text-wrap: pretty; }
+.retros td.change { text-align: left; }
+.retros thead th:last-child { text-align: left; }
+.retros .unlinked { color: var(--muted); font-size: 13px; margin: 18px 0 0; max-width: 75ch; }
+.retros .unlinked p { margin: 0; text-wrap: pretty; }
+.retros .unlinked ul { list-style: none; margin: 4px 0; padding: 0; }
+.retros .unlinked li { align-items: baseline; display: flex; flex-wrap: wrap; gap: 2px 8px; padding-block: 2px; }
+.retros .unlinked code.paste { overflow-wrap: anywhere; white-space: normal; }
+@media (max-width: 600px) {
+	.retros tbody th { min-width: 0; }
+	.retros :is(th, td) { padding-left: 12px; }
+}
 .entry > .who { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; }
 .entry > .who > b { flex-basis: 100%; }
 .entry > .who a.book-link { margin-left: 0; }

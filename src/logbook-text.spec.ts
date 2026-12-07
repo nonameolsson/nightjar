@@ -238,12 +238,10 @@ describe('decisionText', () => {
 						{ file: 'b.ts', problem: 'q', reason: 'It would do harm.' }
 					]
 				},
-				'Review round 1 fixed: 2 issues declined'
+				'Review round 1 fixed; 2 issues declined',
+				'2 declined: a.ts:1 p\n  Reason: It is right.\nb.ts q\n  Reason: It would do harm.'
 			],
-			[
-				{ kind: 'reviewRound', round: 2, end: 'fixed', declined: [] },
-				'Review round 2 fixed: 0 issues declined'
-			],
+			[{ kind: 'reviewRound', round: 2, end: 'fixed', declined: [] }, 'Review round 2 fixed'],
 			[
 				{
 					kind: 'reviewRound',
@@ -252,7 +250,7 @@ describe('decisionText', () => {
 					why: 'it reports itself blocked: no',
 					declined: []
 				},
-				'Review round 1 thrown away: it reports itself blocked: no: 0 issues declined'
+				'Review round 1 thrown away: it reports itself blocked: no'
 			],
 			[{ kind: 'signal', signal: 'go', on: false }, 'Signal `factory-go` taken off'],
 			[

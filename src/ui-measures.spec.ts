@@ -96,7 +96,9 @@ function retros(): void {
 }
 // the Retros section of a page, from its heading to its end
 const retrosOf = (html: string) =>
-	html.split('<section class="retros">')[1]?.split('</section>')[0] ?? '';
+	html
+		.split('<section class="retros" id="measures-retros" tabindex="-1">')[1]
+		?.split('</section>')[0] ?? '';
 
 describe('watchMeasures', () => {
 	it('asks the Code host at most once an hour, however often it looks, and never again about a merged pull request', async () => {
@@ -454,21 +456,20 @@ describe('the Measures tab as renderPanels draws it', () => {
 			now: at
 		});
 		const r = retrosOf(tab(panels(NO_HOST_YET)));
-		expect(r).toContain(
-			'<h4><code>retro-2026-10-30</code> made <a class="open" href="/features/1">#1</a>, merged Oct 30</h4>'
-		);
+		expect(r).toContain('<h4><a class="open" href="/features/1">#1');
+		expect(r).toContain('<small>from <code>retro-2026-10-30</code>, merged Oct 30</small></h4>');
 		// both Builds began before the merge, fewer than five, so counts alone; the after side has had under a day
 		expect(r).toContain(
 			'<th scope="col">Before <small>30 days, 2 Builds</small></th><th scope="col">After <small>under a day so far, 0 Builds</small></th>'
 		);
 		expect(r).toContain(
-			'<tr><th scope="row">Sessions that failed or were handed back</th><td>0 of 2 Sessions</td><td>no Sessions</td></tr>'
+			'<tr><th scope="row">Sessions that failed or were handed back</th><td>0 of 2 Sessions</td><td>no Sessions</td><td class="change"></td></tr>'
 		);
 		expect(r).toContain(
-			'<tr><th scope="row">A person&#39;s commits per merged pull request</th><td>0 commits, 1 merged</td><td>none merged</td></tr>'
+			'<tr><th scope="row">A person&#39;s commits per merged pull request</th><td>0 commits, 1 merged</td><td>none merged</td><td class="change"></td></tr>'
 		);
 		expect(r).toContain(
-			'<li><code>retro-2026-10-29</code> proposed a Feature that is not linked to it: not made yet, or made without its file, <code>.factory/plans/retro-2026-10-29.md</code>, so it is not measured.</li>'
+			'<li><code>retro-2026-10-29</code> <code class="paste">nightjar create .factory/plans/retro-2026-10-29.md</code>'
 		);
 	});
 
@@ -479,7 +480,7 @@ describe('the Measures tab as renderPanels draws it', () => {
 		expect(retrosOf(tab(panels(NO_HOST_YET)))).toContain("No Retro's Feature has merged yet.");
 		// a Code host that cannot say what merged measures none
 		expect(retrosOf(tab(panels(NO_PULL_STATE)))).toContain(
-			"No Retro's Feature is measured: which pull requests merged is not known here."
+			'Retros are measured from merges, and no Code host here can say which pull requests merged.'
 		);
 	});
 
@@ -574,14 +575,12 @@ describe('the Measures tab of nightjar ui', () => {
 		});
 		await vi.waitFor(async () => {
 			expect(retrosOf(await get('/'))).toContain(
-				'<h4><code>retro-2026-10-30</code> made <a class="open" href="/features/1">#1</a>, merged Oct 30</h4>'
+				'<small>from <code>retro-2026-10-30</code>, merged Oct 30</small></h4>'
 			);
 		});
 		const r = retrosOf(await get('/'));
 		expect(r).toContain('After <small>under a day so far, 0 Builds</small>');
-		expect(r).toContain(
-			'<code>retro-2026-10-29</code> proposed a Feature that is not linked to it'
-		);
+		expect(r).toContain('<li><code>retro-2026-10-29</code> <code class="paste">');
 	});
 
 	it('says what will fill the tab for a repo with no history', async () => {

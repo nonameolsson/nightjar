@@ -1038,6 +1038,7 @@ describe('the Retros section', () => {
 	const retro = (over: Partial<MergedRetro> = {}): MergedRetro => ({
 		retro: 'retro-2026-09-30',
 		feature: '50',
+		title: 'Tighten the lint rules',
 		url: url('50'),
 		mergedAt: ago(45),
 		before: side(75, 45),
@@ -1056,47 +1057,49 @@ describe('the Retros section', () => {
 		soFar: false,
 		...over
 	});
+	const OPEN = '<section class="retros" id="measures-retros" tabindex="-1">';
 	const retrosOf = (r: RetroMeasures) =>
 		measuresTab(view({ retros: r }))
-			.split('<section class="retros">')[1]
+			.split(OPEN)[1]
 			?.split('</section>')[0] ?? '';
 	const rowOf = (html: string, name: string) =>
 		html.split(`<tr><th scope="row">${name}</th>`)[1]?.split('</tr>')[0] ?? '';
+	const NO_CHANGE = '<td class="change"></td>';
 
 	it('draws one table a merged Retro Feature, under every period, with the five numbers before its merge and after it', () => {
 		const html = measuresTab(view({ retros: { merged: [retro()], unlinked: [] } }));
 		// once, after the periods, not inside one
-		expect(html.match(/<section class="retros">/g)).toHaveLength(1);
-		expect(html.lastIndexOf('<section class="mwin"')).toBeLessThan(
-			html.indexOf('<section class="retros">')
-		);
+		expect(html.split(OPEN)).toHaveLength(2);
+		expect(html.lastIndexOf('<section class="mwin"')).toBeLessThan(html.indexOf(OPEN));
 		const r = retrosOf({ merged: [retro()], unlinked: [] });
 		expect(r).toContain(
-			"<h3>Retros <small>the Builds before and after each Retro's Feature merged</small></h3>"
+			"<h3>Retros <small>the 30 days either side of each Retro's Feature merging, whichever period is picked</small></h3>"
 		);
+		// the Feature first, by its title, then the Retro that made it
 		expect(r).toContain(
-			'<h4><code>retro-2026-09-30</code> made <a class="open" href="/features/50">#50</a>, merged Oct 12</h4>'
+			'<h4><a class="open" href="/features/50">#50 Tighten the lint rules</a> <small>from <code>retro-2026-09-30</code>, merged Oct 12</small></h4>'
 		);
+		// the after side has 3 Builds, too few for a change
 		expect(r).toContain(
-			'<thead><tr><td></td><th scope="col">Before <small>30 days, 6 Builds</small></th><th scope="col">After <small>30 days, 3 Builds</small></th></tr></thead>'
+			'<thead><tr><td></td><th scope="col">Before <small>30 days, 6 Builds</small></th><th scope="col">After <small>30 days, 3 Builds</small></th><th scope="col">Change <small>too few Builds to compare</small></th></tr></thead>'
 		);
 		expect(rowOf(r, 'Sessions that failed or were handed back')).toBe(
-			'<td><b>25%</b> <small>5 of 20 Sessions</small></td><td>1 of 7 Sessions</td>'
+			`<td><b>25%</b> <small>5 of 20 Sessions</small></td><td>1 of 7 Sessions</td>${NO_CHANGE}`
 		);
 		expect(rowOf(r, 'Fix rounds per Ticket')).toBe(
-			'<td><b>0.5</b> <small>4 fix rounds, 8 Tickets</small></td><td>2 fix rounds, 3 Tickets</td>'
+			`<td><b>0.5</b> <small>4 fix rounds, 8 Tickets</small></td><td>2 fix rounds, 3 Tickets</td>${NO_CHANGE}`
 		);
 		expect(rowOf(r, 'Spec issues per Build')).toBe(
-			'<td><b>0.5</b> <small>3 issues, 6 Builds</small></td><td>0 issues, 3 Builds</td>'
+			`<td><b>0.5</b> <small>3 issues, 6 Builds</small></td><td>0 issues, 3 Builds</td>${NO_CHANGE}`
 		);
 		expect(rowOf(r, 'Standards issues per Build')).toBe(
-			'<td><b>1.5</b> <small>9 issues, 6 Builds</small></td><td>2 issues, 3 Builds</td>'
+			`<td><b>1.5</b> <small>9 issues, 6 Builds</small></td><td>2 issues, 3 Builds</td>${NO_CHANGE}`
 		);
 		expect(rowOf(r, 'Review rounds per Build')).toBe(
-			'<td><b>0.5</b> <small>3 Review rounds, 6 Builds</small></td><td>1 Review round, 3 Builds</td>'
+			`<td><b>0.5</b> <small>3 Review rounds, 6 Builds</small></td><td>1 Review round, 3 Builds</td>${NO_CHANGE}`
 		);
 		expect(rowOf(r, 'A person&#39;s commits per merged pull request')).toBe(
-			'<td><b>0.5</b> <small>2 commits, 4 merged</small></td><td>none merged</td>'
+			`<td><b>0.5</b> <small>2 commits, 4 merged</small></td><td>none merged</td>${NO_CHANGE}`
 		);
 		// issues of no axis get a row only where a side has some
 		expect(r).not.toContain('of no axis');
@@ -1114,15 +1117,55 @@ describe('the Retros section', () => {
 			merged: [retro({ before: side(75, 45, { builds: 4 }) })],
 			unlinked: []
 		});
-		expect(r).toContain('A side of fewer than 5 Builds shows its counts alone.');
+		expect(r).toContain(
+			'A side of fewer than 5 Builds shows its counts alone, and no change is drawn.'
+		);
 		expect(rowOf(r, 'Sessions that failed or were handed back')).toBe(
-			'<td>5 of 20 Sessions</td><td>1 of 7 Sessions</td>'
+			`<td>5 of 20 Sessions</td><td>1 of 7 Sessions</td>${NO_CHANGE}`
 		);
 		expect(rowOf(r, 'Spec issues per Build')).toBe(
-			'<td>3 issues, 4 Builds</td><td>0 issues, 3 Builds</td>'
+			`<td>3 issues, 4 Builds</td><td>0 issues, 3 Builds</td>${NO_CHANGE}`
 		);
 		expect(r).not.toContain('<b>');
 		expect(r).not.toContain('%');
+		expect(r).not.toContain('class="arrow"');
+	});
+
+	it('says how each figure changed, by an arrow and words, where both sides have five Builds', () => {
+		const r = retrosOf({
+			merged: [
+				retro({
+					after: side(45, 15, {
+						builds: 8,
+						sessions: 20,
+						failed: 2,
+						tickets: 8,
+						fixRounds: 4,
+						spec: 3,
+						standards: 4,
+						reviewRounds: 4,
+						merged: 0
+					})
+				})
+			],
+			unlinked: []
+		});
+		expect(r).toContain('<th scope="col">Change</th>');
+		const change = (name: string) => rowOf(r, name).split('<td class="change">')[1];
+		expect(change('Sessions that failed or were handed back')).toBe(
+			'<span class="delta"><i class="arrow" data-way="down" aria-hidden="true"></i>15 points lower</span></td>'
+		);
+		// 0.5 per Ticket on both sides
+		expect(change('Fix rounds per Ticket')).toBe('<span class="delta">the same</span></td>');
+		// 0.5 per Build before, 0.375 after: 0.4 as shown
+		expect(change('Spec issues per Build')).toBe(
+			'<span class="delta"><i class="arrow" data-way="down" aria-hidden="true"></i>0.1 fewer per Build</span></td>'
+		);
+		expect(change('Review rounds per Build')).toBe('<span class="delta">the same</span></td>');
+		// nothing merged after, so nothing to divide by
+		expect(change('A person&#39;s commits per merged pull request')).toBe(
+			'<span class="delta">none to compare</span></td>'
+		);
 	});
 
 	it('says so far on an after side short of its 30 days', () => {
@@ -1142,7 +1185,7 @@ describe('the Retros section', () => {
 		);
 	});
 
-	it('names a Retro whose Feature is not linked as not measured, with its file', () => {
+	it('names a Retro whose Feature is not linked as not measured, with the command that makes it from its file', () => {
 		const r = retrosOf({
 			merged: [retro()],
 			unlinked: [
@@ -1150,7 +1193,25 @@ describe('the Retros section', () => {
 			]
 		});
 		expect(r).toContain(
-			'<ul class="unlinked"><li><code>retro-2026-11-10</code> proposed a Feature that is not linked to it: not made yet, or made without its file, <code>.factory/plans/retro-2026-11-10.md</code>, so it is not measured.</li></ul>'
+			'<div class="unlinked"><p>Not measured: no Feature is linked to this Retro. Make one from its file:</p><ul><li><code>retro-2026-11-10</code> <code class="paste">nightjar create .factory/plans/retro-2026-11-10.md</code> <button type="button" class="copy" data-copy="nightjar create .factory/plans/retro-2026-11-10.md" aria-label="Copy the command that makes the Feature of retro-2026-11-10">copy</button></li></ul><p class="meta">A Feature already made without its file cannot be linked afterwards; do not make it again.</p></div>'
+		);
+		const two = retrosOf({
+			merged: [],
+			unlinked: [
+				{ retro: 'retro-2026-11-10', at: ago(16), plan: null },
+				{ retro: 'retro-2026-11-02', at: ago(24), plan: '.factory/plans/retro-2026-11-02.md' }
+			]
+		});
+		expect(two).toContain('no Feature is linked to these Retros.');
+		expect(two).toContain(
+			'<li><code>retro-2026-11-10</code> <span class="said">its Feature file is gone</span></li>'
+		);
+	});
+
+	it('links from the advice to run a Retro to this section', () => {
+		const html = measuresTab(view({ retros: { merged: [retro()], unlinked: [] } }));
+		expect(html).toContain(
+			'<a class="open" href="#measures-retros" data-to="measures-retros">see how past Retros did</a>'
 		);
 	});
 
@@ -1162,7 +1223,7 @@ describe('the Retros section', () => {
 		expect(none).not.toContain('<table>');
 		const unknown = retrosOf({ merged: null, unlinked: [] });
 		expect(unknown).toContain(
-			'<p class="empty">No Retro\'s Feature is measured: which pull requests merged is not known here.</p>'
+			'<p class="empty">Retros are measured from merges, and no Code host here can say which pull requests merged.</p>'
 		);
 	});
 });

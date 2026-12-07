@@ -273,6 +273,18 @@ panels.onclick = (e: MouseEvent) => {
 		applyOpenAll();
 		return;
 	}
+	// a link to another section of the same view, such as Lost or reworked's to the Retros: brought into view and focused, the URL left on its view
+	const to = t && t.closest<HTMLElement>('a[data-to]');
+	if (to) {
+		const section = document.getElementById
+			? document.getElementById(to.dataset.to as string)
+			: null;
+		if (!section) return;
+		if (e.preventDefault) e.preventDefault();
+		bringIntoView(section);
+		if (section.focus) section.focus({ preventScroll: true });
+		return;
+	}
 	// the way back from a row Change first opened: to the link that named it, the URL left as it is
 	const back = t && t.closest<HTMLElement>('a[data-back]');
 	if (back) {

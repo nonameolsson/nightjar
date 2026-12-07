@@ -40,6 +40,8 @@ export interface RetroSide {
 export interface MergedRetro {
 	readonly retro: string;
 	readonly feature: ItemId;
+	// the Feature's title as the page knows it, null when it knows none
+	readonly title: string | null;
 	readonly url: string;
 	// ISO
 	readonly mergedAt: string;
@@ -168,6 +170,8 @@ export function retroMeasures(o: {
 	readonly entries: readonly Entry[];
 	readonly pullStates: PullStates;
 	readonly now: Date;
+	// each Feature's title as the page knows it
+	readonly titles?: ReadonlyMap<ItemId, string>;
 }): RetroMeasures {
 	const { records, logbooks, entries, pullStates: states, now } = o;
 	const unlinked = records
@@ -188,6 +192,7 @@ export function retroMeasures(o: {
 		merged.push({
 			retro: name,
 			feature: record.feature,
+			title: o.titles?.get(record.feature) ?? null,
 			url: merge.url,
 			mergedAt: merge.mergedAt,
 			before: sideOf(builds, entries, states, at - span, at),

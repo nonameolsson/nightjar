@@ -1,5 +1,5 @@
 // The Measures tab's data for `nightjar ui`: the ledger, the Logbooks, the Retros' records and the pull states cached under .factory/, and the watch that keeps those pull states read, an hour apart at the most.
-import { readBuilds } from './builds.js';
+import { readBuilds, type Build } from './builds.js';
 import type { CodeHost } from './code-host.js';
 import { loadConfig } from './config.js';
 import { ledgerPath, readEntries } from './ledger.js';
@@ -61,6 +61,16 @@ function hasQuickCheck(root: string): boolean {
 	}
 }
 
+// Each Feature's title: one its Builds recorded, else the one the page knows, as Lost or reworked names them.
+function titlesOf(
+	builds: readonly Build[],
+	known: ReadonlyMap<string, string> | undefined
+): Map<string, string> {
+	const found = new Map(known ?? []);
+	for (const b of builds) if (b.title !== null && b.title !== '') found.set(b.feature, b.title);
+	return found;
+}
+
 // The Measures at `now`, read from .factory/ and factory.json alone: the Code host is asked by the watch, never here. `view` is what the page read of status.json, for the Builds and the Daily limit; left out, it is read here. `titles`: each Feature's title as the page knows it, for one whose Builds recorded none.
 export function measuresView(
 	root: string,
@@ -116,7 +126,8 @@ export function measuresView(
 			logbooks,
 			entries,
 			pullStates,
-			now
+			now,
+			titles: titlesOf(builds, titles)
 		})
 	};
 }

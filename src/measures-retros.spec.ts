@@ -137,7 +137,8 @@ const measured = (
 		logbooks: BOOKS,
 		entries: ENTRIES,
 		pullStates: o.pullStates === undefined ? STATES : o.pullStates,
-		now: o.now ?? NOW
+		now: o.now ?? NOW,
+		titles: new Map([['50', 'Tighten the lint rules']])
 	});
 
 describe('retroMeasures', () => {
@@ -148,6 +149,7 @@ describe('retroMeasures', () => {
 			{
 				retro: 'retro-2026-09-30',
 				feature: '50',
+				title: 'Tighten the lint rules',
 				url: url('50'),
 				mergedAt: days(45),
 				before: {

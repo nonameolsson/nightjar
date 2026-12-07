@@ -234,10 +234,23 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 				more: { label: count(entry.issues.length, 'issue'), text: issuesText(entry.issues) }
 			};
 		}
-		case 'reviewRound':
+		case 'reviewRound': {
+			// a round that declined nothing says only how it ended; one that did counts them, each with its reason in the fold
+			const line = `Review round ${String(entry.round)} ${REVIEW_ROUND_END[entry.end]}${why(entry.why)}`;
+			if (entry.declined.length === 0) return { line };
 			return {
-				line: `Review round ${String(entry.round)} ${REVIEW_ROUND_END[entry.end]}${why(entry.why)}: ${count(entry.declined.length, 'issue')} declined`
+				line: `${line}; ${count(entry.declined.length, 'issue')} declined`,
+				more: {
+					label: `${String(entry.declined.length)} declined`,
+					text: entry.declined
+						.map(
+							(d) =>
+								`${d.file}${d.line === undefined ? '' : `:${String(d.line)}`} ${d.problem}\n  Reason: ${d.reason}`
+						)
+						.join('\n')
+				}
 			};
+		}
 		case 'reviewSkipped':
 			return { line: `Review ${AXIS_NAMES[entry.axis]} axis ${SKIPPED_TEXT}` };
 		case 'signal':

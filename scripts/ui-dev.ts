@@ -14,6 +14,7 @@ import type { Entry } from '../src/spend.js';
 import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { pauseWords } from '../src/limit.js';
+import { writeRetroRecord } from '../src/retro-record.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
@@ -1349,6 +1350,35 @@ if (scenario === 'measures') {
 		join(root, '.factory', 'measures.json'),
 		JSON.stringify({ readAt: ago(1), states }, null, '\t')
 	);
+	// three Retros for the tab's Retros section: one whose Feature merged about 40 days ago, both sides full; one about 12 days ago, its after side so far and short of five Builds; and one whose Feature is not made yet
+	const merged = pastPulls.flatMap((p) =>
+		p.merged === undefined ? [] : [{ ...p, merged: p.merged }]
+	);
+	const mergedNear = (days: number) =>
+		[...merged].sort(
+			(a, b) => Math.abs(a.merged / DAY_MIN - days) - Math.abs(b.merged / DAY_MIN - days)
+		)[0];
+	const retro = (minutes: number, feature?: string) => {
+		const at = ago(minutes);
+		const name = `retro-${at.slice(0, 10)}`;
+		writeRetroRecord(root, name, {
+			at,
+			session: `retro-${String(minutes)}`,
+			window: { from: ago(minutes + 30 * DAY_MIN), to: at, days: 30 },
+			outcome: 'proposed',
+			summary: 'Review rounds keep fixing the same lint findings.',
+			evidence: [],
+			proposals: [],
+			forNightjar: '',
+			plan: `.factory/plans/${name}.md`,
+			...(feature === undefined ? {} : { feature })
+		});
+	};
+	for (const days of [40, 12]) {
+		const p = mergedNear(days);
+		if (p !== undefined) retro(p.opened + DAY_MIN, p.feature);
+	}
+	retro(3 * DAY_MIN);
 }
 
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
