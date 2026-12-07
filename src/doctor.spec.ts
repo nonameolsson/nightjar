@@ -150,6 +150,63 @@ describe('nightjar doctor', () => {
 		);
 	});
 
+	describe("on macOS, the token in the Keychain item the guide's setup makes", () => {
+		const MAC: Os = { platform: 'darwin', kernel: '' };
+		// a `security` that holds one token, for ann, under the guide's service name
+		const keychain = () => {
+			const path = join(m.base, 'bin', 'security');
+			writeFileSync(
+				path,
+				`#!/bin/bash\necho "$*" >> "${m.base}/security-calls.txt"\n[ "$*" = "find-generic-password -a ann -s claude-code-oauth-token -w" ] && echo kc-tok && exit 0\necho "security: The specified item could not be found in the keychain." >&2; exit 44\n`,
+				{ mode: 0o755 }
+			);
+		};
+		const onMac = (over: { env?: Record<string, string>; argv?: string[] } = {}) =>
+			runNightjar(over.argv ?? ['doctor'], {
+				os: MAC,
+				cwd: m.root,
+				env: { ...m.env, USER: 'ann', ...over.env },
+				gh: github.gh
+			});
+		const asked = () => {
+			try {
+				return readFileSync(join(m.base, 'security-calls.txt'), 'utf8');
+			} catch {
+				return '';
+			}
+		};
+
+		beforeEach(() => {
+			m = machine();
+			m.writeConfig(GITHUB);
+			keychain();
+		});
+
+		it('gives the sessions that token when the environment holds none, and says where it came from', async () => {
+			expect(await onMac({ env: { CLAUDE_CONFIG_DIR: '/signed-out' } })).toBe(0);
+			expect(m.calls('claude')).toContain('auth status --json [dir=/signed-out token=kc-tok]');
+			expect(out.join('\n')).toMatch(/ok {4}claude: .*, token from the Keychain/);
+		});
+
+		it('keeps a token the environment already holds, without asking the Keychain', async () => {
+			expect(await onMac({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'env-tok' } })).toBe(0);
+			expect(m.calls('claude')).toContain('token=env-tok');
+			expect(asked()).toBe('');
+		});
+
+		it('leaves the Keychain alone under --profile, whose folder the token would beat', async () => {
+			expect(await onMac({ argv: ['doctor', '--profile', 'work'] })).toBe(0);
+			expect(m.calls('claude')).toContain(`[dir=${m.env.HOME}/.claude-work token=]`);
+			expect(asked()).toBe('');
+		});
+
+		it('goes on with the environment as it is when the Keychain has no such item', async () => {
+			expect(await onMac({ env: { USER: 'bob' } })).toBe(0);
+			expect(m.calls('claude')).toContain('auth status --json [dir= token=]');
+			expect(out.join('\n')).not.toContain('Keychain');
+		});
+	});
+
 	it("takes the profile from the person's config.json when --profile is not given", async () => {
 		m = machine();
 		m.writeConfig(GITHUB);
