@@ -894,6 +894,56 @@ describe('the sandbox every Session runs in', () => {
 		expect(checked.lines.find((l) => l.only === 'quick')?.status).toBe('ok');
 	});
 
+	describe('a Workflow with capture', () => {
+		const step = { name: 'look', prompt: 'look at the screens', point: 'afterAllTickets' };
+		const capturing = (env: Record<string, string> = {}) => {
+			m = machine();
+			m.writeConfig({
+				...GITHUB,
+				ports: { count: 1, env: ['WEB_PORT'] },
+				workflows: {
+					ui: { steps: [step], serve: 'npm run dev', capture: {} },
+					shots: { steps: [step], serve: 'npm run dev', capture: { paths: ['/'] } },
+					quick: WORKFLOWS.quick
+				}
+			});
+			return checkMachine({
+				useApiKey: false,
+				env: { ...m.env, ...env },
+				cwd: m.root,
+				failFast: false,
+				gh: github.gh,
+				os: LINUX
+			});
+		};
+
+		it('warns, without failing, for each Workflow with capture when no browser is found', async () => {
+			// the machine's PATH holds only stand-ins, none of them a browser
+			const checked = await capturing();
+			const lines = checked.lines.filter((l) => l.name === 'capture');
+			expect(lines.map((l) => [l.status, l.detail])).toEqual([
+				[
+					'warn',
+					expect.stringMatching(/^Workflow ui: no Chrome or Chromium was found: set CHROME_PATH/)
+				],
+				['warn', expect.stringMatching(/^Workflow shots: no Chrome or Chromium was found/)]
+			]);
+			expect(failures(checked.lines)).toBe(0);
+			expect(checked.ready?.workflowProblems).toEqual({});
+		});
+
+		it('says nothing once CHROME_PATH names a browser', async () => {
+			const checked = await capturing({ CHROME_PATH: '/opt/chrome/chrome' });
+			expect(checked.lines.filter((l) => l.name === 'capture')).toEqual([]);
+		});
+
+		it('says nothing when no Workflow has capture', async () => {
+			on();
+			const { checked } = await checkMachineOn('linux', '');
+			expect(checked.lines.filter((l) => l.name === 'capture')).toEqual([]);
+		});
+	});
+
 	it('exits 2 from doctor on a machine that cannot sandbox, with a Workflow or without', async () => {
 		on(['bwrap', 'socat'], {});
 		expect(await start()).toBe(2);
