@@ -26,6 +26,7 @@ export const USAGE = `usage: nightjar <build <FEATURE | --watch | --once> | doct
        nightjar explore ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing
        nightjar logbook FEATURE [--follow]  print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each Transcript's path), read from .factory/; --follow then keeps printing each new decision and the running Session's lines until the build ends
        nightjar logbook --session ID [--full] [--follow]  print one Session: the Coding agent's text and a line per Tool call; --full adds each tool result; --follow keeps printing a running Session's new lines until it ends
+       nightjar diagnose FEATURE [--out FILE] [--offline]  print that Feature's Case file: one Markdown document of what Nightjar knows of it, in fixed sections, sized and cleaned to paste into a conversation, read from .factory/ and git on this machine and from the Tracker and the Code host; --out writes it to FILE; --offline makes no Tracker or Code host call
        nightjar intake [--port PORT] [--host HOST]  take the webhooks of factory.json's Sources on http://127.0.0.1:4546/sources/NAME and make each Feature on the Tracker; it builds nothing
        nightjar contract MODULE   check a module's own Tracker or Code host against the contract suites`;
 

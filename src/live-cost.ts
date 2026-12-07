@@ -50,7 +50,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // the last read of each Transcript, by its path, so a Transcript that has not grown is not read again
 const read = new Map<string, { readonly size: number; readonly usd: number }>();
 
-// What the Session whose Transcript is at `log` has cost so far, estimated: each message once, by the last usage the Transcript gives it (a message of several blocks is logged once per block), a Helper's messages too. 0 while it has written no log.
+// What the run in flight of the Session whose Transcript is at `log` has cost so far, estimated: each message since the Transcript's last `result` line once, by the last usage the Transcript gives it (a message of several blocks is logged once per block), a Helper's messages too. A Quick round or a fix round resumes a Session, adding to its Transcript, and the runs before it ended on a `result` line and are in the ledger already. 0 while it has written no log, and once the run has written its `result` line.
 export function liveUsd(log: string): number {
 	let size: number;
 	try {
@@ -74,7 +74,9 @@ export function liveUsd(log: string): number {
 		} catch {
 			continue;
 		}
-		if (!isObject(got) || got.type !== 'assistant' || !isObject(got.message)) continue;
+		if (!isObject(got)) continue;
+		if (got.type === 'result') last.clear();
+		if (got.type !== 'assistant' || !isObject(got.message)) continue;
 		const { id, model, usage } = got.message;
 		if (typeof id !== 'string' || typeof model !== 'string' || !isObject(usage)) continue;
 		const usd = usdOf(model, usage);

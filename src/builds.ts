@@ -237,12 +237,11 @@ function lastActivity(
 	return known.length === 0 ? null : new Date(Math.max(...known)).toISOString();
 }
 
-// What the running work has cost so far: a Ticket's own ended Sessions since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else the ended Sessions since the step began, and the running Session's spend as its Transcript estimates it (src/live-cost.ts), which the ledger learns only when it ends. The running Session's own ledger line is left out, so a Session that just ended is not counted twice.
+// What the running work has cost so far: a Ticket's own ended Sessions and rounds since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else those since the step began, and the run in flight as its Transcript estimates it (src/live-cost.ts), which the ledger learns only when it ends. The estimate counts only what follows the Transcript's last `result` line, so a run that just ended is not counted twice, nor are the earlier runs of a Session a round resumes.
 function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const since = Date.parse(slot.ticket === null ? slot.startedAt : featureStart(slot));
 	const ended = own
 		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
-		.filter((s) => s.session !== slot.session)
 		.reduce((sum, s) => sum + s.costUsd, 0);
 	const running =
 		slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));

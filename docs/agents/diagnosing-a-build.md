@@ -19,7 +19,9 @@ Only on the person's machine:
 - **The Session Transcripts**, `.factory/logs/`, and `.factory/runs.jsonl` for cost and outcome.
 - **The worktree**, `~/.nightjar/worktrees/<repo>-<hash>/<id>-<slug>`, with any commits not yet pushed.
 
-When the cause is in the Logbook, ask for the output of `nightjar logbook <id>`, or `nightjar logbook --session <id>` for one Session. Say which, rather than guessing from a screenshot. A Session whose summary says a tool or command was denied had it refused by its settings: `nightjar logbook <id>` prints a `refused: <call>` line under it (the **Refused** field in `nightjar ui`), which names the command `allowedCommands` did not allow.
+When the cause is on the machine, ask for the Case file: `nightjar diagnose <id> --out case-file.md` (or **Copy Case file** on the Feature's page in `nightjar ui`). It holds the Logbook, the last gate report, the refused calls, the end of each failed Session, the faults, the cost, the worktree and the branch against `main`, and the Tracker and pull request. Say so, rather than guessing from a screenshot. `nightjar logbook --session <id> --full` shows one Session whole when the Case file cut it. A Session whose summary says a tool or command was denied had it refused by its settings: the `Refused calls` section names the command `allowedCommands` did not allow.
+
+The general playbook (where each command runs, a refused command, a fault, a Stranded Feature, a stale branch, handing a Feature back) is the `/nightjar:diagnose` skill in `plugin/nightjar/skills/diagnose/SKILL.md`. This page keeps what is about Nightjar's own source.
 
 ## Where each command runs
 
@@ -35,11 +37,7 @@ Sessions run in the sandbox: no network, no port (`src/settings.ts`, ADR 0005). 
 
 ## A Session's command was refused
 
-A Session that says Bash was denied, or that it could not run the specs, had a command refused. Its settings (`src/settings.ts`, `defaultMode: dontAsk`) allow `factory.json`'s `allowedCommands`, the Workflow's own, and git's read commands; everything else is refused with nobody to ask. Find the refused command in the Session's Transcript (`nightjar logbook --session <id>`) and hold it against the list:
-
-- A pattern without `*` matches that exact command: `npm test` refuses `npm test -- src/a.spec.ts`. The fix is a pattern ending in ` *` beside it, and `nightjar doctor` names one for a known test runner.
-- A call chained with `;` or `&&`, or piped into another tool, runs only when every command in it is listed.
-- `CLAUDE.md` or a Ticket naming a command the list refuses is the cause as often as the list: fix whichever is wrong.
+The skill says how to read a refused command. In this repo, `CLAUDE.md` names the commands a Session may run and `factory.json`'s `allowedCommands` lists them (`src/settings.ts`, `defaultMode: dontAsk`); `CLAUDE.md` or a Ticket naming a command the list refuses is the cause as often as the list: fix whichever is wrong.
 
 ## What you can't do from a cloud session
 

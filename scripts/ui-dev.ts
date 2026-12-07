@@ -22,7 +22,7 @@ import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { sweepsReader } from '../src/ui-sweeps.js';
-import { detailFrom, listsFrom } from '../src/ui-tracker.js';
+import { detailFrom, listsFrom, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 
 const SCENARIOS = [
@@ -1495,7 +1495,14 @@ if (scenario === 'sweep') {
 	});
 }
 
-const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
+const page = () =>
+	Promise.resolve({
+		tracker,
+		codeHost,
+		hosts: { tracker, codeHost },
+		person: 'ann',
+		workflows: []
+	});
 const ui = await startUi({
 	root,
 	// a one-shot read takes any free port, beside a dev server on its own
@@ -1504,6 +1511,8 @@ const ui = await startUi({
 	codeHost: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page),
+	// a Feature's Case file reads the same fake Tracker and Code host
+	remote: remoteFrom(page),
 	repos: () => repos,
 	...(sweeps === undefined ? {} : { sweeps })
 });

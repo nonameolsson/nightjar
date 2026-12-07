@@ -4,7 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
+import type { Remote } from './case-file-remote.js';
+import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
+import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
@@ -166,7 +169,6 @@ import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-
 import { doneText, sinceText, tabIcon, tabTitle, windowStart } from './ui-glance.js';
 import { KEY_SCRIPT, keyOf, MAP_SCRIPT, progressRing } from './ui-map.js';
 import { NO_WORKFLOW_MAIN, WORKFLOWS_PATH, workflowMain, workflowsMain } from './ui-workflows.js';
-import type { Env } from './git.js';
 import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
 import { TRANSCRIPT_SCRIPT, transcriptView } from './ui-transcript.js';
 import { sessionWhere, type RunningSession, type SessionWhere } from './session-where.js';
@@ -214,14 +216,16 @@ export interface UiOptions {
 	readonly tracker?: (candidates: readonly ItemId[]) => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
+	// the Tracker and the Code host a Feature's Case file reads, read-only, as `nightjar diagnose` reads them; a read that throws is a Case file whose Tracker and Pull request sections say it could not read. Left out, those sections say the page holds neither.
+	readonly remote?: () => Promise<Remote>;
+	// the environment the Case file's git reads and its home folder come from, and whose secret-named values the Session page hides; the process's own unless a spec passes one
+	readonly env?: Env;
 	// the Code host, read-only (docs/adr/0014): its open pull requests once a minute with the Tracker, for Pull request, and whether one that left that list merged, for Merged; and the Measures' pull states, at most once an hour. Left out, or without `openPulls` or `pullState`, the page knows a pull request only from a Logbook, and the Measures show no Autonomy
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
 	// the Code host of another repo the person's runs build in, by its recorded name, read as `codeHost` is and kept in that repo's .factory/, so its Features on the Fleet read Pull request and Merged; left out, or undefined for a repo, the Fleet knows its pull requests only from its Logbook
 	readonly codeHostOf?: (repo: string) => Promise<CodeHostReader | undefined>;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
-	// the environment whose secret-named values the Session page hides; the machine's own unless a spec passes one
-	readonly env?: Env;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
 	readonly repos?: () => readonly RecordedRepo[];
 	// the person's own limits for the Fleet's Stuck and Costly (their config's `stuckMinutes` and `costlyShare`); left out, 10 minutes and 80%
@@ -3375,14 +3379,26 @@ export function logbookPage(
 	const events = escape(
 		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
 	);
+	// the Case file is made of what Nightjar recorded or is building, so a Feature with neither has none to copy
+	const hasCaseFile = book.items.length > 0 || liveBuild(view, book.feature) !== null;
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		{ events }
+		{ events, pages: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
 	);
 }
+
+// The last part of the path the page serves a Feature's Case file at: the Markdown `nightjar diagnose` prints.
+const CASE_FILE_NAME = 'case-file.md';
+
+const caseFileHref = (feature: string, repo?: string) =>
+	`/features/${encodeURIComponent(feature)}/${CASE_FILE_NAME}${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`;
+
+// The "Copy Case file" button, in the bar so a live page never redraws it, and the line beside it that says the copy happened (read out as it changes).
+const caseFileButton = (href: string) =>
+	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint" role="status"></span>`;
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {
@@ -3602,6 +3618,34 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string) =>
 		logbookMain(readLogbook(at, feature), factoryAt(at), linksOf(at), undefined, tracker?.lists());
+	// A Feature's Case file as `nightjar diagnose` prints it (src/case-file.ts renders both), read from `.factory/` and git and from the Tracker and Code host the page holds; null when nothing is recorded for the Feature. A Tracker or Code host that cannot be reached is no reason to lose the rest: the Case file says "could not read" in its place. `at` is another repo the run builds in, whose Tracker and Code host the page does not hold.
+	const caseFileNow = async (feature: string, at: string | null): Promise<string | null> => {
+		let remote: Remote;
+		if (at !== null) {
+			remote = {
+				kind: 'failed',
+				reason:
+					"the page reads the Tracker and the Code host of the Home repo only, not of the repo this Feature builds in; run `nightjar diagnose` in that repo's checkout"
+			};
+		} else if (o.remote === undefined) {
+			remote = { kind: 'failed', reason: 'this page holds no Tracker or Code host' };
+		} else {
+			try {
+				remote = await o.remote();
+			} catch (fault) {
+				remote = { kind: 'failed', reason: why(fault) };
+			}
+		}
+		const found = await gatherCaseFile({
+			root: at ?? o.root,
+			feature,
+			env: o.env ?? process.env,
+			remote,
+			...(o.alive === undefined ? {} : { alive: o.alive }),
+			...(o.now === undefined ? {} : { now: o.now })
+		});
+		return found === null ? null : renderCaseFile(found);
+	};
 	const send = (res: ServerResponse, panels: string, json = false) =>
 		res.write(`data: ${json ? panels : JSON.stringify(panels)}\n\n`);
 
@@ -3885,14 +3929,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				() => res.destroy()
 			);
 		} else if (req.url?.startsWith('/features/')) {
-			// `<id>` or `<id>/events`; the id is decoded, and reaches a file only through logbookPath, which encodes it again
+			// `<id>`, `<id>/events` or `<id>/case-file.md`; the id is decoded, and reaches a file only through logbookPath, which encodes it again
 			const path = req.url.slice('/features/'.length).split(/[?#]/)[0] ?? '';
 			const [raw = '', events, ...more] = path.split('/');
 			const id = featureId(raw);
+			const wantsCaseFile = events === CASE_FILE_NAME;
 			// `?repo=<name>`: the Logbook of a Build in another repo the run builds in, read from that repo's recorded root
 			const repo = searchOf(req.url).get('repo');
 			const at = repo === null ? null : otherRoot(repo);
-			if (more.length > 0 || (events !== undefined && events !== 'events')) {
+			if (more.length > 0 || (events !== undefined && events !== 'events' && !wantsCaseFile)) {
 				res.writeHead(404).end();
 			} else if (id === null) {
 				res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
@@ -3900,6 +3945,27 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			} else if (repo !== null && at === null) {
 				res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
 				res.end('No such repo in this run\n');
+			} else if (wantsCaseFile) {
+				void caseFileNow(id, at).then(
+					(text) => {
+						if (text === null) {
+							res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+							res.end(
+								req.method === 'HEAD'
+									? undefined
+									: 'Nothing is recorded for this Feature on this machine\n'
+							);
+							return;
+						}
+						res.writeHead(200, {
+							'content-type': 'text/markdown; charset=utf-8',
+							'cache-control': 'no-store',
+							'x-content-type-options': 'nosniff'
+						});
+						res.end(req.method === 'HEAD' ? undefined : text);
+					},
+					() => res.destroy()
+				);
 			} else if (repo !== null && at !== null) {
 				if (events !== undefined) {
 					listen(res, `/features/${id}?repo=${repo}`, () => otherLogbookNow(id, at));
