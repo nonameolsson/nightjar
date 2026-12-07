@@ -297,6 +297,33 @@ describe('nightjar sweep ID', () => {
 			'Use the logger: api'
 		]);
 	});
+
+	it('names the Feature and what it lacks when the Tracker fails on its second Ticket', async () => {
+		world();
+		const id = sweep();
+		// the second write that makes a User Story fails: the first Feature stands with one Ticket of two
+		let stories = 0;
+		const failing = (url: string, init: Parameters<typeof ado.request>[1]) => {
+			if (init.method === 'POST' && /workitems\/\$User%20Story/i.test(url) && ++stories === 2) {
+				ado.failNext(/workitems\/\$User%20Story/i, 500);
+			}
+			return ado.request(url, init);
+		};
+		const code = await runNightjar(['sweep', String(id)], {
+			os: { platform: 'linux', kernel: '' },
+			cwd: m.root,
+			env: m.env,
+			request: failing
+		});
+		expect(code).toBe(1);
+		const [half] = await featuresOf(id);
+		expect(half?.tickets).toHaveLength(1);
+		const line = err.join('\n');
+		expect(line).toContain(`the Feature AB#${String(half?.id)} for app stands half made`);
+		expect(line).toContain('lacks its Tickets: 1 of 2 made');
+		expect(line).toContain('made before it: no Feature');
+		expect(line).toContain(`finish or delete AB#${String(half?.id)}`);
+	});
 });
 
 describe('nightjar sweep refuses', () => {
