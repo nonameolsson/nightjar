@@ -83,6 +83,7 @@ import { watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
 import { branchPushed, openBaseWorktree, openWorktree, worktreesFor } from './worktree.js';
 import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
+import { baseTurns } from './base-turns.js';
 import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
 import { say, why } from './say.js';
 import type { Os } from './sandbox.js';
@@ -340,7 +341,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
-		const based = baseRuns(baseRunsPath(parts.root));
+		const based = baseRuns(baseRunsPath(parts.root), baseTurns());
 		bases.push(based);
 		reports.push(
 			reportBaseRuns(based, {
