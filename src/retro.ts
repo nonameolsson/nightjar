@@ -16,12 +16,14 @@ import {
 import { fileSpend, ledgerPath } from './ledger.js';
 import { isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS } from './measures.js';
+import type { RetroFailure, RetroFindings, RetroRecord } from './prompt.js';
 import {
-	RetroRecordSchema,
-	type RetroFailure,
-	type RetroFindings,
-	type RetroRecord
-} from './prompt.js';
+	recordFile,
+	retroMarker,
+	retrosPath,
+	RETRO_MARKER_LINE,
+	writeRetroRecord
+} from './retro-record.js';
 import { say, why } from './say.js';
 import { runSession } from './session.js';
 import { renderSession } from './session-render.js';
@@ -45,7 +47,6 @@ const TAIL_CHARS = 3000;
 const DAY_MS = 86_400_000;
 
 export const plansPath = (root: string) => join(root, '.factory', 'plans');
-export const retrosPath = (root: string) => join(root, '.factory', 'retros');
 
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
 // A pause and a person's stop are neither, and a Retro never reads another Retro.
@@ -107,34 +108,28 @@ export function retroName(root: string, now: Date): string {
 	}
 }
 
-// The files of a Retro's name, from the repo's root.
+// The file of a Retro's name, from the repo's root; its record's is `recordFile`.
 export const planFile = (name: string) => `.factory/plans/${name}.md`;
-export const recordFile = (name: string) => `.factory/retros/${name}.json`;
 
-// A Retro's record, or null when it is missing or does not parse.
-export function readRetroRecord(root: string, name: string): RetroRecord | null {
-	try {
-		const parsed = RetroRecordSchema.safeParse(
-			JSON.parse(readFileSync(join(root, recordFile(name)), 'utf8'))
-		);
-		return parsed.success ? parsed.data : null;
-	} catch {
-		return null;
-	}
-}
-
-// The Feature file with the For Nightjar text at the end of its body, under its own heading, so readFeatureFile keeps it in the Feature's body; unchanged when the text is empty.
-export function withForNightjar(text: string, forNightjar: string): string {
-	const said = forNightjar.trim();
-	if (said === '') return text;
+// The Feature file with `added` lines at the end of its body, before its first Ticket, so readFeatureFile keeps them in the Feature's body.
+function atEndOfBody(text: string, added: readonly string[]): string {
 	const lines = text.replace(/\r\n/g, '\n').split('\n');
 	const end = firstTicketLine(lines);
 	const head = lines.slice(0, end);
 	while (head.length > 0 && head.at(-1)?.trim() === '') head.pop();
 	const rest = lines.slice(end);
-	return [...head, '', FOR_NIGHTJAR_HEADING, '', said, ...(rest.length > 0 ? ['', ...rest] : [])]
-		.join('\n')
-		.trimEnd();
+	return [...head, '', ...added, ...(rest.length > 0 ? ['', ...rest] : [])].join('\n').trimEnd();
+}
+
+// The Feature file with the For Nightjar text at the end of its body, under its own heading; unchanged when the text is empty.
+export function withForNightjar(text: string, forNightjar: string): string {
+	const said = forNightjar.trim();
+	return said === '' ? text : atEndOfBody(text, [FOR_NIGHTJAR_HEADING, '', said]);
+}
+
+// The Feature file with Retro `name`'s marker at the end of its body, by which `makeFeature` finds the record to put the Feature's id in; a marker already there is replaced.
+export function withRetroMarker(text: string, name: string): string {
+	return atEndOfBody(text.replace(RETRO_MARKER_LINE, ''), [retroMarker(name)]);
 }
 
 // What the Retro found, as its record holds it: each ref mapped to its full id, and each proposal's refs only those the prompt gave.
@@ -174,11 +169,6 @@ function recordOf(o: {
 		forNightjar: findings.forNightjar,
 		...(o.plan === undefined ? {} : { plan: o.plan })
 	};
-}
-
-function writeRecord(root: string, name: string, record: RetroRecord): void {
-	mkdirSync(retrosPath(root), { recursive: true });
-	writeFileSync(join(root, recordFile(name)), `${JSON.stringify(record, null, '\t')}\n`);
 }
 
 // How the Session ended, in the ledger's words.
@@ -282,15 +272,17 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		findings: got.findings
 	};
 	if (got.kind === 'nothing') {
-		writeRecord(d.root, name, recordOf({ ...found, outcome: 'nothing' }));
+		writeRetroRecord(d.root, name, recordOf({ ...found, outcome: 'nothing' }));
 		d.say(`the retro proposes no change: ${got.summary}`);
 		d.say(`recorded what it found in ${recordFile(name)}`);
 		return 0;
 	}
 	const file = planFile(name);
-	writeRecord(d.root, name, recordOf({ ...found, outcome: 'proposed', plan: file }));
+	writeRetroRecord(d.root, name, recordOf({ ...found, outcome: 'proposed', plan: file }));
 	d.say(`recorded what it found in ${recordFile(name)}`);
-	return written(d, withForNightjar(got.featureFile, got.findings.forNightjar), file);
+	// the marker is Nightjar's, not the Session's: it is added to the answer last
+	const text = withRetroMarker(withForNightjar(got.featureFile, got.findings.forNightjar), name);
+	return written(d, text, file);
 }
 
 // Writes the Session's Feature file, checks it as `nightjar create` would, and makes it with --create.
@@ -320,7 +312,7 @@ async function written(d: RetroDeps, text: string, file: string): Promise<number
 	}
 	const { writer, go } = d.create;
 	try {
-		const made = await makeFeature(writer, plan, d.say);
+		const made = await makeFeature(writer, plan, d.say, d.root);
 		const ref = writer.reference(made.feature).text;
 		d.say(
 			`${ref} carries no Signal: assign it to yourself and give it the Go (${go}) to build it.`

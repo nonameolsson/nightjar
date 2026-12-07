@@ -4,18 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RetroOutcome, RetroRequest } from './coding-agent.js';
+import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { RetroRecordSchema, type RetroFindings } from './prompt.js';
-import {
-	failuresIn,
-	isFailure,
-	readRetroRecord,
-	retroName,
-	runRetro,
-	type RetroDeps
-} from './retro.js';
+import { failuresIn, isFailure, retroName, runRetro, type RetroDeps } from './retro.js';
+import { readRetroRecord } from './retro-record.js';
 import type { Entry } from './spend.js';
 
 const NOW = new Date('2026-11-26T12:00:00Z');
@@ -52,6 +47,12 @@ The Sessions could not find the check.
 
 - [ ] CLAUDE.md names the check
 `;
+
+// FILE as the Retro writes it for NOW: Nightjar's marker at the end of the Feature's body
+const FILE_WITH_MARKER = FILE.replace(
+	'The Sessions could not find the check.\n',
+	'The Sessions could not find the check.\n\n<!-- nightjar:retro=retro-2026-11-26 -->\n'
+);
 
 const noFindings: RetroFindings = { evidence: [], proposals: [], forNightjar: '' };
 
@@ -204,7 +205,7 @@ describe('nightjar retro', () => {
 		const { run, spend, said } = retro([entry()]);
 		expect(await run()).toBe(0);
 		const text = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
-		expect(text).toBe(FILE);
+		expect(text).toBe(FILE_WITH_MARKER);
 		expect(readFeatureFile(text).feature.title).toBe('Name the check in CLAUDE.md');
 		expect(said).toContain(
 			'wrote .factory/plans/retro-2026-11-26.md: Name the check in CLAUDE.md, 1 Ticket'
@@ -310,7 +311,7 @@ describe('nightjar retro', () => {
 		const text = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
 		const plan = readFeatureFile(text);
 		expect(plan.feature.body).toBe(
-			`The Sessions could not find the check.\n\n## For Nightjar\n\n${forNightjar}`
+			`The Sessions could not find the check.\n\n## For Nightjar\n\n${forNightjar}\n\n<!-- nightjar:retro=retro-2026-11-26 -->`
 		);
 		expect(plan.tickets.map((t) => t.title)).toEqual(['Name the check in CLAUDE.md']);
 		expect(recordOf('retro-2026-11-26').forNightjar).toBe(forNightjar);
@@ -373,6 +374,31 @@ describe('nightjar retro', () => {
 		);
 	});
 
+	it('with --create, records the Feature’s id in the Retro’s record', async () => {
+		const tracker = new FakeTracker();
+		const { run } = retro([entry()], proposed, {
+			create: { writer: tracker, go: 'factory-go' }
+		});
+		expect(await run()).toBe(0);
+		expect(recordOf('retro-2026-11-26').feature).toBe('1');
+		expect(tracker.items.get('1')?.body).toContain('<!-- nightjar:retro=retro-2026-11-26 -->');
+	});
+
+	it('records no Feature until one is made from the file, and records it when nightjar create makes it later', async () => {
+		expect(await retro([entry()]).run()).toBe(0);
+		expect(recordOf('retro-2026-11-26')).not.toHaveProperty('feature');
+		const text = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
+		const made = await makeFeature(new FakeTracker(), readFeatureFile(text), () => undefined, root);
+		expect(recordOf('retro-2026-11-26').feature).toBe(made.feature);
+	});
+
+	it('adds its own marker, never the Session’s, to the Feature file', async () => {
+		const own = '<!-- nightjar:retro=retro-2020-01-01 -->';
+		const sneaky = FILE.replace('check.\n', `check.\n\n${own}\n`);
+		expect(await retro([entry()], { ...proposed, featureFile: sneaky }).run()).toBe(0);
+		const text = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
+		expect(text).toBe(FILE_WITH_MARKER);
+	});
 	it('writes no Feature file when the Session proposes nothing, only its record with the summary', async () => {
 		const { run, said, spend } = retro([entry()], nothing);
 		expect(await run()).toBe(0);

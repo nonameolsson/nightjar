@@ -827,6 +827,8 @@ Nightjar checks the file as `nightjar create` would and writes it to `.factory/p
 
 Whether it proposes a change or not, the Retro records what it found in `.factory/retros/retro-<date>.json`, of the same name as its Feature file: when it ran, the 30 days it read, its summary, each piece of evidence (its ref, where it came from, its full id, such as the session id of a failure, its time and its category), each proposal with its title, category, severity and the refs it rests on, and the For Nightjar text.
 
+Nightjar, not the Session, ends the Feature file's body with a hidden marker, `<!-- nightjar:retro=retro-<date> -->`, which names the record. When a Feature is made from a file with the marker, by `retro --create` or by `nightjar create .factory/plans/retro-<date>.md` later, Nightjar writes the new Feature's id into that record as `feature`. A record that is missing or unreadable is a warning: the Feature is made all the same, just not linked. A file without the marker is made as any other.
+
 With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $5 and 15 minutes. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
 
 ## Find a bug's cause: `nightjar explore`
