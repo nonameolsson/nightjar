@@ -4,7 +4,7 @@ import type { SessionView } from './logbook-reader.js';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { sessionPage, sessionUpdate } from './ui.js';
 
-// The scripts a followed Session page runs (TRANSCRIPT_SCRIPT in src/ui-transcript.ts, then SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. Each event brings the whole Transcript view again; what the page shows after it is held to what the server draws for all the lines at once.
+// The scripts a followed Session page runs (TRANSCRIPT_SCRIPT.source in src/ui-transcript.ts, then SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. Each event brings the whole Transcript view again; what the page shows after it is held to what the server draws for all the lines at once.
 
 const assistant = (content: object) =>
 	JSON.stringify({ type: 'assistant', message: { content: [content] } });
@@ -56,7 +56,7 @@ function follow(drawn: readonly string[], hash = '') {
 		}
 	}
 	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
-	const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+	const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 	Object.assign(window, { EventSource, Idiomorph: morph });
 	const document = window.document;
 	document.write(sessionPage(session(drawn), undefined, { live: true }));

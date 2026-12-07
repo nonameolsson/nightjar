@@ -1,10 +1,21 @@
 // The scripts `nightjar ui` runs in the browser are TypeScript files under src/browser/, checked against the DOM (each page's tsconfig.<page>.json there names the files that page runs together). The pages inline them: `browserScript` reads one as JavaScript, and `serverValues` writes the server's values a script reads ahead of it.
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import type { Script } from './html.js';
 
-// The one place a Script is made: every script below is code this program wrote or ships, never text from outside.
-const script = (js: string) => js as Script;
+// Code this program wrote, or ships, to run in the page; never text from outside. Only this module makes one, as it exports the type alone, and `scriptElement` in src/html.ts inlines it.
+class Script {
+	// private, so a Script is checked by name: an object that only looks like one is a type error
+	readonly #source: string;
+	constructor(source: string) {
+		this.#source = source;
+	}
+	get source(): string {
+		return this.#source;
+	}
+}
+export type { Script };
+
+const script = (js: string) => new Script(js);
 
 type Transpiler = {
 	transpileModule: (
@@ -42,7 +53,8 @@ export function serverValues(values: Readonly<Record<string, unknown>>): Script 
 }
 
 // Scripts run one after another, as one.
-export const joinScripts = (...parts: readonly Script[]): Script => script(parts.join(''));
+export const joinScripts = (...parts: readonly Script[]): Script =>
+	script(parts.map((p) => p.source).join(''));
 
 // Idiomorph (0BSD, a runtime dependency), which src/browser/morph.ts calls to put a live event's markup into the page by changing only what changed. A page that swaps on a live event inlines it in a script of its own; it defines one global, `Idiomorph`, and touches nothing as it loads.
 export const MORPH_SCRIPT = script(

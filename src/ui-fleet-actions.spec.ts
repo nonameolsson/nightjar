@@ -808,7 +808,7 @@ describe('the Fleet’s page script on a press', () => {
 				return answer();
 			}
 		});
-		runInContext(FLEET_SCRIPT, context);
+		runInContext(FLEET_SCRIPT.source, context);
 		const once = async () => {
 			const target = { closest: (sel: string) => (sel === '[data-faction]' ? button : null) };
 			context['pressed'] = target;

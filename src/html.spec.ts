@@ -83,9 +83,11 @@ describe('scriptElement', () => {
 		);
 	});
 
-	it('takes no text: a string is a type error until the program names it a script', () => {
+	it('takes no text: only src/browser-script.ts makes a Script', () => {
 		const text: string = 'alert(1)';
-		// @ts-expect-error -- a Script is made only by src/browser-script.ts
-		expect(scriptElement(text)).toBe('<script>alert(1)</script>');
+		// never run: the call is here for the type checker, which refuses it
+		// @ts-expect-error -- a string is not a Script
+		const refused = () => scriptElement(text);
+		expect(refused).toBeTypeOf('function');
 	});
 });

@@ -3663,7 +3663,7 @@ describe('nightjar ui audit fixes', () => {
 			}
 		}
 		// happy-dom runs each script in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window as a browser has it
-		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { EventSource, Idiomorph: morph });
 		try {
 			const doc = window.document;
@@ -4205,7 +4205,7 @@ describe('nightjar ui Session page', () => {
 		);
 		// the page's own script, before the Key's, which every page runs last
 		const script = page.split('<script>').at(-2)?.split('</script>')[0] ?? '';
-		expect(script).toBe(TRANSCRIPT_SCRIPT);
+		expect(script).toBe(TRANSCRIPT_SCRIPT.source);
 		expect(() => new Script(script)).not.toThrow();
 		// `#passage-<n>` or `#call-<n>` selects and scrolls to its line; a click or Enter selects one, the arrows, Home and End move through them, Escape comes back
 		expect(script).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
@@ -5227,7 +5227,7 @@ describe('nightjar ui Session page', () => {
 				.map((s) => s.split('</script>')[0] ?? '');
 			// the shell's, the Transcript's script, the follow script, the morph and the Key's
 			expect(scripts).toHaveLength(5);
-			expect(scripts).toContain(MORPH_SCRIPT);
+			expect(scripts).toContain(MORPH_SCRIPT.source);
 			// a view of Tool calls 1 to n, with a fold at Tool call 1
 			const view = (n: number) =>
 				`<details data-key="fold-1"></details>${Array.from({ length: n }, (_, i) => `<a data-at="call-${String(i + 1)}"></a>`).join('')}`;
@@ -5360,7 +5360,8 @@ describe('nightjar ui Session page', () => {
 				}
 			});
 			// the page's Idiomorph would take the place of the stand-in, which morphs into the plain object `head` is here
-			for (const script of scripts) if (script !== MORPH_SCRIPT) runInContext(script, browser);
+			for (const script of scripts)
+				if (script !== MORPH_SCRIPT.source) runInContext(script, browser);
 			const send = (over: object) =>
 				message?.({ data: JSON.stringify({ head: 'H', view: html, done: false, ...over }) });
 			const scroll = (to: number) => {
@@ -6137,9 +6138,9 @@ describe('nightjar ui Logbook page', () => {
 
 	it('runs the Key script on the Board and on a Logbook, so every Key opens on a first visit and keeps the fold after', async () => {
 		seed();
-		expect(drawn()).toContain(`<script>${KEY_SCRIPT}</script>`);
+		expect(drawn()).toContain(`<script>${KEY_SCRIPT.source}</script>`);
 		await open();
-		expect((await get('/')).text).toContain(`<script>${KEY_SCRIPT}</script>`);
+		expect((await get('/')).text).toContain(`<script>${KEY_SCRIPT.source}</script>`);
 	});
 
 	it("ends its Waiting on you line with the Answer the Board's card gives, and gives none to a failed build", async () => {

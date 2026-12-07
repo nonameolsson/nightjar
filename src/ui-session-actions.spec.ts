@@ -541,7 +541,7 @@ describe('the Session page’s script on a press', () => {
 				return answer();
 			}
 		});
-		runInContext(SESSION_ACTIONS_SCRIPT, context);
+		runInContext(SESSION_ACTIONS_SCRIPT.source, context);
 		const once = async () => {
 			context['pressed'] = button;
 			expect(runInContext('sactClick(pressed)', context)).toBe(true);

@@ -370,8 +370,8 @@ describe('the panel script', () => {
 			Idiomorph
 		};
 		// the Board runs the morph's script ahead of the drawer's, which swaps the top in with it
-		runInNewContext(browserScript('morph'), context);
-		runInNewContext(FEATURE_SCRIPT, context);
+		runInNewContext(browserScript('morph').source, context);
+		runInNewContext(FEATURE_SCRIPT.source, context);
 		const fire = (name: string, type: string, e: unknown = {}) => {
 			for (const f of on[`${name}:${type}`] ?? []) f(e);
 		};
@@ -438,9 +438,9 @@ describe('the panel script', () => {
 		const doc = window.document;
 		doc.body.innerHTML = `<main id="panels"><button type="button" data-feature="1">Saved views</button><div data-drawer="1" hidden>${drawer('Ticket 1 of 3')}</div></main><dialog id="feature"><button type="button" data-close>Close</button><div id="feature-top"></div><div id="feature-body"></div></dialog>`;
 		// happy-dom runs each script in a scope of its own, where a browser shares one, so the morph and the drawer run as one script here, with the page's Idiomorph on the window
-		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature' });
-		window.eval(`${browserScript('morph')};${browserScript('feature')}`);
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
 		(doc.querySelector('button[data-feature]') as unknown as { click: () => void }).click();
 		const top = doc.getElementById('feature-top');
 		const answer = top?.querySelector('button.ask') as unknown as {
@@ -473,9 +473,9 @@ describe('the panel script', () => {
 		const fetch = (url: string) =>
 			Promise.resolve({ text: () => Promise.resolve(answers[url.slice(-1)] ?? '') });
 		// as in the spec above, the morph and the drawer run as one script, with the page's Idiomorph on the window
-		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature', fetch });
-		window.eval(`${browserScript('morph')};${browserScript('feature')}`);
+		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
 		const open = (id: string) =>
 			(
 				doc.querySelector(`button[data-feature="${id}"]`) as unknown as { click: () => void }
