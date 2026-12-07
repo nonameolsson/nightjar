@@ -180,6 +180,25 @@ export interface SpentBefore {
 
 const NOTHING_SPENT: SpentBefore = { costUsd: 0, models: [] };
 
+// What a Session had spent by the end of the run whose `result` line this is, as the line says.
+export const spentBy = (line: Record<string, unknown>): SpentBefore => ({
+	costUsd: count(line.total_cost_usd),
+	models: modelsOf(line.modelUsage) ?? []
+});
+
+// The `result` lines of a Transcript's text, in order: one per run of its Session that ended on one.
+export function resultLines(text: string): Record<string, unknown>[] {
+	return text.split('\n').flatMap((raw) => {
+		if (!raw.includes('"result"')) return [];
+		try {
+			const line: unknown = JSON.parse(raw);
+			return isObject(line) && line.type === 'result' ? [line] : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
 // What the Session whose Transcript is at `log` had spent, by the Transcript's last `result` line: nothing when it has none or cannot be read.
 export function spentBefore(log: string): SpentBefore {
 	let text: string;
@@ -188,23 +207,8 @@ export function spentBefore(log: string): SpentBefore {
 	} catch {
 		return NOTHING_SPENT;
 	}
-	const lines = text.split('\n');
-	for (let i = lines.length - 1; i >= 0; i--) {
-		const raw = lines[i] ?? '';
-		if (!raw.includes('"result"')) continue;
-		let line: unknown;
-		try {
-			line = JSON.parse(raw);
-		} catch {
-			continue;
-		}
-		if (!isObject(line) || line.type !== 'result') continue;
-		return {
-			costUsd: count(line.total_cost_usd),
-			models: modelsOf(line.modelUsage) ?? []
-		};
-	}
-	return NOTHING_SPENT;
+	const last = resultLines(text).at(-1);
+	return last === undefined ? NOTHING_SPENT : spentBy(last);
 }
 
 // a count without the float's dust, so a ledger line reads 0.04845, not 0.04845000000000001
@@ -231,7 +235,7 @@ function usedSince(models: readonly ModelUsage[], before: readonly ModelUsage[])
 }
 
 // What this run of the Session spent, by its `result` line. A run that resumes a Session (`before` given) reports in `total_cost_usd` and `modelUsage` the whole Session's spend so far, its earlier runs' too: its own is `model_usage_since_last_result`, where Claude Code gives it, else the whole less what the Session had spent `before`. A total below `before` is the run's own already, from a Claude Code that did not carry the Session's cost over.
-function ownSpend(
+export function ownSpend(
 	line: Record<string, unknown>,
 	before: SpentBefore | undefined
 ): { readonly costUsd: number; readonly models?: readonly ModelUsage[] } {
