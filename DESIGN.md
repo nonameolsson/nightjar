@@ -152,7 +152,7 @@ Rules:
 Elevation:
 - Drawer: --shadow-pop
 Don't:
-- Don't add a banner, a glow, corner brackets, a grid texture or any HUD framing; that look is removed.
+- Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)
 - Don't fill a card with a hue (it stays on Paper inside its washed Mat), set body text in a light hue, or draw a coloured left edge.
 - Don't use uppercase or tracked labels.
 - Don't shadow a card, a Mat or a box; only the modal drawer is lifted.

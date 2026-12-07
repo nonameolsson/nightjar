@@ -6,10 +6,13 @@ import { buildCost } from './build-cost.js';
 import { memorySpend } from './fakes/spend.js';
 import {
 	heldSession,
+	overageOf,
 	runSession,
 	sessionArgs,
 	sessionExists,
+	readingsOf,
 	settle,
+	warningsOf,
 	type SessionRequest,
 	type SessionResult
 } from './session.js';
@@ -255,15 +258,191 @@ describe('settle', () => {
 		).not.toHaveProperty('refused');
 	});
 
-	it('stops on a rejected usage limit, with when it resets', () => {
-		const line = {
-			type: 'rate_limit_event',
-			rate_limit_info: { status: 'rejected', resetsAt: 1793390400 }
-		};
-		expect(settle(line, false)).toEqual({ kind: 'rate-limited', resetsAt: 1793390400 });
+	const limitLine = (info: Record<string, unknown>) => ({
+		type: 'rate_limit_event',
+		rate_limit_info: info
+	});
+
+	it('stops on a rejected usage limit, with its window, its fill and when it resets', () => {
+		const rejected = limitLine({
+			status: 'rejected',
+			resetsAt: 1793390400,
+			rateLimitType: 'five_hour',
+			utilization: 1
+		});
+		expect(settle(rejected, false)).toEqual({
+			kind: 'rate-limited',
+			resetsAt: 1793390400,
+			limit: 'usage',
+			window: 'fiveHour',
+			fill: 100
+		});
+		expect(settle(limitLine({ status: 'allowed' }), false)).toBeNull();
+	});
+
+	it('reads each window of a rejected limit: the five-hour one, the weekly ones, and overage', () => {
+		const windowOf = (rateLimitType: string) =>
+			settle(limitLine({ status: 'rejected', resetsAt: 1793390400, rateLimitType }), false);
+		expect(windowOf('five_hour')).toMatchObject({ limit: 'usage', window: 'fiveHour' });
+		for (const weekly of [
+			'seven_day',
+			'seven_day_opus',
+			'seven_day_sonnet',
+			'seven_day_overage_included'
+		]) {
+			expect(windowOf(weekly)).toMatchObject({ limit: 'usage', window: 'weekly' });
+		}
+		expect(windowOf('overage')).toMatchObject({ limit: 'overage', window: null });
+	});
+
+	it('takes the fill and the reset from the window in unifiedWindows when the event gives none of its own', () => {
+		const line = limitLine({
+			status: 'rejected',
+			rateLimitType: 'seven_day',
+			unifiedWindows: { seven_day: { utilization: 0.97, resetsAt: 1793390400, status: 'rejected' } }
+		});
+		expect(settle(line, false)).toMatchObject({ window: 'weekly', fill: 97, resetsAt: 1793390400 });
+		const listed = limitLine({
+			status: 'rejected',
+			rateLimitType: 'five_hour',
+			unifiedWindows: [{ rateLimitType: 'five_hour', utilization: 0.5, resetsAt: 1793390400 }]
+		});
+		expect(settle(listed, false)).toMatchObject({
+			window: 'fiveHour',
+			fill: 50,
+			resetsAt: 1793390400
+		});
+	});
+
+	it('still stops on a rejected limit that names no window and gives no reset, and says so', () => {
+		expect(settle(limitLine({ status: 'rejected' }), false)).toEqual({
+			kind: 'rate-limited',
+			resetsAt: null,
+			limit: 'usage',
+			window: null,
+			fill: null
+		});
+		// a window it does not know is no window
 		expect(
-			settle({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } }, false)
-		).toBeNull();
+			settle(limitLine({ status: 'rejected', rateLimitType: 'something_new' }), false)
+		).toMatchObject({ window: null });
+	});
+
+	it('does not stop on a warning, which warningsOf reads as the latest reading of its window', () => {
+		const warning = limitLine({
+			status: 'allowed_warning',
+			resetsAt: 1793390400,
+			rateLimitType: 'seven_day',
+			utilization: 0.91
+		});
+		expect(settle(warning, false)).toBeNull();
+		expect(warningsOf(warning)).toEqual([{ window: 'weekly', fill: 91, resetsAt: 1793390400 }]);
+		expect(warningsOf(limitLine({ status: 'allowed' }))).toEqual([]);
+		expect(warningsOf(limitLine({ status: 'rejected', rateLimitType: 'five_hour' }))).toEqual([]);
+		expect(warningsOf({ type: 'result' })).toEqual([]);
+	});
+
+	it('reads the warning of another window that unifiedWindows marks, while the event names the five-hour one', () => {
+		const line = limitLine({
+			status: 'allowed',
+			rateLimitType: 'five_hour',
+			utilization: 0.3,
+			unifiedWindows: {
+				five_hour: { utilization: 0.3, resetsAt: 1793390400, status: 'allowed' },
+				seven_day: { utilization: 0.88, resetsAt: 1793800000, status: 'allowed_warning' }
+			}
+		});
+		expect(warningsOf(line)).toEqual([{ window: 'weekly', fill: 88, resetsAt: 1793800000 }]);
+	});
+
+	it("reads a window's fill from any limit event that is no rejection, for the Usage reserve", () => {
+		const reading = { window: 'fiveHour', fill: 62, resetsAt: 1793390400 };
+		const info = { resetsAt: 1793390400, rateLimitType: 'five_hour', utilization: 0.62 };
+		expect(readingsOf(limitLine({ status: 'allowed', ...info }))).toEqual([reading]);
+		expect(readingsOf(limitLine({ status: 'allowed_warning', ...info }))).toEqual([reading]);
+		// a window of an `allowed` event is read from `unifiedWindows` when the event gives no fill of its own
+		expect(
+			readingsOf(
+				limitLine({
+					status: 'allowed',
+					rateLimitType: 'seven_day',
+					unifiedWindows: { seven_day: { utilization: 0.4, resetsAt: 1793390400 } }
+				})
+			)
+		).toEqual([{ window: 'weekly', fill: 40, resetsAt: 1793390400 }]);
+		// a rejection stops the Session as it is, and an event with no window or no fill gives nothing to hold a reserve to
+		expect(readingsOf(limitLine({ status: 'rejected', ...info }))).toEqual([]);
+		expect(readingsOf(limitLine({ status: 'allowed' }))).toEqual([]);
+		expect(readingsOf(limitLine({ status: 'allowed', rateLimitType: 'five_hour' }))).toEqual([]);
+		expect(
+			readingsOf(limitLine({ status: 'allowed', rateLimitType: 'overage', utilization: 0.9 }))
+		).toEqual([]);
+		expect(readingsOf({ type: 'result' })).toEqual([]);
+	});
+
+	it('reads every other window unifiedWindows gives a fill of, so a weekly window past the reserve is seen while the events name the five-hour one', () => {
+		const line = limitLine({
+			status: 'allowed',
+			rateLimitType: 'five_hour',
+			utilization: 0.3,
+			resetsAt: 1793390400,
+			unifiedWindows: [
+				{ rateLimitType: 'five_hour', utilization: 0.3, resetsAt: 1793390400 },
+				{ rateLimitType: 'seven_day', utilization: 0.85, resetsAt: 1793800000 },
+				// the fullest weekly window counts
+				{ rateLimitType: 'seven_day_opus', utilization: 0.6, resetsAt: 1793800000 },
+				// an entry with no fill, or a window not known, gives nothing
+				{ rateLimitType: 'seven_day_sonnet' },
+				{ rateLimitType: 'something_new', utilization: 0.99 }
+			]
+		});
+		expect(readingsOf(line)).toEqual([
+			{ window: 'fiveHour', fill: 30, resetsAt: 1793390400 },
+			{ window: 'weekly', fill: 85, resetsAt: 1793800000 }
+		]);
+	});
+
+	it('stops on a limit event that moves the login into paid overage, as the overage limit, unless the person allows overage', () => {
+		const five = { rateLimitType: 'five_hour', resetsAt: 1793390400, utilization: 1 };
+		const using = limitLine({ status: 'allowed', isUsingOverage: true, ...five });
+		expect(settle(using, false)).toEqual({
+			kind: 'rate-limited',
+			resetsAt: 1793390400,
+			limit: 'overage',
+			window: 'fiveHour',
+			fill: 100
+		});
+		expect(settle(using, false, undefined, false)).toMatchObject({
+			kind: 'rate-limited',
+			limit: 'overage'
+		});
+		expect(settle(using, false, undefined, true)).toBeNull();
+		// a refused window the plan lets go on into overage is the same move, not a plain usage limit
+		const refused = limitLine({ status: 'rejected', overageStatus: 'allowed', ...five });
+		expect(settle(refused, false)).toMatchObject({ kind: 'rate-limited', limit: 'overage' });
+		expect(settle(refused, false, undefined, true)).toBeNull();
+		// the paid overage itself refused is the end of it, whatever the person allows
+		const spent = limitLine({ status: 'rejected', rateLimitType: 'overage', resetsAt: 1793390400 });
+		expect(settle(spent, false, undefined, true)).toMatchObject({
+			kind: 'rate-limited',
+			limit: 'overage',
+			overageUsedUp: true
+		});
+		// a move into overage is not used up: useOverage would let it go on
+		expect(settle(using, false)).not.toHaveProperty('overageUsedUp');
+	});
+
+	it('reads the limit events that say the login moves into paid overage', () => {
+		const using = limitLine({
+			status: 'allowed',
+			isUsingOverage: true,
+			rateLimitType: 'seven_day',
+			utilization: 1,
+			resetsAt: 1793390400
+		});
+		expect(overageOf(using)).toEqual({ window: 'weekly', fill: 100, resetsAt: 1793390400 });
+		expect(overageOf(limitLine({ status: 'allowed', rateLimitType: 'five_hour' }))).toBeNull();
+		expect(overageOf({ type: 'result' })).toBeNull();
 	});
 
 	it('settles as signed out on an answer the API refused for its login', () => {
@@ -510,6 +689,85 @@ describe('runSession', () => {
 		expect(stopped).toMatchObject({ kind: 'stopped', effort: 'low' });
 	});
 
+	it("hands each window reading of the Session's limit events to onReading, and a warning to onLimit as well", async () => {
+		const five = { rateLimitType: 'five_hour', resetsAt: 1793390400 };
+		const event = (info: Record<string, unknown>) => ({
+			type: 'rate_limit_event',
+			rate_limit_info: info
+		});
+		const command = fake([
+			init(),
+			event({ status: 'allowed', utilization: 0.5, ...five }),
+			event({ status: 'allowed_warning', utilization: 0.91, ...five }),
+			event({ status: 'allowed' }),
+			result()
+		]);
+		const readings: unknown[] = [];
+		const warnings: unknown[] = [];
+		const got = await runSession(
+			request({
+				cwd: dir,
+				log: join(dir, 'run.jsonl'),
+				onReading: (r) => readings.push(r),
+				onLimit: (r) => warnings.push(r)
+			}),
+			command
+		);
+		expect(got.kind).toBe('done');
+		expect(readings).toEqual([
+			{ window: 'fiveHour', fill: 50, resetsAt: 1793390400 },
+			{ window: 'fiveHour', fill: 91, resetsAt: 1793390400 }
+		]);
+		expect(warnings).toEqual([{ window: 'fiveHour', fill: 91, resetsAt: 1793390400 }]);
+	});
+
+	describe('a limit event that moves the login into paid overage', () => {
+		const using = {
+			type: 'rate_limit_event',
+			rate_limit_info: {
+				status: 'allowed',
+				isUsingOverage: true,
+				rateLimitType: 'five_hour',
+				utilization: 1,
+				resetsAt: 1793390400
+			}
+		};
+
+		it('ends the Session as the overage limit, with its reset, unless useOverage lets it go on', async () => {
+			const command = fake([init(), using, result()], 5);
+			const told: unknown[] = [];
+			const got = await runSession(
+				request({ cwd: dir, log: join(dir, 'run.jsonl'), onOverage: (r) => told.push(r) }),
+				command
+			);
+			expect(got).toEqual({
+				kind: 'rate-limited',
+				resetsAt: 1793390400,
+				limit: 'overage',
+				window: 'fiveHour',
+				fill: 100,
+				sessionId: '11111111-2222-4333-8444-555555555555'
+			});
+			// nothing is spent past the plan, so nothing is said of spending
+			expect(told).toEqual([]);
+		});
+
+		it('goes on with useOverage, and tells onOverage each reading of spending past the plan', async () => {
+			const command = fake([init(), using, result()]);
+			const told: unknown[] = [];
+			const got = await runSession(
+				request({
+					cwd: dir,
+					log: join(dir, 'run.jsonl'),
+					useOverage: true,
+					onOverage: (r) => told.push(r)
+				}),
+				command
+			);
+			expect(got.kind).toBe('done');
+			expect(told).toEqual([{ window: 'fiveHour', fill: 100, resetsAt: 1793390400 }]);
+		});
+	});
 	// Claude Code reports a resumed Session's whole cost so far in its result line; the ledger must hold each dollar once.
 	it.each([
 		['says what each run used since the last result', (run: (typeof runs)[number]) => run],

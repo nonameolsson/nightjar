@@ -61,6 +61,7 @@ import {
 	type FleetRepo
 } from './ui-fleet.js';
 import { copyCommandForSession } from './session-copy.js';
+import { bannersOf, type RunBanner } from './run-banner.js';
 import { NO_WEEK } from './last-week.js';
 import {
 	pidAlive,
@@ -218,7 +219,7 @@ export interface UiOptions {
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Tracker and the Code host a Feature's Case file reads, read-only, as `nightjar diagnose` reads them; a read that throws is a Case file whose Tracker and Pull request sections say it could not read. Left out, those sections say the page holds neither.
 	readonly remote?: () => Promise<Remote>;
-	// the environment the Case file's git reads and its home folder come from, and whose secret-named values the Session page hides; the process's own unless a spec passes one
+	// the environment the Case file's git reads and its home folder come from, whose secret-named values the Session page hides, and that names the Claude login whose Pause the core reads for the banner; the process's own unless a spec passes one
 	readonly env?: Env;
 	// the Code host, read-only (docs/adr/0014): its open pull requests once a minute with the Tracker, for Pull request, and whether one that left that list merged, for Merged; and the Measures' pull states, at most once an hour. Left out, or without `openPulls` or `pullState`, the page knows a pull request only from a Logbook, and the Measures show no Autonomy
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
@@ -2175,23 +2176,13 @@ function todayDone(all: Features, links: Links): Html {
 	]);
 }
 
-// What the run is doing, in words, where Running has no card to say it: off, stopped, paused, or waiting for its next poll
+// What the run is doing, in words, where Running has no card to say it: off, stopped, or waiting for its next poll. A Pause is said once, in the banner at the top of Today.
 function runSaid(view: FactoryView, builds: number): Html {
 	const state = runState(view);
 	// how to start it again is the run header's to say, on every view
 	if (state === 'off') return html`<p class="said">Nightjar is off, so nothing is being built.</p>`;
 	if (state === 'stopped')
 		return html`<p class="said">Nightjar stopped, so nothing is being built.</p>`;
-	const pause = pauseOf(view);
-	if (pause !== null) {
-		// a Pause on the Daily limit looks again at `until` but goes on only tomorrow, as the run header says
-		const until =
-			pause.until === null || heldBy(view) === 'dailyLimit'
-				? html``
-				: html` until <time datetime="${escape(pause.until)}">${escape(clock(pause.until))}</time>`;
-		const then = builds > 0 ? 'the builds in flight finish, and' : '';
-		return html`<p class="said">Paused${until}: ${escape(pause.why)}. ${then === '' ? html`No` : html`${then} no`} new build starts.</p>`;
-	}
 	if (builds > 0) return html``;
 	const doing = view.status?.doing;
 	const poll =
@@ -2228,9 +2219,31 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 	]);
 }
 
-// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running).
-function today(view: FactoryView, all: Features, lists: Lists, links: Links): Html {
-	return html`<div class="today">${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
+// The heading of a notice: a Pause, the run already spending past its plan, or a window nearly full.
+const noticeName = (b: RunBanner): 'Paused' | 'Past your plan' | 'Nearly at a limit' => {
+	if (b.kind === 'pause') return 'Paused';
+	return b.overage === true ? 'Past your plan' : 'Nearly at a limit';
+};
+
+// What the run says before anything else, as the core says it (`runBanners`): a Pause, and the warning of a window that is nearly full or of spending past the plan, quieter. The page works out nothing of them. None while nothing is paused and no warning stands.
+function todayBanners(banners: readonly RunBanner[]): Html {
+	return joinHtml(
+		banners.map((b) => {
+			const name = noticeName(b);
+			return html`<section class="notice" data-notice="${b.kind}" aria-label="${name}"><i class="notice-bar"></i><p><b>${name}.</b> ${escape(b.text)}</p></section>`;
+		})
+	);
+}
+
+// Today, the landing view: what a person who comes back asks, in order. Does anything need me (Your move), what got done since I left (Done), and is it still going (Running). The run's Pause and warnings come first, above Your move.
+function today(
+	view: FactoryView,
+	all: Features,
+	lists: Lists,
+	links: Links,
+	banners: readonly RunBanner[]
+): Html {
+	return html`<div class="today">${todayBanners(banners)}${todayYours(all, lists, links)}${todayDone(all, links)}${todayRunning(view, all, lists, links)}</div>`;
 }
 
 // Merged's count; none while the Code host cannot say which pull requests merged, or has not been read
@@ -2621,7 +2634,7 @@ export function renderPanels(
 			header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 			cards(view, all, lists),
 			MAIN,
-			today(view, all, lists, links),
+			today(view, all, lists, links, bannersOf(view, fleet.now)),
 			board(view, all, lists, links),
 			table(all, lists, links),
 			html`<div class="overview">${overview}</div>`,
@@ -3494,7 +3507,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	const factoryNow = () =>
 		readFactory(o.root, {
 			...(o.alive === undefined ? {} : { alive: o.alive }),
-			...(o.now === undefined ? {} : { now: o.now })
+			...(o.now === undefined ? {} : { now: o.now }),
+			...(o.env === undefined ? {} : { env: o.env })
 		});
 	// The Tracker is read on open and once a minute, never on a file change; each read pushes the panels when they changed.
 	const read = o.tracker;
@@ -4083,7 +4097,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	});
 
 	// The file change brings the event; the slow look also catches what no file says, a run whose process died. The watch is the one `watchRun` uses.
-	const watcher = watchFactory(o.root, refresh);
+	const watcher = watchFactory(o.root, refresh, o.env);
 
 	return new Promise((done, fail) => {
 		// a port that is taken leaves nothing running behind it

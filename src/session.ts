@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Env } from './git.js';
+import { limitEvent, type LimitReading, type PauseWindow, type WindowReading } from './limit.js';
 import { call } from './session-render.js';
 import { withoutSecrets } from './say.js';
 import type { Spend } from './spend.js';
@@ -32,6 +33,14 @@ export interface SessionRequest {
 	readonly env: Env;
 	// a person's stop: the session and everything it started end at once
 	readonly signal?: AbortSignal;
+	// called with each `allowed_warning` limit event the Session reads, the latest reading of a window
+	readonly onLimit?: (reading: LimitReading) => void;
+	// called with the reading of each usage window a Session reads in any limit event that is not a rejection and gives the window and its fill: the latest reading the Usage reserve is held to
+	readonly onReading?: (reading: LimitReading) => void;
+	// the person's `useOverage`: true lets the Session go on into paid overage, past the plan; else it ends the moment a limit event says it has moved into overage, as the usage limit ends it
+	readonly useOverage?: boolean;
+	// called with the reading of each limit event that says the Session spends past the plan, when `useOverage` lets it
+	readonly onOverage?: (reading: LimitReading) => void;
 }
 
 // Why a Session failed: `passing` may go away on its own, `budget` is its budget or time limit, `lasting` is anything else.
@@ -59,7 +68,17 @@ export type Settled =
 			readonly failure: Failure;
 	  }
 	| { readonly kind: 'api-key' }
-	| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
+	// the limit rejected it: which, the window and its fill where the event said, and when it resets (epoch seconds) where it said; `reserve` is the Usage reserve held, where the Session never started because the person's reserve was reached
+	| {
+			readonly kind: 'rate-limited';
+			readonly resetsAt: number | null;
+			readonly limit: 'usage' | 'overage' | 'reserve';
+			readonly window: PauseWindow | null;
+			readonly fill: number | null;
+			readonly reserve?: number;
+			// true where paid overage itself is used up or refused (a rejected `rateLimitType` `overage`), which `useOverage` cannot go past
+			readonly overageUsedUp?: true;
+	  }
 	// Claude Code's login failed to authenticate: expired, signed out, or a token the API refused
 	| { readonly kind: 'signed-out' }
 	// it never started: the day's spend reached the limit while it waited for room beside the Sessions running in other Slots, or a person stopped the run
@@ -288,19 +307,35 @@ const endedWith = (subtype: unknown): string =>
 		? `it ended with ${subtype}`
 		: NO_REASON;
 
-// What one stream-json line settles, or null while the session goes on. `before`, for a run that resumes a Session: what the Session had spent until then, which its `result` line counts again.
-export function settle(line: unknown, allowApiKey: boolean, before?: SpentBefore): Settled | null {
+// What one stream-json line settles, or null while the session goes on. `before`, for a run that resumes a Session: what the Session had spent until then, which its `result` line counts again. `useOverage`: the person allows paid overage.
+export function settle(
+	line: unknown,
+	allowApiKey: boolean,
+	before?: SpentBefore,
+	useOverage = false
+): Settled | null {
 	if (!isObject(line)) return null;
 	// a key in use bills per token, beside the person's plan, unless --use-api-key chose it
 	if (line.type === 'system' && line.subtype === 'init') {
 		return !allowApiKey && line.apiKeySource !== 'none' ? { kind: 'api-key' } : null;
 	}
 	if (line.type === 'rate_limit_event') {
-		const info = line.rate_limit_info;
-		if (!isObject(info) || info.status !== 'rejected') return null;
+		const event = limitEvent(line.rate_limit_info);
+		if (event === null) return null;
+		const { resetsAt, window, fill } = event.reading;
+		// a Session that moves past the plan into paid overage ends as the usage limit ends it, unless the person allows overage: the work it has is kept and goes on after the reset
+		if (event.intoOverage) {
+			return useOverage ? null : { kind: 'rate-limited', resetsAt, limit: 'overage', window, fill };
+		}
+		if (event.status !== 'rejected') return null;
 		return {
 			kind: 'rate-limited',
-			resetsAt: typeof info.resetsAt === 'number' ? info.resetsAt : null
+			resetsAt,
+			limit: event.limit,
+			window,
+			fill,
+			// a refusal of paid overage itself: nothing is left past the plan, whatever the person allows
+			...(event.limit === 'overage' ? { overageUsedUp: true as const } : {})
 		};
 	}
 	// the API refused the login; a retry (`api_retry`) of the call may yet go through, this answer is the last
@@ -339,6 +374,39 @@ export function settle(line: unknown, allowApiKey: boolean, before?: SpentBefore
 		};
 	}
 	return { kind: 'done', costUsd, ...facts, output: line.structured_output };
+}
+
+// A window's reading from `unifiedWindows` without the entry's own status, as the event's own reading is.
+const bare = ({ window, fill, resetsAt }: WindowReading): LimitReading => ({
+	window,
+	fill,
+	resetsAt
+});
+
+// The readings of the usage windows a limit event warns of, how full each is before it rejects: the event's own when it is an `allowed_warning`, and each other window `unifiedWindows` marks `allowed_warning`. None for any other line.
+export function warningsOf(line: unknown): LimitReading[] {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return [];
+	const event = limitEvent(line.rate_limit_info);
+	if (event === null) return [];
+	const own = event.status === 'allowed_warning' && event.limit === 'usage' ? [event.reading] : [];
+	return [...own, ...event.windows.filter((w) => w.status === 'allowed_warning').map(bare)];
+}
+
+// The readings of the usage windows in any limit event but a rejection, which already stops the Session: the window the event is about, and every other window `unifiedWindows` gives a fill of, so the Usage reserve is held to each. None for any other line; a window with no name or no fill gives nothing.
+export function readingsOf(line: unknown): LimitReading[] {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return [];
+	const event = limitEvent(line.rate_limit_info);
+	if (event === null || event.status === 'rejected') return [];
+	const { window, fill } = event.reading;
+	const own = event.limit === 'usage' && window !== null && fill !== null ? [event.reading] : [];
+	return [...own, ...event.windows.map(bare)];
+}
+
+// The reading of a limit event that says the login moves into paid overage, past the plan; null for any other line.
+export function overageOf(line: unknown): LimitReading | null {
+	if (!isObject(line) || line.type !== 'rate_limit_event') return null;
+	const event = limitEvent(line.rate_limit_info);
+	return event?.intoOverage === true ? event.reading : null;
 }
 
 const TAIL = 2000;
@@ -422,7 +490,13 @@ export function runSession(req: SessionRequest, command = 'claude'): Promise<Ses
 			} catch {
 				return;
 			}
-			const now = settle(line, req.allowApiKey, before);
+			for (const warned of warningsOf(line)) req.onLimit?.(warned);
+			for (const read of readingsOf(line)) req.onReading?.(read);
+			if (req.useOverage === true) {
+				const over = overageOf(line);
+				if (over !== null) req.onOverage?.(over);
+			}
+			const now = settle(line, req.allowApiKey, before, req.useOverage === true);
 			if (now === null) return;
 			// the result is not always the last line, so a session that settled is let finish
 			if (now.kind === 'done' || now.kind === 'stopped') settled = now;

@@ -23,8 +23,10 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
+import { pauseWords } from './limit.js';
 import {
 	AXIS_NAMES,
+	CUT_PROMPT,
 	EXPLORE_SCHEMA,
 	JUDGE_SCHEMA,
 	RETRO_SCHEMA,
@@ -141,6 +143,20 @@ describe('a build', () => {
 			fakeSession(done({ outcome: 'built', summary: 'Built it' })).session
 		).build(buildRequest());
 		expect(none).not.toHaveProperty('models');
+	});
+
+	it('resumes a Session the usage limit cut off, saying only to go on, under the build’s settings, schema and budget', async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		const got = await codingAgent(SETUP, session).build({ ...buildRequest(), cut: 'cut-1' });
+		const req = sent[0];
+		expect(req?.resume).toBe('cut-1');
+		expect(req?.sessionId).toBe('cut-1');
+		expect(req?.prompt).toBe(CUT_PROMPT);
+		expect(req?.log).toBe('/repo/.factory/logs/cut-1.jsonl');
+		expect(req?.tools).toEqual(BUILD_TOOLS);
+		expect(req?.budgetUsd).toBe(15);
+		expect(sessionArgs(req as SessionRequest)).toContain('--resume');
+		expect(got).toMatchObject({ kind: 'built', summary: 'Built it', sessionId: 'cut-1' });
 	});
 
 	it('starts a new Session in the worktree on the Ticket, with the build tools and settings', async () => {
@@ -1762,33 +1778,106 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 	});
 
-	it('pauses on the usage limit, with when it resets', async () => {
-		expect(await ended({ kind: 'rate-limited', resetsAt: 1793390400 })).toEqual({
+	// three hours before the reset these specs give
+	const NOW = new Date('2026-10-30T17:00:00.000Z');
+	const clocked: AgentSetup = { ...SETUP, now: () => NOW };
+
+	it('pauses on the usage limit, with its limit, window, fill and when it resets, in the limit words', async () => {
+		const limit = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+		const settled: Settled = { kind: 'rate-limited', resetsAt: 1793390400, ...limit };
+		expect(await ended(settled, clocked)).toEqual({
 			kind: 'paused',
-			why: "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z",
+			why: pauseWords({ ...limit, reset: '2026-10-30T20:00:00.000Z', work: null }, NOW),
 			resetsAt: 1793390400,
+			limit,
 			sessionId,
 			costUsd: 0
 		});
 	});
 
-	it('pauses on a Session the day had no room for beside the other Slots', async () => {
+	it('pauses on a Session that moved into paid overage, in words that say going on would spend past the plan', async () => {
+		const limit = { limit: 'overage', window: 'fiveHour', fill: 100 } as const;
+		const settled: Settled = { kind: 'rate-limited', resetsAt: 1793390400, ...limit };
+		const paused = await ended(settled, clocked);
+		expect(paused).toEqual({
+			kind: 'paused',
+			why: pauseWords({ ...limit, reset: '2026-10-30T20:00:00.000Z', work: null }, NOW),
+			resetsAt: 1793390400,
+			limit,
+			sessionId,
+			costUsd: 0
+		});
+		expect(paused).toHaveProperty(
+			'why',
+			expect.stringContaining('would spend past your plan into paid overage')
+		);
+	});
+
+	it('pauses on paid overage that is itself used up, carrying that in the facts, in words that do not offer useOverage', async () => {
+		const limit = { limit: 'overage', window: null, fill: null, overageUsedUp: true } as const;
+		const settled: Settled = { kind: 'rate-limited', resetsAt: 1793390400, ...limit };
+		const paused = await ended(settled, clocked);
+		expect(paused).toEqual({
+			kind: 'paused',
+			why: pauseWords({ ...limit, reset: '2026-10-30T20:00:00.000Z', work: null }, NOW),
+			resetsAt: 1793390400,
+			limit,
+			sessionId,
+			costUsd: 0
+		});
+		expect(paused).toHaveProperty('why', expect.stringContaining('useOverage cannot change that'));
+		expect(paused).toHaveProperty('why', expect.not.stringContaining('set useOverage to true'));
+	});
+
+	it("pauses on the person's Usage reserve a Session was refused for, naming the reserve in the words and the limit facts", async () => {
+		const limit = { limit: 'reserve', window: 'weekly', fill: 82, reserve: 20 } as const;
+		const settled: Settled = { kind: 'rate-limited', resetsAt: 1793390400, ...limit };
+		const paused = await ended(settled, clocked);
+		expect(paused).toEqual({
+			kind: 'paused',
+			why: pauseWords({ ...limit, reset: '2026-10-30T20:00:00.000Z', work: null }, NOW),
+			resetsAt: 1793390400,
+			limit,
+			sessionId,
+			costUsd: 0
+		});
+		expect(paused).toHaveProperty(
+			'why',
+			expect.stringContaining('Your weekly usage is at 82%, you keep 20%')
+		);
+	});
+
+	it('pauses on a Session the day had no room for beside the other Slots, as the daily limit', async () => {
 		const why = 'the day is full';
 		expect(await ended({ kind: 'day-over', why })).toEqual({
 			kind: 'paused',
 			why,
+			limit: { limit: 'daily', window: null, fill: null },
 			sessionId,
 			costUsd: 0
 		});
 	});
 
-	it('pauses on the usage limit when no reset time is known', async () => {
-		expect(await ended({ kind: 'rate-limited', resetsAt: null })).toEqual({
+	it('pauses on the usage limit when no reset time or window is known, and says what it does not know', async () => {
+		const settled: Settled = {
+			kind: 'rate-limited',
+			resetsAt: null,
+			limit: 'usage',
+			window: null,
+			fill: null
+		};
+		const paused = await ended(settled, clocked);
+		expect(paused).toMatchObject({
 			kind: 'paused',
-			why: "the plan's usage limit was reached",
+			limit: { limit: 'usage', window: null, fill: null },
 			sessionId,
 			costUsd: 0
 		});
+		expect(paused).not.toHaveProperty('resetsAt');
+		expect(paused).toHaveProperty(
+			'why',
+			pauseWords({ limit: 'usage', window: null, fill: null, reset: null, work: null }, NOW)
+		);
 	});
 
 	it('pauses on a Session that would bill an API key', async () => {

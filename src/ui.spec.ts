@@ -13,6 +13,7 @@ import { createContext, runInContext, runInNewContext, Script } from 'node:vm';
 import { Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
@@ -40,6 +41,8 @@ import {
 } from './ui-tracker.js';
 import { Idiomorph } from './fakes/browser.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 let root: string;
 let ui: Ui | null;
 beforeEach(() => {
@@ -2799,9 +2802,10 @@ describe('nightjar ui page, more', () => {
 		);
 		// the time it looks again is not when it goes on, so neither the header nor Running names it
 		expect(head).not.toContain('until <time');
-		expect(page).toContain(
-			'<p class="said">Paused: the day is over $8.00. No new build starts.</p>'
-		);
+		// Running does not repeat the Pause: the notice at the top of Today says it
+		expect(page).not.toContain('<p class="said">Paused');
+		expect(page).toContain('<section class="notice" data-notice="pause" aria-label="Paused">');
+		expect(page).toContain('the day is over $8.00');
 	});
 
 	describe('review fixes', () => {

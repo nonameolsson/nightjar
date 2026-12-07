@@ -7,6 +7,7 @@ import {
 	handedOver,
 	letGo,
 	noteTickets,
+	pauseDetail,
 	payOwedWrites,
 	payRateLimit,
 	rateLimitPause,
@@ -23,6 +24,8 @@ import type { ExploreEnd } from './explore.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
+import { noResetWaitMs, pauseWords } from './limit.js';
+import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
@@ -57,7 +60,7 @@ import type { PortLease } from './ports.js';
 import { DEFAULT_POLL_SECONDS } from './person-config.js';
 
 export const POLL_MS = DEFAULT_POLL_SECONDS * 1000;
-// how long --watch waits after a pause (the daily limit, the plan's usage limit) before it looks again
+// how long --watch waits after a pause that gave no reset time before it looks again; the daily limit's and a usage limit that said when it resets wait until then
 export const PAUSE_MS = 30 * 60_000;
 // how long the first Rate limit with no reset time of its own pauses the run; each such one after it doubles, up to PAUSE_MS
 export const BACKOFF_MS = 60_000;
@@ -135,6 +138,8 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// the Claude login's Pause (docs/adr/0019), shared by every run on the login: a Pause on a limit that is the login's is stored here when a Session reaches it, and a run that finds one still ahead takes no work until it passes
+	readonly login?: LoginPauses;
 	// --watch only: one Exploration of the issue `id` (docs/adr/0033), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
 	readonly explore?: (id: ItemId, say: Say, portEnv?: PortEnv) => Promise<ExploreEnd>;
 	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
@@ -145,6 +150,48 @@ export interface QueueDeps {
 	readonly lastPid?: number | null;
 	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
 	readonly branchPushed?: (branch: string) => Promise<boolean>;
+}
+
+// A Pause the login's store holds, as the run takes it on: its words, its limit and the reset it gave.
+function pauseOfLogin(stored: LoginPause, now: Date): Pause {
+	return {
+		why: pauseWords(loginPauseData(stored), now),
+		...(stored.reset === null ? {} : { resetsAt: Date.parse(stored.reset) / 1000 }),
+		limit: {
+			limit: stored.limit,
+			window: stored.window,
+			fill: stored.fill,
+			...(stored.reserve === undefined ? {} : { reserve: stored.reserve }),
+			...(stored.overageUsedUp === true ? { overageUsedUp: true } : {})
+		}
+	};
+}
+
+// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A store that fails is said and the run goes on.
+export function rememberPause(
+	login: LoginPauses | undefined,
+	paused: Pause,
+	now: Date,
+	say: Say
+): void {
+	if (login === undefined) return;
+	const stored = loginPauseOf(paused, now, PAUSE_MS);
+	if (stored === null) return;
+	try {
+		login.write(stored, now);
+	} catch (error) {
+		say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
+	}
+}
+
+// What a run says and does on starting, or on looking for work, when the login holds a Pause still ahead: its words, the Pause itself, and how long it waits. Null when the login holds none.
+export function loginHold(
+	login: LoginPauses | undefined,
+	now: Date
+): { readonly pause: Pause; readonly waitMs: number } | null {
+	const stored = login?.read(now) ?? null;
+	if (stored === null) return null;
+	return { pause: pauseOfLogin(stored, now), waitMs: Date.parse(stored.until) - now.getTime() };
 }
 
 export interface PublishPass {
@@ -603,19 +650,26 @@ interface Backoff {
 // Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time, or one already past, backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
 async function waitOutPause(
 	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal'>,
-	{ why: reason, resetsAt, rateLimit }: Pause,
-	backoff: Backoff
+	paused: Pause,
+	backoff: Backoff,
+	waitMs?: number
 ): Promise<string> {
+	const { why: reason, resetsAt, rateLimit } = paused;
 	const now = deps.now().getTime();
 	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
-	let ms = reset > 0 ? reset : PAUSE_MS;
+	let ms = waitMs ?? (reset > 0 ? reset : noResetWaitMs(paused.limit, PAUSE_MS));
 	// a reset already behind the clock means the quota is likely back: back off, so a stale reset or a skewed clock cannot loop
 	if (rateLimit === true && (resetsAt === undefined || reset <= 0)) {
 		ms = Math.min(backoff.ms, PAUSE_MS);
 		backoff.ms = Math.min(backoff.ms * 2, PAUSE_MS);
 	}
 	const until = new Date(now + ms);
-	deps.status.doing({ kind: 'paused', why: reason, until: until.toISOString() });
+	deps.status.doing({
+		kind: 'paused',
+		why: reason,
+		until: until.toISOString(),
+		...pauseDetail(paused)
+	});
 	if (rateLimit === true) deps.say(`paused until ${clock(until)}: ${reason}`);
 	await deps.sleep(ms, deps.signal);
 	return until.toISOString();
@@ -1000,9 +1054,11 @@ interface Work {
 	readonly untake?: () => void;
 }
 
-const pauseOf = ({ why, resetsAt, rateLimit, signedOut }: Pause): Pause => ({
+const pauseOf = ({ why, resetsAt, limit, work, rateLimit, signedOut }: Pause): Pause => ({
 	why,
 	...(resetsAt === undefined ? {} : { resetsAt }),
+	...(limit === undefined ? {} : { limit }),
+	...(work === undefined ? {} : { work }),
 	...(rateLimit === true ? { rateLimit } : {}),
 	...(signedOut === true ? { signedOut } : {})
 });
@@ -1085,8 +1141,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	};
 	// how long the next Rate limit with no reset time pauses for, doubling on each such pause this run
 	const backoff = { ms: BACKOFF_MS };
-	// Every Slot waits out one pause together, as `waitOutPause` has it.
-	const pause = (paused: Pause) => waitOutPause(deps, paused, backoff);
+	// Every Slot waits out one pause together, as `waitOutPause` has it: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS. A Pause the login's store gave waits until the store forgets it (`waitMs`), which is the reset or a look later.
+	const pause = (paused: Pause, waitMs?: number) => waitOutPause(deps, paused, backoff, waitMs);
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
 	const tried = new Set<string>();
 	// the pull requests a request for changes started a round on this run, by that request
@@ -1235,7 +1291,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		try {
 			await deps.tracker.comment(
 				feature,
-				`Nightjar paused: ${reason}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
+				`Nightjar paused: ${reason.replace(/\.$/, '')}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
 			);
 		} catch {
 			// the pause goes on without the comment
@@ -1261,20 +1317,42 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	const forgetLogin = () => {
+		try {
+			deps.login?.forget(deps.now());
+		} catch {
+			// a file that stays is read as passed anyway
+		}
+	};
+
 	// A further pause while one is under way joins it. Once it ends, the run first pays what it owes, unless a person stopped it.
-	const pauseAll = (why: Pause) => {
+	const pauseAll = (why: Pause, waitMs?: number) => {
 		if (run.pausing !== null) return;
-		run.pausing = pause(why).then(async (until) => {
+		run.pausing = pause(why, waitMs).then(async (until) => {
 			const again = stop?.aborted === true ? null : await payOwed(until);
 			run.pausing = null;
+			// the Pause the login held has passed: its file goes
+			if (waitMs !== undefined) forgetLogin();
 			if (again !== null) pauseAll(again);
 		});
 	};
 
+	// While the login holds a Pause still ahead, no Slot takes work: --watch waits it out and says so, --once says so and ends with 1. True while the run is held.
+	const heldByLogin = (): boolean => {
+		const held = loginHold(deps.login, deps.now());
+		if (held === null) return false;
+		deps.say(`paused: ${held.pause.why}`);
+		if (once) {
+			takesMore = false;
+			blocked.login = true;
+		} else pauseAll(held.pause, held.waitMs);
+		return true;
+	};
+
 	// the Features whose Slot found no block of ports, so the line saying why comes once, not on every tick
 	const portless = new Set<ItemId>();
-	// --once: whether a Slot found no block of ports, which ends a run that took nothing
-	const blocked = { ports: false };
+	// --once: whether a Slot found no block of ports, which ends a run that took nothing, and whether the login's Pause held the run
+	const blocked = { ports: false, login: false };
 
 	// the Features whose Logbook may say the run owes them a write: those with a Logbook when the run starts, which an earlier run may have left owing, and each whose work ended since
 	const suspects = new Set<ItemId>(deps.logbook?.features?.() ?? []);
@@ -1322,6 +1400,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
+					rememberPause(deps.login, end.paused, deps.now(), deps.say);
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
 						owed.set(work.feature, {
@@ -1389,6 +1468,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 
 	// Free Slots take work until none waits. A Tracker fault ends --once, and --watch says it and looks again on the next tick.
 	const fill = async () => {
+		// the login's Pause comes before any pick: a Tracker read or a build would only find the limit again
+		if (mayTake() && heldByLogin()) return;
 		while (mayTake()) {
 			let work: Work | null;
 			try {
@@ -1460,6 +1541,8 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	if (!once) return 130;
 	if (taken > 0) return code;
 	if (stop?.aborted === true) return 130;
+	// the login's Pause was said, as a pause ends --once with 1
+	if (blocked.login) return 1;
 	if (limited.read) return 1;
 	// the line saying why came when the Slot found no block; nothing was built
 	if (blocked.ports) return 2;

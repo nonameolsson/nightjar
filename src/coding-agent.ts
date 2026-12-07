@@ -5,9 +5,11 @@ import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
 import { QUICK_ROUNDS } from './config.js';
+import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
 	CONFLICTS_SCHEMA,
+	CUT_PROMPT,
 	EXPLORE_SCHEMA,
 	FEEDBACK_SCHEMA,
 	JUDGE_SCHEMA,
@@ -111,6 +113,14 @@ export interface AgentSetup {
 		readonly fixRounds: number;
 	};
 	readonly signal?: AbortSignal;
+	// the clock a Pause's words count "from now" by; the machine's by default
+	readonly now?: () => Date;
+	// told each warning reading of a usage window a Session reads, for the status file
+	readonly onLimit?: (reading: LimitReading) => void;
+	// the person's `useOverage`: true lets a Session go on into paid overage, past the plan; else a Session that moves into it ends and the run pauses
+	readonly useOverage?: boolean;
+	// told each reading of spending past the plan a Session reads, for the status file
+	readonly onOverage?: (reading: LimitReading) => void;
 }
 
 // What every session and command of the run sees: the machine's environment and the reserved ports.
@@ -127,6 +137,8 @@ export { ticketLine } from './ticket-contract.js';
 interface Work {
 	readonly at: FeatureBranch;
 	readonly budgetUsd: number;
+	// the Session Claude's usage limit cut off on this piece of work, which this request resumes after the reset (docs/adr/0019): it goes on with CUT_PROMPT in place of the request's own prompt, under the request's settings, schema and budget
+	readonly cut?: string;
 }
 
 export interface BuildRequest extends Work {
@@ -314,21 +326,24 @@ export interface ExploreRequest {
 // How any Session can end besides its answer.
 export type Ended =
 	| { readonly kind: 'failed'; readonly why: string; readonly failure: Failure }
-	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `signedOut` when the Sessions' login failed to authenticate, which no wait mends
+	// a reason of the machine or the plan: the run goes on later, at `resetsAt` (epoch seconds) when the plan's usage limit gave one; `limit` says which limit it was, none for a pause that is no limit's (an API key in use, a failed login); `signedOut` when the Sessions' login failed to authenticate, which no wait mends
 	| {
 			readonly kind: 'paused';
 			readonly why: string;
 			readonly resetsAt?: number;
+			readonly limit?: LimitFacts;
 			readonly signedOut?: true;
 	  }
 	| { readonly kind: 'aborted' };
 
-// The `resetsAt` and `signedOut` of a pause, to carry them from one outcome to the next; nothing of either the pause has not.
+// What a pause carries from one outcome to the next besides its words: the reset (`resetsAt`), the limit's facts and `signedOut`; nothing it has none of.
 export const pauseFacts = (pause: {
 	readonly resetsAt?: number;
+	readonly limit?: LimitFacts;
 	readonly signedOut?: true;
-}): { readonly resetsAt?: number; readonly signedOut?: true } => ({
+}): { readonly resetsAt?: number; readonly limit?: LimitFacts; readonly signedOut?: true } => ({
 	...(pause.resetsAt === undefined ? {} : { resetsAt: pause.resetsAt }),
+	...(pause.limit === undefined ? {} : { limit: pause.limit }),
 	...(pause.signedOut === true ? { signedOut: true as const } : {})
 });
 
@@ -434,9 +449,6 @@ export interface CodingAgent {
 const API_KEY_PAUSE =
 	'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
 
-const limitPause = (resetsAt: number | null) =>
-	`the plan's usage limit was reached${resetsAt ? `; it resets at ${new Date(resetsAt * 1000).toISOString()}` : ''}`;
-
 const SIGNED_OUT_PAUSE = "the Sessions' Claude Code login failed to authenticate";
 
 // How to sign the Sessions in again: under --profile in its folder, which no token reaches (account.ts); otherwise with a login or a token from `claude setup-token`.
@@ -451,11 +463,11 @@ function signedOutPause(env: Env): string {
 	return `${SIGNED_OUT_PAUSE}; sign in again with \`claude auth login\`, or for unattended runs set CLAUDE_CODE_OAUTH_TOKEN to a token from \`claude setup-token\``;
 }
 
-// Why a session that could not go on pauses the run.
+// Why a session that could not go on pauses the run: the limit's words (limit.ts) with no work in them, as the build loop adds the work in flight.
 const pauseWhy = (
 	result:
 		| { readonly kind: 'api-key' }
-		| { readonly kind: 'rate-limited'; readonly resetsAt: number | null }
+		| (Extract<SessionResult, { kind: 'rate-limited' }> & { readonly now: Date })
 		| { readonly kind: 'signed-out' },
 	env: Env
 ) =>
@@ -463,7 +475,18 @@ const pauseWhy = (
 		? API_KEY_PAUSE
 		: result.kind === 'signed-out'
 			? signedOutPause(env)
-			: limitPause(result.resetsAt);
+			: pauseWords(
+					{
+						limit: result.limit,
+						window: result.window,
+						fill: result.fill,
+						...(result.reserve === undefined ? {} : { reserve: result.reserve }),
+						...(result.overageUsedUp === true ? { overageUsedUp: true } : {}),
+						reset: isoOf(result.resetsAt),
+						work: null
+					},
+					result.now
+				);
 
 export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 	// A CLI flag, then the work's own setting, then the repo's defaults.
@@ -472,23 +495,33 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		effort: setup.effort ?? own.effort ?? setup.defaults?.effort
 	});
 
+	// A request with a `cut` resumes that Session, whose transcript it goes on writing, and says only CUT_PROMPT.
 	const request = (
-		work: Pick<Work, 'budgetUsd'> & { readonly at: Pick<FeatureBranch, 'folder'> },
+		work: Pick<Work, 'budgetUsd' | 'cut'> & { readonly at: Pick<FeatureBranch, 'folder'> },
 		over: Pick<SessionRequest, 'prompt' | 'sessionId'> & Partial<SessionRequest>
-	): SessionRequest => ({
-		cwd: work.at.folder,
-		schema: BUILD_SCHEMA,
-		tools: BUILD_TOOLS,
-		settings: buildSettings(setup.allowedCommands),
-		budgetUsd: work.budgetUsd,
-		minutes: setup.limits.ticketMinutes,
-		log: join(logsPath(setup.root), `${over.sessionId}.jsonl`),
-		plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
-		allowApiKey: setup.allowApiKey,
-		env: envOf(setup),
-		signal: setup.signal,
-		...over
-	});
+	): SessionRequest => {
+		const cut =
+			work.cut === undefined ? {} : { prompt: CUT_PROMPT, sessionId: work.cut, resume: work.cut };
+		const id = work.cut ?? over.sessionId;
+		return {
+			cwd: work.at.folder,
+			schema: BUILD_SCHEMA,
+			tools: BUILD_TOOLS,
+			settings: buildSettings(setup.allowedCommands),
+			budgetUsd: work.budgetUsd,
+			minutes: setup.limits.ticketMinutes,
+			log: join(logsPath(setup.root), `${id}.jsonl`),
+			plugins: (setup.plugins ?? []).map((p) => join(work.at.folder, p)),
+			allowApiKey: setup.allowApiKey,
+			env: envOf(setup),
+			signal: setup.signal,
+			...(setup.onLimit === undefined ? {} : { onLimit: setup.onLimit }),
+			...(setup.useOverage === true ? { useOverage: true } : {}),
+			...(setup.onOverage === undefined ? {} : { onOverage: setup.onOverage }),
+			...over,
+			...cut
+		};
+	};
 
 	// Starts one Session and says what its end means; `read` is null for an answer in a shape not known.
 	async function outcomeOf<T>(
@@ -502,22 +535,27 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			...(result.kind === 'done' || result.kind === 'stopped' ? sessionFactsOf(result) : {})
 		};
 		if (setup.signal?.aborted === true) return { kind: 'aborted', ...ended };
-		if (result.kind === 'day-over') return { kind: 'paused', why: result.why, ...ended };
-		if (
-			result.kind === 'api-key' ||
-			result.kind === 'rate-limited' ||
-			result.kind === 'signed-out'
-		) {
-			const resets =
-				result.kind === 'rate-limited' && result.resetsAt !== null
-					? { resetsAt: result.resetsAt }
-					: {};
-			const signedOut = result.kind === 'signed-out' ? { signedOut: true as const } : {};
+		if (result.kind === 'day-over') {
+			return { kind: 'paused', why: result.why, limit: DAILY_LIMIT, ...ended };
+		}
+		if (result.kind === 'api-key')
+			return { kind: 'paused', why: pauseWhy(result, req.env), ...ended };
+		if (result.kind === 'signed-out') {
+			return { kind: 'paused', why: pauseWhy(result, req.env), signedOut: true, ...ended };
+		}
+		if (result.kind === 'rate-limited') {
+			const { limit, window, fill, resetsAt, reserve, overageUsedUp } = result;
 			return {
 				kind: 'paused',
-				why: pauseWhy(result, req.env),
-				...resets,
-				...signedOut,
+				why: pauseWhy({ ...result, now: (setup.now ?? (() => new Date()))() }, req.env),
+				...(resetsAt === null ? {} : { resetsAt }),
+				limit: {
+					limit,
+					window,
+					fill,
+					...(reserve === undefined ? {} : { reserve }),
+					...(overageUsedUp === true ? { overageUsedUp } : {})
+				},
 				...ended
 			};
 		}

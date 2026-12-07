@@ -165,8 +165,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body
 	z.object({ kind: z.literal('pullOpened'), url: z.string(), created: z.boolean() }),
-	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out
+	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out; with the entry's Session, that Session was cut off by Claude's usage limit and its work kept for it to go on
 	z.object({ kind: z.literal('paused'), why: z.string(), until: z.string().optional() }),
+	// the entry's Session, which Claude's usage limit cut off, goes on after the reset as the same piece of work: the Logbook's Pause stands between its two halves
+	z.object({ kind: z.literal('sessionResumed') }),
 	// a Feedback round of the Session in the entry: the Feedback ids it answered, and those it left with the reason for each
 	z.object({
 		kind: z.literal('feedbackRound'),

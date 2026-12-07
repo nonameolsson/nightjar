@@ -1,7 +1,7 @@
 // What the terminal view and the web page both say: clocks, money, ids and the run's state.
 import type { BuildView, FactoryView } from './status-reader.js';
 import type { Entry } from './spend.js';
-import { buildsOf } from './status.js';
+import { buildsOf, type PauseState } from './status.js';
 
 export const two = (n: number) => String(n).padStart(2, '0');
 
@@ -94,7 +94,7 @@ export const idText = (id: string) => (/^\d+$/.test(id) ? `#${id}` : id);
 export type RunState = 'off' | 'stopped' | 'idle' | 'watching' | 'paused';
 
 // The pause the run is under, which builds in other Slots may still run through; null when it is not paused.
-export function pauseOf(view: FactoryView): { why: string; until: string | null } | null {
+export function pauseOf(view: FactoryView): PauseState | null {
 	const status = view.status;
 	if (status === null) return null;
 	if (status.pause !== undefined) return status.pause;

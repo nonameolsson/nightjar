@@ -209,6 +209,53 @@ describe('nightjar FEATURE', () => {
 	});
 });
 
+describe("nightjar FEATURE on Claude's usage limit (docs/adr/0019)", () => {
+	it('pauses and says which limit, whose and when, keeps the work, and a run started before the reset starts no Session', () => {
+		const { root, env, nightjar, sessions } = world();
+		const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
+		const run = nightjar(['1'], { FAKE_CLAUDE_LIMIT: String(resetsAt) });
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(1);
+		// which limit, whose, when in local time with how long from now, and the work in flight
+		expect(run.stdout).toContain(
+			"paused: Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at "
+		);
+		expect(run.stdout).toMatch(/\(in (3 h|2 h 59 min)\), and the run goes on then\./);
+		expect(run.stdout).toContain('Feature #1, Ticket #2 was in flight; its work is kept.');
+
+		// the Logbook says the same words
+		const paused = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as { kind: string; why?: string })
+			.find((e) => e.kind === 'paused');
+		expect(paused?.why).toContain("Claude's five-hour usage limit was reached.");
+
+		// the Pause is stored for the Claude login, until the limit's own reset
+		const stored = JSON.parse(
+			readFileSync(join(env.HOME ?? '', '.claude', 'nightjar-pause.json'), 'utf8')
+		) as { limit: string; window: string; until: string };
+		expect(stored).toMatchObject({
+			limit: 'usage',
+			window: 'fiveHour',
+			until: new Date(resetsAt * 1000).toISOString()
+		});
+
+		// a run started before the reset says it is paused and starts no Session
+		const before = sessions()
+			.split('\n')
+			.filter((l) => l.startsWith('-p ')).length;
+		const again = nightjar(['1']);
+		expect(again.status).toBe(1);
+		expect(again.stdout).toContain("paused: Claude's five-hour usage limit was reached.");
+		expect(
+			sessions()
+				.split('\n')
+				.filter((l) => l.startsWith('-p ')).length
+		).toBe(before);
+	});
+});
+
 // a Tracker module whose items are keyed as Jira or Linear keys them, held in the process
 const KEYED_TRACKER = `const items = {
 	'PROJ-1': { title: 'One escape', signals: ['go'], children: ['PROJ-2'] },

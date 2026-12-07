@@ -54,7 +54,8 @@ echo '{"accessToken":"fake-azure-devops"}'`;
 // does, and each call notes the CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN it ran with.
 // A headless session prints its init line with the skills of FAKE_CLAUDE_SKILLS (comma separated).
 // A session Nightjar starts for a Ticket (it has a session id) writes built.txt, port.txt and login.txt in its
-// folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing; the review session approves. A Feedback round's session (its schema
+// folder and answers built, at a cost of $0.50, or with FAKE_CLAUDE_QUESTIONS asks one question and builds nothing, or with FAKE_CLAUDE_LIMIT (an epoch second)
+// prints a rejected rate_limit_event of the five-hour window that resets then and ends with no result; the review session approves. A Feedback round's session (its schema
 // asks for a feedbackId) writes answered.txt and answers the first feedback id its prompt names, as do its fix rounds.
 // A Retro's session (its schema asks for a featureFile) writes nothing and answers with a Feature file of one Ticket, or with
 // FAKE_CLAUDE_RETRO_NOTHING proposes nothing. A Preflight's session (its schema names buildable) writes nothing and says buildable, or with
@@ -104,6 +105,10 @@ case "$*" in
             out="{\"outcome\":\"answered\",\"summary\":\"Answered it.\",\"items\":[{\"feedbackId\":\"$id\",\"answered\":true,\"note\":\"Changed it.\"}],\"blocker\":\"\"}" ;;
           *'"agent","person"'*) out='{"summary":"Reads well.","issues":[]}' ;;
           *)
+            if [ -n "$FAKE_CLAUDE_LIMIT" ]; then
+              echo "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"rateLimitType\":\"five_hour\",\"utilization\":1,\"resetsAt\":$FAKE_CLAUDE_LIMIT}}"
+              exit 0
+            fi
             if [ -n "$FAKE_CLAUDE_QUESTIONS" ]; then
               echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"structured_output\":{\"outcome\":\"questions\",\"summary\":\"\",\"questions\":[{\"question\":\"Which README?\",\"recommendation\":\"README.md\"}]}}"
               exit 0

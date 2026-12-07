@@ -3,11 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { fileSpend, record } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 
+// the machine's own Claude login and its Pause never reach a read
+ownLogin();
 let root: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-reader-'));

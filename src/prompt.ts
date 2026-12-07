@@ -450,6 +450,9 @@ ${redRules(report, quick, [], undefined, assumptions)}
 ${report}`;
 }
 
+// A Session Claude's usage limit cut off, resumed after the limit reset (docs/adr/0019): the worktree holds what it had done, and it goes on with the same work and the same answer.
+export const CUT_PROMPT = `Claude's usage limit cut this Session off before you answered, and it has reset now. Go on with the same work from where you stopped: the worktree holds everything you had changed, so look at it (\`git status\`, \`git diff\`) before you go on. The same rules hold: do not commit or push. When the work is done, answer with the structured output you were asked for, its summary covering all of your work in this Session.`;
+
 // The output of factory.json's quickCheck, `quick`, that was still red after the Quick rounds, put before the check's own report in the first fix round.
 export const quickSection = (quick: string, report: string) =>
 	`## The quick command, ${code(quick)}, still fails\n\nIt was red after the Quick rounds, so the check ran anyway. Its last output:\n\n${report}\n\n## The check`;
