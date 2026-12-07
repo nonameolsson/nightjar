@@ -329,7 +329,6 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 					reserve: usageReserve,
 					login,
 					now: clock,
-					lookMs: PAUSE_MS,
 					say: runSay
 				});
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)

@@ -51,6 +51,7 @@ import {
 	DAILY_LIMIT,
 	isoOf,
 	localMidnightAfter,
+	noResetWaitMs,
 	pauseWords,
 	type LimitFacts,
 	type LimitReading,
@@ -285,6 +286,8 @@ export interface Deps {
 	readonly status: StatusReport;
 	// how long the run waits after a pause before it tries the Feature again, which the Status note gives as the time it is paused until; left out where nothing tries it again on its own, as under --once
 	readonly pauseMs?: number;
+	// the IANA time zone a Pause's words and the Status note's "until" are said in, and the daily limit's local midnight falls in; the machine's when left out, as a run has it. A spec pins one, so it reads no host state.
+	readonly zone?: string;
 }
 
 export interface Setup extends WorkflowSettings {
@@ -380,36 +383,37 @@ export interface PausedNote {
 }
 
 // A Pause on the daily limit with what it carries: the amount of the limit and its reset, the next local midnight, where the Pause has none (one that has is left as it is). Any other Pause is returned as it is. Its words are not made here: `spoken` makes them.
-const dailySettled = (pause: Pause, now: Date, dailyUsd: number): Pause =>
+const dailySettled = (pause: Pause, now: Date, dailyUsd: number, zone?: string): Pause =>
 	pause.limit?.limit !== 'daily'
 		? pause
 		: {
 				...pause,
-				resetsAt: pause.resetsAt ?? localMidnightAfter(now),
+				resetsAt: pause.resetsAt ?? localMidnightAfter(now, zone),
 				limit: { ...pause.limit, usd: dailyUsd }
 			};
 
 // A Pause with a limit, its words made from its own data (limit.ts), so the terminal, the Status note, the Logbook and the status file all say it alike; the work it cut off is in them where it has any.
-const spoken = (pause: Pause, now: Date): Pause =>
+const spoken = (pause: Pause, now: Date, zone?: string): Pause =>
 	pause.limit === undefined
 		? pause
 		: {
 				...pause,
 				why: pauseWords(
 					{ ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null },
-					now
+					now,
+					zone
 				)
 			};
 
 // A Pause of a revisit pass's fix (Pull checks, Conflicts): no Feature build finishes it, so a Pause on the daily limit is settled and put into words here, as `withWork` does for a build's. Any other Pause is as its Session said it.
 const dailyPaused = (
 	pause: Pause,
-	deps: Pick<Deps, 'now'>,
+	deps: Pick<Deps, 'now' | 'zone'>,
 	setup: Pick<Setup, 'limits'>
 ): Pause => {
 	if (pause.limit?.limit !== 'daily') return pause;
 	const now = deps.now();
-	return spoken(dailySettled(pause, now, setup.limits.dailyUsd), now);
+	return spoken(dailySettled(pause, now, setup.limits.dailyUsd, deps.zone), now, deps.zone);
 };
 
 // What a Pause says as data in the status file, beside its words; none for a Pause that is no limit's.
@@ -1136,7 +1140,7 @@ export type NoteWrite = Omit<StatusNote, 'logbook' | 'earlier' | 'at'> & {
 
 // The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it.
 export async function writeStatusNote(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'zone'>,
 	feature: Pick<Feature, 'id'>,
 	note: NoteWrite
 ): Promise<void> {
@@ -1147,7 +1151,7 @@ export async function writeStatusNote(
 
 // The Status note written, or why the Tracker refused it; null too on a Tracker that keeps none. A Rate limit is thrown: the run pauses on it, and writes the note once the limit lifts.
 async function tryStatusNote(
-	deps: Pick<Deps, 'tracker' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'now' | 'zone'>,
 	feature: Pick<Feature, 'id'>,
 	note: NoteWrite
 ): Promise<string | null> {
@@ -1165,7 +1169,7 @@ async function tryStatusNote(
 		if (beginning && current !== null && current.sentence !== NOT_BUILT) earlier.push(current);
 		await tracker.statusNote(
 			feature.id,
-			statusNoteText({ ...rest, earlier, at, logbook: { feature: feature.id, session } })
+			statusNoteText({ ...rest, earlier, at, logbook: { feature: feature.id, session } }, deps.zone)
 		);
 		if (beginning) newRuns.get(tracker)?.delete(feature.id);
 		return null;
@@ -2538,7 +2542,7 @@ class FeatureRun {
 				: '';
 		if ((await this.tree.ahead()) === 0) {
 			if (paused) {
-				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused.resetsAt)));
+				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused)));
 				return { kind: 'paused', ...paused };
 			}
 			const next = featureAfterRunStep(this.setup.signals, {
@@ -2645,7 +2649,7 @@ class FeatureRun {
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
 		const rounds = feedbackRounds(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch);
-		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused.resetsAt);
+		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused);
 		// what hands the Feature to a person, if anything; its sentence is the one the comment, the Status note and the pull request body all open with
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
@@ -2872,12 +2876,12 @@ class FeatureRun {
 		return resetsAt !== undefined && resetsAt * 1000 > this.deps.now().getTime();
 	}
 
-	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs; nothing when nothing does so on its own.
-	private pausedUntil(resetsAt?: number): string | undefined {
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs, or the window's full length for a Pause on the Usage reserve, as the queue waits it out (`noResetWaitMs`); nothing when nothing does so on its own.
+	private pausedUntil({ resetsAt, limit }: Pause): string | undefined {
 		const { pauseMs, now } = this.deps;
 		if (pauseMs === undefined) return undefined;
 		if (this.resetAhead(resetsAt)) return new Date(resetsAt * 1000).toISOString();
-		return new Date(now().getTime() + pauseMs).toISOString();
+		return new Date(now().getTime() + noResetWaitMs(limit, pauseMs)).toISOString();
 	}
 
 	// What the Status note says of a Feature built into a draft pull request.
@@ -2906,7 +2910,7 @@ class FeatureRun {
 		readonly pausedUntil: string | undefined;
 	}): string {
 		const said = (state: NoteState, sentence: string, until?: string) =>
-			headline(state, this.said(sentence), until);
+			headline(state, this.said(sentence), until, this.deps.zone);
 		if (o.handedFor !== null) return said('waiting', o.handedFor);
 		if (this.feedbackAsk !== null) return said('waiting', this.feedbackAsk.sentence);
 		if (o.paused !== null) return said('paused', pausedSentence(o.paused), o.pausedUntil);
@@ -3125,7 +3129,7 @@ class FeatureRun {
 			...(kept === null || kept.ticket === null ? {} : { ticket: kept.ticket })
 		});
 		this.deps.say(`paused: ${why}`);
-		const until = this.pausedUntil(resetsAt);
+		const until = this.pausedUntil(pause);
 		// the run's status carries only a reset time the limit gave; the queue's own pause says now + PAUSE_MS when there is none
 		this.deps.status.doing({
 			kind: 'paused',
@@ -3144,8 +3148,13 @@ class FeatureRun {
 			ticket: this.cutOff ?? this.kept?.ticket ?? null,
 			kept: this.cutOff === null
 		};
-		const now = this.deps.now();
-		return spoken({ ...dailySettled(pause, now, this.setup.limits.dailyUsd), work }, now);
+		const { now: clock, zone } = this.deps;
+		const now = clock();
+		return spoken(
+			{ ...dailySettled(pause, now, this.setup.limits.dailyUsd, zone), work },
+			now,
+			zone
+		);
 	}
 
 	// The branch's open pull request with a new body, else a new draft.

@@ -22,7 +22,6 @@ const start = new Date('2026-11-30T11:55:00.000Z');
 const clock = { at: start };
 const later = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 const WEEK_RESET = later(3000).getTime() / 1000;
-const LOOK_MS = 30 * 60_000;
 
 const request = (over: Partial<SessionRequest> = {}): SessionRequest => ({
 	cwd: '.',
@@ -70,7 +69,7 @@ function reserved(
 	say: (line: string) => void = () => undefined
 ) {
 	clock.at = start;
-	return reservedSession(run, { reserve, login, now: () => clock.at, lookMs: LOOK_MS, say });
+	return reservedSession(run, { reserve, login, now: () => clock.at, say });
 }
 
 describe('reservedSession', () => {
@@ -166,13 +165,14 @@ describe('reservedSession', () => {
 		expect(seen.started).toBe(1);
 	});
 
-	it('lasts a look when the reading gave no reset, and keeps the reading of a caller who asked for it too', async () => {
+	it("waits out the window's full length when the reading gave no reset, and keeps the reading of a caller who asked for it too", async () => {
 		const login = store();
 		const told: LimitReading[] = [];
 		const { run } = reading([weekly(90, null)]);
 		await reserved(run, login)(request({ onReading: (r) => told.push(r) }));
 		expect(told).toEqual([weekly(90, null)]);
-		expect(login.read(start)?.until).toBe(later(30).toISOString());
+		// a week on, not a look later: a look would start a Session that spends the reserve
+		expect(login.read(start)?.until).toBe(later(7 * 24 * 60).toISOString());
 	});
 
 	it('says a store that cannot be written and goes on with the Session', async () => {

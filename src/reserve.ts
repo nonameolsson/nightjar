@@ -9,8 +9,6 @@ export interface ReserveOptions {
 	// the Claude login's Pause, which every run on the login reads
 	readonly login: LoginPauses;
 	readonly now: () => Date;
-	// how long the Pause lasts when the reading gave no reset still ahead
-	readonly lookMs: number;
 	readonly say: (line: string) => void;
 }
 
@@ -35,7 +33,7 @@ export function reservedSession(run: Session, o: ReserveOptions): Session {
 			onReading: (reading) => {
 				req.onReading?.(reading);
 				const now = o.now();
-				const stored = reservePauseOf(reading, o.reserve, now, o.lookMs);
+				const stored = reservePauseOf(reading, o.reserve, now);
 				if (stored === null) return;
 				try {
 					o.login.write(stored, now);

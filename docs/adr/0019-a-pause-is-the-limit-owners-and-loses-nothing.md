@@ -4,7 +4,7 @@ A run that reached Claude's usage limit paused, but a person could not tell why 
 
 - **A Pause on the usage limit is stored per Claude login, not per repo.** Every run and every `nightjar ui` page on that login sees it, across restarts and repos. The daily limit's Pause stays per repo, as `dailyUsd` is counted per repo. This replaces ADR 0008's "two runs in two repos on one login do not coordinate".
 - **A Session the usage limit cuts off is resumed after the reset**, in the same worktree, as the same piece of work under the same cap: no fix round, retry or attempt is spent. Only when that Session can no longer be resumed is its work thrown away onto an attempt branch and the Ticket built again.
-- **A Usage reserve (`usageReserve` in the person's own config) pauses the run until that window resets**, with no Session started to look again. Sessions already running finish. One number holds for the five-hour and the weekly window alike.
+- **A Usage reserve (`usageReserve` in the person's own config) pauses the run until that window resets**, with no Session started to look again. Sessions already running finish. When Claude gave no reset time for the window, the run waits out the window's full length (five hours, or a week) rather than look sooner: a look is a Session, and it would spend what the person keeps. One number holds for the five-hour and the weekly window alike.
 - **Nightjar pauses before it spends past the plan into paid overage**, unless the person's own config says `useOverage: true`.
 
 ## Considered Options

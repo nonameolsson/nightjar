@@ -24,7 +24,7 @@ import type { ExploreEnd } from './explore.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
-import { pauseWords } from './limit.js';
+import { noResetWaitMs, pauseWords } from './limit.js';
 import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
@@ -657,7 +657,7 @@ async function waitOutPause(
 	const { why: reason, resetsAt, rateLimit } = paused;
 	const now = deps.now().getTime();
 	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
-	let ms = waitMs ?? (reset > 0 ? reset : PAUSE_MS);
+	let ms = waitMs ?? (reset > 0 ? reset : noResetWaitMs(paused.limit, PAUSE_MS));
 	// a reset already behind the clock means the quota is likely back: back off, so a stale reset or a skewed clock cannot loop
 	if (rateLimit === true && (resetsAt === undefined || reset <= 0)) {
 		ms = Math.min(backoff.ms, PAUSE_MS);

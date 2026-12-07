@@ -94,13 +94,28 @@ describe('runBanners', () => {
 			readAt
 		} as const;
 		const weekly = { window: 'weekly', fill: 82, resetsAt, readAt } as const;
-		// a reading that names no window and no reset has none to run out: it stands
+		// a reading that names no window and no reset stands for five hours after it was read
 		const unnamed = { window: null, fill: null, resetsAt: null, readAt } as const;
 		const run = { state: 'idle', wroteAt: readAt } as const;
 		expect(runBanners({ run, warnings: [reset, weekly, unnamed] }, at, 'UTC')).toEqual([
 			{ kind: 'warning', text: warningWords(weekly, at, 'UTC') },
 			{ kind: 'warning', text: warningWords(unnamed, at, 'UTC') }
 		]);
+	});
+
+	it('drops a warning that gave no reset five hours after it was read', () => {
+		const run = { state: 'idle', wroteAt: at.toISOString() } as const;
+		const warning = {
+			window: 'fiveHour',
+			fill: 92,
+			resetsAt: null,
+			readAt: new Date(at.getTime() - 5 * 3_600_000 + 60_000).toISOString()
+		} as const;
+		expect(runBanners({ run, warnings: [warning] }, at, 'UTC')).toEqual([
+			{ kind: 'warning', text: warningWords(warning, at, 'UTC') }
+		]);
+		const later = new Date(at.getTime() + 60_000);
+		expect(runBanners({ run, warnings: [warning] }, later, 'UTC')).toEqual([]);
 	});
 
 	it('says a Pause with no words from the run as paused', () => {

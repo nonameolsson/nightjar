@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { needsAPerson } from './plan.js';
-import { overageStands, type LimitReading, type LimitWarning } from './limit.js';
+import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
 import type {
 	Building,
@@ -266,10 +266,8 @@ export class StatusFile implements StatusReport {
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
 		if (until !== null && Date.parse(until) <= now.getTime()) this.paused = null;
-		// a window that has reset no longer has a reading to warn by
-		this.warnings = this.warnings.filter(
-			(w) => w.resetsAt === null || w.resetsAt * 1000 > now.getTime()
-		);
+		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
+		this.warnings = this.warnings.filter((w) => readingStands(w, now));
 		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
 		const builds = [...this.builds.values()];
 		const oldest = builds[0];

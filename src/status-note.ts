@@ -65,8 +65,13 @@ export interface StatusNote {
 export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
 // The state word and the sentence, the line the note opens with and the pull request body will too; a pause says until when, as "**Paused** until <time>: <why>".
-export const headline = (state: NoteState, sentence: string, until?: string): string =>
-	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until)}`}: ${sentence}`;
+export const headline = (
+	state: NoteState,
+	sentence: string,
+	until?: string,
+	zone?: string
+): string =>
+	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until, zone)}`}: ${sentence}`;
 
 // The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the try when a passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
@@ -204,10 +209,13 @@ const earlierLine = (r: EarlierRun) =>
 const earlierSection = (earlier: readonly EarlierRun[]) =>
 	`**Earlier runs**\n\n${earlier.map(earlierLine).join('\n')}`;
 
-export function statusNoteText(note: StatusNote): string {
+// `zone`: the IANA time zone the headline's "until" is said in, the machine's by default.
+export function statusNoteText(note: StatusNote, zone?: string): string {
 	const written = note.at === undefined ? '' : `\n${atLine(note.at)}`;
 	const top =
-		note.state === undefined ? note.sentence : headline(note.state, note.sentence, note.until);
+		note.state === undefined
+			? note.sentence
+			: headline(note.state, note.sentence, note.until, zone);
 	const parts = [`${STATUS_MARKER}\n${top}${written}`];
 	if (note.tickets.length > 0) {
 		parts.push(`**Tickets**\n\n${note.tickets.map(ticketLine).join('\n')}`);

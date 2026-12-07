@@ -179,12 +179,32 @@ describe('fromNow and localTime', () => {
 });
 
 describe('localMidnightAfter', () => {
-	it("is the start of the local day after the time's, in epoch seconds", () => {
-		const late = new Date(2026, 9, 30, 22, 0);
-		expect(localMidnightAfter(late)).toBe(new Date(2026, 9, 31, 0, 0).getTime() / 1000);
+	it("is the start of the day after the time's in the zone given, in epoch seconds", () => {
+		// 22:00 in New York on 30 October, summer time
+		const late = new Date('2026-10-31T02:00:00.000Z');
+		expect(localMidnightAfter(late, 'America/New_York')).toBe(
+			Date.parse('2026-10-31T04:00:00.000Z') / 1000
+		);
 		// a minute past midnight is a whole day from the next one
-		const early = new Date(2026, 9, 31, 0, 1);
-		expect(localMidnightAfter(early)).toBe(new Date(2026, 10, 1, 0, 0).getTime() / 1000);
+		const early = new Date('2026-10-31T04:01:00.000Z');
+		expect(localMidnightAfter(early, 'America/New_York')).toBe(
+			Date.parse('2026-11-01T04:00:00.000Z') / 1000
+		);
+		expect(localMidnightAfter(late, 'UTC')).toBe(Date.parse('2026-11-01T00:00:00.000Z') / 1000);
+	});
+
+	it('finds the midnight of a day whose clock changes, at the offset it has then', () => {
+		// New York leaves summer time at 02:00 on 1 November 2026: that day's midnight is still at -4, the next one at -5
+		expect(localMidnightAfter(new Date('2026-11-01T12:00:00.000Z'), 'America/New_York')).toBe(
+			Date.parse('2026-11-02T05:00:00.000Z') / 1000
+		);
+		expect(localMidnightAfter(new Date('2026-10-31T12:00:00.000Z'), 'America/New_York')).toBe(
+			Date.parse('2026-11-01T04:00:00.000Z') / 1000
+		);
+		// a zone ahead of UTC: 23:30 in Tokyo is already the next UTC day's 14:30
+		expect(localMidnightAfter(new Date('2026-10-30T14:30:00.000Z'), 'Asia/Tokyo')).toBe(
+			Date.parse('2026-10-30T15:00:00.000Z') / 1000
+		);
 	});
 });
 

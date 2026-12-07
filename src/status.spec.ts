@@ -551,6 +551,18 @@ describe('StatusFile', () => {
 			expect(readStatus(path)).not.toHaveProperty('warnings');
 		});
 
+		it('drops a warning that gave no reset five hours after it was read, so the next run does not keep it for good', () => {
+			const path = join(dir, 'status.json');
+			file(path).limitRead({ window: 'fiveHour', fill: 92, resetsAt: null });
+			let now = new Date(at.getTime() + 4 * 3_600_000);
+			const next = file(path, () => now);
+			next.doing({ kind: 'off' });
+			expect(readStatus(path)?.warnings).toHaveLength(1);
+			now = new Date(at.getTime() + 5 * 3_600_000);
+			next.doing({ kind: 'idle', nextPollAt: now.toISOString() });
+			expect(readStatus(path)).not.toHaveProperty('warnings');
+		});
+
 		it("keeps the run's pause and its end when another Slot's Feature pauses inside it, so the pause still ends", () => {
 			const path = join(dir, 'status.json');
 			let now = at;

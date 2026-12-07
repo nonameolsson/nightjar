@@ -6,6 +6,25 @@ export type PauseLimit = 'daily' | 'usage' | 'reserve' | 'overage';
 // The Usage limit window: five hours or a week.
 export type PauseWindow = 'fiveHour' | 'weekly';
 
+// A usage window's full length: the longest the window can take to reset, from any reading of it.
+export const WINDOW_MS: Readonly<Record<PauseWindow, number>> = {
+	fiveHour: 5 * 3_600_000,
+	weekly: 7 * 24 * 3_600_000
+};
+
+const WINDOW_LENGTH: Readonly<Record<PauseWindow, string>> = {
+	fiveHour: 'five hours',
+	weekly: 'a week'
+};
+
+// How long a run waits on a Pause that gave no reset still ahead. A Pause on the Usage reserve waits out its window's full length, as a look sooner would start a Session that spends what the person keeps (docs/adr/0019); any other waits `lookMs`, then looks again.
+export function noResetWaitMs(
+	limit: Pick<LimitFacts, 'limit' | 'window'> | undefined,
+	lookMs: number
+): number {
+	return limit?.limit === 'reserve' && limit.window !== null ? WINDOW_MS[limit.window] : lookMs;
+}
+
 // The facts of a Pause's limit that travel with it from the Session that read them. The reset is not among them: `resetsAt` (epoch seconds) travels beside them.
 export interface LimitFacts {
 	readonly limit: PauseLimit;
@@ -24,9 +43,48 @@ export interface LimitFacts {
 // The daily limit's Pause: no window, no fill. Its amount and its reset (the next local midnight) are added where the Pause is settled.
 export const DAILY_LIMIT: LimitFacts = { limit: 'daily', window: null, fill: null };
 
-// When the person's local day after `now`'s begins, in epoch seconds: the day `localDay` (src/spend.ts) counts spend by ends there, so a Pause on the daily limit runs until then.
-export const localMidnightAfter = (now: Date): number =>
-	new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() / 1000;
+// When the person's local day after `now`'s begins, in epoch seconds: the day `localDay` (src/spend.ts) counts spend by ends there, so a Pause on the daily limit runs until then. `zone` is an IANA time zone, the machine's by default.
+export function localMidnightAfter(now: Date, zone?: string): number {
+	if (zone === undefined) {
+		return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() / 1000;
+	}
+	const parts = zonedParts(now, zone);
+	// midnight of the next day, as though the zone were UTC, then moved by the zone's offset at that time (asked twice, as the offset can change across the day)
+	const wall = Date.UTC(parts.year, parts.month - 1, parts.day + 1);
+	const first = wall - offsetMs(new Date(wall), zone);
+	return (wall - offsetMs(new Date(first), zone)) / 1000;
+}
+
+// The calendar date and clock `at` shows in `zone`.
+function zonedParts(at: Date, zone: string) {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone: zone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric'
+	}).formatToParts(at);
+	const n = (type: Intl.DateTimeFormatPartTypes) =>
+		Number(parts.find((p) => p.type === type)?.value ?? 0);
+	return {
+		year: n('year'),
+		month: n('month'),
+		day: n('day'),
+		hour: n('hour'),
+		minute: n('minute'),
+		second: n('second')
+	};
+}
+
+// How far `zone`'s clock is ahead of UTC at `at`, in milliseconds.
+function offsetMs(at: Date, zone: string): number {
+	const p = zonedParts(at, zone);
+	const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+	return wall - Math.floor(at.getTime() / 1000) * 1000;
+}
 
 // The work in flight when a Pause came, and what became of it. `ticket` is null when no Ticket was being built (between Tickets, in the Review or a Step), and `kept` is false for work set aside on a side branch.
 export interface PauseWork {
@@ -301,7 +359,12 @@ const limitWords = ({
 
 // A Pause in words: which limit, whose, when the run goes on, and the work it kept. The terminal, the Status note, the Logbook and the page all say a Pause with this one function, from the same data, so they never differ. `now` dates "from now"; `zone` is an IANA time zone, the machine's by default. The text ends with a full stop.
 export function pauseWords(pause: PauseData, now: Date, zone?: string): string {
-	const parts = [limitWords(pause), whenWords(pause.reset, now, zone)];
+	// a Pause on the reserve with no reset waits its window out, and says so, rather than looking again
+	const when =
+		pause.limit === 'reserve' && pause.window !== null && pause.reset === null
+			? `Claude did not say when the window resets, so Nightjar waits out its full length, ${WINDOW_LENGTH[pause.window]}, and starts no Session to look sooner.`
+			: whenWords(pause.reset, now, zone);
+	const parts = [limitWords(pause), when];
 	if (pause.work !== null) parts.push(workWords(pause.work));
 	return parts.join(' ');
 }
@@ -319,13 +382,17 @@ export function warningWords(warning: LimitWarning, now: Date, zone?: string): s
 }
 
 // How long a reading of paid overage that names no reset stands: the shortest window, five hours.
-const OVERAGE_STANDS_MS = 5 * 3_600_000;
+// How long a reading that gave no reset stands: the five-hour window's length, the shortest a window resets in, so a reading never outlives the window it read
+const READING_STANDS_MS = 5 * 3_600_000;
 
-// Whether a run still spends past the plan by this reading: until the window it moved past resets, or with no reset given, for five hours after the reading.
-export function overageStands(reading: LimitWarning, now: Date): boolean {
+// Whether a reading of a window still stands: until the window resets, or with no reset given, for five hours after the reading. A warning that no longer stands is no longer said.
+export function readingStands(reading: LimitWarning, now: Date): boolean {
 	if (reading.resetsAt !== null) return reading.resetsAt * 1000 > now.getTime();
-	return Date.parse(reading.readAt) + OVERAGE_STANDS_MS > now.getTime();
+	return Date.parse(reading.readAt) + READING_STANDS_MS > now.getTime();
 }
+
+// Whether a run still spends past the plan by this reading, as `readingStands` has it.
+export const overageStands = readingStands;
 
 // Spending past the plan in words, for a run that goes on into paid overage because `useOverage` is set: what it spends, when the window resets, and how old the reading is.
 export function overageWords(reading: LimitWarning, now: Date, zone?: string): string {

@@ -9720,21 +9720,39 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			});
 		});
 
+		it("says a Pause on the Usage reserve that gave no reset waits out the window's full length, as its until", async () => {
+			const world = makeWorld();
+			const limit = { limit: 'reserve', window: 'weekly', fill: 80, reserve: 20 } as const;
+			world.settle = (req) =>
+				req.kind === 'build'
+					? { kind: 'paused', why: 'made by the Coding agent', limit, sessionId: 's', costUsd: 0 }
+					: undefined;
+			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world), '1');
+
+			const week = new Date(NOW.getTime() + 7 * 24 * 60 * 60_000).toISOString();
+			const note = headlineOf(world.tracker.note('1'));
+			expect(note).toMatch(new RegExp(`^\\*\\*Paused\\*\\* until ${untilText(week)}:`));
+			expect(note).toContain(
+				'waits out its full length, a week, and starts no Session to look sooner'
+			);
+		});
+
 		describe('on the daily limit', () => {
 			const limits = { ...LIMITS, dailyUsd: 0 };
-			// 22:00 local, two hours before the day ends
-			const LATE = new Date(2026, 9, 30, 22);
-			const midnight = new Date(2026, 9, 31);
+			// a time zone pinned, so the spec reads none of the machine's: 22:00 in New York, two hours before its day ends
+			const ZONE = 'America/New_York';
+			const LATE = new Date('2026-10-31T02:00:00.000Z');
+			const midnight = new Date('2026-10-31T04:00:00.000Z');
 
 			it('names the limit and its amount, and runs until local midnight, as the Status note says', async () => {
 				const world = makeWorld();
-				const run = { ...deps(world), now: () => LATE, pauseMs: HALF_HOUR };
+				const run = { ...deps(world), now: () => LATE, zone: ZONE, pauseMs: HALF_HOUR };
 				const got = await buildFeature(run, setup(world, { limits }), '1');
 
 				const limit = { limit: 'daily', window: null, fill: null, usd: 0 } as const;
 				const reset = midnight.toISOString();
 				const work = { feature: '1', ticket: null, kept: true };
-				const words = pauseWords({ ...limit, reset, work }, LATE);
+				const words = pauseWords({ ...limit, reset, work }, LATE, ZONE);
 				expect(words).toContain('Your daily limit for this repo, $0.00, was reached.');
 				expect(words).toContain('(in 2 h), and the run goes on then.');
 				expect(got).toEqual({
@@ -9746,10 +9764,9 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 				});
 				// the note's until is the local midnight, not half an hour on, said in local time
 				expect(headlineOf(world.tracker.note('1'))).toBe(
-					`**Paused** until ${untilText(reset)}: ${words}`
+					`**Paused** until ${untilText(reset, ZONE)}: ${words}`
 				);
-				expect(untilText(reset)).toBe('Sat 31 Oct 00:00');
-				expect(midnight.getHours()).toBe(0);
+				expect(untilText(reset, ZONE)).toBe('Sat 31 Oct 00:00');
 				expect(world.doing.at(-1)).toEqual({
 					kind: 'paused',
 					why: words,
@@ -9764,7 +9781,12 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			it('says the same words in the terminal and the Logbook', async () => {
 				const world = makeWorld();
 				const said: string[] = [];
-				const run = { ...deps(world), now: () => LATE, say: (l: string) => said.push(l) };
+				const run = {
+					...deps(world),
+					now: () => LATE,
+					zone: ZONE,
+					say: (l: string) => said.push(l)
+				};
 				await buildFeature(run, setup(world, { limits }), '1');
 
 				const words = pauseWords(
@@ -9776,7 +9798,8 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 						reset: midnight.toISOString(),
 						work: { feature: '1', ticket: null, kept: true }
 					},
-					LATE
+					LATE,
+					ZONE
 				);
 				expect(said).toContain(`paused: ${words}`);
 				expect(world.logbook.read('1')).toContainEqual(

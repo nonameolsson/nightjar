@@ -1651,6 +1651,21 @@ describe('queue with several Slots', () => {
 			}
 		});
 
+		it("waits out the window's full length on a Pause on the Usage reserve that gave no reset, starting no Session to look sooner", async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue(w.deps, false);
+			await settle();
+			const limit = { limit: 'reserve', window: 'fiveHour', fill: 80, reserve: 20 } as const;
+			await s.end('2', { kind: 'paused', why: LIMIT, limit });
+			expect(s.naps.map((n) => n.ms)).toEqual([5 * 60 * 60_000]);
+			expect(w.doing.at(-1)).toMatchObject({ kind: 'paused', until: at(5 * 60).toISOString() });
+			await s.end('4');
+			s.stop.abort();
+			s.naps[0]?.wake();
+			await run;
+		});
+
 		it('pauses the run when a Session ends on the limit after its pull request was opened', async () => {
 			const w = three();
 			const s = slotted(w, 2);

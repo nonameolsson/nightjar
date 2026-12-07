@@ -3,6 +3,7 @@ import {
 	fromNow,
 	localTime,
 	overageStands,
+	readingStands,
 	overageWords,
 	pauseWords,
 	warningWords,
@@ -168,8 +169,8 @@ export function runBanners(
 	if (over !== null && overageStands(over, now))
 		banners.push({ kind: 'warning', overage: true, text: overageWords(over, now, zone) });
 	for (const warning of read.warnings) {
-		// a window that has reset has no reading to warn by
-		if (warning.resetsAt !== null && warning.resetsAt * 1000 <= now.getTime()) continue;
+		// a window that has reset has no reading to warn by, nor one read five hours ago that gave no reset
+		if (!readingStands(warning, now)) continue;
 		banners.push({ kind: 'warning', text: warningWords(warning, now, zone) });
 	}
 	return banners;

@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { pauseWords } from './limit.js';
 import {
 	fileLoginPauses,
+	loginPauseData,
 	loginPauseOf,
 	loginPausePath,
 	readLoginPause,
@@ -147,7 +149,6 @@ describe('the Pause to store for a Session that reached a limit', () => {
 });
 
 describe('the Pause the Usage reserve asks for', () => {
-	const look = 30 * 60_000;
 	const resetsAt = later(180).getTime() / 1000;
 	const reading = (fill: number | null, window: 'fiveHour' | 'weekly' | null = 'weekly') => ({
 		window,
@@ -156,12 +157,12 @@ describe('the Pause the Usage reserve asks for', () => {
 	});
 
 	it('is none while the window has more than the reserve left', () => {
-		expect(reservePauseOf(reading(79), 20, now, look)).toBeNull();
-		expect(reservePauseOf(reading(0), 99, now, look)).toBeNull();
+		expect(reservePauseOf(reading(79), 20, now)).toBeNull();
+		expect(reservePauseOf(reading(0), 99, now)).toBeNull();
 	});
 
 	it('is a Pause on the reserve until that window resets once it is as full as 100 minus the reserve, with the reserve kept', () => {
-		expect(reservePauseOf(reading(80), 20, now, look)).toEqual({
+		expect(reservePauseOf(reading(80), 20, now)).toEqual({
 			limit: 'reserve',
 			window: 'weekly',
 			fill: 80,
@@ -171,7 +172,7 @@ describe('the Pause the Usage reserve asks for', () => {
 			at: now.toISOString()
 		});
 		// a window fuller than the reserve allows is paused all the same
-		expect(reservePauseOf(reading(93, 'fiveHour'), 20, now, look)).toMatchObject({
+		expect(reservePauseOf(reading(93, 'fiveHour'), 20, now)).toMatchObject({
 			window: 'fiveHour',
 			fill: 93,
 			reserve: 20
@@ -179,27 +180,35 @@ describe('the Pause the Usage reserve asks for', () => {
 	});
 
 	it('is a Pause for a reserve of 0 only once the window is full', () => {
-		expect(reservePauseOf(reading(99), 0, now, look)).toBeNull();
-		expect(reservePauseOf(reading(100), 0, now, look)).not.toBeNull();
+		expect(reservePauseOf(reading(99), 0, now)).toBeNull();
+		expect(reservePauseOf(reading(100), 0, now)).not.toBeNull();
 	});
 
-	it('lasts a look when the reading gave no reset still ahead', () => {
+	it("waits out the window's full length when the reading gave no reset still ahead, and starts no look sooner", () => {
 		const none = { window: 'weekly', fill: 90, resetsAt: null } as const;
-		expect(reservePauseOf(none, 20, now, look)?.until).toBe(later(30).toISOString());
-		expect(
-			reservePauseOf({ ...none, resetsAt: later(-5).getTime() / 1000 }, 20, now, look)?.until
-		).toBe(later(30).toISOString());
+		const week = later(7 * 24 * 60).toISOString();
+		expect(reservePauseOf(none, 20, now)?.until).toBe(week);
+		expect(reservePauseOf({ ...none, resetsAt: later(-5).getTime() / 1000 }, 20, now)?.until).toBe(
+			week
+		);
+		const five = reservePauseOf({ ...none, window: 'fiveHour' }, 20, now);
+		if (five === null) throw new Error('the reserve was reached, so it pauses');
+		expect(five.until).toBe(later(5 * 60).toISOString());
+		// its words say it waits the window out, not that it looks again
+		const words = pauseWords(loginPauseData(five), now);
+		expect(words).toContain('waits out its full length, five hours');
+		expect(words).not.toContain('looks again');
 	});
 
 	it('is none for a reading that names no window or no fill', () => {
-		expect(reservePauseOf(reading(95, null), 20, now, look)).toBeNull();
-		expect(reservePauseOf(reading(null), 20, now, look)).toBeNull();
+		expect(reservePauseOf(reading(95, null), 20, now)).toBeNull();
+		expect(reservePauseOf(reading(null), 20, now)).toBeNull();
 	});
 
 	it('is stored and read back with the reserve, and a file from before the reserve reads without one', () => {
 		const file = join(folder(), 'nightjar-pause.json');
 		const store = fileLoginPauses(file);
-		const stored = reservePauseOf(reading(80), 20, now, look);
+		const stored = reservePauseOf(reading(80), 20, now);
 		if (stored === null) throw new Error('no Pause');
 		store.write(stored, now);
 		expect(store.read(now)).toEqual(stored);
