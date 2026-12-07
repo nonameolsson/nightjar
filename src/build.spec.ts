@@ -10,7 +10,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	buildFeature,
@@ -3900,6 +3900,100 @@ describe('Evidence', () => {
 		expect(at('## Workflow `ui`')).toBeGreaterThan(at('## Evidence'));
 		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 2, notTaken: 2 }]);
 	});
+
+	it("has a Code host that can attach the screenshots attach those taken, once the Feature's branch is pushed, and shows each under its page", async () => {
+		const world = makeWorld();
+		world.capture.slow.add('/settings');
+		const asked: { folder: string; branch: string; files: readonly string[]; pushes: number }[] =
+			[];
+		world.host.attachEvidence = (folder, branch, files) => {
+			asked.push({ folder, branch, files, pushes: world.host.pushes.length });
+			return Promise.resolve(
+				files.map((file) => ({ file, url: `https://img.example/${basename(file)}?raw=true` }))
+			);
+		};
+		const said: string[] = [];
+		await buildFeature({ ...deps(world), say: (line) => said.push(line) }, captured(world), '1');
+
+		const branch = world.host.pushes[0]?.branch ?? '';
+		expect(asked).toEqual([
+			{
+				folder: tree(),
+				branch,
+				files: [join(evidence(), '1-desktop.png'), join(evidence(), '1-phone.png')],
+				pushes: 1
+			}
+		]);
+		expect(body(world)).toContain(
+			[
+				'- `/`',
+				'  - desktop: ![/ at desktop](https://img.example/1-desktop.png?raw=true)',
+				'  - phone: ![/ at phone](https://img.example/1-phone.png?raw=true)',
+				'- `/settings`',
+				'  - desktop: not taken: the page took more than 30 seconds'
+			].join('\n')
+		);
+		expect(said).toContain('#1: attached 2 of 2 screenshots to the draft');
+	});
+
+	it('asks the Code host to attach nothing when no screenshot was taken', async () => {
+		const world = makeWorld();
+		world.capture.browserless = true;
+		let asked = 0;
+		world.host.attachEvidence = () => {
+			asked += 1;
+			return Promise.resolve([]);
+		};
+		await buildFeature(deps(world), captured(world), '1');
+		expect(asked).toBe(0);
+		expect(body(world)).toContain('  - desktop: not taken: no Chrome or Chromium was found');
+	});
+
+	const unattached = [
+		{
+			name: 'a push that fails',
+			attach: (files: readonly string[]) =>
+				Promise.resolve(
+					files.map((file) => ({
+						file,
+						why: 'git could not push factory-evidence/1-a: ! [remote rejected] (denied)'
+					}))
+				),
+			why: 'git could not push factory-evidence/1-a: ! [remote rejected] (denied)'
+		},
+		{
+			name: 'a Code host that throws',
+			attach: () => Promise.reject(new Error('the upload failed')),
+			why: 'the upload failed'
+		}
+	];
+	it.each(unattached)(
+		"lists the screenshots as taken but not attached, with why, and leaves the build's outcome as it is, with $name",
+		async ({ attach, why }) => {
+			const plain = makeWorld();
+			const plainGot = await buildFeature(deps(plain), captured(plain), '1');
+			const world = makeWorld();
+			world.host.attachEvidence = (_folder, _branch, files) => attach(files);
+			const said: string[] = [];
+			const got = await buildFeature(
+				{ ...deps(world), say: (line) => said.push(line) },
+				captured(world),
+				'1'
+			);
+
+			expect(got).toEqual(plainGot);
+			for (const id of ['1', '2', '3']) {
+				expect(world.tracker.signalsOf(id)).toEqual(plain.tracker.signalsOf(id));
+				expect(world.tracker.said(id)).toEqual(plain.tracker.said(id));
+			}
+			expect(world.host.pulls[0]?.comments).toEqual(plain.host.pulls[0]?.comments);
+			expect(body(world)).toContain(
+				`  - desktop: \`1-desktop.png\`, taken but not attached: ${why}\n  - phone: \`1-phone.png\`, taken but not attached: ${why}`
+			);
+			expect(said).toContain('#1: attached 0 of 4 screenshots to the draft');
+			expect(said).toContain(`#1: not attached: ${why}`);
+		}
+	);
 
 	it("lists every page as not taken, with the serve's tail, when serve fails, and captures nothing", async () => {
 		const world = makeWorld();

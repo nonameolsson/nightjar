@@ -245,7 +245,7 @@ Nightjar taking its own draft pull request out of draft, where the repo lets it:
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
 
 **Evidence**:
-The screenshots Nightjar takes of the app a Workflow's `serve` runs, once a Feature's Tickets are built and checked and before its Review, which the Spec axis of the Review reads and the draft pull request shows. It is advisory, like a Step: a screenshot not taken is listed with its reason, and no Signal changes.
+The screenshots Nightjar takes of the app a Workflow's `serve` runs, once a Feature's Tickets are built and checked and before its Review, which the Spec axis of the Review reads and the draft pull request shows (on GitHub through an evidence branch, `factory-evidence/<name>`, never the Feature's branch). It is advisory, like a Step: a screenshot not taken is listed with its reason, and no Signal changes.
 _Avoid_: proof, artifacts, preview
 
 **Coding agent**:

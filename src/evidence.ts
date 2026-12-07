@@ -1,6 +1,7 @@
 // Evidence (GLOSSARY.md): the build's own capture of a complete Feature's pages before its Review, and the draft pull request's section that lists them.
 import { basename, join, matchesGlob, relative } from 'node:path';
 import type { Capture, Shot, Viewport } from './capture.js';
+import type { EvidenceLink } from './code-host.js';
 import type { Env } from './git.js';
 import type { Note } from './logbook.js';
 import type { ReviewEvidence } from './prompt.js';
@@ -162,14 +163,39 @@ export function reviewEvidence(captured: Captured, folder: string): ReviewEviden
 	return taken.length === 0 ? null : { taken, notTaken };
 }
 
-// The draft pull request's Evidence section: each page, with the Ticket that named it and the criterion it shows, and under it each viewport with its file or why it was not taken; then how many pages were left out. `ref` names a Ticket as the Tracker does. Null with no screenshot to list.
+// Why a screenshot the Code host gave no word of is not attached.
+export const NOT_ATTACHED = 'the Code host did not attach it';
+
+// The screenshots taken, by their files, as `attachEvidence` takes them.
+export const takenFiles = (captured: Captured): string[] =>
+	captured.shots.flatMap((s) => ('file' in s ? [s.file] : []));
+
+// A screenshot's line under its page: the image the Code host attached, else its file and why it is not attached, else, from a Code host that attaches none, its file.
+function takenLine(
+	shot: Shot & { readonly file: string },
+	attached: ReadonlyMap<string, EvidenceLink> | null
+): string {
+	const file = `\`${basename(shot.file)}\``;
+	if (attached === null) return `  - ${shot.viewport}: ${file}`;
+	const link = attached.get(shot.file);
+	if (link !== undefined && 'url' in link) {
+		const alt = `${shot.path} at ${shot.viewport}`.replace(/[\\[\]]/g, '\\$&');
+		return `  - ${shot.viewport}: ![${alt}](${link.url})`;
+	}
+	const why = link === undefined ? NOT_ATTACHED : firstLine(link.why);
+	return `  - ${shot.viewport}: ${file}, taken but not attached: ${why}`;
+}
+
+// The draft pull request's Evidence section: each page, with the Ticket that named it and the criterion it shows, and under it each viewport with its screenshot or why it was not taken; then how many pages were left out. Each screenshot is the image the Code host attached when `attached` has its link, else its file, with why it is not attached when the Code host attaches (`attached` not null). `ref` names a Ticket as the Tracker does. Null with no screenshot to list.
 export function evidenceSection(
 	captured: Captured,
-	ref: (id: ItemId) => string = (id) => `#${id}`
+	ref: (id: ItemId) => string = (id) => `#${id}`,
+	attached: readonly EvidenceLink[] | null = null
 ): string | null {
 	const { shots, left } = captured;
 	if (shots.length === 0) return null;
 	const named = new Map(captured.pages.map((p) => [p.path, p.named]));
+	const links = attached === null ? null : new Map(attached.map((l) => [l.file, l]));
 	const pages = new Map<string, Shot[]>();
 	for (const shot of shots) pages.set(shot.path, [...(pages.get(shot.path) ?? []), shot]);
 	const lines = [...pages].flatMap(([path, each]) => {
@@ -177,9 +203,7 @@ export function evidenceSection(
 		return [
 			`- \`${path}\`${by === undefined ? '' : `, from ${ref(by.ticket)}: ${by.shows}`}`,
 			...each.map((s) =>
-				'file' in s
-					? `  - ${s.viewport}: \`${basename(s.file)}\``
-					: `  - ${s.viewport}: not taken: ${firstLine(s.why)}`
+				'file' in s ? takenLine(s, links) : `  - ${s.viewport}: not taken: ${firstLine(s.why)}`
 			)
 		];
 	});

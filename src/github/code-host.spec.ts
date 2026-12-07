@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Pull } from '../code-host.js';
 import type { Run } from '../git.js';
+import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure } from './api.js';
 import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
@@ -260,6 +261,15 @@ describe('GitHubCodeHost lists its drafts', () => {
 			[last, 'factory/4-d']
 		]);
 		expect(drafts[0]).toMatchObject({ headCommit: 'abc1234', body: 'Body of factory/1-a' });
+	});
+
+	it("never reads a factory-evidence/ branch as a Feature's, in its drafts or in the open pull requests the queue and nightjar ui list", async () => {
+		const { host, open } = draftsWorld();
+		const feature = await open('factory/1-a');
+		await open(evidenceBranchFor('factory/1-a'));
+		expect((await host.nightjarDrafts()).map((d) => d.pull)).toEqual([feature]);
+		// the Feedback pass and nightjar ui list them by BRANCH_PREFIX
+		expect((await host.openPulls(BRANCH_PREFIX)).map((p) => p.pull)).toEqual([feature]);
 	});
 
 	it('leaves out a draft whose branch comes from a fork', async () => {

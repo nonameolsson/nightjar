@@ -252,4 +252,51 @@ describe('evidenceSection', () => {
 	it('is none with no screenshot', () => {
 		expect(evidenceSection({ pages: [], shots: [], left: 0 })).toBeNull();
 	});
+
+	describe('with the links of a Code host that attaches the screenshots', () => {
+		const dir = '/w/7/.factory/evidence';
+		const three: Shot[] = [
+			{ path: '/[id]', viewport: 'desktop', file: `${dir}/1-desktop.png` },
+			{ path: '/[id]', viewport: 'phone', file: `${dir}/1-phone.png` },
+			{ path: '/s', viewport: 'desktop', file: `${dir}/2-desktop.png` },
+			{ path: '/s', viewport: 'phone', why: 'the page took more than 30 seconds' }
+		];
+		const captured = { pages: [{ path: '/[id]' }, { path: '/s' }], shots: three, left: 0 };
+
+		it('embeds each attached screenshot under its page, named by its page and viewport', () => {
+			const section = evidenceSection(captured, undefined, [
+				{ file: `${dir}/1-desktop.png`, url: 'https://img.example/a?raw=true' },
+				{ file: `${dir}/1-phone.png`, url: 'https://img.example/b?raw=true' },
+				{ file: `${dir}/2-desktop.png`, url: 'https://img.example/c?raw=true' }
+			]);
+			expect(section).toContain(
+				[
+					'- `/[id]`',
+					'  - desktop: ![/\\[id\\] at desktop](https://img.example/a?raw=true)',
+					'  - phone: ![/\\[id\\] at phone](https://img.example/b?raw=true)',
+					'- `/s`',
+					'  - desktop: ![/s at desktop](https://img.example/c?raw=true)',
+					'  - phone: not taken: the page took more than 30 seconds'
+				].join('\n')
+			);
+		});
+
+		it('names a screenshot the Code host could not attach by its file, with why, or that it gave no word of it', () => {
+			const section = evidenceSection(captured, undefined, [
+				{
+					file: `${dir}/1-desktop.png`,
+					why: 'git could not push factory-evidence/7-a: denied\nmore'
+				},
+				{ file: `${dir}/2-desktop.png`, url: 'https://img.example/c?raw=true' }
+			]);
+			expect(section).toContain(
+				[
+					'  - desktop: `1-desktop.png`, taken but not attached: git could not push factory-evidence/7-a: denied',
+					'  - phone: `1-phone.png`, taken but not attached: the Code host did not attach it',
+					'- `/s`',
+					'  - desktop: ![/s at desktop](https://img.example/c?raw=true)'
+				].join('\n')
+			);
+		});
+	});
 });

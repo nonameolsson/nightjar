@@ -3,6 +3,7 @@ import { assignContract } from './assign.js';
 import type { ContractCase } from './case.js';
 import { commitChecksContract } from './commit-checks.js';
 import { codeHostContract, type CodeHostHarness, type CodeHostSubject } from './code-host.js';
+import { evidenceContract } from './evidence.js';
 import { feedbackContract } from './feedback.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
 import { openPullsContract } from './open-pulls.js';
@@ -116,7 +117,14 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 // Whether the Code host has `method`; a harness that cannot build one has failed every case already.
 async function hasMethod(
 	harness: CodeHostHarness,
-	method: 'nightjarDrafts' | 'publish' | 'botPulls' | 'pullState' | 'postReview' | 'commitChecks'
+	method:
+		| 'nightjarDrafts'
+		| 'publish'
+		| 'botPulls'
+		| 'pullState'
+		| 'postReview'
+		| 'commitChecks'
+		| 'attachEvidence'
 ): Promise<boolean> {
 	let subject: CodeHostSubject;
 	try {
@@ -152,7 +160,7 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, and the commit checks suite when it has commitChecks.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, the commit checks suite when it has commitChecks, and the evidence suite when it has attachEvidence.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
 	const tracker = harnessOf(exports, 'trackerHarness');
 	const codeHost = harnessOf(exports, 'codeHostHarness');
@@ -224,6 +232,9 @@ export async function runContract(exports: Record<string, unknown>): Promise<Rep
 			suites.push(
 				await runSuite('Code host commit checks', commitChecksContract, codeHost as never)
 			);
+		}
+		if (await hasMethod(codeHost as CodeHostHarness, 'attachEvidence')) {
+			suites.push(await runSuite('Code host evidence', evidenceContract, codeHost as never));
 		}
 	}
 	const all = suites.flatMap((s) => s.results);

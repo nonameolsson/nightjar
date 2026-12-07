@@ -41,6 +41,7 @@ export { botPullsContract } from './contract/bot-pulls.js';
 export { pullStateContract } from './contract/pull-state.js';
 export { reviewThreadsContract } from './contract/review-threads.js';
 export { commitChecksContract } from './contract/commit-checks.js';
+export { evidenceContract } from './contract/evidence.js';
 export type {
 	BotPull,
 	ChangeRequest,
@@ -49,6 +50,7 @@ export type {
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
+	EvidenceLink,
 	FailedCheck,
 	Feedback,
 	FeedbackKind,
@@ -112,6 +114,7 @@ export {
 	type CodeHostSubject,
 	type DiffFile,
 	type DraftsWorld,
+	type EvidenceBench,
 	type FeedbackBench,
 	type Given,
 	type PullView,

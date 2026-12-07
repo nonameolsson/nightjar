@@ -66,6 +66,13 @@ const NOTES = '.factory/notes';
 // Every branch Nightjar builds on starts with it.
 export const BRANCH_PREFIX = 'factory/';
 
+// Where a Code host that pushes the Evidence puts a Feature's screenshots (docs/adr/0025): beside its branch, never under BRANCH_PREFIX, which every listing of Nightjar's branches and pull requests reads as a Feature's.
+export const EVIDENCE_PREFIX = 'factory-evidence/';
+
+// The evidence branch of the Feature's branch `branch`: its name after BRANCH_PREFIX, under EVIDENCE_PREFIX.
+export const evidenceBranchFor = (branch: string): string =>
+	`${EVIDENCE_PREFIX}${branch.startsWith(BRANCH_PREFIX) ? branch.slice(BRANCH_PREFIX.length) : branch}`;
+
 // An item id as a piece of a branch name: whatever a ref may not hold becomes a dash.
 const refPart = (id: string) => id.replace(/[^A-Za-z0-9_-]+/g, '-');
 

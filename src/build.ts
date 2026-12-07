@@ -1,6 +1,6 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
 import type { CheckResult, RunCheck } from './check.js';
-import type { CodeHost, NightjarDraft, PostedReview, Pull } from './code-host.js';
+import type { CodeHost, EvidenceLink, NightjarDraft, PostedReview, Pull } from './code-host.js';
 import {
 	envOf,
 	resetOf,
@@ -86,7 +86,14 @@ import {
 } from './prompt.js';
 import type { Serve } from './serve.js';
 import { findBrowser, type Capture } from './capture.js';
-import { evidenceSection, reviewEvidence, takeEvidence, type Captured } from './evidence.js';
+import {
+	evidenceSection,
+	NOT_ATTACHED,
+	reviewEvidence,
+	takeEvidence,
+	takenFiles,
+	type Captured
+} from './evidence.js';
 import type { Failure } from './session.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
@@ -2319,6 +2326,29 @@ class FeatureRun {
 		return evidence?.kind === 'captured' ? evidence : null;
 	}
 
+	// The Code host's links to the screenshots the capture took, so the draft shows them; null when it took none or the Code host cannot attach them. Advisory: a Code host that throws leaves each screenshot not attached, with why.
+	private async attachEvidence(captured: Captured | null): Promise<readonly EvidenceLink[] | null> {
+		const { codeHost, say } = this.deps;
+		if (captured === null || codeHost.attachEvidence === undefined) return null;
+		const files = takenFiles(captured);
+		if (files.length === 0) return null;
+		const { folder, branch } = this.tree.at;
+		let links: readonly EvidenceLink[];
+		try {
+			links = await codeHost.attachEvidence(folder, branch, files);
+		} catch (fault) {
+			const why = fault instanceof Error ? fault.message : String(fault);
+			links = files.map((file) => ({ file, why }));
+		}
+		const attached = links.filter((l) => 'url' in l).length;
+		const id = `#${this.feature.id}`;
+		say(`${id}: attached ${String(attached)} of ${String(files.length)} screenshots to the draft`);
+		const missed = links.find((l) => 'why' in l);
+		if (missed !== undefined && 'why' in missed) say(`${id}: not attached: ${missed.why}`);
+		else if (attached < files.length) say(`${id}: not attached: ${NOT_ATTACHED}`);
+		return links;
+	}
+
 	private async finish(last: Step): Promise<FeatureOutcome> {
 		const { tracker, codeHost } = this.deps;
 		const id = this.feature.id;
@@ -2416,6 +2446,8 @@ class FeatureRun {
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
+		// the screenshots go where the draft can show them, once the branch is pushed and the draft is sure to be written
+		const attached = await this.attachEvidence(captured);
 		// every Ticket built and the check green, but for Base failures, which keep the Feature from complete
 		const whole = left.length === 0 && red === null && paused === null;
 		const onBase = this.baseFailures();
@@ -2473,7 +2505,7 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
-			evidence: captured,
+			evidence: captured === null ? null : { captured, attached },
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
@@ -4751,8 +4783,8 @@ function pullBody(p: {
 	feedback: string | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
-	// the pages the build's capture opened and the screenshots it took and did not take; null when it ran no capture
-	evidence: Captured | null;
+	// the pages the build's capture opened and the screenshots it took and did not take, with the Code host's links to them, null when it cannot attach any; null when it ran no capture
+	evidence: { captured: Captured; attached: readonly EvidenceLink[] | null } | null;
 	// each Ticket built more than once, with its Takes and the winner
 	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
@@ -4802,7 +4834,8 @@ function pullBody(p: {
 		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
 		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
 	}
-	const evidence = p.evidence === null ? null : evidenceSection(p.evidence, ref);
+	const evidence =
+		p.evidence === null ? null : evidenceSection(p.evidence.captured, ref, p.evidence.attached);
 	if (evidence !== null) parts.push(evidence);
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);

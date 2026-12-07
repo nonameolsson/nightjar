@@ -7,8 +7,10 @@ import { memoryWorktrees } from './fakes/worktree.js';
 import { OUTPUT_LIMIT } from './git.js';
 import {
 	BASE_WORKTREE,
+	BRANCH_PREFIX,
 	branchFor,
 	branchPushed,
+	evidenceBranchFor,
 	openBaseWorktree,
 	openWorktree,
 	pagesOn,
@@ -59,6 +61,14 @@ describe('branchFor', () => {
 	it('keeps a key such as PROJ-123 as it is, and turns what a branch name cannot hold into a dash', () => {
 		expect(branchFor('PROJ-123', 'Escape')).toBe('factory/PROJ-123-escape');
 		expect(branchFor('team/a b:1', 'Escape')).toBe('factory/team-a-b-1-escape');
+	});
+});
+
+describe('evidenceBranchFor', () => {
+	it("names the branch's evidence branch by its name after factory/, outside BRANCH_PREFIX, so no listing of Nightjar's branches reads it as a Feature's", () => {
+		const branch = branchFor('12', 'Dark mode');
+		expect(evidenceBranchFor(branch)).toBe('factory-evidence/12-dark-mode');
+		expect(evidenceBranchFor(branch).startsWith(BRANCH_PREFIX)).toBe(false);
 	});
 });
 
