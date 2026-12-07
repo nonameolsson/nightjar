@@ -3,11 +3,11 @@
 declare var refreshDrawer: (() => void) | undefined;
 
 (() => {
-	const dialog = document.getElementById('feature') as HTMLDialogElement;
+	const dialog = document.getElementById('feature');
 	const content = document.getElementById('feature-body');
 	const top = document.getElementById('feature-top');
 	// a page without the drawer has nothing to open
-	if (!content || !top) return;
+	if (!(dialog instanceof HTMLDialogElement) || !content || !top) return;
 	// counts the reads, so the answer to one since closed or left behind is dropped
 	let reading = 0;
 	let opener: string | null | undefined = null;
@@ -83,9 +83,9 @@ declare var refreshDrawer: (() => void) | undefined;
 	const panels = document.getElementById('panels');
 	if (panels)
 		panels.addEventListener('click', (e) => {
-			const target = e.target as Element | null;
+			const target = e.target;
 			const button =
-				target && target.closest ? target.closest<HTMLElement>('button[data-feature]') : null;
+				target instanceof Element ? target.closest<HTMLElement>('button[data-feature]') : null;
 			if (button) void openFeature(button);
 		});
 	const closer = dialog.querySelector('[data-close]');

@@ -295,9 +295,9 @@ function fleetClick(t: Element | null): boolean {
 }
 // a choice in one of the menus
 function fleetChange(e: Event) {
-	const target = e.target as Element | null;
+	const target = e.target;
 	const menu =
-		target && target.closest ? target.closest<HTMLSelectElement>('[data-ffilter]') : null;
+		target instanceof Element ? target.closest<HTMLSelectElement>('[data-ffilter]') : null;
 	if (!menu) return;
 	if (menu.dataset.ffilter === 'range') {
 		fleetState = {

@@ -65,15 +65,17 @@ function mapRestore(x?: number) {
 }
 document.addEventListener('click', (e) => {
 	const a = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-box]') : null;
-	if (a && mapSelect(a.dataset.box)) {
+	const box = a ? a.dataset.box : undefined;
+	if (box !== undefined && mapSelect(box)) {
 		e.preventDefault();
-		mapChosen = a.dataset.box;
-		history.replaceState(null, '', '#' + encodeURIComponent(a.dataset.box as string));
+		mapChosen = box;
+		history.replaceState(null, '', '#' + encodeURIComponent(box));
 	}
 	const b = e.target instanceof Element ? e.target.closest<HTMLElement>('button[data-show]') : null;
 	if (b) {
-		mapView = b.dataset.show;
-		mapShow(mapView as string);
+		const show = b.dataset.show;
+		mapView = show;
+		if (show !== undefined) mapShow(show);
 	}
 });
 document.addEventListener(

@@ -2,7 +2,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
@@ -16,7 +15,7 @@ import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { sweepsReader, type SweepRead } from './ui-sweeps.js';
 import type { SweepAccess } from './ui-tracker.js';
-import { Idiomorph } from './fakes/browser.js';
+import { Idiomorph, runInStandIn } from './fakes/browser.js';
 
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
@@ -527,7 +526,7 @@ function sandbox(html: string) {
 	return {
 		shown,
 		load: (): void => {
-			runInNewContext(code, {
+			runInStandIn(code, {
 				matchMedia: () => ({ matches: false, addEventListener: () => {} }),
 				document: {
 					getElementById: () => panels,

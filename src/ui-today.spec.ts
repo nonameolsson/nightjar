@@ -2,8 +2,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runInStandIn } from './fakes/browser.js';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -429,7 +429,7 @@ describe("Today's window, in the browser", () => {
 				return now;
 			}
 		}
-		runInNewContext(glance, {
+		runInStandIn(glance, {
 			Date: FixedDate,
 			JSON,
 			Map,

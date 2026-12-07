@@ -9,7 +9,7 @@ import {
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createContext, runInContext, runInNewContext, Script } from 'node:vm';
+import { createContext, runInContext, Script } from 'node:vm';
 import { HTMLElement, Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +39,7 @@ import {
 	type ReadingTracker,
 	type Upcoming
 } from './ui-tracker.js';
-import { Idiomorph } from './fakes/browser.js';
+import { Idiomorph, runInStandIn } from './fakes/browser.js';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
 
@@ -617,7 +617,7 @@ describe('nightjar ui page', () => {
 		const now = Date.parse('2026-10-30T08:00:00.000Z');
 		const since = { dataset: { since: '2026-10-30T06:57:55.000Z' }, textContent: '' };
 		const until = { dataset: { until: '2026-10-30T08:01:12.000Z' }, textContent: '' };
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			document: {
 				getElementById: () => ({ dataset: {} }),
@@ -2115,7 +2115,7 @@ describe('nightjar ui board', () => {
 			}));
 			const location = { hash };
 			let moved: (() => void) | undefined;
-			runInNewContext(script, {
+			runInStandIn(script, {
 				matchMedia: noMedia,
 				location,
 				addEventListener: (type: string, f: () => void) => {
@@ -2175,7 +2175,7 @@ describe('nightjar ui board', () => {
 				return sel === 'button[data-window]' ? this : null;
 			}
 		}));
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			location: { hash: '#measures' },
 			addEventListener: () => {},
@@ -2228,7 +2228,7 @@ describe('nightjar ui board', () => {
 			const location = { hash };
 			const replaced: string[] = [];
 			let moved: (() => void) | undefined;
-			runInNewContext(script, {
+			runInStandIn(script, {
 				matchMedia: noMedia,
 				location,
 				...(withHistory
@@ -2313,7 +2313,7 @@ describe('nightjar ui board', () => {
 			const replaced: string[] = [];
 			let key: ((e: unknown) => void) | undefined;
 			let moved: (() => void) | undefined;
-			runInNewContext(script, {
+			runInStandIn(script, {
 				matchMedia: noMedia,
 				location,
 				history: { replaceState: (_s: unknown, _t: string, u: string) => replaced.push(u) },
@@ -2489,7 +2489,7 @@ describe('nightjar ui Table', () => {
 			panels,
 			location,
 			load: () => {
-				runInNewContext(code, {
+				runInStandIn(code, {
 					matchMedia: noMedia,
 					location,
 					document: {
@@ -2955,7 +2955,7 @@ describe('nightjar ui audit fixes', () => {
 		let message: ((e: { data: string }) => void) | undefined;
 		const frames: Array<() => void> = [];
 		const flush = () => frames.splice(0).forEach((f) => f());
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			requestAnimationFrame: (f: () => void) => frames.push(f),
 			document: {
@@ -3153,7 +3153,7 @@ describe('nightjar ui audit fixes', () => {
 			const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
 				dataset: {}
 			};
-			runInNewContext(script, {
+			runInStandIn(script, {
 				matchMedia: noMedia,
 				requestAnimationFrame: (f: () => void) => f(),
 				document: {
@@ -3236,7 +3236,7 @@ describe('nightjar ui audit fixes', () => {
 		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
 			dataset: { view: 'measures' }
 		};
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			location: { hash: '#measures' },
 			history: { replaceState: () => {} },
@@ -3299,7 +3299,7 @@ describe('nightjar ui audit fixes', () => {
 		const panels: { dataset: Record<string, string>; onclick?: (e: unknown) => void } = {
 			dataset: {}
 		};
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			requestAnimationFrame: (f: () => void) => f(),
 			document: {
@@ -3368,7 +3368,7 @@ describe('nightjar ui audit fixes', () => {
 			dataset: {},
 			addEventListener: (k, f) => (heard[k] = f)
 		};
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			requestAnimationFrame: (f: () => void) => f(),
 			document: {
@@ -3458,7 +3458,7 @@ describe('nightjar ui audit fixes', () => {
 			}
 		};
 		let message: ((e: { data: string }) => void) | undefined;
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			requestAnimationFrame: (f: () => void) => f(),
 			document: {
@@ -3557,7 +3557,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: (s: string) => (s === sel ? found : [])
 			};
 			let message: ((e: { data: string }) => void) | undefined;
-			runInNewContext(script, {
+			runInStandIn(script, {
 				matchMedia: noMedia,
 				requestAnimationFrame: (f: () => void) => f(),
 				document: doc,
@@ -3600,7 +3600,7 @@ describe('nightjar ui audit fixes', () => {
 				querySelectorAll: (s: string) => (s === sel ? [was] : [])
 			};
 			let message: ((e: { data: string }) => void) | undefined;
-			runInNewContext(script, {
+			runInStandIn(script, {
 				matchMedia: noMedia,
 				requestAnimationFrame: (f: () => void) => f(),
 				document: doc,
@@ -3631,7 +3631,7 @@ describe('nightjar ui audit fixes', () => {
 				change = f;
 			}
 		};
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: () => media,
 			requestAnimationFrame: (f: () => void) => f(),
 			document: {
@@ -3715,7 +3715,7 @@ describe('nightjar ui audit fixes', () => {
 		});
 		const [first, second] = [link(), link()];
 		let message: ((e: { data: string }) => void) | undefined;
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			requestAnimationFrame: (f: () => void) => f(),
 			document: {
@@ -6132,7 +6132,7 @@ describe('nightjar ui Logbook page', () => {
 		await open();
 		const page = (await get('/features/261')).text;
 		expect(page).toContain('<main id="panels" tabindex="-1" data-events="/features/261/events">');
-		expect(page).toContain('new EventSource(panels.dataset.events)');
+		expect(page).toContain('new EventSource(events)');
 		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/features/261/events`);
 		expect(events.headers.get('content-type')).toBe('text/event-stream');
 		const reader = defined(events.body, 'event stream').getReader();
@@ -6225,7 +6225,7 @@ describe('nightjar ui Logbook page', () => {
 				return [];
 			}
 		};
-		runInNewContext(code, {
+		runInStandIn(code, {
 			setInterval: (_: () => void, ms: number) => {
 				every = ms;
 			},
@@ -6716,7 +6716,7 @@ describe('nightjar ui cost by stage and model', () => {
 			}
 		};
 		let message: ((e: { data: string }) => void) | undefined;
-		runInNewContext(script, {
+		runInStandIn(script, {
 			matchMedia: noMedia,
 			requestAnimationFrame: (f: () => void) => f(),
 			document: {

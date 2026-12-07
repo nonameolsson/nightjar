@@ -1,10 +1,11 @@
-const panels = document.getElementById('panels') as HTMLElement;
-const live = document.getElementById('live') as HTMLElement;
+// a page without the element gets a detached stand-in, so the rest of the script still runs
+const panels = document.getElementById('panels') ?? document.createElement('div');
+const live = document.getElementById('live');
 // below the reflow threshold the whole page scrolls, so the region has nothing to scroll and leaves the tab order
-const scroller = document.getElementById('scroll') as HTMLElement;
+const scroller = document.getElementById('scroll');
 const flow = matchMedia('(max-height: 480px), (max-width: 400px)');
 const place = () => {
-	scroller.tabIndex = flow.matches ? -1 : 0;
+	if (scroller) scroller.tabIndex = flow.matches ? -1 : 0;
 };
 place();
 flow.addEventListener('change', place);
@@ -17,19 +18,17 @@ let tableState: { sort: string | null; dir: number; states: string[]; outcome: s
 	outcome: 'any'
 };
 try {
-	const kept = JSON.parse(localStorage.getItem('nightjar-table') as string) as {
-		sort?: string | null;
-		dir?: number;
-		states?: unknown;
-		outcome?: string;
-	} | null;
-	if (kept && Array.isArray(kept.states))
+	const raw = localStorage.getItem('nightjar-table');
+	const kept: unknown = raw === null ? null : JSON.parse(raw);
+	if (typeof kept === 'object' && kept !== null && 'states' in kept && Array.isArray(kept.states)) {
+		const outcome = 'outcome' in kept ? kept.outcome : undefined;
 		tableState = {
-			sort: kept.sort ?? null,
-			dir: kept.dir === -1 ? -1 : 1,
-			states: kept.states as string[],
-			outcome: OUTCOMES.includes(kept.outcome as string) ? (kept.outcome as string) : 'any'
+			sort: 'sort' in kept && typeof kept.sort === 'string' ? kept.sort : null,
+			dir: 'dir' in kept && kept.dir === -1 ? -1 : 1,
+			states: kept.states.filter((s): s is string => typeof s === 'string'),
+			outcome: typeof outcome === 'string' && OUTCOMES.includes(outcome) ? outcome : 'any'
 		};
+	}
 } catch {}
 function saveTable() {
 	try {
@@ -60,7 +59,7 @@ function compareRows(
 		if (x === null) return 1;
 		if (y === null) return -1;
 		return typeof x === 'number'
-			? x - (y as number)
+			? x - Number(y)
 			: x.localeCompare(String(y), undefined, { numeric: true });
 	};
 	if (sort !== null) {
@@ -91,7 +90,8 @@ function applyTable() {
 	let shown = 0;
 	for (const row of rows) {
 		row.hidden =
-			(tableState.states.length > 0 && !tableState.states.includes(row.dataset.state as string)) ||
+			(tableState.states.length > 0 &&
+				(row.dataset.state === undefined || !tableState.states.includes(row.dataset.state))) ||
 			!outcomeOf(row, tableState.outcome);
 		if (!row.hidden) shown += 1;
 		if (parent) parent.appendChild(row);
@@ -110,13 +110,14 @@ function applyTable() {
 		b.dataset.dir =
 			b.dataset.sort === tableState.sort ? (tableState.dir === 1 ? 'asc' : 'desc') : '';
 		attr(
-			b.parentNode as Element | null,
+			b.parentNode instanceof Element ? b.parentNode : null,
 			'aria-sort',
 			b.dataset.dir === 'asc' ? 'ascending' : b.dataset.dir === 'desc' ? 'descending' : 'none'
 		);
 	}
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-chip]')) {
-		b.dataset.on = String(tableState.states.includes(b.dataset.chip as string));
+		const chip = b.dataset.chip;
+		b.dataset.on = String(chip !== undefined && tableState.states.includes(chip));
 		attr(b, 'aria-pressed', b.dataset.on);
 	}
 }
@@ -134,15 +135,10 @@ function applyHelp() {
 // the Mats the person folded or unfolded, kept in local storage (every read and write wrapped, so the page works without it); a Mat nobody chose for starts as the server drew it
 const folds: Record<string, boolean> = {};
 try {
-	const kept = JSON.parse(localStorage.getItem('nightjar-folds') as string) as Record<
-		string,
-		unknown
-	> | null;
+	const raw = localStorage.getItem('nightjar-folds');
+	const kept: unknown = raw === null ? null : JSON.parse(raw);
 	if (kept && typeof kept === 'object' && !Array.isArray(kept))
-		for (const k of Object.keys(kept)) {
-			const v = kept[k];
-			if (typeof v === 'boolean') folds[k] = v;
-		}
+		for (const [k, v] of Object.entries(kept)) if (typeof v === 'boolean') folds[k] = v;
 } catch {}
 const folded = (state: string) => (state in folds ? folds[state] : state === STARTS_FOLDED);
 function saveFolds() {
@@ -230,9 +226,7 @@ if (typeof addEventListener === 'function')
 		const w = WINDOW_KEYS[e.key];
 		if (!w || panels.dataset.view !== 'measures' || e.ctrlKey || e.metaKey || e.altKey || e.repeat)
 			return;
-		// a stand-in target may have no closest, as the page's own elements all do
-		const target = e.target as Partial<HTMLElement> | null;
-		const t = target && target.closest ? (target as HTMLElement) : null;
+		const t = e.target instanceof HTMLElement ? e.target : null;
 		if (
 			t &&
 			(t.closest('input, textarea, select, [contenteditable], dialog') || t.isContentEditable)
@@ -243,21 +237,21 @@ if (typeof addEventListener === 'function')
 		pickWindow(w);
 	});
 panels.onclick = (e: MouseEvent) => {
-	const target = e.target as Partial<Element> | null;
-	const t = target && target.closest ? (target as Element) : null;
+	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
 	const win = t && t.closest<HTMLElement>('button[data-window]');
 	if (win) {
-		pickWindow(win.dataset.window as string);
+		const w = win.dataset.window;
+		if (w !== undefined) pickWindow(w);
 		return;
 	}
 	// a row the Measures' Change first names: opened, brought into view and lit for a moment, the URL left on its view
 	const jump = t && t.closest<HTMLElement>('a[data-lost]');
 	if (jump) {
-		const row = document.getElementById
-			? (document.getElementById(jump.dataset.lost as string) as HTMLDetailsElement | null)
-			: null;
-		if (!row) return;
+		const lost = jump.dataset.lost;
+		const row =
+			lost !== undefined && document.getElementById ? document.getElementById(lost) : null;
+		if (!(row instanceof HTMLDetailsElement)) return;
 		if (e.preventDefault) e.preventDefault();
 		row.open = true;
 		bringIntoView(row);
@@ -302,14 +296,16 @@ panels.onclick = (e: MouseEvent) => {
 	const copy = t && t.closest<HTMLElement>('[data-copy]');
 	const fold = t && t.closest<HTMLElement>('button[data-mat]');
 	if (fold) {
-		const state = fold.dataset.mat as string;
+		const state = fold.dataset.mat;
+		if (state === undefined) return;
 		folds[state] = !folded(state);
 		saveFolds();
 		applyFolds();
 		return;
 	}
 	if (help) {
-		const id = help.dataset.help as string;
+		const id = help.dataset.help;
+		if (id === undefined) return;
 		if (helpOpen.has(id)) helpOpen.delete(id);
 		else helpOpen.add(id);
 		applyHelp();
@@ -317,14 +313,17 @@ panels.onclick = (e: MouseEvent) => {
 	}
 	if (copy) {
 		try {
-			void navigator.clipboard.writeText(copy.dataset.copy as string).then(() => copied(copy));
+			const text = copy.dataset.copy;
+			if (text !== undefined) void navigator.clipboard.writeText(text).then(() => copied(copy));
 		} catch {}
 		return;
 	}
 	if (go) {
 		// a count on the Overview: the Table, filtered to it, with focus on the filter so a keyboard follows
+		const goto = go.dataset.goto;
+		if (goto === undefined) return;
 		if (e.preventDefault) e.preventDefault();
-		tableState = { ...tableState, outcome: go.dataset.goto as string };
+		tableState = { ...tableState, outcome: goto };
 		saveTable();
 		showView('table');
 		applyTable();
@@ -335,12 +334,13 @@ panels.onclick = (e: MouseEvent) => {
 		return;
 	}
 	if (sorter) {
-		const key = sorter.dataset.sort as string;
+		const key = sorter.dataset.sort ?? null;
 		tableState = { ...tableState, sort: key, dir: tableState.sort === key ? -tableState.dir : 1 };
 	} else if (pick) {
-		tableState = { ...tableState, outcome: pick.dataset.pick as string };
+		tableState = { ...tableState, outcome: pick.dataset.pick ?? 'any' };
 	} else if (chip) {
-		const s = chip.dataset.chip as string;
+		const s = chip.dataset.chip;
+		if (s === undefined) return;
 		tableState = {
 			...tableState,
 			states: tableState.states.includes(s)
@@ -363,8 +363,8 @@ function routeOfUrl(): Route | null {
 			view,
 			window:
 				view === 'measures'
-					? WINDOWS.includes(period as string)
-						? (period as string)
+					? period !== undefined && WINDOWS.includes(period)
+						? period
 						: DEFAULT_WINDOW
 					: null
 		};
@@ -411,33 +411,40 @@ let seen: (string | undefined)[] | null = null;
 function announce() {
 	const rows = Array.from(document.querySelectorAll<HTMLElement>('tr[data-state="waiting"]'));
 	const ids = rows.map((r) => r.dataset.id);
-	const moved =
-		seen === null
-			? []
-			: rows.filter((r) => !(seen as (string | undefined)[]).includes(r.dataset.id));
+	const was = seen;
+	const moved = was === null ? [] : rows.filter((r) => !was.includes(r.dataset.id));
 	if (moved.length) {
 		const names = moved.map((r) =>
 			[r.dataset.id ? idText(r.dataset.id) : '', r.dataset.title || ''].filter(Boolean).join(' ')
 		);
 		const said = names.join(', ') + ' moved to Waiting on you';
 		// clear first so an identical message is read again
-		live.textContent = '';
-		requestAnimationFrame(() => {
-			live.textContent = said;
-		});
+		if (live) {
+			live.textContent = '';
+			requestAnimationFrame(() => {
+				live.textContent = said;
+			});
+		}
 	}
 	seen = ids;
 }
 function tick() {
 	const now = Date.now();
-	for (const t of document.querySelectorAll<HTMLElement>('time[data-since]'))
-		t.textContent = elapsed(now - Date.parse(t.dataset.since as string));
-	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]'))
-		t.textContent = countdown(Date.parse(t.dataset.until as string) - now);
+	for (const t of document.querySelectorAll<HTMLElement>('time[data-since]')) {
+		const since = t.dataset.since;
+		if (since !== undefined) t.textContent = elapsed(now - Date.parse(since));
+	}
+	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]')) {
+		const until = t.dataset.until;
+		if (until !== undefined) t.textContent = countdown(Date.parse(until) - now);
+	}
 }
 new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
+	const drawn: unknown = JSON.parse(e.data);
+	if (typeof drawn !== 'string') return;
 	// a swap that changes the focused sort header, chip, Open all, Fleet switch, help, copy or Feature button, fold or link loses its focus; put focus back on its twin
-	const was = document.activeElement as HTMLElement | null;
+	const active = document.activeElement;
+	const was = active instanceof HTMLElement ? active : null;
 	const data: DOMStringMap = (was && was.dataset) || {};
 	// a Fleet switch carries its data attribute with no value, so presence alone names it
 	const key =
@@ -459,15 +466,19 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 		].find((k) => data[k]) ||
 		['fall', 'fneed'].find((k) => data[k] !== undefined) ||
 		(was && was.tagName === 'A' && was.getAttribute('href') ? 'href' : null);
-	const value = key && (key === 'href' ? (was as HTMLElement).getAttribute('href') : data[key]);
+	const value = key && (key === 'href' ? (was ? was.getAttribute('href') : null) : data[key]);
 	// links can share an href, so remember which of them had focus
 	const pool = () =>
 		Array.from(
 			document.querySelectorAll<HTMLElement>(
 				key === 'href' ? 'a[href]' : '[data-' + String(key) + ']'
 			)
-		).filter((n) => (key === 'href' ? n.getAttribute('href') : n.dataset[key as string]) === value);
-	const nth = key ? Math.max(0, pool().indexOf(was as HTMLElement)) : 0;
+		).filter(
+			(n) =>
+				(key === 'href' ? n.getAttribute('href') : key === null ? undefined : n.dataset[key]) ===
+				value
+		);
+	const nth = key && was ? Math.max(0, pool().indexOf(was)) : 0;
 	const kept: [string, number, number, number][] = [];
 	for (const sel of SCROLLERS) {
 		document
@@ -480,8 +491,9 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 		.map(foldOf)
 		.filter(Boolean);
 	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;
-	const [top = '', main = ''] = (JSON.parse(e.data) as string).split(MAIN);
-	swapIn(document.getElementById('top') as HTMLElement, top);
+	const [top = '', main = ''] = drawn.split(MAIN);
+	const head = document.getElementById('top');
+	if (head) swapIn(head, top);
 	swapIn(panels, main);
 	for (const d of document.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 		if (opened.includes(foldOf(d))) d.open = true;
