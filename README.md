@@ -663,7 +663,7 @@ nightjar doctor
 | `init`                 | Asks for the Tracker and Code host, writes `factory.json`, creates the Signal labels, checks the logins. See [Set up](#set-up-nightjar-init). |
 | `doctor`               | Checks this machine and `factory.json`, lists the Features it would build, builds nothing. Start here, and run it any time something is wrong. `--dry-run` is its old name and still works. |
 | `doctor FEATURE`       | Checks that Feature's open Tickets against the Ticket contract, with no machine check, and prints one line per Ticket: `ok` or each fault. Also reports faults across the Tickets (see [the Ticket contract](docs/ticket-contract.md)). Writes nothing to the Tracker; exits 1 when any fails. |
-| `retro [--create]`     | Reads the sessions of the last 30 days that failed or were handed back, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](#learn-from-failures-nightjar-retro). |
+| `retro [--create]`     | Reads the sessions of the last 30 days that failed or were handed back, and has one read-only session propose changes to the repo's guidance as a Feature file in `.factory/plans/`, recording what it found in `.factory/retros/`; `--create` makes it on the Tracker, with no Signal. See [Learn from failures](#learn-from-failures-nightjar-retro). |
 | `explore <id>`         | Investigates that issue now, building nothing: one sandboxed Session (at most $3 and 20 minutes, or `explore` in `factory.json`) in a worktree thrown away after it, which posts the cause as one comment. Any open issue will do, a Feature or not. It refuses an issue not assigned to you, without the explore Signal, or already carrying the working Signal. See [Find a bug's cause](#find-a-bugs-cause-nightjar-explore). |
 | `--once`               | Builds the oldest Feature assigned to you with the Go, then exits.                                     |
 | `--watch`              | Explores the issues assigned to you with the explore Signal, oldest first, then builds the Features assigned to you with the Go, oldest first, and looks again every 2 minutes, or `pollSeconds`, or at once when Give the Go is pressed on a Fleet row of `nightjar ui`. |
@@ -713,6 +713,7 @@ The next run goes on from the Feature's branch, building only the Tickets left.
 - **`.factory/logbook/<id>.jsonl`**: each Feature's Logbook, the decisions Nightjar made between its sessions (see below).
 - **`.factory/measures.json`**: what the Code host last said of each pull request opened in the last 180 days (merged or not, when, and its commits), written by `nightjar ui` at most once an hour for its Measures tab.
 - **`.factory/plans/retro-<date>.md`**: the Feature file a Retro proposes (see [Learn from failures](#learn-from-failures-nightjar-retro)).
+- **`.factory/retros/retro-<date>.json`**: what each Retro found, whether it proposed a change or not: its summary, each piece of evidence with its category, its proposals and its For Nightjar text (see [Learn from failures](#learn-from-failures-nightjar-retro)).
 
 ### A red check: the Flake re-run and the Base run
 
@@ -818,11 +819,15 @@ nightjar retro            # writes .factory/plans/retro-<date>.md for you to rea
 nightjar retro --create   # also makes that Feature on the Tracker, with no Signal
 ```
 
-It runs the same checks a build does, then reads `.factory/runs.jsonl` for the failed sessions: a session that failed, asked questions, gave up or reported itself blocked. A pause and a person's stop do not count. It hands the latest 20 of them, each with the end of its transcript from `.factory/logs/`, to one session that only reads. That session runs with the review's tools and settings: no Edit, no Write, and only git's read commands. It may read the repo and every transcript, and it answers with a Feature file that groups its proposals by kind, the most severe first: the agent could not find something, a check would have caught it, a standard it broke, a CLAUDE.md too long to follow, a command it lacked, a session that did nothing, something it could not read. It prefers a lint rule or check to another sentence in CLAUDE.md, and never proposes loosening what a session may do.
+It runs the same checks a build does, then reads `.factory/runs.jsonl` for the failed sessions: a session that failed, asked questions, gave up or reported itself blocked. A pause and a person's stop do not count. It hands the latest 20 of them, each with the end of its transcript from `.factory/logs/`, to one session that only reads. That session runs with the review's tools and settings: no Edit, no Write, and only git's read commands. It may read the repo and every transcript, and it answers with a Feature file that groups its proposals by category, the most severe first: **navigation** (the agent could not find something), **automated checks** (a check would have caught it), **coding standards** (a standard it broke), **guidance size** (a CLAUDE.md too long to follow), **tool economy** (a command it lacked), **no-ops** (a session that did nothing), **information access** (something it could not read) and **Ticket gaps** (what the Feature or its Tickets lacked, such as a criterion for what went wrong or a decision left open). It prefers a lint rule or check to another sentence in CLAUDE.md, and never proposes loosening what a session may do.
+
+Each failed session is listed under a ref, `F1` the oldest, and the Retro labels every ref with one of those categories, or `none` for a one-off or a fault of the machine. A Ticket gap only Nightjar could close, in its `/nightjar:feature` skill or `docs/ticket-contract.md`, goes in a **For Nightjar** text, never a Ticket: Nightjar adds it to the Feature file's body under a `## For Nightjar` heading, for you to take to Nightjar.
 
 Nightjar checks the file as `nightjar create` would and writes it to `.factory/plans/retro-<date>.md` (`-2`, `-3` for a later Retro on the same day, so an edited file is never written over). A file out of shape is still written, with each fault named, and the command exits 1. With `--create`, Nightjar makes the Feature through the Tracker as `nightjar create` does: the Feature carries no Signal until you assign it and give it the Go.
 
-With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $3 and 10 minutes, the review's limits. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
+Whether it proposes a change or not, the Retro records what it found in `.factory/retros/retro-<date>.json`, of the same name as its Feature file: when it ran, the 30 days it read, its summary, each piece of evidence (its ref, where it came from, its full id, such as the session id of a failure, its time and its category), each proposal with its title, category, severity and the refs it rests on, and the For Nightjar text.
+
+With no failed session in 30 days it says so, starts no session, and exits 0. The Retro costs one session of at most $5 and 15 minutes. Its cost is a line in `.factory/runs.jsonl` with step `retro`, so it counts against `dailyUsd`, and it does not start once the day's limit is reached. `--use-api-key`, `--profile`, `--model` and `--effort` work as they do for a build.
 
 ## Find a bug's cause: `nightjar explore`
 
@@ -878,7 +883,7 @@ Built in; only the spend per day is yours to set, as `dailyUsd` in [your config.
 | Spend, minutes and fix rounds per Review round | as per Ticket: $15, 60, 3 |
 | Spend per review          | $3           |
 | Minutes per review        | 10           |
-| Spend and minutes per Retro | as per review: $3, 10 |
+| Spend and minutes per Retro | $5, 15      |
 | Spend and minutes per Preflight | $1, 10, or `preflight.usd` and `preflight.minutes` |
 | Spend per day             | $60, or `dailyUsd` |
 

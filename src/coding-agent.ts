@@ -52,6 +52,7 @@ import {
 	type JudgedTake,
 	type OnBase,
 	type RetroFailure,
+	type RetroFindings,
 	type Question,
 	type Declined,
 	type PreflightAnswer,
@@ -421,10 +422,16 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
+// `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
 export type RetroOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
-	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
-	| { readonly kind: 'nothing'; readonly summary: string }
+	| {
+			readonly kind: 'proposed';
+			readonly summary: string;
+			readonly featureFile: string;
+			readonly findings: RetroFindings;
+	  }
+	| { readonly kind: 'nothing'; readonly summary: string; readonly findings: RetroFindings }
 >;
 
 export type ExploreOutcome = Outcome<{
@@ -933,13 +940,19 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			(output) => {
 				const answer = readRetroAnswer(output);
 				if (answer === null) return null;
+				const findings = {
+					evidence: answer.evidence,
+					proposals: answer.proposals,
+					forNightjar: answer.forNightjar
+				};
 				return answer.outcome === 'proposed'
 					? {
 							kind: 'proposed' as const,
 							summary: answer.summary,
-							featureFile: answer.featureFile
+							featureFile: answer.featureFile,
+							findings
 						}
-					: { kind: 'nothing' as const, summary: answer.summary };
+					: { kind: 'nothing' as const, summary: answer.summary, findings };
 			}
 		);
 

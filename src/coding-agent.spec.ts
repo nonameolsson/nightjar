@@ -29,6 +29,7 @@ import {
 	CUT_PROMPT,
 	EXPLORE_SCHEMA,
 	JUDGE_SCHEMA,
+	RETRO_CATEGORIES,
 	RETRO_SCHEMA,
 	REVIEW_AXES,
 	type ReviewAxis
@@ -1281,11 +1282,12 @@ const retroRequest = (): RetroRequest => ({
 	kind: 'retro',
 	sessionId: 's-13',
 	folder: '/repo',
-	budgetUsd: 3,
-	minutes: 10,
+	budgetUsd: 5,
+	minutes: 15,
 	days: 30,
 	failures: [
 		{
+			ref: 'F1',
 			session: 's-1',
 			at: '2026-11-25T10:00:00.000Z',
 			feature: '1',
@@ -1315,18 +1317,18 @@ describe('the Retro', () => {
 		expect(req?.settings).toEqual(reviewSettings());
 		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Edit', 'Write']));
 		expect(req?.schema).toEqual(RETRO_SCHEMA);
-		expect(req?.budgetUsd).toBe(3);
-		expect(req?.minutes).toBe(10);
+		expect(req?.budgetUsd).toBe(5);
+		expect(req?.minutes).toBe(15);
 		expect(req?.plugins).toEqual([]);
 		expect(req?.log).toBe('/repo/.factory/logs/s-13.jsonl');
 	});
 
-	it('hands it each failure with its Transcript, fenced so the Transcript cannot close the fence', async () => {
+	it('hands it each failure with its ref and Transcript, fenced so the Transcript cannot close the fence', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).retro(retroRequest());
 		const prompt = sent[0]?.prompt ?? '';
 		expect(prompt).toContain('the last 30 days');
-		expect(prompt).toContain('## Session s-1');
+		expect(prompt).toContain('## F1: Session s-1');
 		expect(prompt).toContain('Feature #1, Ticket #2, build, $1.50');
 		expect(prompt).toContain('Outcome: failed: it ran past 60 minutes');
 		expect(prompt).toContain('Transcript: `.factory/logs/s-1.jsonl`');
@@ -1335,26 +1337,89 @@ describe('the Retro', () => {
 		expect(prompt).toContain('Prefer a lint rule or a check');
 		expect(prompt).toContain('1. Navigation');
 		expect(prompt).toContain('7. Information access');
+		expect(prompt).toContain('8. Ticket gaps: what the Feature or its Tickets lacked');
 	});
 
-	it('reads a proposed Feature file', async () => {
-		const answer = { outcome: 'proposed', summary: 'Name it.', featureFile: FEATURE_FILE };
+	it('asks for a category for every ref, and explains the For Nightjar text', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			'Label every ref in "evidence" with its category: one of "navigation", "automated checks", "coding standards", "guidance size", "tool economy", "no-ops", "information access", "ticket gaps", or "none"'
+		);
+		expect(prompt).toContain('`/nightjar:feature` skill or its `docs/ticket-contract.md`');
+		expect(prompt).toContain('It is never a Ticket, and you file nothing on Nightjar.');
+		expect(RETRO_SCHEMA.properties.evidence.items.properties.category.enum).toEqual([
+			...RETRO_CATEGORIES,
+			'none'
+		]);
+		expect(RETRO_SCHEMA.required).toEqual(
+			expect.arrayContaining(['evidence', 'proposals', 'forNightjar'])
+		);
+	});
+
+	it('reads a proposed Feature file, with each ref labelled, its proposals and the For Nightjar text', async () => {
+		const answer = {
+			outcome: 'proposed',
+			summary: 'Name it.',
+			featureFile: FEATURE_FILE,
+			evidence: [{ ref: 'F1', category: 'navigation' }],
+			proposals: [
+				{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] }
+			],
+			forNightjar: ' The skill asks for no criterion. '
+		};
 		const { session } = fakeSession(done(answer));
 		expect(await codingAgent(SETUP, session).retro(retroRequest())).toEqual({
 			kind: 'proposed',
 			summary: 'Name it.',
 			featureFile: FEATURE_FILE,
+			findings: {
+				evidence: [{ ref: 'F1', category: 'navigation' }],
+				proposals: [
+					{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] }
+				],
+				forNightjar: 'The skill asks for no criterion.'
+			},
 			sessionId: 's-13',
 			costUsd: 2.5
 		});
 	});
 
-	it('reads an answer that proposes nothing', async () => {
-		const answer = { outcome: 'nothing', summary: 'Network faults.', featureFile: '' };
+	it('reads an answer that proposes nothing, and one that found nothing to label', async () => {
+		const answer = {
+			outcome: 'nothing',
+			summary: 'Network faults.',
+			featureFile: '',
+			evidence: [{ ref: 'F1', category: 'none' }],
+			proposals: [],
+			forNightjar: ''
+		};
 		const { session } = fakeSession(done(answer));
 		expect(await codingAgent(SETUP, session).retro(retroRequest())).toMatchObject({
 			kind: 'nothing',
-			summary: 'Network faults.'
+			summary: 'Network faults.',
+			findings: { evidence: [{ ref: 'F1', category: 'none' }], proposals: [], forNightjar: '' }
+		});
+		const bare = { outcome: 'nothing', summary: 'Network faults.', featureFile: '' };
+		const other = fakeSession(done(bare));
+		expect(await codingAgent(SETUP, other.session).retro(retroRequest())).toMatchObject({
+			kind: 'nothing',
+			findings: { evidence: [], proposals: [], forNightjar: '' }
+		});
+	});
+
+	it('fails on a category not known', async () => {
+		const answer = {
+			outcome: 'nothing',
+			summary: 'Odd.',
+			featureFile: '',
+			evidence: [{ ref: 'F1', category: 'luck' }]
+		};
+		const { session } = fakeSession(done(answer));
+		expect(await codingAgent(SETUP, session).retro(retroRequest())).toMatchObject({
+			kind: 'failed',
+			why: 'it answered in a shape not known'
 		});
 	});
 

@@ -10,7 +10,7 @@ import {
 	DEFAULT_POLL_SECONDS,
 	MAX_PARALLEL
 } from '../src/person-config.js';
-import { RETRO_DAYS } from '../src/retro.js';
+import { RETRO_DAYS, RETRO_USD } from '../src/retro.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
 import { UI_PORT } from '../src/ui.js';
 
@@ -45,6 +45,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['going-further.md', 'DEFAULT_PREFLIGHT.usd', `at most $${String(DEFAULT_PREFLIGHT.usd)}.`],
 	['going-further.md', 'RETRO_DAYS', `last ${String(RETRO_DAYS)} days`],
+	['going-further.md', 'RETRO_USD', `Costs at most $${String(RETRO_USD)}.`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],

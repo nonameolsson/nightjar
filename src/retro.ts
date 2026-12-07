@@ -7,21 +7,34 @@ import { LIMITS } from './build.js';
 import type { Ready } from './checks.js';
 import { codingAgent, logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
 import { makeFeature } from './create.js';
-import { FeatureFileError, readFeatureFile, type FeaturePlan } from './feature-file.js';
+import {
+	FeatureFileError,
+	firstTicketLine,
+	readFeatureFile,
+	type FeaturePlan
+} from './feature-file.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS } from './measures.js';
-import type { RetroFailure } from './prompt.js';
+import {
+	RetroRecordSchema,
+	type RetroFailure,
+	type RetroFindings,
+	type RetroRecord
+} from './prompt.js';
 import { say, why } from './say.js';
 import { runSession } from './session.js';
 import { renderSession } from './session-render.js';
 import type { Entry, LogEntry, Spend } from './spend.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
-// One Session, capped at the review's limits.
-export const RETRO_USD = LIMITS.reviewUsd;
-export const RETRO_MINUTES = LIMITS.reviewMinutes;
+// One Session, of its own limits: constants, not settings.
+export const RETRO_USD = 5;
+export const RETRO_MINUTES = 15;
 export const RETRO_DAYS = MEASURE_DAYS;
+
+// The heading the For Nightjar text goes under in the Feature file's body.
+export const FOR_NIGHTJAR_HEADING = '## For Nightjar';
 
 // The most failed Sessions the prompt lists, the latest; the Session finds the others in the ledger.
 const MAX_FAILURES = 20;
@@ -32,6 +45,7 @@ const TAIL_CHARS = 3000;
 const DAY_MS = 86_400_000;
 
 export const plansPath = (root: string) => join(root, '.factory', 'plans');
+export const retrosPath = (root: string) => join(root, '.factory', 'retros');
 
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
 // A pause and a person's stop are neither, and a Retro never reads another Retro.
@@ -66,7 +80,8 @@ function tailOf(root: string, session: string): string {
 	return lines.length > TAIL_CHARS ? lines.slice(-TAIL_CHARS) : lines;
 }
 
-export const failureOf = (root: string, e: Entry): RetroFailure => ({
+export const failureOf = (root: string, e: Entry, ref: string): RetroFailure => ({
+	ref,
 	session: e.session,
 	at: e.at,
 	feature: e.feature,
@@ -80,13 +95,90 @@ export const failureOf = (root: string, e: Entry): RetroFailure => ({
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-// .factory/plans/retro-<local date>.md, from the repo's root; a later Retro on the same day gets -2, -3, so a file a person may have edited is never written over.
-export function retroFile(root: string, now: Date): string {
+// The Retro's name, retro-<local date>, which its record (.factory/retros/<name>.json) and its Feature file (.factory/plans/<name>.md) share; a later Retro on the same day gets -2, -3, so neither file, which a person may have edited, is ever written over.
+export function retroName(root: string, now: Date): string {
 	const day = `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 	for (let n = 1; ; n += 1) {
-		const name = `.factory/plans/retro-${day}${n === 1 ? '' : `-${String(n)}`}.md`;
-		if (!existsSync(join(root, name))) return name;
+		const name = `retro-${day}${n === 1 ? '' : `-${String(n)}`}`;
+		const taken =
+			existsSync(join(plansPath(root), `${name}.md`)) ||
+			existsSync(join(retrosPath(root), `${name}.json`));
+		if (!taken) return name;
 	}
+}
+
+// The files of a Retro's name, from the repo's root.
+export const planFile = (name: string) => `.factory/plans/${name}.md`;
+export const recordFile = (name: string) => `.factory/retros/${name}.json`;
+
+// A Retro's record, or null when it is missing or does not parse.
+export function readRetroRecord(root: string, name: string): RetroRecord | null {
+	try {
+		const parsed = RetroRecordSchema.safeParse(
+			JSON.parse(readFileSync(join(root, recordFile(name)), 'utf8'))
+		);
+		return parsed.success ? parsed.data : null;
+	} catch {
+		return null;
+	}
+}
+
+// The Feature file with the For Nightjar text at the end of its body, under its own heading, so readFeatureFile keeps it in the Feature's body; unchanged when the text is empty.
+export function withForNightjar(text: string, forNightjar: string): string {
+	const said = forNightjar.trim();
+	if (said === '') return text;
+	const lines = text.replace(/\r\n/g, '\n').split('\n');
+	const end = firstTicketLine(lines);
+	const head = lines.slice(0, end);
+	while (head.length > 0 && head.at(-1)?.trim() === '') head.pop();
+	const rest = lines.slice(end);
+	return [...head, '', FOR_NIGHTJAR_HEADING, '', said, ...(rest.length > 0 ? ['', ...rest] : [])]
+		.join('\n')
+		.trimEnd();
+}
+
+// What the Retro found, as its record holds it: each ref mapped to its full id, and each proposal's refs only those the prompt gave.
+function recordOf(o: {
+	readonly session: string;
+	readonly now: Date;
+	readonly listed: readonly RetroFailure[];
+	readonly outcome: 'proposed' | 'nothing';
+	readonly summary: string;
+	readonly findings: RetroFindings;
+	readonly plan?: string;
+}): RetroRecord {
+	const { now, listed, findings } = o;
+	const refs = new Set(listed.map((f) => f.ref));
+	const label = (ref: string) => findings.evidence.find((e) => e.ref === ref)?.category ?? null;
+	return {
+		at: now.toISOString(),
+		session: o.session,
+		window: {
+			from: new Date(now.getTime() - RETRO_DAYS * DAY_MS).toISOString(),
+			to: now.toISOString(),
+			days: RETRO_DAYS
+		},
+		outcome: o.outcome,
+		summary: o.summary,
+		evidence: listed.map((f) => ({
+			ref: f.ref,
+			source: 'failure' as const,
+			id: f.session,
+			at: f.at,
+			category: label(f.ref)
+		})),
+		proposals: findings.proposals.map((p) => ({
+			...p,
+			evidence: p.evidence.filter((ref) => refs.has(ref))
+		})),
+		forNightjar: findings.forNightjar,
+		...(o.plan === undefined ? {} : { plan: o.plan })
+	};
+}
+
+function writeRecord(root: string, name: string, record: RetroRecord): void {
+	mkdirSync(retrosPath(root), { recursive: true });
+	writeFileSync(join(root, recordFile(name)), `${JSON.stringify(record, null, '\t')}\n`);
 }
 
 // How the Session ended, in the ledger's words.
@@ -143,7 +235,9 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		return 1;
 	}
 	const budgetUsd = Math.min(RETRO_USD, left.usd);
-	const listed = failed.slice(-MAX_FAILURES);
+	const listed = failed
+		.slice(-MAX_FAILURES)
+		.map((e, i) => failureOf(d.root, e, `F${String(i + 1)}`));
 	d.say(
 		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
@@ -155,7 +249,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		budgetUsd,
 		minutes: RETRO_MINUTES,
 		days: RETRO_DAYS,
-		failures: listed.map((e) => failureOf(d.root, e)),
+		failures: listed,
 		more: failed.length - listed.length
 	});
 	const end = d.now();
@@ -179,16 +273,28 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		d.error("the retro's Session was stopped");
 		return 1;
 	}
+	const name = retroName(d.root, now);
+	const found = {
+		session: got.sessionId,
+		now,
+		listed,
+		summary: got.summary,
+		findings: got.findings
+	};
 	if (got.kind === 'nothing') {
+		writeRecord(d.root, name, recordOf({ ...found, outcome: 'nothing' }));
 		d.say(`the retro proposes no change: ${got.summary}`);
+		d.say(`recorded what it found in ${recordFile(name)}`);
 		return 0;
 	}
-	return written(d, got.featureFile, now);
+	const file = planFile(name);
+	writeRecord(d.root, name, recordOf({ ...found, outcome: 'proposed', plan: file }));
+	d.say(`recorded what it found in ${recordFile(name)}`);
+	return written(d, withForNightjar(got.featureFile, got.findings.forNightjar), file);
 }
 
 // Writes the Session's Feature file, checks it as `nightjar create` would, and makes it with --create.
-async function written(d: RetroDeps, text: string, now: Date): Promise<number> {
-	const file = retroFile(d.root, now);
+async function written(d: RetroDeps, text: string, file: string): Promise<number> {
 	let plan: FeaturePlan | null = null;
 	let faults: string[] = [];
 	try {

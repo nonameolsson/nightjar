@@ -1,4 +1,5 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
+import { z } from 'zod';
 import type { Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
@@ -1142,7 +1143,24 @@ export function stepRoundPrompt(
 The same rules hold: nobody is at the keyboard, do not commit, and answer with the same structured output.`;
 }
 
-// The Retro's answer: a Feature file's text, or why the failures call for no change.
+// What a piece of the Retro's evidence points at, the cause: the eight the prompt explains, most severe first.
+export const RETRO_CATEGORIES = [
+	'navigation',
+	'automated checks',
+	'coding standards',
+	'guidance size',
+	'tool economy',
+	'no-ops',
+	'information access',
+	'ticket gaps'
+] as const;
+export type RetroCategory = (typeof RETRO_CATEGORIES)[number];
+// A piece of evidence's label: a category, or `none` for a one-off or a fault of the machine.
+export const RETRO_LABELS = [...RETRO_CATEGORIES, 'none'] as const;
+export type RetroLabel = (typeof RETRO_LABELS)[number];
+export const RETRO_SEVERITIES = ['high', 'medium', 'low'] as const;
+
+// The Retro's answer: a Feature file's text, or why the failures call for no change; either way a category for each ref, its proposals and the For Nightjar text.
 export const RETRO_SCHEMA = {
 	type: 'object',
 	properties: {
@@ -1156,25 +1174,124 @@ export const RETRO_SCHEMA = {
 		featureFile: {
 			type: 'string',
 			description: 'The whole Feature file, as Markdown; empty unless the outcome is proposed'
+		},
+		evidence: {
+			type: 'array',
+			description: 'Every ref of the evidence below (F1, F2, …), each once, with its category',
+			items: {
+				type: 'object',
+				properties: {
+					ref: { type: 'string' },
+					category: { type: 'string', enum: RETRO_LABELS }
+				},
+				required: ['ref', 'category']
+			}
+		},
+		proposals: {
+			type: 'array',
+			description:
+				'Each proposal of the Feature file, most severe first; empty unless the outcome is proposed',
+			items: {
+				type: 'object',
+				properties: {
+					title: { type: 'string', maxLength: 200 },
+					category: { type: 'string', enum: RETRO_CATEGORIES },
+					severity: { type: 'string', enum: RETRO_SEVERITIES },
+					evidence: {
+						type: 'array',
+						items: { type: 'string' },
+						description: 'The refs it rests on'
+					}
+				},
+				required: ['title', 'category', 'severity', 'evidence']
+			}
+		},
+		forNightjar: {
+			type: 'string',
+			description:
+				"Gaps only Nightjar's /nightjar:feature skill or docs/ticket-contract.md could close, with their refs; empty when there are none"
 		}
 	},
-	required: ['outcome', 'summary', 'featureFile']
+	required: ['outcome', 'summary', 'featureFile', 'evidence', 'proposals', 'forNightjar']
 } as const;
 
-export type RetroAnswer =
-	| { readonly outcome: 'proposed'; readonly summary: string; readonly featureFile: string }
-	| { readonly outcome: 'nothing'; readonly summary: string };
+const RetroProposalSchema = z.object({
+	title: z.string(),
+	category: z.enum(RETRO_CATEGORIES),
+	severity: z.enum(RETRO_SEVERITIES),
+	// the refs it rests on
+	evidence: z.array(z.string())
+});
+export type RetroProposal = z.infer<typeof RetroProposalSchema>;
+
+// What the Retro found, whatever its outcome. An answer from before the Retro labelled its evidence reads as having found nothing.
+const RetroFindingsSchema = z.object({
+	evidence: z.array(z.object({ ref: z.string(), category: z.enum(RETRO_LABELS) })).default([]),
+	proposals: z.array(RetroProposalSchema).default([]),
+	forNightjar: z.string().default('')
+});
+export type RetroFindings = z.infer<typeof RetroFindingsSchema>;
+
+export type RetroAnswer = RetroFindings &
+	(
+		| { readonly outcome: 'proposed'; readonly summary: string; readonly featureFile: string }
+		| { readonly outcome: 'nothing'; readonly summary: string }
+	);
 
 export function readRetroAnswer(output: unknown): RetroAnswer | null {
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
-	if (output.outcome === 'nothing') return { outcome: 'nothing', summary: output.summary };
+	const findings = RetroFindingsSchema.safeParse(output);
+	if (!findings.success) return null;
+	const found = {
+		evidence: findings.data.evidence,
+		proposals: findings.data.proposals,
+		forNightjar: findings.data.forNightjar.trim()
+	};
+	if (output.outcome === 'nothing')
+		return { outcome: 'nothing', summary: output.summary, ...found };
 	if (output.outcome !== 'proposed' || typeof output.featureFile !== 'string') return null;
 	if (output.featureFile.trim() === '') return null;
-	return { outcome: 'proposed', summary: output.summary, featureFile: output.featureFile };
+	return {
+		outcome: 'proposed',
+		summary: output.summary,
+		featureFile: output.featureFile,
+		...found
+	};
 }
+
+// .factory/retros/retro-<date>.json: what one Retro found, for `proposed` and `nothing` alike.
+export const RetroRecordSchema = z.object({
+	// when the Retro ran, ISO
+	at: z.string(),
+	// the Retro's own Session
+	session: z.string(),
+	// the window it read, ISO, and its days
+	window: z.object({ from: z.string(), to: z.string(), days: z.number() }),
+	outcome: z.enum(['proposed', 'nothing']),
+	summary: z.string(),
+	// each piece of evidence the prompt gave a ref: where it came from, its full id (a failure's Session id), when, and the category the Retro gave it, null when it gave none
+	evidence: z.array(
+		z.object({
+			ref: z.string(),
+			source: z.enum(['failure']),
+			id: z.string(),
+			at: z.string(),
+			category: z.enum(RETRO_LABELS).nullable()
+		})
+	),
+	proposals: z.array(RetroProposalSchema),
+	forNightjar: z.string(),
+	// the Feature file written, from the repo's root, when the outcome is proposed
+	plan: z.string().optional(),
+	// the Feature's id, once one is made from that file
+	feature: z.string().optional()
+});
+export type RetroRecord = z.infer<typeof RetroRecordSchema>;
 
 // One Session the Retro reads: a ledger line that failed or handed its work back, with the end of its Transcript.
 export interface RetroFailure {
+	// its ref in the prompt, F1 the oldest listed
+	readonly ref: string;
 	readonly session: string;
 	readonly at: string;
 	readonly feature: string;
@@ -1197,7 +1314,7 @@ export function fenced(text: string): string {
 
 const failureText = (f: RetroFailure) => {
 	const ticket = f.ticket === null ? '' : `, Ticket #${f.ticket}`;
-	const head = `## Session ${f.session}\n\n${f.at}, Feature #${f.feature}${ticket}, ${f.step}, $${f.costUsd.toFixed(2)}\nOutcome: ${f.outcome}\nTranscript: ${code(f.transcript)}`;
+	const head = `## ${f.ref}: Session ${f.session}\n\n${f.at}, Feature #${f.feature}${ticket}, ${f.step}, $${f.costUsd.toFixed(2)}\nOutcome: ${f.outcome}\nTranscript: ${code(f.transcript)}`;
 	return f.tail === ''
 		? `${head}\n\n(no Transcript on this machine)`
 		: `${head}\n\n${fenced(f.tail)}`;
@@ -1205,11 +1322,11 @@ const failureText = (f: RetroFailure) => {
 
 const RETRO_EXAMPLE = `# Name the check's stages in CLAUDE.md
 
-What the failures show, with each Session's id as evidence.
+What the failures show, with each ref and Session id as evidence.
 
 ## Navigation (high)
 
-- The proposal, and the Sessions it would have saved.
+- The proposal, and the Sessions it would have saved (F2, F5).
 
 ## Ticket 1: Add a lint rule for the shared escape
 
@@ -1631,18 +1748,24 @@ Look for these, the most severe first, and name each proposal's category and sev
 5. Tool economy: a command the agent needed that factory.json's allowedCommands does not allow, or one it ran over and over.
 6. No-ops: Sessions that changed nothing, or asked a question their Ticket already answered.
 7. Information access: something the agent needed and could not read, such as a dev server's log.
+8. Ticket gaps: what the Feature or its Tickets lacked, not the repo: a Ticket with no criterion for what went wrong, a decision left open that the Session had to ask about or guess.
 
-Propose changes only to the repo's own guidance: ${code('CODING_STANDARDS.md')}, ${code('CLAUDE.md')} or ${code('AGENTS.md')}, a skill, a lint rule or check, or ${code('factory.json')}. Prefer a lint rule or a check to another sentence in CLAUDE.md: a check holds every Session, a sentence only the ones that read it. Never propose loosening what a Session may do: Nightjar's deny rules and sandbox are not the repo's to change. A failure of the machine (a network fault, an overload, the plan's usage limit, a person's stop) or a one-off needs no change: leave it out.
+Propose changes only to the repo's own guidance: ${code('CODING_STANDARDS.md')}, ${code('CLAUDE.md')} or ${code('AGENTS.md')}, a skill, a lint rule or check, or ${code('factory.json')}. Prefer a lint rule or a check to another sentence in CLAUDE.md: a check holds every Session, a sentence only the ones that read it. Never propose loosening what a Session may do: Nightjar's deny rules and sandbox are not the repo's to change. A failure of the machine (a network fault, an overload, the plan's usage limit, a person's stop) or a one-off needs no change: label it ${code('none')} and propose nothing for it.
+
+A Ticket gap the repo can close goes in its own guidance, such as how its Features are written. A gap only Nightjar could close, in its ${code('/nightjar:feature')} skill or its ${code('docs/ticket-contract.md')}, goes in "forNightjar" instead, with its refs: Nightjar adds that text to the Feature file under a heading of its own for a person to take to Nightjar. It is never a Ticket, and you file nothing on Nightjar.
+
+Each piece of evidence below has a ref (F1 a failed or handed-back Session). Label every ref in "evidence" with its category: one of ${RETRO_CATEGORIES.map((c) => `"${c}"`).join(', ')}, or "none" for a one-off or a fault of the machine. A category names the cause, not where the evidence came from.
 
 Answer with the structured output:
-- outcome "proposed", a summary, and the whole Feature file in "featureFile", when the failures point to changes worth making;
-- outcome "nothing", a summary of why, and "featureFile" empty, when they do not.
+- outcome "proposed", a summary, the whole Feature file in "featureFile", and each proposal in "proposals" with its title, category, severity and the refs it rests on, when the failures point to changes worth making;
+- outcome "nothing", a summary of why, "featureFile" empty and "proposals" empty, when they do not;
+- either way, "evidence" with every ref labelled, and "forNightjar" empty unless there is a gap only Nightjar could close.
 
 The Feature file is Markdown that ${code('nightjar create')} reads, in this shape:
 
 ${fenced(RETRO_EXAMPLE)}
 
-- The first line is "# " and the Feature's title. Everything up to the first Ticket is the Feature's body: what the failures show, with each Session's id as evidence, then the proposals grouped by category under headings, the most severe first, each with its severity.
+- The first line is "# " and the Feature's title. Everything up to the first Ticket is the Feature's body: what the failures show, with each ref and Session id as evidence, then the proposals grouped by category under headings, the most severe first, each with its severity.
 - Each Ticket starts with "## Ticket N: Title", numbered 1, 2, 3 in the order they are to be built. Each is one change to one piece of guidance, and has an "### Acceptance criteria" heading with "- [ ]" items under it.
 - "**Blocked by:** 1, 2" names the Tickets above it that it waits for; leave the line out for none.
 - ${PLAIN}

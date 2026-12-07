@@ -7,7 +7,15 @@ import type { RetroOutcome, RetroRequest } from './coding-agent.js';
 import { readFeatureFile } from './feature-file.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { failuresIn, isFailure, retroFile, runRetro, type RetroDeps } from './retro.js';
+import { RetroRecordSchema, type RetroFindings } from './prompt.js';
+import {
+	failuresIn,
+	isFailure,
+	readRetroRecord,
+	retroName,
+	runRetro,
+	type RetroDeps
+} from './retro.js';
 import type { Entry } from './spend.js';
 
 const NOW = new Date('2026-11-26T12:00:00Z');
@@ -45,13 +53,30 @@ The Sessions could not find the check.
 - [ ] CLAUDE.md names the check
 `;
 
+const noFindings: RetroFindings = { evidence: [], proposals: [], forNightjar: '' };
+
 const proposed: RetroOutcome = {
 	kind: 'proposed',
 	summary: 'Name the check.',
 	featureFile: FILE,
+	findings: noFindings,
 	sessionId: 's-retro',
 	costUsd: 0.75
 };
+
+const nothing: RetroOutcome = {
+	kind: 'nothing',
+	summary: 'Each was a network fault.',
+	findings: noFindings,
+	sessionId: 's-retro',
+	costUsd: 0.25
+};
+
+// The record a Retro of NOW wrote under `name`, read by its schema.
+const recordOf = (name: string) =>
+	RetroRecordSchema.parse(
+		JSON.parse(readFileSync(join(root, '.factory', 'retros', `${name}.json`), 'utf8'))
+	);
 
 // A Retro over `entries`, whose Session answers `answer`; what it asked, said and recorded is kept.
 function retro(
@@ -126,7 +151,7 @@ describe('nightjar retro', () => {
 		expect(spend.entries()).toHaveLength(1);
 	});
 
-	it('hands one Session each failure with the end of its Transcript, at $3 and 10 minutes', async () => {
+	it('hands one Session each failure with its ref and the end of its Transcript, at $5 and 15 minutes', async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const text = { type: 'text', text: 'No check.' };
 		const said = { type: 'assistant', message: { content: [text] } };
@@ -138,13 +163,14 @@ describe('nightjar retro', () => {
 			kind: 'retro',
 			sessionId: 's-retro',
 			folder: root,
-			budgetUsd: 3,
-			minutes: 10,
+			budgetUsd: 5,
+			minutes: 15,
 			days: 30,
 			more: 0
 		});
 		expect(asked[0]?.failures).toEqual([
 			{
+				ref: 'F1',
 				session: 's-1',
 				at: entry().at,
 				feature: '1',
@@ -164,8 +190,12 @@ describe('nightjar retro', () => {
 		);
 		const { run, asked } = retro(many);
 		await run();
-		const listed = asked[0]?.failures.map((f) => f.session) ?? [];
-		expect(listed.slice(0, 2)).toEqual(['s-3', 's-4']);
+		const listed = asked[0]?.failures ?? [];
+		expect(listed.slice(0, 2).map((f) => [f.ref, f.session])).toEqual([
+			['F1', 's-3'],
+			['F2', 's-4']
+		]);
+		expect(listed.at(-1)?.ref).toBe('F20');
 		expect(listed).toHaveLength(20);
 		expect(asked[0]?.more).toBe(3);
 	});
@@ -198,13 +228,103 @@ describe('nightjar retro', () => {
 		expect(spend.today(NOW)).toBe(0.75);
 	});
 
-	it('never writes over an earlier Retro of the same day', () => {
+	it('never writes over an earlier Retro of the same day, its Feature file or its record', () => {
+		expect(retroName(root, NOW)).toBe('retro-2026-11-26');
 		mkdirSync(join(root, '.factory', 'plans'), { recursive: true });
 		writeFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'edited');
-		expect(retroFile(root, NOW)).toBe('.factory/plans/retro-2026-11-26-2.md');
+		expect(retroName(root, NOW)).toBe('retro-2026-11-26-2');
+		mkdirSync(join(root, '.factory', 'retros'), { recursive: true });
+		writeFileSync(join(root, '.factory', 'retros', 'retro-2026-11-26-2.json'), '{}');
+		expect(retroName(root, NOW)).toBe('retro-2026-11-26-3');
 	});
 
-	it('gets what is left of the day when that is under $3', async () => {
+	it('records a second Retro of the day as -2, after one that proposed nothing', async () => {
+		expect(await retro([entry()], nothing).run()).toBe(0);
+		const { run, said } = retro([entry()]);
+		expect(await run()).toBe(0);
+		expect(recordOf('retro-2026-11-26').outcome).toBe('nothing');
+		expect(recordOf('retro-2026-11-26-2')).toMatchObject({
+			outcome: 'proposed',
+			plan: '.factory/plans/retro-2026-11-26-2.md'
+		});
+		expect(said).toContain('recorded what it found in .factory/retros/retro-2026-11-26-2.json');
+		expect(existsSync(join(root, '.factory', 'plans', 'retro-2026-11-26-2.md'))).toBe(true);
+		expect(existsSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'))).toBe(false);
+	});
+
+	it('records each ref with its Session id, time and the category the answer gave it', async () => {
+		const a = entry({ session: 'a', at: ago(2 * DAY_MS) });
+		const b = entry({ session: 'b' });
+		const findings: RetroFindings = {
+			evidence: [
+				{ ref: 'F1', category: 'ticket gaps' },
+				{ ref: 'F2', category: 'none' },
+				{ ref: 'F9', category: 'navigation' }
+			],
+			proposals: [
+				{
+					title: 'Name the check',
+					category: 'navigation',
+					severity: 'high',
+					evidence: ['F1', 'F9']
+				}
+			],
+			forNightjar: ''
+		};
+		const { run } = retro([a, b], { ...proposed, findings });
+		expect(await run()).toBe(0);
+		expect(readRetroRecord(root, 'retro-2026-11-26')).toEqual({
+			at: NOW.toISOString(),
+			session: 's-retro',
+			window: { from: ago(30 * DAY_MS), to: NOW.toISOString(), days: 30 },
+			outcome: 'proposed',
+			summary: 'Name the check.',
+			evidence: [
+				{ ref: 'F1', source: 'failure', id: 'a', at: a.at, category: 'ticket gaps' },
+				{ ref: 'F2', source: 'failure', id: 'b', at: b.at, category: 'none' }
+			],
+			// a ref the prompt never gave is no evidence
+			proposals: [
+				{ title: 'Name the check', category: 'navigation', severity: 'high', evidence: ['F1'] }
+			],
+			forNightjar: '',
+			plan: '.factory/plans/retro-2026-11-26.md'
+		});
+	});
+
+	it('records a ref the answer left unlabelled with no category', async () => {
+		const { run } = retro([entry()], nothing);
+		await run();
+		expect(recordOf('retro-2026-11-26').evidence).toEqual([
+			{ ref: 'F1', source: 'failure', id: 's-1', at: entry().at, category: null }
+		]);
+	});
+
+	it("puts the For Nightjar text in the Feature file's body, under its own heading", async () => {
+		const forNightjar = 'The skill never asks for a criterion on errors (F1).';
+		const { run } = retro([entry()], {
+			...proposed,
+			findings: { ...noFindings, forNightjar }
+		});
+		expect(await run()).toBe(0);
+		const text = readFileSync(join(root, '.factory', 'plans', 'retro-2026-11-26.md'), 'utf8');
+		const plan = readFeatureFile(text);
+		expect(plan.feature.body).toBe(
+			`The Sessions could not find the check.\n\n## For Nightjar\n\n${forNightjar}`
+		);
+		expect(plan.tickets.map((t) => t.title)).toEqual(['Name the check in CLAUDE.md']);
+		expect(recordOf('retro-2026-11-26').forNightjar).toBe(forNightjar);
+	});
+
+	it('records the For Nightjar text of a Retro that proposes nothing, and writes no Feature file', async () => {
+		const forNightjar = 'The Ticket contract names no criterion for errors.';
+		const { run } = retro([entry()], { ...nothing, findings: { ...noFindings, forNightjar } });
+		expect(await run()).toBe(0);
+		expect(recordOf('retro-2026-11-26')).toMatchObject({ outcome: 'nothing', forNightjar });
+		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+	});
+
+	it('gets what is left of the day when that is under $5', async () => {
 		const today = entry({ at: NOW.toISOString(), outcome: 'built', failure: undefined });
 		const { run, asked } = retro([entry(), { ...today, costUsd: 48 }]);
 		await run();
@@ -253,17 +373,20 @@ describe('nightjar retro', () => {
 		);
 	});
 
-	it('writes no file when the Session proposes nothing', async () => {
-		const nothing: RetroOutcome = {
-			kind: 'nothing',
-			summary: 'Each was a network fault.',
-			sessionId: 's-retro',
-			costUsd: 0.25
-		};
+	it('writes no Feature file when the Session proposes nothing, only its record with the summary', async () => {
 		const { run, said, spend } = retro([entry()], nothing);
 		expect(await run()).toBe(0);
-		expect(said).toContain('the retro proposes no change: Each was a network fault.');
+		expect(said).toEqual([
+			expect.stringMatching(/^reading 1 failed/),
+			'the retro proposes no change: Each was a network fault.',
+			'recorded what it found in .factory/retros/retro-2026-11-26.json'
+		]);
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		expect(recordOf('retro-2026-11-26')).toMatchObject({
+			outcome: 'nothing',
+			summary: 'Each was a network fault.'
+		});
+		expect(recordOf('retro-2026-11-26')).not.toHaveProperty('plan');
 		const last = spend.entries().at(-1);
 		expect(last).toMatchObject({ step: 'retro', outcome: 'nothing to propose', costUsd: 0.25 });
 	});
@@ -286,5 +409,6 @@ describe('nightjar retro', () => {
 			costUsd: 3
 		});
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);
+		expect(existsSync(join(root, '.factory', 'retros'))).toBe(false);
 	});
 });
