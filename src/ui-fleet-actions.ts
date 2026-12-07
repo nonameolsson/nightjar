@@ -85,9 +85,10 @@ export function offeredActions(
 	return actions;
 }
 
-// What the page says of a Signal action its Feature's lines do not offer now
-export const NOT_OFFERED =
-	'the Feature is not in a state this is offered on now, so nothing changed; the page may be out of date';
+// What Nightjar says of a Signal action its Feature's lines do not offer now, and what the page adds, whose lines may be older than the Fleet
+export const NOT_OFFERED_NOW =
+	'the Feature is not in a state this is offered on now, so nothing changed';
+export const NOT_OFFERED = `${NOT_OFFERED_NOW}; the page may be out of date`;
 
 // One repo the Fleet lists, as much of it as the check of a press reads
 export interface ActionRepo {
@@ -109,20 +110,23 @@ export function stillOffered(
 	);
 }
 
+// The latest Build of each Feature among `builds`, those of one repo
+export function newestBuilds(builds: readonly Build[]): Build[] {
+	const newest = new Map<ItemId, Build>();
+	for (const b of builds) {
+		const seen = newest.get(b.feature);
+		if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
+	}
+	return [...newest.values()];
+}
+
 // The latest Build of each Feature in each repo, as the Fleet's shelves hold them, and what the Fleet knows of the Features beside them
 function fleetLines(
 	repos: readonly ActionRepo[],
 	goes: ReadonlySet<ItemId>
 ): { latest: { build: Build; repo: ActionRepo }[]; context: ActionContext } {
 	const builds = repos.flatMap((r) => r.builds);
-	const latest = repos.flatMap((r) => {
-		const newest = new Map<ItemId, Build>();
-		for (const b of r.builds) {
-			const seen = newest.get(b.feature);
-			if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
-		}
-		return [...newest.values()].map((build) => ({ build, repo: r }));
-	});
+	const latest = repos.flatMap((r) => newestBuilds(r.builds).map((build) => ({ build, repo: r })));
 	const context: ActionContext = {
 		goes,
 		building: new Set(builds.filter((b) => b.state === 'building').map((b) => b.feature)),

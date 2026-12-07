@@ -1,7 +1,9 @@
 // `nightjar mcp`'s tools (docs/adr/0035): what an MCP client, such as Claude Code, may read of this repo's builds and do to them. The reads are the ones `nightjar logbook` and `nightjar diagnose` print; the writes are the page's three (docs/adr/0021), checked the same way, so a client can do no more than the person could press. Nothing here assigns, comments or moves a Tracker state (docs/adr/0002).
 import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import type { Remote } from './case-file-remote.js';
+import { existsSync } from 'node:fs';
 import { readBuilds, type Build } from './builds.js';
+import type { CodeHost } from './code-host.js';
 import type { Env } from './git.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { FEATURE_ID, logbookLines, sessionPrint } from './logbook-command.js';
@@ -10,13 +12,16 @@ import { readFactory, type FactoryView } from './status-reader.js';
 import type { ItemId, Tracker } from './tracker.js';
 import {
 	ACTION_WORDS,
-	NOT_OFFERED,
-	offeredActions,
+	newestBuilds,
+	NOT_OFFERED_NOW,
 	performAction,
+	stillOffered,
+	type ActionRepo,
 	stopBuild,
 	wakeRoots,
 	type SignalAction
 } from './ui-fleet-actions.js';
+import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { linksFor } from './ui-links.js';
 import { requestWake } from './stop-request.js';
 import { dollars, idText, runState } from './view-text.js';
@@ -64,25 +69,11 @@ function viewOf(deps: McpDeps): FactoryView {
 
 // The latest Build of each Feature, newest first: the Building and Queued ones, then those that ended, by when they began
 function latestBuilds(builds: readonly Build[]): Build[] {
-	const latest = new Map<ItemId, Build>();
-	for (const b of builds) {
-		const seen = latest.get(b.feature);
-		if (seen === undefined || b.nth > seen.nth) latest.set(b.feature, b);
-	}
 	const rank = (b: Build) => (b.state === 'building' ? 0 : b.state === 'queued' ? 1 : 2);
-	return [...latest.values()].sort(
+	return newestBuilds(builds).sort(
 		(a, b) => rank(a) - rank(b) || (b.startedAt ?? '').localeCompare(a.startedAt ?? '')
 	);
 }
-
-const STATE_WORDS: Readonly<Record<Build['state'], string>> = {
-	queued: 'Queued',
-	building: 'Building',
-	handedBack: 'Handed back',
-	draftOpened: 'Draft opened',
-	failed: 'Failed',
-	stopped: 'Stopped'
-};
 
 const RUN_WORDS: Readonly<Record<ReturnType<typeof runState>, string>> = {
 	off: 'No run has started in this repo.',
@@ -97,7 +88,7 @@ export const STATUS_FEATURES = 20;
 
 function buildLine(b: Build): string {
 	const title = b.title === null ? '' : ` ${b.title}`;
-	const parts = [STATE_WORDS[b.state]];
+	const parts: string[] = [BUILD_STATE_WORDS[b.state]];
 	if (b.costUsd > 0) parts.push(dollars(b.costUsd));
 	if (b.state === 'building' && b.lastStep !== null) parts.push(`now: ${b.lastStep}`);
 	if (b.reason !== null) parts.push(b.reason);
@@ -188,7 +179,41 @@ export function session(deps: McpDeps, id: string, full: boolean): ToolAnswer {
 	return { text: sessionPrint(view, full).join('\n') };
 }
 
-// Give the Go or Take over, as the page's buttons make them: offered on the Feature's latest Build in this repo as the Fleet offers them, then the same Signal writes in the signed-in person's name
+// The repos a Signal action is checked across, as the page's Fleet lists them: this one and each other repo the person's runs build in, with its Builds and the Features its run queues. A Feature reads merged where the Code host says the branch of its latest Build in this repo merged; the Code host reaches this repo alone, so in another repo no Feature reads merged.
+async function actionRepos(
+	deps: McpDeps,
+	feature: ItemId,
+	codeHost: CodeHost
+): Promise<{ repos: ActionRepo[]; queued: ItemId[] }> {
+	const signals = linksFor(deps.root, null).signals;
+	const queued: ItemId[] = [];
+	const repos: ActionRepo[] = [];
+	for (const at of [...new Set([deps.root, ...deps.repos()])]) {
+		if (!existsSync(at)) continue;
+		let builds: Build[];
+		try {
+			const view = readFactory(at, {
+				env: deps.env,
+				...(deps.alive === undefined ? {} : { alive: deps.alive })
+			});
+			const queue = (view.status?.queue ?? []).map((q) => ({ id: q.id, title: q.title }));
+			queued.push(...queue.map((q) => q.id));
+			builds = readBuilds(at, view, { queue, signals });
+		} catch {
+			// a repo that cannot be read offers nothing, as on the Fleet
+			continue;
+		}
+		const branch = newestBuilds(builds).find((b) => b.feature === feature)?.branch ?? null;
+		const merged =
+			at === deps.root && branch !== null && codeHost.mergedPulls !== undefined
+				? (await codeHost.mergedPulls(branch)).length > 0
+				: false;
+		repos.push({ builds, standingOf: (f) => (f === feature && merged ? 'merged' : null) });
+	}
+	return { repos, queued };
+}
+
+// Give the Go or Take over, as the page's buttons make them: offered where the page's Fleet offers them now (`stillOffered`, across the same repos), then the same Signal writes in the signed-in person's name
 export async function signalAction(
 	deps: McpDeps,
 	action: SignalAction,
@@ -202,31 +227,23 @@ export async function signalAction(
 			`${ACTION_WORDS[action].failed}: no Tracker to write to${remote.kind === 'failed' ? ` (${remote.reason})` : ''}.`
 		);
 	const tracker: Tracker = remote.tracker;
-	let goes: ReadonlySet<ItemId>;
+	let offered: boolean;
+	let latest: Build | undefined;
 	try {
 		const standing = await tracker.standing(feature);
-		goes = new Set(standing.signals.includes('go') ? [feature] : []);
+		const { repos, queued } = await actionRepos(deps, feature, remote.codeHost);
+		const goes = new Set([...queued, ...(standing.signals.includes('go') ? [feature] : [])]);
+		offered = stillOffered(action, feature, repos, goes);
+		latest = latestBuilds(repos.flatMap((r) => newestBuilds(r.builds))).find(
+			(b) => b.feature === feature
+		);
 	} catch (fault) {
 		return failure(`${ACTION_WORDS[action].failed}: ${why(fault)}`);
 	}
-	const view = viewOf(deps);
-	const queue = (view.status?.queue ?? []).map((q) => ({ id: q.id, title: q.title }));
-	const builds = readBuilds(deps.root, view, {
-		queue,
-		signals: linksFor(deps.root, null).signals
-	});
-	const latest = latestBuilds(builds).find((b) => b.feature === feature);
-	const offered =
-		latest !== undefined &&
-		offeredActions(latest, {
-			goes: new Set([...goes, ...queue.map((q) => q.id)]),
-			building: new Set(builds.filter((b) => b.state === 'building').map((b) => b.feature)),
-			latest: new Set([latest])
-		}).includes(action);
 	if (!offered) {
-		const now = latest === undefined ? 'no Build in this repo' : STATE_WORDS[latest.state];
+		const now = latest === undefined ? 'no Build' : BUILD_STATE_WORDS[latest.state];
 		return failure(
-			`${ACTION_WORDS[action].failed} ${idText(feature)}: ${NOT_OFFERED.replace('; the page may be out of date', '')} (its latest Build: ${now}).`
+			`${ACTION_WORDS[action].failed} ${idText(feature)}: ${NOT_OFFERED_NOW} (its latest Build: ${now}).`
 		);
 	}
 	try {

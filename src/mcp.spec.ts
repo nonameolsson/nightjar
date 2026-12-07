@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FakeTracker } from './fakes/tracker.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import type { CodeHost } from './code-host.js';
+import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
+import { StatusFile } from './status.js';
 import {
 	caseFile,
 	featureOf,
@@ -30,17 +33,22 @@ afterEach(() => {
 
 const t = (minute: number) => new Date(Date.UTC(2026, 9, 30, 9, minute)).toISOString();
 
-const log = (feature: string, minute: number, decision: Decision) =>
-	fileLogbook(root).write({ at: t(minute), feature, ...decision });
+const log = (feature: string, minute: number, decision: Decision, at = root) =>
+	fileLogbook(at).write({ at: t(minute), feature, ...decision });
 
-const started = (feature: string, minute: number) =>
-	log(feature, minute, {
-		kind: 'buildStarted',
-		by: 'go',
-		branch: `factory/${feature}`,
-		base: 'main',
-		workflow: null
-	});
+const started = (feature: string, minute: number, at = root) =>
+	log(
+		feature,
+		minute,
+		{
+			kind: 'buildStarted',
+			by: 'go',
+			branch: `factory/${feature}`,
+			base: 'main',
+			workflow: null
+		},
+		at
+	);
 
 const failedBuild = (feature: string) => {
 	started(feature, 0);
@@ -61,17 +69,20 @@ const draftBuild = (feature: string) => {
 	});
 };
 
-const depsWith = (tracker: FakeTracker | null): McpDeps => ({
+const depsWith = (
+	tracker: FakeTracker | null,
+	o: { codeHost?: CodeHost; repos?: string[]; alive?: boolean } = {}
+): McpDeps => ({
 	root,
 	env: { HOME: root },
 	remote: () =>
 		Promise.resolve(
 			tracker === null
 				? { kind: 'failed', reason: 'factory.json is missing' }
-				: { kind: 'hosts', tracker, codeHost: new FakeCodeHost() }
+				: { kind: 'hosts', tracker, codeHost: o.codeHost ?? new FakeCodeHost() }
 		),
-	repos: () => [],
-	alive: () => false,
+	repos: () => o.repos ?? [],
+	alive: () => o.alive ?? false,
 	stopWaitMs: 50,
 	wake: (r) => void woken.push(r)
 });
@@ -154,7 +165,58 @@ describe('give_go and take_over', () => {
 	it('refuses a Feature never built here', async () => {
 		const tracker = new FakeTracker().add({ id: '7', title: 'Seven' });
 		const a = await signalAction(depsWith(tracker), 'giveGo', '7');
-		expect(a.text).toContain('no Build in this repo');
+		expect(a.text).toContain('its latest Build: no Build');
+	});
+
+	it('refuses Take over on a Feature whose draft merged, as the page does', async () => {
+		draftBuild('6');
+		const tracker = new FakeTracker().add({ id: '6', title: 'Six' });
+		const merged = new FakeCodeHost();
+		merged.mergedPulls = (branch) =>
+			Promise.resolve(branch === 'factory/6' ? [{ head: 'a1', mergeCommit: 'b2' }] : []);
+		expect(await signalAction(depsWith(tracker), 'takeOver', '6')).toMatchObject({
+			text: 'Taken over: #6.'
+		});
+		const again = new FakeTracker().add({ id: '6', title: 'Six' });
+		const a = await signalAction(depsWith(again, { codeHost: merged }), 'takeOver', '6');
+		expect(a).toMatchObject({ isError: true });
+		expect(again.items.get('6')?.signals).toEqual([]);
+	});
+
+	it('refuses the Go on a Feature that is Building in another repo the person builds in', async () => {
+		failedBuild('5');
+		const other = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-mcp-other-')));
+		try {
+			started('5', 30, other);
+			new StatusFile({
+				path: join(other, '.factory', 'status.json'),
+				spend: fileSpend(ledgerPath(other)),
+				now: () => new Date(Date.UTC(2026, 9, 30, 12, 0)),
+				pid: 42,
+				dailyUsd: 20
+			}).doing({
+				kind: 'building',
+				feature: '5',
+				title: 'Five',
+				ticket: null,
+				step: 'build',
+				round: null,
+				rounds: null,
+				session: null,
+				startedAt: t(30),
+				featureStartedAt: t(30)
+			});
+			const tracker = new FakeTracker().add({ id: '5', title: 'Five' });
+			const a = await signalAction(
+				depsWith(tracker, { repos: [other], alive: true }),
+				'giveGo',
+				'5'
+			);
+			expect(a).toMatchObject({ isError: true });
+			expect(tracker.items.get('5')?.signals).toEqual([]);
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
 	});
 
 	it('takes over a Failed Feature: needs a person on, the Go off', async () => {

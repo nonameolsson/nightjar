@@ -4,10 +4,8 @@ import type { Readable, Writable } from 'node:stream';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
-import { makeAdapters } from './adapters.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
-import type { Remote } from './case-file-remote.js';
-import { loadConfig } from './config.js';
+import { remoteOf } from './diagnose-command.js';
 import { run, type Env } from './git.js';
 import type { GhRunner } from './github/api.js';
 import {
@@ -164,27 +162,11 @@ export function nightjarServer(deps: McpDeps): McpServer {
 	return server;
 }
 
-// The Tracker and the Code host, or why there are none; made once, on the first tool that needs them
-function remoteOf(root: string, host: McpHost, env: Env): () => Promise<Remote> {
-	return openOnce(async (): Promise<Remote> => {
-		try {
-			const adapters = await makeAdapters(loadConfig(root), root, env, {
-				...(host.request === undefined ? {} : { request: host.request }),
-				...(host.gh === undefined ? {} : { gh: host.gh })
-			});
-			return { kind: 'hosts', tracker: adapters.tracker, codeHost: adapters.codeHost };
-		} catch (fault) {
-			return { kind: 'failed', reason: why(fault) };
-		}
-	});
-}
-
 export async function runMcpCommand(argv: readonly string[], host: McpHost): Promise<number> {
 	if (argv.length > 0) {
-		console.error(
-			`nightjar: ${['--help', '-h'].includes(argv[0] ?? '') ? '' : `unknown argument ${argv[0] ?? ''}\n\n`}${MCP_USAGE}`
-		);
-		return ['--help', '-h'].includes(argv[0] ?? '') ? 0 : 2;
+		const help = ['--help', '-h'].includes(argv[0] ?? '');
+		console.error(`nightjar: ${help ? '' : `unknown argument ${argv[0] ?? ''}\n\n`}${MCP_USAGE}`);
+		return help ? 0 : 2;
 	}
 	const top = await run('git', ['rev-parse', '--show-toplevel'], host.cwd, host.env);
 	if (!top.ok) {
@@ -196,7 +178,8 @@ export async function runMcpCommand(argv: readonly string[], host: McpHost): Pro
 	const deps: McpDeps = {
 		root,
 		env,
-		remote: remoteOf(root, host, env),
+		// the Tracker and the Code host, or why there are none; made once, on the first tool that needs them
+		remote: openOnce(() => remoteOf(root, host)),
 		repos: () => recordedRepos(host.env.HOME ?? homedir()).map((r) => r.root),
 		...(host.alive === undefined ? {} : { alive: host.alive })
 	};
