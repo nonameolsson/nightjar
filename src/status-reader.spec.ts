@@ -216,7 +216,14 @@ describe('readFactory', () => {
 		log('old', [assistant({ type: 'text', text: 'from old' })]);
 		writeFileSync(
 			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: 42, recent: [], doing: building('old') })
+			JSON.stringify({
+				at: '2026-01-01T10:00:00.000Z',
+				spentTodayUsd: 0,
+				dailyUsd: 60,
+				pid: 42,
+				recent: [],
+				doing: building('old')
+			})
 		);
 		const view = readFactory(root, { alive: live, now: () => at });
 		expect(view.builds?.map((b) => b.tail)).toEqual([['from old']]);
@@ -247,12 +254,26 @@ describe('readFactory', () => {
 		const exited = spawnSync(process.execPath, ['-e', '']).pid;
 		writeFileSync(
 			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: exited, recent: [], doing: { kind: 'off' } })
+			JSON.stringify({
+				at: '2026-01-01T10:00:00.000Z',
+				spentTodayUsd: 0,
+				dailyUsd: 60,
+				pid: exited,
+				recent: [],
+				doing: { kind: 'off' }
+			})
 		);
 		expect(readFactory(root).stopped).toBe(true);
 		writeFileSync(
 			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: process.pid, recent: [], doing: { kind: 'off' } })
+			JSON.stringify({
+				at: '2026-01-01T10:00:00.000Z',
+				spentTodayUsd: 0,
+				dailyUsd: 60,
+				pid: process.pid,
+				recent: [],
+				doing: { kind: 'off' }
+			})
 		);
 		expect(readFactory(root).stopped).toBe(false);
 	});
