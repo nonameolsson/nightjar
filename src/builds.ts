@@ -530,6 +530,17 @@ export function latestBuilds(
 	return latest;
 }
 
+// A Feature's latest Build by the fold, and the Logbook entries from its opening to the end of the Logbook: its own, and what its run wrote after it, which for a fix round is its Signals and owed writes, as a fix round's entry is written before its run lets the Feature go and no Build holds what follows it. Null when the Logbook opens no Build. The one place that says which stretch of a Logbook "the latest Build" is, for the readers that look at a run's own writes: the Stranded repair and owed writes.
+export function latestBuildOf(
+	entries: readonly LogbookEntry[],
+	lines: readonly Spent[] = []
+): { readonly build: FoldedBuild; readonly run: readonly LogbookEntry[] } | null {
+	const build = foldBuilds({ entries, lines, alive: null }).at(-1);
+	if (build === undefined) return null;
+	const from = build.opener === null ? -1 : entries.indexOf(build.opener);
+	return { build, run: from < 0 ? build.entries : entries.slice(from) };
+}
+
 // The Logbook entries that open a Build, in order: a Build's `buildStarted`, a fix round's own entry, or the fault of a fix round that wrote none. The Logbook page numbers them as the Fleet numbers the Feature's Builds, so a row of the Fleet opens at its Build.
 export const buildOpenings = (entries: readonly LogbookEntry[]): LogbookEntry[] =>
 	foldBuilds({ entries, lines: [], alive: null }).flatMap((b) =>

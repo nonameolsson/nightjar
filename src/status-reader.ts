@@ -28,7 +28,7 @@ import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { everyLogbook } from './logbook-reader.js';
 import { renderSession } from './session-render.js';
 import { draftsOf, type Draft } from './standing.js';
-import { lastRunOf, type LastRun } from './stranded.js';
+import { unendedBuildOf, type LastBuild } from './stranded.js';
 import {
 	buildsOf,
 	featureStart,
@@ -81,8 +81,8 @@ export interface FactoryView {
 	readonly latest?: ReadonlyMap<ItemId, LatestBuild>;
 	// the draft pull requests each Feature's Logbook says its builds opened, which with `completed` give the draft it holds; absent in a hand-made view
 	readonly drafts?: ReadonlyMap<ItemId, readonly Draft[]>;
-	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0024): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
-	readonly unended?: ReadonlyMap<ItemId, LastRun>;
+	// the Features whose latest Build on this machine was never let go, and that no live process holds (docs/adr/0024): each with that Build, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
+	readonly unended?: ReadonlyMap<ItemId, LastBuild>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
 	readonly featureCostUsd: number;
 	// how each stage went on the latest run of a Feature the Preflight stopped, which ends in no pull request and no failure and so is in no `completed` run; a Feature stands here until a later Session of it is recorded; absent when none is, and in a hand-made view
@@ -196,29 +196,37 @@ function foldedOf(
 	return foldEvery(books, spent, holding);
 }
 
-// The runs that began and never ended: each Feature's last Logbook run with no end, whose process is gone. The process is the one its start names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
+// The latest Builds whose run never let the Feature go: each Feature's latest Build by the fold (src/builds.ts) when it was never let go, and whose process is gone. The process is the one its working Signal names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
 function unendedIn(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
+	spent: readonly Spent[],
 	status: Status | null,
 	alive: (pid: number) => boolean
-): Map<ItemId, LastRun> {
-	const runs = new Map<ItemId, LastRun>();
+): Map<ItemId, LastBuild> {
+	const lines = new Map<ItemId, Spent[]>();
+	for (const s of spent) lines.set(s.feature, [...(lines.get(s.feature) ?? []), s]);
+	const found = new Map<ItemId, LastBuild>();
 	for (const [feature, entries] of books) {
-		const run = lastRunOf(entries);
-		if (run === null || run.endedAt !== null) continue;
-		const pid = run.pid ?? status?.pid ?? null;
+		const build = unendedBuildOf(entries, lines.get(feature) ?? []);
+		if (build === null) continue;
+		const pid = build.pid ?? status?.pid ?? null;
 		if (pid !== null && alive(pid)) continue;
-		runs.set(feature, { ...run, pid, pushed: false });
+		found.set(feature, { ...build, pid, pushed: false });
 	}
-	return runs;
+	return found;
 }
 
-// The Features with a run that began here and never ended, and that no live process holds, read from the repo root's .factory/: the ones the page asks the Tracker about.
+// The Features whose latest Build here was never let go, and that no live process holds, read from the repo root's .factory/: the ones the page asks the Tracker about.
 export function unendedRuns(
 	root: string,
 	alive: (pid: number) => boolean = pidAlive
-): Map<ItemId, LastRun> {
-	return unendedIn(everyLogbook(root), readStatus(statusPath(root)), alive);
+): Map<ItemId, LastBuild> {
+	return unendedIn(
+		everyLogbook(root),
+		spends(ledgerPath(root)),
+		readStatus(statusPath(root)),
+		alive
+	);
 }
 
 // What a view shows, read from the repo root's .factory/ and nothing else.
@@ -254,7 +262,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const oldest = builds[0];
 	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
-	const unended = unendedIn(books, status, alive);
+	const unended = unendedIn(books, spent, status, alive);
 	const stopped = status !== null && !alive(status.pid);
 	const folded = foldedOf(books, spent, status, stopped);
 	return {

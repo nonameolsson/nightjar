@@ -412,7 +412,6 @@ describe('readFactory', () => {
 			const run = readFactory(root, { alive: dead }).unended?.get('1');
 			expect(run).toMatchObject({
 				startedAt: minute(1),
-				endedAt: null,
 				pid: 4242,
 				branch: 'nightjar/1'
 			});

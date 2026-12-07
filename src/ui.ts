@@ -1212,11 +1212,11 @@ function features(
 	// a Feature a run took here and left unended, which the Tracker still shows as taken, is Stranded: the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, so only the rest are judged
 	const stranded = new Map<string, Stranded>();
 	if (lists.known)
-		for (const [id, lastRun] of view.unended ?? []) {
+		for (const [id, lastBuild] of view.unended ?? []) {
 			const seen = signals.has(id) ? undefined : lists.taken?.get(id);
 			if (seen === undefined) continue;
 			// the reader kept only runs no live process holds
-			const found = strandedOf({ lastRun, alive: () => false, tracker: seen });
+			const found = strandedOf({ lastBuild, alive: () => false, tracker: seen });
 			if (found !== null) stranded.set(id, found);
 		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
