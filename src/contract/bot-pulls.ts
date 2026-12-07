@@ -1,7 +1,7 @@
 // The botPulls contract (docs/custom-adapters.md): run over a Code host that has the optional `botPulls`.
 import assert from 'node:assert/strict';
 import type { BotPull, CodeHost, Pull } from '../code-host.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, DraftsWorld } from './code-host.js';
 
 type Listing = Omit<CodeHostSubject, 'codeHost' | 'drafts'> & {
@@ -23,7 +23,7 @@ function botPullsCase(
 			const subject = await harness();
 			try {
 				const { codeHost, drafts } = subject;
-				assert.ok(codeHost.botPulls !== undefined, 'the Code host has botPulls');
+				assert.ok(has(codeHost, 'botPulls'), 'the Code host has botPulls');
 				assert.ok(drafts !== undefined, 'the harness gives the drafts world');
 				const opened = async (branch: string, title = `Bump ${branch}`) => {
 					await codeHost.push((await subject.commit()).folder, branch);
@@ -39,7 +39,7 @@ function botPullsCase(
 				};
 				await check({
 					...subject,
-					codeHost: codeHost as Listing['codeHost'],
+					codeHost,
 					drafts,
 					opened
 				});

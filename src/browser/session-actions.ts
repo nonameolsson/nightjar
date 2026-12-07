@@ -7,7 +7,8 @@ let sactBusy = false;
 let sactResult: { ok: boolean; text: string } | null = null;
 function sactShow(): void {
 	for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-saction]')) {
-		const action = b.dataset.saction as string;
+		// the selector holds the attribute, so it is there
+		const action = b.dataset.saction ?? '';
 		const armed = sactArmed === action;
 		b.dataset.armed = String(armed);
 		b.textContent = (armed ? SACT_ASK[action] : SACT_BUTTON[action]) ?? '';
@@ -19,43 +20,51 @@ function sactShow(): void {
 		out.dataset.ok = sactResult === null ? '' : String(sactResult.ok);
 	}
 }
+// why the page's server refused a press, as its answer says; nothing when it says none
+async function sactWhy(res: Response): Promise<string> {
+	try {
+		const body: unknown = await res.json();
+		return typeof body === 'object' &&
+			body !== null &&
+			'why' in body &&
+			typeof body.why === 'string'
+			? body.why
+			: '';
+	} catch {
+		return '';
+	}
+}
 async function sactAct(button: HTMLElement): Promise<void> {
-	const action = button.dataset.saction as string;
-	if (!SACT_DONE[action]) return;
+	const action = button.dataset.saction;
+	const target = button.dataset.starget;
+	if (action === undefined || target === undefined || !SACT_DONE[action]) return;
+	const failed = SACT_FAILED[action] ?? '';
 	sactBusy = true;
 	sactResult = { ok: true, text: 'Working' };
 	sactShow();
 	let result: { ok: boolean; text: string };
 	try {
-		const res = await fetch(
-			ACTION_PATH + action + '?feature=' + encodeURIComponent(button.dataset.starget as string),
-			{ method: 'POST' }
-		);
-		let said = '';
-		try {
-			said = ((await res.json()) as { why?: string }).why || '';
-		} catch {}
+		const res = await fetch(ACTION_PATH + action + '?feature=' + encodeURIComponent(target), {
+			method: 'POST'
+		});
+		const said = await sactWhy(res);
 		result = res.ok
 			? { ok: true, text: SACT_DONE[action] }
 			: {
 					ok: false,
-					text:
-						(SACT_FAILED[action] as string) +
-						': ' +
-						(said || 'the page answered ' + String(res.status))
+					text: failed + ': ' + (said || 'the page answered ' + String(res.status))
 				};
 	} catch {
-		result = { ok: false, text: (SACT_FAILED[action] as string) + ': the page did not answer' };
+		result = { ok: false, text: failed + ': the page did not answer' };
 	}
 	sactResult = result;
 	sactBusy = false;
 	sactShow();
 }
 // a click anywhere: on an action it arms or posts it, and anywhere else it calls off a press waiting for its second; true when it was an action
-function sactClick(t: EventTarget | null): boolean {
-	const el = t as Element | null;
-	const act = el && el.closest ? el.closest<HTMLElement>('button[data-saction]') : null;
-	const action = act ? (act.dataset.saction as string) : null;
+function sactClick(el: Element | null): boolean {
+	const act = el ? el.closest<HTMLElement>('button[data-saction]') : null;
+	const action = act ? (act.dataset.saction ?? null) : null;
 	const confirmed = sactArmed !== null && sactArmed === action;
 	if (sactArmed !== null) {
 		sactArmed = null;
@@ -69,7 +78,7 @@ function sactClick(t: EventTarget | null): boolean {
 	return true;
 }
 document.addEventListener('click', (e) => {
-	sactClick(e.target);
+	sactClick(e.target instanceof Element ? e.target : null);
 });
 {
 	const panels = document.getElementById('panels');

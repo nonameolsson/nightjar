@@ -43,7 +43,6 @@ const SCENARIOS = [
 	'long-session',
 	'measures'
 ] as const;
-type Scenario = (typeof SCENARIOS)[number];
 
 const usage = (): never => {
 	console.error(`usage: npm run ui:dev -- [${SCENARIOS.join('|')}] [--get PATH]`);
@@ -58,9 +57,8 @@ const parsed = (() => {
 })();
 const [arg = 'building', ...extra] = parsed.positionals;
 const get = parsed.values.get;
-if (!SCENARIOS.includes(arg as Scenario) || extra.length > 0 || get?.startsWith('/') === false)
-	usage();
-const scenario = arg as Scenario;
+const scenario = SCENARIOS.find((s) => s === arg) ?? usage();
+if (extra.length > 0 || get?.startsWith('/') === false) usage();
 
 // Serving, the script runs again under `tsx watch`, which restarts it on each edit; `--get` runs once, as a watcher never exits.
 if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
