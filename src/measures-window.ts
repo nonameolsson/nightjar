@@ -405,7 +405,9 @@ const REWORK: Partial<Record<Entry['step'], LostKind>> = {
 // Whether a kind of work is rework, with a row of its own in Lost or reworked when its Build landed.
 export const isRework = (step: Entry['step']) => REWORK[step] !== undefined;
 
-const LOST_STATES: ReadonlySet<Build['state']> = new Set(['failed', 'handedBack', 'stopped']);
+// A Build's state when it ended without landing, else null.
+const lostState = (state: Build['state']) =>
+	state === 'failed' || state === 'handedBack' || state === 'stopped' ? state : null;
 
 // The Build each Session belongs to: its Feature's latest Build that began at or before it, as `readBuilds` splits the ledger between them.
 function buildOf(builds: ReadonlyMap<ItemId, readonly Build[]>, e: Entry): Build | null {
@@ -501,7 +503,8 @@ function lostIn(
 			);
 		}
 		const build = e.feature === '' ? null : buildOf(builds, e);
-		if (build !== null && LOST_STATES.has(build.state)) {
+		const lost = build === null ? null : lostState(build.state);
+		if (build !== null && lost !== null) {
 			const key = `${build.feature}\n${String(build.nth)}`;
 			// count the Build once, by its Sessions in the window
 			tally('unlanded').add(
@@ -511,7 +514,7 @@ function lostIn(
 					feature: build.feature,
 					title: nameOf(build.feature, build.title),
 					session: e.session,
-					state: build.state as 'failed' | 'handedBack' | 'stopped'
+					state: lost
 				},
 				e.costUsd,
 				t,
@@ -622,7 +625,7 @@ function money(
 		s.usd += e.costUsd;
 		s.sessions += 1;
 		const build = e.feature === '' ? null : buildOf(builds, e);
-		if (build !== null && LOST_STATES.has(build.state)) s.unlandedUsd += e.costUsd;
+		if (build !== null && lostState(build.state) !== null) s.unlandedUsd += e.costUsd;
 		steps.set(e.step, s);
 		const day = dayKey(t);
 		daily.set(day, (daily.get(day) ?? 0) + e.costUsd);

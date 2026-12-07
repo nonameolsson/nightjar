@@ -1,7 +1,7 @@
 // The ticketCounts contract (docs/custom-adapters.md): run over a Tracker that has the optional method.
 import assert from 'node:assert/strict';
 import type { ItemId, TicketCount, Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 const ANN = 'ann';
@@ -26,8 +26,8 @@ function countCase(
 			const subject = await harness({ person: ANN, trusted: [ANN], items });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.ticketCounts !== undefined, 'the Tracker has ticketCounts');
-				await check({ ...subject, tracker: tracker as Counting['tracker'] });
+				assert.ok(has(tracker, 'ticketCounts'), 'the Tracker has ticketCounts');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}

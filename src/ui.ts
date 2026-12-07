@@ -1,6 +1,5 @@
 // `nightjar ui`: a page about the repo, drawn from .factory/ and a read of the Tracker, pushed to the browser as server-sent events. It reads, but for one write: the Fleet's Give the Go and Take over put a Signal on a Feature when the person presses them (docs/adr/0021).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -912,6 +911,8 @@ interface MergedCard extends FeatureCard {
 	// what all the Feature's Sessions took, where the ledger has them
 	readonly total?: FeatureTotal;
 }
+// Every card, told apart by its `state`
+type Card = QueuedCard | ShelfCard | BuildingCard | WaitingCard | PullCard | MergedCard;
 type PullOf = NonNullable<StandingAnswer['pull']>;
 // What a Pull request card says of its state, while the page knows a pull request only from a Logbook: what is missing
 function pullUnsure(reader: PullsKnown['reader'] | undefined): string {
@@ -1827,7 +1828,7 @@ function detail(card: BuildingCard, links: Links): Html {
 }
 
 // What happens next on a card, in words, with the card's own action link where it has one; the same answer the card's next mover comes from
-function moveAction(card: FeatureCard, links: Links): Html {
+function moveAction(card: Card, links: Links): Html {
 	const a = card.answer;
 	if (a === undefined) return html``;
 	switch (a.standing) {
@@ -1836,20 +1837,24 @@ function moveAction(card: FeatureCard, links: Links): Html {
 		case 'queue': {
 			if (a.paused !== undefined)
 				return html`<p>Waits for the pause to end, then Nightjar builds it.</p>`;
-			const { place } = card as QueuedCard;
+			const place = card.state === 'queue' ? card.place : undefined;
 			return html`<p>Nightjar builds it when a Slot is free${place === undefined ? '' : `: ${ordinal(place)} in the Queue`}.</p>`;
 		}
 		case 'building':
 			return html`<p>Nightjar is building it now.</p>`;
 		case 'waiting': {
-			const waiting = card as WaitingCard;
+			// a card that is no waiting card has no reason to show
+			if (card.state !== 'waiting') return html``;
+			const waiting = card;
 			const u = unblock(waiting, links);
 			// a Stranded Feature has no Signal to answer: its label's sentence leads, as on its card
 			const label = a.stranded === undefined ? html`` : html`<p>${escape(STRANDED)}</p>`;
 			return html`${label}<p>${escape(remedyText(waiting, u))}</p>${waitingMore(waiting)}${waitingAction(waiting, u, links)}`;
 		}
 		case 'pull': {
-			const p = card as PullCard;
+			// a card that is no pull request card has no pull request to link
+			if (card.state !== 'pull') return html``;
+			const p = card;
 			const link = pullLinkHtml(p.url, html`Open pull request`);
 			if (a.next === 'nightjar')
 				return html`<p>Nightjar still has work on it: its Pull checks, a request for changes or a Publish.</p>${link}`;
@@ -1862,7 +1867,7 @@ function moveAction(card: FeatureCard, links: Links): Html {
 }
 
 // The drawer's box saying whose move it is: "Your move" or "Nightjar's move" with the action, or that nothing is left. The mark differs in shape, as the card's does.
-function moveHtml(card: FeatureCard, links: Links): Html {
+function moveHtml(card: Card, links: Links): Html {
 	const next = card.answer?.next;
 	const head =
 		next === undefined
@@ -1883,11 +1888,12 @@ function trackHtml(standing: Standing): Html {
 }
 
 // What the drawer shows of one Feature, from what the page already holds: its title, whose move it is, where it is, and the build in flight when a Slot holds it. A Feature the page reads from the Tracker (`data-read`) has its spec and Tickets added when the drawer opens; any other has a link to its Logbook instead.
-function drawerHtml(card: FeatureCard, links: Links): Html {
+function drawerHtml(card: Card, links: Links): Html {
 	const a = card.answer;
 	if (card.id === '' || a === undefined) return html``;
 	const title = html`<h2 class="dt"><b>${idHtml(card.id, links)}</b> ${card.title === undefined ? html`` : escape(card.title)}</h2>`;
-	const build = a.standing === 'building' ? detail(card as BuildingCard, links) : html``;
+	const build =
+		a.standing === 'building' && card.state === 'building' ? detail(card, links) : html``;
 	const book =
 		build !== '' || card.opens === true
 			? html``
@@ -1897,7 +1903,7 @@ function drawerHtml(card: FeatureCard, links: Links): Html {
 
 // The drawer's content for every Feature on the Board, kept out of sight in the page. Each event brings it again, so the build in flight stays live; the page's script copies the one a title opens into the drawer.
 function drawers(all: Features, links: Links): Html {
-	const cards: FeatureCard[] = [
+	const cards: Card[] = [
 		...all.building,
 		...all.waiting,
 		...all.pull,
@@ -2455,7 +2461,7 @@ const COLUMNS = [
 // One row per Feature, what needs the person first (PERSON_FIRST), then in Queue order; the page script sorts and filters them in the browser.
 function table(all: Features, lists: Lists, links: Links): Html {
 	interface Row {
-		readonly card: FeatureCard;
+		readonly card: Card;
 		readonly state: Standing;
 		readonly time: number | null;
 		readonly timeText: Html;
@@ -2599,8 +2605,8 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	const body = joinHtml(
 		rows.map((r, i) =>
 			joinHtml([
-				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' ? html` data-since="${escape(featureStart((r.card as BuildingCard).doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
-				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' ? (r.card as BuildingCard).doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
+				html`<tr data-state="${r.state}"${r.state !== 'waiting' || r.card.answer?.failed === undefined ? '' : ' data-failed="true"'} data-order="${i}" data-rank="${PERSON_FIRST.indexOf(r.state)}" data-id="${escape(r.card.id)}" data-title="${escape(r.card.title ?? '')}" data-time="${r.time ?? ''}"${r.state === 'building' && r.card.state === 'building' ? html` data-since="${escape(featureStart(r.card.doing))}"` : html``} data-cost="${r.cost ?? ''}" data-outcome="${escape(r.outcome)}" data-progress="${r.progress === null ? '' : r.progress.total === 0 ? 0 : r.progress.built / r.progress.total}" data-built="${r.progress === null ? '' : r.progress.built}">`,
+				html`<td>${r.card.id === '' ? html`` : idHtml(r.card.id, links)}</td><td class="col-title"><div class="cell"><span class="clip" title="${escape(r.card.title ?? '')}">${titleHtml(r.card)}</span>${logbookLink(r.card.id)}</div></td><td class="col-state">${escape(label(r.state))}${moverHtml(r.card, 'span')}</td><td class="col-time">${r.timeText}</td><td class="cost">${costCell(r)}</td><td class="col-outcome"><div class="cell"><span class="clip" title="${escape(r.outcome)}">${r.outcomeText}</span>${r.action === undefined || r.action === '' ? '' : html` ${r.action}`}</div></td><td class="progress"><div class="cell">${r.state === 'shelf' || r.state === 'merged' ? html`` : progressHtml(r.progress, r.state === 'building' && r.card.state === 'building' ? r.card.doing.tickets : undefined)}${stepsBar(r.card)}</div></td></tr>`
 			])
 		)
 	);
@@ -2662,7 +2668,7 @@ function fleetRepos(
 		{ name: homeName, root, home: true },
 		...[...others].map(([at, name]) => ({ name, root: at, home: false }))
 	];
-	const queues = known.map(() => [] as typeof queued);
+	const queues = known.map(() => new Array<(typeof queued)[number]>());
 	const unfetched = new Map<string, { name: string; queue: typeof queued }>();
 	for (const q of queued) {
 		const at = q.repo === undefined ? 0 : known.findIndex((k) => namesRepo(q.repo ?? '', k.name));
@@ -4078,7 +4084,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	};
 
 	const server = createServer((req, res) => {
-		const { port } = server.address() as AddressInfo;
+		const where = server.address();
+		// a server that listens on no port answers nothing
+		if (where === null || typeof where === 'string') {
+			res.writeHead(500).end();
+			return;
+		}
+		const { port } = where;
 		const action = req.method === 'POST' ? actionOf(pathOf(req.url)) : null;
 		if (!hostOk(req.headers.host, port, o.allowHost)) {
 			res.writeHead(403).end();
@@ -4316,7 +4328,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fail(fault);
 		});
 		server.listen(o.port, HOST, () => {
-			const { address, port } = server.address() as AddressInfo;
+			const where = server.address();
+			if (where === null || typeof where === 'string') {
+				server.close();
+				server.emit('error', new Error('nightjar ui listens on no port'));
+				return;
+			}
+			const { address, port } = where;
 			done({
 				address,
 				port,

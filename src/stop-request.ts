@@ -39,11 +39,15 @@ function writeWhole(path: string, request: Request): void {
 
 function readRequest(path: string): Request | null {
 	try {
-		const value = JSON.parse(readFileSync(path, 'utf8')) as Partial<Request> | null;
-		if (typeof value?.id !== 'string' || typeof value.at !== 'string') return null;
-		const answer =
-			value.answer === 'stopping' || value.answer === 'notBuilding' ? value.answer : undefined;
-		return { id: value.id, at: value.at, ...(answer === undefined ? {} : { answer }) };
+		const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+		if (typeof parsed !== 'object' || parsed === null) return null;
+		const value: ReadonlyMap<string, unknown> = new Map(Object.entries(parsed));
+		const id = value.get('id');
+		const at = value.get('at');
+		const said = value.get('answer');
+		if (typeof id !== 'string' || typeof at !== 'string') return null;
+		const answer = said === 'stopping' || said === 'notBuilding' ? said : undefined;
+		return { id, at, ...(answer === undefined ? {} : { answer }) };
 	} catch {
 		return null;
 	}

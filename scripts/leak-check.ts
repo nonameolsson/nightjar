@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GUARDED } from './leak-names.js';
+import { z } from 'zod';
 
 export interface Source {
 	readonly path: string;
@@ -68,7 +69,9 @@ export function packedFiles(): Source[] {
 		env: { ...process.env, npm_config_cache: join(tmpdir(), 'nightjar-npm-cache') },
 		stdio: ['ignore', 'pipe', 'ignore']
 	});
-	const [pack] = JSON.parse(out) as { files: { path: string }[] }[];
+	const [pack] = z
+		.array(z.object({ files: z.array(z.object({ path: z.string() })) }))
+		.parse(JSON.parse(out));
 	return read((pack?.files ?? []).map((f) => f.path));
 }
 

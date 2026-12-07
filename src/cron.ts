@@ -19,7 +19,7 @@ interface Field {
 	readonly max: number;
 }
 
-const FIELDS: readonly Field[] = [
+const FIELDS: readonly [Field, Field, Field, Field, Field] = [
 	{ name: 'minute', min: 0, max: 59 },
 	{ name: 'hour', min: 0, max: 23 },
 	{ name: 'day of month', min: 1, max: 31 },
@@ -90,7 +90,7 @@ export function parseCron(expression: string): Cron {
 		);
 	}
 	const [minute = '', hour = '', day = '', month = '', weekday = ''] = parts;
-	const [fm, fh, fd, fo, fw] = FIELDS as readonly [Field, Field, Field, Field, Field];
+	const [fm, fh, fd, fo, fw] = FIELDS;
 	const weekdays = new Set([...values(weekday, fw)].map((n) => n % 7));
 	const cron: Cron = {
 		minutes: values(minute, fm),

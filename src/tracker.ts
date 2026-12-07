@@ -234,13 +234,18 @@ const WRITER_METHODS: Record<keyof FeatureWriter, true> = {
 	block: true
 };
 
-export const FEATURE_WRITER_METHODS = Object.keys(
-	WRITER_METHODS
-) as readonly (keyof FeatureWriter)[];
+// a record's own keys, which its type names exactly as these records are written
+const keysOf = <K extends string>(record: Readonly<Record<K, true>>): readonly K[] =>
+	Object.keys(record).filter((key): key is K => Object.hasOwn(record, key));
+
+// whether `tracker` has each method of `names`, as a module's Tracker has or lacks them at run time
+const hasMethods = (tracker: Tracker, names: readonly string[]) =>
+	names.every((name) => typeof Reflect.get(tracker, name) === 'function');
+
+export const FEATURE_WRITER_METHODS = keysOf(WRITER_METHODS);
 
 export function canCreate(tracker: Tracker): tracker is Tracker & FeatureWriter {
-	const methods = tracker as unknown as Record<string, unknown>;
-	return FEATURE_WRITER_METHODS.every((name) => typeof methods[name] === 'function');
+	return hasMethods(tracker, FEATURE_WRITER_METHODS);
 }
 
 // A Feature that already stands under a Sweep.
@@ -278,8 +283,5 @@ const SWEEP_METHODS: Record<keyof SweepMaker, true> = {
 };
 
 export function canSweep(tracker: Tracker): tracker is Tracker & SweepMaker {
-	const methods = tracker as unknown as Record<string, unknown>;
-	return (Object.keys(SWEEP_METHODS) as (keyof SweepMaker)[]).every(
-		(name) => typeof methods[name] === 'function'
-	);
+	return hasMethods(tracker, keysOf(SWEEP_METHODS));
 }

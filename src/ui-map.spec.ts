@@ -1,5 +1,6 @@
 import { html } from './html.js';
 import { Script } from 'node:vm';
+import { STAND_IN_DOM } from './fakes/browser.js';
 import { describe, expect, it } from 'vitest';
 import {
 	arrowSvg,
@@ -62,8 +63,8 @@ describe('the drawing a map is made of', () => {
 
 	it('opens a box’s detail and keeps what the person chose, so a live page puts it back after its content comes again', () => {
 		expect(MAP_SCRIPT.source).toContain('function mapRestore(x)');
-		expect(MAP_SCRIPT.source).toContain('mapChosen = a.dataset.box');
-		expect(MAP_SCRIPT.source).toContain('mapView = b.dataset.show');
+		expect(MAP_SCRIPT.source).toContain('mapChosen = box');
+		expect(MAP_SCRIPT.source).toContain('mapView = show');
 		expect(MAP_SCRIPT.source).toContain('p.hidden = p !== panel');
 		// the open box is scrolled into the map's region, and the region fades at its right edge while the map runs on past it
 		expect(MAP_SCRIPT.source).toContain('function mapReveal()');
@@ -117,6 +118,7 @@ describe("every page's Key", () => {
 		const saved: string[] = [];
 		let onToggle: ((e: { target: unknown }) => void) | undefined;
 		new Script(KEY_SCRIPT.source).runInNewContext({
+			...STAND_IN_DOM,
 			document: {
 				querySelectorAll: (sel: string) => (sel === 'details.key' ? keys : []),
 				addEventListener: (type: string, f: (e: { target: unknown }) => void) => {

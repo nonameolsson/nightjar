@@ -417,10 +417,12 @@ const columnsOf = (
 
 // The Key holds only the trouble marks: the state chips already name each state beside its mark
 const STATE_KEY = html`<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
-	(Object.keys(TROUBLE_WORDS) as Trouble[]).map(
-		(t) =>
-			html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
-	)
+	Object.keys(TROUBLE_WORDS)
+		.filter((t): t is Trouble => Object.hasOwn(TROUBLE_WORDS, t))
+		.map(
+			(t) =>
+				html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
+		)
 )}</p>`;
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -496,10 +498,12 @@ const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever 
 function filters(lines: readonly Line[], input: FleetInput): Html {
 	const sweeps = input.sweeps?.reads ?? [];
 	const states = joinHtml(
-		(Object.keys(BUILD_STATE_WORDS) as BuildState[]).map(
-			(s) =>
-				html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
-		)
+		Object.keys(BUILD_STATE_WORDS)
+			.filter((s): s is BuildState => Object.hasOwn(BUILD_STATE_WORDS, s))
+			.map(
+				(s) =>
+					html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
+			)
 	);
 	// one native select, not four chips, so the filter bar stays short; "any" is its value with no limit
 	const ranges = html`<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${joinHtml(

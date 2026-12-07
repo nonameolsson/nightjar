@@ -1,7 +1,7 @@
 // The commitChecks contract (docs/custom-adapters.md): run over a Code host that has the optional `commitChecks`.
 import assert from 'node:assert/strict';
 import type { CodeHost, CommitCheckState } from '../code-host.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject } from './code-host.js';
 
 type Reading = Omit<CodeHostSubject, 'codeHost' | 'drafts'> & {
@@ -22,7 +22,7 @@ function commitChecksCase(
 			const subject = await harness();
 			try {
 				const { codeHost, drafts } = subject;
-				assert.ok(codeHost.commitChecks !== undefined, 'the Code host has commitChecks');
+				assert.ok(has(codeHost, 'commitChecks'), 'the Code host has commitChecks');
 				const world = drafts?.commitChecks;
 				assert.ok(world !== undefined, "the harness's drafts world sets the checks on a commit");
 				const pushed = async (branch: string) => {
@@ -32,7 +32,7 @@ function commitChecksCase(
 				};
 				await check({
 					...subject,
-					codeHost: codeHost as Reading['codeHost'],
+					codeHost,
 					checked: world,
 					pushed
 				});

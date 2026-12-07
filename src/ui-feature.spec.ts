@@ -3,7 +3,7 @@ import { HTMLElement, Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { checkFeatureTickets } from './doctor-feature.js';
-import { Idiomorph } from './fakes/browser.js';
+import { Idiomorph, STAND_IN_DOM } from './fakes/browser.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { FEATURE_SCRIPT, featureAnswer, featurePanel } from './ui-feature.js';
@@ -365,7 +365,9 @@ describe('the panel script', () => {
 			panels: { addEventListener: listen('panels') },
 			top: { addEventListener: listen('top') }
 		};
+		// one context for the three scripts, with the DOM's classes the drawer's checks name
 		const context: Record<string, unknown> = {
+			...STAND_IN_DOM,
 			document: {
 				getElementById: (id: string) => byId[id],
 				querySelectorAll: (sel: string) => (sel === '[data-drawer]' ? held : [title]),

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import type { CodeHost, PostedReview, Pull, Review } from '../code-host.js';
 import { endsWithFooter } from '../footer.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type {
 	CodeHostHarness,
 	CodeHostSubject,
@@ -49,7 +49,7 @@ function reviewCase(
 			const subject = await harness();
 			try {
 				const { codeHost, reviews: bench } = subject;
-				assert.ok(codeHost.postReview !== undefined, 'the Code host has postReview');
+				assert.ok(has(codeHost, 'postReview'), 'the Code host has postReview');
 				assert.ok(
 					bench !== undefined,
 					"the harness gives a review bench, to set a pull request's diff and read its reviews and threads"
@@ -66,7 +66,7 @@ function reviewCase(
 					return pull;
 				};
 				const pull = await open('factory/1-a');
-				await check({ subject, host: codeHost as Reviewing, bench, pull, open });
+				await check({ subject, host: codeHost, bench, pull, open });
 			} finally {
 				await subject.close?.();
 			}
