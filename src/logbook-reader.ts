@@ -31,7 +31,7 @@ export interface LoggedSession {
 	readonly refused?: readonly string[];
 }
 
-// One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
+// One axis of one Review: its Sessions (a Session retried after a Passing fault comes before the one that counts), and what Nightjar logged of it.
 export interface ReviewAxisRun {
 	readonly axis: ReviewAxis;
 	readonly sessions: readonly LoggedSession[];
@@ -124,7 +124,7 @@ function axisOf(item: LogbookItem): ReviewAxis | undefined {
 	return undefined;
 }
 
-// One axis of a pass being put together. `done`: a Session of it has ended its try, which every Session does but one retried after a passing fault.
+// One axis of a pass being put together. `done`: a Session of it has ended its Try, which every Session does but one retried after a Passing fault.
 interface OpenAxis {
 	readonly sessions: LoggedSession[];
 	entry?: ReviewAxisRun['entry'];

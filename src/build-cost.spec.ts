@@ -70,7 +70,7 @@ describe('the cost of a build', () => {
 		const cost = buildCost([
 			line('review', 'r', 0.5, { ticket: null }),
 			line('build', 'a', 3),
-			// a try that failed for a passing reason, then the one that built
+			// a Try that ended on a Passing fault, then the one that built
 			line('build', 'b', 0.25, { ticket: '3' }),
 			line('build', 'b2', 2, { ticket: '3' }),
 			line('fix', 'b2', 1, { ticket: '3' }),

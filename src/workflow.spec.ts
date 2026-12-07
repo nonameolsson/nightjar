@@ -217,6 +217,7 @@ describe('the Steps of a Workflow', () => {
 		};
 		const run: StepsRun = {
 			sleep: () => Promise.resolve(),
+			now: () => new Date('2026-01-01T00:00:00Z'),
 			codingAgent: {
 				step: (req) => {
 					b.asked.push(req);

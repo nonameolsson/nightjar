@@ -1,0 +1,195 @@
+// The Session runner: one Session of any kind of work, from its id to its ledger lines. A Session that ends on a Passing fault gets another Try from the same starting point, after a wait, while the work's money and minutes leave room for it. The Coding agent below it stays one call, one Session.
+import type { Failure } from './session.js';
+import {
+	sessionFactsOf,
+	type Allowance,
+	type Entry,
+	type LogEntry,
+	type ModelUsage
+} from './spend.js';
+
+// The wait before the second Try and before the third.
+export const RETRY_WAITS_MS = [30_000, 120_000] as const;
+
+// How many Tries a Session gets in all.
+export const TRIES = RETRY_WAITS_MS.length + 1;
+
+// What every answer of the Coding agent carries, whatever its kind.
+export interface Tried {
+	readonly kind: string;
+	readonly sessionId: string;
+	readonly costUsd: number;
+	readonly models?: readonly ModelUsage[];
+	readonly refused?: readonly string[];
+}
+
+type Failed = Tried & { readonly kind: 'failed'; readonly why: string; readonly failure: Failure };
+
+// A person's Stop during the wait before a Try: no Session ran, so it cost nothing and has no ledger line.
+export interface Stopped {
+	readonly kind: 'aborted';
+	readonly sessionId: string;
+	readonly costUsd: 0;
+}
+
+// How each Try's Session starts: a new Session with an id of its own each Try, said on the terminal when `said` words it; or the Session `sessionId` resumed, the same one each Try.
+export type Start =
+	| { readonly kind: 'fresh'; readonly said?: (sessionId: string) => string }
+	| { readonly kind: 'resume'; readonly sessionId: string };
+
+// Where the worktree goes back to between Tries: a commit, a snapshot of uncommitted work, or nowhere, for work that writes nothing.
+export type Reset =
+	| { readonly to: 'commit'; readonly commit: string }
+	| { readonly to: 'snapshot'; readonly mark: string }
+	| { readonly to: 'nothing' };
+
+// One Try as the request builder gets it: its Session's id, its budget, the minutes left of the work when it has a deadline, and which Try it is (1 to TRIES).
+export interface Try {
+	readonly sessionId: string;
+	readonly budgetUsd: number;
+	readonly minutes?: number;
+	readonly attempt: number;
+}
+
+// A ledger line's outcome, and the Preflight's answer where it gave one.
+export type Worded = string | Pick<LogEntry, 'outcome' | 'answer'>;
+
+// What a kind of work hands the runner.
+export interface SessionWork<R extends Tried> {
+	// the work's name on the terminal: `<name>: <why>; retrying …`
+	readonly name: string;
+	readonly start: Start;
+	readonly reset: Reset;
+	// the most every Try together may spend; a retry it leaves no room for is not started
+	readonly usd: number;
+	// when the work's minutes run out, in epoch milliseconds; a retry the wait would leave no minutes for is not started
+	readonly deadline?: number;
+	// the ledger line's fixed parts
+	readonly line: Pick<LogEntry, 'step' | 'ticket' | 'axis'>;
+	// the Coding agent call of one Try
+	readonly request: (t: Try) => Promise<R>;
+	// marks the work building, as Try `attempt`
+	readonly building: (sessionId: string, attempt: number) => void;
+	// the ledger outcome of an answer; `retried` when it is a Passing fault another Try follows. Null writes no line, for an answer no Session ran for.
+	readonly outcome: (answer: R, retried: boolean) => Worded | null;
+	// where the work's ledger lines go
+	readonly log: (entry: LogEntry) => void;
+	// says on the Status note that Try `attempt` is about to start, for work that has a Status note of its own
+	readonly retrying?: (attempt: number) => void | Promise<void>;
+}
+
+// What the runner works with: the run's seams and the worktree it puts back.
+export interface Runner {
+	readonly newId: () => string;
+	readonly say: (line: string) => void;
+	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	readonly now: () => Date;
+	readonly allowance: (cap: number, spent: number) => Allowance;
+	readonly signal?: AbortSignal;
+	readonly tree: {
+		readonly revert: (commit: string) => Promise<void>;
+		readonly restore: (mark: string) => Promise<void>;
+	};
+}
+
+// How the Session ended: the last Try's answer (a failure after more than one Try names each Try's reason), the id the last Try ran under, and what every Try spent together.
+export interface Ran<R extends Tried> {
+	readonly answer: R | Stopped;
+	readonly sessionId: string;
+	readonly usd: number;
+}
+
+const passing = <R extends Tried>(r: R): r is R & Failed =>
+	r.kind === 'failed' && (r as Partial<Failed>).failure === 'passing';
+
+// What is left of the minutes before `deadline`, at `at`; nothing for work without one.
+const minutesLeft = (at: number, deadline: number | undefined) =>
+	deadline === undefined ? undefined : (deadline - at) / 60_000;
+
+// Runs the work's Session, and again after each wait while it ends on a Passing fault and the work's money and minutes leave room; each Try gets its own ledger line.
+export async function runSession<R extends Tried>(
+	runner: Runner,
+	work: SessionWork<R>
+): Promise<Ran<R>> {
+	const whys: string[] = [];
+	let usd = 0;
+	const write = (sessionId: string, answer: R, retried: boolean) => {
+		const worded = work.outcome(answer, retried);
+		if (worded === null) return;
+		const { failure } = answer as Partial<Failed>;
+		work.log({
+			...work.line,
+			session: sessionId,
+			costUsd: answer.costUsd,
+			...sessionFactsOf(answer),
+			...(typeof worded === 'string' ? { outcome: worded } : worded),
+			...(answer.kind === 'failed' && failure !== undefined ? { failure } : {})
+		});
+	};
+	// whether the work still has the money and, after `wait`, the minutes for another Session
+	const room = (wait: number) => {
+		const minutes = minutesLeft(runner.now().getTime() + wait, work.deadline);
+		return runner.allowance(work.usd - usd, 0).enough && (minutes === undefined || minutes > 0);
+	};
+	const reset = async () => {
+		if (work.reset.to === 'commit') await runner.tree.revert(work.reset.commit);
+		if (work.reset.to === 'snapshot') await runner.tree.restore(work.reset.mark);
+	};
+	for (let attempt = 1; ; attempt += 1) {
+		const { start } = work;
+		const sessionId = start.kind === 'resume' ? start.sessionId : runner.newId();
+		if (start.kind === 'fresh' && start.said !== undefined) runner.say(start.said(sessionId));
+		work.building(sessionId, attempt);
+		const minutes = minutesLeft(runner.now().getTime(), work.deadline);
+		const got = await work.request({
+			sessionId,
+			budgetUsd: work.usd - usd,
+			...(minutes === undefined ? {} : { minutes }),
+			attempt
+		});
+		usd += got.costUsd;
+		if (!passing(got)) {
+			write(sessionId, got, false);
+			return { answer: got, sessionId, usd };
+		}
+		whys.push(got.why);
+		const wait = RETRY_WAITS_MS[attempt - 1];
+		if (wait === undefined || !room(wait)) {
+			const why =
+				whys.length === 1 ? got.why : whys.map((w, i) => `try ${String(i + 1)}: ${w}`).join('; ');
+			const answer = { ...got, why };
+			write(sessionId, answer, false);
+			return { answer, sessionId, usd };
+		}
+		write(sessionId, got, true);
+		runner.say(
+			`${work.name}: ${got.why}; retrying after a passing fault, try ${String(attempt + 1)} of ${String(TRIES)}`
+		);
+		await work.retrying?.(attempt + 1);
+		await reset();
+		await runner.sleep(wait, runner.signal);
+		if (runner.signal?.aborted === true) {
+			return { answer: { kind: 'aborted', sessionId, costUsd: 0 }, sessionId, usd };
+		}
+	}
+}
+
+// Where a ledger line was written from: the repo, and the Feature and its branch.
+export interface LedgerPlace {
+	readonly repo: string;
+	readonly feature: string;
+	readonly branch: string;
+}
+
+// The one place a ledger line is built: a piece of work's line, where it ran, and how long its Session took, from `startedAt` to `at`.
+export const ledgerEntry = (
+	place: LedgerPlace,
+	logged: LogEntry,
+	startedAt: Date,
+	at: Date
+): Entry => ({
+	at: at.toISOString(),
+	...place,
+	durationMs: Math.max(0, at.getTime() - startedAt.getTime()),
+	...logged
+});

@@ -12,8 +12,8 @@ import {
 import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
 import type { FixStop } from './fix-stop.js';
 import type { Env } from './git.js';
-import { retryPassing, TRIES } from './retry.js';
-import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
+import { runSession } from './session-runner.js';
+import type { Allowance, LogEntry } from './spend.js';
 import type { Serve, Served } from './serve.js';
 import type { Feature, ItemId, Ticket } from './tracker.js';
 import type { Worktree } from './worktree.js';
@@ -201,8 +201,9 @@ export interface StepsRun {
 	readonly codingAgent: Pick<CodingAgent, 'step'>;
 	readonly serve: Serve;
 	readonly newId: () => string;
-	// waits between the tries of a Step round that failed for a passing reason
+	// waits between the Tries of a Step round that ended on a Passing fault
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	readonly now: () => Date;
 	readonly signal?: AbortSignal;
 	readonly say: (line: string) => void;
 	readonly setup: StepsSetup;
@@ -348,7 +349,8 @@ export class WorkflowRun {
 		}
 		const given: StepConfig = prompt.text === step.prompt ? step : { ...step, prompt: prompt.text };
 		const before = await tree.head();
-		let sessionId = run.newId();
+		// the Session the Step's rounds run in: a new one for the first round, given by the runner, which each later round resumes
+		let sessionId = '';
 		const rounds = step.until === undefined ? 1 : (step.maxRounds ?? DEFAULT_ROUNDS);
 		const cap = step.budgetUsd ?? setup.limits.ticketUsd;
 		const notes = await tree.notes();
@@ -362,7 +364,6 @@ export class WorkflowRun {
 			await tree.revert(before);
 			return { kind: 'undone', why, session: sessionId };
 		};
-		run.say(`${label}: session ${sessionId}`);
 
 		const summaries: string[] = [];
 		let spent = 0;
@@ -376,79 +377,81 @@ export class WorkflowRun {
 			const log = (entry: StepLog) => {
 				run.log(entry, stepRound);
 			};
-			// a try that fails for a passing reason starts again from what the rounds before left
+			// a Try after a Passing fault starts again from what the rounds before left
 			const mark = await tree.snapshot();
-			const { outcome: got, earlierUsd } = await retryPassing<StepOutcome>({
-				budgetUsd: budget,
-				enough: (usd) => run.allowance(usd, 0).enough,
-				reset: () => tree.restore(mark),
-				sleep: run.sleep,
-				signal: run.signal,
-				run: (usd, attempt) => {
-					// a first round tried again is a new Session, as the one that failed may have kept its id
-					const id = attempt > 1 && round === 1 ? run.newId() : sessionId;
-					run.building(after, id, { round, rounds }, attempt);
-					return run.codingAgent.step({
-						kind: 'step',
-						at: tree.at,
-						sessionId: id,
-						workflow: name,
-						step: given,
-						extras,
-						round,
-						rounds,
-						feature: run.feature,
-						ticket,
-						notes,
-						...(diff === undefined ? {} : { diff }),
-						left,
-						budgetUsd: usd
-					});
+			const tried = await runSession<StepOutcome>(
+				{
+					newId: run.newId,
+					say: run.say,
+					sleep: run.sleep,
+					now: run.now,
+					allowance: run.allowance,
+					...(run.signal === undefined ? {} : { signal: run.signal }),
+					tree
 				},
-				record: (failed) =>
-					log({
-						ticket: after,
-						step: 'step',
-						session: failed.sessionId,
-						costUsd: failed.costUsd,
-						...sessionFactsOf(failed),
-						outcome: `${label}: failed: ${failed.why}`,
-						failure: 'passing'
-					}),
-				retrying: (attempt, why) =>
-					run.say(
-						`${label}: ${why}; retrying after a passing fault, try ${String(attempt)} of ${String(TRIES)}`
-					)
-			});
+				{
+					name: label,
+					// the first round is a new Session, each Try with an id of its own, as the one that failed may have kept its id; later rounds resume the one the first round's last Try ran under
+					start:
+						round === 1
+							? { kind: 'fresh', said: (id) => `${label}: session ${id}` }
+							: { kind: 'resume', sessionId },
+					reset: { to: 'snapshot', mark },
+					usd: budget,
+					line: { step: 'step', ticket: after },
+					building: (id, attempt) => run.building(after, id, { round, rounds }, attempt),
+					request: (t) =>
+						run.codingAgent.step({
+							kind: 'step',
+							at: tree.at,
+							sessionId: t.sessionId,
+							workflow: name,
+							step: given,
+							extras,
+							round,
+							rounds,
+							feature: run.feature,
+							ticket,
+							notes,
+							...(diff === undefined ? {} : { diff }),
+							left,
+							budgetUsd: t.budgetUsd
+						}),
+					outcome: (answer) => {
+						switch (answer.kind) {
+							case 'aborted':
+								return `${label}: stopped by a person`;
+							case 'paused':
+								return `${label}: paused: ${answer.why}`;
+							case 'failed':
+								return `${label}: failed: ${answer.why}`;
+							case 'blocked':
+								return `${label}: blocked`;
+							case 'done':
+								return `${label}: round ${String(round)}`;
+						}
+					},
+					log
+				}
+			);
+			const got = tried.answer;
 			ran = round;
-			sessionId = got.sessionId;
-			spent += got.costUsd + earlierUsd;
-			const entry = {
-				ticket: after,
-				step: 'step' as const,
-				session: sessionId,
-				costUsd: got.costUsd,
-				...sessionFactsOf(got)
-			};
+			sessionId = tried.sessionId;
+			spent += tried.usd;
 			switch (got.kind) {
 				case 'aborted':
-					log({ ...entry, outcome: `${label}: stopped by a person` });
 					await tree.revert(before);
 					return { kind: 'aborted' };
 				case 'paused':
 					await tree.revert(before);
-					log({ ...entry, outcome: `${label}: paused: ${got.why}` });
 					return { kind: 'paused', why: got.why, ...resetOf(got) };
 				case 'failed':
-					log({ ...entry, outcome: `${label}: failed: ${got.why}`, failure: got.failure });
 					return giveUp(got.why);
 				case 'blocked':
-					log({ ...entry, outcome: `${label}: blocked` });
 					return giveUp(`it reported itself blocked${got.blocker ? `: ${got.blocker}` : ''}`);
 				case 'done':
 					break;
 			}
-			log({ ...entry, outcome: `${label}: round ${String(round)}` });
 			summaries.push(got.summary);
 			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({

@@ -114,7 +114,7 @@ import { baseLine, botPullMarker } from './base-line.js';
 const SPEC_ONLY = (summary: string) => `**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: ${summary}`;
 
 // What the scripted agent does with each Ticket's build, by the Ticket's id.
-// 'flaky' fails for a passing reason `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
+// 'flaky' ends on a Passing fault `flaky` times, leaving a file, and then builds; 'down' does so every time; 'empty' says it built but writes no file
 type Act =
 	| 'build'
 	| 'ask'
@@ -197,7 +197,7 @@ interface World {
 	// whether the Preflight leaves a changed file; the default does not
 	preflightWrites: boolean;
 	acts: Record<string, Act>;
-	// how many passing failures a 'flaky' Ticket has before it builds
+	// how many Passing faults a 'flaky' Ticket has before it builds
 	flaky: number;
 	// the waits the loop asked for between tries
 	readonly waits: number[];

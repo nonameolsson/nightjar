@@ -67,7 +67,7 @@ export const untilText = (at: string): string => `${at.slice(0, 10)} ${at.slice(
 export const headline = (state: NoteState, sentence: string, until?: string): string =>
 	`**${STATE_WORDS[state]}**${until === undefined ? '' : ` until ${untilText(until)}`}: ${sentence}`;
 
-// The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the try when a passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
+// The Building sentence: which Ticket the run is on, as "Ticket 3 of 5: <title>", and the Try when a Passing fault has the Session run again. `ticket` is null for a Lone issue, which is its own Ticket and has no place in a list. While a Feedback round runs it names the pull request and how many replies the round answers.
 export function buildingSentence(at: {
 	readonly ticket: { readonly place: number; readonly of: number; readonly title: string } | null;
 	// the Ticket's build ended and its commit is on the branch
