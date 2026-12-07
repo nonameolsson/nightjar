@@ -1,15 +1,23 @@
-// `nightjar diagnose` through runNightjar, over mock .factory/ files in a real git repo with a real worktree: no Tracker, no login, no fetch.
+// `nightjar diagnose` through runNightjar, over mock .factory/ files in a real git repo with a real worktree, and a FakeGitHub for the Tracker and the Code host: no login, no fetch.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
-import { CASE_FILE_SECTIONS } from './case-file.js';
+import { CASE_FILE_SECTIONS, gatherCaseFile, renderCaseFile, SECTION_BYTES } from './case-file.js';
+import type { CodeHost } from './code-host.js';
+import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeTracker } from './fakes/tracker.js';
+import { FOOTER } from './footer.js';
+import { failed, ok } from './github/fake-gh.js';
+import { FakeGitHub } from './github/fake-github.js';
+import type { GhRunner } from './github/api.js';
 import { ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { runNightjar } from './main.js';
 import type { Entry } from './spend.js';
+import { STATUS_MARKER, type Tracker } from './tracker.js';
 import { folderFor, worktreesFor } from './worktree.js';
 
 let home: string;
@@ -53,12 +61,13 @@ afterEach(() => {
 	rmSync(home, { recursive: true, force: true });
 });
 
-// no login, no PATH beyond git's: the command reads .factory/ and git alone; no process of a run is alive
-const host = (cwd: string) => ({
+// no login, no PATH beyond git's: the command reads .factory/ and git, and the Tracker and the Code host only through `gh` when a spec passes one; no process of a run is alive
+const host = (cwd: string, gh?: GhRunner) => ({
 	os: { platform: 'linux' as const, kernel: '' },
 	env: { PATH: process.env.PATH, HOME: home },
 	cwd,
-	alive: () => false
+	alive: () => false,
+	...(gh === undefined ? {} : { gh })
 });
 
 const at = (minute: number) => new Date(2026, 9, 30, 9, minute).toISOString();
@@ -118,7 +127,7 @@ function section(text: string, name: string): string {
 
 describe('nightjar diagnose FEATURE', () => {
 	it('is listed by nightjar --help', () => {
-		expect(USAGE).toMatch(/nightjar diagnose FEATURE \[--out FILE\]/);
+		expect(USAGE).toMatch(/nightjar diagnose FEATURE \[--out FILE\] \[--offline\]/);
 	});
 
 	it('prints every section in order as a level-2 heading, from anywhere inside the repo, each with one line when it has nothing to say', async () => {
@@ -140,8 +149,9 @@ describe('nightjar diagnose FEATURE', () => {
 		expect(section(text, 'Refused calls').trim()).toBe('No tool call was refused.');
 		expect(section(text, 'Failed Sessions').trim()).toBe('No Session failed or was handed back.');
 		expect(section(text, 'Faults').trim()).toBe('No fault stopped a build.');
-		expect(section(text, 'Tracker').trim()).toMatch(/^Not read yet/);
-		expect(section(text, 'Pull request').trim()).toMatch(/^Not read yet/);
+		// the repo has no factory.json, so there are no Adapters to read the Tracker and the Code host with
+		expect(section(text, 'Tracker').trim()).toMatch(/^could not read: /);
+		expect(section(text, 'Pull request').trim()).toMatch(/^could not read: /);
 		expect(section(text, 'Versions')).toContain(`- Node ${process.version}`);
 		expect(section(text, 'Versions')).toMatch(/- Nightjar \d+\.\d+\.\d+/);
 	});
@@ -394,5 +404,353 @@ describe('nightjar diagnose FEATURE', () => {
 		expect(code).toBe(0);
 		expect(out).toEqual([join(dir, 'case.md')]);
 		expect(readFileSync(join(dir, 'case.md'), 'utf8')).toMatch(/^# Case file of #1\n/);
+	});
+});
+
+describe('nightjar diagnose FEATURE, with the Tracker and the Code host', () => {
+	const BRANCH = 'factory/1-one';
+	const NOTE = `${STATUS_MARKER}\n**Building**: Nightjar is on Ticket 2 of 2.${FOOTER}`;
+	const HAND_BACK = `**Waiting on you**: Nightjar built nothing for this Feature.\n\n**Next step**\n\n1. Answer the comment on #3.\n2. Then hand it back: add \`factory-go\`.${FOOTER}`;
+
+	// Feature #1 carrying the working Signal, its closed Ticket #2 and its open Ticket #3 (blocked by the open #4), with its Status note, a hand-back, and a comment of a person's
+	function tracked(note = NOTE): FakeGitHub {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.issue({
+			title: 'One thing',
+			body: 'A Feature',
+			state: 'open',
+			labels: ['agent-working'],
+			assignees: ['ann']
+		});
+		const closed = github.issue({
+			title: 'First',
+			body: '',
+			state: 'closed',
+			labels: [],
+			assignees: []
+		});
+		const open = github.issue({
+			title: 'Second',
+			body: '',
+			state: 'open',
+			labels: ['ready-for-agent'],
+			assignees: ['ann']
+		});
+		github.addSubIssue(1, closed);
+		github.addSubIssue(1, open);
+		const outside = github.issue({
+			title: 'Elsewhere',
+			body: '',
+			state: 'open',
+			labels: [],
+			assignees: []
+		});
+		github.block(open, outside);
+		github.say(1, 'ann', note);
+		github.say(1, 'ann', HAND_BACK);
+		github.say(1, 'bob', 'Why is this stuck?');
+		return github;
+	}
+
+	const COMMITS = [
+		{ sha: 'a1', message: 'First (#2)\n\nFactory-Ticket: #2\nFactory-Session: s-1' },
+		{ sha: 'a2', message: 'A person fixes a typo' }
+	];
+
+	// A draft pull request of the Feature's branch, pushed with these commits
+	function drafted(github: FakeGitHub, commits = COMMITS): void {
+		void github.gh([
+			'api',
+			'-X',
+			'POST',
+			'repos/o/r/pulls',
+			'-f',
+			'title=One thing',
+			'-f',
+			`head=${BRANCH}`,
+			'-f',
+			'base=main',
+			'-f',
+			'body=The draft',
+			'-F',
+			'draft=true'
+		]);
+		github.pushed(BRANCH, 'abc123', commits);
+	}
+
+	const configure = () => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github' },
+				codeHost: { type: 'github' },
+				check: 'make check',
+				allowedCommands: ['make check']
+			})
+		);
+		git(dir, 'remote', 'add', 'origin', 'git@github.com:o/r.git');
+	};
+
+	const diagnose = async (gh: GhRunner, ...argv: string[]) => {
+		configure();
+		const code = await runNightjar(['diagnose', ...argv], host(dir, gh));
+		return { code, text: out.join('\n') };
+	};
+
+	// the calls a Case file may make: reads, and the GraphQL read of the drafts
+	const onlyReads = (github: FakeGitHub, from: number) =>
+		github.calls.slice(from).filter((c) => c.method !== 'GET' && c.path !== 'graphql');
+
+	it("holds the Feature's Signals and assignees, its Status note whole, Nightjar's comments with their Next step, and each Ticket with its blockers and whether its commit is on the branch", async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const github = tracked();
+		drafted(github);
+		const before = github.calls.length;
+
+		const { code, text } = await diagnose(github.gh, '1');
+		const tracker = section(text, 'Tracker');
+
+		expect(code).toBe(0);
+		expect(err).toEqual([]);
+		expect(tracker).toContain('- Feature: #1 `One thing`');
+		expect(tracker).toContain('- Signals: `agent-working`');
+		expect(tracker).toContain('- Assignees: `ann`');
+		// the Status note, found by its mark, is in full, apart from Nightjar's other comments
+		const [note, comments] = tracker.split("### Nightjar's latest comments");
+		expect(note).toContain('> **Building**: Nightjar is on Ticket 2 of 2.');
+		expect(note).not.toContain('Waiting on you');
+		// a hand-back, found by the signature Nightjar ends it with, holds its Next step
+		expect(comments).toContain('> **Waiting on you**: Nightjar built nothing for this Feature.');
+		expect(comments).toContain('> 1. Answer the comment on #3.');
+		expect(comments).toContain('> _Built by Nightjar._');
+		// a person's comment is not Nightjar's: it is counted, not shown
+		expect(tracker).not.toContain('Why is this stuck?');
+		expect(tracker).toContain('1 comment by people is not shown');
+		// each Ticket, its Signals, its blockers, and whether its `Factory-Ticket` trailer is on the pull request
+		expect(tracker).toContain(
+			'- #2 `First`: closed; Signals: none; blocked by: none; commit on the branch (`Factory-Ticket` trailer): yes'
+		);
+		expect(tracker).toContain(
+			'- #3 `Second`: open; Signals: `ready-for-agent`; blocked by: #4 (open); commit on the branch (`Factory-Ticket` trailer): no'
+		);
+		// the Tracker shows it with working, and no live process holds the run: a Stranded Feature
+		expect(section(text, 'Where it stands')).toContain(
+			'It is a Stranded Feature: the Tracker still shows it as building'
+		);
+		expect(onlyReads(github, before)).toEqual([]);
+	});
+
+	it('gives the pull request: its link, that it is an open draft, and its commits with their Factory- trailers; and whether a pull request of the branch merged', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const github = tracked();
+		drafted(github);
+
+		const { text } = await diagnose(github.gh, '1');
+		const pull = section(text, 'Pull request');
+
+		expect(pull).toContain('- Branch asked about: `factory/1-one`');
+		expect(pull).toContain('- Link: https://github.com/o/r/pull/5');
+		expect(pull).toContain('- State: open, a draft');
+		expect(pull).toContain('- Commits on it (2, oldest first), with their `Factory-` trailers:');
+		expect(pull).toContain('  - ');
+		expect(pull).toMatch(/`First \(#2\)`: Factory-Ticket: #2, Factory-Session: s-1/);
+		expect(pull).toMatch(
+			/`A person fixes a typo`: no `Factory-` trailer, so not one of Nightjar's/
+		);
+		expect(section(text, 'Branch')).toContain('- A pull request of the branch merged: no.');
+	});
+
+	it('says a pull request of the branch merged, and that none is open, when the Code host lists one', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const github = tracked();
+		const merged: GhRunner = (args) =>
+			args.some((a) => a.includes('state=closed'))
+				? Promise.resolve(
+						ok([
+							{
+								merged_at: '2026-10-30T10:00:00Z',
+								merge_commit_sha: 'f00dfeedcafe1234',
+								head: { sha: 'abc123def456789' }
+							}
+						])
+					)
+				: github.gh(args);
+
+		const { text } = await diagnose(merged, '1');
+
+		expect(section(text, 'Branch')).toContain(
+			'- A pull request of the branch merged: yes, its head `abc123def`, its merge commit `f00dfeedc`.'
+		);
+		expect(section(text, 'Pull request')).toContain(
+			'- Pull request: none is open for the branch; one of it merged (see Branch).'
+		);
+	});
+
+	it('writes "could not read: <reason>" for a read that fails, prints every other section, and exits 0', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const github = tracked();
+		drafted(github);
+		// the comments of the Feature cannot be read; nothing else fails
+		const flaky: GhRunner = (args) =>
+			args.some((a) => a.includes('issues/1/comments'))
+				? Promise.resolve(failed('gh: Server Error: the comments are gone (HTTP 500)'))
+				: github.gh(args);
+
+		const { code, text } = await diagnose(flaky, '1');
+		const tracker = section(text, 'Tracker');
+
+		expect(code).toBe(0);
+		expect([...text.matchAll(/^## (.*)$/gm)].map((m) => m[1])).toEqual([...CASE_FILE_SECTIONS]);
+		expect(tracker).toMatch(/Status note and comments: could not read: .*the comments are gone/);
+		// what was read apart from it is there
+		expect(tracker).toContain('- Signals: `agent-working`');
+		expect(tracker).toContain('- #2 `First`: closed');
+		expect(section(text, 'Pull request')).toContain('- State: open, a draft');
+		// the Stranded judgment needs the note of a Feature that shows no working Signal only; this one shows it
+		expect(section(text, 'Where it stands')).toContain('It is a Stranded Feature');
+	});
+
+	it('writes "could not read" in both sections when the login is missing, and still prints the machine and exits 0', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const github = tracked();
+		github.signOut();
+
+		const { code, text } = await diagnose(github.gh, '1');
+
+		expect(code).toBe(0);
+		expect(section(text, 'Tracker')).toMatch(/could not read: /);
+		expect(section(text, 'Pull request')).toMatch(/could not read: /);
+		expect(section(text, 'Branch')).toMatch(
+			/- A pull request of the branch merged: could not read: /
+		);
+		expect(section(text, 'Where it stands')).toContain(
+			'the Tracker was not read, so this Case file cannot say'
+		);
+		expect(section(text, 'Where it stands')).toContain('- Build state: ');
+		expect(section(text, 'Versions')).toContain('- Node ');
+	});
+
+	it('makes no Tracker or Code host call with --offline, and says so in both sections and in the Branch', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const github = tracked();
+		configure();
+
+		const code = await runNightjar(['diagnose', '1', '--offline'], host(dir, github.gh));
+		const text = out.join('\n');
+
+		expect(code).toBe(0);
+		expect(github.calls).toEqual([]);
+		expect(section(text, 'Tracker').trim()).toBe('Not read: `--offline` makes no Tracker call.');
+		expect(section(text, 'Pull request').trim()).toBe(
+			'Not read: `--offline` makes no Code host call.'
+		);
+		expect(section(text, 'Branch')).toContain(
+			'- A pull request of the branch merged: not read: `--offline` makes no Tracker or Code host call'
+		);
+		expect(text).toContain('Made by `nightjar diagnose --offline 1`');
+		expect([...text.matchAll(/^## (.*)$/gm)].map((m) => m[1])).toEqual([...CASE_FILE_SECTIONS]);
+	});
+
+	it('judges a Feature the Tracker shows handed back as no Stranded Feature', async () => {
+		started();
+		const github = new FakeGitHub('o/r', 'ann');
+		github.issue({
+			title: 'One thing',
+			body: '',
+			state: 'open',
+			labels: ['ready-for-human'],
+			assignees: ['ann']
+		});
+
+		const { text } = await diagnose(github.gh, '1');
+
+		expect(section(text, 'Where it stands')).toContain('It is not a Stranded Feature');
+	});
+
+	it('replaces tokens and the home folder in the Tracker and Pull request sections, and caps them within their share', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const token = `ghp_${'a1B2'.repeat(9)}`;
+		const long = Array.from({ length: 600 }, (_, i) => `note line ${String(i)} ${'x'.repeat(120)}`);
+		const github = tracked(
+			`${STATUS_MARKER}\n**Building**: token ${token} in ${home}/app\n\n${long.join('\n')}${FOOTER}`
+		);
+		drafted(github, [
+			{ sha: 'a1', message: `Built (#2)\n\nFactory-Ticket: #2\nFactory-Session: ${token}` }
+		]);
+
+		const { text } = await diagnose(github.gh, '1');
+		const tracker = section(text, 'Tracker');
+
+		expect(text).not.toContain(token);
+		expect(text).not.toContain(home);
+		expect(tracker).toContain('token [redacted] in ~/app');
+		expect(section(text, 'Pull request')).toContain('Factory-Session: [redacted]');
+		expect(Buffer.byteLength(tracker)).toBeLessThan(SECTION_BYTES.Tracker + 1024);
+		expect(tracker).toMatch(
+			/_Cut: [\d.]+ KB \(\d+ lines\) left out here; the Feature on the Tracker shows it whole\._/
+		);
+		expect(tracker).toContain('note line 0 ');
+		expect(tracker).not.toContain('note line 599 ');
+		expect(Buffer.byteLength(text)).toBeLessThan(62 * 1024);
+	});
+
+	it('says so when the Code host or the Tracker has no optional method the Case file reads with', async () => {
+		started();
+		record(ledgerPath(dir), ran(4, {}));
+		const tracker = new FakeTracker('ann')
+			.add({ id: '1', title: 'One thing', children: ['2'], assignees: ['ann'], signals: ['go'] })
+			.add({ id: '2', title: 'First', signals: ['ready'] });
+		const fake = new FakeCodeHost();
+		// only what a Code host must have: no pullState, no mergedPulls, no nightjarDrafts
+		const bare: CodeHost = {
+			push: fake.push,
+			openPull: () => Promise.resolve({ id: 7, url: 'https://code.example/pull/7' }),
+			createDraft: fake.createDraft,
+			editBody: fake.editBody,
+			placeReferences: fake.placeReferences,
+			comment: fake.comment
+		};
+		// the Tracker too, without its Status note
+		const plain: Tracker = {
+			me: () => tracker.me(),
+			assignedFeatures: (p) => tracker.assignedFeatures(p),
+			feature: (id) => tracker.feature(id),
+			standing: (id) => tracker.standing(id),
+			tickets: (id) => tracker.tickets(id),
+			comments: (id) => tracker.comments(id),
+			addSignal: (id, s) => tracker.addSignal(id, s),
+			removeSignal: (id, s) => tracker.removeSignal(id, s),
+			comment: (id, body) => tracker.comment(id, body),
+			reference: (id) => tracker.reference(id)
+		};
+
+		const found = await gatherCaseFile({
+			root: dir,
+			feature: '1',
+			env: { PATH: process.env.PATH, HOME: home },
+			alive: () => false,
+			remote: { kind: 'hosts', tracker: plain, codeHost: bare }
+		});
+		if (found === null) throw new Error('no Case file was gathered');
+		const text = renderCaseFile(found);
+
+		expect(section(text, 'Tracker')).toContain('This Tracker keeps no Status note.');
+		expect(section(text, 'Pull request')).toContain('- Link: https://code.example/pull/7');
+		expect(section(text, 'Pull request')).toContain(
+			'- State: open; whether it is a draft: its Adapter has no `nightjarDrafts`, so it cannot say'
+		);
+		expect(section(text, 'Pull request')).toContain(
+			'- Commits: its Adapter has no `pullState`, so it cannot say'
+		);
+		expect(section(text, 'Branch')).toContain(
+			'- A pull request of the branch merged: its Adapter has no `mergedPulls`, so it cannot say'
+		);
 	});
 });

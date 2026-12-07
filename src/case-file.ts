@@ -1,7 +1,18 @@
-// The Case file (GLOSSARY.md): everything Nightjar knows about one Feature, as one Markdown document to paste into a conversation. `gatherCaseFile` reads it into a plain value from this machine alone (.factory/ and git, which it only reads and never fetches), and `renderCaseFile` turns that value into Markdown in one pure function, in fixed sections, each with its share of the size, cleaned of secrets and the home folder. `nightjar diagnose` (src/diagnose-command.ts) prints it.
+// The Case file (GLOSSARY.md): everything Nightjar knows about one Feature, as one Markdown document to paste into a conversation. `gatherCaseFile` reads it into a plain value: from this machine (.factory/ and git, which it only reads and never fetches) and, unless it is told to stay offline, from the Tracker and the Code host (src/case-file-remote.ts). `renderCaseFile` turns that value into Markdown in one pure function, in fixed sections, each with its share of the size, cleaned of secrets and the home folder. `nightjar diagnose` (src/diagnose-command.ts) prints it.
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { readBuilds, type Build } from './builds.js';
+import {
+	NIGHTJAR_COMMENTS,
+	readRemote,
+	type CodeHostFacts,
+	type CommentFacts,
+	type Read,
+	type Remote,
+	type RemoteFacts,
+	type TicketFacts,
+	type TrackerFacts
+} from './case-file-remote.js';
 import { run, type Env } from './git.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { logbookLines, stamp, transcriptLines } from './logbook-command.js';
@@ -20,8 +31,9 @@ import type { SignalNames } from './signals.js';
 import type { Entry } from './spend.js';
 import { pidAlive, readFactory } from './status-reader.js';
 import { buildsOf, readStatus, statusPath, type Building } from './status.js';
-import { lastRunOf, reasonOf } from './stranded.js';
-import type { ItemId } from './tracker.js';
+import { readStatusNote, type NoteState } from './status-note.js';
+import { lastRunOf, reasonOf, strandedOf, type LoggedRun } from './stranded.js';
+import type { Comment, ItemId } from './tracker.js';
 import { BUILD_STATE_WORDS, KIND_WORDS } from './ui-fleet.js';
 import { linksFor } from './ui-links.js';
 import { packageVersion } from './version.js';
@@ -35,7 +47,14 @@ import {
 	runState,
 	type RunState
 } from './view-text.js';
-import { defaultBranch, folderFor, worktreesFor } from './worktree.js';
+import {
+	builtOn,
+	defaultBranch,
+	folderFor,
+	TRAILER_PREFIX,
+	trailersOf,
+	worktreesFor
+} from './worktree.js';
 
 // The sections, as level-2 headings in this order: a contract the diagnose skill reads by, and the README names.
 export const CASE_FILE_SECTIONS = [
@@ -59,16 +78,16 @@ const KB = 1024;
 // Each section's share of the Case file, in bytes: about 60 KB in all, so it fits a conversation. A section past its share is cut, and says so.
 export const SECTION_BYTES: Readonly<Record<CaseFileSection, number>> = {
 	'Where it stands': 2 * KB,
-	Logbook: 14 * KB,
-	'Last gate report': 14 * KB,
+	Logbook: 10 * KB,
+	'Last gate report': 10 * KB,
 	'Refused calls': 2 * KB,
-	'Failed Sessions': 12 * KB,
-	Faults: 6 * KB,
+	'Failed Sessions': 10 * KB,
+	Faults: 4 * KB,
 	Cost: 3 * KB,
 	Worktree: 3 * KB,
 	Branch: 1 * KB,
-	Tracker: 1 * KB,
-	'Pull request': 1 * KB,
+	Tracker: 10 * KB,
+	'Pull request': 4 * KB,
 	Versions: KB / 2
 };
 
@@ -94,6 +113,11 @@ export interface Stands {
 	readonly held: boolean;
 	// the last thing that run recorded of where it was (`reasonOf`); null with no such run
 	readonly reason: string | null;
+	// the Stranded Feature judgment (`strandedOf`), which reads the Tracker's view as well: `unread` when the Tracker was not read, or the part of it the judgment needs failed
+	readonly stranded:
+		| { readonly kind: 'yes'; readonly reason: string }
+		| { readonly kind: 'no' }
+		| { readonly kind: 'unread' };
 }
 
 // One failed or handed-back Session: its ledger line and its Transcript as the views render it in full; null when its Transcript is not on this machine.
@@ -109,6 +133,8 @@ export interface WorktreeFacts {
 	// the folder Nightjar builds the branch in, under ~/.nightjar/worktrees/
 	readonly path: string | null;
 	readonly exists: boolean;
+	// whether the remote branch is known here, as last fetched
+	readonly pushed: boolean;
 	// its head commit, as `abc1234 subject`
 	readonly head: string | null;
 	// the ref the unpushed commits are counted against: the remote branch as last fetched, else the remote base
@@ -133,6 +159,8 @@ export interface BranchFacts {
 	readonly moved: number | null;
 	// commits the branch holds that the base does not
 	readonly ahead: number | null;
+	// the Tickets those commits built, by their `Factory-Ticket` trailers; null when they could not be read
+	readonly built: readonly string[] | null;
 }
 
 // Everything a Case file holds, as one plain value: what this machine says of the Feature.
@@ -153,6 +181,8 @@ export interface CaseFile {
 	readonly faults: readonly Extract<LogbookEntry, { kind: 'fault' }>[];
 	readonly worktree: WorktreeFacts;
 	readonly branch: BranchFacts;
+	// what the Tracker and the Code host say; each part read apart, so one that failed says so in its place
+	readonly remote: RemoteFacts;
 	readonly versions: { readonly nightjar: string; readonly node: string };
 }
 
@@ -161,6 +191,8 @@ export interface CaseFileReads {
 	readonly root: string;
 	readonly feature: ItemId;
 	readonly env: Env;
+	// who answers the Tracker and Code host reads; offline, calling nothing, unless a caller passes one
+	readonly remote?: Remote;
 	// whether a pid is alive; the machine's own answer unless a spec passes one
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
@@ -198,13 +230,14 @@ async function readGit(
 				branch: null,
 				path: null,
 				exists: false,
+				pushed: false,
 				head: null,
 				against: null,
 				unpushed: null,
 				attempts: [],
 				uncommitted: null
 			},
-			branch: { base: baseName, tip: null, mergeBase: null, moved: null, ahead: null }
+			branch: { base: baseName, tip: null, mergeBase: null, moved: null, ahead: null, built: null }
 		};
 	}
 	const path = folderFor(worktreesFor(home, root), branch);
@@ -231,6 +264,7 @@ async function readGit(
 		branch,
 		path,
 		exists,
+		pushed,
 		head: null,
 		against: shown(against),
 		unpushed: null,
@@ -259,9 +293,18 @@ async function readGit(
 	if (tip === null || baseRef === null || !(await hasRef(baseRef))) {
 		return {
 			worktree,
-			branch: { base: baseName, tip: tip?.name ?? null, mergeBase: null, moved: null, ahead: null }
+			branch: {
+				base: baseName,
+				tip: tip?.name ?? null,
+				mergeBase: null,
+				moved: null,
+				ahead: null,
+				built: null
+			}
 		};
 	}
+	// each commit's whole message, apart, so the `Factory-Ticket` trailers say which Tickets the branch built
+	const messages = await gitOut(tip.cwd, ['log', '--format=%B%x1e', `${baseRef}..${tip.ref}`], env);
 	const mergeBase = await gitOut(tip.cwd, ['merge-base', tip.ref, baseRef], env);
 	const facts: BranchFacts = {
 		base: baseName,
@@ -274,7 +317,11 @@ async function readGit(
 			mergeBase === null
 				? null
 				: countOf(await gitOut(tip.cwd, ['rev-list', '--count', `${mergeBase}..${baseRef}`], env)),
-		ahead: countOf(await gitOut(tip.cwd, ['rev-list', '--count', `${baseRef}..${tip.ref}`], env))
+		ahead: countOf(await gitOut(tip.cwd, ['rev-list', '--count', `${baseRef}..${tip.ref}`], env)),
+		built:
+			messages === null
+				? null
+				: [...builtOn(messages.split('\x1e').map((message) => ({ message })))]
 	};
 	return { worktree, branch: facts };
 }
@@ -293,7 +340,7 @@ function failedSessions(root: string, feature: ItemId): FailedSession[] {
 	return latest.map((entry) => ({ entry, lines: readSession(root, entry.session)?.lines ?? null }));
 }
 
-// The Feature's Case file from this machine alone; null when nothing was recorded for it here and no Slot holds it.
+// The Feature's Case file from this machine and, when `remote` has Adapters, from the Tracker and the Code host; null when nothing was recorded for it here and no Slot holds it.
 export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null> {
 	const { root, feature, env } = o;
 	const alive = o.alive ?? pidAlive;
@@ -315,10 +362,16 @@ export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null>
 		(started?.kind === 'buildStarted' ? started.base : undefined) ??
 		(await defaultBranch(root, env));
 	const git = await readGit(root, home, branchName, base, env);
+	const remote = await readRemote(o.remote ?? { kind: 'offline' }, {
+		feature,
+		branch: git.worktree.branch,
+		builtHere: git.branch.built
+	});
 	const gate = entries.findLast((e) => e.kind === 'checkRed' || e.kind === 'quickRed');
+	const madeAt = (o.now ?? (() => new Date()))().toISOString();
 	return {
 		feature,
-		madeAt: (o.now ?? (() => new Date()))().toISOString(),
+		madeAt,
 		home,
 		stands: {
 			build,
@@ -327,7 +380,15 @@ export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null>
 			slot: slot ?? null,
 			lastRun: last === null ? null : { startedAt: last.startedAt, endedAt: last.endedAt },
 			held: pid !== null && alive(pid),
-			reason: last === null ? null : reasonOf(last.entries)
+			reason: last === null ? null : reasonOf(last.entries),
+			stranded: strandedVerdict({
+				last,
+				pid,
+				alive,
+				pushed: git.worktree.pushed,
+				tracker: remote.tracker,
+				at: madeAt
+			})
 		},
 		logbook,
 		signals,
@@ -336,8 +397,40 @@ export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null>
 		faults: entries.filter((e) => e.kind === 'fault'),
 		worktree: git.worktree,
 		branch: git.branch,
+		remote,
 		versions: { nightjar: packageVersion(), node: process.version }
 	};
+}
+
+// The Stranded Feature judgment (`strandedOf`) with the Tracker's view the reads gave; `unread` when that view is missing a part the judgment needs.
+function strandedVerdict(o: {
+	readonly last: LoggedRun | null;
+	readonly pid: number | null;
+	readonly alive: (pid: number) => boolean;
+	readonly pushed: boolean;
+	readonly tracker: Read<TrackerFacts>;
+	readonly at: string;
+}): Stands['stranded'] {
+	const { last, pid, alive, tracker } = o;
+	if (last === null || last.endedAt !== null) return { kind: 'no' };
+	if (pid !== null && alive(pid)) return { kind: 'no' };
+	if (tracker.kind !== 'read' || tracker.value.standing.kind !== 'read') return { kind: 'unread' };
+	const { signals } = tracker.value.standing.value;
+	let note: NoteState | null = null;
+	// a Feature that shows working needs no note to be judged; any other is judged by its Status note's headline
+	if (!signals.includes('working')) {
+		const comments = tracker.value.comments;
+		if (comments.kind !== 'read') return { kind: 'unread' };
+		if (comments.value.writesNote && comments.value.note !== null) {
+			note = readStatusNote(comments.value.note.body, o.at).current?.state ?? null;
+		}
+	}
+	const found = strandedOf({
+		lastRun: { ...last, pid, pushed: o.pushed },
+		alive,
+		tracker: { signals, note }
+	});
+	return found === null ? { kind: 'no' } : { kind: 'yes', reason: found.reason };
 }
 
 // The branch the Feature's latest ledger line names, for a Logbook that recorded no build's start.
@@ -436,9 +529,12 @@ export function capLines(lines: readonly string[], max: number, keep: 'start' | 
 	};
 }
 
-// The line that says what a cut left out and the command that shows it whole.
-const cutNote = (capped: Capped, command: string) =>
-	`_Cut: ${kb(capped.cutBytes)} (${String(capped.cutLines)} ${capped.cutLines === 1 ? 'line' : 'lines'}) left out here; \`${command}\` shows it whole._`;
+// What shows a cut part whole: a command, or the place a part of the Tracker or Code host is read in full.
+type Whole = string | { readonly where: string };
+
+// The line that says what a cut left out and what shows it whole.
+const cutNote = (capped: Capped, whole: Whole) =>
+	`_Cut: ${kb(capped.cutBytes)} (${String(capped.cutLines)} ${capped.cutLines === 1 ? 'line' : 'lines'}) left out here; ${typeof whole === 'string' ? `\`${whole}\`` : whole.where} shows it whole._`;
 
 // What a note and a fence take of a share, so the lines inside fit with them.
 const FRAME_BYTES = 300;
@@ -458,14 +554,14 @@ function cappedBlock(
 	lines: readonly string[],
 	max: number,
 	keep: 'start' | 'end',
-	command: string
+	whole: Whole
 ): string[] {
 	const capped = capLines(lines, Math.max(0, max - FRAME_BYTES), keep);
 	const block = fenced(capped.lines);
 	if (capped.cutBytes === 0) return block;
 	return keep === 'start'
-		? [...block, '', cutNote(capped, command)]
-		: [cutNote(capped, command), '', ...block];
+		? [...block, '', cutNote(capped, whole)]
+		: [cutNote(capped, whole), '', ...block];
 }
 
 // A list within `max` bytes, kept from its start or its end, with a note at the cut.
@@ -473,13 +569,20 @@ function cappedList(
 	lines: readonly string[],
 	max: number,
 	keep: 'start' | 'end',
-	command: string
+	whole: Whole
 ): string[] {
 	const capped = capLines(lines, Math.max(0, max - FRAME_BYTES), keep);
 	if (capped.cutBytes === 0) return [...lines];
 	return keep === 'start'
-		? [...capped.lines, '', cutNote(capped, command)]
-		: [cutNote(capped, command), '', ...capped.lines];
+		? [...capped.lines, '', cutNote(capped, whole)]
+		: [cutNote(capped, whole), '', ...capped.lines];
+}
+
+// Words of someone else's, as a block quote, so what they hold of Markdown (a heading, a fence) cannot break the Case file's own; within `max` bytes, kept from its start, with a note at the cut.
+function quoted(text: string, max: number, whole: Whole): string[] {
+	const capped = capLines(text.split('\n'), Math.max(0, max - FRAME_BYTES), 'start');
+	const lines = capped.lines.map((l) => (l.trim() === '' ? '>' : `> ${l}`));
+	return capped.cutBytes === 0 ? lines : [...lines, '', cutNote(capped, whole)];
 }
 
 // ---- rendering ----
@@ -532,8 +635,14 @@ function standsLines(c: CaseFile): string[] {
 			`- Last run here: started ${stamp(lastRun.startedAt)} and is still going; a live process holds it.`
 		);
 	} else {
+		const never = `- Last run here: started ${stamp(lastRun.startedAt)} and never ended, and no live process holds it.`;
+		const building = 'working on it, or no Signal and a Building or Paused Status note';
 		lines.push(
-			`- Last run here: started ${stamp(lastRun.startedAt)} and never ended, and no live process holds it. It is a Stranded Feature if the Tracker still shows it as building (working on it, or no Signal and a Building or Paused Status note); this Case file does not read the Tracker.`
+			c.stands.stranded.kind === 'yes'
+				? `${never} It is a Stranded Feature: the Tracker still shows it as building (${building}), so a run of nightjar takes it in again.`
+				: c.stands.stranded.kind === 'no'
+					? `${never} It is not a Stranded Feature: the Tracker shows it as a run left it (handed back, waiting for the Go, or a Status note a run's end wrote).`
+					: `${never} It is a Stranded Feature if the Tracker still shows it as building (${building}); the Tracker was not read, so this Case file cannot say.`
 		);
 	}
 	if (reason !== null) lines.push(`- Where it stopped: ${reason}.`);
@@ -689,13 +798,41 @@ function worktreeSection(c: CaseFile, max: number): string[] {
 	return cappedList(lines, max, 'start', `git -C ${w.path} status`);
 }
 
+// The branch held against its base, from git here, then whether a pull request of the branch merged, from the Code host.
 function branchSection(c: CaseFile): string[] {
-	const b = c.branch;
+	return [...branchGitLines(c.branch), mergedLine(c.remote.codeHost)];
+}
+
+// Why a part of the Tracker or the Code host is not here: the call failed, the Adapter cannot say, or `--offline` made none.
+function unread(read: Exclude<Read<unknown>, { kind: 'read' }>): string {
+	switch (read.kind) {
+		case 'failed':
+			return `could not read: ${read.reason.replace(/\s+/g, ' ').trim()}`;
+		case 'missing':
+			return `its Adapter has no \`${read.method}\`, so it cannot say`;
+		case 'offline':
+			return 'not read: `--offline` makes no Tracker or Code host call';
+	}
+}
+
+function mergedLine(host: Read<CodeHostFacts>): string {
+	const label = '- A pull request of the branch merged:';
+	if (host.kind !== 'read') return `${label} ${unread(host)}`;
+	const merged = host.value.merged;
+	if (merged.kind !== 'read') return `${label} ${unread(merged)}`;
+	const [latest] = merged.value;
+	if (latest === undefined) return `${label} no.`;
+	const more =
+		merged.value.length === 1 ? '' : ` (${String(merged.value.length)} in all, the newest shown)`;
+	return `${label} yes, its head ${code(latest.head.slice(0, 9))}, its merge commit ${code(latest.mergeCommit.slice(0, 9))}${more}.`;
+}
+
+function branchGitLines(b: BranchFacts): string[] {
 	if (b.base === null)
-		return ['No base is known: no Build here named one, and origin names no HEAD.'];
+		return ['- No base is known: no Build here named one, and origin names no HEAD.'];
 	if (b.tip === null)
 		return [
-			`Base ${code(b.base)}; no worktree or branch of the Feature is on this machine to hold against it.`
+			`- Base ${code(b.base)}; no worktree or branch of the Feature is on this machine to hold against it.`
 		];
 	const lines = [
 		`- Base: ${code(b.base)}, as last fetched (nothing is fetched)`,
@@ -714,6 +851,183 @@ function branchSection(c: CaseFile): string[] {
 		lines.push(
 			`- The branch holds ${String(b.ahead)} ${b.ahead === 1 ? 'commit' : 'commits'} the base does not.`
 		);
+	return lines;
+}
+
+// A Tracker or Code host side that is not here at all: `--offline` made no call, or the Adapters could not be made (no factory.json, no login).
+function sideUnread(read: Read<unknown>, who: 'Tracker' | 'Code host'): string[] | null {
+	if (read.kind === 'offline') return [`Not read: \`--offline\` makes no ${who} call.`];
+	if (read.kind === 'failed' || read.kind === 'missing') return [unread(read)];
+	return null;
+}
+
+const ON_TRACKER = { where: 'the Feature on the Tracker' } as const;
+
+const nameList = (names: readonly string[]) =>
+	names.length === 0 ? 'none' : names.map((n) => code(n)).join(', ');
+
+// One of Nightjar's comments, or its Status note, as a heading line and the body quoted.
+function commentLines(
+	c: Comment,
+	heading: string,
+	max: number,
+	clean: (s: string) => string
+): string[] {
+	const head = `${heading}${stamp(c.at)}, by ${clean(c.author)}:`;
+	return [head, '', ...quoted(clean(c.body), max - bytesOf(head), ON_TRACKER)];
+}
+
+function ticketLine(f: TicketFacts, c: CaseFile, clean: (s: string) => string): string {
+	const { ticket } = f;
+	const signals = ticket.signals.map((s) => c.signals[s]);
+	const blockers = ticket.blockedBy.map((b) => `${idText(b.id)} (${b.open ? 'open' : 'closed'})`);
+	const commit =
+		f.commit === 'yes'
+			? 'yes'
+			: f.commit === 'no'
+				? 'no'
+				: 'unknown (neither the pull request nor git here could say)';
+	return `- ${idText(ticket.id)} ${code(clean(ticket.title))}: ${ticket.open ? 'open' : 'closed'}; Signals: ${nameList(signals)}; blocked by: ${blockers.length === 0 ? 'none' : blockers.join(', ')}; commit on the branch (\`Factory-Ticket\` trailer): ${commit}`;
+}
+
+function commentsLines(
+	read: Read<CommentFacts>,
+	max: number,
+	clean: (s: string) => string
+): string[] {
+	if (read.kind !== 'read') return [`Status note and comments: ${unread(read)}`];
+	const { writesNote, note, nightjar, nightjarTotal, people } = read.value;
+	const share = Math.floor(max * 0.3);
+	const lines = ['### Status note', ''];
+	if (!writesNote) lines.push('This Tracker keeps no Status note.');
+	else if (note === null) lines.push('The Feature has no Status note.');
+	else lines.push(...commentLines(note, '', share, clean));
+	lines.push('', "### Nightjar's latest comments", '');
+	if (nightjar.length === 0) lines.push("No comment of Nightjar's besides the Status note.");
+	for (const [i, comment] of nightjar.entries()) {
+		lines.push(
+			...(i === 0 ? [] : ['']),
+			...commentLines(comment, '#### ', Math.floor(share / nightjar.length), clean)
+		);
+	}
+	const older = nightjarTotal - nightjar.length;
+	if (older > 0) {
+		lines.push(
+			'',
+			`_${String(older)} earlier ${older === 1 ? 'comment' : 'comments'} of Nightjar's left out (the latest ${String(NIGHTJAR_COMMENTS)} are shown); ${ON_TRACKER.where} shows every one._`
+		);
+	}
+	if (people > 0) {
+		lines.push(
+			'',
+			`${String(people)} ${people === 1 ? 'comment' : 'comments'} by people ${people === 1 ? 'is' : 'are'} not shown: this Case file holds Nightjar's words, found by the signature it ends each with.`
+		);
+	}
+	return lines;
+}
+
+function trackerSection(c: CaseFile, max: number, clean: (s: string) => string): string[] {
+	const side = c.remote.tracker;
+	const none = sideUnread(side, 'Tracker');
+	if (none !== null || side.kind !== 'read') return none ?? [];
+	const t: TrackerFacts = side.value;
+	const lines: string[] = [];
+	lines.push(
+		t.feature.kind === 'read'
+			? `- Feature: ${idText(c.feature)} ${code(clean(t.feature.value.title))}`
+			: `- Feature: ${unread(t.feature)}`
+	);
+	if (t.standing.kind === 'read') {
+		lines.push(
+			`- Signals: ${nameList(t.standing.value.signals.map((s) => c.signals[s]))}`,
+			`- Assignees: ${nameList(t.standing.value.assignees.map(clean))}`
+		);
+	} else lines.push(`- Signals and assignees: ${unread(t.standing)}`);
+	lines.push('', ...commentsLines(t.comments, max, clean), '', '### Tickets', '');
+	if (t.tickets.kind !== 'read') lines.push(unread(t.tickets));
+	else if (t.tickets.value.length === 0) lines.push('The Feature has no Ticket.');
+	else {
+		lines.push(
+			...cappedList(
+				t.tickets.value.map((f) => ticketLine(f, c, clean)),
+				Math.floor(max * 0.25),
+				'start',
+				ON_TRACKER
+			)
+		);
+	}
+	return lines;
+}
+
+const DRAFT_WORDS = {
+	draft: 'open, a draft',
+	published: 'open, out of draft: Nightjar published it (ADR 0006)',
+	ready: 'open, out of draft: a person marked it ready'
+} as const;
+
+function pullCommitLine(
+	commit: { readonly message: string; readonly at: string },
+	clean: (s: string) => string
+): string {
+	const subject = commit.message.split('\n')[0] ?? '';
+	const trailers = [...trailersOf(commit.message)]
+		.filter(([key]) => key.startsWith(TRAILER_PREFIX))
+		.map(([key, value]) => `${key}: ${value}`);
+	const said =
+		trailers.length === 0
+			? `no \`${TRAILER_PREFIX}\` trailer, so not one of Nightjar's`
+			: trailers.join(', ');
+	return `  - ${stamp(commit.at)} ${code(clean(subject))}: ${clean(said)}`;
+}
+
+function pullSection(c: CaseFile, max: number, clean: (s: string) => string): string[] {
+	const side = c.remote.codeHost;
+	const none = sideUnread(side, 'Code host');
+	if (none !== null || side.kind !== 'read') return none ?? [];
+	const { branch, pull, merged } = side.value;
+	const lines = [`- Branch asked about: ${branch === null ? 'none known' : code(branch)}`];
+	if (pull.kind !== 'read') {
+		lines.push(`- Pull request: ${unread(pull)}`);
+		return lines;
+	}
+	if (pull.value === null) {
+		const did = merged.kind === 'read' && merged.value.length > 0;
+		lines.push(
+			`- Pull request: none is open for the branch${did ? '; one of it merged (see Branch)' : ''}.`
+		);
+		return lines;
+	}
+	const { pull: opened, state, draftness } = pull.value;
+	const isMerged = state.kind === 'read' && state.value.merged;
+	lines.push(`- Link: ${clean(opened.url)}`);
+	lines.push(
+		`- State: ${
+			isMerged
+				? 'merged'
+				: draftness.kind === 'read'
+					? DRAFT_WORDS[draftness.value]
+					: `open; whether it is a draft: ${unread(draftness)}`
+		}`
+	);
+	if (state.kind !== 'read') {
+		lines.push(`- Commits: ${unread(state)}`);
+		return lines;
+	}
+	const commits = state.value.commits;
+	lines.push(
+		`- Commits on it (${String(commits.length)}, oldest first), with their \`${TRAILER_PREFIX}\` trailers:`
+	);
+	if (commits.length === 0) lines.push('  - none');
+	else {
+		lines.push(
+			...cappedList(
+				commits.map((m) => pullCommitLine(m, clean)),
+				max - bytesOf(lines.join('\n')),
+				'end',
+				{ where: 'the pull request on the Code host' }
+			)
+		);
+	}
 	return lines;
 }
 
@@ -736,18 +1050,15 @@ export function renderCaseFile(c: CaseFile): string {
 		Cost: () => costSection(c, SECTION_BYTES.Cost),
 		Worktree: () => worktreeSection(c, SECTION_BYTES.Worktree),
 		Branch: () => branchSection(c),
-		Tracker: () => [
-			'Not read yet: this Case file holds what this machine knows, and asks the Tracker nothing.'
-		],
-		'Pull request': () => [
-			'Not read yet: this Case file holds what this machine knows, and asks the Code host nothing.'
-		],
+		Tracker: () => trackerSection(c, SECTION_BYTES.Tracker, clean),
+		'Pull request': () => pullSection(c, SECTION_BYTES['Pull request'], clean),
 		Versions: () => [`- Nightjar ${c.versions.nightjar}`, `- Node ${c.versions.node}`]
 	};
+	const offline = c.remote.tracker.kind === 'offline' && c.remote.codeHost.kind === 'offline';
 	const lines = [
 		`# Case file of ${idText(c.feature)}`,
 		'',
-		`Made by \`nightjar diagnose ${c.feature}\` at ${c.madeAt}, from this machine alone: .factory/ and git, read and never fetched. Nothing of it was posted anywhere.`
+		`Made by \`nightjar diagnose${offline ? ' --offline' : ''} ${c.feature}\` at ${c.madeAt}, from .factory/ and git on this machine (read, never fetched)${offline ? '' : ', and from the Tracker and the Code host (read, never written)'}. Nothing of it was posted anywhere.`
 	];
 	for (const name of CASE_FILE_SECTIONS) lines.push('', `## ${name}`, '', ...body[name]());
 	return `${clean(lines.join('\n'))}\n`;
