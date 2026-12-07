@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileSpend, record } from './ledger.js';
-import { fileLogbook, type LogbookEntry } from './logbook.js';
+import { type Decision, fileLogbook, type LogbookEntry, type Place } from './logbook.js';
 import { faultsNoLogbookHolds, readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 
@@ -116,9 +116,9 @@ describe('readFactory', () => {
 				dailyUsd: 8
 			});
 		const logbook = fileLogbook(root);
-		const built = (feature: string, when: Date, end: object) => {
+		const built = (feature: string, when: Date, end: Decision & Place) => {
 			began(feature, when);
-			logbook.write({ ...end, feature, at: when.toISOString() } as LogbookEntry);
+			logbook.write({ ...end, feature, at: when.toISOString() });
 		};
 		// a draft before the week, a draft in it, and a Ticket handed to a person
 		built('7', new Date(2026, 9, 22, 12), { kind: 'pullOpened', url: 'u', created: true });
@@ -159,8 +159,11 @@ describe('readFactory', () => {
 	});
 
 	it('takes a fault from status.json only when its Feature has no Logbook fault for it', () => {
-		const entry = (feature: string, minute: number, rest: object) =>
-			({ at: new Date(2026, 9, 27, 12, minute).toISOString(), feature, ...rest }) as LogbookEntry;
+		const entry = (feature: string, minute: number, rest: Decision): LogbookEntry => ({
+			at: new Date(2026, 9, 27, 12, minute).toISOString(),
+			feature,
+			...rest
+		});
 		const started = (feature: string, minute: number) =>
 			entry(feature, minute, { kind: 'buildStarted', by: 'go', branch: 'b', workflow: null });
 		const fault = (feature: string, minute: number) =>
@@ -324,8 +327,8 @@ describe('readFactory', () => {
 
 	describe("each Feature's latest Build, by the fold", () => {
 		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
-		const write = (feature: string, m: number, entry: Record<string, unknown>) =>
-			fileLogbook(root).write({ at: minute(m), feature, ...entry } as never);
+		const write = (feature: string, m: number, entry: Decision) =>
+			fileLogbook(root).write({ at: minute(m), feature, ...entry });
 		const started = (feature: string, m: number) =>
 			write(feature, m, {
 				kind: 'buildStarted',
@@ -341,13 +344,14 @@ describe('readFactory', () => {
 			});
 
 		it('reads a stopped Conflict fix as a stopped Pull-check fix, and a Pause as Paused', () => {
-			for (const [feature, kind, more] of [
-				['1', 'conflictFix', { conflicting: ['a.ts'] }],
-				['2', 'pullFix', { failing: [] }]
-			] as const) {
+			const fixes: readonly (readonly [string, Decision])[] = [
+				['1', { kind: 'conflictFix', round: 1, rounds: 2, end: 'stopped', conflicting: ['a.ts'] }],
+				['2', { kind: 'pullFix', round: 1, rounds: 2, end: 'stopped', failing: [] }]
+			];
+			for (const [feature, fix] of fixes) {
 				started(feature, 1);
 				opened(feature, 2);
-				write(feature, 5, { kind, round: 1, rounds: 2, end: 'stopped', ...more });
+				write(feature, 5, fix);
 			}
 			started('3', 1);
 			write('3', 3, { kind: 'paused', why: 'the limit' });
