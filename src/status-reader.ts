@@ -27,6 +27,7 @@ import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
+import { stepsEndedIn, type StepEnded } from './step-standing.js';
 import { renderSession } from './session-render.js';
 import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
 import { lastRunOf, type LastRun } from './stranded.js';
@@ -66,6 +67,8 @@ export interface BuildView {
 	// the same cost by stage and by model, and how each stage is going; absent in a hand-made view
 	readonly cost?: BuildCost;
 	readonly stages?: readonly BuildStage[];
+	// how each Step of its Workflow last ended on each Ticket, from its Logbook; absent with no Workflow, and in a hand-made view
+	readonly stepsEnded?: readonly StepEnded[];
 }
 
 export interface FactoryView {
@@ -234,6 +237,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	// an older file's `doing` is its one build
 	const busy = status === null ? [] : buildsOf(status);
 	const never = stagesNeverRun(root);
+	const books = everyLogbook(root);
 	const builds = busy.map((build): BuildView => {
 		// a session recorded the moment the build starts is its own
 		const lines = linesOnFeature(spent, build.feature, Date.parse(featureStart(build)) - 1, null);
@@ -249,13 +253,17 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 				end: 'building',
 				running: runningStage(build),
 				neverRun: never(build.feature, null)
-			})
+			}),
+			...(build.workflow === undefined
+				? {}
+				: {
+						stepsEnded: stepsEndedIn(books.get(build.feature) ?? [], build.workflow.name)
+					})
 		};
 	});
 	const done = (status?.recent ?? []).filter(isDone);
 	// the oldest build's, which an older reader follows
 	const oldest = builds[0];
-	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
 	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const unended = unendedIn(books, status, alive);

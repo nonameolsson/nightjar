@@ -215,8 +215,8 @@ describe('nightjar ui page', () => {
 				.slice(1)
 				.find((a) => a.includes(title)) ?? '';
 		// the eggs and their count say how many Tickets; no line says it again
-		expect(card('Saved filters')).not.toContain('4 Tickets');
-		expect(card('Saved filters')).toContain('1 of 4 built');
+		expect(card('Saved filters')).not.toMatch(/(?<!of )4 Tickets/);
+		expect(card('Saved filters')).toContain('1 of 4 Tickets built');
 		expect(card('Saved filters')).toContain('class="eggs"');
 		expect(card('Exports')).toContain('? Tickets');
 		expect(card('Exports')).not.toContain('class="eggs"');
@@ -358,13 +358,13 @@ describe('nightjar ui page', () => {
 				.find((a) => a.includes(title)) ?? '';
 		const row = (title: string) => table.split('<tr ').find((a) => a.includes(title)) ?? '';
 		// each bar says what it counts: what is built now, or what a past run built
-		expect(card(board, 'Billing')).toContain('2 of 6 built now');
-		expect(card(board, 'Billing')).toContain('aria-label="2 of 6 built now"');
+		expect(card(board, 'Billing')).toContain('2 of 6 Tickets built now');
+		expect(card(board, 'Billing')).toContain('aria-label="2 of 6 Tickets built now"');
 		expect(card(board, 'Billing')).toContain('class="eggs"');
 		expect(card(board, 'Unknown')).toContain('>count unknown<');
 		expect(card(board, 'Unknown')).not.toContain('class="eggs"');
 		// the ledger holds 3 built sessions, but the branch is 3 of the Feature's 4
-		expect(card(board, 'Done one')).toContain('3 of 4 built by the end of this run');
+		expect(card(board, 'Done one')).toContain('3 of 4 Tickets built by the end of this run');
 		expect(card(board, 'Old one')).toContain('>count unknown<');
 		// each row holds its Tickets built for the glance to compare, and nothing when the count is unknown
 		expect(row('Billing')).toContain('data-built="2"');
@@ -372,10 +372,10 @@ describe('nightjar ui page', () => {
 		// #8 failed and is queued again: it sits in the Queue, its failed run on its card
 		expect(card(board, 'Retry')).toContain('entry queue');
 		expect(card(board, 'Retry')).toContain(
-			'1 earlier run, the latest failed (1 of 5 built in this run)'
+			'1 earlier run, the latest failed (1 of 5 Tickets built in this run)'
 		);
-		expect(row('Billing')).toContain('2 of 6 built now');
-		expect(row('Done one')).toContain('3 of 4 built by the end of this run');
+		expect(row('Billing')).toContain('2 of 6 Tickets built now');
+		expect(row('Done one')).toContain('3 of 4 Tickets built by the end of this run');
 		expect(row('Unknown')).not.toContain('class="eggs"');
 	});
 
@@ -760,7 +760,7 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(html).toContain('<span class="state" data-yours>off</span>');
 		expect(html).not.toContain('not known while nightjar is off');
 		expect(mat(html, 'queue')).toContain('Saved filters');
-		expect(mat(html, 'queue')).toContain('1 of 2 built');
+		expect(mat(html, 'queue')).toContain('1 of 2 Tickets built');
 		expect(mat(html, 'waiting')).toContain('Audit log');
 		expect(mat(html, 'waiting')).toContain('needs info');
 		expect(html).toMatch(/your move<\/span> <b data-moves="1">1<\/b>/);
@@ -1367,7 +1367,7 @@ describe('nightjar ui board', () => {
 		expect(card).toContain(
 			'<i class="slot"><i class="egg built"></i></i><i class="slot"><i class="egg building"></i></i><i class="slot"><i class="egg need"></i></i>'
 		);
-		expect(card).toContain('1 of 3 built now');
+		expect(card).toContain('1 of 3 Tickets built now');
 	});
 
 	it("lists a building Feature's waiting Tickets on its Building card, not on a Waiting card of its own", async () => {
@@ -1442,8 +1442,9 @@ describe('nightjar ui board', () => {
 			'<i class="slot"><i class="egg built"></i></i><i class="slot"><i class="egg building"></i></i><i class="slot"><i class="egg waiting"></i></i><i class="slot"><i class="egg waiting"></i></i>'
 		);
 		expect(card).not.toContain('egg need');
-		// a build's first question round says nothing, so the card leaves it out
-		expect(card).toContain('Ticket #7 (2 of 4), build<');
+		// the card names the Ticket alone, and a build's first question round says nothing more
+		expect(card).toContain('<span class="tk">Ticket #7 (2 of 4)</span></p>');
+		expect(card).not.toContain('ticket-now');
 		expect(page).toMatch(/your move<\/span> <b data-moves="0">0<\/b>/);
 		// the drawer names why it waits, without saying a person is needed
 		expect(page).toContain('Facets <small>blocked by #7</small>');
@@ -1580,7 +1581,7 @@ describe('nightjar ui board', () => {
 				.slice(1)
 				.find((a) => a.includes('Webhooks')) ?? '';
 		expect(card).toContain('<p class="cause">1 Ticket waits</p>');
-		expect(card).toContain('0 of 3 built now');
+		expect(card).toContain('0 of 3 Tickets built now');
 		expect(card).toContain(
 			'Facets <small>needs info</small> <span class="reason">it asked 1 question, round 1</span>'
 		);
@@ -1978,7 +1979,7 @@ describe('nightjar ui board', () => {
 			await open();
 			const card = mat((await get('/')).text);
 			expect(card).toMatch(
-				/<p class="label"><svg class="ring"[^>]*role="img" aria-label="1 of 3 Tickets built">.*?stroke-dasharray="33\.3 100".*?<\/svg><span class="sr">Building<\/span><\/p>/
+				/<p class="label"><svg class="ring"[^>]*role="img" aria-label="1 of 3 Tickets built">.*?stroke-dasharray="33\.3 100".*?<\/svg><span class="sr">Building <\/span><span class="tk">Ticket #1 \(1 of 3\)<\/span><\/p>/
 			);
 		});
 
@@ -6783,6 +6784,9 @@ describe('nightjar ui Steps bar', () => {
 			.find((r) => r.includes(`data-id="${id}"`)) ?? '';
 	const segment = (state: string, text: string) =>
 		`<li class="seg ${state}" title="${text}"><span class="sr">${text}</span></li>`;
+	// on the card of a build in flight, a segment with its stage named under it
+	const named = (state: string, text: string) =>
+		`<li class="${state}" title="${text}"><i class="seg ${state}"></i><span class="segname" aria-hidden="true">${text.split(':')[0] ?? ''}${state === 'running' ? '<span class="segnow" aria-hidden="true">now</span>' : ''}</span><span class="sr">${text}</span></li>`;
 	const pulled = (id: string) =>
 		status().happened({ kind: 'pull', feature: id, url: `https://x.test/${id}` });
 
@@ -6865,20 +6869,20 @@ describe('nightjar ui Steps bar', () => {
 			});
 		doing('build');
 		let page = panels();
-		expect(cardOf(page, '272')).toContain(segment('running', 'Tickets: running, no Session'));
+		expect(cardOf(page, '272')).toContain(named('running', 'Tickets: running, no Session'));
 		expect(rowOf(page, '272')).toContain(segment('running', 'Tickets: running, no Session'));
 
 		line('272', 'build', 'a', 'built');
 		doing('review');
 		page = panels();
-		expect(cardOf(page, '272')).toContain(segment('passed', 'Tickets: passed, 1 Session, $1.00'));
-		expect(cardOf(page, '272')).toContain(segment('running', 'Review: running, no Session'));
+		expect(cardOf(page, '272')).toContain(named('passed', 'Tickets: passed, 1 Session, $1.00'));
+		expect(cardOf(page, '272')).toContain(named('running', 'Review: running, no Session'));
 		expect(cardOf(page, '272')).toContain(
-			segment('notReached', 'Review rounds: not reached, no Session')
+			named('notReached', 'Review rounds: not reached, no Session')
 		);
 	});
 
-	it('names the running segment in words beside the bar on its card, and only the running one; the Table keeps the bar alone', () => {
+	it('names every stage under its segment on the card of a build in flight, the running one said to be now; the Table and a finished build keep the bar alone', () => {
 		line('272', 'build', 'a', 'built');
 		line('7', 'build', 'b', 'built');
 		pulled('7');
@@ -6894,13 +6898,122 @@ describe('nightjar ui Steps bar', () => {
 			startedAt: at.toISOString()
 		});
 		const page = panels();
-		expect(cardOf(page, '272')).toMatch(
-			/<div class="stepsrow"><ol class="stepsbar"[^>]*>.*<\/ol><span class="segcap" aria-hidden="true">Review, running<\/span><\/div>/
-		);
-		expect(rowOf(page, '272')).not.toContain('segcap');
-		// a build with nothing running has no caption
+		expect(cardOf(page, '272')).toContain('<ol class="stepsbar named"');
+		expect(cardOf(page, '272')).toContain(named('running', 'Review: running, no Session'));
+		expect(cardOf(page, '272')).toContain(named('passed', 'Tickets: passed, 1 Session, $1.00'));
+		expect(rowOf(page, '272')).not.toContain('segname');
+		// a finished build names none
 		expect(cardOf(page, '7')).toContain('<ol class="stepsbar"');
-		expect(cardOf(page, '7')).not.toContain('segcap');
+		expect(cardOf(page, '7')).not.toContain('segname');
+	});
+
+	it("names the Feature's Workflow and its Steps at their points under the bar, each marked as its Logbook says it ended, the running one said to be now", () => {
+		const workflow = {
+			name: 'design',
+			steps: [
+				{ name: 'lint', point: 'afterEachTicket' as const },
+				{ name: 'critique', point: 'afterAllTickets' as const },
+				{ name: 'polish', point: 'afterAllTickets' as const }
+			]
+		};
+		const verdict = (step: string, v: 'done' | 'unmet' | 'undone', ticket?: string) =>
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '272',
+				kind: 'stepVerdict',
+				workflow: 'design',
+				step,
+				verdict: v,
+				left: [],
+				...(ticket === undefined ? {} : { ticket })
+			});
+		const doing = (step: 'build' | 'step', stepName?: string) =>
+			status().doing({
+				kind: 'building',
+				feature: '272',
+				title: 'Custom views',
+				ticket: step === 'step' && stepName !== 'lint' ? null : '2',
+				step,
+				...(stepName === undefined ? {} : { stepName }),
+				round: 1,
+				rounds: 1,
+				session: null,
+				startedAt: at.toISOString(),
+				workflow,
+				tickets: [
+					{ id: '1', title: 'Models', state: 'built' },
+					{ id: '2', title: 'Views list', state: 'building' }
+				]
+			});
+		const item = (state: string, name: string, said: string) =>
+			`<li class="wf-${state}" title="${name}: ${said}">`;
+		doing('build');
+		let card = cardOf(panels(), '272');
+		expect(card).toContain('<dl class="wfsteps"><dt>Workflow</dt><dd>design</dd>');
+		expect(card).toContain(
+			'<dt>After each Ticket</dt><dd><ul>' + item('neutral', 'lint', 'not run yet')
+		);
+		expect(card).toContain(
+			'<dt>After all Tickets</dt><dd><ul>' + item('neutral', 'critique', 'not run yet')
+		);
+		// a Step after each Ticket counts the Tickets it is done on, from the Logbook
+		verdict('lint', 'done', '1');
+		card = cardOf(panels(), '272');
+		expect(card).toContain(item('done', 'lint', 'done on 1 of 2 Tickets'));
+		expect(card).toContain('<small aria-hidden="true">1 of 2</small>');
+		// its round on the next Ticket runs now
+		doing('step', 'lint');
+		card = cardOf(panels(), '272');
+		expect(card).toContain(item('live', 'lint', 'running now, done on 1 of 2 Tickets'));
+		expect(card).toContain('<span class="segnow" aria-hidden="true">now</span>');
+		// the card says which Step runs on its Ticket, by name, and no round of a one-round Step
+		expect(card).toContain('<p class="ticket-now">Now: Step lint</p>');
+		// a Step after all Tickets: done, then one that ended not done
+		verdict('lint', 'done', '2');
+		verdict('critique', 'done');
+		verdict('polish', 'unmet');
+		doing('step', 'polish');
+		card = cardOf(panels(), '272');
+		expect(card).toContain(item('done', 'lint', 'done on 2 of 2 Tickets'));
+		expect(card).toContain(item('done', 'critique', 'done'));
+		expect(card).toContain(item('live', 'polish', 'running now'));
+		doing('build');
+		expect(cardOf(panels(), '272')).toContain(item('failed', 'polish', 'its condition unmet'));
+		// the Table's row names each Step by its mark on its one line, and says how each stands in its tooltip
+		const row = rowOf(panels(), '272');
+		expect(row).toContain('<span class="wfrow wf-done"><svg class="wf-mark"');
+		expect(row).toContain('critique<span class="sr">: done</span></span>');
+		expect(row).toContain('polish<span class="sr">: its condition unmet</span>');
+		expect(row).toContain(
+			'Workflow design: lint done on 2 of 2 Tickets, critique done, polish its condition unmet'
+		);
+		// the Logbook page's side card lists them too, under the Workflow it names
+		const page = logbookPage(
+			readLogbook(root, '272'),
+			readFactory(root, { alive: () => true, now: () => at })
+		);
+		expect(page).toContain('<h3>Steps</h3><ol class="steps wflist">');
+		expect(page).toContain('polish <small>after all Tickets · its condition unmet</small>');
+		// the drawer's Building now names its Tickets and lists the Workflow's Steps, each with when it runs and how it stands
+		const drawer = panels();
+		expect(drawer).toContain('<p class="dlist">Tickets</p>');
+		expect(drawer).toContain('<p class="dlist">Workflow design</p><ol class="steps wflist">');
+		expect(drawer).toContain('lint <small>after each Ticket · done on 2 of 2 Tickets</small>');
+		expect(drawer).toContain('polish <small>after all Tickets · its condition unmet</small>');
+		// a Feature with no Workflow names none
+		status().doing({
+			kind: 'building',
+			feature: '272',
+			title: 'Custom views',
+			ticket: null,
+			step: 'review',
+			round: null,
+			rounds: null,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		expect(cardOf(panels(), '272')).not.toContain('wfsteps');
+		expect(panels()).not.toContain('wflist');
 	});
 
 	it('shows the Preflight first on the build it ran in, naming its answer and cost, or that it gave none and the build went on', () => {
@@ -6956,10 +7069,8 @@ describe('nightjar ui Steps bar', () => {
 			startedAt: at.toISOString()
 		});
 		const page = panels();
-		expect(cardOf(page, '272')).toContain(segment('running', 'Preflight: running, no Session'));
-		expect(cardOf(page, '272')).toContain(
-			segment('notReached', 'Tickets: not reached, no Session')
-		);
+		expect(cardOf(page, '272')).toContain(named('running', 'Preflight: running, no Session'));
+		expect(cardOf(page, '272')).toContain(named('notReached', 'Tickets: not reached, no Session'));
 	});
 
 	it('shows no Steps bar for a Feature with no Session in its build', () => {

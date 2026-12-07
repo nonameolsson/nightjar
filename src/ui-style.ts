@@ -120,9 +120,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now .label .egg { margin-right: 6px; }
 .ring { flex: none; overflow: visible; }
 .now .label .ring { margin-right: 6px; }
-.entry.building .now .label { display: inline-flex; margin-right: 0; vertical-align: -3px; }
-.entry.building .now .label + p { display: inline; }
-.entry.building .now .label:has(.ring) ~ p.ticket-title { padding-left: 20px; }
+.entry.building .now .label:has(.ring) ~ :is(p.ticket-title, p.ticket-now) { padding-left: 20px; }
 .ring-track { fill: none; stroke: color-mix(in oklab, var(--blue) var(--edge), var(--bg)); stroke-width: 2; }
 .ring-done { fill: none; stroke: var(--blue); stroke-linecap: round; stroke-width: 2; }
 .now p:not(.label) { color: var(--muted); font-size: 12px; }
@@ -130,6 +128,7 @@ button.fold[aria-expanded="false"]::before { margin-top: 0; transform: rotate(-4
 .now p.mover { color: var(--ink); font-size: 12px; margin-bottom: 4px; }
 .mover .mv { display: inline-block; flex: none; height: 10px; width: 10px; }
 .now p.ticket-title { color: var(--ink); font-size: 12.5px; margin-top: 2px; }
+.now p.ticket-now { margin-top: 2px; }
 .who .untitled { color: var(--muted); font-weight: 400; }
 .mover.you .mv { background: var(--ink); border-radius: 50%; }
 .mover.nightjar .mv { background: var(--purple); clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
@@ -193,6 +192,17 @@ td.col-state .mover { margin-left: 10px; }
 .steps li.built { color: var(--muted); }
 .steps li.building { font-weight: 500; }
 .steps li.need small { color: var(--ask); }
+/* Building now's lists, each named: its Tickets, then its Workflow's Steps */
+.dlist { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 0 0; }
+.dlist + .steps { margin-top: 4px; }
+.steps > li > .wf-mark { left: 0; position: absolute; top: 6px; }
+.wflist li.wf-live { font-weight: 500; }
+.wflist li.wf-live small { color: var(--blue-ink); }
+.wflist li small { color: var(--muted); }
+/* a building row's Workflow Steps, after where it stands: each by its mark and name, the running one in Blue Ink */
+.wfrow + .wfrow { margin-left: 10px; }
+.wfrow .wf-mark { height: 11px; margin-right: 4px; vertical-align: -1px; width: 11px; }
+.wfrow.wf-live { color: var(--blue-ink); font-weight: 500; }
 .meters { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 .meters div { background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
 .meters small { display: block; font-size: 11.5px; }
@@ -563,9 +573,27 @@ td.cost .split { text-align: left; white-space: normal; width: 22rem; }
 .split dd { margin: 0; overflow-wrap: anywhere; }
 .split .empty { margin: 4px 0; }
 .stepsbar { display: flex; gap: 2px; list-style: none; margin: 6px 0 0; padding: 0; }
-.stepsrow { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 6px; }
-.stepsrow .stepsbar { margin: 0; }
-.segcap { color: var(--muted); font-size: 12px; }
+/* a build in flight names its stages under their segments: one row of words that wraps, the stage it is in in Blue Ink and said to be now */
+.stepsbar.named { flex-wrap: wrap; gap: 8px 10px; margin-top: 10px; }
+.stepsbar.named li { display: flex; flex: none; flex-direction: column; gap: 4px; min-width: 0; }
+.stepsbar.named .seg { width: 100%; }
+.segname { color: var(--muted); font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+.stepsbar.named li.running .segname { color: var(--blue-ink); font-weight: 500; }
+.segnow { margin-left: 4px; }
+/* the Feature's Workflow under its Steps bar: its name and its Steps at each point, each led by the Logbook's mark of how it stands, the running one in Blue Ink */
+.wfsteps { color: var(--muted); column-gap: 10px; display: grid; font-size: 12px; grid-template-columns: max-content minmax(0, 1fr); margin: 8px 0 0; row-gap: 4px; }
+.wfsteps dt { color: var(--muted); }
+.wfsteps dd { color: var(--ink); margin: 0; min-width: 0; overflow-wrap: normal; }
+.wfsteps ul { display: flex; flex-wrap: wrap; gap: 2px 12px; list-style: none; margin: 0; padding: 0; }
+.wfsteps li { align-items: center; display: inline-flex; flex-wrap: wrap; gap: 0 5px; min-width: 0; }
+.wfsteps .wfname { align-items: center; display: inline-flex; gap: 5px; white-space: nowrap; }
+.wfsteps li .wf-mark { height: 12px; width: 12px; }
+.wfsteps li small { color: var(--muted); font-size: 11.5px; }
+.wfsteps li.wf-live { color: var(--blue-ink); font-weight: 500; }
+.wfsteps li.wf-live .segnow { margin-left: 0; }
+/* on a narrow card, as in a Board column, each point's words stand over its Steps */
+.entry .eggcell { container-type: inline-size; }
+@container (max-width: 260px) { .wfsteps { grid-template-columns: minmax(0, 1fr); } .wfsteps dd + dt { margin-top: 4px; } }
 .seg { border-radius: 2px; display: inline-block; flex: none; height: 8px; width: 18px; }
 .seg.passed { background: var(--built); }
 .seg.retried { background: repeating-linear-gradient(135deg, var(--built) 0 2px, transparent 2px 4px); border: 1px solid var(--built); }

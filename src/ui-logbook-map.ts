@@ -63,6 +63,9 @@ function liveKey(doing: Building): string {
 		feedback: 'feedback',
 		preflight: 'preflight'
 	};
+	// a Step's round is the part of the Step it runs, by its name where the status file gives it
+	if (doing.step === 'step')
+		return doing.stepName === undefined ? 'step:?' : `step:${doing.stepName}`;
 	return own[doing.step] ?? html`step:${doing.step}`;
 }
 
@@ -79,6 +82,8 @@ const PART_NAME = {
 
 function partOfKey(key: string): { kind: PartKind; name: string } {
 	if (key.startsWith('ticket:')) return { kind: 'ticket', name: `Ticket #${key.slice(7)}` };
+	// a Step whose name is not known yet: its rounds ran, its verdict has not come
+	if (key === 'step:?') return { kind: 'step', name: 'Step' };
 	if (key.startsWith('step:')) return { kind: 'step', name: key.slice(5) };
 	const kind = key as Exclude<PartKind, 'ticket' | 'step'>;
 	return { kind, name: PART_NAME[kind] };
@@ -310,6 +315,20 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 	}
 	if (live !== null) {
 		const key = liveKey(live);
+		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part
+		const pending = parts.get('step:?');
+		// the forEach above set it, which narrowing does not see
+		const last = current as string | null;
+		if (key !== 'step:?' && key.startsWith('step:') && last === 'step:?' && pending !== undefined) {
+			parts.delete('step:?');
+			const named = parts.get(key);
+			if (named === undefined) parts.set(key, { ...pending, key, ...partOfKey(key) });
+			else {
+				named.items.push(...pending.items);
+				named.visits += 1;
+			}
+			current = key;
+		}
 		const part = parts.get(key) ?? {
 			key,
 			...partOfKey(key),
@@ -664,7 +683,13 @@ export function standingLine(
 }
 
 // The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
-export function aboutCard(book: LogbookView, stamp: (at: string) => Html, building = false): Html {
+export function aboutCard(
+	book: LogbookView,
+	stamp: (at: string) => Html,
+	building = false,
+	// the Workflow's Steps and how each stands, while the Feature builds
+	steps: Html | '' = ''
+): Html {
 	const sessions = sessionsOfItems(book.items);
 	const decisions = book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []));
 	const started = decisions.find((e) => e.kind === 'buildStarted');
@@ -716,6 +741,7 @@ export function aboutCard(book: LogbookView, stamp: (at: string) => Html, buildi
 	return joinHtml([
 		html`<section class="wf-card" aria-labelledby="about"><h2 id="about">This build</h2>`,
 		facts.length === 0 ? html`` : html`<dl class="wf-sum">${joinHtml(facts)}</dl>`,
+		steps === '' ? html`` : html`<h3>Steps</h3>${steps}`,
 		html`<h3>Cost</h3>`,
 		sessions.length === 0
 			? html`<p class="wm-line">No Session has ended yet${building ? ': 1 is running, and its cost is known when it ends' : ''}.</p>`

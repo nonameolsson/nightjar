@@ -356,7 +356,7 @@ describe('the page over what it read of the Tracker', () => {
 		expect(html).toContain('<span class="state" data-yours>off</span>');
 		expect(html).not.toContain('not known while nightjar is off');
 		expect(mat(html, 'queue')).toContain('Saved filters');
-		expect(mat(html, 'queue')).toContain('1 of 2 built');
+		expect(mat(html, 'queue')).toContain('1 of 2 Tickets built');
 		expect(mat(html, 'waiting')).toContain('Audit log');
 		expect(mat(html, 'waiting')).toContain('needs a person');
 		expect(html).toMatch(/your move<\/span> <b data-moves="2">2<\/b>/);
@@ -369,7 +369,7 @@ describe('the page over what it read of the Tracker', () => {
 		const codeHost = await hostWith({ '1': ['3'] });
 		const last = await readUpcoming({ tracker: fakeTracker(), person: 'ann', codeHost }, () => at);
 		const queue = mat(panels({ last, fault: null }), 'queue');
-		expect(queue).toContain('2 of 2 built');
+		expect(queue).toContain('2 of 2 Tickets built');
 		expect(queue).toContain(
 			'1 Ticket built on <a class="ext" href="https://code.example/pull/100"'
 		);
@@ -380,7 +380,7 @@ describe('the page over what it read of the Tracker', () => {
 		const codeHost = await hostWith({ '4': ['4'] });
 		const last = await readUpcoming({ tracker: fakeTracker(), person: 'ann', codeHost }, () => at);
 		const waiting = mat(panels({ last, fault: null }), 'waiting');
-		expect(waiting).toContain('1 of 1 built now');
+		expect(waiting).toContain('1 of 1 Ticket built now');
 		expect(waiting).toContain('pull request #100</a>');
 	});
 

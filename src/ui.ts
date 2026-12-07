@@ -70,6 +70,7 @@ import {
 	type Completed,
 	type FactoryView
 } from './status-reader.js';
+import { stepStands, type StepEnded } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
 	Doing,
@@ -161,6 +162,7 @@ import {
 	aboutCard,
 	partsOf,
 	runCard,
+	stateIcon,
 	standingLine,
 	standingOf as partStandingOf,
 	type EntriesHtml
@@ -501,21 +503,56 @@ function overviewQueue(all: Features, lists: Lists, links: Links): Html {
 }
 
 // Where a build stands, in words: `Ticket #3 (2 of 3), build, round 1 of 2`. The Ticket leads by its id, as every list names it, and its place among the Feature's Tickets follows in brackets, so the place never reads as an id.
-// `brief`, for a card: a build's question round only once it has asked, as its first says nothing; any other step's round still shows.
-function stepLine(doing: Building, brief = false): Html {
+function stepLine(doing: Building): Html {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
 	const where =
 		at < 0
 			? html``
 			: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length}), `;
-	const first = brief && doing.step === 'build' && doing.round === 1;
+	// a Step of one round says no round
 	const round =
-		doing.round === null || doing.rounds === null || first
+		doing.round === null || doing.rounds === null || (doing.step === 'step' && doing.rounds === 1)
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
-	return html`${where}${escape(stepText(doing.step))}${round}${again}`;
+	return html`${where}${stepWord(doing)}${round}${again}`;
+}
+
+// A step by its words; a Step's round by the Step's name where the status file gives it (`Step changelog`)
+const stepWord = (doing: Building): Html =>
+	doing.step === 'step'
+		? html`Step${doing.stepName === undefined ? '' : html` ${escape(doing.stepName)}`}`
+		: escape(stepText(doing.step));
+
+// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says.
+function stepParts(doing: Building): { readonly ticket: Html; readonly now: Html } {
+	const tickets = doing.tickets ?? [];
+	const at = tickets.findIndex((t) => t.id === doing.ticket);
+	const plain =
+		doing.step === 'build' &&
+		(doing.round === null || doing.round === 1) &&
+		doing.retry === undefined;
+	// a Step of one round, or a Ticket's first build round, says no round
+	const round =
+		doing.round === null ||
+		doing.rounds === null ||
+		(doing.step === 'build' && doing.round === 1) ||
+		(doing.step === 'step' && doing.rounds === 1)
+			? html``
+			: html`, round ${doing.round} of ${doing.rounds}`;
+	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
+	const said = stepText(doing.step);
+	// a step that is itself a round counts it in its own name: `Review round 2 of 2`, never `Review round, round 2 of 2`
+	const now =
+		doing.step !== 'step' && said.endsWith(' round') && round !== ''
+			? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
+			: html`${stepWord(doing)}${round}${again}`;
+	if (at < 0) return { ticket: html``, now };
+	return {
+		ticket: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length})`,
+		now: plain ? html`` : now
+	};
 }
 
 // A paused run lets the Sessions it has finish; their panels say so.
@@ -787,6 +824,8 @@ interface BuildingCard extends FeatureCard {
 	readonly cost?: BuildCost;
 	// the run is paused and this Session runs on to its end
 	readonly finishing: boolean;
+	// how each Step of its Workflow last ended on each Ticket
+	readonly stepsEnded?: readonly StepEnded[];
 }
 interface Progress {
 	readonly built: number;
@@ -969,8 +1008,11 @@ function stoppedText(card: FeatureCard): string {
 	return at === null ? '' : `stopped ${at === 'pullChecks' ? 'at' : 'in'} ${STAGE_TEXT[at]}`;
 }
 
+// `2 of 6 Tickets built now`: the count names what it counts, so the eggs above it read as Tickets and not as the build's stages
 const progressText = (p: Progress | null) =>
-	p === null ? '?' : `${String(p.built)} of ${String(p.total)} ${p.counts}`;
+	p === null
+		? '?'
+		: `${String(p.built)} of ${String(p.total)} ${p.total === 1 ? 'Ticket' : 'Tickets'} ${p.counts}`;
 
 // counted from status.json's recent events only, so older runs are not in it
 const runsText = (runs: number) =>
@@ -1040,11 +1082,17 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 			return html`<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 	);
-	const bar = html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
-	const running = caption ? stages.find((s) => s.state === 'running') : undefined;
-	if (running === undefined) return bar;
-	// a screen reader has the segment's own words already
-	return html`<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${escape(STAGE_TEXT[running.stage])}, ${escape(STATE_TEXT.running)}</span></div>`;
+	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without the Key or the Logbook; the stage it is in is said in words
+	if (caption && card.stages !== undefined && stages.some((s) => s.state === 'running'))
+		return html`<ol class="stepsbar named" aria-label="Steps bar of ${of}">${joinHtml(
+			stages.map((s) => {
+				const text = segmentText(s);
+				const now =
+					s.state === 'running' ? html`<span class="segnow" aria-hidden="true">now</span>` : html``;
+				return html`<li class="${s.state}" title="${text}"><i class="seg ${s.state}"></i><span class="segname" aria-hidden="true">${escape(STAGE_TEXT[s.stage])}${now}</span><span class="sr">${text}</span></li>`;
+			})
+		)}</ol>`;
+	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
 }
 
 const STEPS_LEGEND = html`<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${joinHtml(
@@ -1121,7 +1169,7 @@ function features(
 	// when the page reads the Tracker, every title opens a drawer that also reads the Feature's spec and Tickets
 	const opens = lists.known && lists.opens ? { opens: true as const } : {};
 	let building = (on ? buildViews(view) : []).map(
-		({ build: doing, tail, costUsd, cost, stages }) => {
+		({ build: doing, tail, costUsd, cost, stages, stepsEnded }) => {
 			const tickets = doing.tickets ?? [];
 			const card: BuildingCard = {
 				state: 'building',
@@ -1146,6 +1194,7 @@ function features(
 				tail,
 				costUsd,
 				...(cost === undefined ? {} : { cost }),
+				...(stepsEnded === undefined ? {} : { stepsEnded }),
 				finishing
 			};
 			return card;
@@ -1621,10 +1670,11 @@ function nest(
 	meta: Html,
 	beneath: Html | '' = '',
 	under: Html | '' = '',
-	lead: Html | '' = ''
+	lead: Html | '' = '',
+	steps: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}${steps}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -1633,16 +1683,114 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 	// the Ticket being built, by its title, as its id says nothing of what it is
 	const named = tickets.find((t) => t.id === doing.ticket)?.title ?? '';
 	const ticket = named === '' ? html`` : html`<p class="ticket-title">${escape(named)}</p>`;
+	// which Ticket leads, its title under it, and what is done to it only when that is more than building it; with no Ticket in hand, what the build does leads alone
+	const parts = stepParts(doing);
+	const lead = parts.ticket === '' ? parts.now : parts.ticket;
+	const now =
+		parts.ticket === '' || parts.now === ''
+			? html``
+			: html`<p class="ticket-now">Now: ${parts.now}</p>`;
 	return nest(
 		html`building`,
 		card,
 		links,
 		card.progress === null ? html`` : progressHtml(card.progress, tickets),
-		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${ticket}${earlierHtml(card)}`,
+		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
-		waitingTicketsHtml(card, links)
+		waitingTicketsHtml(card, links),
+		'',
+		workflowSteps(doing, card.stepsEnded ?? [])
 	);
+}
+
+const POINT_TEXT = {
+	afterEachTicket: 'After each Ticket',
+	afterAllTickets: 'After all Tickets'
+} as const;
+
+// How the Steps of a Feature in a Slot last ended, as the reader read them from its Logbook
+const stepsEndedOf = (view: FactoryView, feature: string): readonly StepEnded[] =>
+	buildViews(view).find((b) => b.build.feature === feature)?.stepsEnded ?? [];
+
+// Markup's text, as an attribute that escapes it again wants it
+const textOf = (markup: Html): string =>
+	markup.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+
+// The Feature's Workflow in its Table row, after where the build stands: each Step by its mark and name on the row's one line, in the order a build runs them; the words of each, for its tooltip, as `text`. Nothing with no Workflow.
+function workflowRow(
+	doing: Building,
+	ended: readonly StepEnded[]
+): { readonly html: Html; readonly text: string } {
+	const workflow = doing.workflow;
+	if (workflow === undefined || workflow.steps.length === 0) return { html: html``, text: '' };
+	const order = [
+		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
+		...workflow.steps.filter((s) => s.point === 'afterAllTickets')
+	];
+	const stands = order.map((s) => ({ step: s, ...stepStands(s, doing, ended) }));
+	const items = joinHtml(
+		stands.map(
+			({ step, state, said }) =>
+				html`<span class="wfrow wf-${state}">${stateIcon(state)}${escape(step.name)}<span class="sr">: ${escape(said)}</span></span>`
+		)
+	);
+	return {
+		html: html`<span class="sr">Workflow ${escape(workflow.name)}: </span>${items}`,
+		text: `Workflow ${workflow.name}: ${stands.map(({ step, said }) => `${step.name} ${said}`).join(', ')}`
+	};
+}
+
+const POINT_SAID = {
+	afterEachTicket: 'after each Ticket',
+	afterAllTickets: 'after all Tickets'
+} as const;
+
+// The Feature's Workflow in the drawer's Building now, under its Tickets: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
+function workflowList(doing: Building, ended: readonly StepEnded[], head = true): Html {
+	const workflow = doing.workflow;
+	if (workflow === undefined) return html``;
+	const order = [
+		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
+		...workflow.steps.filter((s) => s.point === 'afterAllTickets')
+	];
+	const items = joinHtml(
+		order.map((s) => {
+			const stands = stepStands(s, doing, ended);
+			return html`<li class="wf-${stands.state}">${stateIcon(stands.state)}${escape(s.name)} <small>${POINT_SAID[s.point]} · ${escape(stands.said)}</small></li>`;
+		})
+	);
+	const list =
+		order.length === 0
+			? html`<p class="sub">no Steps</p>`
+			: html`<ol class="steps wflist">${items}</ol>`;
+	return head ? html`<p class="dlist">Workflow ${escape(workflow.name)}</p>${list}` : list;
+}
+
+// The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, each led by a mark of how it stands, the Logbook's own (a filled disc done, a half-filled ring running, a ring with a cross ended not done, a small dot not run yet). A Step after each Ticket counts the Tickets it is done on; the one whose round runs is in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
+function workflowSteps(doing: Building, ended: readonly StepEnded[]): Html {
+	const workflow = doing.workflow;
+	if (workflow === undefined) return html``;
+	const at = (point: keyof typeof POINT_TEXT): Html => {
+		const steps = workflow.steps.filter((s) => s.point === point);
+		if (steps.length === 0) return html``;
+		const items = joinHtml(
+			steps.map((s) => {
+				const stands = stepStands(s, doing, ended);
+				const now =
+					stands.state === 'live'
+						? html` <span class="segnow" aria-hidden="true">now</span>`
+						: html``;
+				const count =
+					stands.count === undefined
+						? html``
+						: html` <small aria-hidden="true">${escape(stands.count)}</small>`;
+				return html`<li class="wf-${stands.state}" title="${escape(s.name)}: ${escape(stands.said)}"><span class="wfname">${stateIcon(stands.state)}${escape(s.name)}</span>${now}${count}<span class="sr">: ${escape(stands.said)}</span></li>`;
+			})
+		);
+		return html`<dt>${POINT_TEXT[point]}</dt><dd><ul>${items}</ul></dd>`;
+	};
+	return html`<dl class="wfsteps"><dt>Workflow</dt><dd>${escape(workflow.name)}</dd>${at('afterEachTicket')}${at('afterAllTickets')}</dl>`;
 }
 
 // What one build in flight is doing: its Tickets in order, its clock and cost, and the tail of its own Session. A paused run's build says it is finishing.
@@ -1658,7 +1806,8 @@ function detail(card: BuildingCard, links: Links): Html {
 	return joinHtml([
 		html`<aside class="detail" aria-label="Building now"><p class="dk"><i></i>Building now</p>`,
 		html`<h3>${feature(card, links)}</h3><p class="sub">${finishingText(card.finishing)}${stepLine(doing)}</p>`,
-		steps === '' ? html`` : html`<ol class="steps">${steps}</ol>`,
+		steps === '' ? html`` : html`<p class="dlist">Tickets</p><ol class="steps">${steps}</ol>`,
+		workflowList(doing, card.stepsEnded ?? []),
 		html`<div class="meters"><div><small>Elapsed</small><b><time data-since="${escape(featureStart(doing))}"></time></b></div><div><small>Cost</small><b>${escape(dollars(card.costUsd))}</b></div></div>`,
 		costFold(card.cost, foldKey('now', doing.feature, featureStart(doing)), SPLIT_SUMMARY),
 		tail === '' ? html`` : html`<pre>${tail}</pre>`,
@@ -2351,6 +2500,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	for (const card of all.building) {
 		// its Tickets that wait on the person, as the Waiting rows say why
 		const waits = card.waitingTickets.map((t) => `${idText(t.id)} ${t.title}: ${t.why}`).join('; ');
+		// where the build stands, then its Workflow's Steps, each by its mark and name
+		const steps = workflowRow(card.doing, card.stepsEnded ?? []);
+		const where = [textOf(stepLine(card.doing)), steps.text, waits].filter((t) => t !== '');
 		// the elapsed time is counted by the browser, so the row stays the same between events
 		rows.push({
 			card,
@@ -2359,8 +2511,13 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			timeText: html`<time data-since="${escape(featureStart(card.doing))}"></time>`,
 			cost: card.costUsd,
 			split: { cost: card.cost, at: featureStart(card.doing) },
-			outcome: waits,
-			outcomeText: joinHtml([escape(waits), earlierHtml(card)]),
+			outcome: where.join('; '),
+			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it
+			outcomeText: joinHtml([
+				steps.html,
+				waits === '' ? html`` : html`${steps.html === '' ? '' : '; '}${escape(waits)}`,
+				earlierHtml(card)
+			]),
 			progress: card.progress
 		});
 	}
@@ -3357,7 +3514,12 @@ export function logbookMain(
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
 		html`${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`,
 		html`</details></section></div>`,
-		html`<div class="wf-side">${aboutCard(book, stampHtml, doing !== null)}</div>`,
+		html`<div class="wf-side">${aboutCard(
+			book,
+			stampHtml,
+			doing !== null,
+			doing === null ? '' : workflowList(doing, stepsEndedOf(view, book.feature), false)
+		)}</div>`,
 		html`</div>`
 	]);
 }
