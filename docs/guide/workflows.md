@@ -97,6 +97,6 @@ A Step can't stop a Feature: if it fails, the pull request still opens. If somet
 
 ## More
 
-Steps can also start your app (`serve`), reach localhost (`localNetwork`), repeat until a condition holds (`until`, `maxRounds`) or keep their prompt in a file (`"prompt": "@factory/steps/review.md"`). A Workflow with `serve` can have Nightjar take screenshots of the running app for the draft pull request (`capture`). All of that is in [README: Workflows](../../README.md#workflows).
+Steps can also start your app (`serve`), reach localhost (`localNetwork`), repeat until a condition holds (`until`, `maxRounds`) or keep their prompt in a file (`"prompt": "@factory/steps/review.md"`). A Workflow with `serve` can have Nightjar take screenshots of the running app for the Review's Spec axis and the draft pull request (`capture`). All of that is in [README: Workflows](../../README.md#workflows).
 
 Next: [Join a repo that uses Nightjar](joining.md)

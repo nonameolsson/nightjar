@@ -1,8 +1,9 @@
 // Evidence (GLOSSARY.md): the build's own capture of a complete Feature's pages before its Review, and the draft pull request's section that lists them.
-import { basename, join, matchesGlob } from 'node:path';
+import { basename, join, matchesGlob, relative } from 'node:path';
 import type { Capture, Shot, Viewport } from './capture.js';
 import type { Env } from './git.js';
 import type { Note } from './logbook.js';
+import type { ReviewEvidence } from './prompt.js';
 import type { Serve } from './serve.js';
 import type { ItemId } from './tracker.js';
 import type { WorkflowConfig } from './workflow.js';
@@ -141,6 +142,25 @@ async function shoot(o: EvidenceRun, paths: readonly string[]): Promise<readonly
 }
 
 const firstLine = (text: string) => text.trim().split('\n')[0] ?? '';
+
+// What the Review's Spec axis is shown of the capture: each screenshot by its file inside the worktree `folder`, with its page, viewport and the criterion a Session named for it, and each page and viewport not taken. Null with no screenshot taken, so the Spec prompt stays as it is without one.
+export function reviewEvidence(captured: Captured, folder: string): ReviewEvidence | null {
+	const named = new Map(captured.pages.map((p) => [p.path, p.named]));
+	const taken: ReviewEvidence['taken'][number][] = [];
+	const notTaken: ReviewEvidence['notTaken'][number][] = [];
+	for (const shot of captured.shots) {
+		if ('file' in shot) {
+			const shows = named.get(shot.path)?.shows;
+			taken.push({
+				file: relative(folder, shot.file),
+				page: shot.path,
+				viewport: shot.viewport,
+				...(shows === undefined ? {} : { shows })
+			});
+		} else notTaken.push({ page: shot.path, viewport: shot.viewport, why: firstLine(shot.why) });
+	}
+	return taken.length === 0 ? null : { taken, notTaken };
+}
 
 // The draft pull request's Evidence section: each page, with the Ticket that named it and the criterion it shows, and under it each viewport with its file or why it was not taken; then how many pages were left out. `ref` names a Ticket as the Tracker does. Null with no screenshot to list.
 export function evidenceSection(

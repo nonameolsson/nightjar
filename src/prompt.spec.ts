@@ -362,6 +362,59 @@ describe('specPrompt', () => {
 	it('names the event payload block of a Source as data too', () => {
 		expect(specPrompt(feature, 'main', tickets)).toContain(`"${PAYLOAD_HEADING}"`);
 	});
+
+	const evidence = {
+		taken: [
+			{
+				file: '.factory/evidence/1-desktop.png',
+				page: '/share',
+				viewport: 'desktop',
+				shows: 'the share button copies a link'
+			},
+			{ file: '.factory/evidence/2-phone.png', page: '/', viewport: 'phone' }
+		],
+		notTaken: [
+			{ page: '/settings', viewport: 'desktop', why: 'the page took more than 30 seconds' }
+		]
+	};
+
+	it('lists each screenshot by its file, page, viewport and criterion, and tells the axis to Read them', () => {
+		const prompt = specPrompt(feature, 'main', tickets, [], evidence);
+		expect(prompt).toContain('# Screenshots of the running app');
+		expect(prompt).toContain('Read each image with the Read tool, by its file');
+		expect(prompt).toContain(
+			"against the criterion named beside it, and against the Feature's acceptance criteria"
+		);
+		expect(prompt).toContain(
+			'- `.factory/evidence/1-desktop.png`: `/share` at desktop, to show: the share button copies a link\n- `.factory/evidence/2-phone.png`: `/` at phone'
+		);
+		expect(prompt).toContain(
+			"A criterion the screenshots plainly contradict is an issue like any other: give the image's file as the issue's file."
+		);
+	});
+
+	it('says a blank, error or login page is a failed capture and no issue', () => {
+		expect(specPrompt(feature, 'main', tickets, [], evidence)).toContain(
+			'A page that is blank, an error page or a login wall says the capture failed, not that the Feature is wrong: it is no issue.'
+		);
+	});
+
+	it('lists the pages not taken without judging the Feature by them', () => {
+		const prompt = specPrompt(feature, 'main', tickets, [], evidence);
+		expect(prompt).toContain(
+			'Not taken, listed only so you know of them: judge the Feature by none of these.\n\n- `/settings` at desktop: the page took more than 30 seconds'
+		);
+		expect(specPrompt(feature, 'main', tickets, [], { ...evidence, notTaken: [] })).not.toContain(
+			'Not taken'
+		);
+	});
+
+	it('is exactly as before with no evidence, or with no screenshot taken', () => {
+		const before = specPrompt(feature, 'main', tickets);
+		expect(before).not.toContain('Screenshots');
+		expect(specPrompt(feature, 'main', tickets, [], undefined)).toBe(before);
+		expect(specPrompt(feature, 'main', tickets, [], { ...evidence, taken: [] })).toBe(before);
+	});
 });
 
 describe.each([

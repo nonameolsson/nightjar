@@ -81,11 +81,12 @@ import {
 	type Question,
 	type Review,
 	type ReviewAxis,
+	type ReviewEvidence,
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
 import { findBrowser, type Capture } from './capture.js';
-import { evidenceSection, takeEvidence, type Captured } from './evidence.js';
+import { evidenceSection, reviewEvidence, takeEvidence, type Captured } from './evidence.js';
 import type { Failure } from './session.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
@@ -2375,7 +2376,9 @@ class FeatureRun {
 		let declined: readonly Declined[] = [];
 		let reviewSessions: readonly ReviewSession[] | 'off' = 'off';
 		if (this.setup.review?.enabled !== false) {
-			const got = await this.review(done);
+			// only this first Review gets the Evidence: a Review round may change the code after it
+			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
+			const got = await this.review(done, [], evidence ?? undefined);
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
@@ -2698,7 +2701,11 @@ class FeatureRun {
 		};
 	}
 
-	private review(done: readonly Ticket[], declined: readonly Declined[] = []) {
+	private review(
+		done: readonly Ticket[],
+		declined: readonly Declined[] = [],
+		evidence?: ReviewEvidence
+	) {
 		this.place = { kind: 'review' };
 		return reviewFeature(
 			this.deps,
@@ -2710,7 +2717,8 @@ class FeatureRun {
 			progress(this.tickets, this.built, null),
 			this.show,
 			(e) => this.log(e),
-			this.note
+			this.note,
+			evidence
 		);
 	}
 
@@ -4465,7 +4473,9 @@ async function reviewFeature(
 	tickets: TicketProgress[],
 	show: ShowBuilding,
 	log: (entry: LogEntry) => void,
-	note: Note
+	note: Note,
+	// the screenshots the build's capture took, for the Spec axis alone
+	evidence?: ReviewEvidence
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const ended = await Promise.all(
@@ -4483,7 +4493,9 @@ async function reviewFeature(
 				show,
 				log,
 				note,
-				axis
+				axis,
+				// Standards judges the code against the rules, never what the app looks like
+				...(axis === 'spec' && evidence !== undefined ? { evidence } : {})
 			})
 		)
 	);
@@ -4507,6 +4519,7 @@ async function reviewAxis(o: {
 	readonly log: (entry: LogEntry) => void;
 	readonly note: Note;
 	readonly axis: ReviewAxis;
+	readonly evidence?: ReviewEvidence;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
 	const name = AXIS_NAMES[axis];
@@ -4540,6 +4553,7 @@ async function reviewAxis(o: {
 				feature,
 				tickets: built,
 				declined,
+				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				budgetUsd
 			});
 		},

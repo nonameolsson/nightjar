@@ -641,6 +641,19 @@ describe('the review', () => {
 		expect(prompt).not.toContain('Tabs.');
 	});
 
+	it("puts the request's screenshots in the Spec axis's prompt", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			evidence: {
+				taken: [{ file: '.factory/evidence/1-desktop.png', page: '/', viewport: 'desktop' }],
+				notTaken: []
+			}
+		});
+		expect(sent[0]?.prompt).toContain('# Screenshots of the running app');
+		expect(sent[0]?.prompt).toContain('- `.factory/evidence/1-desktop.png`: `/` at desktop');
+	});
+
 	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {
 		const { sent, session } = fakeSession(done(verdict));
 		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(

@@ -3718,6 +3718,70 @@ describe('Evidence', () => {
 		expect(askedOf(plain, 'build').map((r) => r.capture)).toEqual([undefined, undefined]);
 	});
 
+	it('gives the Spec axis the screenshots, by their files inside the worktree, and the Standards axis none', async () => {
+		const world = makeWorld();
+		world.standardsAgent = (req) => reviewed(req, 'approve');
+		world.pages['2'] = [{ path: '/share', shows: 'the share button copies a link' }];
+		world.capture.slow.add('/settings');
+		await buildFeature(deps(world), captured(world), '1');
+
+		const reviews = askedOf(world, 'review');
+		expect(reviews.map((r) => r.axis)).toEqual(['standards', 'spec']);
+		expect(reviews[0]?.evidence).toBeUndefined();
+		expect(reviews[1]?.evidence).toEqual({
+			taken: [
+				{ file: '.factory/evidence/1-desktop.png', page: '/', viewport: 'desktop' },
+				{ file: '.factory/evidence/1-phone.png', page: '/', viewport: 'phone' },
+				{
+					file: '.factory/evidence/3-desktop.png',
+					page: '/share',
+					viewport: 'desktop',
+					shows: 'the share button copies a link'
+				},
+				{
+					file: '.factory/evidence/3-phone.png',
+					page: '/share',
+					viewport: 'phone',
+					shows: 'the share button copies a link'
+				}
+			],
+			notTaken: [
+				{ page: '/settings', viewport: 'desktop', why: 'the page took more than 30 seconds' },
+				{ page: '/settings', viewport: 'phone', why: 'the page took more than 30 seconds' }
+			]
+		});
+	});
+
+	it('gives the Review after a Review round no screenshots, as the round may have changed the code', async () => {
+		const world = makeWorld();
+		let reviews = 0;
+		world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+		await buildFeature(deps(world), captured(world), '1');
+
+		const spec = askedOf(world, 'review').filter((r) => r.axis === 'spec');
+		expect(spec).toHaveLength(2);
+		expect(spec[0]?.evidence?.taken).toHaveLength(4);
+		expect(spec[1]?.evidence).toBeUndefined();
+	});
+
+	it.each([
+		{ name: 'no capture', capture: null, make: () => undefined },
+		{
+			name: 'no screenshot taken',
+			capture: {},
+			make: (world: World) => (world.capture.browserless = true)
+		}
+	])('gives neither axis evidence with $name', async ({ capture, make }) => {
+		const world = makeWorld();
+		world.standardsAgent = (req) => reviewed(req, 'approve');
+		make(world);
+		await buildFeature(deps(world), captured(world, capture), '1');
+
+		const reviews = askedOf(world, 'review');
+		expect(reviews).toHaveLength(2);
+		for (const r of reviews) expect(r).not.toHaveProperty('evidence');
+	});
+
 	it('captures the pages an earlier run on the branch named, read back from its trailers', async () => {
 		const world = makeWorld();
 		world.pages['2'] = [{ path: '/share', shows: 'the share button copies a link' }];
