@@ -276,7 +276,7 @@ The program that builds one Ticket in the Feature's worktree, in a Session Night
 _Avoid_: bot, AI, model, worker
 
 **Session**:
-One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, or a Retro. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
+One run of the Coding agent on one piece of work: the Preflight, a Ticket's build, a Quick round, a fix round, a Step round, a Pull-check fix, a Conflict fix, a Feedback round, an axis of the Review, a Review round, a Retro or a Survey. Nightjar starts and ends it; a Quick round or a fix round resumes the Session of the work it fixes, where that Session still exists.
 _Avoid_: run, conversation, chat, job, trace
 
 **Passing fault**:
@@ -284,7 +284,7 @@ How a Session ends when the fault says nothing of its work: the model overloaded
 _Avoid_: passing failure, passing reason, transient error, retry
 
 **Helper**:
-A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review and the Retro.
+A named piece of work the Coding agent may hand off inside a Session, with its own instructions, tools and model. It stays inside that Session's sandbox and deny rules, and what it spends counts against the Session's budget. Nightjar ships some, and a repo adds its own, which reach every Session but the Preflight, the Review, the Retro and the Survey.
 _Avoid_: agent, subagent, worker, sub-session
 
 **Transcript**:
@@ -326,6 +326,10 @@ _Avoid_: report, dump, bundle, diagnostics, debug info
 **Retro**:
 One Session, started by a person, that only reads: it reads the Sessions of the last 30 days that failed or handed their work back, and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Nightjar writes that file; a person reads it, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
+
+**Survey**:
+One Session, started by a person, that only reads: it measures the repo from git, reads the code and its decisions, and proposes one refactor of code that is hard to change as a Feature file. Nightjar writes the file; a person reads it, makes the Feature and gives the Go. A Survey works on no Feature and changes nothing.
+_Avoid_: architecture review, audit, scan, analysis
 
 **Adapter**:
 The piece that connects Nightjar to one Tracker or one Code host, either built in or a module the repo's config names.

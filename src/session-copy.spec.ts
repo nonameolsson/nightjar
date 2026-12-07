@@ -144,6 +144,14 @@ describe('copyCommandForSession', () => {
 		expect(copyCommandForSession(root, view(root, 'retro-1'), {}, home)).toBeNull();
 	});
 
+	it('offers nothing for a Survey, which works on no Feature either', () => {
+		const { home, root } = setup();
+		session(home, root, 'survey-1');
+		const survey = { feature: '', ticket: null, branch: '', step: 'survey' as const };
+		record(ledgerPath(root), ran({ ...survey, session: 'survey-1', outcome: 'proposed' }));
+		expect(copyCommandForSession(root, view(root, 'survey-1'), {}, home)).toBeNull();
+	});
+
 	it('finds the Feature of a running Session the ledger has no line for from the build status.json names it in', () => {
 		const { home, root, folder } = setup();
 		session(home, root, 's-1');

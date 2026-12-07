@@ -1,22 +1,26 @@
 // `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, and proposes changes to the repo's own guidance as a Feature file.
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
 import { LIMITS } from './build.js';
 import type { Ready } from './checks.js';
-import { codingAgent, logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
-import { makeFeature } from './create.js';
-import { FeatureFileError, readFeatureFile, type FeaturePlan } from './feature-file.js';
+import { logsPath, type CodingAgent } from './coding-agent.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { isSessionId } from './logbook-reader.js';
 import { MEASURE_DAYS } from './measures.js';
+import {
+	planCreate,
+	planFile,
+	planLedgerLine,
+	withPlanAgent,
+	writePlan,
+	type PlanDeps
+} from './plan-file.js';
 import type { RetroFailure } from './prompt.js';
-import { say, why } from './say.js';
-import { runSession } from './session.js';
+import { say } from './say.js';
 import { renderSession } from './session-render.js';
-import type { Entry, LogEntry, Spend } from './spend.js';
-import type { FeatureWriter, Tracker } from './tracker.js';
+import { onNoFeature, type Entry, type Spend } from './spend.js';
 
 // One Session, capped at the review's limits.
 export const RETRO_USD = LIMITS.reviewUsd;
@@ -31,12 +35,10 @@ const LINE_CHARS = 400;
 const TAIL_CHARS = 3000;
 const DAY_MS = 86_400_000;
 
-export const plansPath = (root: string) => join(root, '.factory', 'plans');
-
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
-// A pause and a person's stop are neither, and a Retro never reads another Retro.
+// A pause and a person's stop are neither, and a Retro never reads another Retro, nor a Survey.
 export function isFailure(e: Entry): boolean {
-	if (e.step === 'retro' || e.outcome.includes('stopped by a person')) return false;
+	if (onNoFeature(e.step) || e.outcome.includes('stopped by a person')) return false;
 	if (e.failure !== undefined) return true;
 	return /\bfailed\b|\bgave up\b|\bblocked\b|^questions\b/.test(e.outcome);
 }
@@ -78,35 +80,10 @@ export const failureOf = (root: string, e: Entry): RetroFailure => ({
 	tail: tailOf(root, e.session)
 });
 
-const pad = (n: number) => String(n).padStart(2, '0');
+// .factory/plans/retro-<local date>.md, from the repo's root, never one that is there.
+export const retroFile = (root: string, now: Date): string => planFile(root, 'retro', now);
 
-// .factory/plans/retro-<local date>.md, from the repo's root; a later Retro on the same day gets -2, -3, so a file a person may have edited is never written over.
-export function retroFile(root: string, now: Date): string {
-	const day = `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-	for (let n = 1; ; n += 1) {
-		const name = `.factory/plans/retro-${day}${n === 1 ? '' : `-${String(n)}`}.md`;
-		if (!existsSync(join(root, name))) return name;
-	}
-}
-
-// How the Session ended, in the ledger's words.
-function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'failure'> {
-	switch (got.kind) {
-		case 'proposed':
-			return { outcome: 'proposed' };
-		case 'nothing':
-			return { outcome: 'nothing to propose' };
-		case 'failed':
-			return { outcome: `failed: ${got.why}`, failure: got.failure };
-		case 'paused':
-			return { outcome: `paused: ${got.why}` };
-		case 'aborted':
-			return { outcome: 'stopped by a person' };
-	}
-}
-
-export interface RetroDeps {
-	readonly root: string;
+export interface RetroDeps extends PlanDeps {
 	readonly repo: string;
 	readonly agent: Pick<CodingAgent, 'retro'>;
 	// the ledger: what the Retro reads, where its Session's cost is recorded, and the day's spend
@@ -114,10 +91,6 @@ export interface RetroDeps {
 	readonly dailyUsd: number;
 	readonly now: () => Date;
 	readonly newId: () => string;
-	readonly say: (line: string) => void;
-	readonly error: (line: string) => void;
-	// with --create: the Tracker that makes the Feature, and the Go's name, for the line that says how to build it
-	readonly create?: { readonly writer: Tracker & FeatureWriter; readonly go: string };
 }
 
 // 0 when the Feature file is written (and made, with --create) or there is nothing to read or propose; 1 when the day's limit, the Session, its answer or the Tracker stops it.
@@ -168,7 +141,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		step: 'retro',
 		session: got.sessionId,
 		costUsd: got.costUsd,
-		...ledgerLine(got),
+		...planLedgerLine(got),
 		durationMs: Math.max(0, end.getTime() - now.getTime())
 	});
 	if (got.kind === 'failed' || got.kind === 'paused') {
@@ -183,84 +156,20 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		d.say(`the retro proposes no change: ${got.summary}`);
 		return 0;
 	}
-	return written(d, got.featureFile, now);
-}
-
-// Writes the Session's Feature file, checks it as `nightjar create` would, and makes it with --create.
-async function written(d: RetroDeps, text: string, now: Date): Promise<number> {
-	const file = retroFile(d.root, now);
-	let plan: FeaturePlan | null = null;
-	let faults: string[] = [];
-	try {
-		plan = readFeatureFile(text);
-	} catch (fault) {
-		if (!(fault instanceof FeatureFileError)) throw fault;
-		faults = fault.message.split('\n');
-	}
-	mkdirSync(plansPath(d.root), { recursive: true });
-	writeFileSync(join(d.root, file), text.endsWith('\n') ? text : `${text}\n`);
-	if (plan === null) {
-		d.error(`wrote ${file}, but nightjar create would refuse it:`);
-		for (const line of faults) d.error(`${file}: ${line}`);
-		return 1;
-	}
-	const tickets = plan.tickets.length;
-	d.say(
-		`wrote ${file}: ${plan.feature.title}, ${String(tickets)} Ticket${tickets === 1 ? '' : 's'}`
-	);
-	if (d.create === undefined) {
-		d.say(`read it, then make it with: nightjar create ${file}`);
-		return 0;
-	}
-	const { writer, go } = d.create;
-	try {
-		const made = await makeFeature(writer, plan, d.say);
-		const ref = writer.reference(made.feature).text;
-		d.say(
-			`${ref} carries no Signal: assign it to yourself and give it the Go (${go}) to build it.`
-		);
-		return 0;
-	} catch (fault) {
-		d.error(why(fault));
-		return 1;
-	}
+	return writePlan(d, 'retro', got.featureFile, now);
 }
 
 // The command, after the machine's checks a build runs: one Session on the run's login, model and effort, stopped by Ctrl-C.
 export async function runRetroCommand(args: Args, ready: Ready): Promise<number> {
-	const { root, config, adapters } = ready;
+	const { root, adapters } = ready;
 	const error = (line: string) => console.error(`nightjar: ${line}`);
-	let create: RetroDeps['create'];
-	if (args.create === true) {
-		// refused before the Session, which would spend for nothing
-		if (typeof adapters.writer === 'string') {
-			error(adapters.writer);
-			return 2;
-		}
-		create = { writer: adapters.writer, go: config.signals.go };
+	const create = planCreate(args, ready);
+	if (typeof create === 'string') {
+		error(create);
+		return 2;
 	}
-	const stop = new AbortController();
-	const abort = () => stop.abort();
-	process.once('SIGINT', abort);
-	process.once('SIGTERM', abort);
-	const agent = codingAgent(
-		{
-			root,
-			check: config.check,
-			allowedCommands: config.allowedCommands,
-			allowApiKey: args.useApiKey,
-			...(ready.person.useOverage === true ? { useOverage: true } : {}),
-			env: ready.env,
-			...(args.model === undefined ? {} : { model: args.model }),
-			...(args.effort === undefined ? {} : { effort: args.effort }),
-			defaults: { model: config.model, effort: config.effort },
-			limits: LIMITS,
-			signal: stop.signal
-		},
-		(req) => runSession(req)
-	);
-	try {
-		return await runRetro({
+	return withPlanAgent(args, ready, (agent) =>
+		runRetro({
 			root,
 			repo: adapters.repo,
 			agent,
@@ -271,9 +180,6 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			say,
 			error,
 			...(create === undefined ? {} : { create })
-		});
-	} finally {
-		process.off('SIGINT', abort);
-		process.off('SIGTERM', abort);
-	}
+		})
+	);
 }

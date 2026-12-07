@@ -9,7 +9,7 @@ import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
-import { localDay, type Entry } from './spend.js';
+import { localDay, onNoFeature, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
 import { loadConfig } from './config.js';
@@ -2835,8 +2835,8 @@ function sessionRun(
 ): Html {
 	let about: Html | '' = '';
 	let book: Html | '' = '';
-	// a Retro works on no Feature, so it names none and has no Logbook to open
-	if (run.kind !== 'retro') {
+	// a Retro or a Survey works on no Feature, so it names none and has no Logbook to open
+	if (!onNoFeature(run.kind)) {
 		const ticket = run.ticket === null ? html`the whole Feature` : idHtml(run.ticket, links);
 		about = html`${headField(html`Feature`, idHtml(run.feature, links))}${headField(html`Ticket`, ticket)}`;
 		book = html`<p class="more"><a class="open" href="${sessionLogbookLink(run.feature, where)}">Open the Logbook of ${escape(idText(run.feature))}</a></p>`;

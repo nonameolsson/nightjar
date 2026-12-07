@@ -23,6 +23,7 @@ export const USAGE = `usage: nightjar <build <FEATURE | --watch | --once> | doct
        nightjar ui [--port PORT] [--allow-host NAME]  serve a page about this repo's builds on http://127.0.0.1:4545 (127.0.0.1 only; NAME also answers behind a proxy), read from .factory/
        nightjar preflight FEATURE  run that Feature's Preflight now, before its Go: setup in the worktree a build would use, then one read-only Session (preflight.usd and preflight.minutes, $1 and 10 by default) that says buildable, questions or out of reach; it changes no Signal and posts no comment, and exits 1 unless buildable
        nightjar retro [--create]  read the Sessions of the last 30 days that failed or were handed back, and have one read-only Session (at most $3 and 10 minutes) propose changes to this repo's guidance as a Feature file in .factory/plans/; --create makes it on the Tracker, with no Signal
+       nightjar survey [PATH] [--create]  measure this repo from git (the largest files, the most changed of the last 90 days, the pairs that change together, the source files no test names), and have one read-only Session (at most $3 and 10 minutes) propose one refactor of code that is hard to change as a Feature file in .factory/plans/; PATH narrows it to a folder or file; --create makes it on the Tracker, with no Signal
        nightjar explore ISSUE  investigate that issue, assigned to you and carrying the explore Signal, in one sandboxed Session (at most $3 and 20 minutes; explore in factory.json raises them) in a worktree thrown away after it, and post its cause as one comment; builds nothing
        nightjar logbook FEATURE [--follow]  print that Feature's Logbook (its Sessions and Nightjar's decisions, in order, with each Transcript's path), read from .factory/; --follow then keeps printing each new decision and the running Session's lines until the build ends
        nightjar logbook --session ID [--full] [--follow]  print one Session: the Coding agent's text and a line per Tool call; --full adds each tool result; --follow keeps printing a running Session's new lines until it ends
@@ -66,10 +67,13 @@ export function parseIntakeArgs(argv: readonly string[]): IntakeArgs | string {
 }
 
 export interface Args {
-	readonly mode: 'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'preflight' | 'explore';
+	readonly mode:
+		'watch' | 'once' | 'feature' | 'doctor' | 'retro' | 'survey' | 'preflight' | 'explore';
 	// the Feature to build or check, or with explore, the issue to explore
 	readonly feature?: string;
-	// with retro only: make the Feature it proposes on the Tracker
+	// with survey only: the folder or file to survey, as given
+	readonly path?: string;
+	// with retro or survey only: make the Feature it proposes on the Tracker
 	readonly create?: boolean;
 	readonly useApiKey: boolean;
 	readonly profile?: string;
@@ -95,6 +99,9 @@ export function parseArgs(argv: readonly string[]): Args | string {
 	let effort: string | undefined;
 	let poll: number | undefined;
 	let retro = false;
+	let survey = false;
+	// with survey, what follows it that is no option is its PATH
+	const paths: string[] = [];
 	let explore = false;
 	let build = false;
 	let create = false;
@@ -121,6 +128,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		else if (a === '--once') fault = pick('once');
 		else if (a === 'doctor' || a === '--dry-run') fault = pick('doctor');
 		else if (a === 'retro') retro = true;
+		else if (a === 'survey' && !survey) survey = true;
 		else if (a === 'explore' && !explore) explore = true;
 		// the verb of a build: `build 42`, `build --once`, `build --watch`; the bare forms still work
 		else if (a === 'build') build = true;
@@ -148,7 +156,8 @@ export function parseArgs(argv: readonly string[]): Args | string {
 				return `--parallel needs a whole number from 1 to ${String(MAX_PARALLEL)}`;
 			parallel = Number(value);
 			i += 1;
-		} else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) {
+		} else if (survey && !a.startsWith('-') && a !== '') paths.push(a);
+		else if (/^#?[A-Za-z0-9][\w.-]*$/.test(a)) {
 			if (preflight) {
 				named.push(a.replace(/^#/, ''));
 				continue;
@@ -158,7 +167,24 @@ export function parseArgs(argv: readonly string[]): Args | string {
 		} else return `unknown argument ${a}`;
 		if (fault) return fault;
 	}
-	if (create && !retro) return '--create goes with retro only';
+	if (create && !retro && !survey) return '--create goes with retro or survey only';
+	if (survey) {
+		if (retro || explore || build || preflight || chosen.mode !== null || chosen.doctor)
+			return 'survey goes alone, with no --watch, --once, Feature, doctor, retro, explore or preflight';
+		if (paths.length > 1) return 'survey takes one PATH at most';
+		if (poll !== undefined) return '--poll goes with --watch only';
+		if (parallel !== undefined) return '--parallel goes with --watch and --once only';
+		const [path] = paths;
+		return {
+			mode: 'survey',
+			useApiKey,
+			...(path === undefined ? {} : { path }),
+			...(create ? { create } : {}),
+			...(profile === undefined ? {} : { profile }),
+			...(model === undefined ? {} : { model }),
+			...(effort === undefined ? {} : { effort })
+		};
+	}
 	if (explore) {
 		if (
 			retro ||

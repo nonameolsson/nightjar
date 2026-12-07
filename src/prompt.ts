@@ -1142,30 +1142,36 @@ export function stepRoundPrompt(
 The same rules hold: nobody is at the keyboard, do not commit, and answer with the same structured output.`;
 }
 
-// The Retro's answer: a Feature file's text, or why the failures call for no change.
-export const RETRO_SCHEMA = {
-	type: 'object',
-	properties: {
-		outcome: { type: 'string', enum: ['proposed', 'nothing'] },
-		summary: {
-			type: 'string',
-			maxLength: 600,
-			description:
-				'What the failures have in common and what you propose, or why they need no change'
+// The answer of a Session that proposes a Feature file, a Retro's or a Survey's: the file's text, or why it proposes none. `summary` says what the summary holds.
+const planSchema = <const S extends string>(summary: S) =>
+	({
+		type: 'object',
+		properties: {
+			outcome: { type: 'string', enum: ['proposed', 'nothing'] },
+			summary: { type: 'string', maxLength: 600, description: summary },
+			featureFile: {
+				type: 'string',
+				description: 'The whole Feature file, as Markdown; empty unless the outcome is proposed'
+			}
 		},
-		featureFile: {
-			type: 'string',
-			description: 'The whole Feature file, as Markdown; empty unless the outcome is proposed'
-		}
-	},
-	required: ['outcome', 'summary', 'featureFile']
-} as const;
+		required: ['outcome', 'summary', 'featureFile']
+	}) as const;
 
-export type RetroAnswer =
+// The Retro's answer: a Feature file's text, or why the failures call for no change.
+export const RETRO_SCHEMA = planSchema(
+	'What the failures have in common and what you propose, or why they need no change'
+);
+
+// The Survey's answer: the top candidate's Feature file, or why no candidate is worth one.
+export const SURVEY_SCHEMA = planSchema(
+	'The candidates you ranked and the one you propose, or why none is worth a Feature'
+);
+
+export type PlanAnswer =
 	| { readonly outcome: 'proposed'; readonly summary: string; readonly featureFile: string }
 	| { readonly outcome: 'nothing'; readonly summary: string };
 
-export function readRetroAnswer(output: unknown): RetroAnswer | null {
+export function readPlanAnswer(output: unknown): PlanAnswer | null {
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
 	if (output.outcome === 'nothing') return { outcome: 'nothing', summary: output.summary };
 	if (output.outcome !== 'proposed' || typeof output.featureFile !== 'string') return null;
@@ -1235,6 +1241,26 @@ export interface RetroContext {
 	readonly failures: readonly RetroFailure[];
 	// how many more failed Sessions the window holds than `failures` lists
 	readonly more: number;
+}
+
+// The Feature file's shape and rules, which the Retro and the Survey share so both stay in step: `body` says what the Feature's body holds, and `ticket` what each Ticket is.
+const featureFileRules = (
+	body: string,
+	ticket: string
+) => `The Feature file is Markdown that ${code('nightjar create')} reads, in this shape:
+
+${fenced(RETRO_EXAMPLE)}
+
+- The first line is "# " and the Feature's title. Everything up to the first Ticket is the Feature's body: ${body}
+- Each Ticket starts with "## Ticket N: Title", numbered 1, 2, 3 in the order they are to be built. ${ticket}, and has an "### Acceptance criteria" heading with "- [ ]" items under it.
+- "**Blocked by:** 1, 2" names the Tickets above it that it waits for; leave the line out for none.
+- ${PLAIN}`;
+
+export interface SurveyContext {
+	// the repo measured from git, as `measuresText` writes it
+	readonly measures: string;
+	// the repo-relative folder or file the Survey looks at, or null for the whole repo
+	readonly path: string | null;
 }
 
 // The Preflight's three answers, the words the ledger records them by.
@@ -1638,16 +1664,54 @@ Answer with the structured output:
 - outcome "proposed", a summary, and the whole Feature file in "featureFile", when the failures point to changes worth making;
 - outcome "nothing", a summary of why, and "featureFile" empty, when they do not.
 
-The Feature file is Markdown that ${code('nightjar create')} reads, in this shape:
-
-${fenced(RETRO_EXAMPLE)}
-
-- The first line is "# " and the Feature's title. Everything up to the first Ticket is the Feature's body: what the failures show, with each Session's id as evidence, then the proposals grouped by category under headings, the most severe first, each with its severity.
-- Each Ticket starts with "## Ticket N: Title", numbered 1, 2, 3 in the order they are to be built. Each is one change to one piece of guidance, and has an "### Acceptance criteria" heading with "- [ ]" items under it.
-- "**Blocked by:** 1, 2" names the Tickets above it that it waits for; leave the line out for none.
-- ${PLAIN}
+${featureFileRules(
+	"what the failures show, with each Session's id as evidence, then the proposals grouped by category under headings, the most severe first, each with its severity.",
+	'Each is one change to one piece of guidance'
+)}
 
 # The failed and handed-back Sessions, oldest first
 
 ${c.failures.map(failureText).join('\n\n')}${more}`;
+}
+
+export function surveyPrompt(c: SurveyContext): string {
+	const where =
+		c.path === null
+			? ''
+			: ` This Survey looks at ${code(c.path)} only: propose a candidate under it, though you may read the rest of the repo to understand it.`;
+	return `You run Nightjar's Survey. Nightjar builds this repo's Features with nobody at the keyboard, each piece of work in a headless Claude Code Session, and nothing in it steps back to ask where the code has grown hard to change. You do: find that code, rank the candidates, and propose one refactor as a Feature that Nightjar can build.${where}
+
+Nobody is at the keyboard, and no one can answer a question while you run.
+
+- You only read: change no file, and run nothing but git status, diff, log and show. Your one output is the structured answer, which Nightjar writes to a file for a person to read.
+- Read the repo with Read, Grep and Glob, from the current folder, its main checkout.
+- Never end your turn to wait for something: a headless session that ends its turn is over.
+
+Start from the measures below, which Nightjar took from git. Then read the code they point at, the decisions in ${code('docs/adr/')}, and the repo's standards: ${code('CODING_STANDARDS.md')}, and ${code('CLAUDE.md')} or ${code('AGENTS.md')}, where the repo has them. The measures say where to look, not what is wrong: a large file can be sound, and a small one can be the trouble.
+
+Look for code that is hard to change:
+1. A shallow module: a wide interface over little behaviour, so each caller has to know what is inside it.
+2. Logic split across files that always change together, where one change should touch one place.
+3. A large file that many Features touch, so unrelated changes collide in it.
+4. A module with no tests, so no change to it can be checked.
+
+Rank the candidates, the one whose refactor would make later changes easiest for the least risk first.
+
+- Propose the top candidate only, as one Feature: a refactor builds on one branch, and one candidate per draft pull request stays reviewable. The rest go in its body, ranked, so the next Survey or a person can take them up.
+- A refactor changes no behaviour. Slice it into Tickets that each keep the repo's check green and change no behaviour. Where the code has no tests, the first Ticket writes a characterising test, one that pins down what the code does now, before any Ticket changes it.
+- Never propose undoing a decision recorded in ${code('docs/adr/')} without naming the ADR and saying why it no longer holds.
+- Never propose loosening what a Session may do: Nightjar's deny rules and sandbox are not the repo's to change.
+
+Answer with the structured output:
+- outcome "proposed", a summary, and the whole Feature file in "featureFile", when a candidate is worth a Feature;
+- outcome "nothing", a summary of why, and "featureFile" empty, when no candidate is.
+
+${featureFileRules(
+	'why this candidate was chosen, with the measures as evidence (its lines, its commits, the files it changes with, its tests or their lack), then the other candidates under a heading, ranked, one line each with its file and why it ranks there.',
+	'Each is one step of the refactor that keeps the check green and changes no behaviour'
+)}
+
+# The measures
+
+${c.measures}`;
 }

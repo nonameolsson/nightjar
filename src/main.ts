@@ -71,6 +71,7 @@ import { runLogbookCommand } from './logbook-command.js';
 import { runDiagnoseCommand } from './diagnose-command.js';
 import { runRepairLedgerCommand } from './repair-ledger-command.js';
 import { runRetroCommand } from './retro.js';
+import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand } from './ui-command.js';
@@ -246,6 +247,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'survey') return ended(await runSurveyCommand(args, ready, host.cwd));
 	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;

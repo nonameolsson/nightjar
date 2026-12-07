@@ -141,6 +141,7 @@ function sessionKey(s: LoggedSession, current: string | null, reviewed: boolean)
 			return 'reviewRounds';
 		case 'build':
 		case 'retro':
+		case 'survey':
 		case 'explore':
 			return current ?? 'start';
 		default:

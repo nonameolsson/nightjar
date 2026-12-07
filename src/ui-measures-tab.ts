@@ -66,6 +66,7 @@ const STEP_WORDS = {
 	reviewRound: 'Review rounds',
 	preflight: 'Preflight',
 	retro: 'Retros',
+	survey: 'Surveys',
 	explore: 'Explorations'
 } as const satisfies Readonly<Record<Entry['step'], string>>;
 

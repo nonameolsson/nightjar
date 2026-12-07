@@ -4407,6 +4407,15 @@ describe('nightjar ui Session page', () => {
 		);
 	});
 
+	it('shows a Survey as a Session on no Feature, with no Logbook to open', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'Reading the measures' })]);
+		logged({ feature: '', ticket: null, branch: '', step: 'survey', outcome: 'proposed' });
+		const page = rendered('sess-1');
+		expect(page).toContain('<dt>Kind</dt><dd>Survey</dd>');
+		expect(page).not.toContain('<dt>Feature</dt>');
+		expect(page).not.toContain('Open the Logbook of');
+	});
+
 	describe('context and results', () => {
 		const minute = (m: number) => new Date(at.getTime() + m * 60_000).toISOString();
 		const note = (m: number, entry: Decision & Place, feature = '261') =>

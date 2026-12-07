@@ -5,6 +5,7 @@ import type { Env } from './git.js';
 import { fileLogbook } from './logbook.js';
 import type { SessionView } from './logbook-reader.js';
 import { sessionExists } from './session.js';
+import { onNoFeature } from './spend.js';
 import { buildOfSession, readStatus, statusPath } from './status.js';
 import type { ItemId } from './tracker.js';
 import { BRANCH_PREFIX, folderFor, worktreesFor } from './worktree.js';
@@ -36,7 +37,7 @@ export function copyCommandForFeature(
 	return existsSync(folder) ? copyCommand(folder, id) : null;
 }
 
-// The same for a Session read alone: its Feature is the one its first ledger line names, or, while it runs and the ledger has none, the one whose build status.json says it belongs to. A Retro works on no Feature and so has no worktree.
+// The same for a Session read alone: its Feature is the one its first ledger line names, or, while it runs and the ledger has none, the one whose build status.json says it belongs to. A Retro or a Survey works on no Feature and so has no worktree.
 export function copyCommandForSession(
 	root: string,
 	session: SessionView,
@@ -44,7 +45,7 @@ export function copyCommandForSession(
 	home: string = env.HOME ?? homedir()
 ): string | null {
 	if (session.runs.length > 0) {
-		const run = session.runs.find((r) => r.kind !== 'retro');
+		const run = session.runs.find((r) => !onNoFeature(r.kind));
 		return run === undefined
 			? null
 			: copyCommandForFeature(root, run.feature, session.id, env, home);

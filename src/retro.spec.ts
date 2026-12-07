@@ -100,9 +100,10 @@ describe('which Sessions a Retro reads', () => {
 		expect(isFailure(entry({ outcome, failure: undefined }))).toBe(read);
 	});
 
-	it('reads a line with a failure whatever its outcome says, and never a Retro', () => {
+	it('reads a line with a failure whatever its outcome says, and never a Retro or a Survey', () => {
 		expect(isFailure(entry({ outcome: 'odd', failure: 'lasting' }))).toBe(true);
 		expect(isFailure(entry({ step: 'retro', outcome: 'failed: x' }))).toBe(false);
+		expect(isFailure(entry({ step: 'survey', outcome: 'failed: x' }))).toBe(false);
 	});
 
 	it('reads the last 30 days only, oldest first', () => {

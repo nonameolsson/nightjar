@@ -19,6 +19,7 @@ import {
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	SURVEY_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
 	explorePrompt,
@@ -35,8 +36,8 @@ import {
 	readExploreAnswer,
 	readFeedbackAnswer,
 	readJudgeAnswer,
+	readPlanAnswer,
 	readPreflightAnswer,
-	readRetroAnswer,
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
@@ -47,6 +48,7 @@ import {
 	standardsPrompt,
 	stepPrompt,
 	stepRoundPrompt,
+	surveyPrompt,
 	type ExploreAnswer,
 	type FeedbackItem,
 	type JudgedTake,
@@ -301,6 +303,20 @@ export interface RetroRequest {
 	readonly more: number;
 }
 
+// A Survey works on no Feature either: it reads the main checkout and writes nothing.
+export interface SurveyRequest {
+	readonly kind: 'survey';
+	readonly sessionId: string;
+	// the main checkout, which it reads
+	readonly folder: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+	// the repo measured from git, as `measuresText` writes it
+	readonly measures: string;
+	// the repo-relative folder or file the Survey looks at, or null for the whole repo
+	readonly path: string | null;
+}
+
 // An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
 export interface ExploreRequest {
 	readonly kind: 'explore';
@@ -421,11 +437,15 @@ export type PreflightOutcome = Outcome<{
 	readonly answer: PreflightAnswer;
 }>;
 
-export type RetroOutcome = Outcome<
+// How a Session that proposes a Feature file ends: a Retro's or a Survey's.
+export type PlanOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
 	| { readonly kind: 'proposed'; readonly summary: string; readonly featureFile: string }
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
+
+export type RetroOutcome = PlanOutcome;
+export type SurveyOutcome = PlanOutcome;
 
 export type ExploreOutcome = Outcome<{
 	readonly kind: 'explored';
@@ -443,6 +463,7 @@ export interface CodingAgent {
 	judge(req: JudgeRequest): Promise<JudgeOutcome>;
 	preflight(req: PreflightRequest): Promise<PreflightOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
+	survey(req: SurveyRequest): Promise<SurveyOutcome>;
 	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
@@ -914,15 +935,19 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		);
 	};
 
-	// The Retro reads as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
-	const retro = (req: RetroRequest) =>
+	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands. Each answers with a Feature file or nothing.
+	const plan = (
+		req: RetroRequest | SurveyRequest,
+		prompt: string,
+		schema: object
+	): Promise<PlanOutcome> =>
 		outcomeOf(
 			request(
 				{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
 				{
-					prompt: retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
+					prompt,
 					sessionId: req.sessionId,
-					schema: RETRO_SCHEMA,
+					schema,
 					tools: REVIEW_TOOLS,
 					settings: reviewSettings(),
 					minutes: req.minutes,
@@ -931,7 +956,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				}
 			),
 			(output) => {
-				const answer = readRetroAnswer(output);
+				const answer = readPlanAnswer(output);
 				if (answer === null) return null;
 				return answer.outcome === 'proposed'
 					? {
@@ -942,6 +967,16 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
+
+	const retro = (req: RetroRequest) =>
+		plan(
+			req,
+			retroPrompt({ days: req.days, failures: req.failures, more: req.more }),
+			RETRO_SCHEMA
+		);
+
+	const survey = (req: SurveyRequest) =>
+		plan(req, surveyPrompt({ measures: req.measures, path: req.path }), SURVEY_SCHEMA);
 
 	// An Exploration runs as a build does, with its tools and the repo's allowedCommands in the sandbox, on the build's defaults; with a serve command running, its commands reach localhost and nothing else.
 	const explore = (req: ExploreRequest) =>
@@ -987,6 +1022,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		judge,
 		preflight,
 		retro,
+		survey,
 		explore,
 		review: async (req) => {
 			const ask = (prompt: string, spec = false) =>
