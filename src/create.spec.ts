@@ -13,6 +13,7 @@ import { readFeatureFile } from './feature-file.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { GitHubTracker } from './github/tracker.js';
 import { nextTicket } from './plan.js';
+import { RetroRecordSchema } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from './signals.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
@@ -213,7 +214,7 @@ describe('a Retro’s Feature', () => {
 		mkdirSync(join(root, '.factory', 'retros'), { recursive: true });
 		writeFileSync(recordPath(), text);
 	};
-	const recorded = () => JSON.parse(readFileSync(recordPath(), 'utf8')) as Record<string, unknown>;
+	const recorded = () => RetroRecordSchema.parse(JSON.parse(readFileSync(recordPath(), 'utf8')));
 
 	it('has its id written into the record of the Retro its marker names', async () => {
 		writeRecord();

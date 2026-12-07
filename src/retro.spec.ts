@@ -9,6 +9,8 @@ import { readFeatureFile } from './feature-file.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { GitHubCodeHost } from './github/code-host.js';
+import { FakeGitHub } from './github/fake-github.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
 import {
 	RetroRecordSchema,
@@ -525,7 +527,15 @@ describe("the Review's issues a Retro reads", () => {
 			review(4, 'spec', [issue('E', { file: 'src/e.ts' })]),
 			declinedBy(3.5, [{ ...declined, axis: 'standards', reason: 'B is right as it stands' }]),
 			// an axis that did not finish says nothing of what was fixed
-			{ ...review(3.2, 'standards', []), verdict: null } as LogbookEntry,
+			{
+				at: days(3.2),
+				feature: '3',
+				kind: 'review',
+				axis: 'standards',
+				verdict: null,
+				summary: null,
+				issues: []
+			},
 			review(3, 'standards', [issue('C', { fix: 'person', line: 3 }), issue('D')]),
 			review(3, 'spec', [])
 		]);
@@ -643,15 +653,15 @@ describe("the Review's issues a Retro reads", () => {
 });
 
 describe("the Preflight's answers a Retro reads", () => {
-	const preflight = (n: number, over: Partial<Extract<LogbookEntry, { kind: 'preflight' }>>) =>
-		({
-			at: days(n),
-			feature: '5',
-			kind: 'preflight',
-			answer: 'questions',
-			session: 's-pre',
-			...over
-		}) as LogbookEntry;
+	type PreflightEntry = Extract<LogbookEntry, { kind: 'preflight' }>;
+	const preflight = (n: number, over: Partial<PreflightEntry>): PreflightEntry => ({
+		at: days(n),
+		feature: '5',
+		kind: 'preflight',
+		answer: 'questions',
+		session: 's-pre',
+		...over
+	});
 
 	it("reads a Preflight's questions and reason from the Logbook, in place of its ledger line's Transcript tail", async () => {
 		logbook([
@@ -858,6 +868,38 @@ describe('the Corrections a Retro reads', () => {
 		expect(await run()).toBe(0);
 		expect(asked[0]?.corrections.map((c) => [c.ref, c.feature])).toEqual([['C1', '3']]);
 		expect(said[0]).toMatch(/and 1 Correction of the last 30 days/);
+	});
+
+	it("reads a Correction through the GitHub adapter: the merge time and each commit's trailer from GitHub's pull request", async () => {
+		const github = new FakeGitHub('o/app', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/app', github.gh, () =>
+			Promise.reject(new Error('no git here'))
+		);
+		const branch = 'factory/3-x';
+		const built = { sha: 'c-3', message: NIGHTJAR };
+		github.pushed(branch, built.sha, [built]);
+		const pull = await host.createDraft({ title: 'T', head: branch, base: 'main', body: 'b' });
+		github.pushed(branch, 'p-1', [built, { sha: 'p-1', message: 'Rename the helper' }]);
+		github.merge(pull.id, days(2));
+		logbook([
+			started(10.5),
+			{ at: days(10.2), feature: '3', ticket: '2', kind: 'ticketBuilt', commit: built.sha },
+			{ at: days(10), feature: '3', kind: 'pullOpened', url: pull.url, created: true }
+		]);
+		const { run, asked } = retro([], proposed, { codeHost: host });
+		expect(await run()).toBe(0);
+		expect(asked[0]?.corrections).toEqual([
+			{
+				ref: 'C1',
+				feature: '3',
+				url: pull.url,
+				mergedAt: days(2),
+				lastCommit: 'c-3',
+				commits: ['Rename the helper'],
+				feedback: [],
+				unkept: []
+			}
+		]);
 	});
 
 	it('lists the newest 10 merged and counts the rest', async () => {

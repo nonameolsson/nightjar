@@ -1,7 +1,7 @@
 // Which merged pull requests a Retro reads as Corrections, from the Logbooks and what the Code host said of them.
 import { describe, expect, it } from 'vitest';
 import type { PullState } from './code-host.js';
-import type { LogbookEntry } from './logbook.js';
+import type { Decision, LogbookEntry, Place } from './logbook.js';
 import { correctionsIn, isPick } from './retro-corrections.js';
 
 const NOW = Date.parse('2026-11-26T12:00:00Z');
@@ -11,12 +11,19 @@ const WINDOW = { from: NOW - 30 * DAY_MS, to: NOW };
 const URL = 'https://code.example/pull/100';
 const NIGHTJAR = 'Build #2\n\nFactory-Ticket: 2';
 
-// Feature 3's Logbook, of entries written without their Feature
-const book = (entries: readonly object[]) =>
-	new Map([['3', entries.map((e) => ({ ...e, feature: '3' }) as LogbookEntry)]]);
+// A Logbook entry written without its Feature
+type Unfiled = Decision & Place & { readonly at: string };
 
-const opened = (n: number, url = URL) =>
-	({ at: days(n), kind: 'pullOpened', url, created: true }) as const;
+// Feature 3's Logbook
+const book = (entries: readonly Unfiled[]) =>
+	new Map<string, LogbookEntry[]>([['3', entries.map((e) => ({ ...e, feature: '3' }))]]);
+
+const opened = (n: number, url = URL): Unfiled => ({
+	at: days(n),
+	kind: 'pullOpened',
+	url,
+	created: true
+});
 
 const states = (state: Partial<PullState>, url = URL) =>
 	new Map<string, PullState>([[url, { merged: true, mergedAt: days(2), commits: [], ...state }]]);
@@ -67,18 +74,32 @@ describe('correctionsIn', () => {
 		]);
 	});
 
+	it("counts a Review round's commit as Nightjar's, so its fixes never read as the person's", () => {
+		const found = correctionsIn(
+			book([
+				{ at: days(7), kind: 'ticketBuilt', commit: 'c1', ticket: '2' },
+				{ at: days(6), kind: 'reviewRound', round: 1, end: 'fixed', commit: 'r1', declined: [] },
+				// a round that declined every issue made no commit
+				{ at: days(5.5), kind: 'reviewRound', round: 2, end: 'fixed', declined: [] },
+				opened(5)
+			]),
+			states({ commits: [{ message: 'Fix', at: days(3) }] }),
+			WINDOW
+		);
+		expect(found.map((c) => c.lastCommit)).toEqual(['r1']);
+	});
+
 	it('keeps the Feedback answered on that pull request only, and a person-less one with only a pick is none', () => {
 		const other = 'https://code.example/pull/99';
-		const round = (n: number, id: string, text: string) =>
-			({
-				at: days(n),
-				kind: 'feedbackRound',
-				end: 'answered',
-				commit: `fb-${id}`,
-				answered: [id],
-				feedback: [{ id, author: 'bob', text }],
-				left: []
-			}) as const;
+		const round = (n: number, id: string, text: string): Unfiled => ({
+			at: days(n),
+			kind: 'feedbackRound',
+			end: 'answered',
+			commit: `fb-${id}`,
+			answered: [id],
+			feedback: [{ id, author: 'bob', text }],
+			left: []
+		});
 		const entries = [
 			opened(9, other),
 			round(8, 'comment:1', 'On the other one.'),

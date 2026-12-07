@@ -161,6 +161,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('reviewRound'),
 		round: z.number(),
 		end: z.enum(['fixed', 'thrownAway', 'paused', 'stopped']),
+		// the round's commit, on a `fixed` end that changed a file; left out of a round that declined every issue, and of entries logged before it was kept
+		commit: z.string().optional(),
 		why: z.string().optional(),
 		declined: z.array(
 			z.object({

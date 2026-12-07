@@ -217,6 +217,33 @@ describe('the parts of a build on its Logbook page', () => {
 		expect(about).not.toContain('reviewRound');
 	});
 
+	it('files a Review round’s entry with the Review rounds, standing as the round ended', () => {
+		const ended = (end: 'fixed' | 'thrownAway' | 'paused' | 'stopped') =>
+			shape(
+				book(
+					session({ kind: 'review', ticket: null, outcome: 'changes' }),
+					decision({ kind: 'review', verdict: 'changes', summary: null, issues: [] }),
+					session({ kind: 'reviewRound', ticket: null, outcome: 'round 1' }),
+					decision({
+						kind: 'reviewRound',
+						round: 1,
+						end,
+						declined: [{ file: 'src/a.ts', problem: 'bad', reason: 'it is right' }]
+					})
+				)
+			).at(-1);
+		expect(ended('fixed')).toEqual({
+			name: 'Review rounds',
+			state: 'done',
+			said: 'fixed',
+			visits: 1,
+			items: 2
+		});
+		expect(ended('thrownAway')).toMatchObject({ state: 'failed', said: 'thrown away' });
+		expect(ended('paused')).toMatchObject({ state: 'neutral', said: 'paused' });
+		expect(ended('stopped')).toMatchObject({ state: 'neutral', said: 'stopped' });
+	});
+
 	it('keeps a Ticket’s Takes, their judge Session and the pick in the Ticket’s part', () => {
 		const take = (k: number): Decision & Place => ({
 			kind: 'take',

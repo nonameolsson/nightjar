@@ -8345,6 +8345,8 @@ describe('a Review round', () => {
 					kind: 'reviewRound',
 					round: 1,
 					end: 'fixed',
+					// the round's commit, the branch's third: two Tickets', then its own
+					commit: '3',
 					declined: [
 						{ file: 'README.md', problem: OTHER.problem, axis: 'spec', reason: 'Reason 1.' }
 					],
@@ -8375,6 +8377,8 @@ describe('a Review round', () => {
 					declined: [{ file: 'src/marks.ts', line: 3, reason: 'Reason 0.' }]
 				}
 			]);
+			// it made no commit, so it logs none
+			expect(roundEntries(world)[0]).not.toHaveProperty('commit');
 		});
 
 		it('logs a round that is thrown away, with why and no declined issues', async () => {

@@ -95,12 +95,17 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 	// the round's Logbook entry: how it ended and the issues it declined, each with its reason
 	const record = (
 		end: 'fixed' | 'thrownAway' | 'paused' | 'stopped',
-		o: { readonly declined?: readonly Declined[]; readonly why?: string } = {}
+		o: {
+			readonly declined?: readonly Declined[];
+			readonly why?: string;
+			readonly commit?: string;
+		} = {}
 	) =>
 		ctx.note({
 			kind: 'reviewRound',
 			round: ctx.round,
 			end,
+			...(o.commit === undefined ? {} : { commit: o.commit }),
 			...(o.why === undefined ? {} : { why: o.why }),
 			declined: (o.declined ?? []).map((d) => ({
 				file: d.file,
@@ -198,6 +203,6 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		return { kind: 'fixed', summary, declined };
 	}
 	ctx.say(`${name}: committed`);
-	record('fixed', { declined });
+	record('fixed', { declined, commit: await tree.head() });
 	return { kind: 'fixed', summary, declined };
 }

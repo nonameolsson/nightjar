@@ -47,9 +47,9 @@ export function correctionsIn(
 				unkept.push(...e.answered.filter((id) => !kept.some((f) => f.id === id)));
 			}
 			if (commits.length === 0 && feedback.length === 0 && unkept.length === 0) continue;
-			// the commits the Logbook records: each Ticket's, and each answering Feedback round's
+			// the commits the Logbook records: each Ticket's, each Review round's, and each answering Feedback round's
 			const recorded = before.flatMap((e) =>
-				(e.kind === 'ticketBuilt' || e.kind === 'feedbackRound') &&
+				(e.kind === 'ticketBuilt' || e.kind === 'reviewRound' || e.kind === 'feedbackRound') &&
 				e.commit !== undefined &&
 				e.commit !== ''
 					? [e.commit]
