@@ -784,9 +784,11 @@ describe('the Fleet’s page script on a press', () => {
 		querySelectorAll: (sel: string) => unknown[];
 	}
 	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
-		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
+		const said: Record<string, string> = {};
+		const out = { hidden: true, textContent: '', dataset: said };
+		const pressed: Record<string, string> = { faction: action, ftarget: '3' };
 		const button = {
-			dataset: { faction: action, ftarget: '3' } as Record<string, string>,
+			dataset: pressed,
 			disabled: false,
 			textContent: '',
 			closest: (sel: string) => (sel === 'tr' ? row : null)

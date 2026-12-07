@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps, type FakeProcess } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -1230,11 +1231,19 @@ describe('nightjar init on a terminal', () => {
 			offered.push([message, initial]);
 			return left.shift();
 		};
+		// a pick of the kind the prompt asks for, or the spec fails naming the prompt
+		const wrong = (message: string, pick: unknown) =>
+			new Error(`the pick for ${message} is the wrong kind: ${JSON.stringify(pick)}`);
+		const nextText = (message: string, initial: unknown): string | null => {
+			const pick = next(message, initial);
+			if (typeof pick === 'string' || pick === null) return pick;
+			throw wrong(message, pick);
+		};
 		return {
 			// like a terminal, a refused answer is shown and asked again
 			text: (message, fallback, accept) => {
 				for (;;) {
-					const got = (next(message, fallback) as string) || (fallback ?? '');
+					const got = nextText(message, fallback) || (fallback ?? '');
 					const printed = out.length;
 					const problem = accept(got);
 					// a line printed while a prompt is drawn garbles it
@@ -1243,11 +1252,17 @@ describe('nightjar init on a terminal', () => {
 					transcript.push(problem);
 				}
 			},
-			select: (message, _choices, initial) => Promise.resolve(next(message, initial) as string),
+			select: (message, _choices, initial) => {
+				const pick = nextText(message, initial);
+				if (pick === null) throw wrong(message, pick);
+				return Promise.resolve(pick);
+			},
 			multiselect: (message, choices, initial) => {
 				transcript.push(`${message} [${choices.map((c) => c.value).join(' | ')}]`);
 				offered.push([message, initial]);
-				return Promise.resolve(left.shift() as string[]);
+				const pick = left.shift();
+				if (!Array.isArray(pick)) throw wrong(message, pick);
+				return Promise.resolve(pick);
 			},
 			confirm: (message, initial) => {
 				if (message.startsWith('Copy the Nightjar skills')) {
@@ -1258,7 +1273,9 @@ describe('nightjar init on a terminal', () => {
 					sections.push([message, initial, existsSync(written())]);
 					return Promise.resolve(sectionAnswer);
 				}
-				return Promise.resolve(next(message, initial) as boolean | null);
+				const pick = next(message, initial);
+				if (typeof pick !== 'boolean' && pick !== null) throw wrong(message, pick);
+				return Promise.resolve(pick);
 			},
 			note: (text) => void transcript.push(text)
 		};
@@ -2130,13 +2147,12 @@ describe('nightjar init on a terminal', () => {
 			const logbook = readFileSync(join(factory, 'logbook', '1.jsonl'), 'utf8')
 				.trim()
 				.split('\n')
-				.map((l) => (JSON.parse(l) as { kind: string }).kind);
+				.map((l) => z.object({ kind: z.string() }).parse(JSON.parse(l)).kind);
 			expect(logbook[0]).toBe('buildStarted');
 			expect(logbook).toContain('pullOpened');
-			const status = JSON.parse(readFileSync(join(factory, 'status.json'), 'utf8')) as {
-				doing: unknown;
-				recent: unknown[];
-			};
+			const status = z
+				.object({ doing: z.unknown(), recent: z.array(z.unknown()) })
+				.parse(JSON.parse(readFileSync(join(factory, 'status.json'), 'utf8')));
 			expect(status.doing).toEqual({ kind: 'off' });
 			expect(status.recent).toMatchObject([
 				{ kind: 'built', feature: '1', ticket: '2' },

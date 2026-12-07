@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { RunStatus } from './run-status.js';
 import type { Building, StatusReport } from './status.js';
 
@@ -19,7 +20,7 @@ function world() {
 	return { status: new RunStatus('/home', open), told };
 }
 
-const building = (feature: string) => ({ kind: 'building', feature }) as Building;
+const building = (feature: string) => fromPartial<Building>({ kind: 'building', feature });
 
 describe('a run’s status across its repos', () => {
 	it('tells a Feature’s work to the repo it was placed in, and an unplaced one to the Home repo', () => {

@@ -211,7 +211,7 @@ describe('asking whether a pull request conflicts', () => {
 
 	it('counts a Code host without the method as unknown, and does not wait', async () => {
 		const { sleep, waits } = sleeping();
-		expect(await conflicts({} as CodeHost, PULL, sleep)).toBe(false);
+		expect(await conflicts(fromPartial<CodeHost>({}), PULL, sleep)).toBe(false);
 		expect(waits).toEqual([]);
 	});
 });

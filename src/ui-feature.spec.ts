@@ -382,7 +382,9 @@ describe('the panel script', () => {
 			for (const f of on[`${name}:${type}`] ?? []) f(e);
 		};
 		// the page's script calls this after each event
-		const refresh = () => (context.refreshDrawer as () => void)();
+		const refresh = () => {
+			runInNewContext('refreshDrawer()', context);
+		};
 		return { fire, title, dialog, content, fetch, top, held, refresh };
 	};
 

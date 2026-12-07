@@ -1,6 +1,8 @@
 // What the Azure Boards Tracker does beyond the contract, over a fake Azure DevOps.
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
+import { defined } from '../fakes/defined.js';
 import { AzureDevOpsApi, AzureDevOpsFailure } from './api.js';
 import { FakeAzureDevOps, type FakeProcess } from './fake-azure-devops.js';
 import { AzureBoardsTracker } from './tracker.js';
@@ -71,7 +73,7 @@ describe('AzureBoardsTracker', () => {
 			ado.workItem({ type: 'Task', title: `T${String(n)}`, closed: n < 2 })
 		);
 		for (const k of kids) ado.addChild(feature, k);
-		ado.precede(kids[0] as number, kids[4] as number);
+		ado.precede(defined(kids[0], 'first Ticket'), defined(kids[4], 'last Ticket'));
 		const before = ado.asked.length;
 		const got = await tracker.ticketCounts([String(feature)]);
 		expect(got.get(String(feature))).toEqual({ total: 5, closed: 2 });
@@ -137,7 +139,7 @@ describe('AzureBoardsTracker', () => {
 		await tracker.assignedFeatures(await tracker.me());
 		await tracker.assignedFeatures('bob@contoso.com');
 		const queries = ado.asked.flatMap((a) =>
-			a.url.includes('/wiql') ? [(a.body as { query: string }).query] : []
+			a.url.includes('/wiql') ? [z.object({ query: z.string() }).parse(a.body).query] : []
 		);
 		expect(queries.map((q) => /\[System\.AssignedTo\] = (\S+)/.exec(q)?.[1])).toEqual([
 			'@Me',

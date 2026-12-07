@@ -326,7 +326,7 @@ describe('nightjar doctor over the Pull-check pass', () => {
 		const config = loadConfig(m.root);
 		const without = fromPartial<Adapters>({ codeHost: {} });
 		const run = (adapters: Adapters, loaded: { config: Config; rules: null }) =>
-			pullChecksCheck.run({ adapters, loaded }, {} as CheckOptions);
+			pullChecksCheck.run({ adapters, loaded }, fromPartial<CheckOptions>({}));
 		const passed = await run(without, { config, rules: null });
 		const lines = passed.lines ?? [];
 		expect(lines).toHaveLength(1);
@@ -368,9 +368,9 @@ describe('nightjar doctor over a working Signal left on a Ticket', () => {
 			{
 				adapters: fromPartial<Adapters>({ tracker: t }),
 				me: 'ann',
-				person: {} as PersonConfig
+				person: fromPartial<PersonConfig>({})
 			},
-			{} as CheckOptions
+			fromPartial<CheckOptions>({})
 		);
 
 	it('warns, without failing, about a Ticket with working whose Feature has none', async () => {
@@ -401,7 +401,7 @@ describe('nightjar doctor over a working Signal left on a Ticket', () => {
 
 describe('nightjar doctor over publish', () => {
 	const run = (adapters: Adapters, config: Config) =>
-		publishCheck.run({ adapters, loaded: { config, rules: null } }, {} as CheckOptions);
+		publishCheck.run({ adapters, loaded: { config, rules: null } }, fromPartial<CheckOptions>({}));
 
 	it('says nothing with publish off, or a Code host that can publish', async () => {
 		expect(await doctor()).toBe(0);
@@ -617,7 +617,8 @@ describe('nightjar doctor over Sources', () => {
 
 	it('refuses a Source whose secretEnv variable is unset or empty, and names it', async () => {
 		withSources();
-		for (const env of [{} as Record<string, string>, { SENTRY_HOOK_SECRET: '' }]) {
+		const envs: Record<string, string>[] = [{}, { SENTRY_HOOK_SECRET: '' }];
+		for (const env of envs) {
 			err = [];
 			expect(await start({ env })).toBe(2);
 			expect(err.join('\n')).toMatch(/FAIL {2}Source sentry: SENTRY_HOOK_SECRET is not set/);
@@ -784,9 +785,8 @@ describe('nightjar doctor over Workflows', () => {
 			failFast: true,
 			gh: github.gh
 		});
-		expect(checked.ready?.workflowProblems).toEqual({
-			'design-review': expect.stringContaining('/design-critic') as string
-		});
+		const critic: unknown = expect.stringContaining('/design-critic');
+		expect(checked.ready?.workflowProblems).toEqual({ 'design-review': critic });
 		expect(
 			checked.lines.filter((l) => l.status === 'fail').every((l) => l.only !== undefined)
 		).toBe(true);
@@ -1026,7 +1026,10 @@ describe('the sandbox every Session runs in', () => {
 
 describe('nightjar doctor over the Conflict fix pass', () => {
 	const run = (adapters: Adapters, config: Config) =>
-		conflictsCheck.run({ adapters, loaded: { config, rules: null } }, {} as CheckOptions);
+		conflictsCheck.run(
+			{ adapters, loaded: { config, rules: null } },
+			fromPartial<CheckOptions>({})
+		);
 	const on = () => {
 		m = machine();
 		m.writeConfig({ ...GITHUB, conflicts: { enabled: true } });

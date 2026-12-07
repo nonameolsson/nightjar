@@ -144,8 +144,8 @@ describe('AzureReposCodeHost', () => {
 			() => Promise.resolve(refused)
 		);
 		const fault = await never.push('/w', 'factory/1-a').catch((e: unknown) => e);
-		expect(fault).toBeInstanceOf(AzureDevOpsFailure);
-		expect((fault as Error).message).toBe(
+		if (!(fault instanceof AzureDevOpsFailure)) throw fault;
+		expect(fault.message).toBe(
 			'git could not push factory/1-a to Azure Repos: fatal: Authentication failed for https://dev.azure.com/contoso/Fabrikam/_git/app/'
 		);
 	});

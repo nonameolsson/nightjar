@@ -63,6 +63,6 @@ describe('MORPH_SCRIPT', () => {
 		const context: Record<string, unknown> = {};
 		new Script(MORPH_SCRIPT.source).runInNewContext(context);
 		expect(Object.keys(context)).toEqual(['Idiomorph']);
-		expect(typeof (context['Idiomorph'] as { morph: unknown }).morph).toBe('function');
+		expect(context).toHaveProperty(['Idiomorph', 'morph'], expect.any(Function));
 	});
 });

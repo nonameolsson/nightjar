@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
 	buildFeature,
 	conflictFixLimits,
@@ -746,7 +747,10 @@ describe('the test repo', () => {
 		const started = readFileSync(trace, 'utf8')
 			.split('\n')
 			.filter(Boolean)
-			.map((line) => (JSON.parse(line) as { event: string; argv?: string[] }).argv ?? []);
+			.map(
+				(line) =>
+					z.object({ argv: z.array(z.string()).optional() }).parse(JSON.parse(line)).argv ?? []
+			);
 		expect(started.filter((argv) => argv.includes('maintenance'))).toEqual([]);
 	});
 });
@@ -918,10 +922,8 @@ describe('a Feature whose pull request a person merged', () => {
 	it('builds as before over a Code host that cannot say which of its pull requests merged', async () => {
 		const world = makeWorld();
 		await mergedFirst(world);
-		const host: CodeHost = Object.assign(Object.create(world.host) as FakeCodeHost, {
-			mergedPulls: undefined
-		});
-		await buildFeature({ ...deps(world), codeHost: host }, setup(world), '1');
+		Reflect.deleteProperty(world.host, 'mergedPulls');
+		await buildFeature(deps(world), setup(world), '1');
 
 		expect(subjects(world).slice(0, 2)).toEqual([
 			'Use it in marks (#3)',
@@ -1900,7 +1902,7 @@ describe('buildFeature', () => {
 
 		it('opens a draft as before over a Code host without the method', async () => {
 			const world = makeWorld();
-			delete (world.host as { conflicts?: unknown }).conflicts;
+			Reflect.deleteProperty(world.host, 'conflicts');
 			const got = await buildFeature(deps(world), setup(world), '1');
 			expect(got).toMatchObject({ kind: 'pull' });
 			expect(world.host.pulls[0]?.body).not.toContain('Conflicts with');

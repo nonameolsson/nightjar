@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NightjarDraft } from './code-host.js';
 import type { Config } from './config.js';
@@ -11,13 +12,15 @@ import { recordRepo } from './repo-record.js';
 import { acrossRepos, disagreement, runLedgers, type RepoWork } from './repos.js';
 import type { Entry } from './spend.js';
 
+// the Home repo's Tracker, as its own type so a case can change one field of it
+const BOARDS: Extract<NonNullable<Config['tracker']>, { type: 'azure-devops' }> = {
+	type: 'azure-devops',
+	organization: 'contoso',
+	project: 'Fabrikam',
+	featureType: 'Product Backlog Item'
+};
 const HOME: Config = {
-	tracker: {
-		type: 'azure-devops',
-		organization: 'contoso',
-		project: 'Fabrikam',
-		featureType: 'Product Backlog Item'
-	},
+	tracker: BOARDS,
 	codeHost: { type: 'azure-devops', organization: 'contoso', project: 'Fabrikam', repo: 'app' },
 	check: 'make check',
 	allowedCommands: [],
@@ -39,17 +42,17 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 	it.each([
 		[
 			'another Tracker',
-			other({ tracker: { type: 'github' } as Config['tracker'] }),
+			other({ tracker: fromPartial<Config['tracker']>({ type: 'github' }) }),
 			"its factory.json names the Tracker `github`, and the Home repo's names `azure-devops`"
 		],
 		[
 			'another organization',
-			other({ tracker: { ...HOME.tracker, organization: 'adatum' } as Config['tracker'] }),
+			other({ tracker: { ...BOARDS, organization: 'adatum' } }),
 			"its factory.json names the organization `adatum`, and the Home repo's names `contoso`"
 		],
 		[
 			'another project',
-			other({ tracker: { ...HOME.tracker, project: 'Tailspin' } as Config['tracker'] }),
+			other({ tracker: { ...BOARDS, project: 'Tailspin' } }),
 			"its factory.json names the project `Tailspin`, and the Home repo's names `Fabrikam`"
 		],
 		[
@@ -59,7 +62,7 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 		],
 		[
 			'another featureType',
-			other({ tracker: { ...HOME.tracker, featureType: 'Epic' } as Config['tracker'] }),
+			other({ tracker: { ...BOARDS, featureType: 'Epic' } }),
 			"its factory.json names the featureType `Epic`, and the Home repo's names `Product Backlog Item`"
 		],
 		[
@@ -79,7 +82,7 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 	it('agrees on a featureType and trusted logins named in another case, and logins in another order', () => {
 		const home: Config = { ...HOME, trusted: ['ann@contoso.com', 'bea@contoso.com'] };
 		const own = other({
-			tracker: { ...HOME.tracker, featureType: 'product backlog item' } as Config['tracker'],
+			tracker: { ...BOARDS, featureType: 'product backlog item' },
 			trusted: ['BEA@contoso.com', 'ann@contoso.com']
 		});
 		expect(disagreement(home, own, NAME)).toBeNull();
@@ -169,8 +172,9 @@ describe('the ledgers of every repo a run builds in', () => {
 });
 
 describe('a pass over the drafts of every repo', () => {
-	const draft = (id: number) => ({ pull: { id, url: `u/${String(id)}` } }) as NightjarDraft;
-	const work = (root: string) => ({ root }) as RepoWork;
+	const draft = (id: number) =>
+		fromPartial<NightjarDraft>({ pull: { id, url: `u/${String(id)}` } });
+	const work = (root: string) => fromPartial<RepoWork>({ root });
 
 	it('lists each repo’s drafts that its pass keeps, and gives back the pass of the repo a draft is in', async () => {
 		const passes = new Map([
