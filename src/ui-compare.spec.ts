@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ledgerPath, readEntries, record } from './ledger.js';
 import { readSession } from './logbook-reader.js';
+import { sessionPassages } from './passages.js';
 import { triesOf } from './session-compare.js';
 import { comparePage, sessionPage } from './ui.js';
-import { compareHtml } from './ui-compare.js';
+import { compareHtml, compareTimeline } from './ui-compare.js';
 import { NO_LINKS } from './ui-links.js';
 
 let root: string;
@@ -171,5 +172,18 @@ describe('comparing Sessions on their page', () => {
 			{ session: session('try-2'), live: false }
 		]);
 		expect(sides(page)[0]).toContain('The Transcript has nothing to show yet.');
+	});
+
+	it("escapes the Session's id in each side's links and heading ids", () => {
+		const view = session('try-1');
+		const timeline = compareTimeline(
+			sessionPassages(view.transcript, { env: {}, check: [] }),
+			view.runs,
+			'try"<1'
+		);
+		expect(timeline).toContain('<a href="/sessions/try&#34;&#60;1#passage-1">');
+		expect(timeline).toContain('<a href="/sessions/try&#34;&#60;1#call-1">');
+		expect(timeline).toContain('<h3 id="try&#34;&#60;1-resume-1">');
+		expect(timeline).not.toContain('try"<1');
 	});
 });

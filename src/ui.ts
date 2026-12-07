@@ -2961,10 +2961,9 @@ function sessionHead(
 		runs = html`${running === null ? '' : runningRun(running, links)}<p class="empty">Its outcome and cost are recorded once it ends.</p>`;
 	} else runs = html`<p class="empty">No outcome or cost was recorded for this Session.</p>`;
 	const state = live ? html` <span class="state" role="status">running</span>` : '';
-	// the header's parts below are markup their own modules build with escapeHtml
-	const sits = where === null ? '' : trusted(whereHtml(where, links));
+	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
-	const act = feature === null ? '' : trusted(sessionActionsHtml(feature, actions));
+	const act = feature === null ? '' : sessionActionsHtml(feature, actions);
 	return html`<header><${heading}>Session</${heading}> <span>${escape(session.id)}</span>${state}</header>${act}${runs}${sits}`;
 }
 
@@ -2985,12 +2984,7 @@ const sessionView = (
 	passages: PassagesOptions,
 	book: readonly LogbookEntry[]
 ): Html =>
-	// markup src/ui-session-context.ts and src/ui-transcript.ts build with escapeHtml
-	trusted(
-		contextHtml(sessionContext(session.transcript, passages.env)) +
-			transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id) +
-			resultsHtml(sessionResults(book, session.id, passages.env))
-	);
+	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(sessionPassages(session.transcript, passages), session.runs, session.id)}${resultsHtml(sessionResults(book, session.id, passages.env))}`;
 
 // Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
 const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
@@ -3009,11 +3003,11 @@ export function sessionPage(
 		actions
 	}: SessionPageOptions = {}
 ): Html {
-	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${trusted(compareHtml(session.id, tries))}`;
+	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${compareHtml(session.id, tries)}`;
 	const head = sessionHead(session, links, live, where, passages.env, 'h1', actions);
 	const view = sessionView(session, passages, book);
 	// a page that can write carries the place a press's result shows and the script that posts it
-	const said = actions === undefined ? '' : trusted(SESSION_ACTION_RESULT);
+	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
 	const title = `nightjar: Session ${session.id}`;
 	if (!live)
@@ -3049,7 +3043,7 @@ export function comparePage(
 	const [first, second] = sides;
 	const href = (id: string) => escape(`/sessions/${encodeURIComponent(id)}`);
 	const side = ({ session, live, where = null }: CompareSide) =>
-		html`<section class="cmp-side" aria-label="Session ${escape(session.id)}"><div class="cmp-head">${sessionHead(session, links, live, where, passages.env, 'h2')}</div><p class="more"><a class="open" href="${href(session.id)}">Open this Session on its own</a></p><div class="cmp-scroll" role="region" aria-label="Transcript of Session ${escape(session.id)}" tabindex="0">${trusted(compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id))}</div></section>`;
+		html`<section class="cmp-side" aria-label="Session ${escape(session.id)}"><div class="cmp-head">${sessionHead(session, links, live, where, passages.env, 'h2')}</div><p class="more"><a class="open" href="${href(session.id)}">Open this Session on its own</a></p><div class="cmp-scroll" role="region" aria-label="Transcript of Session ${escape(session.id)}" tabindex="0">${compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id)}</div></section>`;
 	const running =
 		first.live || second.live
 			? html`<p class="empty">A running Session is shown as it stood when the page was drawn: reload to see more.</p>`
