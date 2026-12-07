@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { machine, type Machine } from './fakes/machine.js';
 
 const PACKAGE = join(import.meta.dirname, '..');
@@ -652,13 +653,23 @@ describe('nightjar survey', () => {
 		return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 	};
 
+	// the fields of a ledger line these tests read
+	const LEDGER_LINE = z.object({
+		step: z.string(),
+		feature: z.string(),
+		costUsd: z.number(),
+		outcome: z.string()
+	});
+
 	const lastLine = (root: string) =>
-		JSON.parse(
-			readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
-				.trim()
-				.split('\n')
-				.at(-1) ?? ''
-		) as Record<string, unknown>;
+		LEDGER_LINE.parse(
+			JSON.parse(
+				readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+					.trim()
+					.split('\n')
+					.at(-1) ?? ''
+			)
+		);
 
 	it('measures the repo, reads it in one read-only Session and writes a Feature file that nightjar create accepts', () => {
 		const { root, nightjar, sessions, calls } = world();

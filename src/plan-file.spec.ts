@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FakeTracker } from './fakes/tracker.js';
 import { planFile, planLedgerLine, writePlan, type PlanDeps } from './plan-file.js';
 
-const NOW = new Date('2026-11-26T12:00:00Z');
+// Local noon, so the plan's local date is the 26th in any time zone.
+const NOW = new Date(2026, 10, 26, 12);
 
 let root: string;
 beforeEach(() => {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SurveyOutcome, SurveyRequest } from './coding-agent.js';
+import { defined } from './fakes/defined.js';
 import { readFeatureFile } from './feature-file.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
@@ -14,7 +15,8 @@ import { runSurvey, surveyPath, type SurveyDeps } from './survey.js';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const NOW = new Date('2026-11-26T12:00:00Z');
+// Local noon, so the plan's local date is the 26th in any time zone.
+const NOW = new Date(2026, 10, 26, 12);
 const PLAN = join('.factory', 'plans', 'survey-2026-11-26.md');
 
 let repo: string;
@@ -151,7 +153,8 @@ describe('nightjar survey', () => {
 		const { run, asked, said } = survey();
 		await run();
 		expect(asked).toHaveLength(1);
-		expect(asked[0]).toMatchObject({
+		const req = defined(asked[0], 'request');
+		expect(req).toMatchObject({
 			kind: 'survey',
 			sessionId: 's-survey',
 			folder: repo,
@@ -159,11 +162,9 @@ describe('nightjar survey', () => {
 			minutes: 10,
 			path: null
 		});
-		expect(asked[0]?.measures).toContain(
-			'Measured from git over the whole repo: 4 tracked text files'
-		);
-		expect(asked[0]?.measures).toContain('`src/ui/page.ts`');
-		expect(asked[0]?.measures).toContain('`lib/tool.py`');
+		expect(req.measures).toContain('Measured from git over the whole repo: 4 tracked text files');
+		expect(req.measures).toContain('`src/ui/page.ts`');
+		expect(req.measures).toContain('`lib/tool.py`');
 		expect(said[0]).toBe(
 			'measured 4 tracked text files of the repo from git; reading them, the code and its decisions in one read-only Session, at most $3.00 and 10 minutes'
 		);
@@ -172,9 +173,10 @@ describe('nightjar survey', () => {
 	it('narrows the measures to its PATH', async () => {
 		const { run, asked } = survey(proposed, { path: 'src' });
 		await run();
-		expect(asked[0]?.path).toBe('src');
-		expect(asked[0]?.measures).toContain('Measured from git over `src`: 2 tracked text files');
-		expect(asked[0]?.measures).not.toContain('`lib/tool.py`');
+		const req = defined(asked[0], 'request');
+		expect(req.path).toBe('src');
+		expect(req.measures).toContain('Measured from git over `src`: 2 tracked text files');
+		expect(req.measures).not.toContain('`lib/tool.py`');
 	});
 
 	it('writes the Feature file under .factory/plans, which nightjar create reads, and records its cost', async () => {
@@ -218,7 +220,7 @@ describe('nightjar survey', () => {
 	it('gets what is left of the day when that is under $3', async () => {
 		const { run, asked } = survey(proposed, {}, [spentToday(48)]);
 		await run();
-		expect(asked[0]?.budgetUsd).toBe(2);
+		expect(defined(asked[0], 'request').budgetUsd).toBe(2);
 	});
 
 	it('starts no Session once the day has reached its limit', async () => {
@@ -252,7 +254,7 @@ describe('nightjar survey', () => {
 			signals: [],
 			assignees: []
 		});
-		expect(tracker.items.get('2')?.signals).toEqual(['ready']);
+		expect(defined(tracker.items.get('2'), 'Ticket #2').signals).toEqual(['ready']);
 		expect(said).toContain(
 			'#1 carries no Signal: assign it to yourself and give it the Go (factory-go) to build it.'
 		);

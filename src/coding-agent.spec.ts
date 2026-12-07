@@ -24,6 +24,7 @@ import {
 	type SessionResult,
 	type Settled
 } from './session.js';
+import { defined } from './fakes/defined.js';
 import { pauseWords } from './limit.js';
 import {
 	AXIS_NAMES,
@@ -1396,24 +1397,24 @@ describe('the Survey', () => {
 	it("starts a new Session in the main checkout that only reads, on the review's tools and settings", async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent({ ...SETUP, plugins: ['plugins/x'] }, session).survey(surveyRequest());
-		const req = sent[0];
-		expect(req?.cwd).toBe('/repo');
-		expect(req?.sessionId).toBe('s-19');
-		expect(req?.resume).toBeUndefined();
-		expect(req?.tools).toEqual(REVIEW_TOOLS);
-		expect(req?.settings).toEqual(reviewSettings());
+		const req = defined(sent[0], 'request');
+		expect(req.cwd).toBe('/repo');
+		expect(req.sessionId).toBe('s-19');
+		expect(req.resume).toBeUndefined();
+		expect(req.tools).toEqual(REVIEW_TOOLS);
+		expect(req.settings).toEqual(reviewSettings());
 		expect(permissions(req).deny).toEqual(expect.arrayContaining(['Edit', 'Write']));
-		expect(req?.schema).toEqual(SURVEY_SCHEMA);
-		expect(req?.budgetUsd).toBe(3);
-		expect(req?.minutes).toBe(10);
-		expect(req?.plugins).toEqual([]);
-		expect(req?.log).toBe('/repo/.factory/logs/s-19.jsonl');
+		expect(req.schema).toEqual(SURVEY_SCHEMA);
+		expect(req.budgetUsd).toBe(3);
+		expect(req.minutes).toBe(10);
+		expect(req.plugins).toEqual([]);
+		expect(req.log).toBe('/repo/.factory/logs/s-19.jsonl');
 	});
 
 	it('hands it the measures and asks for one behaviour-preserving refactor, the rest ranked', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).survey(surveyRequest());
-		const prompt = sent[0]?.prompt ?? '';
+		const { prompt } = defined(sent[0], 'request');
 		expect(prompt).toContain(`# The measures\n\n${MEASURES}`);
 		expect(prompt).toContain('change no file, and run nothing but git status, diff, log and show');
 		expect(prompt).toContain('`CODING_STANDARDS.md`, and `CLAUDE.md` or `AGENTS.md`');
@@ -1445,7 +1446,7 @@ describe('the Survey', () => {
 	it('keeps to the PATH it was given', async () => {
 		const { sent, session } = fakeSession(done({}));
 		await codingAgent(SETUP, session).survey(surveyRequest({ path: 'src/ui' }));
-		expect(sent[0]?.prompt).toContain('This Survey looks at `src/ui` only');
+		expect(defined(sent[0], 'request').prompt).toContain('This Survey looks at `src/ui` only');
 	});
 
 	it('reads a proposed Feature file, and an answer that proposes nothing', async () => {
@@ -1470,8 +1471,9 @@ describe('the Survey', () => {
 		const defaults = { model: 'haiku', effort: 'low' };
 		await codingAgent({ ...SETUP, defaults }, session).survey(surveyRequest());
 		await codingAgent({ ...SETUP, defaults, effort: 'max' }, session).survey(surveyRequest());
-		expect([sent[0]?.model, sent[0]?.effort]).toEqual(['haiku', 'low']);
-		expect([sent[1]?.model, sent[1]?.effort]).toEqual(['haiku', 'max']);
+		const [first, second] = [defined(sent[0], 'request'), defined(sent[1], 'request')];
+		expect([first.model, first.effort]).toEqual(['haiku', 'low']);
+		expect([second.model, second.effort]).toEqual(['haiku', 'max']);
 	});
 });
 
