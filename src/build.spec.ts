@@ -6741,10 +6741,61 @@ describe('a Feedback round on the draft pull request', () => {
 					end: 'answered',
 					commit: 'c0ffee3',
 					answered: [line],
+					feedback: [{ id: line, author: 'ann', text: 'Name it escapeHtml.' }],
 					left: [{ id: talk, why: 'Which API is a decision for a person.' }],
 					session: req?.sessionId
 				}
 			]);
+		});
+
+		it('keeps the text of an answered comment and an answered review, each cut to 500 characters, and none of a piece it left', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const comment = lineComment(world, pull, { body: 'x'.repeat(600) });
+			const review = world.host.give(pull, {
+				kind: 'review',
+				author: 'bob',
+				trusted: true,
+				body: 'Prefer the shared helper.'
+			});
+			const left = world.host.give(pull, {
+				kind: 'comment',
+				author: 'ann',
+				trusted: true,
+				body: 'Use the other API.'
+			});
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: comment, answered: true, note: 'Done.' },
+					{ id: review, answered: true, note: 'Used it.' },
+					{ id: left, answered: false, note: 'A decision for a person.' }
+				]
+			});
+
+			await again();
+			const [entry] = loggedOf(world, 'feedbackRound');
+			expect(entry).toMatchObject({
+				answered: [comment, review],
+				feedback: [
+					{ id: comment, author: 'ann', text: 'x'.repeat(500) },
+					{ id: review, author: 'bob', text: 'Prefer the shared helper.' }
+				],
+				left: [{ id: left, why: 'A decision for a person.' }]
+			});
+			expect(JSON.stringify(entry)).not.toContain('Use the other API.');
+		});
+
+		it('keeps no text for a round that failed', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			world.checkOk = false;
+
+			await again();
+			const [entry] = loggedOf(world, 'feedbackRound');
+			expect(entry).toMatchObject({ end: 'thrownAway', answered: [] });
+			expect(entry).not.toHaveProperty('feedback');
 		});
 
 		it('leaves out the untrusted Feedback the Coding agent never saw', async () => {

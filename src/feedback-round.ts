@@ -75,6 +75,9 @@ export interface FeedbackRoundContext {
 
 const NONE: FeedbackRoundEnd = { kind: 'none' };
 
+// The most characters of an answered piece of Feedback its round's Logbook entry keeps.
+export const FEEDBACK_TEXT_CHARS = 500;
+
 // The trusted feedback on the pull request that no Factory-Feedback trailer on the branch names.
 async function unanswered(
 	codeHost: CodeHost,
@@ -145,6 +148,16 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 			...(o.commit === undefined ? {} : { commit: o.commit }),
 			...(o.why === undefined ? {} : { why: o.why }),
 			answered: (o.answered ?? []).map((f) => f.id),
+			// only a round that landed keeps the text; a failed one keeps nothing new
+			...(end === 'answered' && o.answered !== undefined && o.answered.length > 0
+				? {
+						feedback: o.answered.map((f) => ({
+							id: f.id,
+							author: f.author,
+							text: f.body.slice(0, FEEDBACK_TEXT_CHARS)
+						}))
+					}
+				: {}),
 			left: o.left.map((u) => ({ id: u.feedback.id, why: u.why })),
 			session: got.sessionId
 		});

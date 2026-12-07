@@ -196,6 +196,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// why the round was thrown away, paused or stopped
 		why: z.string().optional(),
 		answered: z.array(z.string()),
+		// what each answered piece said, so a person and the Retro can read it after the pull request is gone: its id, author and text cut to 500 characters; left out of an entry logged before it was kept, and of a round that answered nothing
+		feedback: z
+			.array(z.object({ id: z.string(), author: z.string(), text: z.string() }))
+			.optional(),
 		left: z.array(z.object({ id: z.string(), why: z.string() }))
 	}),
 	// a Pull-check fix round `round` of `rounds` on the draft pull request, started by the Pull checks `failing`; `why` is what stopped it short of a push, for `diverged` where its fix was set aside because a person pushed first, or for `faulted` the fault its push failed on

@@ -222,6 +222,31 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([standards, old]);
 	});
 
+	it("reads a Feedback round's entry with the text of what it answered, and one written before it kept any", () => {
+		const root = join(dir, 'app');
+		const old = {
+			at: at(1),
+			feature: '1',
+			kind: 'feedbackRound',
+			end: 'answered',
+			commit: 'c0ffee3',
+			answered: ['comment:1'],
+			left: [],
+			session: 'session-4'
+		};
+		const kept: LogbookEntry = {
+			...old,
+			at: at(2),
+			kind: 'feedbackRound',
+			end: 'answered',
+			feedback: [{ id: 'comment:1', author: 'ann', text: 'Name it escapeHtml.' }]
+		};
+		const logbook = fileLogbook(root);
+		logbook.write(kept);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([kept, old]);
+	});
+
 	it("reads a Preflight's entry with its questions or reason, and one written before it kept them", () => {
 		const root = join(dir, 'app');
 		const old = { at: at(1), feature: '1', kind: 'preflight', answer: 'questions' };
