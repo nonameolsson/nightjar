@@ -1017,6 +1017,16 @@ describe('the ledger and the models', () => {
 		const named = building.filter((d) => d.step === 'step').map((d) => d.stepName);
 		expect(named).toContain('lint');
 		expect(named).toContain('critique');
+		// its Logbook keeps the Steps, for the Logbook page once the build is over
+		expect(world.logbook.all().filter((e) => e.kind === 'buildStarted')).toMatchObject([
+			{
+				workflow: 'w',
+				steps: [
+					{ name: 'lint', point: 'afterEachTicket' },
+					{ name: 'critique', point: 'afterAllTickets' }
+				]
+			}
+		]);
 	});
 
 	it('shows no Workflow on a Feature that has none', async () => {

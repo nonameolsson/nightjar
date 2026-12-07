@@ -70,7 +70,13 @@ import {
 	type Completed,
 	type FactoryView
 } from './status-reader.js';
-import { stepStands, type StepEnded } from './step-standing.js';
+import {
+	standsAt,
+	stepStands,
+	workflowRanIn,
+	type StepEnded,
+	type StepStands
+} from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
 	Doing,
@@ -80,7 +86,8 @@ import type {
 	TicketCounts,
 	TicketProgress,
 	WaitingItem,
-	WaitingOnYou
+	WaitingOnYou,
+	WorkflowShown
 } from './status-shape.js';
 import { buildOfSession, featureStart, readStatus, statusPath } from './status.js';
 import { DEFAULT_WINDOW, WINDOW_DAYS } from './measures-window.js';
@@ -1746,9 +1753,12 @@ const POINT_SAID = {
 	afterAllTickets: 'after all Tickets'
 } as const;
 
-// The Feature's Workflow in the drawer's Building now, under its Tickets: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
-function workflowList(doing: Building, ended: readonly StepEnded[], head = true): Html {
-	const workflow = doing.workflow;
+// The Feature's Workflow in the drawer's Building now, under its Tickets, and on the Logbook page's side card: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
+function workflowList(
+	workflow: WorkflowShown | undefined,
+	stands: (step: WorkflowShown['steps'][number]) => StepStands,
+	head = true
+): Html {
 	if (workflow === undefined) return html``;
 	const order = [
 		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
@@ -1756,8 +1766,8 @@ function workflowList(doing: Building, ended: readonly StepEnded[], head = true)
 	];
 	const items = joinHtml(
 		order.map((s) => {
-			const stands = stepStands(s, doing, ended);
-			return html`<li class="wf-${stands.state}">${stateIcon(stands.state)}${escape(s.name)} <small>${POINT_SAID[s.point]} · ${escape(stands.said)}</small></li>`;
+			const stand = stands(s);
+			return html`<li class="wf-${stand.state}">${stateIcon(stand.state)}${escape(s.name)} <small>${POINT_SAID[s.point]} · ${escape(stand.said)}</small></li>`;
 		})
 	);
 	const list =
@@ -1807,7 +1817,7 @@ function detail(card: BuildingCard, links: Links): Html {
 		html`<aside class="detail" aria-label="Building now"><p class="dk"><i></i>Building now</p>`,
 		html`<h3>${feature(card, links)}</h3><p class="sub">${finishingText(card.finishing)}${stepLine(doing)}</p>`,
 		steps === '' ? html`` : html`<p class="dlist">Tickets</p><ol class="steps">${steps}</ol>`,
-		workflowList(doing, card.stepsEnded ?? []),
+		workflowList(doing.workflow, (s) => stepStands(s, doing, card.stepsEnded ?? [])),
 		html`<div class="meters"><div><small>Elapsed</small><b><time data-since="${escape(featureStart(doing))}"></time></b></div><div><small>Cost</small><b>${escape(dollars(card.costUsd))}</b></div></div>`,
 		costFold(card.cost, foldKey('now', doing.feature, featureStart(doing)), SPLIT_SUMMARY),
 		tail === '' ? html`` : html`<pre>${tail}</pre>`,
@@ -3518,10 +3528,20 @@ export function logbookMain(
 			book,
 			stampHtml,
 			doing !== null,
-			doing === null ? '' : workflowList(doing, stepsEndedOf(view, book.feature), false)
+			sideSteps(book, doing, stepsEndedOf(view, book.feature))
 		)}</div>`,
 		html`</div>`
 	]);
+}
+
+// The Logbook side card's Steps: while the Feature builds, how each of its Workflow's Steps stands now; once it is over, how each stood when its last build ended
+function sideSteps(book: LogbookView, doing: Building | null, ended: readonly StepEnded[]): Html {
+	if (doing !== null)
+		return workflowList(doing.workflow, (s) => stepStands(s, doing, ended), false);
+	const ran = workflowRanIn(book.items.flatMap((i) => (i.kind === 'decision' ? [i.entry] : [])));
+	return ran === null
+		? html``
+		: workflowList(ran.workflow, (s) => standsAt(s, ran.at, ran.ended), false);
 }
 
 // A Logbook's Sessions and their cost. While the Feature builds, its running Session has no ledger line yet: it counts as running, and its cost waits for its end, as the live part says.
