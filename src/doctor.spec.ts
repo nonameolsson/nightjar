@@ -459,7 +459,7 @@ describe('nightjar doctor over the globs of a tests entry', () => {
 		expect(await over([{ files: ['src/**/*.sepc.ts'], run: 'vitest run {files}' }])).toBe(0);
 		expect(warned()).toHaveLength(1);
 		expect(warned()[0]).toContain('"src/**/*.sepc.ts"');
-		expect(warned()[0]).toContain('vitest run {files}');
+		expect(warned()[0]).toContain('tests entry 1 (run "vitest run {files}"): files');
 	});
 
 	it('warns on a support glob that matches nothing', async () => {

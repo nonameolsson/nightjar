@@ -437,7 +437,7 @@ export const testsCheck = check({
 				lines.push({
 					name: 'tests',
 					status: 'warn',
-					detail: `tests entry ${String(index + 1)}(run "${entry.run}"): ${key} ${missing.map((glob) => `"${glob}"`).join(', ')} match${missing.length === 1 ? 'es' : ''} no file in the checkout, so Proof may never run its tests.`,
+					detail: `tests entry ${String(index + 1)} (run "${entry.run}"): ${key} ${missing.map((glob) => `"${glob}"`).join(', ')} match${missing.length === 1 ? 'es' : ''} no file in the checkout, so Proof may never run its tests.`,
 					summary: null
 				});
 			}
