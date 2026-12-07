@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildCost } from './build-cost.js';
 import { memorySpend } from './fakes/spend.js';
 import {
 	heldSession,
@@ -12,6 +13,7 @@ import {
 	type SessionRequest,
 	type SessionResult
 } from './session.js';
+import { sessionFactsOf } from './spend.js';
 
 const init = (apiKeySource = 'none') => ({ type: 'system', subtype: 'init', apiKeySource });
 const result = (over: Record<string, unknown> = {}) => ({
@@ -22,6 +24,45 @@ const result = (over: Record<string, unknown> = {}) => ({
 	structured_output: { outcome: 'built' },
 	...over
 });
+
+// What Claude Code 2.1.337 reported for one Session run three times: on haiku, resumed on sonnet, and resumed again.
+// A resumed run's `total_cost_usd` and `modelUsage` are the whole Session's so far; `model_usage_since_last_result` is the run's own.
+const used = (costUSD: number, outputTokens: number) => ({
+	inputTokens: 2,
+	outputTokens,
+	cacheReadInputTokens: 100,
+	cacheCreationInputTokens: 50,
+	costUSD
+});
+const HAIKU = 'claude-haiku-5-5';
+const SONNET = 'claude-sonnet-5-5';
+const runs = [
+	{
+		total_cost_usd: 0.00242,
+		modelUsage: { [HAIKU]: used(0.00242, 5) },
+		model_usage_since_last_result: { [HAIKU]: used(0.00242, 5) }
+	},
+	{
+		total_cost_usd: 0.05087,
+		modelUsage: { [HAIKU]: used(0.00242, 5), [SONNET]: used(0.04845, 40) },
+		model_usage_since_last_result: { [SONNET]: used(0.04845, 40) }
+	},
+	{
+		total_cost_usd: 0.05387,
+		modelUsage: {
+			[HAIKU]: used(0.00242, 5),
+			[SONNET]: {
+				...used(0.05145, 46),
+				inputTokens: 4,
+				cacheReadInputTokens: 200,
+				cacheCreationInputTokens: 100
+			}
+		},
+		model_usage_since_last_result: { [SONNET]: used(0.003, 6) }
+	}
+] as const;
+// a run's result line as a Claude Code too old to give `model_usage_since_last_result` writes it
+const withoutSince = ({ model_usage_since_last_result: _, ...line }: (typeof runs)[number]) => line;
 
 describe('settle', () => {
 	it('answers with the structured output and the cost', () => {
@@ -277,6 +318,82 @@ describe('settle', () => {
 			failure: 'lasting'
 		});
 	});
+
+	it("counts only a resumed Session's own run, by what Claude Code says it used since the last result", () => {
+		const before = { costUsd: 0.00242, models: [] };
+		expect(settle(result(runs[1]), false, before)).toEqual({
+			kind: 'done',
+			costUsd: 0.04845,
+			models: [
+				{
+					model: SONNET,
+					inputTokens: 2,
+					outputTokens: 40,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.04845
+				}
+			],
+			output: { outcome: 'built' }
+		});
+	});
+
+	it('takes what the Session had spent before off a resumed run that says nothing of its own use', () => {
+		const before = {
+			costUsd: 0.05087,
+			models: [
+				{
+					model: HAIKU,
+					inputTokens: 2,
+					outputTokens: 5,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.00242
+				},
+				{
+					model: SONNET,
+					inputTokens: 2,
+					outputTokens: 40,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.04845
+				}
+			]
+		};
+		// haiku did nothing this run, so only sonnet is named
+		expect(settle(result(withoutSince(runs[2])), false, before)).toEqual({
+			kind: 'done',
+			costUsd: 0.003,
+			models: [
+				{
+					model: SONNET,
+					inputTokens: 2,
+					outputTokens: 6,
+					cacheReadTokens: 100,
+					cacheWriteTokens: 50,
+					costUsd: 0.003
+				}
+			],
+			output: { outcome: 'built' }
+		});
+	});
+
+	it("takes a resumed run's total as its own when it is below what the Session had spent before", () => {
+		const before = { costUsd: 2, models: [] };
+		expect(settle(result({ total_cost_usd: 0.5 }), false, before)).toMatchObject({
+			kind: 'done',
+			costUsd: 0.5
+		});
+	});
+
+	it('counts only its own run in a resumed Session that stopped at its budget', () => {
+		const line = result({ ...withoutSince(runs[1]), subtype: 'error_max_budget_usd' });
+		expect(settle(line, false, { costUsd: 0.00242, models: [] })).toMatchObject({
+			kind: 'stopped',
+			costUsd: 0.04845,
+			failure: 'budget'
+		});
+	});
 });
 
 const request = (over: Partial<SessionRequest> = {}): SessionRequest => ({
@@ -356,6 +473,44 @@ describe('runSession', () => {
 		});
 		expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2);
 	});
+
+	// Claude Code reports a resumed Session's whole cost so far in its result line; the ledger must hold each dollar once.
+	it.each([
+		['says what each run used since the last result', (run: (typeof runs)[number]) => run],
+		['says only what the whole Session used', withoutSince]
+	])(
+		'records each dollar of a Session it resumes twice once, when Claude Code %s',
+		async (_, line) => {
+			const log = join(dir, '.factory', 'logs', 's-1.jsonl');
+			const spend = memorySpend();
+			const morning = new Date(2026, 9, 30, 8);
+			for (const [i, run] of runs.entries()) {
+				const command = fake([init(), result(line(run))]);
+				const req = request({ cwd: dir, log, ...(i === 0 ? {} : { resume: 's-1' }) });
+				const got = await runSession(req, command);
+				if (got.kind !== 'done') throw new Error(`run ${String(i + 1)} did not finish`);
+				spend.record({
+					at: morning.toISOString(),
+					repo: 'o/app',
+					feature: '1',
+					ticket: '2',
+					branch: 'factory/1-a',
+					step: i === 0 ? 'build' : 'fix',
+					session: 's-1',
+					costUsd: got.costUsd,
+					outcome: 'built',
+					...sessionFactsOf(got)
+				});
+			}
+			const cost = buildCost(spend.entries());
+			expect(spend.today(morning)).toBeCloseTo(0.05387, 10);
+			expect(cost.usd).toBeCloseTo(0.05387, 10);
+			expect(cost.models.map((m) => [m.model, m.costUsd, m.outputTokens])).toEqual([
+				[SONNET, expect.closeTo(0.05145, 10), 46],
+				[HAIKU, 0.00242, 5]
+			]);
+		}
+	);
 
 	it('runs every session with a one-hour prompt cache', async () => {
 		const path = join(dir, 'claude');

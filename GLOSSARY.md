@@ -305,7 +305,7 @@ A Build that is Building but has written no Logbook entry and no Transcript line
 _Avoid_: hung, long-running, slow, stalled
 
 **Costly**:
-A Build that is Building and whose running work has spent more than a set share of its cap, 80% unless the person sets another. The work's ended Sessions come from the ledger, and the Session still running is estimated from the token usage its Transcript reports, priced by its model, since its cost is known only once it ends. A Build can be both Stuck and Costly.
+A Build that is Building and whose running work has spent more than a set share of its cap, 80% unless the person sets another. The work's ended Sessions and rounds come from the ledger, and the run still in flight is estimated from the token usage its Transcript reports since the Transcript's last result (a Quick or fix round resumes a Session, whose earlier runs are in the ledger already), priced by its model, since its cost is known only once it ends. A Build can be both Stuck and Costly.
 _Avoid_: expensive, over budget
 
 **Logbook**:
