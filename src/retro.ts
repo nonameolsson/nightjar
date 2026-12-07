@@ -1,11 +1,13 @@
-// `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, the Review's issues and the Preflight's questions, and proposes changes to the repo's own guidance as a Feature file.
+// `nightjar retro [--create]`: one read-only Session reads the Sessions that failed or were handed back, the Review's issues, the Preflight's questions and the Corrections, and proposes changes to the repo's own guidance as a Feature file.
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
 import { LIMITS } from './build.js';
 import type { Ready } from './checks.js';
+import type { CodeHost } from './code-host.js';
 import { codingAgent, logsPath, type CodingAgent, type RetroOutcome } from './coding-agent.js';
+import { firstLine, run as git } from './git.js';
 import { makeFeature } from './create.js';
 import {
 	FeatureFileError,
@@ -15,14 +17,22 @@ import {
 } from './feature-file.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { everyLogbook, isSessionId } from './logbook-reader.js';
-import { MEASURE_DAYS } from './measures.js';
+import { MEASURE_DAYS, openedPulls, withinWindow, type PullStates } from './measures.js';
+import {
+	measuresPath,
+	PULL_STATE_DAYS,
+	readPullStates,
+	refreshPullStates
+} from './measures-cache.js';
 import type {
+	RetroCorrection,
 	RetroFailure,
 	RetroFindings,
 	RetroIssue,
 	RetroPreflight,
 	RetroRecord
 } from './prompt.js';
+import { correctionsIn } from './retro-corrections.js';
 import { preflightsIn, reviewIssuesIn } from './retro-logbook.js';
 import {
 	recordFile,
@@ -50,6 +60,8 @@ const MAX_FAILURES = 20;
 // The most Review issues the prompt lists, the newest, one line each; and the most Preflight answers, the latest, each in full. The Session finds the others in the Logbooks.
 const MAX_ISSUES = 100;
 const MAX_PREFLIGHTS = 20;
+// The most Corrections the prompt lists, the newest merged; the Session finds the others in the Logbooks.
+const MAX_CORRECTIONS = 10;
 // What of each Transcript the prompt holds: its last rendered lines (the agent's text, its Tool calls and their results), each cut to LINE_CHARS, and all cut to TAIL_CHARS.
 const TAIL_LINES = 30;
 const LINE_CHARS = 400;
@@ -148,6 +160,7 @@ interface Listed {
 	readonly failures: readonly RetroFailure[];
 	readonly issues: readonly RetroIssue[];
 	readonly preflights: readonly RetroPreflight[];
+	readonly corrections: readonly RetroCorrection[];
 }
 
 // What the Retro found, as its record holds it: each ref mapped to its full id, and each proposal's refs only those the prompt gave.
@@ -185,6 +198,14 @@ function recordOf(o: {
 			at: p.at,
 			category: label(p.ref),
 			feature: p.feature
+		})),
+		...listed.corrections.map((c) => ({
+			ref: c.ref,
+			source: 'correction' as const,
+			id: c.url,
+			at: c.mergedAt,
+			category: label(c.ref),
+			feature: c.feature
 		}))
 	];
 	const refs = new Set(evidence.map((e) => e.ref));
@@ -237,9 +258,52 @@ export interface RetroDeps {
 	readonly error: (line: string) => void;
 	// with --create: the Tracker that makes the Feature, and the Go's name, for the line that says how to build it
 	readonly create?: { readonly writer: Tracker & FeatureWriter; readonly go: string };
+	// the Code host, read for the Corrections: which of Nightjar's pull requests merged, and their commits; without `pullState`, there are none
+	readonly codeHost: Pick<CodeHost, 'pullState'>;
+	// the repo's base branch, and a fetch of it from origin, outside the sandbox, so the Session can diff a merge: null when it fetched, else why not
+	readonly baseBranch: string;
+	readonly fetchBase: () => Promise<string | null>;
 }
 
-// 0 when the Feature file is written (and made, with --create) or there is nothing to read or propose; 1 when the day's limit, the Session, its answer or the Tracker stops it.
+// What the Code host says of Nightjar's pull requests, read again now, and what the prompt should know of it: why there are no Corrections, or why some may be missing.
+async function pullStatesNow(
+	d: RetroDeps,
+	books: ReturnType<typeof everyLogbook>,
+	now: Date
+): Promise<{ readonly states: PullStates; readonly note: string | null }> {
+	const pullState = d.codeHost.pullState?.bind(d.codeHost);
+	if (pullState === undefined) {
+		return {
+			states: null,
+			note: 'None: this Code host cannot say whether a pull request merged, so the Retro reads no Corrections.'
+		};
+	}
+	const path = measuresPath(d.root);
+	// the same pull requests the Measures read, so neither drops the other's
+	const urls = withinWindow(openedPulls(d.spend.entries(), books), now, PULL_STATE_DAYS).map(
+		(p) => p.url
+	);
+	let fault: string | undefined;
+	if (urls.length > 0) {
+		try {
+			await refreshPullStates({ path, codeHost: { pullState }, urls, now, force: true });
+			// the first pull request this read failed on, if one did
+			fault = readPullStates(path)?.fault;
+		} catch (failure) {
+			fault = why(failure);
+		}
+	}
+	const cache = readPullStates(path);
+	return {
+		states: new Map(Object.entries(cache?.states ?? {})),
+		note:
+			fault === undefined
+				? null
+				: `The Code host could not be read for every pull request (${fault}), so one merged since it was last read may be missing.`
+	};
+}
+
+// 0 when the Feature file is written (and made, with --create) or there is nothing to read or propose; 1 when the day's limit, the Session, its answer or the Tracker stops it. Before the Session it reads the Code host again for the Corrections and, with any, fetches the base branch, both outside the sandbox.
 export async function runRetro(d: RetroDeps): Promise<number> {
 	const now = d.now();
 	const window = { from: now.getTime() - RETRO_DAYS * DAY_MS, to: now.getTime() };
@@ -251,9 +315,16 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		(e) => !(e.step === 'preflight' && asked.has(e.session))
 	);
 	const issues = reviewIssuesIn(books, window);
-	if (failed.length === 0 && issues.length === 0 && preflights.length === 0) {
+	const pulls = await pullStatesNow(d, books, now);
+	const corrections = correctionsIn(books, pulls.states, window);
+	if (
+		failed.length === 0 &&
+		issues.length === 0 &&
+		preflights.length === 0 &&
+		corrections.length === 0
+	) {
 		d.say(
-			`no Session failed or was handed back, no Review raised an issue and no Preflight asked a question or said out of reach in the last ${String(RETRO_DAYS)} days, so the retro has nothing to read and started no Session`
+			`no Session failed or was handed back, no Review raised an issue, no Preflight asked a question or said out of reach and no pull request of Nightjar's merged with a Correction in the last ${String(RETRO_DAYS)} days, so the retro has nothing to read and started no Session`
 		);
 		return 0;
 	}
@@ -270,6 +341,18 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		return 1;
 	}
 	const budgetUsd = Math.min(RETRO_USD, left.usd);
+	let correctionsNote = pulls.note;
+	if (corrections.length > 0) {
+		// the Session diffs each merge on the base, which only this checkout's fetch brings
+		const unfetched = await d.fetchBase();
+		if (unfetched !== null) {
+			d.say(
+				`could not fetch origin's ${d.baseBranch}, so the retro reads the merges as this checkout has them: ${unfetched}`
+			);
+			const said = `Nightjar could not fetch origin/${d.baseBranch} (${unfetched}), so a merge may be missing from this checkout.`;
+			correctionsNote = correctionsNote === null ? said : `${correctionsNote} ${said}`;
+		}
+	}
 	const listed: Listed = {
 		failures: failed.slice(-MAX_FAILURES).map((e, i) => failureOf(d.root, e, `F${String(i + 1)}`)),
 		issues: issues.slice(0, MAX_ISSUES).map((issue, i) => ({ ref: `R${String(i + 1)}`, ...issue })),
@@ -281,10 +364,13 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 				p.questions === null && p.reason === null && p.session !== null
 					? tailOf(d.root, p.session)
 					: ''
-		}))
+		})),
+		corrections: corrections
+			.slice(0, MAX_CORRECTIONS)
+			.map((c, i) => ({ ref: `C${String(i + 1)}`, ...c }))
 	};
 	d.say(
-		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')} and ${many(preflights.length, 'Preflight answer')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
+		`reading ${many(failed.length, 'failed or handed-back Session')}, ${many(issues.length, 'Review issue')}, ${many(preflights.length, 'Preflight answer')} and ${many(corrections.length, 'Correction')} of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
 	);
 	const sessionId = d.newId();
 	const got = await d.agent.retro({
@@ -297,7 +383,10 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		...listed,
 		more: failed.length - listed.failures.length,
 		issuesMore: issues.length - listed.issues.length,
-		preflightsMore: preflights.length - listed.preflights.length
+		preflightsMore: preflights.length - listed.preflights.length,
+		correctionsMore: corrections.length - listed.corrections.length,
+		correctionsNote,
+		base: d.baseBranch
 	});
 	const end = d.now();
 	d.spend.record({
@@ -425,7 +514,15 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 			newId: () => randomUUID(),
 			say,
 			error,
-			...(create === undefined ? {} : { create })
+			...(create === undefined ? {} : { create }),
+			codeHost: adapters.codeHost,
+			baseBranch: ready.baseBranch,
+			fetchBase: async () => {
+				const got = await git('git', ['fetch', '-q', 'origin', ready.baseBranch], root, ready.env);
+				if (got.ok) return null;
+				if (got.missing) return 'git is not on the PATH';
+				return firstLine(got.err) || firstLine(got.out) || 'git fetch failed';
+			}
 		});
 	} finally {
 		process.off('SIGINT', abort);

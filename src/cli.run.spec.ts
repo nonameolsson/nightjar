@@ -616,7 +616,7 @@ describe('nightjar retro', () => {
 		const run = nightjar(['retro']);
 		expect(run.status).toBe(0);
 		expect(run.stdout).toContain(
-			'nightjar: no Session failed or was handed back, no Review raised an issue and no Preflight asked a question or said out of reach in the last 30 days, so the retro has nothing to read and started no Session'
+			"nightjar: no Session failed or was handed back, no Review raised an issue, no Preflight asked a question or said out of reach and no pull request of Nightjar's merged with a Correction in the last 30 days, so the retro has nothing to read and started no Session"
 		);
 		expect(sessions()).not.toContain('--session-id');
 		expect(existsSync(join(root, '.factory', 'plans'))).toBe(false);

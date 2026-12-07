@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RetroOutcome, RetroRequest } from './coding-agent.js';
 import { makeFeature } from './create.js';
 import { readFeatureFile } from './feature-file.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { memorySpend } from './fakes/spend.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileLogbook, type LogbookEntry } from './logbook.js';
@@ -146,6 +147,8 @@ function retro(
 	const asked: RetroRequest[] = [];
 	const said: string[] = [];
 	const errors: string[] = [];
+	// each fetch of the base, and whether the Session had started by then
+	const fetched: { readonly beforeSession: boolean }[] = [];
 	const deps: RetroDeps = {
 		root,
 		repo: 'o/app',
@@ -161,9 +164,15 @@ function retro(
 		newId: () => 's-retro',
 		say: (line) => said.push(line),
 		error: (line) => errors.push(line),
+		codeHost: new FakeCodeHost(),
+		baseBranch: 'main',
+		fetchBase: () => {
+			fetched.push({ beforeSession: asked.length === 0 });
+			return Promise.resolve(null);
+		},
 		...over
 	};
-	return { run: () => runRetro(deps), spend, asked, said, errors };
+	return { run: () => runRetro(deps), spend, asked, said, errors, fetched };
 }
 
 describe('which Sessions a Retro reads', () => {
@@ -197,7 +206,7 @@ describe('which Sessions a Retro reads', () => {
 });
 
 describe('nightjar retro', () => {
-	it('starts no Session and says so when nothing failed, no Review raised an issue and no Preflight asked in 30 days', async () => {
+	it('starts no Session and says so when nothing failed, no Review raised an issue, no Preflight asked and nothing was corrected in 30 days', async () => {
 		const built = entry({ outcome: 'built', failure: undefined });
 		logbook([
 			started(40),
@@ -210,7 +219,7 @@ describe('nightjar retro', () => {
 		expect(await run()).toBe(0);
 		expect(asked).toEqual([]);
 		expect(said).toEqual([
-			'no Session failed or was handed back, no Review raised an issue and no Preflight asked a question or said out of reach in the last 30 days, so the retro has nothing to read and started no Session'
+			"no Session failed or was handed back, no Review raised an issue, no Preflight asked a question or said out of reach and no pull request of Nightjar's merged with a Correction in the last 30 days, so the retro has nothing to read and started no Session"
 		]);
 		expect(spend.entries()).toHaveLength(1);
 	});
@@ -518,7 +527,7 @@ describe("the Review's issues a Retro reads", () => {
 		const { run, asked, said } = retro([]);
 		expect(await run()).toBe(0);
 		expect(said[0]).toBe(
-			'reading 0 failed or handed-back Sessions, 5 Review issues and 0 Preflight answers of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
+			'reading 0 failed or handed-back Sessions, 5 Review issues, 0 Preflight answers and 0 Corrections of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
 		);
 		expect(asked).toHaveLength(1);
 		const listed = asked[0]?.issues ?? [];
@@ -661,7 +670,7 @@ describe("the Preflight's answers a Retro reads", () => {
 		const { run, asked, said } = retro([asks]);
 		expect(await run()).toBe(0);
 		expect(said[0]).toMatch(
-			/^reading 0 failed or handed-back Sessions, 0 Review issues and 2 Preflight answers/
+			/^reading 0 failed or handed-back Sessions, 0 Review issues, 2 Preflight answers and 0 Corrections/
 		);
 		expect(asked[0]?.failures).toEqual([]);
 		expect(asked[0]?.preflights).toEqual([
@@ -738,6 +747,204 @@ describe("the Preflight's answers a Retro reads", () => {
 				at: days(3),
 				category: null,
 				feature: '5'
+			}
+		]);
+	});
+});
+
+describe('the Corrections a Retro reads', () => {
+	const NIGHTJAR = 'Build #2 Share the function\n\nFactory-Ticket: 2\nFactory-Session: s-1';
+
+	// Feature `feature`'s draft on `host`, opened `opened` days before NOW, with Nightjar's commit `commit` on it and, when `merged` says so, merged that many days before NOW
+	async function draft(
+		host: FakeCodeHost,
+		feature: string,
+		o: { readonly opened: number; readonly merged?: number; readonly commit?: string }
+	) {
+		const branch = `factory/${feature}-x`;
+		const pull = await host.createDraft({ title: 'T', head: branch, base: 'main', body: 'b' });
+		host.branchMovedByPerson(branch, NIGHTJAR);
+		const entries: LogbookEntry[] = [
+			started(o.opened + 0.5, feature),
+			{
+				at: days(o.opened + 0.2),
+				feature,
+				ticket: '2',
+				kind: 'ticketBuilt',
+				commit: o.commit ?? `c-${feature}`
+			},
+			{ at: days(o.opened), feature, kind: 'pullOpened', url: pull.url, created: true }
+		];
+		return { pull, entries, merge: () => host.merge(pull, days(o.merged ?? 1)) };
+	}
+
+	// a Feedback round on Feature `feature` that answered `answered`, keeping the text of `kept`
+	const answered = (
+		n: number,
+		feature: string,
+		ids: string[],
+		kept?: { id: string; author: string; text: string }[]
+	): LogbookEntry => ({
+		at: days(n),
+		feature,
+		kind: 'feedbackRound',
+		end: 'answered',
+		commit: `fb-${feature}`,
+		answered: ids,
+		...(kept === undefined ? {} : { feedback: kept }),
+		left: []
+	});
+
+	it("starts a Session on Corrections alone, with Nightjar's last commit, the person's commits and the answered Feedback, after reading the Code host and fetching the base", async () => {
+		const host = new FakeCodeHost();
+		const one = await draft(host, '3', { opened: 10, merged: 2 });
+		host.pushedByPerson(one.pull, 'Rename the helper');
+		one.merge();
+		logbook([
+			...one.entries,
+			answered(
+				5,
+				'3',
+				['comment:1', 'comment:2', 'review:3'],
+				[
+					{ id: 'comment:1', author: 'bob', text: 'Keep the old name.' },
+					// a picked Choice is a decision, not a Correction
+					{ id: 'comment:2', author: 'bob', text: 'B. the Queue writes it' }
+				]
+			)
+		]);
+		const { run, asked, said, fetched } = retro([], proposed, { codeHost: host });
+		expect(await run()).toBe(0);
+		expect(said[0]).toBe(
+			'reading 0 failed or handed-back Sessions, 0 Review issues, 0 Preflight answers and 1 Correction of the last 30 days in one read-only Session, at most $5.00 and 15 minutes'
+		);
+		expect(host.stateReads.get(one.pull.id)).toBe(1);
+		expect(fetched).toEqual([{ beforeSession: true }]);
+		expect(asked).toHaveLength(1);
+		expect(asked[0]?.corrections).toEqual([
+			{
+				ref: 'C1',
+				feature: '3',
+				url: one.pull.url,
+				mergedAt: days(2),
+				lastCommit: 'fb-3',
+				commits: ['Rename the helper'],
+				feedback: [{ id: 'comment:1', author: 'bob', text: 'Keep the old name.' }],
+				unkept: ['review:3']
+			}
+		]);
+		expect(asked[0]).toMatchObject({ correctionsMore: 0, correctionsNote: null, base: 'main' });
+	});
+
+	it('counts a pull request merged in the window though opened before it, never one merged before it, nor one no person changed', async () => {
+		const host = new FakeCodeHost();
+		const early = await draft(host, '3', { opened: 40, merged: 3 });
+		host.pushedByPerson(early.pull);
+		early.merge();
+		const before = await draft(host, '4', { opened: 50, merged: 31 });
+		host.pushedByPerson(before.pull);
+		before.merge();
+		const untouched = await draft(host, '5', { opened: 10, merged: 2 });
+		untouched.merge();
+		const open = await draft(host, '6', { opened: 10 });
+		host.pushedByPerson(open.pull);
+		logbook([...early.entries, ...before.entries, ...untouched.entries, ...open.entries]);
+		const { run, asked, said } = retro([], proposed, { codeHost: host });
+		expect(await run()).toBe(0);
+		expect(asked[0]?.corrections.map((c) => [c.ref, c.feature])).toEqual([['C1', '3']]);
+		expect(said[0]).toMatch(/and 1 Correction of the last 30 days/);
+	});
+
+	it('lists the newest 10 merged and counts the rest', async () => {
+		const host = new FakeCodeHost();
+		const all = [];
+		for (let i = 0; i < 12; i += 1) {
+			const d = await draft(host, String(10 + i), { opened: 20, merged: 12 - i });
+			host.pushedByPerson(d.pull);
+			d.merge();
+			all.push(...d.entries);
+		}
+		logbook(all);
+		const { run, asked } = retro([], proposed, { codeHost: host });
+		await run();
+		const listed = asked[0]?.corrections ?? [];
+		expect(listed).toHaveLength(10);
+		expect(listed[0]).toMatchObject({ ref: 'C1', feature: '21', mergedAt: days(1) });
+		expect(listed.at(-1)).toMatchObject({ ref: 'C10', feature: '12' });
+		expect(asked[0]?.correctionsMore).toBe(2);
+	});
+
+	it('reads the Code host again even when the Measures read it a minute ago', async () => {
+		const host = new FakeCodeHost();
+		const one = await draft(host, '3', { opened: 10, merged: 1 });
+		host.pushedByPerson(one.pull);
+		logbook(one.entries);
+		mkdirSync(join(root, '.factory'), { recursive: true });
+		const unmerged = { merged: false, commits: [] };
+		writeFileSync(
+			join(root, '.factory', 'measures.json'),
+			JSON.stringify({ readAt: ago(60_000), states: { [one.pull.url]: unmerged } })
+		);
+		one.merge();
+		const { run, asked } = retro([], proposed, { codeHost: host });
+		await run();
+		expect(asked[0]?.corrections.map((c) => c.url)).toEqual([one.pull.url]);
+	});
+
+	it('reads no Corrections from a Code host without pullState, and tells the Session why', async () => {
+		const host = new FakeCodeHost();
+		const one = await draft(host, '3', { opened: 10, merged: 1 });
+		host.pushedByPerson(one.pull);
+		one.merge();
+		logbook(one.entries);
+		const { run, asked, fetched } = retro([entry()], proposed, { codeHost: {} });
+		await run();
+		expect(asked[0]?.corrections).toEqual([]);
+		expect(asked[0]?.correctionsNote).toBe(
+			'None: this Code host cannot say whether a pull request merged, so the Retro reads no Corrections.'
+		);
+		expect(fetched).toEqual([]);
+	});
+
+	it('says when the base could not be fetched, and goes on', async () => {
+		const host = new FakeCodeHost();
+		const one = await draft(host, '3', { opened: 10, merged: 1 });
+		host.pushedByPerson(one.pull);
+		one.merge();
+		logbook(one.entries);
+		const { run, asked, said } = retro([], proposed, {
+			codeHost: host,
+			fetchBase: () => Promise.resolve('Could not resolve host')
+		});
+		expect(await run()).toBe(0);
+		expect(said).toContain(
+			"could not fetch origin's main, so the retro reads the merges as this checkout has them: Could not resolve host"
+		);
+		expect(asked[0]?.correctionsNote).toBe(
+			'Nightjar could not fetch origin/main (Could not resolve host), so a merge may be missing from this checkout.'
+		);
+	});
+
+	it('records each C ref with its pull request url, merge time and Feature', async () => {
+		const host = new FakeCodeHost();
+		const one = await draft(host, '3', { opened: 10, merged: 2 });
+		host.pushedByPerson(one.pull);
+		one.merge();
+		logbook(one.entries);
+		const findings: RetroFindings = {
+			evidence: [{ ref: 'C1', category: 'coding standards' }],
+			proposals: [],
+			forNightjar: ''
+		};
+		await retro([], { ...nothing, findings }, { codeHost: host }).run();
+		expect(recordOf('retro-2026-11-26').evidence).toEqual([
+			{
+				ref: 'C1',
+				source: 'correction',
+				id: one.pull.url,
+				at: days(2),
+				category: 'coding standards',
+				feature: '3'
 			}
 		]);
 	});

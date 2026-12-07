@@ -1341,7 +1341,22 @@ const retroRequest = (): RetroRequest => ({
 			tail: ''
 		}
 	],
-	preflightsMore: 0
+	preflightsMore: 0,
+	corrections: [
+		{
+			ref: 'C1',
+			feature: '9',
+			url: 'https://code.example/pull/109',
+			mergedAt: '2026-11-21T10:00:00.000Z',
+			lastCommit: 'abc123',
+			commits: ['Rename the ```helper```'],
+			feedback: [{ id: 'comment:5', author: 'bob', text: 'Keep the old name.' }],
+			unkept: ['review:6']
+		}
+	],
+	correctionsMore: 3,
+	correctionsNote: null,
+	base: 'main'
 });
 
 const FEATURE_FILE =
@@ -1399,6 +1414,31 @@ describe('the Retro', () => {
 		expect(prompt).toContain('An issue Review rounds keep declining points at the standard itself');
 		expect(prompt).toContain(
 			"A Spec issue usually points at a Ticket gap, a Standards issue at the repo's guidance."
+		);
+	});
+
+	it("hands it each Correction with Nightjar's last commit, the person's commits and the answered Feedback, and how to read the diff", async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro(retroRequest());
+		const prompt = sent[0]?.prompt ?? '';
+		expect(prompt).toContain(
+			"# Corrections: what a person changed on Nightjar's merged pull requests, newest first\n\n## C1: Feature #9, pull request https://code.example/pull/109\n\nMerged 2026-11-21T10:00:00.000Z. Nightjar's last commit: `abc123`\n\nA person's commits, oldest first:\n\n````text\nRename the ```helper```\n````\n\nFeedback `comment:5` by bob, answered by a Feedback round:\n\n```text\nKeep the old name.\n```\n\n1 answered Feedback (`review:6`) was logged before the Logbook kept its text, which is not on this machine.\n\n3 older Corrections are not listed"
+		);
+		expect(prompt).toContain('`origin/main` is fetched');
+		expect(prompt).toContain('`git diff <commit> <merge>`');
+		expect(prompt).toContain('C1 a Correction');
+	});
+
+	it('says why there are no Corrections when the Code host cannot tell a merge', async () => {
+		const { sent, session } = fakeSession(done({}));
+		await codingAgent(SETUP, session).retro({
+			...retroRequest(),
+			corrections: [],
+			correctionsMore: 0,
+			correctionsNote: 'None: this Code host cannot say whether a pull request merged.'
+		});
+		expect(sent[0]?.prompt).toContain(
+			'merged pull requests, newest first\n\nNone: this Code host cannot say whether a pull request merged.'
 		);
 	});
 

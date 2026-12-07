@@ -288,7 +288,7 @@ export interface PreflightRequest extends Work {
 }
 
 // The Retro works on no Feature: it reads the main checkout and writes nothing.
-// What it reads is its prompt's context: the window's failures, Review issues and Preflight answers.
+// What it reads is its prompt's context: the window's failures, Review issues, Preflight answers and Corrections.
 export interface RetroRequest extends RetroContext {
 	readonly kind: 'retro';
 	readonly sessionId: string;
