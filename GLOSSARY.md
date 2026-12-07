@@ -300,7 +300,7 @@ One use of a tool by the Coding agent in a Session (a command it runs, a file it
 _Avoid_: tool use, action, command (a command is what a Tool call of Bash runs)
 
 **Home repo**:
-The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these; each repo still sets its own check, setup, Workflows and Model defaults. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.
+The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these (the `featureType` and trusted logins without regard to case, the logins in any order); each repo still sets its own check, setup, Workflows, Model defaults and `codeHost.trustedChecks`, which belong to its own Code host. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.
 _Avoid_: main repo, root repo, primary repo
 
 **Build**:

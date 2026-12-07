@@ -58,12 +58,66 @@ describe('whether a repo’s factory.json agrees with the Home repo’s', () => 
 			"its factory.json names the working Signal `busy`, and the Home repo's names `agent-working`"
 		],
 		[
+			'another featureType',
+			other({ tracker: { ...HOME.tracker, featureType: 'Epic' } as Config['tracker'] }),
+			"its factory.json names the featureType `Epic`, and the Home repo's names `Product Backlog Item`"
+		],
+		[
+			'trusted logins where the Home repo keeps the Tracker’s default',
+			other({ trusted: ['ann@contoso.com'] }),
+			'its factory.json has `trusted` ["ann@contoso.com"], and the Home repo\'s has no `trusted`'
+		],
+		[
 			'a Code host on another repo',
 			other({ codeHost: { ...HOME.codeHost } }),
 			"its factory.json's codeHost names `contoso/Fabrikam/app`, not this repo"
 		]
 	])('does not when it names %s', (_name, own, why) => {
 		expect(disagreement(HOME, own, NAME)).toBe(why);
+	});
+
+	it('agrees on a featureType and trusted logins named in another case, and logins in another order', () => {
+		const home: Config = { ...HOME, trusted: ['ann@contoso.com', 'bea@contoso.com'] };
+		const own = other({
+			tracker: { ...HOME.tracker, featureType: 'product backlog item' } as Config['tracker'],
+			trusted: ['BEA@contoso.com', 'ann@contoso.com']
+		});
+		expect(disagreement(home, own, NAME)).toBeNull();
+	});
+
+	it.each([
+		[
+			'a narrower list',
+			['ann@contoso.com'],
+			'its factory.json has `trusted` ["ann@contoso.com"], and the Home repo\'s has `trusted` ["ann@contoso.com","bea@contoso.com"]'
+		],
+		[
+			'no list, which keeps the Tracker’s default',
+			undefined,
+			'its factory.json has no `trusted`, and the Home repo\'s has `trusted` ["ann@contoso.com","bea@contoso.com"]'
+		],
+		[
+			'an empty list',
+			[],
+			'its factory.json has `trusted` [], and the Home repo\'s has `trusted` ["ann@contoso.com","bea@contoso.com"]'
+		]
+	])('does not when its trusted logins are %s', (_name, trusted, why) => {
+		const home: Config = { ...HOME, trusted: ['ann@contoso.com', 'bea@contoso.com'] };
+		const own: Config = { ...other(), ...(trusted === undefined ? {} : { trusted }) };
+		expect(disagreement(home, own, NAME)).toBe(why);
+	});
+
+	it('lets each repo name its own trusted checks', () => {
+		const own = other({
+			codeHost: {
+				type: 'azure-devops',
+				organization: 'contoso',
+				project: 'Fabrikam',
+				repo: 'other',
+				trustedChecks: ['sonar']
+			}
+		});
+		expect(disagreement(HOME, own, NAME)).toBeNull();
 	});
 });
 
