@@ -3,7 +3,7 @@ import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './l
 import type { Decision, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status.js';
-import { escape, html, trusted } from './html.js';
+import { escape, html, joinHtml } from './html.js';
 import { aboutCard, partsOf, runCard, standingLine } from './ui-logbook-map.js';
 
 let minute = 0;
@@ -356,7 +356,7 @@ describe('the parts of a build on its Logbook page', () => {
 
 describe('the run card', () => {
 	const entries = (items: readonly { at: number }[], key: string) =>
-		trusted(items.map((i) => `<li data-key="${key}-${String(i.at)}"></li>`).join(''));
+		joinHtml(items.map((i) => html`<li data-key="${escape(key)}-${i.at}"></li>`));
 
 	it('draws a box per part left to right, a loop over a Ticket with fix rounds, a row per part in the table, and opens the last part', () => {
 		const parts = partsOf(whole(), null);

@@ -1,4 +1,4 @@
-// Markup the page writes, kept apart from text by its type. `html` is a tagged template that takes only markup (an `Html`: from `html` itself, from `escape`, or from `trusted`), a number, a string this program wrote itself (a literal type), and arrays of those; so text from anywhere else reaches the page only through `escape`, and a value left unescaped is a type error rather than a hole for a Tracker body to put a tag through.
+// Markup the page writes, kept apart from text by its type. `html` is a tagged template that takes only markup (an `Html`: from `html` itself, from `escape`, or from `scriptElement` for a page's script), a number, a string this program wrote itself (a literal type), and arrays of those; so text from anywhere else reaches the page only through `escape`, and a value left unescaped is a type error rather than a hole for a Tracker body to put a tag through.
 // At run time an `Html` is the string it holds, and `html` joins its parts as a template literal does (an array with nothing between its items), so a page is built, tested and sent as a string as before. Why the page is written this way rather than with a framework: docs/adr/0032-the-page-stays-server-drawn-markup-typed-apart-from-text.md.
 
 declare const marked: unique symbol;
@@ -37,8 +37,13 @@ export type Text = string & { readonly [marked]?: never };
 export const escape = (text: Text): Html =>
 	text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`) as Html;
 
-// Markup this program built without `html`, as a page's own script, named as markup where it joins the page.
-export const trusted = (markup: string): Html => markup as Html;
+declare const code: unique symbol;
+// Code this program wrote to run in the page, which src/browser-script.ts makes: never text from outside.
+export type Script = string & { readonly [code]: true };
+
+// A script as the page inlines it, in an element of its own; a `</script` in it is written `<\/script`, so nothing in it can end the element early.
+export const scriptElement = (js: Script): Html =>
+	`<script>${js.replace(/<\/(script)/gi, '<\\/$1')}</script>` as Html;
 
 // Markup pieces joined with markup between them.
 export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Html =>

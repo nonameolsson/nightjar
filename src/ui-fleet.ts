@@ -1,5 +1,5 @@
 // The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, under a health strip, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
-import { browserScript, serverValues } from './browser-script.js';
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import type { Build, BuildKind, BuildState } from './builds.js';
 import type { ReleaseState } from './code-host.js';
 import { escape, html, joinHtml, type Html } from './html.js';
@@ -741,7 +741,7 @@ export function fleetPanel(input: FleetInput): Html {
 }
 
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
-export const FLEET_SCRIPT =
+export const FLEET_SCRIPT = joinScripts(
 	serverValues({
 		FLEET_STATES: Object.keys(BUILD_STATE_WORDS),
 		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
@@ -749,4 +749,6 @@ export const FLEET_SCRIPT =
 		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
 		FLEET_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
 		ACTION_PATH
-	}) + browserScript('fleet');
+	}),
+	browserScript('fleet')
+);

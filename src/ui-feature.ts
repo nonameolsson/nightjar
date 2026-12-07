@@ -1,5 +1,5 @@
 // The Feature detail panel of `nightjar ui`: a Feature's spec, then its Tickets in Build order with their Signals, blockers and acceptance criteria, read from the Tracker when the panel opens (docs/adr/0009).
-import { browserScript, serverValues } from './browser-script.js';
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { tallyChecks, type TicketChecks } from './feature-faults.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { inline, markdown } from './markdown.js';
@@ -143,7 +143,7 @@ export const FEATURE_DIALOG =
 
 // The drawer's script. The drawer slides over the columns from the right, and a Feature's title opens it. At its top it holds what the page already knows of the Feature (whose move it is, where it is, the build in flight), copied from the page's own markup and drawn again with each event. Below it, for a title that carries `data-read`, it holds the Feature's spec and Tickets, read from the Tracker as it opens. Close, Escape or a click beside it closes it, and focus goes back to the title.
 // It sets the panel to the server's markup, which holds Tracker text only with its HTML stripped, or to text of its own. Wrapped in a function, so its names never meet the page's other scripts'.
-export const FEATURE_SCRIPT = serverValues({ FEATURE_PATH }) + browserScript('feature');
+export const FEATURE_SCRIPT = joinScripts(serverValues({ FEATURE_PATH }), browserScript('feature'));
 
 // The answer to `GET /feature?id=…`: the panel, read from the Tracker now; a failed read is an error in the panel, never a write.
 export async function featureAnswer(
