@@ -15,7 +15,7 @@ A Ticket is one child of a Feature, built as one commit. It holds:
   - [ ] a comment with <b> shows it as text
   ```
 
-- **Blocking links**, on the Tracker: the Tickets that must be closed, or already built on the Feature's branch, before this one is built. On GitHub these are **blocked by** links; on Azure DevOps Boards, **Predecessor** links. Tickets are built in that order, then in the Feature's own child order (the Build order). On Azure DevOps Boards the child order is the backlog rank (Stack Rank or Backlog Priority), and for children nobody has ranked, the order they were linked; so the Build order there is Predecessor links, then backlog rank, then child-link order. A Ticket blocked by a Ticket of another Feature waits until that Feature's pull request merges, so keep work that depends on other work in one Feature (docs/adr/0007).
+- **Blocking links**, on the Tracker: the Tickets that must be closed, or already built on the Feature's branch, before this one is built. On GitHub these are **blocked by** links; on Azure DevOps Boards, **Predecessor** links. Tickets are built in that order, then in the Feature's own child order (the Build order). On Azure DevOps Boards the child order is the backlog rank (Stack Rank or Backlog Priority), and for children nobody has ranked, the order they were linked; so the Build order there is Predecessor links, then backlog rank, then child-link order. A Ticket blocked by a Ticket of another Feature waits until that Feature's pull request merges, so keep work that depends on other work in one Feature (docs/adr/0007). Only a Ticket's blocking links are read: a link on the Feature itself blocks nothing, bar a lone issue's, which is its own Ticket. When a Feature needs another Feature's work, link the Ticket that needs it.
 - Optionally, a **`**Model:**`** and an **`**Effort:**`** line, anywhere in its body, each on a line of its own:
 
   ```markdown
@@ -175,4 +175,4 @@ The `nightjar` Claude Code plugin ships a skill, `/nightjar:feature`, that write
 /plugin install nightjar@nightjar
 ```
 
-Without the plugin, `nightjar init --skills` (or the yes to the skills offer in `nightjar init`'s tour) copies it and the `setup` skill into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`.
+Without the plugin, `nightjar init --skills` (or the yes to the skills offer in `nightjar init`'s tour) copies it, the `setup` skill and the `diagnose` skill into the repo's `.claude/skills`, as `nightjar-feature`, `nightjar-setup` and `nightjar-diagnose`.

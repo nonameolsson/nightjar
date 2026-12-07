@@ -13,6 +13,10 @@ So the Fleet has three actions on a Build, each the person's own press. **Stop**
 
 The page now accepts writes on localhost, so it must refuse a request from another site. Stop needs a way for the page to reach the run that holds the Slot.
 
+## Give the Go wakes the run
+
+Give the Go starts the Build at once on a running `--watch`, not after its next poll (`pollSeconds`, 120s by default). Once the Go is written, the page writes a wake request, `.factory/wake.json` of the row's repo, by the same file channel as a Stop (written whole, then renamed). The run finds it in its look for Stop requests (every 500ms), removes it, and ends the Queue's poll sleep, so it polls once however many wakes came. A wake during a pause for the daily limit or the plan's usage limit does not shorten the pause. A wake request older than a Stop's life (30s) is removed without waking the run, so a run started later never acts on it. A wake that cannot be written never fails the action: the run finds the Go on its next poll. The wake writes nothing to the Tracker and opens no port.
+
 ## Naming
 
 The buttons are labelled **Give the Go** (first written as Retry) and **Take over** (first written as Hand back), because Retry already means a Step or Session retry and Hand back reads as the person handing the work to Nightjar, when Nightjar is the one that hands back. The Build's state keeps the word Handed back. The text above keeps the names it was decided under.

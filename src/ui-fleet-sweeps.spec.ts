@@ -16,6 +16,7 @@ import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { sweepsReader, type SweepRead } from './ui-sweeps.js';
 import type { SweepAccess } from './ui-tracker.js';
+import { Idiomorph } from './fakes/browser.js';
 
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
@@ -545,6 +546,7 @@ function sandbox(html: string) {
 										: []
 				},
 				localStorage: { getItem: () => null, setItem: () => undefined },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},

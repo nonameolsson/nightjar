@@ -1,16 +1,38 @@
-import { Window } from 'happy-dom';
+import { HTMLElement, Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SessionLine } from './session-render.js';
+import type { SessionView } from './logbook-reader.js';
+import { MORPH_SCRIPT } from './browser-script.js';
 import { sessionPage, sessionUpdate } from './ui.js';
 
-// The script a followed Session page runs (SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. What the page shows after an event is held to what the server draws for all the lines at once.
+// An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
+function element(found: unknown): HTMLElement {
+	if (found instanceof HTMLElement) return found;
+	throw new Error(`no HTML element: ${String(found)}`);
+}
 
-const text = (t: string): SessionLine => ({ kind: 'text', text: t });
-const tool = (t: string): SessionLine => ({ kind: 'tool', text: t });
-const result = (t: string, failed = false): SessionLine =>
-	failed ? { kind: 'result', text: t, failed: true } : { kind: 'result', text: t };
+// The scripts a followed Session page runs (TRANSCRIPT_SCRIPT.source in src/ui-transcript.ts, then SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. Each event brings the whole Transcript view again; what the page shows after it is held to what the server draws for all the lines at once.
 
-const session = (lines: readonly SessionLine[]) => ({ id: 'sess-1', runs: [], lines });
+const assistant = (content: object) =>
+	JSON.stringify({ type: 'assistant', message: { content: [content] } });
+const text = (t: string) => assistant({ type: 'text', text: t });
+const read = (id: string, file: string) =>
+	assistant({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
+const answer = (id: string, content: string, failed = false) =>
+	JSON.stringify({
+		type: 'user',
+		message: {
+			content: [
+				{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }
+			]
+		}
+	});
+
+const session = (transcript: readonly string[]): SessionView => ({
+	id: 'sess-1',
+	runs: [],
+	lines: [],
+	transcript
+});
 
 let opened: Window[] = [];
 afterEach(async () => {
@@ -18,10 +40,10 @@ afterEach(async () => {
 	opened = [];
 });
 
-// The page drawn with `drawn`, its scripts run; `send` gives it the event that brings `added` as the server would, and `log` is the Transcript as the page has it.
-function follow(drawn: readonly SessionLine[]) {
+// The page drawn with `drawn` at `hash`, its scripts run; `send` gives it the event that brings `added` as the server would, and `view` is the Transcript as the page has it.
+function follow(drawn: readonly string[], hash = '') {
 	const window = new Window({
-		url: 'http://127.0.0.1/sessions/sess-1',
+		url: `http://127.0.0.1/sessions/sess-1${hash}`,
 		settings: { enableJavaScriptEvaluation: true }
 	});
 	opened.push(window);
@@ -39,122 +61,117 @@ function follow(drawn: readonly SessionLine[]) {
 			this.closed = true;
 		}
 	}
-	Object.assign(window, { EventSource });
+	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
+	const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
+	Object.assign(window, { EventSource, Idiomorph: morph });
 	const document = window.document;
-	document.write(sessionPage(session(drawn), undefined, true));
-	const log = document.getElementById('log');
-	if (log === null) throw new Error('the page has no #log');
-	let given = drawn.length;
+	document.write(sessionPage(session(drawn), undefined, { live: true }));
+	const view = document.getElementById('session-view');
+	if (view === null) throw new Error('the page has no #session-view');
 	let all = [...drawn];
-	const send = (added: readonly SessionLine[], state: 'going' | 'ended' = 'going') => {
+	const send = (added: readonly string[], state: 'going' | 'ended' = 'going') => {
 		all = [...all, ...added];
-		const update = sessionUpdate(
-			{
-				session: session(all),
-				lines: added,
-				cursor: { start: null, given: all.length },
-				state
-			},
-			given
-		);
-		given = all.length;
-		const source = sources.at(-1);
-		source?.onmessage?.({ data: JSON.stringify(update) });
+		const update = sessionUpdate({
+			session: session(all),
+			lines: [],
+			cursor: { start: null, given: all.length },
+			state
+		});
+		sources.at(-1)?.onmessage?.({ data: JSON.stringify(update) });
 	};
-	// the server's drawing of every line so far, parsed by the same document so both are serialised alike
-	const expected = () => {
-		const page = new window.DOMParser().parseFromString(
-			sessionPage(session(all), undefined, true),
-			'text/html'
-		);
-		return page.getElementById('log')?.innerHTML;
+	// the line the page shows selected
+	const selected = () =>
+		view.querySelector('.tx-list a[aria-current="true"]')?.getAttribute('data-at') ?? null;
+	const shown = () =>
+		[...view.querySelectorAll('.tx-detail')]
+			.filter((d) => !d.hasAttribute('hidden'))
+			.map((d) => d.getAttribute('data-at'));
+	return {
+		document,
+		view,
+		send,
+		sources,
+		selected,
+		shown,
+		head: document.getElementById('session-head')
 	};
-	return { log, send, expected, sources };
 }
 
 describe('a followed Session page', () => {
-	it('opens its events from the line it was drawn with', () => {
-		const { sources } = follow([text('Reading the ticket')]);
-		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events?from=1']);
-	});
-
-	it('moves the calls an event starts with into the fold of the Passage before, recounts it, and marks it failed', () => {
-		const { log, send, expected } = follow([
-			text('Reading the ticket'),
-			tool('Bash: ls'),
-			result('src')
-		]);
-		send([tool('Bash: npm test'), result('boom', true), text('Fixing it'), tool('Read: a.ts')]);
-		expect(log.querySelector('.cont')).toBeNull();
-		const passages = log.querySelectorAll(':scope > li');
-		expect(passages).toHaveLength(2);
-		const first = passages[0];
-		expect(first?.querySelectorAll('details.calls')).toHaveLength(1);
-		expect(first?.querySelectorAll('li.call')).toHaveLength(2);
-		expect(first?.querySelector('summary')?.innerHTML).toBe(
-			'2 tool calls <small>Bash ×2</small> <em>1 failed</em>'
-		);
-		expect(first?.className).toBe('say failed');
-		expect(log.innerHTML).toBe(expected());
-	});
-
-	it('gives a Passage that had no calls the fold an event starts with, and marks it changed', () => {
-		const { log, send, expected } = follow([text('Writing the fix')]);
-		send([tool('Edit: src/a.ts'), result('ok')]);
-		expect(log.querySelector('.cont')).toBeNull();
-		const passages = log.querySelectorAll(':scope > li');
-		expect(passages).toHaveLength(1);
-		expect(passages[0]?.className).toBe('say changed');
-		expect(passages[0]?.querySelector('summary')?.innerHTML).toBe(
-			'1 tool call <small>Edit</small>'
-		);
-		expect(log.innerHTML).toBe(expected());
-	});
-
-	it('takes a failure an event brings over a change the Passage already had', () => {
-		const { log, send, expected } = follow([text('Editing'), tool('Write: b.ts')]);
-		expect(log.querySelector(':scope > li')?.className).toBe('say changed');
-		send([result('', true)]);
-		expect(log.querySelector(':scope > li')?.className).toBe('say failed');
-		expect(log.innerHTML).toBe(expected());
-	});
-
-	// each split is the calls the page was drawn with, then those an event joins to them; the script's count must read as the server's tallyHtml for them all
-	it.each([
-		['one tool, then more of it', [tool('Bash: a')], [tool('Bash: b'), tool('Bash: c')]],
-		[
-			'tools in the order first used',
-			[tool('Read: a'), tool('Bash: b')],
-			[tool('Read: c'), tool('Edit: d'), tool('Bash: e')]
-		],
-		['output with no call', [result('hi')], [result('more', true)]],
-		[
-			'failures on both sides',
-			[tool('Bash: a'), result('x', true)],
-			[tool('Bash: b'), result('', true), tool('Grep: c')]
-		],
-		['a tool whose name needs escaping', [tool('A&B: x')], [tool('A&B: y'), tool('<C>: z')]]
-	])('counts a joined fold as the server does: %s', (_name, drawn, added) => {
-		const { log, send, expected } = follow([text('Working'), ...drawn]);
-		send([...added, text('Done')]);
-		expect(log.querySelector('.cont')).toBeNull();
-		expect(log.innerHTML).toBe(expected());
-	});
-
-	it('leaves an event that starts with words as its own Passage', () => {
-		const { log, send, expected } = follow([text('One'), tool('Bash: a')]);
-		send([text('Two'), tool('Edit: b')]);
-		expect(log.querySelectorAll(':scope > li')).toHaveLength(2);
-		expect(log.innerHTML).toBe(expected());
-	});
-
-	it('stops marking the newest Passage as worked on, and closes the stream, once the Session is done', () => {
-		const { log, send, sources } = follow([text('One')]);
-		expect(log.classList.contains('live')).toBe(true);
-		send([tool('Bash: a')]);
-		expect(log.classList.contains('live')).toBe(true);
+	it('morphs the head an event brings, so what it kept stays the same element', () => {
+		const { send, head } = follow([text('Reading the ticket')]);
+		const title = head?.querySelector('h1');
+		expect(head?.querySelector('.state')?.textContent).toBe('running');
 		send([], 'ended');
-		expect(log.classList.contains('live')).toBe(false);
+		expect(head?.querySelector('.state')).toBeNull();
+		expect(head?.textContent).toContain('No outcome or cost was recorded');
+		expect(head?.querySelector('h1')).toBe(title);
+		expect(title?.isConnected).toBe(true);
+	});
+
+	it('opens its events, and follows the end of the Transcript from the first', () => {
+		const { sources, selected, shown, document } = follow([text('Reading'), read('a', 'a.ts')]);
+		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events']);
+		expect(selected()).toBe('call-1');
+		expect(shown()).toEqual(['call-1']);
+		expect(document.getElementById('follow-said')?.textContent).toBe(
+			'Following the end of the Transcript.'
+		);
+	});
+
+	it('draws the whole view an event brings, and selects the newest line while following', () => {
+		const { view, send, selected, shown } = follow([text('Reading'), read('a', 'a.ts')]);
+		send([answer('a', 'x'), text('Running'), read('b', 'b.ts')]);
+		expect(view.querySelectorAll('.tx-passage')).toHaveLength(2);
+		expect(selected()).toBe('call-2');
+		expect(shown()).toEqual(['call-2']);
+	});
+
+	it('keeps an open fold open and the line the person chose, and pauses following', () => {
+		const { view, send, selected, document } = follow([
+			text('Reading'),
+			read('a', 'a.ts'),
+			answer('a', 'x'),
+			read('b', 'b.ts'),
+			answer('b', 'y')
+		]);
+		const fold = view.querySelector('details[data-key="fold-1"]');
+		fold?.setAttribute('open', '');
+		element(view.querySelector('a[data-at="passage-1"]')).click();
+		expect(selected()).toBe('passage-1');
+		expect(document.getElementById('follow-said')?.textContent).toBe(
+			'Paused. Follow goes back to the end of the Transcript.'
+		);
+		send([read('c', 'c.ts')]);
+		expect(view.querySelector('details[data-key="fold-1"]')?.hasAttribute('open')).toBe(true);
+		expect(selected()).toBe('passage-1');
+		// Follow goes back to the newest line
+		element(document.getElementById('follow')).click();
+		expect(selected()).toBe('call-3');
+	});
+
+	it('opens paused at the line its address names', () => {
+		const { send, selected } = follow([text('Reading'), read('a', 'a.ts')], '#passage-1');
+		expect(selected()).toBe('passage-1');
+		send([read('b', 'b.ts')]);
+		expect(selected()).toBe('passage-1');
+	});
+
+	it('marks a Passage failed when an event says its Tool call failed', () => {
+		const { view, send } = follow([text('Testing'), read('a', 'a.ts')]);
+		expect(view.querySelector('#passage-1')?.className).toBe('tx-passage');
+		send([answer('a', 'ENOENT', true)]);
+		expect(view.querySelector('#passage-1')?.className).toBe('tx-passage failed');
+	});
+
+	it('takes off the live mark, hides Follow and closes the stream once the Session is done', () => {
+		const { view, send, sources, document } = follow([text('One')]);
+		expect(view.classList.contains('live')).toBe(true);
+		send([read('a', 'a.ts')]);
+		expect(view.classList.contains('live')).toBe(true);
+		send([], 'ended');
+		expect(view.classList.contains('live')).toBe(false);
+		expect(document.getElementById('follow-bar')?.hasAttribute('hidden')).toBe(true);
 		expect(sources.at(-1)?.closed).toBe(true);
 	});
 });

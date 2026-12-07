@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { STAND_INS, machine, type Tool } from './machine.js';
+import { z } from 'zod';
+import { STAND_INS, machine } from './machine.js';
 
 // The PATH of a machine holds git and the stand-ins, so any other command finds nothing and prints nothing.
 const EXTERNAL = [
@@ -30,8 +31,8 @@ function commandWords(script: string): string[] {
 }
 
 describe('the stand-in tools', () => {
-	it.each(Object.keys(STAND_INS) as Tool[])('%s uses shell builtins only', (tool) => {
-		const used = commandWords(STAND_INS[tool]).filter((w) => EXTERNAL.includes(w));
+	it.each(Object.entries(STAND_INS))('%s uses shell builtins only', (_tool, script) => {
+		const used = commandWords(script).filter((w) => EXTERNAL.includes(w));
 		expect(used).toEqual([]);
 	});
 
@@ -44,9 +45,9 @@ describe('the stand-in tools', () => {
 				[...args, '--json-schema', '{"feedbackId":{}}'],
 				{ cwd: m.root, env: m.env, encoding: 'utf8' }
 			);
-			const result = JSON.parse(got.stdout.trim().split('\n').at(-1) ?? '{}') as {
-				structured_output?: unknown;
-			};
+			const result = z
+				.object({ structured_output: z.unknown() })
+				.parse(JSON.parse(got.stdout.trim().split('\n').at(-1) ?? '{}'));
 			expect(result.structured_output).toEqual({
 				outcome: 'answered',
 				summary: 'Answered it.',

@@ -3,12 +3,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { escape } from './html.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { fileLoginPauses, loginPausePath } from './login-pause.js';
+import { overageWords, pauseWords, warningWords } from './run.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
@@ -20,13 +23,20 @@ import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 
 let root: string;
 let ui: Ui | null;
+// the Claude login the page reads a Pause of: a folder of the spec's own, so the machine's own login never reaches a page
+let login: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'nightjar-today-'));
+	login = mkdtempSync(join(tmpdir(), 'nightjar-today-login-'));
+	vi.stubEnv('CLAUDE_CONFIG_DIR', login);
+	vi.stubEnv('XDG_CONFIG_HOME', login);
 	ui = null;
 });
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await ui?.close();
 	rmSync(root, { recursive: true, force: true });
+	rmSync(login, { recursive: true, force: true });
 });
 
 const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
@@ -105,7 +115,10 @@ async function page(given?: CodeHostReader): Promise<string> {
 	const known = await look(given ?? (await host()));
 	const lists = await read(tracker());
 	const view = readFactory(root, { now: () => at, alive: () => true });
-	return renderPanels(root, view, NO_LINKS, lists, false, undefined, pullsView(root, known, at));
+	return renderPanels(root, view, NO_LINKS, lists, false, undefined, pullsView(root, known, at), {
+		repos: [],
+		now: at
+	});
 }
 
 const todayOf = (html: string) =>
@@ -188,11 +201,178 @@ describe('Today', () => {
 		const idle = bandOf(await page(), 'running');
 		expect(idle).toContain('Nothing is being built. The next poll is in <time data-until=');
 
+		// a Pause is the banner's to say, above Your move; Running does not repeat it
 		status().doing({ kind: 'paused', why: 'the day is over $8.00', until: hoursAgo(-3) });
 		const paused = bandOf(await page(), 'running');
-		expect(paused).toMatch(
-			/Paused until <time[^>]*>[^<]*<\/time>: the day is over \$8\.00\. No new build starts\./
-		);
+		expect(paused).not.toContain('Paused');
+		expect(paused).not.toContain('the day is over');
+		expect(paused).toContain('Nothing is being built.');
+	});
+
+	describe('the run’s banner, above Your move', () => {
+		const usage = {
+			limit: 'usage',
+			window: 'fiveHour',
+			fill: null,
+			reset: new Date(at.getTime() + 3 * 60 * 60_000).toISOString(),
+			work: { feature: '7', ticket: '9', kept: true }
+		} as const;
+		const pause = (file = status()) => {
+			file.doing({ kind: 'paused', why: pauseWords(usage, at), until: usage.reset, ...usage });
+			return file;
+		};
+		const notices = (html: string) =>
+			[...todayOf(html).matchAll(/<section class="notice" data-notice="(\w+)"/g)].map((m) => m[1]);
+
+		it('says a Pause first on Today: which limit, whose, when it goes on, and the work it kept, in the core’s words', async () => {
+			pause();
+			const html = await page();
+			const today = todayOf(html);
+			expect(notices(html)).toEqual(['pause']);
+			expect(today.indexOf('data-notice="pause"')).toBeLessThan(today.indexOf('data-band="yours"'));
+			// every fact in the core's one text of the Pause, not worked out by the page
+			const words = pauseWords(usage, at);
+			expect(words).toContain("Claude's five-hour usage limit");
+			expect(words).toContain('your own use of Claude spends against it too');
+			expect(words).toContain('(in 3 h)');
+			expect(words).toContain('its work is kept');
+			expect(today).toContain(escape(words));
+		});
+
+		it('says it once on Today: Running does not repeat the Pause line', async () => {
+			pause();
+			const html = await page();
+			expect(bandOf(html, 'running')).not.toContain("Claude's five-hour");
+			expect(todayOf(html).match(/five-hour usage limit/g)).toHaveLength(1);
+		});
+
+		it('says a quieter banner while a window’s latest reading is a warning: its fill, its reset and how old it is', async () => {
+			const resetsAt = Math.floor(at.getTime() / 1000) + 2 * 24 * 3600;
+			status().limitRead({ window: 'weekly', fill: 82, resetsAt });
+			const html = await page();
+			expect(notices(html)).toEqual(['warning']);
+			const warning = { window: 'weekly', fill: 82, resetsAt, readAt: at.toISOString() } as const;
+			expect(todayOf(html)).toContain(escape(warningWords(warning, at)));
+			expect(warningWords(warning, at)).toContain('82% used');
+			expect(warningWords(warning, at)).toContain('read just now');
+			// no Pause is said while only a warning stands
+			expect(todayOf(html)).not.toContain('data-notice="pause"');
+		});
+
+		it('says the run is spending past the plan, in the core’s words, while useOverage lets it and the window has not reset', async () => {
+			const resetsAt = Math.floor(at.getTime() / 1000) + 3 * 3600;
+			const file = new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: fileSpend(ledgerPath(root)),
+				now: () => at,
+				pid: 42,
+				dailyUsd: 8,
+				useOverage: true
+			});
+			file.overageRead({ window: 'fiveHour', fill: 100, resetsAt });
+			const html = await page();
+			expect(notices(html)).toEqual(['warning']);
+			const reading = {
+				window: 'fiveHour',
+				fill: 100,
+				resetsAt,
+				readAt: at.toISOString()
+			} as const;
+			const words = overageWords(reading, at);
+			expect(words).toContain('Spending past your plan into paid overage');
+			expect(todayOf(html)).toContain(escape(words));
+			expect(todayOf(html)).not.toContain('data-notice="pause"');
+			// the run is already past its plan, so it is not headed as nearly at a limit
+			expect(todayOf(html)).toContain('aria-label="Past your plan"');
+			expect(todayOf(html)).toContain('<b>Past your plan.</b>');
+			expect(todayOf(html)).not.toContain('Nearly at a limit');
+		});
+
+		it('heads a window nearly full as nearly at a limit, not as past the plan', async () => {
+			status().limitRead({
+				window: 'weekly',
+				fill: 82,
+				resetsAt: Math.floor(at.getTime() / 1000) + 2 * 24 * 3600
+			});
+			const today = todayOf(await page());
+			expect(today).toContain('<b>Nearly at a limit.</b>');
+			expect(today).not.toContain('Past your plan');
+		});
+
+		it('puts the Pause before the warning when both stand', async () => {
+			const file = pause();
+			file.limitRead({
+				window: 'weekly',
+				fill: 82,
+				resetsAt: Math.floor(at.getTime() / 1000) + 2 * 24 * 3600
+			});
+			expect(notices(await page())).toEqual(['pause', 'warning']);
+		});
+
+		describe("the Claude login's Pause, with no run going", () => {
+			// stored as a run does, in the login the page reads
+			const store = (reset: Date) =>
+				fileLoginPauses(loginPausePath(process.env)).write(
+					{
+						limit: 'usage',
+						window: 'weekly',
+						fill: 100,
+						reset: reset.toISOString(),
+						until: reset.toISOString(),
+						at: at.toISOString()
+					},
+					at
+				);
+			const weekly = new Date(at.getTime() + 2 * 24 * 3600_000);
+
+			it('says the Pause in the core’s words with no status.json at all, on every page of that login', async () => {
+				store(weekly);
+				const html = await page();
+				expect(notices(html)).toEqual(['pause']);
+				const words = pauseWords(
+					{ limit: 'usage', window: 'weekly', fill: 100, reset: weekly.toISOString(), work: null },
+					at
+				);
+				expect(words).toContain("Claude's weekly usage limit");
+				expect(words).toContain('your own use of Claude spends against it too');
+				expect(todayOf(html)).toContain(escape(words));
+			});
+
+			it('says it beside an idle run, and once only when a run waits on it as its own Pause', async () => {
+				store(weekly);
+				const file = status();
+				file.doing({ kind: 'idle', nextPollAt: hoursAgo(-0.05) });
+				expect(notices(await page())).toEqual(['pause']);
+				file.doing({
+					kind: 'paused',
+					why: 'waiting on the login',
+					until: weekly.toISOString(),
+					limit: 'usage',
+					window: 'weekly',
+					fill: 100,
+					reset: weekly.toISOString(),
+					work: null
+				});
+				expect(notices(await page())).toEqual(['pause']);
+			});
+
+			it('says nothing once its reset has passed', async () => {
+				store(new Date(at.getTime() - 60_000));
+				expect(notices(await page())).toEqual([]);
+			});
+		});
+
+		it('says nothing while nothing is paused and no warning stands', async () => {
+			expect(notices(await page())).toEqual([]);
+			status().doing({ kind: 'idle', nextPollAt: hoursAgo(-0.05) });
+			expect(todayOf(await page())).not.toContain('class="notice"');
+		});
+
+		it('keeps to the design: no hue, no amber, no banner image', () => {
+			const rules = STYLE.split('\n').filter((line) => line.startsWith('.notice'));
+			expect(rules.length).toBeGreaterThan(0);
+			expect(rules.join('\n')).not.toMatch(/var\(--(ask|fault|built|blue|accent|purple)\)/);
+		});
 	});
 
 	it('is the view a bare URL opens, with the Board one link away', async () => {
@@ -238,7 +418,7 @@ describe("Today's window, in the browser", () => {
 		const band = {
 			querySelectorAll: (sel: string) =>
 				sel === '[data-at]' ? cards : sel === '[data-since]' ? since : [],
-			querySelector: (sel: string) => (sel in parts ? parts[sel as keyof typeof parts] : null)
+			querySelector: (sel: string) => new Map(Object.entries(parts)).get(sel) ?? null
 		};
 		const element = () => ({ append: () => {} });
 		class FixedDate extends Date {

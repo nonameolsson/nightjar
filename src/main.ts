@@ -28,11 +28,13 @@ import { runInitCommand, type TourBuild } from './init.js';
 import { runContractCommand } from './contract/command.js';
 import { runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
+import { runMcpCommand } from './mcp-command.js';
 import { runSweepCommand } from './sweep.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, noteFor } from './logbook.js';
+import { fileLoginPauses, loginPausePath } from './login-pause.js';
 import { leasePorts, type PortLease } from './ports.js';
 import {
 	buildNamed,
@@ -42,11 +44,14 @@ import {
 	feedbackPass,
 	fixNamed,
 	handBack,
+	loginHold,
 	PAUSE_MS,
 	publishPass,
 	pullChecksPass,
+	rememberPause,
 	revisitExit,
 	queue,
+	wakeSource,
 	type DraftsPass,
 	type FeedbackPass,
 	type PortEnv,
@@ -61,9 +66,13 @@ import { acrossRepos, RunRepos, runLedgers, type RepoParts, type RepoWork } from
 import { RunStatus } from './run-status.js';
 import { spendOver } from './spend.js';
 import { slotsFor } from './person-config.js';
+import { reservedSession } from './reserve.js';
 import { heldSession, runSession, sessionExists, type Session } from './session.js';
 import { runLogbookCommand } from './logbook-command.js';
+import { runDiagnoseCommand } from './diagnose-command.js';
+import { runRepairLedgerCommand } from './repair-ledger-command.js';
 import { runRetroCommand } from './retro.js';
+import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand } from './ui-command.js';
 import { realSeams, startStale } from './stale.js';
@@ -188,6 +197,9 @@ export async function runNightjar(
 	if (argv[0] === 'ui') return runUiCommand(argv.slice(1), host);
 	if (argv[0] === 'intake') return runIntakeCommand(argv.slice(1), host);
 	if (argv[0] === 'logbook') return runLogbookCommand(argv.slice(1), host);
+	if (argv[0] === 'diagnose') return runDiagnoseCommand(argv.slice(1), host);
+	if (argv[0] === 'mcp') return runMcpCommand(argv.slice(1), host);
+	if (argv[0] === 'repair-ledger') return runRepairLedgerCommand(argv.slice(1), host);
 	const args = parseArgs(argv);
 	if (typeof args === 'string') {
 		console.error(`nightjar: ${args}\n\n${USAGE}`);
@@ -237,6 +249,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		return ended(2);
 	}
 	if (args.mode === 'retro') return ended(await runRetroCommand(args, ready));
+	if (args.mode === 'explore') return ended(await runExploreCommand(args, ready));
 	if (args.mode === 'preflight') return ended(await runPreflightCommand(args, ready));
 	const { root, config, adapters } = ready;
 	const clock = host.now ?? (() => new Date());
@@ -264,6 +277,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				now: clock,
 				pid: process.pid,
 				dailyUsd: ready.person.dailyUsd,
+				...(ready.person.usageReserve === undefined
+					? {}
+					: { usageReserve: ready.person.usageReserve }),
+				...(ready.person.useOverage === true ? { useOverage: true } : {}),
 				slots: slotsFor(args.parallel, ready.person),
 				...(trackerAccount === undefined ? {} : { trackerAccount })
 			})
@@ -299,13 +316,26 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		: null;
 	// the run's own lines: into the block on a terminal, else printed as say prints them
 	const runSay = live?.say ?? say;
+	// the Claude login's Pause, one file for every repo whose run uses this login (the Sessions' own `CLAUDE_CONFIG_DIR`)
+	const login = fileLoginPauses(loginPausePath(ready.env));
 	// A Session's cap counts as spent against dailyUsd from its start until it ends, so the Sessions in the other Slots, in any repo, cannot together pass the day's limit; one that does not fit beside them waits until one of them ends.
-	const session: Session = heldSession(
+	const spending: Session = heldSession(
 		(req) => runSession(req),
 		spend,
 		clock,
 		ready.person.dailyUsd
 	);
+	// With a Usage reserve, a window as full as 100 minus the reserve pauses the login until it resets, and no Session starts meanwhile.
+	const { usageReserve } = ready.person;
+	const session: Session =
+		usageReserve === undefined
+			? spending
+			: reservedSession(spending, {
+					reserve: usageReserve,
+					login,
+					now: clock,
+					say: runSay
+				});
 	// each repo's Base runs, held by the run for its whole life and shared by its Slots; dropped when it ends (docs/adr/0029)
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
@@ -351,6 +381,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			brokenWorkflows: parts.workflowProblems,
 			allowApiKey: args.useApiKey,
 			env: ready.env,
+			now: clock,
+			onLimit: status.limitRead,
+			...(ready.person.useOverage === true
+				? { useOverage: true, onOverage: status.overageRead }
+				: {}),
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			limits: {
@@ -536,9 +571,13 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				answer
 			}
 		: homeFeedback;
+	// the page's Give the Go wakes the Queue's poll sleep (docs/adr/0021)
+	const wakes = wakeSource();
 	const queueDeps: QueueDeps = {
+		wake: wakes,
 		tracker: adapters.tracker,
 		person: ready.assignee,
+		login,
 		...(adapters.repoName === null ? {} : { reach: spans ? repos.reach : () => oneRepo(homeName) }),
 		logbook: repos.home.deps.logbook,
 		build: (feature, say, portEnv) => build(feature, say, portEnv),
@@ -553,6 +592,23 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		...(pullChecks === null ? {} : { pullChecks }),
 		...(conflicts === null ? {} : { conflicts }),
 		...(publish === null ? {} : { publish }),
+		// --watch only; a Tracker that cannot find Explorations leaves it nothing to take
+		...(args.mode === 'watch' && adapters.tracker.explorations !== undefined
+			? {
+					explore: (id: string, say: Say, portEnv?: PortEnv) =>
+						exploreIssue(
+							exploreDepsOf(ready, {
+								// an Exploration runs in the Home repo, the one whose Tracker listed it
+								agent: codingAgent(slotWork(repos.home, say, portEnv, stop.signal).setup, session),
+								spend,
+								portEnv: portEnv ?? {},
+								say,
+								error: say
+							}),
+							id
+						)
+				}
+			: {}),
 		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
 		slots: slotsFor(args.parallel, ready.person),
 		alive: pidAlive,
@@ -583,7 +639,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	});
 
 	// the requests to stop a Build, under the .factory/ of each repo the run builds in
-	const unwatchStops = watchStops(() => roots.values(), stopSlot);
+	const unwatchStops = watchStops(() => roots.values(), stopSlot, undefined, wakes.fire);
 	try {
 		if (args.mode === 'feature' && args.feature !== undefined) {
 			// the one Feature holds one block of ports, as a Slot's work does
@@ -599,9 +655,18 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				runSay(`ports ${lease.ports}`);
 			}
 			try {
+				// a login that is paused starts no Session: the run says so and ends, as --once does
+				const held = loginHold(login, new Date());
+				if (held !== null) {
+					runSay(`paused: ${held.pause.why}`);
+					return ended(1);
+				}
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
-				if (fixed !== null) return ended(revisitExit(fixed));
+				if (fixed !== null) {
+					if (fixed.kind === 'paused') rememberPause(login, fixed, new Date(), runSay);
+					return ended(revisitExit(fixed));
+				}
 				let refusal: string | null;
 				try {
 					refusal = await cannotClaim(queueDeps, args.feature);
@@ -620,6 +685,11 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 					live?.stop();
 					console.error(`nightjar: ${why(fault)}`);
 					return ended(2);
+				}
+				const done: FeatureOutcome | null = outcome;
+				if (done?.kind === 'paused') rememberPause(login, done, new Date(), runSay);
+				else if (done?.kind === 'pull' && done.pause !== undefined) {
+					rememberPause(login, done.pause, new Date(), runSay);
 				}
 				return { code: featureExit(outcome), outcome };
 			} finally {

@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code';
-import type { Status } from '../../../src/status-shape.js';
 import { line, toast } from './format';
+import { readStatus } from './read';
 
 const EVERY_MS = 5_000;
 
@@ -21,13 +21,9 @@ async function statusFile($: EngineInterface): Promise<string | undefined> {
 
 async function tick($: EngineInterface, path: string): Promise<void> {
 	if (!(await $.fs.exists(path))) return $.ui.status(undefined);
-	let status: Status;
-	try {
-		status = JSON.parse(await $.fs.read(path)) as Status;
-	} catch {
-		// Nightjar renames its writes into place, so this is a file someone broke; wait for the next
-		return;
-	}
+	const status = readStatus(await $.fs.read(path));
+	// Nightjar renames its writes into place, so this is a file someone broke; wait for the next
+	if (status === undefined) return;
 	if (seen !== undefined) {
 		for (const e of status.recent) if (e.seq > seen) $.ui.toast(toast(e), { timeoutMs: 8_000 });
 	}

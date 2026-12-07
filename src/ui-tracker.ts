@@ -1,6 +1,7 @@
 // `nightjar ui`'s own read of the Tracker (docs/adr/0009): the Queue, Waiting on you and the Shelf, read-only, so all are known while Nightjar is off; and one Feature for its detail panel.
 import { makeAdapters, type Seams } from './adapters.js';
 import { featureOfBody } from './build.js';
+import type { Remote } from './case-file-remote.js';
 import type { CodeHost, OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
@@ -98,6 +99,8 @@ export interface PageTracker<T = ReadingTracker> {
 	readonly sweeps?: SweepAccess;
 	// the Code host of another repo the person's run builds in, by its name, for its Features' Pull request and Merged Standings on the Fleet; left out, or undefined for a repo, the page knows those pull requests only from the repo's Logbook
 	readonly codeHostOf?: (repo: string) => PullReader | undefined;
+	// the Tracker and the Code host whole, which a Feature's Case file reads (src/case-file.ts) through calls the narrower views above leave out; it only reads. Left out, the Case file says the page holds neither.
+	readonly hosts?: { readonly tracker: Tracker; readonly codeHost: CodeHost };
 }
 
 // What one read of the Tracker gave.
@@ -345,6 +348,19 @@ export function listsFrom(
 	return async (candidates) => readUpcoming(await page(), now, candidates);
 }
 
+// The Tracker and the Code host a Feature's Case file reads, through the Tracker `page` gives, the one the lists read; a page that holds neither says so as a read that failed. A fault that opens the Tracker passes on to the Case file, which says it could not read.
+export function remoteFrom(
+	page: () => Promise<Pick<PageTracker<unknown>, 'hosts'>>
+): () => Promise<Remote> {
+	return async () => {
+		const { hosts } = await page();
+		if (hosts === undefined) {
+			return { kind: 'failed', reason: 'this page holds no Tracker or Code host' };
+		}
+		return { kind: 'hosts', ...hosts };
+	};
+}
+
 // A Feature as its detail panel shows it.
 export interface FeatureDetail {
 	readonly feature: Feature;
@@ -404,6 +420,7 @@ export async function openPageTracker(
 	return {
 		tracker,
 		codeHost: shared,
+		hosts: { tracker, codeHost },
 		writer: tracker,
 		person,
 		workflows: Object.keys(config.workflows ?? {}),
@@ -425,7 +442,7 @@ export async function openPageTracker(
 function sweepCodeHosts(
 	home: string,
 	own: SweepCodeHost,
-	sibling: ((repo: string) => { readonly codeHost: CodeHost }) | undefined
+	sibling: ((repo: string) => { readonly codeHost: () => CodeHost }) | undefined
 ): (repo: string) => SweepCodeHost | undefined {
 	const made = new Map<string, SweepCodeHost | undefined>();
 	return (repo) => {
@@ -434,7 +451,8 @@ function sweepCodeHosts(
 		if (full === null || sibling === undefined) return undefined;
 		const key = full.toLowerCase();
 		if (!made.has(key)) {
-			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost;
+			// its open list and release state only, which no trusted check bears on, so its factory.json is not read
+			const codeHost = sibling(full.split('/').at(-1) ?? full).codeHost();
 			made.set(key, {
 				...shareOpenPulls(codeHost),
 				...(codeHost.releaseState === undefined

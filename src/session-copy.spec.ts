@@ -123,7 +123,16 @@ describe('copyCommandForSession', () => {
 		};
 		writeFileSync(
 			join(root, '.factory', 'status.json'),
-			JSON.stringify({ pid: 1, recent: [], run: 'building', doing: build, builds: [build] })
+			JSON.stringify({
+				at: '2026-01-01T10:00:00.000Z',
+				spentTodayUsd: 0,
+				dailyUsd: 60,
+				pid: 1,
+				recent: [],
+				run: 'building',
+				doing: build,
+				builds: [build]
+			})
 		);
 	};
 

@@ -1,3 +1,4 @@
+import { html } from './html.js';
 import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
@@ -48,29 +49,31 @@ describe('the drawing a map is made of', () => {
 	});
 
 	it('heads a card with a Map and Table switch, the map shown first, and puts the map in a region that scrolls', () => {
-		const head = viewSwitchHead('run', 'The build', 'the build');
+		const head = viewSwitchHead(html`run`, html`The build`, html`the build`);
 		expect(head).toContain('<h2 id="run">The build</h2>');
 		expect(head).toContain('aria-label="Show the build as"');
 		expect(head).toContain(
 			'<button type="button" data-show="map" aria-pressed="true">Map</button>'
 		);
-		expect(mapRegion('<svg/>')).toBe(
+		expect(mapRegion(html`<svg/>`)).toBe(
 			'<div class="wf-map" tabindex="0" role="region" aria-label="The map, scrolls sideways"><svg/></div>'
 		);
 	});
 
 	it('opens a box’s detail and keeps what the person chose, so a live page puts it back after its content comes again', () => {
-		expect(MAP_SCRIPT).toContain('function mapRestore(x)');
-		expect(MAP_SCRIPT).toContain('mapChosen = a.dataset.box');
-		expect(MAP_SCRIPT).toContain('mapView = b.dataset.show');
-		expect(MAP_SCRIPT).toContain('p.hidden = p !== panel');
+		expect(MAP_SCRIPT.source).toContain('function mapRestore(x)');
+		expect(MAP_SCRIPT.source).toContain('mapChosen = a.dataset.box');
+		expect(MAP_SCRIPT.source).toContain('mapView = b.dataset.show');
+		expect(MAP_SCRIPT.source).toContain('p.hidden = p !== panel');
 		// the open box is scrolled into the map's region, and the region fades at its right edge while the map runs on past it
-		expect(MAP_SCRIPT).toContain('function mapReveal()');
-		expect(MAP_SCRIPT).toContain("region.classList.toggle('wf-more'");
+		expect(MAP_SCRIPT.source).toContain('function mapReveal()');
+		expect(MAP_SCRIPT.source).toContain("region.classList.toggle('wf-more'");
 		// a live swap keeps the map's sideways scroll rather than jumping to the open box
-		expect(MAP_SCRIPT).toContain('if (region && kept) region.scrollLeft = x;');
+		expect(MAP_SCRIPT.source.replace(/\s+/g, ' ')).toContain(
+			'if (region && kept) region.scrollLeft = x;'
+		);
 		// it runs as written in the page: no backtick or template in it to break the string it lives in
-		expect(() => new Script(MAP_SCRIPT)).not.toThrow();
+		expect(() => new Script(MAP_SCRIPT.source)).not.toThrow();
 	});
 });
 
@@ -113,7 +116,7 @@ describe("every page's Key", () => {
 		];
 		const saved: string[] = [];
 		let onToggle: ((e: { target: unknown }) => void) | undefined;
-		new Script(KEY_SCRIPT).runInNewContext({
+		new Script(KEY_SCRIPT.source).runInNewContext({
 			document: {
 				querySelectorAll: (sel: string) => (sel === 'details.key' ? keys : []),
 				addEventListener: (type: string, f: (e: { target: unknown }) => void) => {

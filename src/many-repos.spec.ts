@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar, type Host } from './main.js';
@@ -279,7 +280,7 @@ describe('a run started in its Home repo', () => {
 		);
 		const id = feature('One escape', `**Repo:** ${HOME_REPO}`);
 		expect(await run(['--once'], { now: () => NOON })).toBe(1);
-		expect(out.join('\n')).toMatch(/reached the daily limit of \$5\.00/);
+		expect(out.join('\n')).toMatch(/Your daily limit for this repo, \$5\.00, was reached/);
 		expect(sessions()).toEqual([]);
 		expect(ado.tagsOf(id)).toContain('factory-go');
 		expect(draftsOn('fabrikam-app')).toHaveLength(0);
@@ -432,8 +433,8 @@ describe('a Stop from the Fleet', () => {
 		expect(read.supported && read.builds.filter((b) => b.feature.id === String(id))).toMatchObject([
 			{ state: 'stopped', reason: 'stopped by a person' }
 		]);
-		const book = lines(join(m.root, '.factory', 'logbook', `${String(id)}.jsonl`)).map(
-			(l) => JSON.parse(l) as { kind: string; signal?: string; on?: boolean }
+		const book = lines(join(m.root, '.factory', 'logbook', `${String(id)}.jsonl`)).map((l) =>
+			z.looseObject({ kind: z.string() }).parse(JSON.parse(l))
 		);
 		expect(book.map((e) => e.kind)).toContain('stopped');
 		expect(book).toContainEqual(

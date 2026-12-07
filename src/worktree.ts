@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -15,6 +16,9 @@ import { isPagePath, type Page } from './prompt.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
+
+// The file in git's folder for a worktree that holds the note of a Session the usage limit cut off.
+const CUT_NOTE = 'nightjar-cut';
 
 // Names the Ticket a commit built, so a later run on the branch knows what is done.
 export const TICKET_TRAILER = 'Factory-Ticket';
@@ -102,18 +106,54 @@ export interface FeatureBranch {
 // A trailer's value on one line: no newline, and no whitespace at its ends.
 const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
 
-// What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too, and each page its Session named.
+// The heading of the paragraph of a Ticket's commit message that lists its Assumptions.
+const ASSUMPTIONS_HEADING = 'Assumptions:';
+
+// What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too, and each page its Session named. A Ticket's Assumptions are a paragraph of `- ` lines between the summary and the trailers, which stay the last paragraph; one Assumption is one line, so its whitespace is folded, and a blank one is left out.
 export function ticketCommitMessage(
 	id: string,
 	title: string,
 	summary: string,
 	session: string,
 	take?: TakeOf,
+	assumptions: readonly string[] = [],
 	pages: readonly Page[] = []
 ): string {
 	const taken = take === undefined ? '' : `\n${TAKE_TRAILER}: ${String(take.k)}/${String(take.of)}`;
 	const named = pages.map((p) => `\n${PAGE_TRAILER}: ${oneLine(`${p.path} ${p.shows}`)}`).join('');
-	return `${title} (#${id})\n\n${summary.trim()}\n\n${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}${named}`;
+	const lines = assumptions.map((a) => a.replace(/\s+/g, ' ').trim()).filter((a) => a !== '');
+	const listed =
+		lines.length === 0
+			? ''
+			: `${ASSUMPTIONS_HEADING}\n${lines.map((a) => `- ${a}`).join('\n')}\n\n`;
+	return `${title} (#${id})\n\n${summary.trim()}\n\n${listed}${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}${named}`;
+}
+
+// The Assumptions a Ticket's commit message lists: the `- ` lines of the paragraph just before its trailers.
+export function assumptionsOf(message: string): string[] {
+	const paragraphs = message.trimEnd().split(/\n\s*\n/);
+	const before = paragraphs.at(-2)?.split('\n') ?? [];
+	if (before[0]?.trim() !== ASSUMPTIONS_HEADING) return [];
+	return before.slice(1).flatMap((line) => {
+		const item = /^- (.*)$/.exec(line)?.[1]?.trim();
+		return item === undefined || item === '' ? [] : [item];
+	});
+}
+
+// What the branch's own commits hold of a built Ticket's Assumptions, oldest first; a Ticket that named none has an empty list.
+export interface TicketAssumptions {
+	readonly ticket: string;
+	readonly assumptions: readonly string[];
+}
+
+// The Tickets a list of commit messages built, each with its Assumptions, in the order given.
+export function ticketAssumptionsOf(messages: readonly string[]): TicketAssumptions[] {
+	return messages.flatMap((message) => {
+		const ticket = trailersOf(message).get(TICKET_TRAILER);
+		return ticket?.startsWith('#') === true
+			? [{ ticket: ticket.slice(1), assumptions: assumptionsOf(message) }]
+			: [];
+	});
 }
 
 // The commit of one Pull-check fix round, the `round`th on the branch.
@@ -195,6 +235,11 @@ export function folderFor(worktrees: string, branch: string): string {
 	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
 }
 
+// An Exploration's throwaway folder under `worktrees`, apart from every Feature's, whose folder starts with its id.
+export function exploreFolder(worktrees: string, id: string): string {
+	return join(worktrees, `explore-${refPart(id)}`);
+}
+
 export type SetupStatus = 'fresh' | 'done' | 'lost' | 'stale';
 
 // The files at a worktree's root that setup installs from: each package manager's lock file, and the files that pin the Node version. When one of them changes after setup ran (a merge of the base, a pull), the installed dependencies no longer match it, so setup runs again.
@@ -223,19 +268,26 @@ export interface Worktree {
 	setupStatus(): Promise<SetupStatus>;
 	// A note that setup ran, with the ignored folders it left and a fingerprint of the files it installs from, which `setupStatus` compares later.
 	markSetUp(): Promise<void>;
+	// The note the build keeps of a Session Claude's usage limit cut off (src/cut.ts), in git's own folder for the worktree; null when there is none. While it is there, the worktree is opened as it stands, so the work the Session left waits for it.
+	cutNote(): Promise<string | null>;
+	// Writes that note, or removes it when `text` is null.
+	writeCutNote(text: string | null): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
 	// how many commits the branch holds that its base does not
 	ahead(): Promise<number>;
 	// The Tickets the branch's own commits built, from their trailers.
 	built(): Promise<Set<string>>;
-	// One commit of everything the session left, or false when it left nothing; a Take's commit names the Take in its trailers, and each page its Session named as a Factory-Page trailer.
+	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
+	assumptions(): Promise<TicketAssumptions[]>;
+	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, a Take's names the Take in its trailers, and each page its Session named is a Factory-Page trailer.
 	commitTicket(
 		id: string,
 		title: string,
 		summary: string,
 		session: string,
 		take?: TakeOf,
+		assumptions?: readonly string[],
 		pages?: readonly Page[]
 	): Promise<boolean>;
 	// The pages the Sessions of the branch's own commits named, from their trailers, in Build order.
@@ -308,6 +360,8 @@ export interface Worktree {
 	changed(): Promise<string[]>;
 	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
 	branchFiles(): Promise<string[]>;
+	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
+	branchEdits(): Promise<string[]>;
 }
 
 // Every trailer of a commit message, in order, a key given twice included: the `Key: value` lines of its last paragraph.
@@ -418,6 +472,26 @@ export class GitWorktree implements Worktree {
 		writeFileSync(await this.setupMarker(), `${JSON.stringify(marker)}\n`);
 	}
 
+	async cutNote(): Promise<string | null> {
+		try {
+			return readFileSync(await this.cutPath(), 'utf8');
+		} catch {
+			return null;
+		}
+	}
+
+	async writeCutNote(text: string | null): Promise<void> {
+		const path = await this.cutPath();
+		if (text === null) rmSync(path, { force: true });
+		else writeFileSync(path, text);
+	}
+
+	// In git's own folder for the worktree, as the setup marker is.
+	private async cutPath(): Promise<string> {
+		const path = (await this.git(['rev-parse', '--git-path', CUT_NOTE])).trim();
+		return resolve(this.at.folder, path);
+	}
+
 	// One hash of each `SETUP_INPUTS` file at the worktree's root, by name and content; a file added or removed changes it too.
 	private setupInputs(): string {
 		const hash = createHash('sha256');
@@ -449,6 +523,18 @@ export class GitWorktree implements Worktree {
 		return new Set([...out.matchAll(/^#(\S+)$/gm)].flatMap((m) => (m[1] ? [m[1]] : [])));
 	}
 
+	// The Tickets the branch's own commits built, each with the Assumptions its message lists, oldest first.
+	async assumptions(): Promise<TicketAssumptions[]> {
+		const out = await this.git([
+			'log',
+			'--reverse',
+			// a record separator before each message, which no message holds
+			'--format=%x1e%B',
+			`${this.at.base}..HEAD`
+		]);
+		return ticketAssumptionsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
+	}
+
 	// One commit of everything the session left, or false when it left nothing.
 	async commitTicket(
 		id: string,
@@ -456,11 +542,12 @@ export class GitWorktree implements Worktree {
 		summary: string,
 		session: string,
 		take?: TakeOf,
+		assumptions: readonly string[] = [],
 		pages?: readonly Page[]
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(ticketCommitMessage(id, title, summary, session, take, pages));
+		await this.commit(ticketCommitMessage(id, title, summary, session, take, assumptions, pages));
 		return true;
 	}
 
@@ -826,6 +913,14 @@ export class GitWorktree implements Worktree {
 		return [...new Set(files)].sort();
 	}
 
+	async branchEdits(): Promise<string[]> {
+		const out = await this.git(
+			['diff', '--name-only', '--no-renames', '--diff-filter=MDT', `${this.at.base}...HEAD`],
+			FILE_LIST
+		);
+		return [...new Set(out.split('\n').filter((l) => l !== ''))].sort();
+	}
+
 	async changed(): Promise<string[]> {
 		const tracked = await this.git(['diff', '--name-only', 'HEAD'], FILE_LIST);
 		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
@@ -861,7 +956,7 @@ export async function branchPushed(root: string, branch: string, env: Env): Prom
 	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
 }
 
-// Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned.
+// Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {
 	const must = async (args: readonly string[]) => {
 		const got = await inRoot(root, args, env);
@@ -878,6 +973,7 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	const base = `origin/${baseBranch}`;
 	const folder = folderFor(worktrees, branch);
 	const tree = new GitWorktree({ branch, folder, base }, env);
+	if (existsSync(folder) && (await tree.cutNote()) !== null) return tree;
 	if (existsSync(folder)) {
 		await tree.git(['reset', '-q', '--hard']);
 		await tree.git(['clean', '-q', '-fd']);
@@ -895,6 +991,42 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	// a branch with commits on both sides takes the remote's in by a merge, and one that clashes stays as it is, and its push says so
 	if (!(await tree.toRemote())) await tree.mergeRemote();
 	return tree;
+};
+
+// A worktree at the base branch on no branch of its own, for work whose changes are never kept, such as an Exploration.
+export interface Scratch {
+	readonly folder: string;
+	// the ref it was made at, such as origin/main
+	readonly base: string;
+	// removes the worktree and everything in it; safe to call twice
+	remove(): Promise<void>;
+}
+
+// Makes a Scratch at `folder`, at what origin's `baseBranch` holds now; one a run that died left there is removed first.
+export type OpenScratch = (
+	root: string,
+	folder: string,
+	baseBranch: string,
+	env: Env
+) => Promise<Scratch>;
+
+export const openScratch: OpenScratch = async (root, folder, baseBranch, env) => {
+	const must = async (args: readonly string[]) => {
+		const got = await inRoot(root, args, env);
+		if (got.missing) throw new GitFailure('git is not on the PATH.');
+		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
+	};
+	// --force, as what ran in it may have left files git ignores or does not know
+	const remove = async () => {
+		if (existsSync(folder)) await inRoot(root, ['worktree', 'remove', '--force', folder], env);
+		rmSync(folder, { recursive: true, force: true });
+		await inRoot(root, ['worktree', 'prune'], env);
+	};
+	await must(['fetch', '-q', 'origin', baseBranch]);
+	await remove();
+	const base = `origin/${baseBranch}`;
+	await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	return { folder, base, remove };
 };
 
 // The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.

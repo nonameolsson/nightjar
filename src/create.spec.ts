@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { AzureDevOpsApi } from './azure-devops/api.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { AzureBoardsTracker } from './azure-devops/tracker.js';
@@ -73,7 +74,9 @@ const TRACKERS: [string, () => Subject][] = [
 				tracker: new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES),
 				signalsOf: async (id) => {
 					const got = await github.gh(['api', `repos/o/r/issues/${id}`]);
-					const issue = JSON.parse(got.out) as { labels: { name: string }[] };
+					const issue = z
+						.object({ labels: z.array(z.object({ name: z.string() })) })
+						.parse(JSON.parse(got.out));
 					return fromNames(issue.labels.map((l) => l.name));
 				}
 			};

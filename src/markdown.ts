@@ -1,7 +1,6 @@
 // Tracker text as the page shows it: a small Markdown subset (headings, lists, checkboxes, code, quotes, links), with raw HTML stripped and every other character escaped, so a body can never put markup, a script or an event handler on the page.
 
-export const escapeHtml = (text: string) =>
-	text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`);
+import { escape, html, joinHtml, type Html } from './html.js';
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
@@ -22,7 +21,23 @@ const CODE_SPAN = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g;
 const HOLD = String.fromCharCode(0xe000);
 const held = (n: number) => `${HOLD}${String(n)}${HOLD}`;
 const HELD = new RegExp(`${HOLD}(\\d+)${HOLD}`, 'g');
-const unheld = (text: string) => text.replaceAll(HOLD, '');
+// The tags emphasis puts in, each a private-use character of its own while the text is worked on, so the rules that follow read it as they would read the tag: neither a word character nor a space.
+const MARK = {
+	strong: String.fromCharCode(0xe001),
+	unstrong: String.fromCharCode(0xe002),
+	em: String.fromCharCode(0xe003),
+	unem: String.fromCharCode(0xe004)
+} as const;
+const MARKED: Readonly<Record<string, Html>> = {
+	[MARK.strong]: html`<strong>`,
+	[MARK.unstrong]: html`</strong>`,
+	[MARK.em]: html`<em>`,
+	[MARK.unem]: html`</em>`
+};
+// a held link or a mark, where the text is turned into markup
+const PLACED = new RegExp(`${HOLD}(\\d+)${HOLD}|[${Object.values(MARK).join('')}]`, 'g');
+// the private-use characters a hold and the marks are written with, which the text itself never keeps
+const unheld = (text: string) => text.replace(/[\uE000-\uE004]/g, '');
 
 // HTML out of prose, outside its code spans; again until nothing changes, so `<<b>script>` cannot leave a tag behind however deep it is nested. A pass only takes characters out, so the loop ends.
 function stripHtml(prose: string): string {
@@ -71,39 +86,60 @@ function withoutHtml(text: string): string {
 // only a web address may be a link; a `javascript:` or `data:` one stays text
 const safeHref = (href: string) => /^https?:\/\//i.test(href);
 
-// Emphasis and links on text already escaped; a link is kept aside, so emphasis never reaches into its address.
-function emphasis(escaped: string): string {
-	const links: string[] = [];
-	const text = escaped.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, href: string) => {
+// Text with its marks and its kept-aside links as markup, and every other character escaped.
+function marked(text: string, links: readonly Html[] = []): Html {
+	const parts: Html[] = [];
+	let at = 0;
+	for (const m of text.matchAll(PLACED)) {
+		const n = m[1];
+		parts.push(
+			escape(text.slice(at, m.index)),
+			n === undefined ? (MARKED[m[0]] ?? html``) : (links[Number(n)] ?? html``)
+		);
+		at = m.index + m[0].length;
+	}
+	parts.push(escape(text.slice(at)));
+	return joinHtml(parts);
+}
+
+// Emphasis and links on text; a link is kept aside, so emphasis never reaches into its address.
+function emphasis(text: string): Html {
+	const links: Html[] = [];
+	const kept = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, href: string) => {
+		const shown = marked(strong(label));
 		links.push(
 			safeHref(href)
-				? `<a class="ext" href="${href}" target="_blank" rel="noreferrer noopener">${strong(label)}</a>`
-				: strong(label)
+				? html`<a class="ext" href="${escape(href)}" target="_blank" rel="noreferrer noopener">${shown}</a>`
+				: shown
 		);
 		return held(links.length - 1);
 	});
-	return strong(text).replace(HELD, (_, n: string) => links[Number(n)] ?? '');
+	return marked(strong(kept), links);
 }
 
-function strong(escaped: string): string {
-	return escaped
-		.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, '<strong>$1</strong>')
-		.replace(/__(?=\S)([^_]*?\S)__/g, '<strong>$1</strong>')
-		.replace(/(^|[^*\w])\*(?=\S)([^*]*?\S)\*(?![*\w])/g, '$1<em>$2</em>')
-		.replace(/(^|[^_\w])_(?=\S)([^_]*?\S)_(?![_\w])/g, '$1<em>$2</em>');
+// Strong and emphasised words, as marks.
+function strong(text: string): string {
+	return text
+		.replace(/\*\*(?=\S)([^*]*?\S)\*\*/g, `${MARK.strong}$1${MARK.unstrong}`)
+		.replace(/__(?=\S)([^_]*?\S)__/g, `${MARK.strong}$1${MARK.unstrong}`)
+		.replace(/(^|[^*\w])\*(?=\S)([^*]*?\S)\*(?![*\w])/g, `$1${MARK.em}$2${MARK.unem}`)
+		.replace(/(^|[^_\w])_(?=\S)([^_]*?\S)_(?![_\w])/g, `$1${MARK.em}$2${MARK.unem}`);
 }
 
 // One line or paragraph of text as inline HTML: code spans first, as nothing inside one is Markdown.
-export function inline(line: string): string {
+export function inline(line: string): Html {
 	const text = unheld(line);
-	let html = '';
+	const parts: Html[] = [];
 	let at = 0;
 	for (const m of text.matchAll(CODE_SPAN)) {
-		html += emphasis(escapeHtml(text.slice(at, m.index)));
-		html += `<code>${escapeHtml((m[2] ?? '').trim())}</code>`;
+		parts.push(
+			emphasis(text.slice(at, m.index)),
+			html`<code>${escape((m[2] ?? '').trim())}</code>`
+		);
 		at = m.index + m[0].length;
 	}
-	return html + emphasis(escapeHtml(text.slice(at)));
+	parts.push(emphasis(text.slice(at)));
+	return joinHtml(parts);
 }
 
 interface OpenList {
@@ -112,19 +148,19 @@ interface OpenList {
 }
 
 // Markdown as HTML, safe to set as a page's markup: Tracker text is untrusted (docs/adr/0009).
-export function markdown(source: string, depth = 0): string {
+export function markdown(source: string, depth = 0): Html {
 	const lines = withoutHtml(unheld(source).replace(/\r\n?/g, '\n')).split('\n');
-	const out: string[] = [];
+	const out: Html[] = [];
 	let paragraph: string[] = [];
 	const lists: OpenList[] = [];
 	// a blank line inside a list: the next line goes on only when indented under its item
 	let gap = false;
 	const endParagraph = () => {
-		if (paragraph.length > 0) out.push(`<p>${inline(paragraph.join(' '))}</p>`);
+		if (paragraph.length > 0) out.push(html`<p>${inline(paragraph.join(' '))}</p>`);
 		paragraph = [];
 	};
 	const closeLists = (to = 0) => {
-		while (lists.length > to) out.push(`</li></${lists.pop()?.tag ?? 'ul'}>`);
+		while (lists.length > to) out.push(html`</li></${lists.pop()?.tag ?? 'ul'}>`);
 	};
 	const endBlock = () => {
 		endParagraph();
@@ -142,7 +178,7 @@ export function markdown(source: string, depth = 0): string {
 				if (close !== undefined && close[0] === fence[0] && close.length >= fence.length) break;
 				code.push(lines[i] ?? '');
 			}
-			out.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);
+			out.push(html`<pre><code>${escape(code.join('\n'))}</code></pre>`);
 			continue;
 		}
 		if (line.trim() === '') {
@@ -155,12 +191,12 @@ export function markdown(source: string, depth = 0): string {
 			endBlock();
 			// the panel's own title is its top heading, so a body's headings sit beneath it
 			const level = Math.min(6, (heading[1]?.length ?? 1) + 2);
-			out.push(`<h${String(level)}>${inline(heading[2] ?? '')}</h${String(level)}>`);
+			out.push(html`<h${level}>${inline(heading[2] ?? '')}</h${level}>`);
 			continue;
 		}
 		if (RULE.test(line)) {
 			endBlock();
-			out.push('<hr>');
+			out.push(html`<hr>`);
 			continue;
 		}
 		const item = ITEM.exec(line);
@@ -175,18 +211,18 @@ export function markdown(source: string, depth = 0): string {
 				closeLists(lists.length - 1);
 			}
 			const same = lists.at(-1);
-			if (same !== undefined && same.indent === indent) out.push('</li>');
+			if (same !== undefined && same.indent === indent) out.push(html`</li>`);
 			else {
 				lists.push({ indent, tag });
-				out.push(`<${tag}>`);
+				out.push(html`<${tag}>`);
 			}
 			const text = item[3] ?? '';
 			const task = TASK.exec(text);
 			const box = task?.[1] === ' ' ? 'disabled' : 'disabled checked';
 			out.push(
 				task === null
-					? `<li>${inline(text)}`
-					: `<li class="task"><input type="checkbox" ${box}> ${inline(task[2] ?? '')}`
+					? html`<li>${inline(text)}`
+					: html`<li class="task"><input type="checkbox" ${box}> ${inline(task[2] ?? '')}`
 			);
 			continue;
 		}
@@ -200,14 +236,14 @@ export function markdown(source: string, depth = 0): string {
 				quoted.push(next[1] ?? '');
 				i += 1;
 			}
-			out.push(`<blockquote>${markdown(quoted.join('\n'), depth + 1)}</blockquote>`);
+			out.push(html`<blockquote>${markdown(quoted.join('\n'), depth + 1)}</blockquote>`);
 			continue;
 		}
 		if (lists.length > 0) {
 			// text under an item goes on with it; after a blank line, only when indented under it
 			const indent = /^\s*/.exec(line)?.[0].length ?? 0;
 			if (!gap || indent > (lists.at(-1)?.indent ?? 0)) {
-				out.push(` ${inline(line.trim())}`);
+				out.push(html` ${inline(line.trim())}`);
 				gap = false;
 				continue;
 			}
@@ -217,5 +253,5 @@ export function markdown(source: string, depth = 0): string {
 		paragraph.push(line.trim());
 	}
 	endBlock();
-	return out.join('');
+	return joinHtml(out);
 }

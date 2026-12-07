@@ -62,7 +62,7 @@ type LogbookArgs =
 	  };
 
 // A Feature id as `nightjar build FEATURE` takes it: 42, #42 or PROJ-123.
-const FEATURE_ID = /^#?[A-Za-z0-9][\w.-]*$/;
+export const FEATURE_ID = /^#?[A-Za-z0-9][\w.-]*$/;
 
 // The arguments, or the line that says what is wrong with them.
 function parseLogbookArgs(argv: readonly string[]): LogbookArgs | string {
@@ -96,7 +96,7 @@ function parseLogbookArgs(argv: readonly string[]): LogbookArgs | string {
 const two = (n: number) => String(n).padStart(2, '0');
 
 // A time as the machine's clock shows it, to the second; a time that does not parse as it is.
-function stamp(iso: string): string {
+export function stamp(iso: string): string {
 	const d = new Date(iso);
 	if (Number.isNaN(d.getTime())) return iso;
 	return `${String(d.getFullYear())}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
@@ -225,7 +225,7 @@ export function sessionPrint(
 }
 
 // Transcript lines as printed, with the tool results only in full; a result the tool reported as an error says Failed.
-function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
+export function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
 	return all
 		.filter((l) => full || l.kind !== 'result')
 		.flatMap((l) =>

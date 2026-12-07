@@ -13,6 +13,7 @@ import type { RecordedRepo } from './repo-record.js';
 import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { readUpcoming } from './ui-tracker.js';
+import { defined } from './fakes/defined.js';
 
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
@@ -216,8 +217,11 @@ describe('the Fleet over several repos', () => {
 			`http://127.0.0.1:${String(ui?.port)}/features/2/events?repo=contoso%2FFabrikam%2Fapi`
 		);
 		expect(events.headers.get('content-type')).toBe('text/event-stream');
-		const first = await (events.body as ReadableStream<Uint8Array>).getReader().read();
-		expect(new TextDecoder().decode(first.value)).toContain('out of budget');
+		const first = await defined(events.body, 'event stream')
+			.pipeThrough(new TextDecoderStream())
+			.getReader()
+			.read();
+		expect(first.value).toContain('out of budget');
 		await events.body?.cancel().catch(() => undefined);
 
 		// only a repo the run records is read: a name it does not hold, or a path, is no page

@@ -3,8 +3,7 @@ import type { CheckResult, RunCheck } from './check.js';
 import type { CodeHost, EvidenceLink, NightjarDraft, PostedReview, Pull } from './code-host.js';
 import {
 	envOf,
-	resetOf,
-	ticketLine,
+	pauseFacts,
 	type BuildOutcome,
 	type CodingAgent,
 	type Fixing,
@@ -27,6 +26,7 @@ import {
 	type FaultRun
 } from './fault.js';
 import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
+import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import {
 	PREFLIGHT_SENTENCE,
@@ -46,6 +46,17 @@ import {
 } from './feedback-round.js';
 import { FOOTER, withFooter } from './footer.js';
 import { baseOf, botPullOf } from './base-line.js';
+import { cutState, cutText, keepsWork, readCut, type Cut, type CutState } from './cut.js';
+import {
+	DAILY_LIMIT,
+	isoOf,
+	localMidnightAfter,
+	noResetWaitMs,
+	pauseWords,
+	type LimitFacts,
+	type LimitReading,
+	type PauseWork
+} from './limit.js';
 import { repoOf, reposOf, sweepNeverBuilt } from './repo-line.js';
 import type { Env } from './git.js';
 import { stopSentence, type FixStop } from './fix-stop.js';
@@ -117,7 +128,7 @@ import {
 } from './next-step.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
-import { takesOf, ticketFaults, type Takes } from './ticket-contract.js';
+import { takesOf, ticketFaults, ticketSettings, type Takes } from './ticket-contract.js';
 import {
 	pickTake,
 	shareDiffs,
@@ -138,7 +149,7 @@ import {
 	type ModelUsage,
 	type Spend
 } from './spend.js';
-import type { Doing, StatusReport, TicketProgress } from './status.js';
+import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
 import { dollars, tokensText } from './view-text.js';
 import {
 	buildingSentence,
@@ -172,6 +183,7 @@ import {
 	takeBranch,
 	type OpenBaseWorktree,
 	type OpenWorktree,
+	type TicketAssumptions,
 	type TakeOf,
 	type Worktree
 } from './worktree.js';
@@ -180,6 +192,7 @@ import {
 	chooseWorkflow,
 	openWorkflow,
 	servePort,
+	type Chosen,
 	type FixEnd,
 	type FixWork,
 	type Halt,
@@ -257,8 +270,8 @@ export function conflictFixLimits(
 export interface Deps {
 	readonly tracker: Tracker;
 	readonly codeHost: CodeHost;
-	// the build loop starts no Retro
-	readonly codingAgent: Omit<CodingAgent, 'retro'>;
+	// the build loop starts no Retro and no Exploration
+	readonly codingAgent: Omit<CodingAgent, 'retro' | 'explore'>;
 	readonly runCheck: RunCheck;
 	// factory.json's quickCheck, run through the same shell and environment as the check, outside the sandbox
 	readonly runQuick: RunCheck;
@@ -288,6 +301,8 @@ export interface Deps {
 	readonly status: StatusReport;
 	// how long the run waits after a pause before it tries the Feature again, which the Status note gives as the time it is paused until; left out where nothing tries it again on its own, as under --once
 	readonly pauseMs?: number;
+	// the IANA time zone a Pause's words and the Status note's "until" are said in, and the daily limit's local midnight falls in; the machine's when left out, as a run has it. A spec pins one, so it reads no host state.
+	readonly zone?: string;
 }
 
 export interface Setup extends WorkflowSettings {
@@ -337,6 +352,12 @@ export interface Setup extends WorkflowSettings {
 	readonly signals: SignalNames;
 	readonly limits: Limits;
 	readonly signal?: AbortSignal;
+	// the clock a Pause's words count "from now" by, and where a Session's warning of a usage window is told; as `AgentSetup` has them
+	readonly now?: () => Date;
+	readonly onLimit?: (reading: LimitReading) => void;
+	// the person's `useOverage`, and where a Session's reading of spending past the plan is told; as `AgentSetup` has them
+	readonly useOverage?: boolean;
+	readonly onOverage?: (reading: LimitReading) => void;
 	// why the repo the Feature names cannot be built in, such as a repo with no committed factory.json (docs/adr/0022): the Feature is handed back with it, with needs info, and no Ticket is started
 	readonly refused?: string;
 }
@@ -358,11 +379,15 @@ export type FeatureOutcome =
 	// a person pushed to the branch first: the work waits on the local branch `side`, and the Feature is theirs
 	| { readonly kind: 'diverged'; readonly side: string };
 
-// Why the run pauses, and when it may go on: `resetsAt` (epoch seconds) is the plan's usage limit's or the Rate limit's reset time, when it gave one. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
+// Why the run pauses, and when it may go on (`signedOut`: never by itself): `resetsAt` (epoch seconds) is the limit's or the Rate limit's reset time, when it gave one: the daily limit's is the next local midnight. `limit` says which limit it was and `work` what was in flight and what became of it; a Pause that is no limit's has no `limit`. `why` is the words (limit.ts) every surface says. `rateLimit`: the Tracker or the Code host refused a call, so the run writes nothing to either until the pause ends, and then what the pause would have written.
 export interface Pause {
 	readonly why: string;
 	readonly resetsAt?: number;
+	readonly limit?: LimitFacts;
+	readonly work?: PauseWork;
 	readonly rateLimit?: true;
+	// the Sessions' Claude login failed to authenticate: no wait mends it, so --watch ends rather than tries again
+	readonly signedOut?: true;
 }
 
 // What the Status note of a Feature a Rate limit stopped lists, as the run had it then.
@@ -371,6 +396,46 @@ export interface PausedNote {
 	readonly session: string | null;
 	readonly pull: string | null;
 }
+
+// A Pause on the daily limit with what it carries: the amount of the limit and its reset, the next local midnight, where the Pause has none (one that has is left as it is). Any other Pause is returned as it is. Its words are not made here: `spoken` makes them.
+const dailySettled = (pause: Pause, now: Date, dailyUsd: number, zone?: string): Pause =>
+	pause.limit?.limit !== 'daily'
+		? pause
+		: {
+				...pause,
+				resetsAt: pause.resetsAt ?? localMidnightAfter(now, zone),
+				limit: { ...pause.limit, usd: dailyUsd }
+			};
+
+// A Pause with a limit, its words made from its own data (limit.ts), so the terminal, the Status note, the Logbook and the status file all say it alike; the work it cut off is in them where it has any.
+const spoken = (pause: Pause, now: Date, zone?: string): Pause =>
+	pause.limit === undefined
+		? pause
+		: {
+				...pause,
+				why: pauseWords(
+					{ ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null },
+					now,
+					zone
+				)
+			};
+
+// A Pause of a revisit pass's fix (Pull checks, Conflicts): no Feature build finishes it, so a Pause on the daily limit is settled and put into words here, as `withWork` does for a build's. Any other Pause is as its Session said it.
+const dailyPaused = (
+	pause: Pause,
+	deps: Pick<Deps, 'now' | 'zone'>,
+	setup: Pick<Setup, 'limits'>
+): Pause => {
+	if (pause.limit?.limit !== 'daily') return pause;
+	const now = deps.now();
+	return spoken(dailySettled(pause, now, setup.limits.dailyUsd, deps.zone), now, deps.zone);
+};
+
+// What a Pause says as data in the status file, beside its words; none for a Pause that is no limit's.
+export const pauseDetail = (pause: Pause): PauseDetail =>
+	pause.limit === undefined
+		? {}
+		: { ...pause.limit, reset: isoOf(pause.resetsAt), work: pause.work ?? null };
 
 // A comment for a person: what happened, then what they do next.
 const withNext = (body: string, step: NextStep) => `${body}\n\n${nextStepText(step)}${FOOTER}`;
@@ -640,12 +705,13 @@ async function startFeature(
 	deps.say(`${hash(id)} ${feature.title}: building on ${branch}`);
 	beginRun(tracker, id);
 	// the Feature's start, before anything else reads the clock
-	const show = buildingOf(feature, deps.now);
+	const timed = buildingOf(feature, deps.now);
 	const signals = signalsOf(tracker, feature.id, note);
 	const chosen: ReturnType<typeof chooseWorkflow> =
 		setup.refused === undefined
 			? chooseWorkflow(setup, feature.body)
 			: { kind: 'refused', why: setup.refused };
+	const show = withWorkflow(timed, chosen);
 	// a botPulls Source's Feature is built on the bot's branch, so the new versions are in it
 	const base = baseOf(feature.body);
 	note({
@@ -724,7 +790,8 @@ async function startFeature(
 		base?.branch ?? setup.baseBranch,
 		setup.env
 	);
-	await catchUpMerged(deps, tree, id);
+	// a worktree that keeps a Session the usage limit cut off stays as it stands until that Session goes on
+	if ((await tree.cutNote()) === null) await catchUpMerged(deps, tree, id);
 	const built = await tree.built();
 	where.now = () => ({
 		place: SETUP,
@@ -1089,7 +1156,7 @@ export type NoteWrite = Omit<StatusNote, 'logbook' | 'earlier' | 'at'> & {
 
 // The Feature's Status note, on a Tracker that keeps one; a Tracker without `statusNote` gets no word of a quiet update, as before it. A note that cannot be written is said, and the build goes on: it notifies no one, so nothing waits on it.
 export async function writeStatusNote(
-	deps: Pick<Deps, 'tracker' | 'say' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'say' | 'now' | 'zone'>,
 	feature: Pick<Feature, 'id'>,
 	note: NoteWrite
 ): Promise<void> {
@@ -1100,7 +1167,7 @@ export async function writeStatusNote(
 
 // The Status note written, or why the Tracker refused it; null too on a Tracker that keeps none. A Rate limit is thrown: the run pauses on it, and writes the note once the limit lifts.
 async function tryStatusNote(
-	deps: Pick<Deps, 'tracker' | 'now'>,
+	deps: Pick<Deps, 'tracker' | 'now' | 'zone'>,
 	feature: Pick<Feature, 'id'>,
 	note: NoteWrite
 ): Promise<string | null> {
@@ -1118,7 +1185,7 @@ async function tryStatusNote(
 		if (beginning && current !== null && current.sentence !== NOT_BUILT) earlier.push(current);
 		await tracker.statusNote(
 			feature.id,
-			statusNoteText({ ...rest, earlier, at, logbook: { feature: feature.id, session } })
+			statusNoteText({ ...rest, earlier, at, logbook: { feature: feature.id, session } }, deps.zone)
 		);
 		if (beginning) newRuns.get(tracker)?.delete(feature.id);
 		return null;
@@ -1172,8 +1239,18 @@ function signalsOf(tracker: Tracker, feature: ItemId, note: Note): FeatureSignal
 type Building = Extract<Doing, { kind: 'building' }>;
 type ShowBuilding = (
 	at: Pick<Building, 'ticket' | 'step' | 'round' | 'rounds' | 'session' | 'tickets'> &
-		Partial<Pick<Building, 'retry'>>
+		Partial<Pick<Building, 'retry' | 'stepName'>>
 ) => Building;
+
+// The Feature's Workflow as its building states show it, so the page can name each Step: nothing with no Workflow.
+function withWorkflow(show: ShowBuilding, chosen: Chosen): ShowBuilding {
+	if (chosen.kind !== 'workflow') return show;
+	const workflow = {
+		name: chosen.name,
+		steps: chosen.workflow.steps.map((s) => ({ name: s.name, point: s.point }))
+	};
+	return (at) => ({ ...show(at), workflow });
+}
 
 // One Feature's building states: the Feature's start in every one, and a fresh start for each step.
 function buildingOf(feature: Feature, now: () => Date): ShowBuilding {
@@ -1232,6 +1309,12 @@ class FeatureRun {
 	// writes the Feature's Logbook, and its Signal calls with it
 	private readonly note: Note;
 	private readonly signals: FeatureSignals;
+	// the Ticket a pause cut off, whose work was set aside; none when the pause came between Tickets or in a round that is no Ticket's
+	private cutOff: ItemId | null = null;
+	// the Session a run before kept when the usage limit cut it off, which this build resumes in place of the Session it would start for that piece of work; null once taken, thrown away, or when there was none
+	private held: Cut | null = null;
+	// the Session the usage limit cut off in this run, kept for the next build, and its Ticket when it was a Ticket's
+	private kept: { readonly session: string; readonly ticket: ItemId | null } | null = null;
 
 	constructor(
 		private readonly deps: Deps,
@@ -1290,24 +1373,120 @@ class FeatureRun {
 		const first = await this.runPreflight();
 		if (first.kind === 'preflight') return this.stopForPreflight(first.answer);
 		let last: Step = first;
-		while (last.kind === 'next' && !this.aborted) {
+		// a Session a run before kept takes the build straight to its piece of work: what came before it in that run is done or was tried
+		const held = await this.takeHeld();
+		const at = held?.work === 'step' && held.ticket === null ? 'allSteps' : (held?.work ?? null);
+		if (held?.work === 'step' && held.ticket !== null && last.kind === 'next' && !this.aborted) {
+			// an afterEachTicket Step runs after its Ticket's commit, so no Ticket the loop builds reaches it
+			const after = this.tickets.find((t) => t.id === held.ticket) ?? null;
+			if (this.steps !== null && after !== null) last = await this.runSteps(this.steps, after);
+			if (last.kind === 'next' && this.held !== null) {
+				await this.dropHeld('its Step did not run again');
+			}
+		}
+		const later = at === 'allSteps' || at === 'feedback' || at === 'reviewRound';
+		while (!later && last.kind === 'next' && !this.aborted) {
 			const paused = this.dailyPause();
 			if (paused !== null) {
-				last = { kind: 'paused', why: paused };
+				last = { kind: 'paused', why: paused, limit: DAILY_LIMIT };
 				break;
 			}
 			const ticket = nextTicket(this.tickets, this.built);
 			if (ticket === null) break;
 			last = await this.buildTicket(ticket);
+			// a Ticket the pause cut off has had its work set aside by now, unless the usage limit cut its Session off and it was kept
+			if (last.kind === 'paused' && this.kept?.ticket !== ticket.id) this.cutOff = ticket.id;
 			if (last.kind === 'next') last = this.repeated(ticket, last);
 		}
 		// the Steps of "all Tickets" run on a Feature whose Tickets are all built
 		const whole = this.built.size > 0 && waiting(this.tickets, this.built).length === 0;
-		if (last.kind === 'next' && !this.aborted && whole && this.steps !== null) {
+		const stepsDue = at !== 'feedback' && at !== 'reviewRound';
+		if (last.kind === 'next' && !this.aborted && whole && this.steps !== null && stepsDue) {
 			last = await this.runSteps(this.steps, null);
 		}
-		if (last.kind === 'next' && !this.aborted) last = await this.answerFeedback();
+		if (at === 'allSteps' && last.kind === 'next' && this.held !== null) {
+			await this.dropHeld('its Step did not run again');
+		}
+		if (last.kind === 'next' && !this.aborted && at !== 'reviewRound') {
+			last = await this.answerFeedback();
+			if (at === 'feedback' && last.kind === 'next' && this.held !== null) {
+				await this.dropHeld('its pull request has no feedback left to answer');
+			}
+		}
 		return this.finish(last);
+	}
+
+	// The Session a run before kept when the usage limit cut it off, held for this build to resume. One this build cannot resume is thrown away first, onto an attempt branch, so its work never joins another's: its note cannot be read, the Coding agent no longer has the Session on this machine, or its piece of work is not where the build goes next.
+	private async takeHeld(): Promise<Cut | null> {
+		const text = await this.tree.cutNote();
+		if (text === null) return null;
+		const cut = readCut(text);
+		this.held = cut;
+		if (cut === null) {
+			await this.dropHeld('its note could not be read', 'cut');
+			return null;
+		}
+		const unbuilt = nextTicket(this.tickets, this.built);
+		const whole = this.built.size > 0 && waiting(this.tickets, this.built).length === 0;
+		const reached = (() => {
+			switch (cut.work) {
+				case 'ticket':
+					return unbuilt?.id === cut.ticket;
+				case 'step':
+					return this.steps !== null && (cut.ticket === null ? whole : this.built.has(cut.ticket));
+				case 'feedback':
+					return true;
+				case 'reviewRound':
+					return whole && this.setup.review?.enabled !== false;
+			}
+		})();
+		if (!this.deps.sessionExists(cut.session)) {
+			await this.dropHeld('its Session can no longer be resumed on this machine');
+		} else if (!reached) {
+			await this.dropHeld('its piece of work is no longer where the build goes next');
+		}
+		return this.held;
+	}
+
+	// The held Session, for the piece of work `of` matches, taken: its note is removed, and the Logbook says it goes on. Null when the build holds none for it.
+	private async resuming(of: (cut: Cut) => boolean): Promise<Cut | null> {
+		const cut = this.held;
+		if (cut === null || !of(cut)) return null;
+		this.held = null;
+		await this.tree.writeCutNote(null);
+		this.note({
+			kind: 'sessionResumed',
+			session: cut.session,
+			...(cut.ticket === null ? {} : { ticket: cut.ticket })
+		});
+		return cut;
+	}
+
+	// A held Session this build will not resume: what it left goes onto an attempt branch, which the Logbook names with why, and the piece of work runs again from its start.
+	private async dropHeld(why: string, name?: string): Promise<void> {
+		const cut = this.held;
+		this.held = null;
+		const attempt = name ?? cut?.ticket ?? cut?.work ?? 'cut';
+		const head = await this.tree.head();
+		const side = await this.tree.discard(head, attempt);
+		const said = `the Session the usage limit cut off was not resumed: ${why}`;
+		if (side !== null) {
+			this.note({
+				kind: 'thrownAway',
+				branch: side,
+				why: said,
+				...(cut === null ? {} : { session: cut.session }),
+				...(cut === null || cut.ticket === null ? {} : { ticket: cut.ticket })
+			});
+		}
+		this.deps.say(`${hash(this.feature.id)}: ${said}`);
+		await this.tree.writeCutNote(null);
+	}
+
+	// Keeps a Session the usage limit cut off: the work it left stays in the worktree as it is, and the note beside it tells the next build to resume it.
+	private async keepCut(cut: Cut): Promise<void> {
+		await this.tree.writeCutNote(cutText(cut));
+		this.kept = { session: cut.session, ticket: cut.work === 'ticket' ? cut.ticket : null };
 	}
 
 	// The Preflight, when factory.json switches it on, before the Feature's first Ticket: a rebuild with a Ticket built on the branch goes straight to building. The day's limit holds it as it holds any Session. It fails open: one that gives no answer lets the build go on, and the run's Status note line and pull request say why. Questions and out of reach stop the build: the run says which, for `stopForPreflight`.
@@ -1319,7 +1498,7 @@ class FeatureRun {
 			return NEXT;
 		}
 		const day = this.dailyPause();
-		if (day !== null) return { kind: 'paused', why: day };
+		if (day !== null) return { kind: 'paused', why: day, limit: DAILY_LIMIT };
 		this.place = { kind: 'preflight' };
 		await writeStatusNote(this.deps, this.feature, {
 			state: 'building',
@@ -1407,6 +1586,8 @@ class FeatureRun {
 			log: (entry) => this.log(entry),
 			note: this.note,
 			building: (session) => this.building(null, 'feedback', session, NO_ROUND),
+			resume: () => this.resuming((c) => c.work === 'feedback'),
+			keep: (state) => this.keepCut({ work: 'feedback', ticket: null, ...state }),
 			started: (round) => this.noteFeedbackRound(round),
 			...(this.started === undefined ? {} : { asked: this.started.asked })
 		});
@@ -1516,11 +1697,18 @@ class FeatureRun {
 					...(report.ticket === null ? {} : { ticket: report.ticket }),
 					...(session === undefined ? {} : { session })
 				}),
-			building: (ticket, session, rounds, attempt) =>
-				this.building(ticket, 'step', session, rounds, attempt),
+			building: (ticket, session, rounds, attempt, step) =>
+				this.building(ticket, 'step', session, rounds, attempt, step),
 			dailyPause: () => this.dailyPause(),
 			allowance: allowanceOf(this.deps),
-			aborted: () => this.aborted
+			aborted: () => this.aborted,
+			heldStep: () => (this.held?.work === 'step' ? (this.held.step?.key ?? null) : null),
+			resume: async (key) => {
+				const cut = await this.resuming((c) => c.work === 'step' && c.step?.key === key);
+				return cut?.step === undefined ? null : { ...cutState(cut), round: cut.step.round };
+			},
+			keep: (key, after, { round, ...state }) =>
+				this.keepCut({ work: 'step', ticket: after, ...state, step: { key, round } })
 		});
 	}
 
@@ -1695,7 +1883,15 @@ class FeatureRun {
 		}
 		const ticketComments = await this.trusted(ticket.id);
 		if (takes !== null) return this.buildTakes(ticket, before, takes, ticketComments);
-		const { outcome: got, earlierUsd } = await this.buildSession(ticket, before, ticketComments);
+		// the Session the usage limit cut off on this Ticket, in its build, a Quick round or a fix round: it goes on as the Ticket's Session, under what is left of the Ticket's cap
+		const resumed = await this.resuming((c) => c.work === 'ticket' && c.ticket === ticket.id);
+		const { outcome: got, earlierUsd } = await this.buildSession(
+			ticket,
+			before,
+			ticketComments,
+			undefined,
+			resumed
+		);
 		const sessionId = got.sessionId;
 		const entry = {
 			ticket: ticket.id,
@@ -1710,10 +1906,25 @@ class FeatureRun {
 				this.log({ ...entry, outcome: 'stopped by a person' });
 				await this.throwAway(before, ticket.id, STOPPED);
 				return { kind: 'aborted' };
-			case 'paused':
-				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
+			case 'paused': {
+				const halt = { kind: 'paused' as const, why: got.why, ...pauseFacts(got) };
+				if (keepsWork(halt, resumed !== null)) {
+					await this.keepCut({
+						work: 'ticket',
+						ticket: ticket.id,
+						session: sessionId,
+						spent: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
+						rounds: resumed?.rounds ?? 0,
+						quickRounds: resumed?.quickRounds ?? 0,
+						summaries: resumed?.summaries ?? [],
+						...(resumed?.test === undefined ? {} : { test: resumed.test })
+					});
+				} else {
+					await this.throwAway(before, ticket.id, `paused: ${got.why}`);
+				}
 				this.log({ ...entry, outcome: `paused: ${got.why}` });
-				return { kind: 'paused', why: got.why, ...resetOf(got) };
+				return halt;
+			}
 			case 'failed': {
 				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
 				await this.handBackFailed(ticket, before, got);
@@ -1725,26 +1936,31 @@ class FeatureRun {
 				await this.askAbout(ticket, before, got.questions, round, sessionId);
 				return NEXT;
 			}
-			case 'built':
+			case 'built': {
 				this.log({ ...entry, outcome: 'built' });
-				return this.checkAndCommit(
-					ticket,
-					before,
+				const test = got.test ?? resumed?.test;
+				return this.checkAndCommit(ticket, before, {
 					sessionId,
-					got.summary,
-					got.costUsd + earlierUsd,
-					got.test,
-					got.pages
-				);
+					summaries: [...(resumed?.summaries ?? []), got.summary],
+					cost: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
+					...(test === undefined ? {} : { test }),
+					...(got.assumptions === undefined ? {} : { assumptions: got.assumptions }),
+					...(got.pages === undefined ? {} : { pages: got.pages }),
+					...(resumed === null
+						? {}
+						: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
+				});
+			}
 		}
 	}
 
-	// The Ticket's build Session, tried again after a passing fault; `model` is a Take's, from a Takes line that lists models.
-	private buildSession(
+	// The Ticket's build Session, tried again after a passing fault; `model` is a Take's, from a Takes line that lists models. `resumed`: the Session the usage limit cut off on this Ticket, which goes on under what is left of the Ticket's cap.
+	private async buildSession(
 		ticket: Ticket,
 		before: string,
 		ticketComments: readonly Comment[],
-		model?: string
+		model?: string,
+		resumed: Cut | null = null
 	) {
 		const prompt = this.workflow?.workflow.prompt;
 		const workflow =
@@ -1753,15 +1969,20 @@ class FeatureRun {
 			round: questionRounds(ticketComments) + 1,
 			rounds: this.setup.limits.questionRounds + 1
 		};
+		const cap = this.setup.limits.ticketUsd;
+		// a try of a resumed Session that fails for a passing reason starts again from the work the cut left
+		const mark = resumed === null ? null : await this.tree.snapshot();
 		return retryPassing<BuildOutcome>({
-			budgetUsd: this.setup.limits.ticketUsd,
+			budgetUsd: resumed === null ? cap : allowanceOf(this.deps)(cap, resumed.spent).usd,
 			enough: (usd) => allowanceOf(this.deps)(usd, 0).enough,
-			reset: () => this.tree.revert(before),
+			reset: () => (mark === null ? this.tree.revert(before) : this.tree.restore(mark)),
 			sleep: this.deps.sleep,
 			signal: this.setup.signal,
 			run: (budgetUsd, attempt) => {
-				const sessionId = this.deps.newId();
-				this.deps.say(`${hash(ticket.id)} ${ticket.title}: session ${sessionId}`);
+				const sessionId = resumed?.session ?? this.deps.newId();
+				this.deps.say(
+					`${hash(ticket.id)} ${ticket.title}: ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`
+				);
 				this.building(ticket.id, 'build', sessionId, rounds, attempt);
 				return this.deps.codingAgent.build({
 					kind: 'build',
@@ -1776,6 +1997,7 @@ class FeatureRun {
 					...this.output,
 					...(this.workflow?.workflow.capture === undefined ? {} : { capture: true as const }),
 					...(model === undefined ? {} : { model }),
+					...(resumed === null ? {} : { cut: resumed.session }),
 					budgetUsd
 				});
 			},
@@ -1847,7 +2069,7 @@ class FeatureRun {
 			const model =
 				this.setup.model ??
 				listed ??
-				ticketLine(ticket.body, 'Model') ??
+				ticketSettings(ticket.body).model ??
 				this.setup.defaults?.model ??
 				null;
 			if (k > 1 && !this.dayCovers()) {
@@ -1909,7 +2131,7 @@ class FeatureRun {
 			case 'paused':
 				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
 				this.log({ ...entry, outcome: `paused: ${got.why}` });
-				return { kind: 'paused', why: got.why, ...resetOf(got) };
+				return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 			case 'failed': {
 				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
 				await this.tree.revert(before);
@@ -1944,8 +2166,18 @@ class FeatureRun {
 		this.flaky.splice(flakyBefore);
 		const rounds = fixed.rounds ?? 0;
 		const summary = [got.summary, ...fixed.summaries].join('\n\n');
+		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
+		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
 		if (
-			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take, got.pages))
+			!(await this.tree.commitTicket(
+				ticket.id,
+				ticket.title,
+				summary,
+				session,
+				take,
+				assumptions,
+				got.pages
+			))
 		) {
 			await this.tree.revert(before);
 			const end = { kind: 'noChange' as const, session };
@@ -2095,7 +2327,7 @@ class FeatureRun {
 				return {
 					kind: 'unjudged',
 					why: `the run paused: ${got.why}`,
-					halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+					halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 				};
 			case 'aborted':
 				this.log({ ...entry, outcome: STOPPED });
@@ -2164,28 +2396,60 @@ class FeatureRun {
 	private async checkAndCommit(
 		ticket: Ticket,
 		before: string,
-		sessionId: string,
-		built: string,
-		cost: number,
-		test?: string,
-		pages?: readonly Page[]
+		o: {
+			readonly sessionId: string;
+			readonly summaries: readonly string[];
+			readonly cost: number;
+			readonly test?: string;
+			readonly assumptions?: readonly string[];
+			// the pages the build Session named for the capture, kept as trailers on the Ticket's commit
+			readonly pages?: readonly Page[];
+			readonly resumed?: FixWork['resumed'];
+		}
 	): Promise<Step> {
+		const { sessionId, test } = o;
 		// the quick command and its Quick rounds, then the check, come first in the fix rounds' own hands, as after every Session
 		const fixed = await this.fixUntilGreen({
 			ticket: ticket.id,
 			name: hash(ticket.id),
 			sessionId,
 			cap: this.setup.limits.ticketUsd,
-			spent: cost,
-			of: { kind: 'build' as const, ...this.output }
+			spent: o.cost,
+			of: { kind: 'build' as const, ...this.output },
+			...(o.resumed === undefined ? {} : { resumed: o.resumed })
 		});
-		const summary = [built, ...fixed.summaries].join('\n\n');
+		const summaries = [...o.summaries, ...fixed.summaries];
+		const summary = summaries.join('\n\n');
 		if (fixed.halt !== undefined) {
-			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
+			// the build's Session ran, so a Usage reserve that refuses its Quick or fix round keeps its work too
+			if (keepsWork(fixed.halt, o.resumed !== undefined, true)) {
+				await this.keepCut({
+					work: 'ticket',
+					ticket: ticket.id,
+					session: sessionId,
+					spent: fixed.spent,
+					rounds: fixed.rounds ?? 0,
+					quickRounds: fixed.quickRounds ?? 0,
+					summaries,
+					...(test === undefined ? {} : { test })
+				});
+			} else {
+				await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
+			}
 			return fixed.halt;
 		}
+		// the build Session's Assumptions, then each Quick and fix round's in order, an exact repeat kept once
+		const assumptions = [...new Set([...(o.assumptions ?? []), ...(fixed.assumptions ?? [])])];
 		if (
-			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, sessionId, undefined, pages))
+			!(await this.tree.commitTicket(
+				ticket.id,
+				ticket.title,
+				summary,
+				sessionId,
+				undefined,
+				assumptions,
+				o.pages
+			))
 		) {
 			await this.handBackUnchanged(ticket, before, sessionId);
 			return NEXT;
@@ -2239,7 +2503,6 @@ class FeatureRun {
 		if (halt !== undefined) return halt;
 		return this.steps === null ? NEXT : this.runSteps(this.steps, ticket);
 	}
-
 	// A Ticket's or a Step's Quick rounds show and are logged as their own kind of Session; the fix rounds too.
 	private async fixUntilGreen(o: FixWork): Promise<FixEnd> {
 		const ended = await fixUntilGreen(
@@ -2288,7 +2551,8 @@ class FeatureRun {
 		step: 'build' | 'quick' | 'rerun' | 'fix' | 'step' | 'feedback' | 'reviewRound' | 'preflight',
 		session: string,
 		rounds: { readonly round: number | null; readonly rounds: number | null },
-		attempt = 1
+		attempt = 1,
+		stepName?: string
 	) {
 		this.sessionStartedAt = this.deps.now();
 		this.session = session;
@@ -2297,6 +2561,7 @@ class FeatureRun {
 			step,
 			...rounds,
 			...(attempt > 1 ? { retry: { attempt, of: TRIES } } : {}),
+			...(stepName === undefined ? {} : { stepName }),
 			session,
 			tickets: progress(this.tickets, this.built, ticket)
 		});
@@ -2374,7 +2639,8 @@ class FeatureRun {
 		const { tracker, codeHost } = this.deps;
 		const id = this.feature.id;
 		const left = waiting(this.tickets, this.built);
-		let paused: Pause | null = last.kind === 'paused' ? { why: last.why, ...resetOf(last) } : null;
+		let paused: Pause | null =
+			last.kind === 'paused' ? this.withWork({ why: last.why, ...pauseFacts(last) }) : null;
 		this.place = { kind: 'pull' };
 		if (this.aborted || last.kind === 'aborted') return this.stopped();
 		if (paused) this.pause(paused);
@@ -2384,7 +2650,7 @@ class FeatureRun {
 				: '';
 		if ((await this.tree.ahead()) === 0) {
 			if (paused) {
-				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused.resetsAt)));
+				await this.letGo(this.pausedEnd(paused.why, this.pausedUntil(paused)));
 				return { kind: 'paused', ...paused };
 			}
 			const next = featureAfterRunStep(this.setup.signals, {
@@ -2426,14 +2692,33 @@ class FeatureRun {
 		let open: ReviewLeftOpen | null = null;
 		let declined: readonly Declined[] = [];
 		let reviewSessions: readonly ReviewSession[] | 'off' = 'off';
-		if (this.setup.review?.enabled !== false) {
+		// a Review round a run before kept goes on where it was cut, with the issues of the Review that asked for it; no Review runs before it
+		const cutRound =
+			left.length === 0 && red === null && paused === null
+				? await this.resuming((c) => c.work === 'reviewRound')
+				: null;
+		if (this.held?.work === 'reviewRound' && paused === null) {
+			await this.dropHeld('the Feature no longer goes on to its Review rounds');
+		}
+		if (cutRound !== null) {
+			const rounds = await this.reviewRounds(null, done, cutRound);
+			review = rounds.review;
+			open = rounds.open;
+			declined = rounds.declined;
+			reviewSessions = rounds.sessions;
+			if (rounds.stopped) return this.stopped();
+			if (rounds.paused !== null) {
+				paused = this.withWork(rounds.paused);
+				this.pause(paused);
+			}
+		} else if (this.setup.review?.enabled !== false) {
 			// only this first Review gets the Evidence: a Review round may change the code after it
 			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
 			const got = await this.review(done, [], evidence ?? undefined);
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
-					paused = got.paused;
+					paused = this.withWork(got.paused);
 					this.pause(paused);
 				}
 			} else if (left.length === 0 && red === null && paused === null) {
@@ -2445,7 +2730,7 @@ class FeatureRun {
 				// a round a person stopped ends the run as any Session they stop does
 				if (rounds.stopped) return this.stopped();
 				if (rounds.paused !== null) {
-					paused = rounds.paused;
+					paused = this.withWork(rounds.paused);
 					this.pause(paused);
 				}
 			} else {
@@ -2464,6 +2749,8 @@ class FeatureRun {
 				note: null,
 				comment: branchMovedComment(this.setup.signals, this.tree.at.branch, pushed.side)
 			});
+			// no kept Session goes on in a branch that is now a person's
+			await this.tree.writeCutNote(null);
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
@@ -2477,7 +2764,7 @@ class FeatureRun {
 		const workflow = this.steps?.section(ids, (n) => tracker.reference(n).text) ?? null;
 		// every round the branch had, from the ledger, so a run without one still shows the earlier ones
 		const rounds = feedbackRounds(this.deps.spend.entries(), this.setup.repo, this.tree.at.branch);
-		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused.resetsAt);
+		const pausedUntil = paused === null ? undefined : this.pausedUntil(paused);
 		// what hands the Feature to a person, if anything; its sentence is the one the comment, the Status note and the pull request body all open with
 		const handsReview = open !== null && review !== null && review !== 'off';
 		const noteName =
@@ -2500,7 +2787,15 @@ class FeatureRun {
 				: noteName !== null
 					? noteSentence(noteName)
 					: null);
+		// read from the branch's Ticket commits, so a Ticket an earlier run built is listed too
+		const assumptions = await this.tree.assumptions();
+		const unasked = unaskedChanges(await this.tree.branchFiles(), await this.tree.branchEdits(), [
+			this.feature.body,
+			...done.map((t) => t.body)
+		]);
 		const body = pullBody({
+			assumptions,
+			unasked,
 			// the line the Status note opens with at the end of this run
 			headline: this.pullHeadline({ handedFor, paused: paused?.why ?? null, pausedUntil }),
 			tracker,
@@ -2698,12 +2993,12 @@ class FeatureRun {
 		return resetsAt !== undefined && resetsAt * 1000 > this.deps.now().getTime();
 	}
 
-	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs; nothing when nothing does so on its own.
-	private pausedUntil(resetsAt?: number): string | undefined {
+	// When a paused run tries the Feature again, as an ISO date: the limit's reset time when it gave one still ahead, else now + pauseMs, or the window's full length for a Pause on the Usage reserve, as the queue waits it out (`noResetWaitMs`); nothing when nothing does so on its own.
+	private pausedUntil({ resetsAt, limit }: Pause): string | undefined {
 		const { pauseMs, now } = this.deps;
 		if (pauseMs === undefined) return undefined;
 		if (this.resetAhead(resetsAt)) return new Date(resetsAt * 1000).toISOString();
-		return new Date(now().getTime() + pauseMs).toISOString();
+		return new Date(now().getTime() + noResetWaitMs(limit, pauseMs)).toISOString();
 	}
 
 	// What the Status note says of a Feature built into a draft pull request.
@@ -2732,7 +3027,7 @@ class FeatureRun {
 		readonly pausedUntil: string | undefined;
 	}): string {
 		const said = (state: NoteState, sentence: string, until?: string) =>
-			headline(state, this.said(sentence), until);
+			headline(state, this.said(sentence), until, this.deps.zone);
 		if (o.handedFor !== null) return said('waiting', o.handedFor);
 		if (this.feedbackAsk !== null) return said('waiting', this.feedbackAsk.sentence);
 		if (o.paused !== null) return said('paused', pausedSentence(o.paused), o.pausedUntil);
@@ -2777,9 +3072,11 @@ class FeatureRun {
 	}
 
 	// On a complete Feature, while the Review has issues a Session should fix: a Review round on those, then the Review again, up to review.fixRounds in the build. A round that fails ends them, the Review before it the last; one a person stops ends the run. `open` says why a person must look: a round that failed, rounds that ran out on changes, or issues only a person can settle. With review.fixRounds 0 the Review is advisory, and hands nothing to a person.
+	// `cut` is a Review round the usage limit cut off in a run before: the rounds go on from it, its Session resumed, with the issues and declines it had.
 	private async reviewRounds(
 		first: Review | null,
-		done: readonly Ticket[]
+		done: readonly Ticket[],
+		cut?: Cut
 	): Promise<{
 		readonly review: Review | null;
 		readonly sessions: readonly ReviewSession[];
@@ -2792,13 +3089,17 @@ class FeatureRun {
 	}> {
 		const { deps } = this;
 		const rounds = this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS;
-		let declined: readonly Declined[] = [];
-		let review = first;
+		const from = cut?.review;
+		let declined: readonly Declined[] = from?.declined ?? [];
+		// a cut round's Review ran in the run before, so this run's list starts with the round
+		let review: Review | null =
+			from === undefined ? first : { verdict: 'changes', summary: '', issues: from.issues };
 		let ran = 0;
-		const sessions: ReviewSession[] = [{ kind: 'review', review }];
+		const sessions: ReviewSession[] = from === undefined ? [{ kind: 'review', review }] : [];
+		let resumed: CutState | undefined = cut === undefined ? undefined : cutState(cut);
 		// a round is given only the issues a Session should fix; a person's go to the pull request
 		for (
-			let round = 1;
+			let round = from?.round ?? 1;
 			round <= rounds && review !== null && agentIssues(review.issues).length > 0;
 			round += 1
 		) {
@@ -2806,6 +3107,7 @@ class FeatureRun {
 				return { review, sessions, paused: null, stopped: true, open: null, declined };
 			this.place = { kind: 'reviewRound', round };
 			const before = this.costs.length;
+			const given = { round, issues: review.issues, declined };
 			const end = await reviewRound({
 				codingAgent: deps.codingAgent,
 				newId: deps.newId,
@@ -2821,13 +3123,22 @@ class FeatureRun {
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
 				log: (entry) => this.log(entry),
-				building: (session) => this.building(null, 'reviewRound', session, { round, rounds })
+				building: (session) => this.building(null, 'reviewRound', session, { round, rounds }),
+				...(resumed === undefined ? {} : { resumed }),
+				keep: (state) =>
+					this.keepCut({
+						work: 'reviewRound',
+						ticket: null,
+						...state,
+						review: { ...given, issues: [...given.issues], declined: [...given.declined] }
+					})
 			});
+			resumed = undefined;
 			if (end.kind === 'paused') {
 				return {
 					review,
 					sessions,
-					paused: { why: end.why, ...resetOf(end) },
+					paused: { why: end.why, ...pauseFacts(end) },
 					stopped: false,
 					open: null,
 					declined
@@ -2929,17 +3240,43 @@ class FeatureRun {
 		};
 	}
 
-	// The run pauses: the Logbook and the run's status say so now, and the run's end puts the Go back with the Paused note (`pausedEnd`).
-	private pause({ why, resetsAt }: Pause): void {
-		this.note({ kind: 'paused', why });
+	// The run pauses: the Logbook and the run's status say so now, and the run's end puts the Go back with the Paused note (`pausedEnd`). A Session the usage limit cut off and kept is named, so the Logbook shows the Pause between its two halves.
+	private pause(pause: Pause): void {
+		const { why, resetsAt } = pause;
+		const kept = this.kept;
+		this.note({
+			kind: 'paused',
+			why,
+			...(kept === null ? {} : { session: kept.session }),
+			...(kept === null || kept.ticket === null ? {} : { ticket: kept.ticket })
+		});
 		this.deps.say(`paused: ${why}`);
-		const until = this.pausedUntil(resetsAt);
+		const until = this.pausedUntil(pause);
 		// the run's status carries only a reset time the limit gave; the queue's own pause says now + PAUSE_MS when there is none
 		this.deps.status.doing({
 			kind: 'paused',
 			why,
-			until: until !== undefined && this.resetAhead(resetsAt) ? until : null
+			until: until !== undefined && this.resetAhead(resetsAt) ? until : null,
+			...pauseDetail(pause)
 		});
+	}
+
+	// The Pause with the work it cut off: the Feature, the Ticket in flight and whether its work was kept. A limit with facts has its words made again with that work in them; the daily limit's gets its amount and its reset, the next local midnight, first.
+	private withWork(pause: Pause): Pause {
+		// a Pause that is no limit's (an API key in use) names no work
+		if (pause.limit === undefined) return pause;
+		const work: PauseWork = {
+			feature: this.feature.id,
+			ticket: this.cutOff ?? this.kept?.ticket ?? null,
+			kept: this.cutOff === null
+		};
+		const { now: clock, zone } = this.deps;
+		const now = clock();
+		return spoken(
+			{ ...dailySettled(pause, now, this.setup.limits.dailyUsd, zone), work },
+			now,
+			zone
+		);
 	}
 
 	// The branch's open pull request with a new body, else a new draft.
@@ -3205,10 +3542,12 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const { limits, check: command } = setup;
 	const allowance = allowanceOf(deps);
 	const summaries: string[] = [];
+	// what the Quick and fix rounds named as their Assumptions, in the order they ran
+	const assumptions: string[] = [];
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'fix';
 	let { spent } = o;
-	// the Quick rounds that began on this piece of work, which its limit counts
-	let quickRounds = 0;
+	// the Quick rounds that began on this piece of work, which its limit counts; a resumed piece of work goes on from those before its cut
+	let quickRounds = o.resumed?.quickRounds ?? 0;
 	// the quick command's last output, when its Quick rounds left it red and the check ran anyway: the next fix round's report starts with it
 	let lead: string | undefined;
 	// the quick command and its Quick rounds, then the check
@@ -3216,6 +3555,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		const quick = await quickUntilGreen(ctx, { ...o, spent }, quickRounds);
 		({ spent, rounds: quickRounds } = quick);
 		summaries.push(...quick.summaries);
+		assumptions.push(...quick.assumptions);
 		if (quick.halt !== undefined) return { check: NOT_RUN, halt: quick.halt };
 		lead = quickLead(quick, setup.quickCheck);
 		return { check: await deps.runCheck(command, tree.at.folder, envOf(setup)) };
@@ -3226,12 +3566,21 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	} else {
 		const first = await quickThenCheck();
 		if (first.halt !== undefined) {
-			return { check: first.check, spent, summaries, rounds: 0, halt: first.halt };
+			const rounds = o.resumed?.rounds ?? 0;
+			return {
+				check: first.check,
+				spent,
+				summaries,
+				assumptions,
+				rounds,
+				quickRounds,
+				halt: first.halt
+			};
 		}
 		check = first.check;
 	}
-	// the fix rounds that began, one that gave up too
-	let rounds = 0;
+	// the fix rounds that began, one that gave up too; a resumed piece of work goes on from those before its cut
+	let rounds = o.resumed?.rounds ?? 0;
 	// the limit that ended them with the check red, when one did
 	let cause: FixStop['cause'] | undefined;
 	// the Base failures of the branch's base commit, once known, pass a check red only on them
@@ -3248,10 +3597,26 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	// a failure outside the Feature's change may be a flake: the check runs once more before any round is spent
 	const reran = await rerunBeforeFixing(ctx, o, check, judge.split(check).own);
 	if (reran.halt !== undefined) {
-		return { check: reran.check, spent, summaries, rounds, halt: reran.halt };
+		return {
+			check: reran.check,
+			spent,
+			summaries,
+			assumptions,
+			rounds,
+			quickRounds,
+			halt: reran.halt
+		};
 	}
 	if (reran.flaky !== undefined) {
-		return { check: reran.check, spent, summaries, rounds, flaky: reran.flaky };
+		return {
+			check: reran.check,
+			spent,
+			summaries,
+			assumptions,
+			rounds,
+			quickRounds,
+			flaky: reran.flaky
+		};
 	}
 	check = reran.check;
 	await judge.known(check);
@@ -3266,7 +3631,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const own = new Set(judge.split(check).own);
 	const outside = judge.answered ? reran.outside.filter((test) => own.has(test)) : reran.outside;
 	// a check that could not run gets no fix round: no Session can mend the machine
-	for (let round = 1; !check.ok && check.broken !== true; round += 1) {
+	for (let round = rounds + 1; !check.ok && check.broken !== true; round += 1) {
 		if (round > limits.fixRounds) {
 			cause = 'round count';
 			break;
@@ -3345,8 +3710,10 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 				check,
 				spent,
 				summaries,
+				assumptions,
 				rounds,
-				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+				quickRounds,
+				halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 			};
 		}
 		// the ledger names a fix round that failed or was stopped as one that gave up
@@ -3360,14 +3727,25 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			work
 		);
 		if (got.kind === 'aborted') {
-			return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+			return {
+				check,
+				spent,
+				summaries,
+				assumptions,
+				rounds,
+				quickRounds,
+				halt: { kind: 'aborted' }
+			};
 		}
 		if (got.kind !== 'fixed') break;
 		summaries.push(got.summary);
+		assumptions.push(...(got.assumptions ?? []));
 		const before = check;
 		// the fix round's own work gets the quick command first, as the work it follows did
 		const after = await quickThenCheck();
-		if (after.halt !== undefined) return { check, spent, summaries, rounds, halt: after.halt };
+		if (after.halt !== undefined) {
+			return { check, spent, summaries, assumptions, rounds, quickRounds, halt: after.halt };
+		}
 		check = after.check;
 		if (judge.passes(check)) return passed(check);
 		// a round that leaves the failure the round before left changed nothing a further round could build on; with Base failures, only the Feature's own tests count
@@ -3378,9 +3756,9 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	}
 	// a stop during the check, which no Session reports
 	if (setup.signal?.aborted === true) {
-		return { check, spent, summaries, rounds, halt: { kind: 'aborted' } };
+		return { check, spent, summaries, assumptions, rounds, quickRounds, halt: { kind: 'aborted' } };
 	}
-	if (cause === undefined) return { check, spent, summaries, rounds };
+	if (cause === undefined) return { check, spent, summaries, assumptions, rounds, quickRounds };
 	// the limit that ended the rounds is one value, told alike to the Logbook here and, through the end, to the draft and the Status note
 	const stop: FixStop = { cause, rounds, limit: limits.fixRounds, spent, cap: o.cap };
 	ctx.note({
@@ -3389,7 +3767,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 		...(o.ticket === null ? {} : { ticket: o.ticket }),
 		session: o.sessionId
 	});
-	return { check, spent, summaries, rounds, stop };
+	return { check, spent, summaries, assumptions, rounds, quickRounds, stop };
 }
 
 // What the Quick rounds work on: a piece of work's Session, which a Session's work or a fix round has just changed.
@@ -3399,6 +3777,8 @@ type QuickWork = Omit<FixWork, 'check' | 'stepRound'>;
 interface QuickEnd {
 	readonly spent: number;
 	readonly summaries: readonly string[];
+	// the Assumptions the rounds named, in order
+	readonly assumptions: readonly string[];
 	readonly rounds: number;
 	readonly red?: CheckResult;
 	readonly halt?: Halt;
@@ -3410,21 +3790,22 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 	const command = setup.quickCheck;
 	const allowance = allowanceOf(deps);
 	const summaries: string[] = [];
+	const assumptions: string[] = [];
 	// a Step's Quick rounds add to the Step round's cost, as its fix rounds do
 	const work: Work = o.of.kind === 'step' ? 'steps' : 'quick';
 	let { spent } = o;
 	let rounds = had;
-	if (command === undefined) return { spent, summaries, rounds };
+	if (command === undefined) return { spent, summaries, assumptions, rounds };
 	for (;;) {
 		const round = rounds + 1;
 		const quick = await deps.runQuick(command, tree.at.folder, envOf(setup));
 		if (setup.signal?.aborted === true) {
-			return { spent, summaries, rounds, halt: { kind: 'aborted' } };
+			return { spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
 		}
 		// a quick command that could not run is the machine's to mend, not a Session's: the check runs as it would without one
-		if (quick.ok || quick.broken === true) return { spent, summaries, rounds };
+		if (quick.ok || quick.broken === true) return { spent, summaries, assumptions, rounds };
 		// still red after its rounds, out of money or out of time: the check runs anyway, and its fix rounds see this output first
-		const ran = { spent, summaries, rounds, red: quick };
+		const ran = { spent, summaries, assumptions, rounds, red: quick };
 		if (round > QUICK_ROUNDS) return ran;
 		const { usd: budget, enough } = allowance(o.cap, spent);
 		if (!enough) return ran;
@@ -3494,8 +3875,9 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			return {
 				spent,
 				summaries,
+				assumptions,
 				rounds,
-				halt: { kind: 'paused', why: got.why, ...resetOf(got) }
+				halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 			};
 		}
 		const gaveUp = got.kind !== 'fixed';
@@ -3507,10 +3889,13 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			},
 			work
 		);
-		if (got.kind === 'aborted') return { spent, summaries, rounds, halt: { kind: 'aborted' } };
+		if (got.kind === 'aborted') {
+			return { spent, summaries, assumptions, rounds, halt: { kind: 'aborted' } };
+		}
 		// a round that gave up leaves the work to the check and its fix rounds
-		if (got.kind !== 'fixed') return { spent, summaries, rounds, red: quick };
+		if (got.kind !== 'fixed') return { spent, summaries, assumptions, rounds, red: quick };
 		summaries.push(got.summary);
+		assumptions.push(...(got.assumptions ?? []));
 	}
 }
 
@@ -3947,7 +4332,9 @@ async function openRevisit(
 	  }
 > {
 	const day = deps.spend.dayOver(deps.now(), setup.limits.dailyUsd);
-	if (day !== null) return { kind: 'paused', why: day };
+	if (day !== null) {
+		return { kind: 'paused', ...dailyPaused({ why: day, limit: DAILY_LIMIT }, deps, setup) };
+	}
 	const feature = await deps.tracker.feature(id);
 	const note = noteFor(deps.logbook, feature.id, deps.now);
 	where.note = note;
@@ -4043,7 +4430,10 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		halted: async (halt: Halt) => {
 			await throwAway(haltWhy(halt));
 			return halt.kind === 'paused'
-				? { kind: 'paused' as const, why: halt.why, ...resetOf(halt) }
+				? {
+						kind: 'paused' as const,
+						...dailyPaused({ why: halt.why, ...pauseFacts(halt) }, deps, setup)
+					}
 				: { kind: 'stopped' as const };
 		},
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.
@@ -4647,7 +5037,7 @@ async function reviewAxis(o: {
 	switch (got.kind) {
 		case 'paused':
 			log({ ...entry, outcome: `paused: ${got.why}` });
-			return { kind: 'paused', pause: { why: got.why, ...resetOf(got) } };
+			return { kind: 'paused', pause: { why: got.why, ...pauseFacts(got) } };
 		// no Session ran, so the ledger has no line; the Logbook says it was skipped
 		case 'skipped':
 			deps.say(`${hash(feature.id)}: review, ${name} axis ${SKIPPED_TEXT}`);
@@ -4660,7 +5050,12 @@ async function reviewAxis(o: {
 			const verdict = verdictOf(issues);
 			log({ ...entry, outcome: verdict });
 			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
-			return { kind: 'reviewed', summary, issues };
+			return {
+				kind: 'reviewed',
+				summary,
+				issues,
+				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
+			};
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
@@ -4728,7 +5123,8 @@ function reviewSentence(open: ReviewLeftOpen): string {
 const noteSentence = (workflow: string): string =>
 	`The Workflow \`${workflow}\` wrote a note under \`${NOTES_FOLDER}/\` in this pull request, and it waits for a person to read it.`;
 
-const pausedSentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
+const pausedSentence = (why: string) =>
+	`${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? '' : '.'}`;
 
 const BLOCKED_FROM_OUTSIDE =
 	", a Ticket outside this Feature: it closes when its Feature's pull request merges. Merge that, then give the Go again.";
@@ -4773,7 +5169,27 @@ function waitingList(left: readonly Waiting[], name: (id: ItemId) => string = ha
 	return `Waiting:\n\n${left.map(line).join('\n')}`;
 }
 
+// The Assumptions section: one sentence, then each Ticket that named any, in the order built, with its Assumptions as `- ` lines; null when no Ticket named one.
+function assumptionsSection(
+	assumptions: readonly TicketAssumptions[],
+	ref: (id: ItemId) => string,
+	titleOf: (id: ItemId) => string | undefined
+): string | null {
+	const named = assumptions.filter((t) => t.assumptions.length > 0);
+	if (named.length === 0) return null;
+	const each = named.map((t) => {
+		const title = titleOf(t.ticket);
+		const head = title === undefined ? ref(t.ticket) : `${ref(t.ticket)} ${title}`;
+		return `${head}\n\n${t.assumptions.map((a) => `- ${a}`).join('\n')}`;
+	});
+	return `## Assumptions\n\nChoices the Sessions made where a Ticket left the answer open, and built on rather than asking. Check that each is the one you want.\n\n${each.join('\n\n')}`;
+}
+
 function pullBody(p: {
+	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
+	assumptions: readonly TicketAssumptions[];
+	// the tests and check files the branch changed that no Ticket names
+	unasked: readonly Unasked[];
 	// the state word and sentence the body opens with, which the Status note opens with too
 	headline: string;
 	tracker: Tracker;
@@ -4823,6 +5239,10 @@ function pullBody(p: {
 			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
 		);
 	}
+	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
+	if (assumed !== null) parts.push(assumed);
+	const flagged = unaskedSection(p.unasked);
+	if (flagged !== null) parts.push(flagged);
 	if (p.red?.broken === true) {
 		parts.push(
 			`## The check could not run\n\nAfter ${ref(p.red.ticket)}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``

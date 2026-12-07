@@ -16,6 +16,7 @@ import {
 	pullFixCommitMessage,
 	reviewCommitMessage,
 	stepCommitMessage,
+	ticketAssumptionsOf,
 	ticketCommitMessage,
 	trailersOf,
 	type CatchUp,
@@ -59,6 +60,8 @@ interface Folder {
 	merge: PendingMerge | null;
 	// the merge commits on the base of the merged pull requests the branch took in
 	caughtUp: Set<string>;
+	// the note of a Session the usage limit cut off, while the worktree keeps one
+	cut: string | null;
 }
 
 // One commit of a base branch: the files it writes.
@@ -118,7 +121,8 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 				setUp: 'none',
 				forkedAt: null,
 				merge: null,
-				caughtUp: new Set()
+				caughtUp: new Set(),
+				cut: null
 			};
 			folders.set(folder, got);
 		}
@@ -132,9 +136,11 @@ export function memoryWorktrees(remote?: RemoteBranch): MemoryWorktrees {
 			base: `origin/${baseBranch}`
 		};
 		const folder = state(at.folder);
-		// a worktree a stopped run left dirty, or in a merge, is cleaned, as the real one is
-		folder.dirty.clear();
-		folder.merge = null;
+		// a worktree a stopped run left dirty, or in a merge, is cleaned, as the real one is; one that keeps a cut Session is left as it stands
+		if (folder.cut === null) {
+			folder.dirty.clear();
+			folder.merge = null;
+		}
 		const base = baseOf(baseBranch);
 		folder.forkedAt ??= base.length;
 		return Promise.resolve(new MemoryWorktree(at, folder, sides, kept, remote, base));
@@ -215,6 +221,13 @@ class MemoryWorktree implements Worktree {
 		return Promise.resolve();
 	};
 
+	cutNote = () => Promise.resolve(this.folder.cut);
+
+	writeCutNote = (text: string | null) => {
+		this.folder.cut = text;
+		return Promise.resolve();
+	};
+
 	// the number of commits, which `reset` goes back to
 	head = () => Promise.resolve(String(this.folder.commits.length));
 
@@ -268,15 +281,19 @@ class MemoryWorktree implements Worktree {
 		return true;
 	}
 
+	assumptions = () =>
+		Promise.resolve(ticketAssumptionsOf(this.folder.commits.map((c) => c.message)));
+
 	commitTicket(
 		id: string,
 		title: string,
 		summary: string,
 		session: string,
 		take?: TakeOf,
+		assumptions: readonly string[] = [],
 		pages?: readonly Page[]
 	) {
-		const message = ticketCommitMessage(id, title, summary, session, take, pages);
+		const message = ticketCommitMessage(id, title, summary, session, take, assumptions, pages);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
 
@@ -509,6 +526,15 @@ class MemoryWorktree implements Worktree {
 				])
 			].sort()
 		);
+
+	// a file the branch's own commits write that a base commit it forked from or took in wrote too
+	branchEdits = () => {
+		const onBase = new Set(this.base.slice(0, this.holdsOfBase()).flatMap((c) => [...c.keys()]));
+		const own = this.folder.commits.filter((c) => c.mergedBase === undefined);
+		return Promise.resolve(
+			[...new Set(own.flatMap((c) => [...c.files.keys()]))].filter((f) => onBase.has(f)).sort()
+		);
+	};
 
 	discard(before: string, ticket: string) {
 		const kept = [

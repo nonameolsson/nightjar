@@ -1,5 +1,6 @@
 // `nightjar sweep` (docs/adr/0023) through runNightjar over a fake Azure DevOps and the machine of stand-ins: the Features made under a Sweep, what they carry, and what the command leaves alone.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
 import { runNightjar } from './main.js';
@@ -91,26 +92,39 @@ const ids = (relations: { rel: string; url: string }[] | undefined, rel: string)
 		return id === undefined ? [] : [Number(id)];
 	});
 
+// The batch read's answer, as far as `item` reads it.
+const WORK_ITEMS = z.object({
+	value: z.array(
+		z.object({
+			fields: z.object({
+				'System.WorkItemType': z.string(),
+				'System.Title': z.string(),
+				'System.Description': z.string().optional(),
+				'System.Tags': z.string().optional(),
+				'System.AssignedTo': z.object({ uniqueName: z.string().optional() }).optional()
+			}),
+			relations: z.array(z.object({ rel: z.string(), url: z.string() })).optional()
+		})
+	)
+});
+
 // A work item as the Tracker shows it: its text, tags, assignee, children and blockers.
 async function item(id: number) {
 	const reply = await ado.request(
 		`https://dev.azure.com/contoso/_apis/wit/workitems?ids=${String(id)}&$expand=relations&api-version=7.1`,
 		{ method: 'GET', headers: { Authorization: TOKEN } }
 	);
-	const { value } = JSON.parse(reply.text) as {
-		value: { fields: Record<string, unknown>; relations?: { rel: string; url: string }[] }[];
-	};
+	const { value } = WORK_ITEMS.parse(JSON.parse(reply.text));
 	const found = value[0];
 	if (found === undefined) throw new Error(`no work item ${String(id)}`);
-	const field = (name: string) => found.fields[name];
-	const tags = field('System.Tags');
-	const assigned = field('System.AssignedTo') as { uniqueName?: string } | undefined;
+	const { fields } = found;
+	const tags = fields['System.Tags'];
 	return {
-		type: field('System.WorkItemType') as string,
-		title: field('System.Title') as string,
-		description: (field('System.Description') as string | undefined) ?? '',
-		tags: typeof tags === 'string' ? tags.split(';').map((t) => t.trim()) : [],
-		assignee: assigned?.uniqueName,
+		type: fields['System.WorkItemType'],
+		title: fields['System.Title'],
+		description: fields['System.Description'] ?? '',
+		tags: tags === undefined ? [] : tags.split(';').map((t) => t.trim()),
+		assignee: fields['System.AssignedTo']?.uniqueName,
 		children: ids(found.relations, CHILD),
 		blockedBy: ids(found.relations, PREDECESSOR)
 	};
@@ -296,6 +310,33 @@ describe('nightjar sweep ID', () => {
 			'Use the logger: app',
 			'Use the logger: api'
 		]);
+	});
+
+	it('names the Feature and what it lacks when the Tracker fails on its second Ticket', async () => {
+		world();
+		const id = sweep();
+		// the second write that makes a User Story fails: the first Feature stands with one Ticket of two
+		let stories = 0;
+		const failing = (url: string, init: Parameters<typeof ado.request>[1]) => {
+			if (init.method === 'POST' && /workitems\/\$User%20Story/i.test(url) && ++stories === 2) {
+				ado.failNext(/workitems\/\$User%20Story/i, 500);
+			}
+			return ado.request(url, init);
+		};
+		const code = await runNightjar(['sweep', String(id)], {
+			os: { platform: 'linux', kernel: '' },
+			cwd: m.root,
+			env: m.env,
+			request: failing
+		});
+		expect(code).toBe(1);
+		const [half] = await featuresOf(id);
+		expect(half?.tickets).toHaveLength(1);
+		const line = err.join('\n');
+		expect(line).toContain(`the Feature AB#${String(half?.id)} for app stands half made`);
+		expect(line).toContain('lacks its Tickets: 1 of 2 made');
+		expect(line).toContain('made before it: no Feature');
+		expect(line).toContain(`finish or delete AB#${String(half?.id)}`);
 	});
 });
 

@@ -144,7 +144,13 @@ describe('the Steps of a Workflow', () => {
 		readonly fixes: FixWork[];
 		readonly logged: StepLog[];
 		readonly said: string[];
-		readonly shown: { ticket: string | null; session: string; round: number; rounds: number }[];
+		readonly shown: {
+			ticket: string | null;
+			session: string;
+			round: number;
+			rounds: number;
+			step?: string;
+		}[];
 		readonly commits: Parameters<StepsTree['commitStep']>[0][];
 		readonly reverts: string[];
 		readonly serves: {
@@ -245,7 +251,8 @@ describe('the Steps of a Workflow', () => {
 			},
 			log: (entry) => b.logged.push(entry),
 			verdict: () => undefined,
-			building: (t, session, rounds) => b.shown.push({ ticket: t, session, ...rounds }),
+			building: (t, session, rounds, _attempt, step) =>
+				b.shown.push({ ticket: t, session, ...rounds, step }),
 			dailyPause: () => b.dailyPause,
 			allowance: (cap, spent) => memorySpend().allowance(cap, spent),
 			aborted: () => b.aborted
@@ -311,9 +318,10 @@ describe('the Steps of a Workflow', () => {
 				outcome: 'w/polish: round 1'
 			}
 		]);
+		// each round tells the status file which Step it is, so the page can name it
 		expect(b.shown).toEqual([
-			{ ticket: null, session: 'session-1', round: 1, rounds: 1 },
-			{ ticket: null, session: 'session-2', round: 1, rounds: 1 }
+			{ ticket: null, session: 'session-1', round: 1, rounds: 1, step: 'critique' },
+			{ ticket: null, session: 'session-2', round: 1, rounds: 1, step: 'polish' }
 		]);
 		expect(b.said).toEqual(['w/critique: session session-1', 'w/polish: session session-2']);
 		const section = steps.section([], ref);
@@ -590,7 +598,8 @@ describe('the Steps of a Workflow', () => {
 		const steps = await open(b, { steps: [critique] });
 		expect(await steps.runAt('afterAllTickets', null)).toEqual({
 			kind: 'paused',
-			why: 'the daily limit'
+			why: 'the daily limit',
+			limit: { limit: 'daily', window: null, fill: null }
 		});
 		b.dailyPause = null;
 		b.aborted = true;

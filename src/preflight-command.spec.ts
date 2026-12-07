@@ -42,10 +42,10 @@ function bench(
 		.add({ id: '2', title: 'Parse the Markdown', body: 'Use micromark.' });
 	const b = {
 		tracker,
-		asked: [] as PreflightRequest[],
-		setups: [] as string[],
-		said: [] as string[],
-		errors: [] as string[]
+		asked: new Array<PreflightRequest>(),
+		setups: new Array<string>(),
+		said: new Array<string>(),
+		errors: new Array<string>()
 	};
 	const deps: PreflightOnlyDeps = {
 		tracker,

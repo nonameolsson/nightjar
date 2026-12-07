@@ -185,6 +185,30 @@ To let a client of the run state check that the run builds for the person it sho
 		account: todo('account'),
 ```
 
+To let an Exploration read the issues its subject refers to (the agent has no network, so Nightjar reads them), give the Tracker one more optional method. A Tracker without it still explores, with no referenced issues in the prompt.
+
+```js
+		// up to `max` items that the body or a comment of `id` refers to, as
+		// [{ id, title, body, comments }] (`comments` as `comments` gives them, trusted or not): in
+		// the order they are first referred to (the body, then the comments oldest first), each once,
+		// never `id` itself, open or closed. One level deep: do not follow what those items refer to.
+		// Spell a reference as `reference(id).text` does. An item you cannot read is skipped, and
+		// does not count toward `max`; the next reference is read in its place.
+		referenced: todo('referenced'),
+```
+
+Its suite writes references into a world by `reference(id).text`, so it makes each world twice, once to learn the ids: a harness must give an item the same id each time it makes the same world. The built-in Trackers also read what your Tracker links items by (Azure DevOps: the links of a work item, but not its children), ahead of the references in the texts; the suite does not ask for that.
+
+To let `--watch` run Explorations and `nightjar doctor` list them, give the Tracker one more optional method. A Tracker without it is said by `doctor` to have no explore support (`explore: not supported`), and `--watch` goes on with Features there.
+
+```js
+		// the open items assigned to `person` that carry the explore Signal and not the working
+		// Signal, oldest first, as [{ id, title, createdAt }] (`createdAt` as an ISO date, when your
+		// Tracker made the item). Any item will do, a Feature or not, a Ticket too; a pull request
+		// is no item to explore.
+		explorations: todo('explorations'),
+```
+
 A Code host module is the same, exporting `createCodeHost` and returning `push`, `openPull`, `createDraft`, `editBody`, `placeReferences` and `comment`.
 
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
@@ -291,7 +315,7 @@ To serve a `botPulls` Source (red dependency-bot pull requests; see the README),
 
 Intake decides what is red; `botPulls` only lists. Give a failed check that ran its `job`, `step` or `logTail`: a failed check with none of them counts as one that never started, and makes nothing.
 
-To give `nightjar ui`'s Measures panel its Autonomy, give the Code host one more optional method. Without it the panel shows the other measures and says Autonomy needs `pullState`.
+To give `nightjar ui`'s Measures tab its Autonomy, its merges and its spend per merged pull request, give the Code host one more optional method. Without it the tab shows the other measures and says this Code host cannot say which pull requests merged. Fill `mergedAt` too, and the tab's Time to merge figure says how long a draft waited for its merge.
 
 ```js
 		// Whether the pull request was merged, and its commits, read now whatever its state:
@@ -407,7 +431,7 @@ Then run, from the repo:
 nightjar contract ./tools/my-tracker.contract.js
 ```
 
-The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, the Review threads suite (`reviewThreadsContract`) when it has `postReview`, the `commitChecks` suite (`commitChecksContract`) when it has `commitChecks`, and the evidence suite (`evidenceContract`) when it has `attachEvidence`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
+The module may export `trackerHarness`, `codeHostHarness` or both; the suite of each runs, and the creation suite (`featureWriterContract`) too when the harness's Tracker has the `FeatureWriter` methods, the `waitingOn` suite (`waitingOnContract`) when it has `waitingOn`, the `featuresFrom` suite (`sourcesContract`) when it has `featuresFrom`, the `assign` suite (`assignContract`, which checks `trusts` too when it is there) when it has `assign`, the `ticketCounts` suite (`ticketCountsContract`) when it has `ticketCounts`, the `shelf` suite (`shelfContract`) when it has `shelf`, the `statusNote` suite (`statusNoteContract`) when it has `statusNote`, the `referenced` suite (`referencedContract`) when it has `referenced`, the `explorations` suite (`explorationsContract`) when it has `explorations`, the `nightjarDrafts` suite (`nightjarDraftsContract`) when the harness's Code host has `nightjarDrafts`, the feedback suite (`feedbackContract`) when it has `feedback` and `reply`, the `openPulls` suite (`openPullsContract`) when it has `openPulls`, the `publish` suite (`publishContract`) when it has `publish`, the `botPulls` suite (`botPullsContract`) when it has `botPulls`, the `pullState` suite (`pullStateContract`) when it has `pullState`, the Review threads suite (`reviewThreadsContract`) when it has `postReview`, the `commitChecks` suite (`commitChecksContract`) when it has `commitChecks`, and the evidence suite (`evidenceContract`) when it has `attachEvidence`. The creation suite makes Features and Tickets on an empty world and reads them back through the Tracker's own methods. The command needs no test runner. It prints each behaviour and, for a failing one, why. Run over the minimal module above, whose methods are not written yet:
 
 ```
 Tracker contract
@@ -420,7 +444,7 @@ Tracker contract
 12 of 12 behaviours fail.
 ```
 
-Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract`, `reviewThreadsContract`, `commitChecksContract` and `evidenceContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
+Exit code 0 means every behaviour holds, 1 that at least one fails, 2 that the module could not be checked (it cannot be loaded, or exports no harness). The same list is available to your own test runner, as `trackerContract`, `featureWriterContract`, `waitingOnContract`, `sourcesContract`, `assignContract`, `ticketCountsContract`, `shelfContract`, `statusNoteContract`, `referencedContract`, `explorationsContract`, `codeHostContract`, `nightjarDraftsContract`, `feedbackContract`, `openPullsContract`, `publishContract`, `botPullsContract`, `pullStateContract`, `reviewThreadsContract`, `commitChecksContract` and `evidenceContract` from `@nonameolsson/nightjar`: each case has a `name` and a `run(harness)`.
 
 A Tracker with `closeFeature` runs the `closeFeatureContract` suite too; one without it skips it.
 
