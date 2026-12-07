@@ -2,7 +2,9 @@
 import { createHash } from 'node:crypto';
 import {
 	appendFileSync,
+	copyFileSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readFileSync,
 	realpathSync,
@@ -338,6 +340,8 @@ export interface Worktree {
 	branchFiles(): Promise<string[]>;
 	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
 	branchEdits(): Promise<string[]>;
+	// The files the worktree now changes against `before`, a mark `head` gave: in the commits since and in the worktree, sorted. A Ticket's own files, which its Proof run reads.
+	filesSince(before: string): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -870,7 +874,11 @@ export class GitWorktree implements Worktree {
 	}
 
 	async changed(): Promise<string[]> {
-		const tracked = await this.git(['diff', '--name-only', 'HEAD'], FILE_LIST);
+		return this.filesSince('HEAD');
+	}
+
+	async filesSince(before: string): Promise<string[]> {
+		const tracked = await this.git(['diff', '--name-only', before], FILE_LIST);
 		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
 		const files = `${tracked}\n${untracked}`.split('\n').filter((l) => l !== '');
 		return [...new Set(files)].sort();
@@ -980,9 +988,13 @@ export const openScratch: OpenScratch = async (root, folder, baseBranch, env) =>
 // The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.
 export const BASE_WORKTREE = '.base';
 
-// The worktree a Base run checks a base commit in: one per repo, beside the Feature worktrees, with the setup marker a Feature worktree has.
+// The worktree a Base run checks a base commit in, and a Proof run runs a Ticket's tests in: one per repo, beside the Feature worktrees, with the setup marker a Feature worktree has.
 export type BaseWorktree = Pick<Worktree, 'setupStatus' | 'markSetUp'> & {
 	readonly at: { readonly folder: string };
+	// Copies each of `files`, by its path from the root, from the worktree at `from` to the same path here; the ones copied, as a file `from` lacks, or one that is not a plain file, is left out.
+	copyIn(from: string, files: readonly string[]): Promise<string[]>;
+	// Leaves the worktree as its commit has it: each file copied in removed or put back, and what a run left cleaned away, the ignored folders setup left kept.
+	putBack(): Promise<void>;
 };
 
 // Opens the base worktree detached at `commit`, which the repo already holds: reused, reset and cleaned when a Base run before left it, and the ignored folders setup left are kept.
@@ -996,17 +1008,45 @@ export type OpenBaseWorktree = (
 export const openBaseWorktree: OpenBaseWorktree = async (root, worktrees, commit, env) => {
 	const folder = join(worktrees, BASE_WORKTREE);
 	const tree = new GitWorktree({ branch: commit, folder, base: commit }, env);
-	if (existsSync(folder)) {
-		await tree.git(['checkout', '-q', '--force', '--detach', commit]);
+	const clean = async () => {
 		await tree.git(['reset', '-q', '--hard']);
 		await tree.git(['clean', '-q', '-fd']);
-		return tree;
+	};
+	if (existsSync(folder)) {
+		await tree.git(['checkout', '-q', '--force', '--detach', commit]);
+		await clean();
+	} else {
+		const pruned = await inRoot(root, ['worktree', 'prune'], env);
+		if (pruned.missing) throw new GitFailure('git is not on the PATH.');
+		const got = await inRoot(root, ['worktree', 'add', '-q', '--detach', folder, commit], env);
+		if (!got.ok) throw new GitFailure(`git worktree failed: ${firstLine(got.err)}`);
 	}
-	const pruned = await inRoot(root, ['worktree', 'prune'], env);
-	if (pruned.missing) throw new GitFailure('git is not on the PATH.');
-	const got = await inRoot(root, ['worktree', 'add', '-q', '--detach', folder, commit], env);
-	if (!got.ok) throw new GitFailure(`git worktree failed: ${firstLine(got.err)}`);
-	return tree;
+	// the files copied in that the commit did not have here, which `git clean` leaves when they are ignored
+	const added = new Set<string>();
+	return {
+		at: tree.at,
+		setupStatus: () => tree.setupStatus(),
+		markSetUp: () => tree.markSetUp(),
+		copyIn(from, files) {
+			const copied: string[] = [];
+			for (const file of files) {
+				const source = join(from, file);
+				const target = join(folder, file);
+				// a link could lead out of the Feature's worktree, so only a plain file is copied
+				if (!existsSync(source) || !lstatSync(source).isFile()) continue;
+				if (!existsSync(target)) added.add(file);
+				mkdirSync(dirname(target), { recursive: true });
+				copyFileSync(source, target);
+				copied.push(file);
+			}
+			return Promise.resolve(copied);
+		},
+		async putBack() {
+			for (const file of added) rmSync(join(folder, file), { force: true });
+			added.clear();
+			await clean();
+		}
+	};
 };
 
 // The branch origin's HEAD points at, such as main, or null when origin names none.

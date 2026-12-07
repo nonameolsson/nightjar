@@ -215,6 +215,22 @@ _Avoid_: known failures, pre-existing failures, main failures, red base (as a no
 The one Feature per repo that tells a person the base is red: made by Nightjar through the Tracker's `createFeature`, with no Go and no Signal, carrying the hidden marker `<!-- nightjar:base-red -->`, found again by that marker and rewritten as the base commit or the failing tests change. Its body names the base commit, the Base failures and what the Code host's checks say of that commit. It is closed when a Base run on the base branch's head is green, unless it carries the Go (a person's Feature then).
 _Avoid_: alert, base-red issue, base report
 
+**Proof run**:
+The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run. It needs `tests` in `factory.json`, and is advisory: it changes no Signal, verdict or Publish.
+_Avoid_: baseline test, mutation test, test validation
+
+**Proven**:
+A test file whose command fails on the base with a failing test named in the file: it shows what the Feature changed.
+_Avoid_: verified, validated
+
+**Not proven**:
+A test file whose command passes on the base: it passes without the Feature's change, so it shows nothing of it.
+_Avoid_: weak test, useless test
+
+**Not run**:
+A test file the Proof run could not judge: its command failed on the base with no failing test named in it (it did not load, the runner crashed), could not run, or `setup` failed there. It is never counted as proof.
+_Avoid_: skipped, errored
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build

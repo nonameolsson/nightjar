@@ -341,7 +341,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
-		const based = baseRuns(baseRunsPath(parts.root), baseTurns());
+		// the base worktree's turns, which the Base runs and the Proof runs share
+		const turns = baseTurns();
+		const based = baseRuns(baseRunsPath(parts.root), turns);
 		bases.push(based);
 		reports.push(
 			reportBaseRuns(based, {
@@ -374,6 +376,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			review: own.review,
 			preflight: own.preflight,
 			...(own.setup === undefined ? {} : { setupCommand: own.setup }),
+			...(own.tests === undefined ? {} : { tests: own.tests }),
 			...(own.workflows === undefined ? {} : { workflows: own.workflows }),
 			...(own.defaultWorkflow === undefined ? {} : { defaultWorkflow: own.defaultWorkflow }),
 			brokenWorkflows: parts.workflowProblems,
@@ -411,6 +414,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			openWorktree,
 			openBaseWorktree,
 			baseRuns: based,
+			baseTurns: turns,
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),

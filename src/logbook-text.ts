@@ -191,6 +191,13 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			};
 		case 'baseRun':
 			return baseRunText(entry);
+		case 'proof': {
+			const line = `Proof run on ${entry.base.slice(0, 7)}: ${String(entry.proven)} proven, ${String(entry.notProven)} not proven, ${String(entry.notRun)} not run`;
+			const text = entry.files
+				.map((f) => `${f.file}: ${f.verdict}${f.reason === undefined ? '' : `: ${f.reason}`}`)
+				.join('\n');
+			return text === '' ? { line } : { line, more: { label: 'Test files', text } };
+		}
 		case 'fixStopped':
 			return { line: stopSentence(entry).slice(0, -1) };
 		case 'thrownAway':

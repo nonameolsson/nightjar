@@ -46,6 +46,24 @@ The agent has no network, so `npm install` in `allowedCommands` can't fetch anyt
 "setup": "npm ci"
 ```
 
+### `tests`: do the new tests prove anything?
+
+A test that passes without the change shows nothing. List your test files and how to run some of them, and Nightjar runs each Ticket's new and changed test files on the base commit, outside the sandbox, once its check is green:
+
+```json
+"tests": [
+  { "files": ["src/**/*.spec.ts"], "run": "npx vitest run {files}" },
+  { "files": ["e2e/**/*.test.ts"], "run": "npx playwright test {files}", "support": ["e2e/fixtures/**"] }
+]
+```
+
+- `{files}` gets only the files to run, quoted and relative to the repo's root. A `run` without it is refused.
+- `support` lists the helpers a test needs beside it, copied onto the base with the tests.
+- A file that fails on the base is **proven**, one that passes there **not proven**, and one that fails with no failing test named in it **not run**. The draft's Proof section lists each.
+- Nightjar reads which tests failed with `gate`. A runner whose output has no Vitest-style `FAIL name` lines needs a `gate.failingTest` that names its failing tests with their file.
+
+Proof changes no Signal and no verdict. See [Proof](../../README.md#proof-a-tickets-tests-run-on-the-base).
+
 ### `model` and `effort`: how hard the agent works
 
 The defaults for every Session:

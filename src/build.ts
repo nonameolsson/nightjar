@@ -15,7 +15,8 @@ import {
 	DEFAULT_CONFLICTS,
 	DEFAULT_PULL_CHECKS,
 	DEFAULT_REVIEW_FIX_ROUNDS,
-	QUICK_ROUNDS
+	QUICK_ROUNDS,
+	type TestsConfig
 } from './config.js';
 import {
 	BuildFault,
@@ -28,6 +29,8 @@ import {
 import { outputEndOf, pullChecksReport, testFile, untimed } from './gate.js';
 import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js';
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
+import type { BaseTurns } from './base-turns.js';
+import { proofCounts, proofRun, proofSection, type ProofResult } from './proof.js';
 import {
 	PREFLIGHT_SENTENCE,
 	OUT_OF_REACH_FIX,
@@ -276,6 +279,8 @@ export interface Deps {
 	readonly openBaseWorktree: OpenBaseWorktree;
 	// the run's Base runs in this repo, one per base commit, which every Slot shares (src/base-run.ts)
 	readonly baseRuns: BaseRuns;
+	// the turns in the repo's base worktree, which the Base runs take too: a Proof run takes one (src/proof.ts)
+	readonly baseTurns: BaseTurns;
 	readonly now: () => Date;
 	// waits between the tries of a Session that failed for a passing reason; a spec swaps it for a stand-in
 	readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -308,6 +313,8 @@ export interface Setup extends WorkflowSettings {
 	readonly reviewFiles?: { readonly standards?: string; readonly rules?: string };
 	// factory.json's setup: run once in each new worktree, before the first session
 	readonly setupCommand?: string;
+	// factory.json's tests: the test files and how to run them, which a Ticket's Proof run reads; none, no Proof run
+	readonly tests?: readonly TestsConfig[];
 	// the reserved ports as environment variables, held by the run for its whole life
 	readonly portEnv?: Readonly<Record<string, string>>;
 	readonly allowApiKey: boolean;
@@ -1248,6 +1255,8 @@ class FeatureRun {
 		[];
 	// the Base failures its checks passed on this run, by base commit (docs/adr/0029)
 	private readonly baseRed = new Map<string, Set<string>>();
+	// each test file the Tickets' Proof runs ran this run, with its verdict, for the pull request's Proof section
+	private readonly proofs: ProofResult[] = [];
 	private featureComments: Comment[] = [];
 	// the run's Feedback round that landed, whose feedback gets its replies after the push
 	private answered: Extract<FeedbackRoundEnd, { kind: 'answered' }> | null = null;
@@ -2210,6 +2219,8 @@ class FeatureRun {
 			picked
 		});
 		this.noteCheck(ticket.id, won.fixed);
+		// the winning Take's alone, already committed, so it gets no Proof round
+		if (won.fixed.check.ok) await this.prove(ticket, before);
 		const halt = judged?.kind === 'unjudged' ? judged.halt : undefined;
 		return this.committed(ticket, won.session, won.fixed, won.test, halt);
 	}
@@ -2402,6 +2413,7 @@ class FeatureRun {
 		}
 		// the build Session's Assumptions, then each Quick and fix round's in order, an exact repeat kept once
 		const assumptions = [...new Set([...(o.assumptions ?? []), ...(fixed.assumptions ?? [])])];
+		if (fixed.check.ok) await this.prove(ticket, before);
 		if (
 			!(await this.tree.commitTicket(
 				ticket.id,
@@ -2416,6 +2428,48 @@ class FeatureRun {
 			return NEXT;
 		}
 		return this.committed(ticket, sessionId, fixed, test);
+	}
+
+	// The Ticket's Proof run, once its check is green: the test files its work changed since `before`, run on the base commit the branch holds (src/proof.ts). None for a repo without `tests` or a note Workflow; it changes no Signal and no outcome, and its results go to the Logbook and the pull request's Proof section.
+	private async prove(ticket: Ticket, before: string): Promise<void> {
+		const tests = this.setup.tests ?? [];
+		if (tests.length === 0 || this.output.output === 'note') return;
+		const commit = await this.tree.baseCommit();
+		const results = await proofRun(
+			{
+				openBaseWorktree: this.deps.openBaseWorktree,
+				runSetup: this.deps.runSetup,
+				runCheck: this.deps.runCheck,
+				turns: this.deps.baseTurns,
+				say: this.deps.say
+			},
+			{
+				ticket: ticket.id,
+				tests,
+				changed: await this.tree.filesSince(before),
+				featureFiles: await this.tree.branchFiles(),
+				from: this.tree.at.folder,
+				commit,
+				root: this.setup.root,
+				worktrees: this.setup.worktrees,
+				gitEnv: this.setup.env,
+				runEnv: envOf(this.setup),
+				...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand })
+			}
+		);
+		if (results.length === 0) return;
+		this.proofs.push(...results);
+		this.note({
+			kind: 'proof',
+			ticket: ticket.id,
+			base: commit,
+			...proofCounts(results),
+			files: results.map((r) => ({
+				file: r.file,
+				verdict: r.verdict,
+				...(r.reason === undefined ? {} : { reason: r.reason })
+			}))
+		});
 	}
 
 	// The Ticket's commit is on the branch: it is built, and the run stops on a red check, else on `halt`, a pause or a stop that came after the commit, else runs the Steps after it.
@@ -2706,6 +2760,7 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
+			proofs: this.proofs,
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
@@ -5093,6 +5148,8 @@ function pullBody(p: {
 	feedback: string | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
+	// each test file the Tickets' Proof runs ran, with its verdict, in the order built
+	proofs: readonly ProofResult[];
 	// each Ticket built more than once, with its Takes and the winner
 	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
@@ -5146,6 +5203,8 @@ function pullBody(p: {
 		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
 		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
 	}
+	const proof = proofSection(p.proofs, ref, p.titleOf);
+	if (proof !== null) parts.push(proof);
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);

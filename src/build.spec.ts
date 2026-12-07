@@ -106,6 +106,7 @@ import {
 	type OpenWorktree
 } from './worktree.js';
 import { baseRuns, type BaseRuns } from './base-run.js';
+import { baseTurns, type BaseTurns } from './base-turns.js';
 import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { owedOf } from './owed.js';
@@ -219,6 +220,18 @@ interface World {
 	checkBroken: boolean;
 	// the run's Base runs, which two builds on one world share as two Slots do
 	readonly baseRuns: BaseRuns;
+	// the base worktree's turns, which the Base runs and the Proof runs share
+	readonly baseTurns: BaseTurns;
+	// the files a Ticket's build Session writes besides its own, by Ticket
+	writes: Record<string, string[]>;
+	// what a Proof run's command prints on the base, read as a red check's is; null, the default, is green
+	proofOutput: (command: string) => string | null;
+	// each Proof run's command on the base, with the files the base worktree held besides its commit as it ran
+	readonly proofRuns: {
+		readonly command: string;
+		readonly env: Record<string, string | undefined>;
+		readonly held: readonly string[];
+	}[];
 	// each check run in the base worktree, by its folder; never in `checks`
 	readonly baseChecks: string[];
 	// what the check prints on the base, read as a red check's is; unset, the base is green
@@ -361,6 +374,7 @@ function worldOf(o: {
 	const host = new FakeCodeHost();
 	// the branch here fetches what the Code host holds
 	const trees = memoryWorktrees((branch) => host.branchMessages(branch));
+	const turns = baseTurns();
 	// a push brings the branch's commits to the Code host, oldest first
 	host.commitsAt = (folder) => [...trees.messages(folder)].reverse();
 	return {
@@ -427,7 +441,11 @@ function worldOf(o: {
 		checkOk: true,
 		checkOutput: undefined,
 		checkBroken: false,
-		baseRuns: baseRuns(),
+		baseRuns: baseRuns(undefined, turns),
+		baseTurns: turns,
+		writes: {},
+		proofOutput: () => null,
+		proofRuns: [],
 		baseChecks: [],
 		baseOutput: undefined,
 		baseBroken: false,
@@ -462,6 +480,7 @@ function deps(world: World): Deps {
 					// a note's Session may write only its note
 					const file = req.output === 'note' ? `docs/research/${n}.md` : `ticket-${n}.txt`;
 					if (act !== 'empty') write(world, req.at.folder, file);
+					for (const more of world.writes[n] ?? []) write(world, req.at.folder, more);
 					const { sessionId } = req;
 					if (act === 'ask') {
 						const questions = [{ question: 'Which file?', recommendation: 'marks.ts' }];
@@ -552,6 +571,15 @@ function deps(world: World): Deps {
 				})
 		},
 		runCheck: (command, cwd, env) => {
+			// a Proof run's command, which the specs name `unit …` or `e2e …`, on the base
+			if (cwd === baseTree(world) && /^(unit|e2e) /.test(command)) {
+				const held = world.git ? untracked(world, cwd) : world.trees.left(cwd);
+				world.proofRuns.push({ command, env, held: [...held].sort() });
+				const output = world.proofOutput(command);
+				if (output === null) return Promise.resolve({ ok: true, tail: '' });
+				const red = gateReport(output, {}, () => null, CHECK_OUTPUT);
+				return Promise.resolve({ ok: false, tail: red.report, failing: red.failing });
+			}
 			// the check knows the tree it runs in: the base worktree answers as the base does
 			if (cwd === baseTree(world)) {
 				world.baseChecks.push(cwd);
@@ -619,6 +647,7 @@ function deps(world: World): Deps {
 		openWorktree: world.git ? openWorktree : world.trees.open,
 		openBaseWorktree: world.git ? openBaseWorktree : world.trees.openBase,
 		baseRuns: world.baseRuns,
+		baseTurns: world.baseTurns,
 		sleep: (ms) => {
 			world.waits.push(ms);
 			return Promise.resolve();
@@ -665,6 +694,15 @@ function write(world: World, folder: string, file: string): void {
 		mkdirSync(join(folder, file, '..'), { recursive: true });
 		writeFileSync(join(folder, file), 'work\n');
 	} else world.trees.write(folder, file);
+}
+
+// The files a real worktree holds that its commit does not, as git lists them.
+function untracked(world: World, folder: string): string[] {
+	const out = execFileSync('git', ['-C', folder, 'ls-files', '--others', '--exclude-standard'], {
+		env: world.env,
+		encoding: 'utf8'
+	});
+	return out.split('\n').filter(Boolean);
 }
 
 function has(world: World, file: string): boolean {
@@ -2531,6 +2569,204 @@ describe('buildFeature', () => {
 			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
 			expect(world.tracker.signalsOf('1')).not.toContain('human');
 			expect(askedOf(world, 'review')).toHaveLength(1);
+		});
+	});
+
+	describe('the Proof run', () => {
+		const TESTS = [
+			{ files: ['**/*.spec.ts'], run: 'unit --run {files}', support: ['test/support/**'] },
+			{ files: ['e2e/**/*.e2e.ts'], run: 'e2e {files}' }
+		];
+		const proofsOf = (world: World) =>
+			world.logbook
+				.all()
+				.filter((e): e is Extract<LogbookEntry, { kind: 'proof' }> => e.kind === 'proof');
+		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+		const proofSectionOf = (world: World) =>
+			bodyOf(world).split('## Proof\n\n')[1]?.split('\n## ')[0] ?? '';
+		// #2 adds a support file; #3 adds two unit tests and an end-to-end test
+		const writing = (world: World) => {
+			world.writes = {
+				'2': ['test/support/page.ts'],
+				'3': ['src/marks.spec.ts', 'src/escape.spec.ts', 'e2e/marks.e2e.ts']
+			};
+		};
+		// the unit command fails on the base naming a test in src/marks.spec.ts alone; the end-to-end command passes there
+		const onBase = (command: string) =>
+			command.startsWith('unit')
+				? failingTest('marks', '1.0s', 'src/marks.spec.ts')
+				: command.startsWith('e2e')
+					? null
+					: 'unexpected';
+
+		it("runs a Ticket's own test files on the base commit once its check is green, each runner on its own files with the check's environment, the Feature's support files copied in, and leaves the base worktree as its commit had it", async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			const got = await buildFeature(
+				deps(world),
+				setup(world, { tests: TESTS, portEnv: PORTS }),
+				'1'
+			);
+
+			expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+			const copied = [
+				'e2e/marks.e2e.ts',
+				'src/escape.spec.ts',
+				'src/marks.spec.ts',
+				'test/support/page.ts'
+			];
+			expect(world.proofRuns).toEqual([
+				{
+					command: "unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					env: expect.objectContaining(PORTS) as unknown,
+					held: copied
+				},
+				{
+					command: "e2e 'e2e/marks.e2e.ts'",
+					env: expect.objectContaining(PORTS) as unknown,
+					held: copied
+				}
+			]);
+			// the base check itself never ran: the Proof run is not a Base run
+			expect(world.baseChecks).toEqual([]);
+			expect(world.trees.left(baseTree(world))).toEqual([]);
+		});
+
+		it('calls a file red on the base with a failing test named in it proven, one green there not proven, and one red with none named in it not run, in the Logbook and the draft', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			const unnamed = 'it failed on the base with no failing test named in it';
+			expect(proofsOf(world)).toEqual([
+				expect.objectContaining({
+					kind: 'proof',
+					ticket: '3',
+					base: 'origin/main@0',
+					proven: 1,
+					notProven: 1,
+					notRun: 1,
+					files: [
+						{ file: 'src/escape.spec.ts', verdict: 'not run', reason: unnamed },
+						{ file: 'src/marks.spec.ts', verdict: 'proven' },
+						{ file: 'e2e/marks.e2e.ts', verdict: 'not proven' }
+					]
+				})
+			]);
+			expect(proofSectionOf(world)).toContain(
+				[
+					'#3 Use it in marks',
+					'',
+					`- \`src/escape.spec.ts\`: not run: ${unnamed}`,
+					'- `src/marks.spec.ts`: proven',
+					'- `e2e/marks.e2e.ts`: not proven'
+				].join('\n')
+			);
+			// #2 changed only its own file and a support file it is not asked to prove
+			expect(proofSectionOf(world)).not.toContain('#2');
+		});
+
+		it('calls every file not run when setup fails in the base worktree, and runs none of them', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.baseSetupOk = false;
+			await buildFeature(deps(world), setup(world, { tests: TESTS, setupCommand: 'npm ci' }), '1');
+
+			expect(world.proofRuns).toEqual([]);
+			expect(proofsOf(world)[0]).toMatchObject({ proven: 0, notProven: 0, notRun: 3 });
+			expect(proofsOf(world)[0]?.files.map((f) => f.reason)).toEqual([
+				'setup failed on the base',
+				'setup failed on the base',
+				'setup failed on the base'
+			]);
+			expect(world.trees.left(baseTree(world))).toEqual([]);
+		});
+
+		it.each<[string, Partial<Setup>, (world: World) => void]>([
+			['a repo without tests', {}, () => undefined],
+			[
+				'a Ticket that changes only test and support files',
+				{ tests: TESTS },
+				(world) => {
+					world.acts['3'] = 'empty';
+				}
+			],
+			[
+				'a Workflow whose output is a note',
+				{
+					tests: TESTS,
+					workflows: { exploration: { prompt: 'Find out.', output: 'note', steps: [] } },
+					defaultWorkflow: 'exploration'
+				},
+				() => undefined
+			]
+		])(
+			'runs no Proof run for %s, and the draft has no Proof section',
+			async (_what, over, more) => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				more(world);
+				await buildFeature(deps(world), setup(world, over), '1');
+
+				expect(world.host.pulls).toHaveLength(1);
+				expect(world.proofRuns).toEqual([]);
+				expect(proofsOf(world)).toEqual([]);
+				expect(bodyOf(world)).not.toContain('## Proof');
+			}
+		);
+
+		it('changes no Signal, Review verdict or Publish mark, however the files come out', async () => {
+			const ends = async (tests: Partial<Setup>) => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = () => 'build failed\nno test named';
+				const got = await buildFeature(deps(world), setup(world, tests), '1');
+				return {
+					got,
+					signals: world.tracker.signalsOf('1'),
+					tickets: ['2', '3'].map((t) => world.tracker.signalsOf(t)),
+					reviews: askedOf(world, 'review').length,
+					mark: publishMarkOf(bodyOf(world)),
+					proofs: proofsOf(world).length
+				};
+			};
+			const without = await ends({});
+			const proved = await ends({ tests: TESTS });
+			expect(proved.proofs).toBe(1);
+			expect({ ...proved, proofs: 0 }).toEqual({ ...without, proofs: 0 });
+		});
+
+		it('runs on the winning Take alone', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			const item = world.tracker.items.get('3');
+			if (item) world.tracker.items.set('3', { ...item, body: `${item.body}\n\n**Takes:** 2` });
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			expect(askedOf(world, 'build').filter((r) => r.ticket.id === '3')).toHaveLength(2);
+			expect(world.proofRuns).toHaveLength(2);
+			expect(proofsOf(world)).toMatchObject([{ ticket: '3', proven: 1 }]);
+		});
+
+		it('copies the files in and puts the base worktree back at the base commit the branch holds, over real git', async () => {
+			const world = makeGitWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			expect(world.proofRuns.map((r) => r.held)).toEqual([
+				['e2e/marks.e2e.ts', 'src/escape.spec.ts', 'src/marks.spec.ts', 'test/support/page.ts'],
+				['e2e/marks.e2e.ts', 'src/escape.spec.ts', 'src/marks.spec.ts', 'test/support/page.ts']
+			]);
+			const held = git(world, tree(), 'merge-base', 'HEAD', 'origin/main');
+			expect(git(world, baseTree(world), 'rev-parse', 'HEAD')).toBe(held);
+			expect(untracked(world, baseTree(world))).toEqual([]);
+			expect(git(world, baseTree(world), 'status', '--porcelain')).toBe('');
+			expect(proofsOf(world)[0]).toMatchObject({ base: held, proven: 1, notProven: 1, notRun: 1 });
 		});
 	});
 

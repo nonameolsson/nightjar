@@ -105,6 +105,7 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'checkRed':
 		case 'flaky':
 		case 'baseRun':
+		case 'proof':
 		case 'fixStopped':
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		case 'stepVerdict':
