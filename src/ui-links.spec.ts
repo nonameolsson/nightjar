@@ -30,6 +30,7 @@ describe('page links', () => {
 			'https://github.com/o/app/issues?q=is%3Aissue%20is%3Aopen%20assignee%3Aann'
 		);
 		expect(links.pulls).toBe('https://github.com/o/app/pulls');
+		expect(links.commit('abc123')).toBe('https://github.com/o/app/commit/abc123');
 	});
 
 	it('reads the repo from the origin remote when factory.json leaves it out', () => {
@@ -62,6 +63,9 @@ describe('page links', () => {
 		// Azure DevOps takes no assignee in a work item address, so the link is to all of its work items
 		expect(links.assigned('ann')).toBe('https://dev.azure.com/contoso/My%20Proj/_workitems');
 		expect(links.pulls).toBe('https://dev.azure.com/contoso/My%20Proj/_git/web/pullrequests');
+		expect(links.commit('abc123')).toBe(
+			'https://dev.azure.com/contoso/My%20Proj/_git/web/commit/abc123'
+		);
 	});
 
 	it('links no id that is not a number, and nothing without a readable factory.json', () => {
@@ -73,6 +77,7 @@ describe('page links', () => {
 		});
 		expect(links.issue('../x')).toBeNull();
 		expect(NO_LINKS.assigned('ann')).toBeNull();
+		expect(NO_LINKS.commit('abc123')).toBeNull();
 		expect(linksFor('/nonexistent-nightjar-root', null)).toEqual(NO_LINKS);
 		expect(NO_LINKS.signals).toEqual(DEFAULT_SIGNAL_NAMES);
 	});

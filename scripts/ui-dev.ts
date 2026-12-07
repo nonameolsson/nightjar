@@ -11,6 +11,7 @@ import { featureMarker } from '../src/build.js';
 import { ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
+import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
@@ -189,6 +190,8 @@ const ran = (
 	record(ledger, {
 		...(refused === undefined ? {} : { refused }),
 		models: models(costUsd),
+		// a review runs on Claude Code's default effort, the rest on the one factory.json names
+		effort: step === 'review' ? 'default' : 'medium',
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -291,39 +294,68 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result. A fourth `true` is a call the Session's settings refused, which the closing `result` line lists in `permission_denials`.
-function transcript(id: string, steps: readonly (readonly [string, string, string?, boolean?])[]) {
+// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed, its fourth that the command failed (left out, output that fails or errs is a failed result), and a fifth `true` a call the Session's settings refused, which the closing `result` line lists in `permission_denials`. A command `edit <file>` is an Edit of that file. Each list of steps after the id is a process of its own, as a resumed Session's fix rounds are.
+type Step = readonly [string, string, string?, boolean?, boolean?];
+function transcript(id: string, ...rounds: readonly (readonly Step[])[]) {
+	let n = 0;
 	const denials: object[] = [];
-	const lines: object[] = steps.flatMap(([text, command, output = 'ok', refused = false], i) => {
-		const callId = `${id}-t${String(i)}`;
-		const edit = command.startsWith('edit ') ? command.slice(5) : null;
-		const call =
-			edit === null
-				? { type: 'tool_use', id: callId, name: 'Bash', input: { command } }
-				: { type: 'tool_use', id: callId, name: 'Edit', input: { file_path: edit } };
-		if (refused)
-			denials.push({ tool_name: call.name, tool_use_id: callId, tool_input: call.input });
-		const result = {
-			type: 'tool_result',
-			tool_use_id: callId,
-			content: edit === null && !refused ? `$ ${command}\n${output}` : output,
-			is_error: refused || /FAIL|error|fatal/.test(output)
-		};
-		return [
-			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
-			{ type: 'assistant', message: { content: [call] } },
-			{ type: 'user', message: { content: [result] } }
-		];
-	});
+	const lines: object[] = rounds.flatMap((steps, round) => [
+		// Nightjar's own line with the prompt each process was given, as runSession writes it
+		promptLine(
+			round === 0
+				? `Build Ticket ${id} of this Feature.\n\nAcceptance criteria:\n- the specs pass`
+				: 'The check is red. Fix what the gate report names.'
+		),
+		...(rounds.length > 1 ? [{ type: 'system', subtype: 'init', cwd: root }] : []),
+		...steps.flatMap(([text, command, output = 'ok', failed, refused = false]) => {
+			n += 1;
+			const callId = `${id}-t${String(n)}`;
+			const edit = command.startsWith('edit ') ? command.slice(5) : null;
+			const call =
+				edit === null
+					? { type: 'tool_use', id: callId, name: 'Bash', input: { command } }
+					: { type: 'tool_use', id: callId, name: 'Edit', input: { file_path: edit } };
+			if (refused)
+				denials.push({ tool_name: call.name, tool_use_id: callId, tool_input: call.input });
+			const result = {
+				type: 'tool_result',
+				tool_use_id: callId,
+				content: edit === null && !refused ? `$ ${command}\n${output}` : output,
+				is_error: refused || (failed ?? /FAIL|error|fatal/.test(output))
+			};
+			return [
+				{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
+				{ type: 'assistant', message: { content: [call] } },
+				{ type: 'user', message: { content: [result] } }
+			];
+		})
+	]);
 	if (denials.length > 0) lines.push({ type: 'result', permission_denials: denials });
 	const text = lines.map((l) => JSON.stringify(l)).join('\n');
 	writeFileSync(join(root, '.factory', 'logs', `${id}.jsonl`), text);
 }
-transcript('s-270-1', [
-	['Reading the filter store.', 'npm test'],
-	['The saved filter needs an owner; adding it.', 'npm run lint']
+// #270's build and its three fix rounds, each a resume of the one Session
+const red =
+	' FAIL  src/filters.spec.ts > keeps a saved filter\n  owner is undefined\n Tests  1 failed | 30 passed';
+transcript(
+	's-270-1',
+	[
+		['Reading the filter store.', 'npm test'],
+		['The saved filter needs an owner; adding it.', 'npm run lint']
+	],
+	[['The check is red: a saved filter has no owner.', 'npm test', red, true]],
+	[['Passing the owner through the store.', 'npm test', red, true]],
+	[['The owner comes from the session; it is not there in the spec.', 'npm test', red, true]]
+);
+// a made-up token in a command's output, which the Session page hides
+transcript('s-268-1', [
+	[
+		'Checking where the branch pushes.',
+		'git remote -v',
+		`origin  https://x-access-token:ghs_${'Zz09'.repeat(9)}@github.com/o/app.git (fetch)`
+	],
+	['Adding the retry queue.', 'npm test']
 ]);
-transcript('s-268-1', [['Adding the retry queue.', 'npm test']]);
 // #271's Sessions, so each segment of its Steps bar opens a log with something in it
 transcript('s-271-1', [
 	['Reading the bulk edit spec and the table component.', 'cat src/table.ts'],
@@ -347,6 +379,7 @@ transcript('s-271-2', [
 		'Running the form spec alone.',
 		'npm test -- src/bulk-form.spec.ts',
 		"Claude requested permissions to use Bash, but you haven't granted it yet.",
+		undefined,
 		true
 	],
 	['Lint is clean; running the whole suite.', 'npm test', ' Tests  57 passed (57)']
