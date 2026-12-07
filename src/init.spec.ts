@@ -1419,14 +1419,15 @@ describe('nightjar init on a terminal', () => {
 			makefile('check');
 		});
 
-		it('asks once in the tour, and on a yes installs both skills as --skills does', async () => {
+		it('asks once in the tour, and on a yes installs the three skills as --skills does', async () => {
 			skillsAnswer = true;
 			expect(await tourUi([true, '', true])).toBe(0);
 			expect(skillOffers).toEqual(SKILLS_ASKED);
-			for (const name of ['nightjar-setup', 'nightjar-feature'])
+			for (const name of ['nightjar-setup', 'nightjar-feature', 'nightjar-diagnose'])
 				expect(readFileSync(skillFile(name), 'utf8')).toMatch(
 					new RegExp(`^---\\nname: ${name}\\n`)
 				);
+			expect(out).toContain('nightjar: installed the skill nightjar-diagnose in .claude/skills');
 			expect(out).toContain('nightjar: installed the skill nightjar-setup in .claude/skills');
 			expect(out).toContain('nightjar: installed the skill nightjar-feature in .claude/skills');
 			// the tour goes on to the first Feature
@@ -1476,7 +1477,7 @@ describe('nightjar init on a terminal', () => {
 		});
 
 		const WOULD_OFFER =
-			'nightjar: the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+			'nightjar: the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
 
 		it('names the skills it would offer under --dry-run at a terminal', async () => {
 			expect(await tourUi([], ['init', '--dry-run'])).toBe(0);
@@ -2514,10 +2515,15 @@ describe('nightjar init adds a Nightjar section to the agent file', () => {
 describe('nightjar init --skills', () => {
 	const skillFile = (name: string) => join(m.root, '.claude', 'skills', name, 'SKILL.md');
 
-	it('copies the two shipped skills into .claude/skills and stops before the interview', async () => {
+	it('copies the three shipped skills into .claude/skills and stops before the interview', async () => {
 		expect(await init([], {}, ['init', '--skills'])).toBe(0);
 		expect(existsSync(skillFile('nightjar-setup'))).toBe(true);
 		expect(existsSync(skillFile('nightjar-feature'))).toBe(true);
+		expect(existsSync(skillFile('nightjar-diagnose'))).toBe(true);
+		expect(readFileSync(skillFile('nightjar-diagnose'), 'utf8')).toMatch(
+			/^---\nname: nightjar-diagnose\n/
+		);
+		expect(out.join('\n')).toContain('installed the skill nightjar-diagnose');
 		// the nightjar plugin's skills, each renamed as the folder it is copied to
 		expect(readFileSync(skillFile('nightjar-setup'), 'utf8')).toMatch(
 			/^---\nname: nightjar-setup\n/

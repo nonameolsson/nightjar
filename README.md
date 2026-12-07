@@ -492,7 +492,7 @@ nightjar sweep 40 --go     # also assigns each new Feature to you and gives it t
 - An item that is not of the type one level above `featureType`, or that has no `**Repos:**` line, or no open Ticket, is refused with the reason, and nothing is made. If the Tracker fails part way, the command says what it made and exits 1; nothing is undone, and the Feature that failed stands as it is, so finish or delete it before you run the command again.
 - GitHub refuses `nightjar sweep` with a reason: its issues have no level above them. A Tracker module makes Sweeps with `sweep` and `createFeatureUnder` ([docs/custom-adapters.md](docs/custom-adapters.md)).
 
-This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds two skills. `/nightjar:feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself. Install them from inside Claude Code:
+This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds three skills. `/nightjar:feature` writes that file from an idea agreed in the conversation and runs `nightjar create`; it needs no other skill. `/nightjar:setup` walks first use in Claude Code by driving `nightjar init`, `create`, `doctor` and `--once`, and never gives the Go itself. `/nightjar:diagnose 42` finds why Feature 42 is stuck: on the machine that builds it runs `nightjar diagnose 42` and reads the [Case file](#diagnose-a-stuck-feature-nightjar-diagnose) by its sections, and in a cloud session, which cannot reach that machine, it asks you to run `nightjar diagnose 42 --out case-file.md` and paste the file. It answers with the cause, the section that shows it, the fix, and the Signals to hand the Feature back with. Install them from inside Claude Code:
 
 ```
 /plugin marketplace add nonameolsson/nightjar
@@ -501,13 +501,13 @@ This repo is a Claude Code plugin marketplace. Its `nightjar` plugin holds two s
 
 To load it from the installed package instead, without the marketplace: `claude --plugin-dir "$(npm root -g)/@nonameolsson/nightjar/plugin/nightjar"`. With Nightjar as a dev dependency, the package is at `node_modules/@nonameolsson/nightjar` instead, here and below.
 
-Without the plugin, `nightjar init --skills` copies both skills into the repo's `.claude/skills`, as `nightjar-feature` and `nightjar-setup`. It asks nothing, writes no `factory.json`, and keeps a skill that is there already:
+Without the plugin, `nightjar init --skills` copies the three skills into the repo's `.claude/skills`, as `nightjar-feature`, `nightjar-setup` and `nightjar-diagnose`. It asks nothing, writes no `factory.json`, and keeps a skill that is there already:
 
 ```bash
 nightjar init --skills
 ```
 
-A person at a terminal need not find that flag: when `nightjar init` sets up a new repo, its tour asks once, before the first Feature, whether to copy the same two skills, and keeps a skill that is there already. Answer no and `.claude/skills` is left as it is. `--yes`, piped answers, `--no-tour` and `--dry-run` do not ask and copy nothing, and neither does a run that keeps an existing `factory.json`; at a terminal, `--dry-run` says the tour would offer them.
+A person at a terminal need not find that flag: when `nightjar init` sets up a new repo, its tour asks once, before the first Feature, whether to copy the same three skills, and keeps a skill that is there already. Answer no and `.claude/skills` is left as it is. `--yes`, piped answers, `--no-tour` and `--dry-run` do not ask and copy nothing, and neither does a run that keeps an existing `factory.json`; at a terminal, `--dry-run` says the tour would offer them.
 
 ## Make Features from Sources
 
