@@ -749,6 +749,8 @@ A session runs with nobody to ask, so a tool call its settings do not allow, suc
 
 `nightjar logbook` for a Feature or a session it has nothing about prints a message and exits 1; a wrong argument exits 2. A Feature built before the Logbook existed shows its sessions from `.factory/runs.jsonl`, with a note that its decisions were not recorded.
 
+The Logbook page in `nightjar ui` says when lines of a Feature's Logbook file could not be read (a line that is not JSON, or that the schema rejects): "N Logbook lines unreadable", under the Feature's heading. The notice is absent when every line read. `/run` does not carry the count.
+
 ## Check a Feature before the Go: `nightjar preflight`
 
 The Preflight a build runs before its first Ticket, on demand. Run it once you have written a Feature and its Tickets, before you give it the Go, to learn whether its Sessions can build it in the sandbox: a library the Tickets need that is not in the lockfile, a command `allowedCommands` does not allow, a decision the Tickets leave open.

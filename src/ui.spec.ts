@@ -4092,6 +4092,16 @@ describe('nightjar ui Logbook page', () => {
 		].map(where);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 		expect(page).not.toContain('did not record');
+		expect(page).not.toContain('unreadable');
+	});
+
+	it('says how many Logbook lines could not be read, and nothing when all were', () => {
+		seed();
+		const path = join(root, '.factory', 'logbook', '261.jsonl');
+		appendFileSync(path, 'not json\n');
+		expect(drawn()).toContain('<p class="empty note">1 Logbook line unreadable</p>');
+		appendFileSync(path, `${JSON.stringify({ at: 'x', feature: '261', kind: 'nonsense' })}\n`);
+		expect(drawn()).toContain('2 Logbook lines unreadable');
 	});
 
 	it('gives each Session its kind, Ticket, outcome, cost and duration, its summary folded, and a link to its page', () => {

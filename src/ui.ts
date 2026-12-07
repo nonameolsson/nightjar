@@ -3590,6 +3590,11 @@ export function logbookMain(
 	} else if (book.items.length > 0 && !book.recorded) {
 		note = `<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
+	// a gap in the history is never silent: shown up top, not in the folded list
+	const lost =
+		book.unreadable !== undefined && book.unreadable > 0
+			? `<p class="empty note">${String(book.unreadable)} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
+			: '';
 	const list = items + live;
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
@@ -3600,7 +3605,9 @@ export function logbookMain(
 			: `<p class="meta">${countText(sessions, doing !== null)}</p>`);
 	const parts = partsOf(book, doing);
 	if (parts.length === 0) {
-		return head + note + (list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`);
+		return (
+			head + lost + note + (list === '' ? '' : `<ol class="book" aria-label="Logbook">${list}</ol>`)
+		);
 	}
 	const entries: EntriesHtml = (part, key) =>
 		part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)).join('');
@@ -3615,6 +3622,7 @@ export function logbookMain(
 	);
 	return (
 		head +
+		lost +
 		standing +
 		'<div class="wf-body"><div class="wf-main">' +
 		runCard(parts, entries) +

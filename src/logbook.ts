@@ -292,21 +292,44 @@ export const logbookFolder = (root: string) => join(root, '.factory', 'logbook')
 export const logbookPath = (root: string, feature: ItemId) =>
 	join(logbookFolder(root), `${encodeURIComponent(feature)}.jsonl`);
 
-// The entries of a Logbook file's text that parse; a line that does not is skipped.
-export function parseLogbook(text: string): LogbookEntry[] {
+// The entries of a Logbook file's text that parse, and how many lines were dropped (not JSON, or failing the schema). Never throws.
+export function parseLogbookCounted(text: string): {
+	entries: LogbookEntry[];
+	unreadable: number;
+} {
 	const entries: LogbookEntry[] = [];
+	let unreadable = 0;
 	for (const line of text.split('\n')) {
 		if (line.trim() === '') continue;
 		let value: unknown;
 		try {
 			value = JSON.parse(line);
 		} catch {
+			unreadable++;
 			continue;
 		}
 		const parsed = EntrySchema.safeParse(value);
 		if (parsed.success) entries.push(parsed.data);
+		else unreadable++;
 	}
-	return entries;
+	return { entries, unreadable };
+}
+
+// The entries of a Logbook file's text that parse; a line that does not is skipped.
+export function parseLogbook(text: string): LogbookEntry[] {
+	return parseLogbookCounted(text).entries;
+}
+
+// A Feature's Logbook file, parsed with its dropped-line count; null when it has no file.
+export function readLogbookCounted(
+	root: string,
+	feature: ItemId
+): { entries: LogbookEntry[]; unreadable: number } | null {
+	try {
+		return parseLogbookCounted(readFileSync(logbookPath(root, feature), 'utf8'));
+	} catch {
+		return null;
+	}
 }
 
 // The Logbook over the files under .factory/logbook/, written whether or not a terminal is attached.

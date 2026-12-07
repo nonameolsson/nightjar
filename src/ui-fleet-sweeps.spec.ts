@@ -17,6 +17,9 @@ import { startUi, type Ui } from './ui.js';
 import { sweepsReader, type SweepRead } from './ui-sweeps.js';
 import type { SweepAccess } from './ui-tracker.js';
 
+// the page's first read of a Sweep can take longer than vi.waitFor's 1 s on a loaded machine
+const waitFor = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 10_000 });
+
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
 const WEB = 'contoso/Fabrikam/web';
@@ -250,7 +253,7 @@ describe('the Fleet’s Sweep grid', () => {
 	it('lists one row per Feature under a Sweep, each with its repo and the cells of its Build, draft, Pull checks and release', async () => {
 		await sweeping();
 		await open(tracker());
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
 		});
 		const grid = gridOf(await get(), '40');
@@ -286,7 +289,7 @@ describe('the Fleet’s Sweep grid', () => {
 	it('links the draft pull request of a row, and each Feature to its Logbook in its own repo', async () => {
 		await sweeping();
 		await open(tracker());
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
 		});
 		const grid = gridOf(await get(), '40');
@@ -299,7 +302,7 @@ describe('the Fleet’s Sweep grid', () => {
 	it('marks a Feature whose repo is no longer on the Sweep’s Repos line, and no other', async () => {
 		await sweeping();
 		await open(tracker());
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
 		});
 		const grid = gridOf(await get(), '40');
@@ -315,7 +318,7 @@ describe('the Fleet’s Sweep grid', () => {
 	it('puts the failing repos first, as the Fleet orders its Builds: Failed, Handed back, Building, the rest, and a repo with no Build last', async () => {
 		await sweeping();
 		await open(tracker());
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
 		});
 		const order = rowsOf(gridOf(await get(), '40')).map((r) => /data-feature="(\w+)"/.exec(r)?.[1]);
@@ -355,7 +358,7 @@ describe('the Fleet’s Sweep grid', () => {
 					}
 				])
 		});
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(grids(await get()).length).toBe(1);
 		});
 		const grid = gridOf(await get(), '70');
@@ -411,12 +414,12 @@ describe('the Fleet’s Sweep grid', () => {
 			},
 			sweeps: () => (failing ? Promise.reject(new Error('the Tracker is down')) : read())
 		});
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(grids(await get()).length).toBe(2);
 		});
 		failing = true;
 		for (const tick of ticks) tick();
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(await get()).toContain('The Sweeps could not be read: the Tracker is down');
 		});
 		expect(grids(await get()).length).toBe(2);
@@ -430,7 +433,7 @@ describe('the Fleet’s Sweep filter', () => {
 		started(HOME, '99', 40);
 		log(HOME, '99', 35, { kind: 'handed', to: 'human', why: 'a question' });
 		await open(tracker());
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(await get()).toContain('data-ffilter="sweep"');
 		});
 		const page = await get();
@@ -456,7 +459,7 @@ describe('the Fleet’s Sweep filter', () => {
 		started(HOME, '99', 40);
 		log(HOME, '99', 35, { kind: 'handed', to: 'human', why: 'a question' });
 		await open(tracker());
-		await vi.waitFor(async () => {
+		await waitFor(async () => {
 			expect(await get()).toContain('data-ffilter="sweep"');
 		});
 		const html = await get();
