@@ -3936,6 +3936,41 @@ describe('Evidence', () => {
 		expect(said).toContain('#1: attached 2 of 2 screenshots to the draft');
 	});
 
+	it('asks a Code host that attaches to the pull request itself again once the draft this build opens is open, and embeds its screenshots in the body', async () => {
+		const world = makeWorld();
+		world.capture.slow.add('/settings');
+		const asked: number[] = [];
+		// as Azure Repos: nothing to attach to until the branch has a pull request
+		world.host.attachEvidence = async (_folder, branch, files) => {
+			asked.push(world.host.pulls.length);
+			if ((await world.host.openPull(branch)) === null) return [];
+			return files.map((file) => ({ file, url: `https://img.example/${basename(file)}` }));
+		};
+		const plain = makeWorld();
+		plain.capture.slow.add('/settings');
+		const plainGot = await buildFeature(deps(plain), captured(plain), '1');
+		const said: string[] = [];
+		const got = await buildFeature(
+			{ ...deps(world), say: (line) => said.push(line) },
+			captured(world),
+			'1'
+		);
+
+		expect(asked).toEqual([0, 1]);
+		expect(got).toEqual(plainGot);
+		expect(body(world)).toContain(
+			[
+				'- `/`',
+				'  - desktop: ![/ at desktop](https://img.example/1-desktop.png)',
+				'  - phone: ![/ at phone](https://img.example/1-phone.png)'
+			].join('\n')
+		);
+		expect(body(world)).not.toContain('taken but not attached');
+		expect(said.filter((l) => l.includes('screenshots to the draft'))).toEqual([
+			'#1: attached 2 of 2 screenshots to the draft'
+		]);
+	});
+
 	it('asks the Code host to attach nothing when no screenshot was taken', async () => {
 		const world = makeWorld();
 		world.capture.browserless = true;

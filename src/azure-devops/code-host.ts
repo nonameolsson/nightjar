@@ -1,4 +1,6 @@
 // Azure Repos as a Code host: never completes, abandons or publishes a pull request, nor sets a work item's state (docs/adr/0002).
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { failedCheckBody } from '../check-output.js';
 import type {
@@ -8,6 +10,7 @@ import type {
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
+	EvidenceLink,
 	FailedCheck,
 	Feedback,
 	NightjarDraft,
@@ -24,6 +27,7 @@ import { answerText, endsWithFooter, withFooter } from '../footer.js';
 import { pushFault, type Env, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
+import { why } from '../say.js';
 import {
 	isReviewText,
 	placeIssues,
@@ -82,6 +86,9 @@ const PullSchema = z.looseObject({
 		project: z.looseObject({ id: z.string() }).nullish()
 	})
 });
+
+// a file attached to a pull request: the address it is fetched by
+const AttachmentSchema = z.looseObject({ url: z.string() });
 
 const RefsSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
 
@@ -489,6 +496,8 @@ export class AzureReposCodeHost implements CodeHost {
 	private signedInId: Promise<string> | undefined;
 	// the Tracker's rule for whose words reach the Coding agent
 	private readonly trust: AzureTrust;
+	// how many screenshots it has uploaded, which keeps each upload's name its own
+	private uploads = 0;
 	// the lower-cased names whose failed statuses are feedback
 	private readonly trustedChecks: ReadonlySet<string>;
 
@@ -725,6 +734,44 @@ export class AzureReposCodeHost implements CodeHost {
 			url: this.at(`pullRequests/${String(pull.id)}/threads?${API}`),
 			body: { comments: [{ parentCommentId: 0, content: body, commentType: 1 }] }
 		});
+	}
+
+	// Azure Repos keeps a file on the pull request itself, so each screenshot is uploaded as an attachment of the branch's open pull request and linked by the address Azure Repos answers; no ref is pushed (docs/adr/0025). With no pull request open yet it attaches nothing and answers no file, and the build asks again once its draft is open. Each upload gets a name of its own, so a later build's screenshot never meets an earlier one of the same file. A file it cannot read or upload is answered with why; it never throws.
+	async attachEvidence(
+		folder: string,
+		branch: string,
+		files: readonly string[]
+	): Promise<EvidenceLink[]> {
+		if (files.length === 0) return [];
+		let pull: Pull | null;
+		try {
+			pull = await this.openPull(branch);
+		} catch (fault) {
+			return files.map((file) => ({ file, why: why(fault) }));
+		}
+		if (pull === null) return [];
+		const n = String(pull.id);
+		const links: EvidenceLink[] = [];
+		for (const file of files) {
+			this.uploads += 1;
+			const name = `${Date.now().toString(36)}-${this.uploads.toString(36)}-${basename(file)}`;
+			try {
+				const bytes = await readFile(file);
+				const got = await this.api.parse(
+					`attach ${basename(file)} to pull request ${n}`,
+					{
+						method: 'POST',
+						url: this.at(`pullRequests/${n}/attachments/${encodeURIComponent(name)}?${API}`),
+						bytes
+					},
+					AttachmentSchema
+				);
+				links.push({ file, url: got.url });
+			} catch (fault) {
+				links.push({ file, why: why(fault) });
+			}
+		}
+		return links;
 	}
 
 	// Azure Repos publishes a draft by setting it out of draft.

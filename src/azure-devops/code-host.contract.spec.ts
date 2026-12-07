@@ -1,13 +1,15 @@
 // Azure Repos against the Code host contract, over a fake Azure DevOps and real git pushing to a bare origin.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { run, type Env } from '../git.js';
 import {
 	botPullsContract,
 	codeHostContract,
+	evidenceContract,
 	feedbackContract,
+	type EvidenceLink,
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
@@ -225,6 +227,24 @@ const azureReposCodeHost = (referencesAs: ReferencesAs) => async () => {
 			thread: (pull: Pull, id: string) => Promise.resolve(ado.repliesIn(pull.id, threadOf(id)))
 		},
 		reviews: azureReposReviews(ado),
+		evidence: {
+			// an attachment Azure Repos serves by its address
+			open: (url: string) => {
+				const bytes = ado.attachmentAt(url);
+				return Promise.resolve(bytes === null ? null : Buffer.from(bytes).toString());
+			},
+			worktree: async (worktree: string) =>
+				[
+					await git(['symbolic-ref', 'HEAD'], worktree),
+					await git(['rev-parse', 'HEAD'], worktree),
+					await git(['ls-files', '--stage'], worktree),
+					await git(['status', '--porcelain=v1', '--untracked-files=all'], worktree),
+					await git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'], worktree)
+				].join('\n')
+		},
+		// the refs the pushes reached, which attachEvidence leaves as they were
+		refs: () => git(['for-each-ref', '--format=%(refname) %(objectname)'], origin),
+		ado,
 		close: () => rm(base, { recursive: true, force: true })
 	};
 };
@@ -266,3 +286,104 @@ describe('AzureReposCodeHost meets the pullState contract', () => {
 describe('AzureReposCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(azureReposCodeHost('text')));
 });
+
+describe('AzureReposCodeHost meets the attachEvidence contract', () => {
+	for (const c of evidenceContract) it(c.name, () => c.run(azureReposCodeHost('text')));
+});
+
+describe('AzureReposCodeHost attaches the Evidence to the pull request (docs/adr/0025)', () => {
+	// two screenshots in the worktree's .factory/evidence, and factory/1-a pushed, with its draft open when `draft` is set
+	async function attached(draft: boolean) {
+		const subject = await azureReposCodeHost('text')();
+		const { folder } = await subject.commit();
+		await subject.codeHost.push(folder, 'factory/1-a');
+		const pull = draft
+			? await subject.codeHost.createDraft({
+					title: 'A',
+					head: 'factory/1-a',
+					base: 'main',
+					body: 'a'
+				})
+			: null;
+		const dir = join(folder, '.factory', 'evidence');
+		await mkdir(dir, { recursive: true });
+		const files = [join(dir, '1-desktop.png'), join(dir, '1-phone.png')];
+		await writeFile(files[0] ?? '', '\x89PNG desktop');
+		await writeFile(files[1] ?? '', '\x89PNG phone');
+		return { ...subject, folder, files, pull };
+	}
+
+	it("uploads each PNG as an attachment of the branch's pull request, links it by the address Azure Repos answers, and pushes no ref", async () => {
+		const subject = await attached(true);
+		try {
+			const refs = await subject.refs();
+			const links = await subject.codeHost.attachEvidence(
+				subject.folder,
+				'factory/1-a',
+				subject.files
+			);
+			const id = subject.pull?.id ?? 0;
+			const names = subject.ado.attachmentsOf(id);
+			expect(names).toHaveLength(2);
+			expect(names[0]).toMatch(/-1-desktop\.png$/);
+			expect(names[1]).toMatch(/-1-phone\.png$/);
+			const uploads = subject.ado.asked.filter((a) => /\/attachments\//.test(a.url));
+			expect(uploads.map((a) => a.method)).toEqual(['POST', 'POST']);
+			for (const upload of uploads) {
+				expect(upload.url).toContain(`/pullRequests/${String(id)}/attachments/`);
+				expect(upload.url).toMatch(/\?api-version=7\.1$/);
+			}
+			expect(links.map((l) => l.file)).toEqual(subject.files);
+			for (const [i, link] of links.entries()) {
+				const at = `/pullRequests/${String(id)}/attachments/${encodeURIComponent(names[i] ?? '')}`;
+				expect('url' in link ? link.url : link.why).toMatch(
+					new RegExp(`^https://dev\\.azure\\.com/contoso/[^/]+/_apis/git/repositories/[^/]+${at}$`)
+				);
+			}
+			expect(Buffer.from(subject.ado.attachmentAt(urlOf(links[0])) ?? []).toString()).toBe(
+				'\x89PNG desktop'
+			);
+			expect(await subject.refs()).toBe(refs);
+		} finally {
+			await subject.close();
+		}
+	});
+
+	it('attaches nothing and answers no file while the branch has no pull request open', async () => {
+		const subject = await attached(false);
+		try {
+			const links = await subject.codeHost.attachEvidence(
+				subject.folder,
+				'factory/1-a',
+				subject.files
+			);
+			expect(links).toEqual([]);
+			expect(subject.ado.asked.filter((a) => /\/attachments\//.test(a.url))).toEqual([]);
+		} finally {
+			await subject.close();
+		}
+	});
+
+	it('gives an upload that fails why, attaches the rest, and throws nothing', async () => {
+		const subject = await attached(true);
+		try {
+			subject.ado.failNext(/1-desktop\.png/, 500);
+			const links = await subject.codeHost.attachEvidence(
+				subject.folder,
+				'factory/1-a',
+				subject.files
+			);
+			const [desktop, phone] = links;
+			expect(desktop?.file).toBe(subject.files[0]);
+			expect(desktop && 'why' in desktop ? desktop.why : '').toMatch(
+				/^Azure DevOps could not attach 1-desktop\.png to pull request \d+: HTTP 500/
+			);
+			expect(phone && 'url' in phone).toBe(true);
+		} finally {
+			await subject.close();
+		}
+	});
+});
+
+const urlOf = (link: EvidenceLink | undefined): string =>
+	link !== undefined && 'url' in link ? link.url : '';

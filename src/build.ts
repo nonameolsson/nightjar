@@ -2340,6 +2340,8 @@ class FeatureRun {
 			const why = fault instanceof Error ? fault.message : String(fault);
 			links = files.map((file) => ({ file, why }));
 		}
+		// a Code host that attaches to the draft itself answers nothing before the draft opens, and is asked again once it has (attachToDraft)
+		if (links.length === 0) return links;
 		const attached = links.filter((l) => 'url' in l).length;
 		const id = `#${this.feature.id}`;
 		say(`${id}: attached ${String(attached)} of ${String(files.length)} screenshots to the draft`);
@@ -2347,6 +2349,25 @@ class FeatureRun {
 		if (missed !== undefined && 'why' in missed) say(`${id}: not attached: ${missed.why}`);
 		else if (attached < files.length) say(`${id}: not attached: ${NOT_ATTACHED}`);
 		return links;
+	}
+
+	// A Code host that attaches the screenshots to the pull request itself, as Azure Repos does, had no draft to attach them to before this build opened it, and answered for none of them: it is asked again now the draft is open, and the body's Evidence section shows what it attached. Answers the body the draft is left with.
+	private async attachToDraft(
+		pull: Pull,
+		body: string,
+		captured: Captured | null,
+		attached: readonly EvidenceLink[] | null
+	): Promise<string> {
+		if (captured === null || attached === null || attached.length > 0) return body;
+		const again = await this.attachEvidence(captured);
+		if (again === null || again.length === 0) return body;
+		const ref = (n: ItemId) => this.deps.tracker.reference(n).text;
+		const before = evidenceSection(captured, ref, attached);
+		const after = evidenceSection(captured, ref, again);
+		if (before === null || after === null) return body;
+		const edited = body.replace(before, () => after);
+		if (edited !== body) await this.deps.codeHost.editBody(pull, edited);
+		return edited;
 	}
 
 	private async finish(last: Step): Promise<FeatureOutcome> {
@@ -2509,7 +2530,8 @@ class FeatureRun {
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
-		const standing = await noteConflicts(this.deps, this.setup, pull, written);
+		const noted = await noteConflicts(this.deps, this.setup, pull, written);
+		const standing = await this.attachToDraft(pull, noted, captured, attached);
 		// a lone issue is its own Ticket, so it is named once
 		const linked = [...new Set([...(complete ? [id] : []), ...done.map((t) => t.id)])];
 		await codeHost.placeReferences(

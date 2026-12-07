@@ -15,7 +15,7 @@ type Attaching = Omit<CodeHostSubject, 'codeHost' | 'evidence'> & {
 		) => Promise<EvidenceLink[]>;
 	};
 	readonly evidence: EvidenceBench;
-	// a Feature's branch, pushed from a worktree; the folder it was pushed from
+	// a Feature's branch, pushed from a worktree, with its draft pull request open; the folder it was pushed from
 	readonly pushed: (branch: string) => Promise<string>;
 	// writes each screenshot's text into the worktree's .factory/evidence, as the capture does; the files, in order
 	readonly shoot: (folder: string, shots: readonly string[]) => Promise<string[]>;
@@ -35,9 +35,12 @@ function evidenceCase(
 				const { codeHost, evidence } = subject;
 				assert.ok(codeHost.attachEvidence !== undefined, 'the Code host has attachEvidence');
 				assert.ok(evidence !== undefined, 'the harness gives an evidence bench');
+				// a Code host that attaches to the pull request itself, as Azure Repos does, needs the draft open, as the build has it when it asks
 				const pushed = async (branch: string) => {
 					const made = await subject.commit();
 					await codeHost.push(made.folder, branch);
+					const { base } = subject;
+					await codeHost.createDraft({ title: branch, head: branch, base, body: 'Evidence' });
 					return made.folder;
 				};
 				const shoot = async (folder: string, shots: readonly string[]) => {
