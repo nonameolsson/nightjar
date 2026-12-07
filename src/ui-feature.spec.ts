@@ -1,6 +1,9 @@
 import { runInNewContext } from 'node:vm';
+import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { checkFeatureTickets } from './doctor-feature.js';
+import { Idiomorph } from './fakes/browser.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { FEATURE_SCRIPT, featureAnswer, featurePanel } from './ui-feature.js';
@@ -363,8 +366,11 @@ describe('the panel script', () => {
 				createElement: () => ({ setAttribute: () => {}, appendChild: () => {} })
 			},
 			fetch,
-			encodeURIComponent
+			encodeURIComponent,
+			Idiomorph
 		};
+		// the Board runs the morph's script ahead of the drawer's, which swaps the top in with it
+		runInNewContext(browserScript('morph'), context);
 		runInNewContext(FEATURE_SCRIPT, context);
 		const fire = (name: string, type: string, e: unknown = {}) => {
 			for (const f of on[`${name}:${type}`] ?? []) f(e);
@@ -420,6 +426,37 @@ describe('the panel script', () => {
 		if (held !== undefined) held.innerHTML = '<p>Ticket 2 of 3</p>';
 		p.refresh();
 		expect(p.top.innerHTML).toBe('<p>Ticket 2 of 3</p>');
+	});
+
+	it('morphs the open drawer after an event, so the control with focus stays the same element and keeps its focus', () => {
+		const drawer = (step: string) =>
+			`<p class="now">${step}</p><a class="open" href="/features/1">Logbook</a><button type="button" class="ask">Answer</button>`;
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: { enableJavaScriptEvaluation: true }
+		});
+		const doc = window.document;
+		doc.body.innerHTML = `<main id="panels"><button type="button" data-feature="1">Saved views</button><div data-drawer="1" hidden>${drawer('Ticket 1 of 3')}</div></main><dialog id="feature"><button type="button" data-close>Close</button><div id="feature-top"></div><div id="feature-body"></div></dialog>`;
+		// happy-dom runs each script in a scope of its own, where a browser shares one, so the morph and the drawer run as one script here, with the page's Idiomorph on the window
+		const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature' });
+		window.eval(`${browserScript('morph')};${browserScript('feature')}`);
+		(doc.querySelector('button[data-feature]') as unknown as { click: () => void }).click();
+		const top = doc.getElementById('feature-top');
+		const answer = top?.querySelector('button.ask') as unknown as {
+			focus: () => void;
+			isConnected: boolean;
+		} | null;
+		expect(answer).not.toBeNull();
+		answer?.focus();
+		const held = doc.querySelector('[data-drawer="1"]');
+		if (held) held.innerHTML = drawer('Ticket 2 of 3');
+		(window as unknown as { refreshDrawer: () => void }).refreshDrawer();
+		expect(top?.textContent).toContain('Ticket 2 of 3');
+		expect(top?.querySelector('button.ask')).toBe(answer);
+		expect(answer?.isConnected).toBe(true);
+		expect(doc.activeElement).toBe(answer);
+		window.close();
 	});
 
 	it('says so in the panel, with a link to the Feature on the Tracker, when nightjar ui cannot be reached', async () => {

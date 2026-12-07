@@ -16,17 +16,16 @@ declare var refreshDrawer: (() => void) | undefined;
 			(n) => n.dataset.drawer === id
 		);
 	const controls = () => Array.from(top.querySelectorAll<HTMLElement>('a[href], button, summary'));
-	// copies the opener's drawer content from the page into the top; focus on one of its controls stays on the same one
+	// morphs the opener's drawer content from the page into the top, so what did not change stays as it was, the control with focus among it; one the morph had to replace hands focus to the control in its place
 	const fill = () => {
 		const from = opener === null ? null : drawerOf(opener);
 		const html = from ? from.innerHTML : '';
 		if (html === copied) return;
 		copied = html;
-		const was = top.contains(document.activeElement)
-			? controls().indexOf(document.activeElement as HTMLElement)
-			: -1;
-		top.innerHTML = html;
-		const back = was >= 0 ? controls()[was] : null;
+		const focused = top.contains(document.activeElement) ? document.activeElement : null;
+		const was = focused ? controls().indexOf(focused as HTMLElement) : -1;
+		swapIn(top, html);
+		const back = was >= 0 && !top.contains(focused) ? controls()[was] : null;
 		if (back) back.focus();
 		if (typeof tick === 'function') tick();
 	};
@@ -94,7 +93,7 @@ declare var refreshDrawer: (() => void) | undefined;
 	dialog.addEventListener('close', () => {
 		reading++;
 		copied = null;
-		top.innerHTML = '';
+		swapIn(top, '');
 		// an event may have swapped the panels while it was open: focus the shown twin of its title
 		const back =
 			opener &&
