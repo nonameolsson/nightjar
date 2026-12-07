@@ -90,6 +90,7 @@ export async function runSurvey(d: SurveyDeps): Promise<number> {
 		measures = await measureRepo({
 			root: d.root,
 			git: d.git,
+			now,
 			...(d.path === null ? {} : { path: d.path })
 		});
 	} catch (fault) {

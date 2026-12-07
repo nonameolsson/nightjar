@@ -17,7 +17,13 @@ vi.setConfig({ testTimeout: 30_000 });
 const lines = (n: number, word = 'line') =>
 	Array.from({ length: n }, (_, i) => `${word} ${String(i)}`).join('\n') + '\n';
 
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+// The time the measures count back from; every commit is dated from it, so no spec reads the clock.
+const NOW = new Date('2026-06-01T12:00:00Z');
+const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+const datedAt = (days: number): Record<string, string> => ({
+	GIT_AUTHOR_DATE: daysAgo(days),
+	GIT_COMMITTER_DATE: daysAgo(days)
+});
 
 let repo: string;
 let env: Record<string, string | undefined>;
@@ -33,11 +39,9 @@ const write = (file: string, text: string | Buffer) => {
 	mkdirSync(dirname(join(repo, file)), { recursive: true });
 	writeFileSync(join(repo, file), text);
 };
-const commit = (message: string, days?: number) => {
+const commit = (message: string, days: number) => {
 	sh(['add', '-A']);
-	const at: Record<string, string> =
-		days === undefined ? {} : { GIT_AUTHOR_DATE: daysAgo(days), GIT_COMMITTER_DATE: daysAgo(days) };
-	sh(['commit', '-q', '-m', message], at);
+	sh(['commit', '-q', '-m', message], datedAt(days));
 };
 
 // builder.ts: 60 lines, then three commits with parser.ts adding a line each, one alone dropping two lines, and a sweep adding one.
@@ -84,26 +88,26 @@ beforeAll(() => {
 		parser += `more ${String(i)}\n`;
 		write('src/builder.ts', builder);
 		write('src/parser.ts', parser);
-		commit(`builder and parser ${String(i)}`);
+		commit(`builder and parser ${String(i)}`, 30 - i);
 	}
 	builder = builder.split('\n').slice(2).join('\n');
 	write('src/builder.ts', builder);
-	commit('builder alone');
+	commit('builder alone', 20);
 
 	// a sweep: 31 files and builder.ts, which counts for nothing
 	for (let i = 0; i < 31; i++) write(`gen/f${String(i).padStart(2, '0')}.txt`, 'two\n');
 	builder += 'swept\n';
 	write('src/builder.ts', builder);
-	commit('format run');
+	commit('format run', 15);
 
 	// a merge: only the commits it joins count
 	sh(['switch', '-q', '-c', 'side']);
 	write('lib/tool.py', lines(6));
-	commit('tool');
+	commit('tool', 10);
 	sh(['switch', '-q', 'main']);
 	write('src/clock.ts', lines(12));
-	commit('clock');
-	sh(['merge', '-q', '--no-ff', '-m', 'merge side', 'side']);
+	commit('clock', 9);
+	sh(['merge', '-q', '--no-ff', '-m', 'merge side', 'side'], datedAt(8));
 });
 
 afterAll(() => {
@@ -113,7 +117,7 @@ afterAll(() => {
 describe('measureRepo over the whole repo', () => {
 	let m: SurveyMeasures;
 	beforeAll(async () => {
-		m = await measureRepo({ root: repo, git: seam });
+		m = await measureRepo({ root: repo, git: seam, now: NOW });
 	});
 
 	it('lists the 20 longest tracked text files, leaving out binaries, lock files and files over 1 MB', () => {
@@ -165,7 +169,7 @@ describe('measureRepo over the whole repo', () => {
 
 describe('measureRepo under a PATH', () => {
 	it('keeps every list to files under it, while a test outside it still names its files', async () => {
-		const m = await measureRepo({ root: repo, git: seam, path: 'lib/' });
+		const m = await measureRepo({ root: repo, git: seam, now: NOW, path: 'lib/' });
 		expect(m.path).toBe('lib');
 		expect(m.files).toEqual([{ file: 'lib/tool.py', lines: 6 }]);
 		expect(m.largest).toEqual([{ file: 'lib/tool.py', lines: 6 }]);
@@ -175,7 +179,7 @@ describe('measureRepo under a PATH', () => {
 	});
 
 	it('takes a single file as the PATH', async () => {
-		const m = await measureRepo({ root: repo, git: seam, path: 'src/parser.ts' });
+		const m = await measureRepo({ root: repo, git: seam, now: NOW, path: 'src/parser.ts' });
 		expect(m.largest).toEqual([{ file: 'src/parser.ts', lines: 43 }]);
 		expect(m.churn.map((c) => c.file)).toEqual(['src/parser.ts']);
 		expect(m.together).toEqual([]);
@@ -185,7 +189,7 @@ describe('measureRepo under a PATH', () => {
 
 describe('measuresText', () => {
 	it('renders each list as a table, with the period and the path', async () => {
-		const text = measuresText(await measureRepo({ root: repo, git: seam, path: 'src' }));
+		const text = measuresText(await measureRepo({ root: repo, git: seam, now: NOW, path: 'src' }));
 		expect(text).toContain('over `src`');
 		expect(text).toContain('last 90 days');
 		expect(text).toContain('| File | Lines |\n| --- | --- |\n| `src/builder.ts` | 62 |');

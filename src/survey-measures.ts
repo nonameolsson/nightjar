@@ -87,6 +87,8 @@ export interface MeasureOptions {
 	// the checkout's folder, where the ADRs and file sizes are read
 	readonly root: string;
 	readonly git: SurveyGit;
+	// the time the SURVEY_DAYS count back from
+	readonly now: Date;
 	// repo-relative, with `/`; the command checks it is inside the repo and tracks a file
 	readonly path?: string;
 }
@@ -151,13 +153,14 @@ interface Commit {
 	readonly changes: readonly { file: string; added: number; removed: number }[];
 }
 
-// The commits of the period, without merges, each with the files it changed by `--numstat`.
-async function history(seam: SurveyGit): Promise<Commit[]> {
+// The commits of the SURVEY_DAYS up to `now`, without merges, each with the files it changed by `--numstat`.
+async function history(seam: SurveyGit, now: Date): Promise<Commit[]> {
+	const since = new Date(now.getTime() - SURVEY_DAYS * 86_400_000);
 	const out = await git(seam, [
 		'-c',
 		'core.quotePath=false',
 		'log',
-		`--since=${String(SURVEY_DAYS)}.days`,
+		`--since=${since.toISOString()}`,
 		'--numstat',
 		'--no-merges',
 		'--no-renames',
@@ -256,7 +259,7 @@ export async function measureRepo(o: MeasureOptions): Promise<SurveyMeasures> {
 	const files = all.filter((f) => under(path)(f.file));
 	const measured = new Set(files.map((f) => f.file));
 	const counted = (file: string) => measured.has(file);
-	const commits = (await history(o.git)).filter((c) => c.changes.length <= SWEEP_FILES);
+	const commits = (await history(o.git, o.now)).filter((c) => c.changes.length <= SWEEP_FILES);
 	const churn = churnOf(commits, counted);
 	const commitsOf = new Map(churn.map((c) => [c.file, c.commits]));
 	const byLines = byCountThenName<FileLines>(
