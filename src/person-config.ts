@@ -15,7 +15,8 @@ export const MIN_POLL_SECONDS = 30;
 export const DEFAULT_PARALLEL = 1;
 export const MAX_PARALLEL = 8;
 
-// How long a Building Build may write no Logbook entry and no log line before the Fleet shows it as Stuck
+export const MAX_USAGE_RESERVE = 99;
+// How long a Building Build may write no Logbook entry and no Transcript line before the Fleet shows it as Stuck
 export const DEFAULT_STUCK_MINUTES = 10;
 
 // What share of its cap a running Session may pass before the Fleet shows its Build as Costly
@@ -40,7 +41,14 @@ const PersonConfigSchema = z.strictObject({
 		.max(1, 'a share of the cap above 0 and at most 1, such as 0.8')
 		.optional(),
 	assignee: z.string().regex(/\S/, 'a login on the Tracker').optional(),
-	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional()
+	profile: z.string().regex(/\S/, 'a Claude profile: a name, a path, or default').optional(),
+	usageReserve: z
+		.number()
+		.int(`a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
+		.min(0, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
+		.max(MAX_USAGE_RESERVE, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
+		.optional(),
+	useOverage: z.boolean('true or false').optional()
 });
 
 export interface PersonConfig {
@@ -50,7 +58,7 @@ export interface PersonConfig {
 	readonly pollSeconds: number;
 	// how many Slots a run holds: Features built at once, 1 to 8
 	readonly parallel: number;
-	// the minutes a Building Build may go with no Logbook entry and no log line before the Fleet shows it as Stuck
+	// the minutes a Building Build may go with no Logbook entry and no Transcript line before the Fleet shows it as Stuck
 	readonly stuckMinutes: number;
 	// the share of its cap a running Session may pass before the Fleet shows its Build as Costly, above 0 up to 1
 	readonly costlyShare: number;
@@ -58,6 +66,10 @@ export interface PersonConfig {
 	readonly assignee?: string;
 	// the Claude login of the sessions: a name, a path, or `default`; left out, the terminal's own
 	readonly profile?: string;
+	// the Usage reserve: the percent of each usage limit window (five-hour and weekly) Nightjar leaves for the person's own use of Claude, 0 to 99; left out, none is kept
+	readonly usageReserve?: number;
+	// whether Nightjar may spend past the plan into paid overage, which is billed; left out or false, a run pauses where Claude moves the login into overage
+	readonly useOverage?: boolean;
 }
 
 export function personConfigPath(env: Env): string {
@@ -103,7 +115,9 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		stuckMinutes = DEFAULT_STUCK_MINUTES,
 		costlyShare = DEFAULT_COSTLY_SHARE,
 		assignee,
-		profile
+		profile,
+		usageReserve,
+		useOverage
 	} = parsed.data;
 	return {
 		dailyUsd,
@@ -112,6 +126,8 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		stuckMinutes,
 		costlyShare,
 		...(assignee === undefined ? {} : { assignee }),
-		...(profile === undefined ? {} : { profile })
+		...(profile === undefined ? {} : { profile }),
+		...(usageReserve === undefined ? {} : { usageReserve }),
+		...(useOverage === undefined ? {} : { useOverage })
 	};
 }

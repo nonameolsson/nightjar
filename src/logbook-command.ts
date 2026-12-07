@@ -27,7 +27,7 @@ import { dollars, elapsed, idText, KIND_TEXT } from './view-text.js';
 export const LOGBOOK_USAGE = `usage: nightjar logbook FEATURE [--follow]
        nightjar logbook --session ID [--full] [--follow]
 
-  FEATURE       print that Feature's Logbook: each Session and each decision of Nightjar's, in order, with every Session's transcript path
+  FEATURE       print that Feature's Logbook: each Session and each decision of Nightjar's, in order, with every Session's Transcript path
   --session ID  print one Session: the Coding agent's text and a line per tool call
   --full        with --session: add each tool call's result
   --follow      with FEATURE: after the Logbook, keep printing each new decision and the running Session's lines, from Session to Session, and exit when the build ends or the run stops; a Feature that is not building prints its Logbook and exits
@@ -61,8 +61,8 @@ type LogbookArgs =
 			readonly follow: boolean;
 	  };
 
-// A Feature id as `nightjar FEATURE` takes it: 42, #42 or PROJ-123.
-const FEATURE_ID = /^#?[A-Za-z0-9][\w.-]*$/;
+// A Feature id as `nightjar build FEATURE` takes it: 42, #42 or PROJ-123.
+export const FEATURE_ID = /^#?[A-Za-z0-9][\w.-]*$/;
 
 // The arguments, or the line that says what is wrong with them.
 function parseLogbookArgs(argv: readonly string[]): LogbookArgs | string {
@@ -96,7 +96,7 @@ function parseLogbookArgs(argv: readonly string[]): LogbookArgs | string {
 const two = (n: number) => String(n).padStart(2, '0');
 
 // A time as the machine's clock shows it, to the second; a time that does not parse as it is.
-function stamp(iso: string): string {
+export function stamp(iso: string): string {
 	const d = new Date(iso);
 	if (Number.isNaN(d.getTime())) return iso;
 	return `${String(d.getFullYear())}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
@@ -114,6 +114,10 @@ const indent = (text: string, by: string) =>
 const copyLines = (copy: string | null) =>
 	copy === null ? [] : [`    a copy in Claude Code: ${copy}`];
 
+// A line for each tool call the Session's settings refused, under its Session line.
+const refusedLines = (s: LoggedSession, by: string) =>
+	(s.refused ?? []).map((c) => `${by}refused: ${c}`);
+
 // Where the Logbook's Sessions find their command: Claude Code's Sessions and the worktree, read as each line is printed.
 type CopyOf = (feature: string, id: string) => string | null;
 
@@ -124,6 +128,7 @@ function sessionLines(s: LoggedSession, copy: string | null = null): string[] {
 	return [
 		`${stamp(s.at)}  Session ${s.id}: ${[kind, ticket, s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
 		`    transcript: ${s.transcript}`,
+		...refusedLines(s, '    '),
 		...copyLines(copy)
 	];
 }
@@ -145,7 +150,8 @@ function reviewLines(pass: ReviewPass): string[] {
 			const took = s.durationMs === undefined ? [] : [elapsed(s.durationMs)];
 			lines.push(
 				`      Session ${s.id}: ${[s.outcome, dollars(s.costUsd), ...took].join(', ')}`,
-				`        transcript: ${s.transcript}`
+				`        transcript: ${s.transcript}`,
+				...refusedLines(s, '        ')
 			);
 		}
 	}
@@ -187,7 +193,7 @@ export function logbookLines(
 	return lines;
 }
 
-// One Session as lines: what the ledger says of each run of it, then its transcript, with the tool results only in full.
+// One Session as lines: what the ledger says of each run of it, then its Transcript, with the tool results only in full.
 export function sessionPrint(
 	view: SessionView,
 	full: boolean,
@@ -209,31 +215,31 @@ export function sessionPrint(
 			ran.kind === 'retro'
 				? [kind, ...end].join(', ')
 				: `Feature ${idText(ran.feature)}: ${[kind, ticket, ...end].join(', ')}`;
-		lines.push(`${stamp(ran.at)}  ${line}`);
+		lines.push(`${stamp(ran.at)}  ${line}`, ...refusedLines(ran, '    '));
 	}
 	lines.push(...copyLines(copy), '');
 	const shown = transcriptLines(view.lines, full);
-	if (shown.length === 0) lines.push('The transcript has nothing to show.');
+	if (shown.length === 0) lines.push('The Transcript has nothing to show.');
 	lines.push(...shown);
 	return lines;
 }
 
 // Transcript lines as printed, with the tool results only in full; a result the tool reported as an error says Failed.
-function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
+export function transcriptLines(all: readonly SessionLine[], full: boolean): string[] {
 	return all
 		.filter((l) => full || l.kind !== 'result')
 		.flatMap((l) =>
 			l.kind === 'text'
 				? [l.text]
 				: l.kind === 'tool'
-					? [`  ${l.text}`]
+					? [`  ${l.text}${l.refused === true ? ' (refused)' : ''}`]
 					: l.failed === true
 						? ['  Failed:', ...(l.text === '' ? [] : [indent(l.text, '    ')])]
 						: ['  Result:', indent(l.text, '    ')]
 		);
 }
 
-// The transcript's lines that are whole: a last line still being written does not parse yet and is left for the next read.
+// The Transcript's lines that are whole: a last line still being written does not parse yet and is left for the next read.
 function wholeLines(text: string): string[] {
 	const parts = text.split('\n');
 	const last = parts[parts.length - 1] ?? '';
@@ -256,7 +262,7 @@ function readText(path: string): string {
 const STOPPED_SESSION =
 	'The run stopped: Nightjar is no longer running this Session, so it will not end.';
 
-// Prints the Session so far, then each line its transcript gains, until this run of it ends or the run's process is gone. Whether it is going is `followSession`'s (src/session-follow.ts); this only prints.
+// Prints the Session so far, then each line its Transcript gains, until this run of it ends or the run's process is gone. Whether it is going is `followSession`'s (src/session-follow.ts); this only prints.
 async function followSessionLines(
 	root: string,
 	id: string,
@@ -266,7 +272,7 @@ async function followSessionLines(
 	const alive = host.alive ?? pidAlive;
 	const poll = host.followPoll ?? (() => new Promise<void>((r) => setTimeout(r, 1000)));
 	const noTranscript = () => {
-		console.error(`nightjar: no transcript for Session ${id} in .factory/logs/.`);
+		console.error(`nightjar: no Transcript for Session ${id} in .factory/logs/.`);
 		return 1;
 	};
 	let followed = followSession(root, id, null, alive);
@@ -343,7 +349,7 @@ async function followFeature(
 	}
 
 	const printed = new Set(itemKeys(book.items));
-	// how many whole lines of each Session's transcript are printed or left behind: a Session the ledger has a line for starts after what it holds now, so a fix round that resumes it shows only its own lines
+	// how many whole lines of each Session's Transcript are printed or left behind: a Session the ledger has a line for starts after what it holds now, so a fix round that resumes it shows only its own lines
 	const offsets = new Map<string, number>();
 	for (const session of sessionsOfItems(book.items)) {
 		if (!offsets.has(session.id)) {
@@ -424,7 +430,7 @@ export async function runLogbookCommand(
 		if (args.follow) return followSessionLines(root, args.session, args.full, host);
 		const view = readSession(root, args.session);
 		if (view === null) {
-			console.error(`nightjar: no transcript for Session ${args.session} in .factory/logs/.`);
+			console.error(`nightjar: no Transcript for Session ${args.session} in .factory/logs/.`);
 			return 1;
 		}
 		const copy = copyCommandForSession(root, view, host.env);

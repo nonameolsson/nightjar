@@ -31,7 +31,11 @@ const LONE_METHODS = [
 	'ticketCounts',
 	'shelf',
 	'statusNote',
-	'account'
+	'closeFeature',
+	'rewriteFeature',
+	'account',
+	'referenced',
+	'explorations'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.
@@ -66,6 +70,7 @@ const CODE_HOST_METHODS: Record<
 		| 'releaseState'
 		| 'postReview'
 		| 'mergedPulls'
+		| 'commitChecks'
 	>,
 	true
 > = {
@@ -117,7 +122,8 @@ const CODE_HOST: Kind = {
 		'conflicts',
 		'pullState',
 		'releaseState',
-		'postReview'
+		'postReview',
+		'commitChecks'
 	]
 };
 

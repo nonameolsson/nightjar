@@ -42,6 +42,14 @@ try {
 	run(project, process.execPath, ['read.mjs']);
 	if (!existsSync(join(pkg, 'dist', 'run.d.ts')))
 		throw new Error('the installed package lacks the types of @nonameolsson/nightjar/run');
+	// and so does its check of a Feature's Tickets (docs/adr/0016)
+	writeFileSync(
+		join(project, 'tickets.mjs'),
+		"const t = await import('@nonameolsson/nightjar/tickets');\nif (typeof t.checkTickets !== 'function') process.exit(1);\n"
+	);
+	run(project, process.execPath, ['tickets.mjs']);
+	if (!existsSync(join(pkg, 'dist', 'tickets.d.ts')))
+		throw new Error('the installed package lacks the types of @nonameolsson/nightjar/tickets');
 	console.log('pack and install: nightjar --help works from the tarball');
 } finally {
 	rmSync(work, { recursive: true, force: true });

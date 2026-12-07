@@ -1,5 +1,5 @@
 // The Builds of a repo, read from .factory/ in a temporary folder: the Logbooks, the ledger and status.json, as a run writes them.
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -197,6 +197,32 @@ describe('the Builds of a repo', () => {
 		]);
 	});
 
+	it('marks a Build that failed on a Passing fault, as its fault entry says, and no other', () => {
+		started('2', 0);
+		log('2', 12, {
+			kind: 'fault',
+			place: 'while building Ticket #3',
+			why: 'API Error: 529 overloaded',
+			passing: true
+		});
+		started('3', 0);
+		log('3', 12, {
+			kind: 'fault',
+			place: 'in the build',
+			why: 'the index is locked',
+			passing: false
+		});
+		started('4', 0);
+		log('4', 20, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/4', created: true });
+		log('4', 70, { kind: 'fault', place: 'in Conflict fix 1', why: 'overloaded', passing: true });
+		expect(of('2')).toMatchObject([{ state: 'failed', passingFault: true }]);
+		expect(of('3')[0]).not.toHaveProperty('passingFault');
+		expect(of('4').map((b) => [b.kind, b.passingFault])).toEqual([
+			['build', undefined],
+			['conflictFix', true]
+		]);
+	});
+
 	it('reads a build handed to a person as Handed back, with why', () => {
 		started('3', 0);
 		log('3', 5, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
@@ -232,7 +258,7 @@ describe('the Builds of a repo', () => {
 		});
 	});
 
-	it("reads a build in a Slot as Building, with no duration, its Session's latest tool call as its last step, and what its Sessions cost so far", () => {
+	it("reads a build in a Slot as Building, with no duration, its Session's latest Tool call as its last step, and what its Sessions cost so far", () => {
 		started('8', 0);
 		session('8', 10, 'build', { usd: 2, took: 9 });
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
@@ -299,7 +325,7 @@ describe('the Builds of a repo', () => {
 		// a step that began later than all of them
 		file.doing({ ...slot('20', 'build', 'live-20'), startedAt: t(150) });
 		expect(of('20').at(-1)?.lastActivityAt).toBe(t(150));
-		// no Session log yet: the step's start and the Logbook are all there is
+		// no Transcript yet: the step's start and the Logbook are all there is
 		file.doing({ ...slot('20', 'build', null), startedAt: t(100) });
 		expect(of('20').at(-1)?.lastActivityAt).toBe(t(130));
 	});
@@ -337,7 +363,7 @@ describe('the Builds of a repo', () => {
 		expect(caps).toEqual(['build']);
 	});
 
-	it('adds the running Session, estimated from its log, and counts its ledger line once when it ends', () => {
+	it('adds the running Session, estimated from its Transcript, and counts its ledger line once when it ends', () => {
 		started('22', 0);
 		const own = { ...slot('22', 'build', 'live-22'), ticket: '9' };
 		record(ledgerPath(root), {
@@ -366,7 +392,11 @@ describe('the Builds of a repo', () => {
 				capOf: () => 30
 			})[0];
 		expect(read()).toMatchObject({ state: 'building', sessionUsd: 23, capUsd: 30 });
-		// the Session ended and its line is in the ledger, while the Slot still names it
+		// the Session ended on its result line, and its line is in the ledger, while the Slot still names it
+		appendFileSync(
+			join(root, '.factory', 'logs', 'live-22.jsonl'),
+			JSON.stringify({ type: 'result', total_cost_usd: 20 }) + '\n'
+		);
 		record(ledgerPath(root), {
 			at: t(99),
 			repo: 'o/app',
@@ -379,6 +409,40 @@ describe('the Builds of a repo', () => {
 			outcome: 'ok'
 		});
 		expect(read()?.sessionUsd).toBe(23);
+	});
+
+	it("counts a Pull-check fix that resumes the build's Session by its own messages, not the build's", () => {
+		started('23', 0);
+		const message = (id: string) =>
+			JSON.stringify({
+				type: 'assistant',
+				message: { id, model: 'claude-opus-5-5', usage: { output_tokens: 1_000_000 } }
+			});
+		// the build's Session ran before the step began, then the Pull-check fix resumed it and is still running
+		record(ledgerPath(root), {
+			at: t(50),
+			repo: 'o/app',
+			feature: '23',
+			ticket: '9',
+			branch: 'factory/23',
+			step: 'build',
+			session: 'build-23',
+			costUsd: 20,
+			outcome: 'built'
+		});
+		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+		writeFileSync(
+			join(root, '.factory', 'logs', 'build-23.jsonl'),
+			[message('m1'), JSON.stringify({ type: 'result', total_cost_usd: 20 }), message('m2')]
+				.map((l) => l + '\n')
+				.join('')
+		);
+		status().doing(slot('23', 'pullChecks', 'build-23'));
+		const [live] = readBuilds(root, readFactory(root, { now: () => now, alive: () => true }), {
+			capOf: () => 30
+		}).filter((b) => b.state === 'building');
+		// $20 for the fix in flight, from its one message; the build's $20 is not the fix's
+		expect(live?.sessionUsd).toBe(20);
 	});
 
 	it("says the Feature's latest Logbook entry when the running Session has no line yet", () => {

@@ -304,6 +304,29 @@ describe('makeAdapters and creating Features', () => {
 		);
 	});
 
+	it('loads a Code host module without commitChecks, and one with it, and refuses one whose commitChecks is no function', async () => {
+		moduleFile('old.mjs', `export const createCodeHost = () => (${HOST_BODY});`);
+		moduleFile(
+			'checks.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ", commitChecks: async () => 'none' }")});`
+		);
+		for (const path of ['./old.mjs', './checks.mjs']) {
+			const { codeHost } = await makeAdapters(
+				config({ codeHost: { type: 'module', path } }),
+				dir,
+				env()
+			);
+			expect(typeof codeHost.commitChecks).toBe(path === './old.mjs' ? 'undefined' : 'function');
+		}
+		moduleFile(
+			'odd-checks.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', commitChecks: true }')});`
+		);
+		expect(await refusal(config({ codeHost: { type: 'module', path: './odd-checks.mjs' } }))).toBe(
+			'factory.json: codeHost: createCodeHost in ./odd-checks.mjs returned a Code host whose commitChecks is not a function'
+		);
+	});
+
 	it('refuses a Code host module with only one of feedback and reply, or one that is no function', async () => {
 		moduleFile(
 			'half.mjs',
@@ -555,6 +578,81 @@ describe('makeAdapters and account', () => {
 	});
 });
 
+describe('makeAdapters and referenced', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		moduleFile(
+			'refers.mjs',
+			`export const createTracker = () => (${trackerBody('referenced: async () => [],')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './refers.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		expect(typeof adapters.tracker.referenced).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('referenced' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose referenced is not a function', async () => {
+		moduleFile('bad.mjs', `export const createTracker = () => (${trackerBody('referenced: 1,')});`);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose referenced is not a function'
+		);
+	});
+});
+
+describe('makeAdapters and explorations', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		moduleFile(
+			'explores.mjs',
+			`export const createTracker = () => (${trackerBody('explorations: async () => [],')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './explores.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		expect(typeof adapters.tracker.explorations).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('explorations' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose explorations is not a function', async () => {
+		moduleFile(
+			'bad.mjs',
+			`export const createTracker = () => (${trackerBody('explorations: 1,')});`
+		);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose explorations is not a function'
+		);
+	});
+});
+
 describe('makeAdapters and statusNote', () => {
 	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
 		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
@@ -582,6 +680,74 @@ describe('makeAdapters and statusNote', () => {
 		moduleFile('bad.mjs', `export const createTracker = () => (${trackerBody('statusNote: 1,')});`);
 		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
 			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose statusNote is not a function'
+		);
+	});
+});
+
+describe('makeAdapters and closeFeature', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		const adapters = await makeAdapters(
+			config({ tracker: boards('contoso'), codeHost: { ...repos, organization: 'other' } }),
+			dir,
+			env(),
+			{ request: ado.request }
+		);
+		signedInAz();
+		expect(typeof adapters.tracker.closeFeature).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('closeFeature' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose closeFeature is not a function', async () => {
+		moduleFile(
+			'bad.mjs',
+			`export const createTracker = () => (${trackerBody('closeFeature: 1,')});`
+		);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose closeFeature is not a function'
+		);
+	});
+});
+
+describe('makeAdapters and rewriteFeature', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		const ado = new FakeAzureDevOps('contoso', 'Fabrikam', 'ann@contoso.com');
+		const adapters = await makeAdapters(
+			config({ tracker: boards('contoso'), codeHost: { ...repos, organization: 'other' } }),
+			dir,
+			env(),
+			{ request: ado.request }
+		);
+		signedInAz();
+		expect(typeof adapters.tracker.rewriteFeature).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('rewriteFeature' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose rewriteFeature is not a function', async () => {
+		moduleFile(
+			'bad.mjs',
+			`export const createTracker = () => (${trackerBody('rewriteFeature: 1,')});`
+		);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose rewriteFeature is not a function'
 		);
 	});
 });

@@ -392,7 +392,7 @@
 			{
 				"name": "wash-strong",
 				"value": "--wash-strong: 13% light, 20% dark",
-				"purpose": "The heavier wash: Waiting on you's Mat and Today's Your move band while they hold a card, a hovered Table row, a pressed Standing chip, a Workflow's own Step, a Logbook part in flight or that ended the build, a Fleet group heading."
+				"purpose": "The heavier wash: Waiting on you's Mat and Today's Your move band while they hold a card, a hovered Table row, a pressed Standing chip, a Workflow's own Step, a Logbook part in flight or that ended the build, a hovered troubled Fleet line."
 			},
 			{
 				"name": "edge",
@@ -551,7 +551,7 @@
 			"Do honour `prefers-reduced-motion`: the live blip, a card's landing, a count's pulse, the ring's sweep, the drawer's slide, the ring's running arc (hidden), a running Step's shuttle, the ring round a Logbook's part in flight, a map detail's entrance, a fold's height and a chevron's turn all stop; colour changes stay. The reduced-motion rules are the stylesheet's last line, so they outrank every rule that moves."
 		],
 		"donts": [
-			"Don't add a banner, a glow, corner brackets, a grid texture or any HUD framing; that look is removed.",
+			"Don't add a banner image, a glow, corner brackets, a grid texture or any HUD framing; that look is removed. (Today's notices for a Pause and a warning are plain boxes of words on Paper Wash or Paper, with no hue.)",
 			"Don't fill a card with a hue (it stays on Paper inside its washed Mat), set body text in a light hue, or draw a coloured left edge.",
 			"Don't use uppercase or tracked labels.",
 			"Don't shadow a card, a Mat or a box; only the modal drawer is lifted.",

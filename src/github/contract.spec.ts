@@ -11,16 +11,20 @@ import {
 	assignContract,
 	botPullsContract,
 	codeHostContract,
+	explorationsContract,
+	commitChecksContract,
 	featureWriterContract,
 	nightjarDraftsContract,
 	openPullsContract,
 	publishContract,
 	pullStateContract,
+	referencedContract,
 	reviewThreadsContract,
 	sourcesContract,
 	feedbackContract,
 	shelfContract,
 	statusNoteContract,
+	closeFeatureContract,
 	ticketCountsContract,
 	trackerContract,
 	waitingOnContract,
@@ -39,7 +43,8 @@ const CONFIGURED: SignalNames = {
 	ready: 'agent-may-build',
 	working: 'agent-on-it',
 	needsInfo: 'agent-asks',
-	human: 'for-a-person'
+	human: 'for-a-person',
+	explore: 'look-into-it'
 };
 
 // With a trusted list every author gets write access, so only the list can make the world's trust.
@@ -305,6 +310,36 @@ describe('GitHubTracker meets the statusNote contract', () => {
 	}
 });
 
+describe('GitHubTracker meets the referenced contract', () => {
+	for (const trust of ['write access', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of referencedContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the explorations contract', () => {
+	for (const [label, names, trust] of [
+		['default', DEFAULT_SIGNAL_NAMES, 'write access'],
+		['configured', CONFIGURED, 'trusted list']
+	] as const) {
+		describe(`with the ${label} Signal names`, () => {
+			const harness = gitHubTracker(names, trust);
+			for (const c of explorationsContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the closeFeature contract', () => {
+	for (const trust of ['write access', 'trusted list'] as const) {
+		describe(`with ${trust} as trust`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
+			for (const c of closeFeatureContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
 describe('GitHubCodeHost meets the Code host contract', () => {
 	for (const c of codeHostContract) it(c.name, () => c.run(gitHubCodeHost));
 });
@@ -335,4 +370,8 @@ describe('GitHubCodeHost meets the pullState contract', () => {
 
 describe('GitHubCodeHost meets the reviewThreads contract', () => {
 	for (const c of reviewThreadsContract) it(c.name, () => c.run(gitHubCodeHost));
+});
+
+describe('GitHubCodeHost meets the commitChecks contract', () => {
+	for (const c of commitChecksContract) it(c.name, () => c.run(gitHubCodeHost));
 });

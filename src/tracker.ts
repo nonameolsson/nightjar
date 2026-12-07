@@ -131,10 +131,46 @@ export interface Tracker {
 	trusts?(person: string): Promise<boolean>;
 	// optional, so a Tracker module written before it still loads: how many Tickets each Feature has and how many are closed; every id asked about is answered, null for one whose count cannot be read
 	ticketCounts?(featureIds: readonly ItemId[]): Promise<Map<ItemId, TicketCount | null>>;
-	// optional, so a Tracker module written before it still loads: `person`'s Shelf, the open Features assigned to them that carry no Signal, most recently updated first, at most `max` of them, with how many there are in all (docs/adr/0009)
+	// optional, so a Tracker module written before it still loads: `person`'s Shelf, the open Features assigned to them that carry no Signal (a stray ready counts as none), most recently updated first, at most `max` of them, with how many there are in all (docs/adr/0009)
 	shelf?(person: string, max: number): Promise<Shelf>;
 	// optional, so a Tracker module written before it still loads: writes the Feature's Status note (docs/adr/0012), `body` with its marker first. The first call comments as the signed-in person; each later one edits that same comment in place, which notifies no one. A comment by anyone else is never touched, marker or not.
 	statusNote?(id: ItemId, body: string): Promise<void>;
+	// optional, so a Tracker module written before it still loads: closes the Feature as done, not as ruled out (GitHub: closed as completed; Azure DevOps: moved to its type's completed state), so it is no longer open anywhere `assignedFeatures`, `waitingOn` and `shelf` list. Closing one already closed is no fault. Only a Feature Nightjar made is closed this way (the base-red report, docs/adr/0029). Left out, the Feature stays open, and the caller says what it would have closed.
+	closeFeature?(id: ItemId): Promise<void>;
+	// optional, so a Tracker module written before it still loads: rewrites the title and body of a Feature Nightjar made, in place, so the report of a red base (docs/adr/0029) says what is true now. It touches nothing else (no Signal, no assignee, no state). Left out, the report keeps the text it was made with.
+	rewriteFeature?(id: ItemId, text: ItemText): Promise<void>;
+	// optional, so a Tracker module written before it still loads: up to `max` items that the body or a comment of `id` refers to, in the order they are first referred to (the body, then the comments oldest first), each with its title, body and comments. One level deep: what those items refer to is not followed. An item that cannot be read is skipped, and does not count toward `max`; `id` itself is never one of them. Read for an Exploration, whose agent has no network.
+	referenced?(id: ItemId, max: number): Promise<ReferencedItem[]>;
+	// optional, so a Tracker module written before it still loads: the open items assigned to `person` that carry the explore Signal and not the working Signal, oldest first, each with when the Tracker made it. Any item will do, a Feature or not. `--watch` runs these as Explorations, and `doctor` lists them; a Tracker without it is said to have no explore support, and `--watch` leaves Explorations on it alone.
+	explorations?(person: string): Promise<WaitingExploration[]>;
+}
+
+// An item that waits to be explored: it carries the explore Signal.
+export interface WaitingExploration {
+	readonly id: ItemId;
+	readonly title: string;
+	// when the Tracker made it, as an ISO date
+	readonly createdAt: string;
+}
+
+// The Explorations of a Tracker's listing in the order they run: the oldest first, by when the Tracker made them and then by id.
+export function oldestFirst<T extends Pick<WaitingExploration, 'id' | 'createdAt'>>(
+	found: readonly T[]
+): T[] {
+	return [...found].sort(
+		(a, b) =>
+			Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+			a.id.localeCompare(b.id, 'en', { numeric: true })
+	);
+}
+
+// An item another item refers to, as an Exploration reads it. Its comments are every one, trusted or not.
+export interface ReferencedItem {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// oldest first
+	readonly comments: readonly Comment[];
 }
 
 // The hidden first line of a Status note, by which it is found among a Feature's comments.

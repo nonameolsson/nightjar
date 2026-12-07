@@ -1,0 +1,19 @@
+{
+	// The scripts the page runs in the browser: classic scripts, so every file shares the page's one global scope, checked against the DOM and not Node.
+	// This project compiles them all into dist/browser (with noCheck: two pages may declare the same name); each tsconfig.<page>.json checks the files that one page runs together.
+	"compilerOptions": {
+		"target": "es2024",
+		"lib": ["es2024", "dom", "dom.iterable"],
+		"module": "esnext",
+		"moduleDetection": "auto",
+		"types": [],
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"skipLibCheck": true,
+		"noEmit": false,
+		"noCheck": true,
+		"rootDir": ".",
+		"outDir": "../../dist/browser"
+	},
+	"include": ["*.ts"]
+}

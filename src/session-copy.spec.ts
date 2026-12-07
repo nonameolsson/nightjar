@@ -87,7 +87,7 @@ describe('copyCommandForSession', () => {
 		mkdirSync(folder, { recursive: true });
 		return { home, root, folder };
 	};
-	// a Session with a transcript here and in Claude Code's own Sessions
+	// a Session with a Transcript here and in Claude Code's own Sessions
 	const session = (home: string, root: string, id: string) => {
 		writeFileSync(join(root, '.factory', 'logs', `${id}.jsonl`), '');
 		mkdirSync(join(home, '.claude', 'projects', 'p'), { recursive: true });

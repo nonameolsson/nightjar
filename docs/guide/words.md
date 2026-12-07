@@ -28,6 +28,7 @@ A **Signal** is a mark on a Feature or Ticket. On GitHub it is a label; on Azure
 | working       | `agent-working`   | Nightjar       | "Building this right now."                     |
 | needs info    | `needs-info`      | Nightjar       | "I have a question. Answer it, then give the Go again." |
 | needs a person | `ready-for-human` | Nightjar      | "A person must decide or finish this."         |
+| explore       | `factory-explore` | You            | "Find this issue's cause, and build nothing." Goes on any issue. |
 
 Nightjar builds a Feature only when it is **assigned to you** and carries the **Go**. Nothing else starts a build.
 
@@ -38,6 +39,8 @@ Nightjar builds a Feature only when it is **assigned to you** and carries the **
 - **Slot**: one place in a run for one Feature. A run has one Slot unless you ask for more.
 - **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next.
 - **Logbook**: everything Nightjar did on a Feature, kept on your machine.
+- **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine.
+- **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back.
 - **Daily limit**: how much Nightjar may spend in a day in one repo. $60 unless you set another.
 - **Pause**: Nightjar waiting, because it hit the daily limit or your Claude plan's limit. It picks up again on its own.
 

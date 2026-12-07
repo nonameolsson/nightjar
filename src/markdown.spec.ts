@@ -55,4 +55,9 @@ describe('markdown', () => {
 		const nested = `${'<'.repeat(depth)}${'script>'.repeat(depth)}alert(1)`;
 		expect(markdown(nested)).not.toMatch(TAG_LEFT);
 	});
+
+	it('drops the private-use characters it marks with, so text cannot put a tag through them', () => {
+		const marks = [0xe000, 0xe001, 0xe002, 0xe003, 0xe004].map((c) => String.fromCharCode(c));
+		expect(markdown(`a${marks.join('')}b **c**`)).toBe('<p>ab <strong>c</strong></p>');
+	});
 });

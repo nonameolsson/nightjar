@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { LIMITS } from './build.js';
 import { STAGE_TEXT } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
@@ -17,6 +18,8 @@ import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { startUi, type Ui } from './ui.js';
 import { STYLE } from './ui-style.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 let root: string;
 let ui: Ui | null;
 beforeEach(() => {

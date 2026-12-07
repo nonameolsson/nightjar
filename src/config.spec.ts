@@ -118,6 +118,30 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/prompt/);
 	});
 
+	it("loads an Exploration's caps and serve, and leaves them out when not set", () => {
+		const explore = { usd: 8, minutes: 45, serve: 'npm run dev' };
+		const ports = { count: 1, env: ['PORT'] };
+		write({ ...VALID, ports, explore });
+		expect(loadConfig(root)).toMatchObject({ explore });
+		write(VALID);
+		expect(loadConfig(root)).not.toHaveProperty('explore');
+	});
+
+	it('refuses an Exploration setting it does not know, caps not above 0, and serve without ports', () => {
+		write({ ...VALID, explore: { usd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.usd: /m);
+		write({ ...VALID, explore: { minutes: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.minutes: /m);
+		write({ ...VALID, explore: { serve: ' ' } });
+		expect(refusal()).toMatch(/^factory\.json: explore\.serve: serve is empty/m);
+		write({ ...VALID, explore: { serve: 'npm run dev' } });
+		expect(refusal()).toMatch(
+			/^factory\.json: explore\.serve: serve needs ports, to reserve its port/m
+		);
+		write({ ...VALID, explore: { allowedCommands: ['curl *'] } });
+		expect(refusal()).toMatch(/allowedCommands/);
+	});
+
 	it('lets no Workflow switch the Preflight on or off', () => {
 		write({ ...VALID, workflows: { w: { prompt: 'p', preflight: { enabled: true } } } });
 		expect(refusal()).toMatch(/preflight/);
@@ -468,8 +492,18 @@ describe('Signal names in factory.json', () => {
 			ready: 'ready-for-agent',
 			working: 'agent-working',
 			needsInfo: 'needs-info',
-			human: 'ready-for-human'
+			human: 'ready-for-human',
+			explore: 'factory-explore'
 		});
+	});
+
+	it('renames the explore Signal, and refuses it a name another Signal has', () => {
+		write({ ...VALID, signals: { explore: 'look-into-it' } });
+		expect(loadConfig(root).signals.explore).toBe('look-into-it');
+		write({ ...VALID, signals: { explore: 'factory-go' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*another Signal/m);
+		write({ ...VALID, signals: { explore: 'wontfix' } });
+		expect(refusal()).toMatch(/^factory\.json: signals\.explore: .*never reads or sets/m);
 	});
 
 	it('renames one Signal and leaves the rest at their defaults', () => {
@@ -955,6 +989,42 @@ describe('workflows', () => {
 		expect(prompt).toMatch(/Sources/);
 		expect(prompt).toMatch(/Recommendation/);
 		expect(prompt).toMatch(/no code change/);
+	});
+
+	it('accepts the docs Workflow Nightjar ships: find lists what the diff made wrong, update fixes it, on any machine', () => {
+		const docs: unknown = JSON.parse(
+			readFileSync(new URL('../templates/workflows/docs.json', import.meta.url), 'utf8')
+		);
+		write({ ...VALID, workflows: { docs } });
+		const flow = loadConfig(root).workflows?.docs;
+		expect(flow).not.toHaveProperty('prompt');
+		expect(flow).not.toHaveProperty('output');
+		for (const key of ['serve', 'ports', 'localNetwork', 'allowedCommands', 'allowedTools']) {
+			expect(flow).not.toHaveProperty(key);
+		}
+		expect(flow?.steps.map((s) => [s.name, s.point])).toEqual([
+			['find', 'afterAllTickets'],
+			['update', 'afterAllTickets']
+		]);
+		const [find, update] = flow?.steps ?? [];
+		// inline prompts: a repo copies one file, and an @file prompt would need a second
+		expect(find?.prompt).not.toMatch(/^@/);
+		expect(update?.prompt).not.toMatch(/^@/);
+		// no Step names a skill, which a headless Session may not load
+		expect(`${find?.prompt ?? ''} ${update?.prompt ?? ''}`).not.toMatch(/(^|\s)\/[a-z]/);
+		expect(find?.until).toBeUndefined();
+		expect(find?.prompt).toMatch(/notes folder/);
+		expect(find?.prompt).toMatch(/file:line/);
+		expect(find?.prompt).toMatch(/worst first/);
+		expect(find?.prompt).toMatch(/Change no file/);
+		expect(update?.prompt).toMatch(/list in the notes folder/);
+		expect(update?.prompt).toMatch(/Change only docs/);
+		expect(update?.prompt).toMatch(/When it is missing/);
+		expect(update?.prompt).toMatch(/Feature's diff alone/);
+		expect(update?.until).toMatch(/empty/);
+		expect(update?.until).toMatch(/person must decide/);
+		expect(update?.maxRounds).toBe(3);
+		expect(update?.budgetUsd).toBeGreaterThan(0);
 	});
 
 	it('refuses a default that names no Workflow', () => {

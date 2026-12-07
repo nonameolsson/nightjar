@@ -104,6 +104,13 @@ const rowOf = (html: string, feature: string, nth: number): string =>
 		.map((row) => row.split('</tr>')[0] ?? '')
 		.find((row) => row.includes(`data-feature="${feature}" data-nth="${String(nth)}"`)) ?? '';
 const rowsIn = (html: string) => html.split('<tr data-bstate=').length - 1;
+// the line a Feature has on its repo's shelf, which speaks for its latest Build
+const lineOf = (html: string, feature: string): string =>
+	html
+		.split('<tr class="fline" ')
+		.slice(1)
+		.map((row) => row.split('</tr>')[0] ?? '')
+		.find((row) => row.includes(`data-feature="${feature}"`)) ?? '';
 
 // a repo with a Build of each state and each kind
 function world() {
@@ -132,7 +139,7 @@ function world() {
 	// 4: stopped
 	started('4', 0);
 	log('4', 6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
-	// 5: building, its Session's last tool call in its log
+	// 5: building, its Session's last Tool call in its Transcript
 	started('5', 90);
 	mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 	writeFileSync(
@@ -159,9 +166,11 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(page).toMatch(
-			/data-view="board">Board<\/a><a href="#table" data-view="table">Table<\/a><a href="#overview" data-view="overview">Overview<\/a><a href="#fleet" data-view="fleet">Fleet<\/a>/
+			/data-view="board">Board<\/a><a href="#table" data-view="table">Table<\/a><a href="#overview" data-view="overview">Overview<\/a><a href="#fleet" data-view="fleet">Fleet<\/a><a href="#measures" data-view="measures">Measures<\/a>/
 		);
-		expect(page).toContain('const VIEWS = ["today","board","table","overview","fleet"];');
+		expect(page).toContain(
+			'const VIEWS = ["today","board","table","overview","fleet","measures"];'
+		);
 		expect(page).toContain('<div class="fleet">');
 		expect(page).toContain('#panels[data-view="fleet"]');
 	});
@@ -173,12 +182,35 @@ describe('the Fleet', () => {
 		expect(rowsIn(page)).toBe(0);
 	});
 
-	it('shows one row per Build: seven here, two of them the same Feature’s', async () => {
+	it('shows one line per Feature and one row per Build in its history: six Features, seven Builds, two of them the same Feature’s', async () => {
 		world();
 		await open();
 		const page = await get();
 		expect(rowsIn(page)).toBe(7);
-		expect(page).toContain('<p class="meta">7 Builds</p>');
+		expect(page.split('<tr class="fline" ').length - 1).toBe(6);
+		expect(page).toContain('<p class="meta">6 Features, 7 Builds</p>');
+		// the Feature with two Builds draws both as its run of marks, oldest first, the latest ringed
+		const run = /<span class="buildrun">(.*?)<\/span><\/td>/.exec(lineOf(page, '1'))?.[1] ?? '';
+		expect([...run.matchAll(/data-bstate="(\w+)"/g)].map((m) => m[1])).toEqual([
+			'draftOpened',
+			'draftOpened'
+		]);
+		expect(run).toContain(
+			'href="/features/1#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened"'
+		);
+		expect(run.split('data-last').length - 1).toBe(1);
+		// each mark sits in a link the size of a fingertip, the mark itself hidden from a screen reader
+		expect(run).toContain(
+			'<a class="bhit" data-last href="/features/1#build-2" aria-label="2nd Build, the latest, Pull-check fix: Draft opened" title="2nd Build, the latest, Pull-check fix: Draft opened"><i class="bmark" data-bstate="draftOpened" aria-hidden="true"></i></a>'
+		);
+		// a Feature with one Build draws no run: its one mark would repeat the state beside it
+		expect(lineOf(page, '5')).toContain('<td class="col-run"></td>');
+		// its history row holds its Builds newest first, hidden until the person opens it
+		const history =
+			page.split('<tr class="fbuilds" data-fbuilds="o/app 1"')[1]?.split('</table>')[0] ?? '';
+		expect(history.startsWith(' id="fleet-builds-')).toBe(true);
+		expect(history).toContain(' hidden>');
+		expect([...history.matchAll(/data-nth="(\d+)"/g)].map((m) => m[1])).toEqual(['2', '1']);
 	});
 
 	it('says each Build’s kind, which of its Feature’s Builds it is, its state, its base, its start, its time and its cost', async () => {
@@ -220,10 +252,94 @@ describe('the Fleet', () => {
 		for (const s of ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'])
 			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
 		// the Handed back Build counts in the health strip as one that needs the person
-		expect(page).toMatch(/data-stat="needyou" data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
+		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});
 
-	it('shows a Building row’s clock and the Session’s latest tool call, and a Queued one with no time or cost', async () => {
+	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
+		const fault = (feature: string, minute: number, why: string) => {
+			started(feature, minute);
+			log(feature, minute + 5, { kind: 'fault', place: 'while building', why, passing: false });
+		};
+		fault('8', 0, 'gh could not add the label');
+		fault('8', 20, 'out of budget');
+		fault('8', 40, 'gh could not add the label');
+		await open();
+		const page = await get();
+		expect(rowOf(page, '8', 3)).toContain(
+			'<span class="clip" title="gh could not add the label">gh could not add the label</span>'
+		);
+		expect(rowOf(page, '8', 2)).toContain('>out of budget</span>');
+		expect(rowOf(page, '8', 1)).toContain(
+			'<span class="clip same" title="gh could not add the label">Same reason as the 3rd Build</span>'
+		);
+		// the line names its latest Build's reason on hover, not in a column of its own
+		expect(lineOf(page, '8')).toContain(
+			'<td class="col-bstate" title="gh could not add the label">'
+		);
+	});
+
+	it('counts Features in the health strip by their latest Build, so three failures of one Feature count once', async () => {
+		const fault = (feature: string, minute: number) => {
+			started(feature, minute);
+			log(feature, minute + 5, {
+				kind: 'fault',
+				place: 'while building',
+				why: 'no',
+				passing: false
+			});
+		};
+		fault('8', 0);
+		fault('8', 20);
+		fault('8', 40);
+		await open();
+		const page = await get();
+		expect(page).toMatch(
+			/data-stat="failed"[^>]*><span>failed in the last 24 hours<\/span> <b>1<\/b>/
+		);
+	});
+
+	it('counts as needing the person each Feature whose line is washed: Failed, Handed back, Stuck or Costly', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toMatch(/data-stat="needyou"[^>]*><span>need you<\/span> <b>2<\/b>/);
+		for (const f of ['2', '3']) expect(lineOf(page, f)).toContain(' data-need ');
+		for (const f of ['1', '4', '5', '6']) expect(lineOf(page, f)).not.toContain(' data-need');
+	});
+
+	it('makes the strip’s Building, Queued and need you counts into switches that show only those Features', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toContain(
+			'<button type="button" class="stat" data-stat="building" data-fchip="building" aria-pressed="false">'
+		);
+		expect(page).toContain(
+			'<button type="button" class="stat" data-stat="queued" data-fchip="queued" aria-pressed="false">'
+		);
+		expect(page).toMatch(
+			/<button type="button" class="stat" data-stat="needyou" data-fneed aria-pressed="false" data-ask title="[^"]+">/
+		);
+	});
+
+	it('says under a Failed or Handed back Feature’s title why its latest Build ended, in place of its kind', async () => {
+		world();
+		await open();
+		const page = await get();
+		const titleCell = (f: string) =>
+			/<td class="col-title">(.*?)<\/td>/.exec(lineOf(page, f))?.[1] ?? '';
+		expect(titleCell('2')).toContain(
+			'<small class="why" title="out of budget">out of budget</small>'
+		);
+		expect(titleCell('3')).toContain(
+			'<small class="why" title="the Preflight asked 2 questions">the Preflight asked 2 questions</small>'
+		);
+		// a later Build names its kind; a first Build from the Go says nothing the run of marks does not
+		expect(titleCell('1')).toContain('<small>Pull-check fix, 2nd Build</small>');
+		expect(titleCell('5')).not.toContain('<small');
+	});
+
+	it('shows a Building row’s clock and the Session’s latest Tool call, and a Queued one with no time or cost', async () => {
 		world();
 		await open();
 		const page = await get();
@@ -231,17 +347,42 @@ describe('the Fleet', () => {
 		expect(live).toContain(`<time data-since="${t(90)}"></time>`);
 		expect(live).toContain('<code class="clip" title="Bash: npm test">Bash: npm test</code>');
 		const queued = rowOf(page, '6', 1);
-		expect(queued).toContain('Waits for a Slot');
+		expect(lineOf(page, '6')).toContain('Waits for a Slot');
+		// its open button names it by id and title to a screen reader
+		expect(lineOf(page, '6')).toContain('aria-label="Show the 1 Build of #6, Waits for a Slot"');
 		expect(queued).not.toContain('<time');
 		expect(queued).toContain('<td class="cost"></td>');
 	});
 
-	it('shows each Feature’s Standing beside the Build’s state', async () => {
+	it('says on a Feature’s line when its latest Build ended, or how long it has run, under Ended', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toContain('<th class="col-time">Ended</th>');
+		expect(lineOf(page, '5')).toContain(
+			`<td class="col-time">running <time data-since="${t(90)}"></time></td>`
+		);
+	});
+
+	it('sets Open every Feature beside the count, apart from the filters', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toMatch(
+			/<div class="fleetcount chips"><p class="meta">6 Features, 7 Builds<\/p><button type="button" data-fall aria-pressed="false">Open every Feature<\/button><\/div>/
+		);
+		const filters =
+			/<div class="filters fleetfilters">.*?<p class="meta" data-fshown><\/p>/.exec(page)?.[0] ??
+			'';
+		expect(filters).not.toContain('data-fall');
+	});
+
+	it('shows each Feature’s Standing beside its latest Build’s state', async () => {
 		world();
 		await open();
 		const page = await get();
 		const standing = (feature: string) =>
-			/<td class="col-state">([^<]*)<\/td>/.exec(rowOf(page, feature, 1))?.[1];
+			/<td class="col-state">([^<]*)<\/td>/.exec(lineOf(page, feature))?.[1];
 		expect(standing('1')).toBe('Pull request');
 		expect(standing('2')).toBe('Waiting on you');
 		expect(standing('5')).toBe('Building');
@@ -271,7 +412,7 @@ describe('the Fleet', () => {
 		});
 		const row = rowOf(await get(), '12', 1);
 		expect(row).toContain('Draft opened');
-		expect(row).toContain('<td class="col-state">Merged</td>');
+		expect(lineOf(await get(), '12')).toContain('<td class="col-state">Merged</td>');
 	});
 
 	it('opens the Feature’s Logbook at the Build, links its draft, and while it builds its branch’s compare view', async () => {
@@ -295,12 +436,12 @@ describe('the Fleet', () => {
 		mine.add({ id: '3', title: 'Audit log', assignees: ['ann'], signals: ['needsInfo'] });
 		await open({ tracker: () => readUpcoming({ tracker: mine, person: 'ann' }, () => at) });
 		await vi.waitFor(async () => {
-			expect(rowOf(await get(), '3', 1)).toContain('>Audit log</a>');
+			expect(lineOf(await get(), '3')).toContain('>Audit log</a>');
 		});
 		const page = await get();
-		expect(rowOf(page, '2', 1)).toContain('at its 1st Build">#2</a>');
+		expect(lineOf(page, '2')).toContain('title="Open the Logbook of #2">#2</a>');
 		for (const feature of ['1', '2', '3', '4', '5', '6'])
-			expect(rowOf(page, feature, 1)).not.toContain('>Logbook</a>');
+			expect(lineOf(page, feature)).not.toContain('>Logbook</a>');
 	});
 
 	it('is a title and an id as text, never markup', async () => {
@@ -315,7 +456,7 @@ describe('the Fleet', () => {
 		file.refreshed([{ id: '7', title: 'CSV <export>' }], { items: [], trackerCannotList: false });
 		await open();
 		const page = await get();
-		expect(rowOf(page, '7', 1)).toContain('CSV &#60;export&#62;');
+		expect(lineOf(page, '7')).toContain('CSV &#60;export&#62;');
 		expect(page).not.toContain('<export>');
 	});
 
@@ -342,7 +483,7 @@ describe('the Fleet puts problems first', () => {
 			dailyUsd: 20
 		});
 
-	// a Session log last written at minute `minute`
+	// a Transcript last written at minute `minute`
 	const touch = (name: string, minute: number) => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const file = join(root, '.factory', 'logs', `${name}.jsonl`);
@@ -379,10 +520,11 @@ describe('the Fleet puts problems first', () => {
 			});
 	}
 
+	// the Features in the order their lines are drawn
 	const order = (html: string) =>
 		[
 			...html.matchAll(
-				/<tr data-bstate="[^"]*" data-kind="[^"]*" data-repo="[^"]*" data-feature="([^"]*)"/g
+				/<tr class="fline" data-fline="[^"]*" data-lstate="[^"]*" data-repo="[^"]*" data-feature="([^"]*)"/g
 			)
 		].map((m) => m[1]);
 	const troubles = (html: string, feature: string) =>
@@ -442,7 +584,7 @@ describe('the Fleet puts problems first', () => {
 	});
 
 	describe('Stuck', () => {
-		it('is a Building Build that wrote no Logbook entry and no log line for 10 minutes, by default', async () => {
+		it('is a Building Build that wrote no Logbook entry and no Transcript line for 10 minutes, by default', async () => {
 			const file = slots();
 			// 11 minutes without a line or an entry; 10, exactly; 9
 			live(file, '51', { began: 100, logged: 169 });
@@ -460,9 +602,9 @@ describe('the Fleet puts problems first', () => {
 
 		it('is never a long Build that moves: a line or a Logbook entry within the time keeps it Building', async () => {
 			const file = slots();
-			// two hours old, its log written a minute ago
+			// two hours old, its Transcript written a minute ago
 			live(file, '54', { began: 60, logged: 179 });
-			// its log silent for 40 minutes, its Logbook written 5 minutes ago
+			// its Transcript silent for 40 minutes, its Logbook written 5 minutes ago
 			live(file, '55', { began: 100, entry: 175, logged: 140 });
 			await open();
 			const page = await get();
@@ -492,7 +634,7 @@ describe('the Fleet puts problems first', () => {
 			expect(troubles(page, '58')).toBeNull();
 			expect(troubles(page, '59')).toBe('stuck');
 			expect(rowOf(page, '59', 1)).toContain(
-				'title="No Logbook entry or log line for 30m 00s or more"'
+				'title="No Logbook entry or Transcript line for 30m 00s or more"'
 			);
 		});
 
@@ -520,7 +662,7 @@ describe('the Fleet puts problems first', () => {
 				'<i class="tmark" data-trouble="costly" aria-hidden="true"></i>Costly</span>'
 			);
 			expect(rowOf(page, '61', 1)).toContain(
-				'title="The running work has cost about $13.00 of its $15.00 cap, the Session in flight estimated from its log: more than 80%"'
+				'title="The running work has cost about $13.00 of its $15.00 cap, the Session in flight estimated from its Transcript: more than 80%"'
 			);
 		});
 
@@ -587,6 +729,24 @@ describe('the Fleet puts problems first', () => {
 		const page = await get();
 		expect(troubles(page, '71')).toBe('stuck costly');
 		expect(order(page)).toEqual(['71', '72', '73']);
+	});
+
+	it('keeps in the Key only the marks the chips do not name: Stuck and Costly', async () => {
+		await open();
+		const page = await get();
+		const fleet = page.split('<div class="fleet">')[1] ?? '';
+		const key = /<details class="key"[^>]*>(.*?)<\/details>/.exec(fleet)?.[1] ?? '';
+		expect(key).not.toContain('data-bstate');
+		expect(key).toContain('A Build in a Slot that is:');
+	});
+
+	it('draws no shelf heading over the one repo: the run header names it and the strip holds its spend', async () => {
+		world();
+		await open();
+		const page = await get();
+		expect(page).toMatch(
+			/<section class="shelf" data-shelf="o\/app" aria-label="o\/app"><div class="scroll"/
+		);
 	});
 
 	it('gives Stuck and Costly each a mark of its own shape in the stylesheet and the Key, so no hue tells them alone', async () => {

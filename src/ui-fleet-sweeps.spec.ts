@@ -16,6 +16,7 @@ import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { sweepsReader, type SweepRead } from './ui-sweeps.js';
 import type { SweepAccess } from './ui-tracker.js';
+import { Idiomorph } from './fakes/browser.js';
 
 const HOME = 'contoso/Fabrikam/app';
 const API = 'contoso/Fabrikam/api';
@@ -424,7 +425,7 @@ describe('the Fleet’s Sweep grid', () => {
 });
 
 describe('the Fleet’s Sweep filter', () => {
-	it('offers each Sweep in a menu, and stamps each Build row with the Sweep its Feature stands under', async () => {
+	it('offers each Sweep in a menu, and stamps each Feature’s line with the Sweep it stands under', async () => {
 		await sweeping();
 		// a Build of a Feature under no Sweep
 		started(HOME, '99', 40);
@@ -437,13 +438,13 @@ describe('the Fleet’s Sweep filter', () => {
 		expect(page).toMatch(
 			/<select data-ffilter="sweep"><option value="">Any Sweep<\/option><option value="40">#40 Rename the header<\/option><option value="42">#42 Add the footer<\/option><\/select>/
 		);
-		const buildRows = page
-			.split('<tr data-bstate=')
+		const lines = page
+			.split('<tr class="fline" ')
 			.slice(1)
 			.map((r) => r.split('</tr>')[0] ?? '');
 		const sweepOf = (feature: string) =>
 			/data-sweep="(\w+)"/.exec(
-				buildRows.find((r) => r.includes(`data-feature="${feature}"`)) ?? ''
+				lines.find((r) => r.includes(`data-feature="${feature}"`)) ?? ''
 			)?.[1];
 		expect(sweepOf('50')).toBe('40');
 		expect(sweepOf('54')).toBe('40');
@@ -451,7 +452,7 @@ describe('the Fleet’s Sweep filter', () => {
 		expect(sweepOf('99')).toBeUndefined();
 	});
 
-	it('narrows the Builds, and the grids, to the Sweep chosen, and shows all again when it is left on Any', async () => {
+	it('narrows the Features, and the grids, to the Sweep chosen, and shows all again when it is left on Any', async () => {
 		await sweeping();
 		started(HOME, '99', 40);
 		log(HOME, '99', 35, { kind: 'handed', to: 'human', why: 'a question' });
@@ -467,7 +468,7 @@ describe('the Fleet’s Sweep filter', () => {
 		s.choose('40');
 		expect(s.features().sort()).toEqual(['50', '51', '52', '54']);
 		expect(s.gridsShown()).toEqual(['40']);
-		expect(s.shown.textContent).toBe('Showing 4 of 6 Builds');
+		expect(s.shown.textContent).toBe('Showing 4 of 6 Features');
 		s.choose('42');
 		expect(s.features()).toEqual(['60']);
 		expect(s.gridsShown()).toEqual(['42']);
@@ -504,7 +505,7 @@ function sandbox(html: string) {
 		}
 	};
 	body.list = [...fleet.matchAll(/<tr ([^>]*)>/g)]
-		.filter((m) => /data-(bstate|ghead)=/.test(m[1] ?? ''))
+		.filter((m) => /data-fline=/.test(m[1] ?? ''))
 		.map((m): Node => ({ dataset: dataset(m[1] ?? ''), hidden: false, parentNode: body }));
 	const sweepGrids = [...fleet.matchAll(/<section class="sweepgrid" ([^>]*)>/g)].map((m) => ({
 		dataset: dataset(m[1] ?? ''),
@@ -522,7 +523,7 @@ function sandbox(html: string) {
 		dataset: {}
 	};
 	const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
-	const rows = () => body.list.filter((n) => 'bstate' in n.dataset);
+	const rows = () => body.list.filter((n) => 'fline' in n.dataset);
 	return {
 		shown,
 		load: (): void => {
@@ -531,19 +532,18 @@ function sandbox(html: string) {
 				document: {
 					getElementById: () => panels,
 					querySelectorAll: (sel: string) =>
-						sel === 'tr[data-bstate]'
+						sel === 'tr[data-fline]'
 							? rows()
-							: sel === 'tr[data-ghead]'
-								? []
-								: sel === '[data-sweepgrid]'
-									? sweepGrids
-									: sel === 'select[data-ffilter]'
-										? menus
-										: sel === '[data-fshown]'
-											? [shown]
-											: []
+							: sel === '[data-sweepgrid]'
+								? sweepGrids
+								: sel === 'select[data-ffilter]'
+									? menus
+									: sel === '[data-fshown]'
+										? [shown]
+										: []
 				},
 				localStorage: { getItem: () => null, setItem: () => undefined },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},
