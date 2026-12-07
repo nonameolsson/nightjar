@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LIMITS } from '../src/build.js';
+import { SECTION_BYTES } from '../src/case-file.js';
 import { DEFAULT_PREFLIGHT } from '../src/config.js';
 import {
 	DEFAULT_DAILY_USD,
@@ -23,6 +24,10 @@ const poll = String(DEFAULT_POLL_SECONDS);
 const maxParallel = String(MAX_PARALLEL);
 const ticket = `$${String(LIMITS.ticketUsd)} and ${String(LIMITS.ticketMinutes)} minutes`;
 const label = (signal: Signal) => `\`${DEFAULT_SIGNAL_NAMES[signal]}\``;
+// The Case file's cap: its sections' shares added up, in whole KB.
+const caseFileKb = String(
+	Math.round(Object.values(SECTION_BYTES).reduce((sum, bytes) => sum + bytes, 0) / 1024)
+);
 const allLabels = `${SIGNALS.slice(0, -1).map(label).join(', ')} and ${label('human')}`;
 
 // Each default a guide page quotes: the page, the constant, and the words the page quotes it in.
@@ -55,7 +60,8 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'DEFAULT_SIGNAL_NAMES.ready', `Put ${label('ready')} back`],
 	['troubleshooting.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `came back with ${label('needsInfo')}`],
 	['run.md', 'DEFAULT_SIGNAL_NAMES.needsInfo', `**${label('needsInfo')}**`],
-	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`]
+	['run.md', 'DEFAULT_SIGNAL_NAMES.human', `**${label('human')}**`],
+	['troubleshooting.md', 'SECTION_BYTES', `capped near ${caseFileKb} KB`]
 ];
 
 describe('docs/guide', () => {
