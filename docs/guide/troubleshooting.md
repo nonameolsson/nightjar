@@ -84,3 +84,11 @@ nightjar logbook 42
 ```
 
 Or open `nightjar ui` and click the Feature. The [README](../../README.md) has the full detail of every command.
+
+To ask Claude Code why, give it the Feature's Case file, one Markdown document of everything this machine knows of the Feature, rather than pasting its Logbook, transcripts and gate report one at a time:
+
+```bash
+nightjar diagnose 42 --out case.md
+```
+
+Tokens and your home folder are taken out, and it is capped near 60 KB, so paste or attach it as it is ([Diagnose a stuck Feature](../../README.md#diagnose-a-stuck-feature-nightjar-diagnose)).

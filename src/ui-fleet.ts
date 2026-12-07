@@ -33,7 +33,7 @@ export const stampHtml = (iso: string) => {
 };
 
 // The same words the Logbook's map uses for a piece of work
-const KIND_WORDS: Readonly<Record<BuildKind, string>> = {
+export const KIND_WORDS: Readonly<Record<BuildKind, string>> = {
 	// "From the Go", not "Build", so the cell does not read "Build 4th Build"
 	build: 'From the Go',
 	pullCheckFix: 'Pull-check fix',

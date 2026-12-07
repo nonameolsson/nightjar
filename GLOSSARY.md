@@ -296,6 +296,10 @@ _Avoid_: expensive, over budget
 Every Session Nightjar spent on a Feature, and each decision it made between them, in order. A Review's two axes show as one Review with a line for each axis (its outcome, cost and Session); a skipped axis is logged as skipped, as it has no Session. It stays on the person's machine.
 _Avoid_: log, run log, build log, history, timeline, attach, tail
 
+**Case file**:
+Everything Nightjar knows about one Feature, as one Markdown document in fixed sections, made to paste into a conversation when the Feature is stuck: where it stands, its Logbook, the last gate report, refused Tool calls, the end of its failed Sessions' Transcripts, faults, cost, its worktree and branch, and versions. Tokens and the home folder are taken out of it, and it is capped in size. `nightjar diagnose` makes it; it is never posted anywhere.
+_Avoid_: report, dump, bundle, diagnostics, debug info
+
 **Retro**:
 One Session, started by a person, that only reads: it reads the Sessions of the last 30 days that failed or handed their work back, and proposes changes to the repo's own guidance (its standards, its CLAUDE.md, a skill, a check, `factory.json`) as a Feature file. Nightjar writes that file; a person reads it, makes the Feature, and gives the Go. A Retro works on no Feature and changes nothing.
 _Avoid_: retrospective, self-improvement, post-mortem, analysis
