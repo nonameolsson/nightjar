@@ -1,4 +1,5 @@
 // A Stranded Feature (GLOSSARY.md, docs/adr/0024): the last run on this machine that took it started and never ended, no live process holds it, and the Tracker shows it as no run left it. One pure judgment over the local Logbook, the process check and the Tracker's view, which a run that takes work and the page both read.
+import { stopEntry } from './builds.js';
 import type { LogbookEntry } from './logbook.js';
 import type { Signal } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
@@ -126,7 +127,7 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 		case 'fault':
 			return `a fault ${e.place}${because(e.why)}`;
 		case 'thrownAway':
-			return e.why === STOPPED_BY_A_PERSON
+			return stopEntry(e)
 				? `${STOPPED_BY_A_PERSON}${onTicket(e)}${during}`
 				: `its work${onTicket(e)} was thrown away${because(e.why)}`;
 		case 'feedbackRound':

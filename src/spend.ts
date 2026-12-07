@@ -39,6 +39,22 @@ export const sessionFactsOf = (from: {
 export const SESSION_ENDS = ['done', 'failed', 'paused', 'stopped', 'questions', 'gaveUp'] as const;
 export type SessionEnd = (typeof SESSION_ENDS)[number];
 
+// How a Session ended, read from its ledger line: the line's `end`, and only for a line written before it had one, the words of its outcome. This is the one place those words are read (docs/adr/0030): the Measures, the Retro, the build stages and the fold all ask it, so a line reads the same everywhere.
+export function sessionEndOf(line: {
+	readonly outcome: string;
+	readonly failure?: 'passing' | 'budget' | 'lasting' | undefined;
+	readonly end?: SessionEnd | undefined;
+}): SessionEnd {
+	if (line.end !== undefined) return line.end;
+	const o = line.outcome;
+	if (o.includes('stopped by a person')) return 'stopped';
+	if (/(^|: )paused: /.test(o)) return 'paused';
+	if (line.failure !== undefined || /\bfailed\b/.test(o)) return 'failed';
+	if (/^questions\b/.test(o)) return 'questions';
+	if (/\bgave up\b|\bblocked\b/.test(o)) return 'gaveUp';
+	return 'done';
+}
+
 // One Session's line in the ledger.
 export interface Entry {
 	readonly at: string;

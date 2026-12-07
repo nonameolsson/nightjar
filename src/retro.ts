@@ -15,7 +15,7 @@ import type { RetroFailure } from './prompt.js';
 import { say, why } from './say.js';
 import { runSession } from './session.js';
 import { renderSession } from './session-render.js';
-import type { Entry, LogEntry, Spend } from './spend.js';
+import { sessionEndOf, type Entry, type LogEntry, type Spend } from './spend.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
 // One Session, capped at the review's limits.
@@ -36,9 +36,9 @@ export const plansPath = (root: string) => join(root, '.factory', 'plans');
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
 // A pause and a person's stop are neither, and a Retro never reads another Retro.
 export function isFailure(e: Entry): boolean {
-	if (e.step === 'retro' || e.outcome.includes('stopped by a person')) return false;
-	if (e.failure !== undefined) return true;
-	return /\bfailed\b|\bgave up\b|\bblocked\b|^questions\b/.test(e.outcome);
+	if (e.step === 'retro') return false;
+	const end = sessionEndOf(e);
+	return end === 'failed' || end === 'gaveUp' || end === 'questions';
 }
 
 // The failed and handed-back Sessions of the RETRO_DAYS up to `now`, oldest first.

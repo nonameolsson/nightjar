@@ -7,6 +7,7 @@ import { everyLogbook } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { ledgerPath, spends, type Spent } from './ledger.js';
+import { sessionEndOf } from './spend.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import type { FactoryView } from './status-reader.js';
@@ -211,12 +212,11 @@ function piecesOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): Pi
 	return pieces;
 }
 
-// Whether a ledger line says a person stopped its Session: its `end`, or, in a line written before it had one, its outcome's words.
-const stoppedLine = (s: Spent): boolean =>
-	s.end === undefined ? s.outcome.includes(STOPPED_BY_A_PERSON) : s.end === 'stopped';
+// Whether a ledger line says a person stopped its Session.
+const stoppedLine = (s: Spent): boolean => sessionEndOf(s) === 'stopped';
 
 // Whether an entry is a person's Stop: a `stopped` entry, a fix round or Feedback round that ended `stopped`, or, in a Logbook written before every stop wrote a `stopped` entry, a thrown-away entry saying so.
-const stopEntry = (e: LogbookEntry): boolean =>
+export const stopEntry = (e: LogbookEntry): boolean =>
 	e.kind === 'stopped' ||
 	((e.kind === 'pullFix' || e.kind === 'conflictFix' || e.kind === 'feedbackRound') &&
 		e.end === 'stopped') ||
