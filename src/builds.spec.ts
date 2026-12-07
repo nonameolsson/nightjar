@@ -1,4 +1,4 @@
-// The Builds of a repo, read from .factory/ in a temporary folder: the Logbooks, the ledger and status.json, as a run writes them.
+// The Builds of a repo, read from .factory/ in a temporary folder: the Logbooks, the ledger and status.json, as a run writes them. How each Build ended is the fold's, in builds.fold.spec.ts; these read the files into it and add what only the Slots and the Queue say.
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { opensBuild, readBuilds, type Build } from './builds.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type LogbookEntry } from './logbook.js';
-import { STOPPED_BY_A_PERSON } from './standing.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile, type Building } from './status.js';
 
@@ -117,7 +116,7 @@ describe('the Builds of a repo', () => {
 		]);
 	});
 
-	it('reads a Pull-check fix, a Conflict fix and a Feedback round as Builds of their own, numbered after the build, each still naming the draft', () => {
+	it('numbers each Feature’s Builds in the order they began and keeps the Features apart', () => {
 		started('1', 0);
 		session('1', 10, 'build', { usd: 1, took: 9 });
 		log('1', 30, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: true });
@@ -129,97 +128,17 @@ describe('the Builds of a repo', () => {
 			{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'pushed' },
 			{ session: 'fix1' }
 		);
-		session('1', 80, 'conflicts', { id: 'merge1', usd: 0.5, took: 8 });
-		log(
-			'1',
-			80,
-			{
-				kind: 'conflictFix',
-				round: 1,
-				rounds: 2,
-				conflicting: ['a.ts'],
-				end: 'gaveUp',
-				why: 'it\ncould not\nmerge'
-			},
-			{ session: 'merge1' }
-		);
 		started('1', 95, 'feedback');
-		session('1', 100, 'feedback', { usd: 0.75, took: 4 });
-		log('1', 101, { kind: 'feedbackRound', end: 'answered', answered: ['c1'], left: [] });
+		started('2', 0);
+		// another Feature's Session counts in none of these
+		session('2', 100, 'feedback', { usd: 5 });
 		log('1', 101, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/9', created: false });
-		const all = of('1');
-		expect(all.map((b) => [b.nth, b.kind, b.state])).toEqual([
-			[1, 'build', 'draftOpened'],
-			[2, 'pullCheckFix', 'draftOpened'],
-			[3, 'conflictFix', 'handedBack'],
-			[4, 'feedbackRound', 'draftOpened']
+		expect(of('1').map((b) => [b.nth, b.kind, b.state, b.costUsd])).toEqual([
+			[1, 'build', 'draftOpened', 1],
+			[2, 'pullCheckFix', 'draftOpened', 0.25],
+			[3, 'feedbackRound', 'draftOpened', 0]
 		]);
-		const [, pullFix, conflictFix, feedback] = all;
-		expect(pullFix).toMatchObject({
-			startedAt: t(55),
-			durationMs: 5 * 60_000,
-			costUsd: 0.25,
-			pullUrl: 'https://github.com/o/app/pull/9',
-			base: 'main'
-		});
-		// the reason is one line
-		expect(conflictFix).toMatchObject({ reason: 'it could not merge', costUsd: 0.5 });
-		expect(feedback).toMatchObject({ startedAt: t(95), costUsd: 0.75 });
-		// the first build's cost holds none of the later Builds' Sessions
-		expect(all[0]?.costUsd).toBe(1);
-	});
-
-	it('reads a build that faulted as Failed, with the fault as its reason', () => {
-		started('2', 0);
-		log('2', 12, {
-			kind: 'fault',
-			place: 'while building Ticket #3',
-			why: 'the Session ran out of budget',
-			passing: false
-		});
-		expect(of('2')).toMatchObject([
-			{ state: 'failed', reason: 'the Session ran out of budget', durationMs: 12 * 60_000 }
-		]);
-	});
-
-	it('reads a fix round that faulted in its Session as a Failed Build of its own, after the build that opened the draft', () => {
-		started('2', 0);
-		log('2', 20, { kind: 'pullOpened', url: 'https://github.com/o/app/pull/2', created: true });
-		log('2', 70, {
-			kind: 'fault',
-			place: 'in Pull-check fix 1',
-			why: 'git push was refused',
-			passing: true
-		});
-		expect(of('2').map((b) => [b.kind, b.state, b.reason])).toEqual([
-			['build', 'draftOpened', null],
-			['pullCheckFix', 'failed', 'git push was refused']
-		]);
-	});
-
-	it('reads a build handed to a person as Handed back, with why', () => {
-		started('3', 0);
-		log('3', 5, { kind: 'handed', to: 'needsInfo', why: 'the Preflight asked 2 questions' });
-		expect(of('3')).toMatchObject([
-			{ state: 'handedBack', reason: 'the Preflight asked 2 questions' }
-		]);
-	});
-
-	it('reads work a person stopped as Stopped, from the Logbook or from the ledger', () => {
-		started('4', 0);
-		log('4', 6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON });
-		started('5', 0);
-		session('5', 4, 'build', { outcome: STOPPED_BY_A_PERSON });
-		expect(of('4')).toMatchObject([{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]);
-		expect(of('5')).toMatchObject([{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]);
-	});
-
-	it('reads a paused build as Stopped, saying it was paused', () => {
-		started('6', 0);
-		log('6', 9, { kind: 'paused', why: 'the daily limit was reached' });
-		expect(of('6')).toMatchObject([
-			{ state: 'stopped', reason: 'paused: the daily limit was reached' }
-		]);
+		expect(of('2').map((b) => [b.nth, b.costUsd])).toEqual([[1, 5]]);
 	});
 
 	it('reads a build with no end, whose run is gone, as Stopped, and does not read it as Building', () => {
