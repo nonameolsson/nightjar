@@ -1,7 +1,13 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Shot } from './capture.js';
-import { evidenceSection, takeEvidence, type EvidenceRun } from './evidence.js';
+import {
+	evidenceSection,
+	MAX_PAGES,
+	pagesToCapture,
+	takeEvidence,
+	type EvidenceRun
+} from './evidence.js';
 import { fakeCapture, type FakeCapture } from './fakes/capture.js';
 import type { Decision, Place } from './logbook.js';
 import type { Served } from './serve.js';
@@ -49,6 +55,7 @@ function runOf(
 		port: 4500,
 		browser: '/opt/chrome',
 		files: () => Promise.resolve(o.files ?? ['src/ui/page.tsx']),
+		named: () => Promise.resolve([]),
 		...over
 	};
 	return { run, seen };
@@ -97,6 +104,8 @@ describe('takeEvidence', () => {
 		const why = 'its serve command failed: it exited with code 1\nEADDRINUSE';
 		expect(got).toEqual({
 			kind: 'captured',
+			pages: [{ path: '/' }, { path: '/settings' }],
+			left: 0,
 			shots: [
 				{ path: '/', viewport: 'desktop', why },
 				{ path: '/', viewport: 'phone', why },
@@ -147,20 +156,100 @@ describe('takeEvidence', () => {
 		expect(seen.served).toEqual([]);
 		expect(seen.notes).toEqual([]);
 	});
+
+	it('captures the pages the Sessions named after capture.paths, when capture.paths is empty too', async () => {
+		const { run, seen } = runOf({
+			config: { paths: [], viewports: VIEWPORTS },
+			named: () => Promise.resolve([{ ticket: '8', path: '/filters', shows: 'saved filters list' }])
+		});
+		const got = await takeEvidence(run);
+
+		expect(seen.fake.requests.map((r) => r.paths)).toEqual([['/filters']]);
+		expect(got).toMatchObject({
+			kind: 'captured',
+			pages: [{ path: '/filters', named: { ticket: '8', shows: 'saved filters list' } }],
+			left: 0
+		});
+	});
+
+	it('says how many pages it left out over the most a capture opens', async () => {
+		const named = Array.from({ length: 14 }, (_, i) => ({
+			ticket: '8',
+			path: `/p${String(i)}`,
+			shows: 'it'
+		}));
+		const { run, seen } = runOf({ named: () => Promise.resolve(named) });
+		const got = await takeEvidence(run);
+
+		expect(seen.fake.requests[0]?.paths).toHaveLength(MAX_PAGES);
+		expect(got).toMatchObject({ kind: 'captured', left: 4 });
+		expect(seen.said).toContain(
+			'#7: capture: 4 more pages left out, as a capture opens at most 12'
+		);
+	});
+});
+
+describe('pagesToCapture', () => {
+	it('takes capture.paths, then the Sessions’ pages in Build order, each path once with its first criterion', () => {
+		const got = pagesToCapture(
+			['/', '/settings'],
+			[
+				{ ticket: '8', path: '/settings', shows: 'the settings page' },
+				{ ticket: '8', path: '/filters', shows: 'saved filters list' },
+				{ ticket: '9', path: '/filters', shows: 'a filter can be renamed' },
+				{ ticket: '9', path: '/audit', shows: 'the audit log' }
+			]
+		);
+		expect(got).toEqual({
+			pages: [
+				{ path: '/' },
+				{ path: '/settings' },
+				{ path: '/filters', named: { ticket: '8', shows: 'saved filters list' } },
+				{ path: '/audit', named: { ticket: '9', shows: 'the audit log' } }
+			],
+			left: 0
+		});
+	});
+
+	it('takes at most 12 pages and counts the rest', () => {
+		const paths = Array.from({ length: 10 }, (_, i) => `/c${String(i)}`);
+		const named = Array.from({ length: 5 }, (_, i) => ({
+			ticket: '8',
+			path: `/s${String(i)}`,
+			shows: 'it'
+		}));
+		const got = pagesToCapture(paths, named);
+		expect(got.pages.map((p) => p.path)).toEqual([...paths, '/s0', '/s1']);
+		expect(got.left).toBe(3);
+	});
 });
 
 describe('evidenceSection', () => {
+	const shots: Shot[] = [
+		{ path: '/', viewport: 'desktop', file: '/w/7/.factory/evidence/1-desktop.png' },
+		{ path: '/', viewport: 'phone', why: 'the browser exited with code 3\nGPU fault' }
+	];
+
 	it('lists each page, then each viewport with its file or why it was not taken', () => {
-		const shots: Shot[] = [
-			{ path: '/', viewport: 'desktop', file: '/w/7/.factory/evidence/1-desktop.png' },
-			{ path: '/', viewport: 'phone', why: 'the browser exited with code 3\nGPU fault' }
-		];
-		expect(evidenceSection(shots)).toMatch(
+		expect(evidenceSection({ pages: [{ path: '/' }], shots, left: 0 })).toMatch(
 			/^## Evidence\n\n.+\n\n- `\/`\n {2}- desktop: `1-desktop\.png`\n {2}- phone: not taken: the browser exited with code 3$/
 		);
 	});
 
+	it('names the Ticket and the criterion of a page a Session named, and how many pages were left out', () => {
+		const section = evidenceSection(
+			{
+				pages: [{ path: '/', named: { ticket: '8', shows: 'saved filters list' } }],
+				shots,
+				left: 2
+			},
+			(id) => `PROJ-${id}`
+		);
+		expect(section).toContain('- `/`, from PROJ-8: saved filters list\n  - desktop:');
+		expect(section).toMatch(/\n\n2 more pages were left out: a capture opens at most 12, .+$/);
+	});
+
 	it('is none with no screenshot', () => {
-		expect(evidenceSection([])).toBeNull();
+		expect(evidenceSection({ pages: [], shots: [], left: 0 })).toBeNull();
 	});
 });

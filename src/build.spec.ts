@@ -85,6 +85,7 @@ import { untilText } from './status-note.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
+	type Page,
 	type PreflightAnswer,
 	type Review,
 	type ReviewIssue
@@ -207,6 +208,8 @@ interface World {
 	readonly tries: Record<string, number>;
 	// the test the scripted agent says shows a Ticket's bug, by Ticket
 	tests: Record<string, string>;
+	// the pages the scripted agent says show a Ticket's work, by Ticket
+	pages: Record<string, Page[]>;
 	// an end to give a piece of work in place of the scripted agent's answer
 	settle: (req: Work) => Ending | undefined;
 	// what every Session reports of the models it ran on, when set
@@ -421,6 +424,7 @@ function worldOf(o: {
 		waits: [],
 		tries: {},
 		tests: {},
+		pages: {},
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
@@ -507,10 +511,12 @@ function deps(world: World): Deps {
 						};
 					}
 					const test = world.tests[n];
+					const pages = world.pages[n];
 					return {
 						kind: 'built',
 						summary: `Built #${n}`,
 						...(test === undefined ? {} : { test }),
+						...(pages === undefined ? {} : { pages }),
 						sessionId,
 						costUsd: 3
 					};
@@ -3685,6 +3691,46 @@ describe('Evidence', () => {
 			}
 		]);
 		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 4, notTaken: 0 }]);
+	});
+
+	it("asks each build Session for pages only when the Workflow has capture, keeps them as trailers, and captures them after capture.paths, naming each page's Ticket in the draft", async () => {
+		const world = makeWorld();
+		world.pages['2'] = [
+			{ path: '/settings', shows: 'a duplicate of capture.paths' },
+			{ path: '/share', shows: 'the share button copies a link' }
+		];
+		world.pages['3'] = [{ path: '/use', shows: 'it is used' }];
+		await buildFeature(deps(world), captured(world), '1');
+
+		expect(askedOf(world, 'build').map((r) => r.capture)).toEqual([true, true]);
+		expect(world.trees.messages(tree()).join('\n\n')).toContain(
+			'Factory-Page: /settings a duplicate of capture.paths\nFactory-Page: /share the share button copies a link'
+		);
+		expect(world.capture.requests.map((r) => r.paths)).toEqual([
+			['/', '/settings', '/share', '/use']
+		]);
+		expect(body(world)).toContain('- `/share`, from #2: the share button copies a link\n');
+		expect(body(world)).toContain('- `/use`, from #3: it is used\n');
+		expect(body(world)).toContain('- `/settings`\n');
+
+		const plain = makeWorld();
+		await buildFeature(deps(plain), captured(plain, null), '1');
+		expect(askedOf(plain, 'build').map((r) => r.capture)).toEqual([undefined, undefined]);
+	});
+
+	it('captures the pages an earlier run on the branch named, read back from its trailers', async () => {
+		const world = makeWorld();
+		world.pages['2'] = [{ path: '/share', shows: 'the share button copies a link' }];
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), captured(world), '1');
+		expect(world.capture.requests).toEqual([]);
+
+		world.acts['3'] = 'build';
+		world.pages = {};
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), captured(world), '1');
+		expect(world.capture.requests.map((r) => r.paths)).toEqual([['/', '/settings', '/share']]);
 	});
 
 	it('captures on every build without capture.changed, and on one that changes a file it matches', async () => {

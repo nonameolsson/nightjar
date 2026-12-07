@@ -11,7 +11,9 @@ import {
 	branchPushed,
 	openBaseWorktree,
 	openWorktree,
+	pagesOn,
 	takeBranch,
+	ticketCommitMessage,
 	worktreesFor,
 	type OpenWorktree,
 	type Worktree
@@ -25,6 +27,24 @@ describe('worktreesFor', () => {
 		expect(other).toMatch(/^\/home\/ann\/\.nightjar\/worktrees\/app-[0-9a-f]{8}$/);
 		expect(one).not.toBe(other);
 		expect(worktreesFor('/home/ann', '/work/app')).toBe(one);
+	});
+});
+
+describe('ticketCommitMessage and pagesOn', () => {
+	it('writes one Factory-Page trailer per page on one line, and reads them back by Ticket', () => {
+		const message = ticketCommitMessage('2', 'Share it', 'Done.', 's1', undefined, [
+			{ path: '/share', shows: 'a\nb  ' }
+		]);
+		expect(message.split('\n').at(-1)).toBe('Factory-Page: /share a b');
+		expect(pagesOn([{ message }])).toEqual([{ ticket: '2', path: '/share', shows: 'a b' }]);
+	});
+
+	it("leaves out a trailer that is no page the capture may open, and a commit that is no Ticket's", () => {
+		const ticket = `Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Page: http://evil.example/ x\nFactory-Page: //evil.example x\nFactory-Page: /ok fine`;
+		const step = `w: lint\n\nok\n\nFactory-Step: w/lint\nFactory-Page: /step x`;
+		expect(pagesOn([{ message: ticket }, { message: step }])).toEqual([
+			{ ticket: '2', path: '/ok', shows: 'fine' }
+		]);
 	});
 });
 
@@ -211,6 +231,35 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.ahead()).toBe(1);
 		expect(world.left(tree)).toEqual([]);
 		expect(world.has(tree, 'a.txt')).toBe(true);
+	});
+
+	it("writes each page a Session named as a Factory-Page trailer on its Ticket's commit, which a reopened worktree reads back in Build order", async () => {
+		const { world, branch, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket('2', 'Share it', 'Done.', 's1', undefined, [
+			{ path: '/share', shows: 'the share button \n  copies a link  ' },
+			{ path: '/', shows: 'the home page' }
+		]);
+		world.write(tree, 'b.txt');
+		await tree.commitStep({
+			workflow: 'w',
+			step: 'lint',
+			key: 'w/lint',
+			after: '2',
+			summary: 'ok',
+			session: 's'
+		});
+		world.write(tree, 'c.txt');
+		await tree.commitTicket('3', 'Use it', 'Done.', 's2', undefined, [
+			{ path: '/use', shows: 'it is used' }
+		]);
+		expect(await tree.built()).toEqual(new Set(['2', '3']));
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.pages()).toEqual([
+			{ ticket: '2', path: '/share', shows: 'the share button copies a link' },
+			{ ticket: '2', path: '/', shows: 'the home page' },
+			{ ticket: '3', path: '/use', shows: 'it is used' }
+		]);
 	});
 
 	it('commits what a Step left under its key, and says when it left nothing', async () => {

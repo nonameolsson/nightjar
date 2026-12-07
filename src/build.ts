@@ -76,6 +76,7 @@ import {
 	type AxisReview,
 	quickSection,
 	type Declined,
+	type Page,
 	type PreflightAnswer,
 	type Question,
 	type Review,
@@ -83,8 +84,8 @@ import {
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
-import { findBrowser, type Capture, type Shot } from './capture.js';
-import { evidenceSection, takeEvidence } from './evidence.js';
+import { findBrowser, type Capture } from './capture.js';
+import { evidenceSection, takeEvidence, type Captured } from './evidence.js';
 import type { Failure } from './session.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
@@ -1724,7 +1725,8 @@ class FeatureRun {
 					sessionId,
 					got.summary,
 					got.costUsd + earlierUsd,
-					got.test
+					got.test,
+					got.pages
 				);
 		}
 	}
@@ -1764,6 +1766,7 @@ class FeatureRun {
 					built: this.tickets.filter((t) => this.built.has(t.id)),
 					...(workflow === null ? {} : { workflow }),
 					...this.output,
+					...(this.workflow?.workflow.capture === undefined ? {} : { capture: true as const }),
 					...(model === undefined ? {} : { model }),
 					budgetUsd
 				});
@@ -1933,7 +1936,9 @@ class FeatureRun {
 		this.flaky.splice(flakyBefore);
 		const rounds = fixed.rounds ?? 0;
 		const summary = [got.summary, ...fixed.summaries].join('\n\n');
-		if (!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take))) {
+		if (
+			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take, got.pages))
+		) {
 			await this.tree.revert(before);
 			const end = { kind: 'noChange' as const, session };
 			return { ...ran, outcome: 'noChange', rounds, usd: usd(), end };
@@ -2154,7 +2159,8 @@ class FeatureRun {
 		sessionId: string,
 		built: string,
 		cost: number,
-		test?: string
+		test?: string,
+		pages?: readonly Page[]
 	): Promise<Step> {
 		// the quick command and its Quick rounds, then the check, come first in the fix rounds' own hands, as after every Session
 		const fixed = await this.fixUntilGreen({
@@ -2170,7 +2176,9 @@ class FeatureRun {
 			await this.throwAway(before, ticket.id, haltWhy(fixed.halt));
 			return fixed.halt;
 		}
-		if (!(await this.tree.commitTicket(ticket.id, ticket.title, summary, sessionId))) {
+		if (
+			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, sessionId, undefined, pages))
+		) {
 			await this.handBackUnchanged(ticket, before, sessionId);
 			return NEXT;
 		}
@@ -2288,9 +2296,9 @@ class FeatureRun {
 	}
 
 	// The Workflow's capture of the Feature's pages, when it has one: the screenshots taken and not taken, none when it has no capture or skipped it. Advisory: it changes no Signal and posts no comment.
-	private async captureEvidence(): Promise<readonly Shot[]> {
+	private async captureEvidence(): Promise<Captured | null> {
 		const flow = this.workflow?.workflow;
-		if (flow?.capture === undefined || flow.serve === undefined) return [];
+		if (flow?.capture === undefined || flow.serve === undefined) return null;
 		const { deps, setup } = this;
 		const evidence = await takeEvidence({
 			capture: deps.capture,
@@ -2304,9 +2312,10 @@ class FeatureRun {
 			env: envOf(setup),
 			port: servePort(setup.portEnv),
 			browser: findBrowser(setup.env),
-			files: () => this.tree.branchFiles()
+			files: () => this.tree.branchFiles(),
+			named: () => this.tree.pages()
 		});
-		return evidence?.kind === 'captured' ? evidence.shots : [];
+		return evidence?.kind === 'captured' ? evidence : null;
 	}
 
 	private async finish(last: Step): Promise<FeatureOutcome> {
@@ -2359,8 +2368,8 @@ class FeatureRun {
 				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
 		// the Evidence, on the conditions a Review round runs on, before the Review's first Session
-		const shots =
-			left.length === 0 && red === null && paused === null ? await this.captureEvidence() : [];
+		const captured =
+			left.length === 0 && red === null && paused === null ? await this.captureEvidence() : null;
 		let review: Review | 'off' | null = 'off';
 		let open: ReviewLeftOpen | null = null;
 		let declined: readonly Declined[] = [];
@@ -2461,7 +2470,7 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
-			evidence: shots,
+			evidence: captured,
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
@@ -4728,8 +4737,8 @@ function pullBody(p: {
 	feedback: string | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
-	// the screenshots the build's capture took and did not take; none when it ran no capture
-	evidence: readonly Shot[];
+	// the pages the build's capture opened and the screenshots it took and did not take; null when it ran no capture
+	evidence: Captured | null;
 	// each Ticket built more than once, with its Takes and the winner
 	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
@@ -4779,7 +4788,7 @@ function pullBody(p: {
 		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
 		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
 	}
-	const evidence = evidenceSection(p.evidence);
+	const evidence = p.evidence === null ? null : evidenceSection(p.evidence, ref);
 	if (evidence !== null) parts.push(evidence);
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);

@@ -6,16 +6,47 @@ import type { Note } from './logbook.js';
 import type { Serve } from './serve.js';
 import type { ItemId } from './tracker.js';
 import type { WorkflowConfig } from './workflow.js';
+import type { TicketPage } from './worktree.js';
 
 export type CaptureConfig = NonNullable<WorkflowConfig['capture']>;
 
 // Where the screenshots go in the Feature's worktree: under .factory/, which is never committed.
 export const EVIDENCE_FOLDER = '.factory/evidence';
 
+// The most pages one capture opens, capture.paths and the Sessions' pages together.
+export const MAX_PAGES = 12;
+
+// A page the capture opens; `named` when a Ticket's Session named it: the Ticket, and the acceptance criterion it shows.
+export interface PageToCapture {
+	readonly path: string;
+	readonly named?: { readonly ticket: ItemId; readonly shows: string };
+}
+
+// What the capture opened and took: each page, the screenshots taken and not taken, and how many pages were left out over MAX_PAGES.
+export interface Captured {
+	readonly pages: readonly PageToCapture[];
+	readonly shots: readonly Shot[];
+	readonly left: number;
+}
+
 // How the build's capture went: skipped, as no file the branch changes is UI by capture.changed, or the screenshots it took and those it did not.
 export type Evidence =
-	| { readonly kind: 'skipped'; readonly why: string }
-	| { readonly kind: 'captured'; readonly shots: readonly Shot[] };
+	{ readonly kind: 'skipped'; readonly why: string } | ({ readonly kind: 'captured' } & Captured);
+
+// The pages to open: capture.paths first, then the pages the Sessions named in Build order, each path once with the first `shows`, at most MAX_PAGES; `left` counts the rest.
+export function pagesToCapture(
+	paths: readonly string[],
+	named: readonly TicketPage[]
+): { readonly pages: PageToCapture[]; readonly left: number } {
+	const all = new Map<string, PageToCapture>();
+	for (const path of paths) if (!all.has(path)) all.set(path, { path });
+	for (const p of named) {
+		if (!all.has(p.path))
+			all.set(p.path, { path: p.path, named: { ticket: p.ticket, shows: p.shows } });
+	}
+	const pages = [...all.values()];
+	return { pages: pages.slice(0, MAX_PAGES), left: Math.max(0, pages.length - MAX_PAGES) };
+}
 
 export interface EvidenceRun {
 	readonly capture: Capture;
@@ -37,6 +68,8 @@ export interface EvidenceRun {
 	readonly browser: string | null;
 	// the files the Feature's branch changes against its base
 	readonly files: () => Promise<readonly string[]>;
+	// the pages the Sessions of the branch's Tickets named, in Build order
+	readonly named: () => Promise<readonly TicketPage[]>;
 }
 
 // Every page at every viewport, not taken for one reason.
@@ -47,11 +80,17 @@ const notTaken = (paths: readonly string[], viewports: readonly Viewport[], why:
 export async function takeEvidence(o: EvidenceRun): Promise<Evidence | null> {
 	const { config, say } = o;
 	const id = `#${o.feature}`;
-	const paths = config.paths;
-	if (paths.length === 0) {
+	const { pages, left } = pagesToCapture(config.paths, await o.named());
+	if (pages.length === 0) {
 		say(`${id}: capture: no page to capture`);
 		return null;
 	}
+	if (left > 0) {
+		say(
+			`${id}: capture: ${String(left)} more page${left === 1 ? '' : 's'} left out, as a capture opens at most ${String(MAX_PAGES)}`
+		);
+	}
+	const paths = pages.map((p) => p.path);
 	const changed = config.changed;
 	if (changed !== undefined) {
 		const files = await o.files();
@@ -73,7 +112,7 @@ export async function takeEvidence(o: EvidenceRun): Promise<Evidence | null> {
 			say(`${id}: ${shot.path} at ${shot.viewport} not taken: ${firstLine(shot.why)}`);
 	}
 	o.note({ kind: 'capture', taken, notTaken: shots.length - taken });
-	return { kind: 'captured', shots };
+	return { kind: 'captured', pages, shots, left };
 }
 
 async function shoot(o: EvidenceRun, paths: readonly string[]): Promise<readonly Shot[]> {
@@ -103,18 +142,30 @@ async function shoot(o: EvidenceRun, paths: readonly string[]): Promise<readonly
 
 const firstLine = (text: string) => text.trim().split('\n')[0] ?? '';
 
-// The draft pull request's Evidence section: each page, and under it each viewport with its file or why it was not taken. Null with no screenshot to list.
-export function evidenceSection(shots: readonly Shot[]): string | null {
+// The draft pull request's Evidence section: each page, with the Ticket that named it and the criterion it shows, and under it each viewport with its file or why it was not taken; then how many pages were left out. `ref` names a Ticket as the Tracker does. Null with no screenshot to list.
+export function evidenceSection(
+	captured: Captured,
+	ref: (id: ItemId) => string = (id) => `#${id}`
+): string | null {
+	const { shots, left } = captured;
 	if (shots.length === 0) return null;
+	const named = new Map(captured.pages.map((p) => [p.path, p.named]));
 	const pages = new Map<string, Shot[]>();
 	for (const shot of shots) pages.set(shot.path, [...(pages.get(shot.path) ?? []), shot]);
-	const lines = [...pages].flatMap(([path, each]) => [
-		`- \`${path}\``,
-		...each.map((s) =>
-			'file' in s
-				? `  - ${s.viewport}: \`${basename(s.file)}\``
-				: `  - ${s.viewport}: not taken: ${firstLine(s.why)}`
-		)
-	]);
-	return `## Evidence\n\nNightjar opened each page of the served app in a headless browser at each screen size, before the Review. The screenshots are in \`${EVIDENCE_FOLDER}/\` of the Feature's worktree on the machine that built it.\n\n${lines.join('\n')}`;
+	const lines = [...pages].flatMap(([path, each]) => {
+		const by = named.get(path);
+		return [
+			`- \`${path}\`${by === undefined ? '' : `, from ${ref(by.ticket)}: ${by.shows}`}`,
+			...each.map((s) =>
+				'file' in s
+					? `  - ${s.viewport}: \`${basename(s.file)}\``
+					: `  - ${s.viewport}: not taken: ${firstLine(s.why)}`
+			)
+		];
+	});
+	const out =
+		left === 0
+			? ''
+			: `\n\n${String(left)} more page${left === 1 ? ' was' : 's were'} left out: a capture opens at most ${String(MAX_PAGES)}, \`capture.paths\` first, then the pages the Tickets' Sessions named, in Build order.`;
+	return `## Evidence\n\nNightjar opened each page of the served app in a headless browser at each screen size, before the Review. The screenshots are in \`${EVIDENCE_FOLDER}/\` of the Feature's worktree on the machine that built it.\n\n${lines.join('\n')}${out}`;
 }

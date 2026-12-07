@@ -359,39 +359,37 @@ describe('nightjar doctor over install commands in allowedCommands', () => {
 		return start();
 	}
 
-	it('warns on each install command, bare or with arguments, naming it and pointing at setup', async () => {
-		const installs = [
-			'npm install',
-			'npm install --legacy-peer-deps',
-			'npm ci',
-			'pnpm install',
-			'pnpm install *',
-			'yarn',
-			'yarn install',
-			'yarn --frozen-lockfile',
-			'bun install',
-			'pip install -r requirements.txt',
-			'uv sync',
-			'uv pip install *',
-			'poetry install',
-			'bundle install',
-			'go mod download',
-			'cargo fetch',
-			'composer install'
-		];
-		for (const command of installs) {
-			out = [];
-			err = [];
+	// one test per command, each a doctor run of its own, so a busy machine cannot push them all past one test's timeout
+	it.each([
+		'npm install',
+		'npm install --legacy-peer-deps',
+		'npm ci',
+		'pnpm install',
+		'pnpm install *',
+		'yarn',
+		'yarn install',
+		'yarn --frozen-lockfile',
+		'bun install',
+		'pip install -r requirements.txt',
+		'uv sync',
+		'uv pip install *',
+		'poetry install',
+		'bundle install',
+		'go mod download',
+		'cargo fetch',
+		'composer install'
+	])(
+		'warns on the install command %s, bare or with arguments, naming it and pointing at setup',
+		async (command) => {
 			// a warning, not a failure
-			expect(await over(['make check', command]), command).toBe(0);
-			expect(err, command).toEqual([]);
+			expect(await over(['make check', command])).toBe(0);
+			expect(err).toEqual([]);
 			const warned = out.filter((line) => line.startsWith('  warn  allowedCommands: '));
-			expect(warned, command).toHaveLength(1);
-			expect(warned[0], command).toContain(`"${command}"`);
-			expect(warned[0], command).toContain('move it to "setup"');
-			m.remove();
+			expect(warned).toHaveLength(1);
+			expect(warned[0]).toContain(`"${command}"`);
+			expect(warned[0]).toContain('move it to "setup"');
 		}
-	});
+	);
 
 	it('does not warn on commands that only look alike', async () => {
 		const code = await over([

@@ -73,6 +73,52 @@ describe('readBuildAnswer test', () => {
 	});
 });
 
+describe('readBuildAnswer pages', () => {
+	const built = (pages: unknown) => readBuildAnswer({ outcome: 'built', summary: 'done', pages });
+
+	it('reads the pages a built answer names, each a path and the criterion it shows', () => {
+		expect(built([{ path: '/settings', shows: ' saved filters list ' }])).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			pages: [{ path: '/settings', shows: 'saved filters list' }]
+		});
+		expect(BUILD_SCHEMA.required).not.toContain('pages');
+		expect(BUILD_SCHEMA.properties.pages.items.required).toEqual(['path', 'shows']);
+	});
+
+	it('drops a full URL, //host, a path with whitespace, an overlong one and an entry out of shape, keeping the rest', () => {
+		const ok = { path: '/ok', shows: 'it' };
+		expect(
+			built([
+				{ path: 'http://evil.example/', shows: 'it' },
+				{ path: '//evil.example/x', shows: 'it' },
+				{ path: '/a b', shows: 'it' },
+				{ path: '/a\nb', shows: 'it' },
+				{ path: `/${'x'.repeat(200)}`, shows: 'it' },
+				{ path: '/long', shows: 'x'.repeat(301) },
+				{ path: '/empty', shows: ' ' },
+				{ path: '/none' },
+				'/bare',
+				ok
+			])
+		).toEqual({ outcome: 'built', summary: 'done', pages: [ok] });
+	});
+
+	it('keeps at most 5 pages per Ticket, and none when it names none', () => {
+		const pages = Array.from({ length: 7 }, (_, i) => ({ path: `/p${String(i)}`, shows: 'it' }));
+		const got = built(pages);
+		expect(got?.outcome === 'built' ? got.pages?.map((p) => p.path) : null).toEqual([
+			'/p0',
+			'/p1',
+			'/p2',
+			'/p3',
+			'/p4'
+		]);
+		expect(built([])).toEqual({ outcome: 'built', summary: 'done' });
+		expect(built('nope')).toEqual({ outcome: 'built', summary: 'done' });
+	});
+});
+
 describe('readReview', () => {
 	it('keeps the issues that name a file and a problem, each with who fixes it', () => {
 		const review = readReview({
@@ -249,6 +295,19 @@ describe('buildPrompt', () => {
 
 	it('is the same prompt without a Workflow prompt', () => {
 		expect(prompt).not.toContain('# Workflow');
+	});
+
+	it("asks for the pages that show the work only when the Feature's Workflow has capture", () => {
+		expect(prompt).not.toContain('"pages"');
+		const capturing = buildPrompt({ ...context, capture: true });
+		const rules = capturing.slice(0, capturing.indexOf(feature.body));
+		expect(rules).toContain('# Pages to capture');
+		expect(rules).toContain('list it in "pages" of your answer, at most 5');
+		expect(rules).toContain('`http://127.0.0.1:` plus the port `serve` listens on');
+		expect(rules).toMatch(/After every Ticket of the Feature is built/);
+		expect(rules).toMatch(/screenshots it/);
+		expect(rules).toMatch(/the acceptance criterion of your Ticket it shows/);
+		expect(rules).toMatch(/You cannot open the page yourself/);
 	});
 });
 

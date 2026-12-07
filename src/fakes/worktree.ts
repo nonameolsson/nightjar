@@ -11,6 +11,7 @@ import {
 	feedbackCommitMessage,
 	feedbackIds,
 	folderFor,
+	pagesOn,
 	pushAttemptBranch,
 	pullFixCommitMessage,
 	reviewCommitMessage,
@@ -30,6 +31,7 @@ import {
 } from '../worktree.js';
 import { join } from 'node:path';
 import type { MergedPull } from '../code-host.js';
+import type { Page } from '../prompt.js';
 
 interface Commit {
 	readonly message: string;
@@ -266,10 +268,19 @@ class MemoryWorktree implements Worktree {
 		return true;
 	}
 
-	commitTicket(id: string, title: string, summary: string, session: string, take?: TakeOf) {
-		const message = ticketCommitMessage(id, title, summary, session, take);
+	commitTicket(
+		id: string,
+		title: string,
+		summary: string,
+		session: string,
+		take?: TakeOf,
+		pages?: readonly Page[]
+	) {
+		const message = ticketCommitMessage(id, title, summary, session, take, pages);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
+
+	pages = () => Promise.resolve(pagesOn(this.folder.commits));
 
 	keep(side: string) {
 		this.kept.set(side, [...this.folder.commits]);

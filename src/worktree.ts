@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { MergedPull } from './code-host.js';
 import { firstLine, run, type Env, type RunOptions } from './git.js';
+import { isPagePath, type Page } from './prompt.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
@@ -25,6 +26,14 @@ export const TAKE_TRAILER = 'Factory-Take';
 export interface TakeOf {
 	readonly k: number;
 	readonly of: number;
+}
+
+// One page a Ticket's Session named for the capture, as `<path> <shows>`, so a later run on the branch still has it.
+export const PAGE_TRAILER = 'Factory-Page';
+
+// A page a Ticket's Session named, with the Ticket.
+export interface TicketPage extends Page {
+	readonly ticket: string;
 }
 
 // Names the Workflow Step a commit holds, so a later run knows it is done.
@@ -83,16 +92,21 @@ export interface FeatureBranch {
 	readonly base: string;
 }
 
-// What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too.
+// A trailer's value on one line: no newline, and no whitespace at its ends.
+const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+
+// What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too, and each page its Session named.
 export function ticketCommitMessage(
 	id: string,
 	title: string,
 	summary: string,
 	session: string,
-	take?: TakeOf
+	take?: TakeOf,
+	pages: readonly Page[] = []
 ): string {
 	const taken = take === undefined ? '' : `\n${TAKE_TRAILER}: ${String(take.k)}/${String(take.of)}`;
-	return `${title} (#${id})\n\n${summary.trim()}\n\n${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}`;
+	const named = pages.map((p) => `\n${PAGE_TRAILER}: ${oneLine(`${p.path} ${p.shows}`)}`).join('');
+	return `${title} (#${id})\n\n${summary.trim()}\n\n${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}${named}`;
 }
 
 // The commit of one Pull-check fix round, the `round`th on the branch.
@@ -208,14 +222,17 @@ export interface Worktree {
 	ahead(): Promise<number>;
 	// The Tickets the branch's own commits built, from their trailers.
 	built(): Promise<Set<string>>;
-	// One commit of everything the session left, or false when it left nothing; a Take's commit names the Take in its trailers.
+	// One commit of everything the session left, or false when it left nothing; a Take's commit names the Take in its trailers, and each page its Session named as a Factory-Page trailer.
 	commitTicket(
 		id: string,
 		title: string,
 		summary: string,
 		session: string,
-		take?: TakeOf
+		take?: TakeOf,
+		pages?: readonly Page[]
 	): Promise<boolean>;
+	// The pages the Sessions of the branch's own commits named, from their trailers, in Build order.
+	pages(): Promise<TicketPage[]>;
 	// A side branch `side` at the head commit, overwriting one of that name kept before; the branch itself stays where it is.
 	keep(side: string): Promise<void>;
 	// Moves the branch to the commit the side branch `side` holds, with nothing left in the folder, and deletes `side`.
@@ -286,16 +303,19 @@ export interface Worktree {
 	branchFiles(): Promise<string[]>;
 }
 
-// The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
-export function trailersOf(message: string): Map<string, string> {
+// Every trailer of a commit message, in order, a key given twice included: the `Key: value` lines of its last paragraph.
+function trailerLines(message: string): [string, string][] {
 	const paragraphs = message.trimEnd().split(/\n\s*\n/);
 	const last = paragraphs.at(-1) ?? '';
-	const found = new Map<string, string>();
-	for (const line of last.split('\n')) {
+	return last.split('\n').flatMap((line): [string, string][] => {
 		const m = /^([A-Za-z0-9-]+):\s*(.*)$/.exec(line);
-		if (m?.[1] !== undefined) found.set(m[1], (m[2] ?? '').trim());
-	}
-	return found;
+		return m?.[1] === undefined ? [] : [[m[1], (m[2] ?? '').trim()]];
+	});
+}
+
+// The trailers of a commit message: the `Key: value` lines of its last paragraph, by key; the last value of a key given twice.
+export function trailersOf(message: string): Map<string, string> {
+	return new Map(trailerLines(message));
 }
 
 // The Tickets a branch's commits built, from the trailers of their messages, for a pull request's commits as the Code host lists them.
@@ -306,6 +326,22 @@ export function builtOn(commits: readonly { readonly message: string }[]): Set<s
 		if (ticket?.startsWith('#') === true) built.add(ticket.slice(1));
 	}
 	return built;
+}
+
+// The pages each Ticket's Session named, from the Factory-Page trailers of the branch's commits, oldest first, which is Build order; a value that is not a page the capture may open is left out.
+export function pagesOn(commits: readonly { readonly message: string }[]): TicketPage[] {
+	return commits.flatMap(({ message }) => {
+		const trailers = trailerLines(message);
+		const ticket = new Map(trailers).get(TICKET_TRAILER);
+		if (ticket?.startsWith('#') !== true) return [];
+		return trailers.flatMap(([key, value]): TicketPage[] => {
+			if (key !== PAGE_TRAILER) return [];
+			const space = value.search(/\s/);
+			const path = space === -1 ? value : value.slice(0, space);
+			const shows = space === -1 ? '' : value.slice(space).trim();
+			return isPagePath(path) ? [{ ticket: ticket.slice(1), path, shows }] : [];
+		});
+	});
 }
 
 // What a push that failed turns out to be: the remote holds the commit after all, a person pushed to the branch, or anything else.
@@ -412,12 +448,21 @@ export class GitWorktree implements Worktree {
 		title: string,
 		summary: string,
 		session: string,
-		take?: TakeOf
+		take?: TakeOf,
+		pages?: readonly Page[]
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(ticketCommitMessage(id, title, summary, session, take));
+		await this.commit(ticketCommitMessage(id, title, summary, session, take, pages));
 		return true;
+	}
+
+	async pages(): Promise<TicketPage[]> {
+		const out = await this.git(
+			['log', '--reverse', '--format=%B%x1e', `${this.at.base}..HEAD`],
+			FILE_LIST
+		);
+		return pagesOn(out.split('\x1e').map((message) => ({ message })));
 	}
 
 	async keep(side: string): Promise<void> {

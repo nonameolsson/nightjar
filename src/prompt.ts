@@ -1,4 +1,5 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
+import { PAGE_PATH } from './capture.js';
 import type { Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
@@ -10,6 +11,21 @@ export const QUESTIONS_MARK = '<!-- nightjar:questions -->';
 
 // What a person reads in a comment or pull request: short, plain, the cause before the detail.
 const PLAIN = `Write for a competent colleague who has not read this today. One plain sentence naming the point comes first, then the mechanism and the evidence. Say what a term, setting or error does the first time you use it. Keep file:line anchors and code. Plain words, no filler.`;
+
+// How many pages one Ticket's Session may name for the capture, and how long a page's path and its criterion may be.
+export const PAGES_PER_TICKET = 5;
+const PAGE_PATH_CHARS = 200;
+const PAGE_SHOWS_CHARS = 300;
+
+// A page of the served app a build Session names: its path, and the acceptance criterion it shows.
+export interface Page {
+	readonly path: string;
+	readonly shows: string;
+}
+
+// A path the capture may open: the same rule as capture.paths, so a full URL, `//host` or a path with whitespace is never one.
+export const isPagePath = (path: string): boolean =>
+	path.length <= PAGE_PATH_CHARS && PAGE_PATH.test(path);
 
 export const BUILD_SCHEMA = {
 	type: 'object',
@@ -25,6 +41,28 @@ export const BUILD_SCHEMA = {
 			maxLength: 300,
 			description:
 				'The test that shows the bug, as its file and name, when the Workflow asks for one; leave out otherwise'
+		},
+		pages: {
+			type: 'array',
+			description:
+				'Only when the Workflow captures pages: the pages of the app its serve command runs that show your work, each a path on it and the acceptance criterion it shows; leave out otherwise',
+			items: {
+				type: 'object',
+				properties: {
+					path: {
+						type: 'string',
+						maxLength: PAGE_PATH_CHARS,
+						pattern: '^/',
+						description: 'A path on the served app, starting with /, such as /settings'
+					},
+					shows: {
+						type: 'string',
+						maxLength: PAGE_SHOWS_CHARS,
+						description: 'The acceptance criterion the page shows'
+					}
+				},
+				required: ['path', 'shows']
+			}
 		},
 		questions: {
 			type: 'array',
@@ -47,18 +85,43 @@ export interface Question {
 }
 
 export type BuildAnswer =
-	| { readonly outcome: 'built'; readonly summary: string; readonly test?: string }
+	| {
+			readonly outcome: 'built';
+			readonly summary: string;
+			readonly test?: string;
+			readonly pages?: readonly Page[];
+	  }
 	| { readonly outcome: 'questions'; readonly summary: string; readonly questions: Question[] };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
+
+// The pages a build Session named that the capture may open, at most PAGES_PER_TICKET; any other entry is dropped, not the answer.
+function pagesOf(pages: unknown): Page[] {
+	if (!Array.isArray(pages)) return [];
+	return pages
+		.flatMap((p): Page[] => {
+			if (!isRecord(p) || typeof p.path !== 'string' || typeof p.shows !== 'string') return [];
+			const shows = p.shows.trim();
+			return isPagePath(p.path) && shows !== '' && shows.length <= PAGE_SHOWS_CHARS
+				? [{ path: p.path, shows }]
+				: [];
+		})
+		.slice(0, PAGES_PER_TICKET);
+}
 
 // The session's answer, or null when it is not the shape the schema asked for.
 export function readBuildAnswer(output: unknown): BuildAnswer | null {
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
 	if (output.outcome === 'built') {
 		const test = typeof output.test === 'string' ? output.test.trim() : '';
-		return { outcome: 'built', summary: output.summary, ...(test === '' ? {} : { test }) };
+		const pages = pagesOf(output.pages);
+		return {
+			outcome: 'built',
+			summary: output.summary,
+			...(test === '' ? {} : { test }),
+			...(pages.length === 0 ? {} : { pages })
+		};
 	}
 	if (output.outcome !== 'questions' || !Array.isArray(output.questions)) return null;
 	const questions = output.questions.filter(
@@ -242,7 +305,15 @@ export interface BuildContext {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Workflow's output is a note under NOTES_FOLDER, not code
 	readonly output?: 'note';
+	// the Feature's Workflow has `capture`: the Session may name the pages that show its work
+	readonly capture?: true;
 }
+
+// What a Session whose Workflow captures pages may name, and what Nightjar does with them.
+const pageRules = (capture: BuildContext['capture']) =>
+	capture === true
+		? `\n\n# Pages to capture\n\nThis Feature's Workflow captures pages of the running app. After every Ticket of the Feature is built, Nightjar runs the Workflow's ${code('serve')} command, opens each page at ${code('http://127.0.0.1:')} plus the port ${code('serve')} listens on, then the page's path, in a headless browser, and screenshots it for the Review and the draft pull request. You cannot open the page yourself: this Session has no browser and opens no port. When a page shows your work, list it in "pages" of your answer, at most ${String(PAGES_PER_TICKET)}: its path on that app, starting with ${code('/')} such as ${code('/settings')}, and the acceptance criterion of your Ticket it shows. Name only pages of the app ${code('serve')} runs: a full URL, a path starting with ${code('//')} or one with whitespace is dropped. Leave "pages" out when no page shows your work.`
+		: '';
 
 const repoRules = (rules: string | undefined) =>
 	rules ? `\n\n# Rules of this repo\n\n${rules}` : '';
@@ -262,7 +333,7 @@ const workflowRules = (workflow: BuildContext['workflow']) =>
 export function buildPrompt(c: BuildContext): string {
 	const done =
 		c.built.length === 0 ? 'None yet.' : c.built.map((b) => `- #${b.id} ${b.title}`).join('\n');
-	return `${rules(c.allowed, c.check)}${repoRules(c.rules)}${workflowRules(c.workflow)}${noteRules(c.output)}
+	return `${rules(c.allowed, c.check)}${repoRules(c.rules)}${workflowRules(c.workflow)}${noteRules(c.output)}${pageRules(c.capture)}
 
 # The Feature: #${c.feature.id} ${c.feature.title}
 

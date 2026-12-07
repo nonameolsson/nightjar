@@ -42,6 +42,7 @@ import {
 	type FeedbackItem,
 	type JudgedTake,
 	type OnBase,
+	type Page,
 	type RetroFailure,
 	type Question,
 	type Declined,
@@ -138,6 +139,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// the Feature's Workflow has `capture`, so the prompt asks the Session for the pages that show its work
+	readonly capture?: true;
 	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
 	readonly model?: string;
 }
@@ -305,8 +308,13 @@ type Outcome<T> = (T | Ended) & {
 };
 
 export type BuildOutcome = Outcome<
-	// `test`: the test the Session says shows the bug, when it reports one
-	| { readonly kind: 'built'; readonly summary: string; readonly test?: string }
+	// `test`: the test the Session says shows the bug, when it reports one; `pages`: the pages it says show its work, when its Workflow captures them
+	| {
+			readonly kind: 'built';
+			readonly summary: string;
+			readonly test?: string;
+			readonly pages?: readonly Page[];
+	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
 
@@ -470,7 +478,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					check: setup.check,
 					rules: setup.rules,
 					...(req.workflow === undefined ? {} : { workflow: req.workflow }),
-					...(req.output === undefined ? {} : { output: req.output })
+					...(req.output === undefined ? {} : { output: req.output }),
+					...(req.capture === true ? { capture: true as const } : {})
 				}),
 				...noting(req.output),
 				sessionId: req.sessionId,
@@ -486,7 +495,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					? {
 							kind: 'built' as const,
 							summary: answer.summary,
-							...(answer.test === undefined ? {} : { test: answer.test })
+							...(answer.test === undefined ? {} : { test: answer.test }),
+							...(answer.pages === undefined ? {} : { pages: answer.pages })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
