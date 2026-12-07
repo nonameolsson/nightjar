@@ -6928,6 +6928,107 @@ describe('a Feedback round on the draft pull request', () => {
 		});
 	});
 
+	describe('a Passing fault in the round', () => {
+		const overloaded = (req: FeedbackRequest, tried: number): FeedbackOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		it('tries the round again from the commit before it, replies to the Feedback, and gives the Feature no needs info', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const id = lineComment(world, pull);
+			const before = subjects(world);
+			const waited = world.waits.length;
+			let tried = 0;
+			world.feedbackAgent = (req) => ((tried += 1) === 1 ? overloaded(req, tried) : answerAll(req));
+
+			await again();
+			const [first, second] = rounds(world);
+			expect(world.waits.slice(waited)).toEqual([30_000]);
+			expect(second?.sessionId).not.toBe(first?.sessionId);
+			// the failed Try's work is gone; the commit holds the answering Try's
+			expect(has(world, `feedback-${first?.sessionId ?? ''}.txt`)).toBe(false);
+			expect(has(world, `feedback-${second?.sessionId ?? ''}.txt`)).toBe(true);
+			expect(subjects(world)).toEqual(['Answer feedback on the pull request', ...before]);
+			expect(newest(world)).toContain(`Factory-Session: ${second?.sessionId ?? ''}`);
+			expect(world.host.threads).toEqual([
+				{ pull: pull.id, id, body: `Answered in c0ffee3: Changed it for ${id}.${FOOTER}` }
+			]);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'feedback')
+					.map((e) => [e.session, e.outcome.slice(0, 7), e.failure])
+			).toEqual([
+				[first?.sessionId, 'failed:', 'passing'],
+				[second?.sessionId, 'answere', undefined]
+			]);
+		});
+
+		it('names the retry on the Status note while the next Try is under way', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			let tried = 0;
+			world.feedbackAgent = (req) => ((tried += 1) === 1 ? overloaded(req, tried) : answerAll(req));
+			const notes: string[] = [];
+			const write = world.tracker.statusNote;
+			world.tracker.statusNote = (id, text) => {
+				notes.push(text);
+				return write(id, text);
+			};
+
+			await again();
+			expect(notes.map((n) => n.split('\n')[1])).toContain(
+				`**Building**: Feedback round on #${String(pull.id)}, answering 1 reply, retrying after a fault (try 2 of 3).`
+			);
+		});
+
+		it('throws the round away after a third Passing fault, its reason naming each Try', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			const before = subjects(world);
+			const waited = world.waits.length;
+			let tried = 0;
+			world.feedbackAgent = (req) => overloaded(req, (tried += 1));
+
+			await again();
+			expect(world.waits.slice(waited)).toEqual([30_000, 120_000]);
+			expect(rounds(world)).toHaveLength(3);
+			expect(subjects(world)).toEqual(before);
+			// the side branch keeps what the last Try left, not a mix of Tries
+			expect(world.trees.sides.has('factory/1-one-escape-attempt-feedback')).toBe(true);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			const comment = world.tracker.said('1').at(-1) ?? '';
+			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'feedback')
+					.map((e) => e.failure)
+			).toEqual(['passing', 'passing', 'passing']);
+		});
+
+		it('starts no further Try when the Ticket cap leaves no money for one', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world, {
+				limits: { ...LIMITS, ticketUsd: 1 }
+			});
+			lineComment(world, pull);
+			const waited = world.waits.length;
+			world.feedbackAgent = (req) => overloaded(req, 1);
+
+			await again();
+			expect(rounds(world)).toHaveLength(1);
+			expect(world.waits.slice(waited)).toEqual([]);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+		});
+	});
+
 	it('records the round and its fix rounds in the ledger as feedback, counts them against the day, and shows them in the pull request', async () => {
 		const world = makeWorld();
 		const { pull, again } = await opened(world);
@@ -7741,6 +7842,84 @@ describe('a Review round', () => {
 		expect(left(world)).toEqual([]);
 		expect(world.host.pulls).toHaveLength(1);
 		expect(ledger(world).filter((e) => e.step === 'reviewRound')).toHaveLength(1);
+	});
+
+	describe('a Passing fault in the round', () => {
+		const overloaded = (req: ReviewRoundRequest, tried: number): ReviewRoundOutcome => ({
+			kind: 'failed',
+			why: `claude exited with code 1 and no result: overloaded, try ${String(tried)}`,
+			failure: 'passing',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+
+		it('tries the round again from the commit before it, commits the fix, and runs the Review again', async () => {
+			const world = makeWorld();
+			changesFor(world, 1);
+			let tried = 0;
+			world.reviewRoundAgent = (req) =>
+				(tried += 1) === 1
+					? overloaded(req, tried)
+					: {
+							kind: 'fixed',
+							summary: 'Fixed what the Review found.',
+							declined: [],
+							sessionId: req.sessionId,
+							costUsd: 2
+						};
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.waits).toEqual([30_000]);
+			expect(kinds(world)).toEqual([
+				'build',
+				'build',
+				'review',
+				'reviewRound',
+				'reviewRound',
+				'review'
+			]);
+			const [first, second] = askedOf(world, 'reviewRound');
+			expect(second?.sessionId).not.toBe(first?.sessionId);
+			expect(has(world, `review-${first?.sessionId ?? ''}.txt`)).toBe(false);
+			expect(subjects(world)).toEqual([
+				'Answer the Review, round 1',
+				'Use it in marks (#3)',
+				'Share the function (#2)'
+			]);
+			expect(newest(world)).toContain(`Factory-Session: ${second?.sessionId ?? ''}`);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'reviewRound')
+					.map((e) => [e.session, e.outcome.slice(0, 7), e.failure])
+			).toEqual([
+				[first?.sessionId, 'failed:', 'passing'],
+				[second?.sessionId, 'fixed', undefined]
+			]);
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			expect(world.tracker.signalsOf('1')).not.toContain('human');
+		});
+
+		it('throws the round away after a third Passing fault, its reason naming each Try', async () => {
+			const world = makeWorld();
+			changesFor(world, 9);
+			let tried = 0;
+			world.reviewRoundAgent = (req) => overloaded(req, (tried += 1));
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(world.waits).toEqual([30_000, 120_000]);
+			expect(askedOf(world, 'reviewRound')).toHaveLength(3);
+			// the side branch keeps what the last Try left, not a mix of Tries
+			expect(world.trees.sides.has('factory/1-one-escape-attempt-review')).toBe(true);
+			expect(subjects(world)).toEqual(['Use it in marks (#3)', 'Share the function (#2)']);
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'reviewRound')
+					.map((e) => e.failure)
+			).toEqual(['passing', 'passing', 'passing']);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			const comment = world.tracker.said('1').join('\n');
+			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+		});
 	});
 
 	it("pauses before a round once the day's spend has reached the limit, gives the Go back, and still opens the draft", async () => {

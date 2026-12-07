@@ -78,6 +78,12 @@ export interface SessionWork<R extends Tried> {
 	readonly retrying?: (attempt: number) => void | Promise<void>;
 }
 
+// What a round's module hands the run's runner: its work, less what the run adds to every Session (its building mark and its ledger lines).
+export type RoundWork<R extends Tried> = Omit<SessionWork<R>, 'building' | 'log'>;
+
+// Runs a round's Session through the Session runner, on the run's seams.
+export type RunRound = <R extends Tried>(work: RoundWork<R>) => Promise<Ran<R>>;
+
 // What the runner works with: the run's seams and the worktree it puts back.
 export interface Runner {
 	readonly newId: () => string;

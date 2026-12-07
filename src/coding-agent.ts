@@ -203,6 +203,8 @@ export interface FeedbackRequest extends Work {
 	// only trusted feedback, none of it named in a Factory-Feedback trailer yet
 	readonly feedback: readonly Feedback[];
 	readonly diff: { readonly text: string; readonly truncated: boolean };
+	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
+	readonly minutes?: number;
 }
 
 export interface ReviewRoundRequest extends Work {
@@ -216,6 +218,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
+	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
+	readonly minutes?: number;
 }
 
 // A Conflict fix: Nightjar's merge of the base into the branch stopped on `files`, which a new Session resolves, or stopped on none and the repo's check fails on it, which the Session fixes.
@@ -661,6 +665,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				}),
 				sessionId: req.sessionId,
 				schema: FEEDBACK_SCHEMA,
+				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick()
 			}),
 			(output) => {
@@ -718,6 +723,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				...noting(req.output),
 				sessionId: req.sessionId,
 				schema: REVIEW_ROUND_SCHEMA,
+				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick(setup.review)
 			}),
 			(output) => {

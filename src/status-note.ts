@@ -77,14 +77,14 @@ export function buildingSentence(at: {
 	// the Take of a Ticket with a Takes line now building, the `k`th of `of`
 	readonly take?: { readonly k: number; readonly of: number };
 }): string {
-	if (at.feedbackRound !== undefined) {
-		const { pull, replies } = at.feedbackRound;
-		return `Feedback round on #${String(pull)}, answering ${String(replies)} ${replies === 1 ? 'reply' : 'replies'}.`;
-	}
 	const retry =
 		at.retry === undefined
 			? ''
 			: `, retrying after a fault (try ${String(at.retry.attempt)} of ${String(at.retry.of)})`;
+	if (at.feedbackRound !== undefined) {
+		const { pull, replies } = at.feedbackRound;
+		return `Feedback round on #${String(pull)}, answering ${String(replies)} ${replies === 1 ? 'reply' : 'replies'}${retry}.`;
+	}
 	const take =
 		at.take === undefined || at.built === true
 			? ''

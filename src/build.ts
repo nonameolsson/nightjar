@@ -1394,18 +1394,25 @@ class FeatureRun {
 		const end = await feedbackRound({
 			codeHost: deps.codeHost,
 			codingAgent: deps.codingAgent,
-			newId: deps.newId,
 			say: deps.say,
+			now: deps.now,
 			setup: this.setup,
 			feature: this.feature,
 			tree: this.tree,
 			dailyPause: () => this.dailyPause(),
 			allowance: allowanceOf(deps),
 			fix: (work) => this.fixFeedback(work),
-			log: (entry) => this.log(entry),
+			session: (work) =>
+				runSession(runnerOf(deps, this.setup, this.tree), {
+					...work,
+					building: (session, attempt) =>
+						this.building(null, 'feedback', session, NO_ROUND, attempt),
+					log: (entry) => {
+						this.log(entry);
+					}
+				}),
 			note: this.note,
-			building: (session) => this.building(null, 'feedback', session, NO_ROUND),
-			started: (round) => this.noteFeedbackRound(round),
+			started: (round, retry) => this.noteFeedbackRound(round, retry),
 			...(this.started === undefined ? {} : { asked: this.started.asked })
 		});
 		switch (end.kind) {
@@ -1444,10 +1451,19 @@ class FeatureRun {
 	}
 
 	// The Status note while a Feedback round runs: Building, which pull request it answers and how many replies. It rewrites the note and posts no comment.
-	private async noteFeedbackRound(round: { pull: number; replies: number }): Promise<void> {
+	private async noteFeedbackRound(
+		round: { pull: number; replies: number },
+		retry?: { attempt: number; of: number }
+	): Promise<void> {
 		await writeStatusNote(this.deps, this.feature, {
 			state: 'building',
-			sentence: this.said(buildingSentence({ ticket: null, feedbackRound: round })),
+			sentence: this.said(
+				buildingSentence({
+					ticket: null,
+					feedbackRound: round,
+					...(retry === undefined ? {} : { retry })
+				})
+			),
 			tickets: this.listed(),
 			pull: null,
 			next: null,
@@ -2700,8 +2716,8 @@ class FeatureRun {
 			const before = this.costs.length;
 			const end = await reviewRound({
 				codingAgent: deps.codingAgent,
-				newId: deps.newId,
 				say: deps.say,
+				now: deps.now,
 				setup: this.setup,
 				feature: this.feature,
 				tree: this.tree,
@@ -2712,8 +2728,15 @@ class FeatureRun {
 				dailyPause: () => this.dailyPause(),
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
-				log: (entry) => this.log(entry),
-				building: (session) => this.building(null, 'reviewRound', session, { round, rounds })
+				session: (work) =>
+					runSession(runnerOf(deps, this.setup, this.tree), {
+						...work,
+						building: (session, attempt) =>
+							this.building(null, 'reviewRound', session, { round, rounds }, attempt),
+						log: (entry) => {
+							this.log(entry);
+						}
+					})
 			});
 			if (end.kind === 'paused') {
 				return {
