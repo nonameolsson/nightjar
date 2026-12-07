@@ -81,6 +81,18 @@ const tree = (env: Record<string, string>) => {
 };
 
 describe('nightjar FEATURE', () => {
+	it("writes the tool calls a Session's settings refused on its ledger line", () => {
+		const { root, nightjar } = world();
+		const run = nightjar(['1'], { FAKE_CLAUDE_REFUSED: 'npm test -- src/a.spec.ts' });
+		expect(run.status).toBe(0);
+		const ledger = readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as { step: string; refused?: string[] });
+		expect(ledger.find((l) => l.step === 'build')?.refused).toEqual([
+			'Bash: npm test -- src/a.spec.ts'
+		]);
+	});
 	it('takes a Feature from the Go to a draft pull request', () => {
 		const { root, env, git, origin, nightjar, calls } = world();
 		const run = nightjar(['1']);
@@ -107,6 +119,8 @@ describe('nightjar FEATURE', () => {
 		expect(ledger).toHaveLength(2);
 		const session = (JSON.parse(ledger[0] ?? '{}') as { session: string }).session;
 		expect(existsSync(join(root, '.factory', 'logs', `${session}.jsonl`))).toBe(true);
+		// no call was refused, so no line names any
+		for (const line of ledger) expect(JSON.parse(line)).not.toHaveProperty('refused');
 
 		// the Logbook is written with no terminal attached, as the ledger is
 		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
@@ -141,8 +155,8 @@ describe('nightjar FEATURE', () => {
 	});
 
 	it('names every failing test in the pull request when the check stays red', () => {
-		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match
-		const check = String.raw`mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
+		// the stage log holds two failing tests a hundred lines apart; the note is built in two pieces so the command's own text cannot match. The base is green, so the tests are the Feature's own and the check stays red
+		const check = String.raw`case "$PWD" in */.base) exit 0;; esac; mkdir -p logs; { echo ' FAIL  a.spec > one'; i=0; while [ $i -lt 100 ]; do echo noise; i=$((i+1)); done; echo ' FAIL  b.spec > two'; } > logs/unit.log; printf 'types  green\n'; printf 'unit   \033[31mred\033[0m\n'; printf 'bud%s\n' 'get: slow'; echo 'check: red'; exit 1`;
 		const { nightjar, calls } = world(true, {
 			check,
 			gate: { stages: { red: '^(\\S+)\\s+red\\b', log: 'logs/{stage}.log' }, ignore: '^budget: ' }
@@ -155,6 +169,25 @@ describe('nightjar FEATURE', () => {
 		expect(pull).toContain('- b.spec > two');
 		expect(pull).not.toContain('budget: slow');
 		expect(pull).not.toContain('\u001b');
+	});
+
+	it('pauses on a Session whose login has expired, changing no Signal and saying how to sign in again', () => {
+		const { root, nightjar, calls } = world();
+		const run = nightjar(['1'], { FAKE_CLAUDE_EXPIRED: '1' });
+		expect(run.stdout + run.stderr).toContain('claude auth login');
+		expect(run.stdout + run.stderr).not.toContain('ended with success');
+		// the claim and the Go come off as the build starts, and the pause puts the Go back; no other label moves
+		const labels = calls()
+			.split('\n')
+			.filter((l) => /-X (POST|DELETE) repos\/o\/r\/issues\/\d+\/labels/.test(l));
+		expect(labels.filter((l) => !/agent-working|factory-go/.test(l))).toEqual([]);
+		expect(labels.filter((l) => l.includes('factory-go')).at(-1)).toBe(
+			'api -X POST repos/o/r/issues/1/labels -f labels[]=factory-go'
+		);
+		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8');
+		expect(logbook).toContain('claude auth login');
+		expect(logbook).not.toContain('needs-info');
+		expect(logbook).not.toContain('ended with success');
 	});
 
 	it('hands the Feature back, claim off and reason said, when a step fails', () => {
@@ -173,6 +206,53 @@ describe('nightjar FEATURE', () => {
 			recent: unknown[];
 		};
 		expect(status.recent).toMatchObject([{ kind: 'failed', feature: '1' }]);
+	});
+});
+
+describe("nightjar FEATURE on Claude's usage limit (docs/adr/0019)", () => {
+	it('pauses and says which limit, whose and when, keeps the work, and a run started before the reset starts no Session', () => {
+		const { root, env, nightjar, sessions } = world();
+		const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
+		const run = nightjar(['1'], { FAKE_CLAUDE_LIMIT: String(resetsAt) });
+		expect(run.stderr).toBe('');
+		expect(run.status).toBe(1);
+		// which limit, whose, when in local time with how long from now, and the work in flight
+		expect(run.stdout).toContain(
+			"paused: Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at "
+		);
+		expect(run.stdout).toMatch(/\(in (3 h|2 h 59 min)\), and the run goes on then\./);
+		expect(run.stdout).toContain('Feature #1, Ticket #2 was in flight; its work is kept.');
+
+		// the Logbook says the same words
+		const paused = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
+			.trim()
+			.split('\n')
+			.map((l) => JSON.parse(l) as { kind: string; why?: string })
+			.find((e) => e.kind === 'paused');
+		expect(paused?.why).toContain("Claude's five-hour usage limit was reached.");
+
+		// the Pause is stored for the Claude login, until the limit's own reset
+		const stored = JSON.parse(
+			readFileSync(join(env.HOME ?? '', '.claude', 'nightjar-pause.json'), 'utf8')
+		) as { limit: string; window: string; until: string };
+		expect(stored).toMatchObject({
+			limit: 'usage',
+			window: 'fiveHour',
+			until: new Date(resetsAt * 1000).toISOString()
+		});
+
+		// a run started before the reset says it is paused and starts no Session
+		const before = sessions()
+			.split('\n')
+			.filter((l) => l.startsWith('-p ')).length;
+		const again = nightjar(['1']);
+		expect(again.status).toBe(1);
+		expect(again.stdout).toContain("paused: Claude's five-hour usage limit was reached.");
+		expect(
+			sessions()
+				.split('\n')
+				.filter((l) => l.startsWith('-p ')).length
+		).toBe(before);
 	});
 });
 
@@ -418,7 +498,7 @@ describe('nightjar --profile', () => {
 });
 
 describe('nightjar retro', () => {
-	// a ledger whose one line is a build of yesterday that failed, with its transcript, and the file the Retro writes today
+	// a ledger whose one line is a build of yesterday that failed, with its Transcript, and the file the Retro writes today
 	function failedYesterday(root: string) {
 		const factory = join(root, '.factory');
 		mkdirSync(join(factory, 'logs'), { recursive: true });
@@ -462,7 +542,7 @@ describe('nightjar retro', () => {
 		const written = readFileSync(join(root, file), 'utf8');
 		expect(written).toContain('## Ticket 1: Name the check in CLAUDE.md');
 
-		// the one Session got the failure and its transcript's end, on the review's tools and settings, at $3
+		// the one Session got the failure and its Transcript's end, on the review's tools and settings, at $3
 		const retro = sessions();
 		expect(retro.match(/--session-id/g)).toHaveLength(1);
 		expect(retro).toContain('featureFile');

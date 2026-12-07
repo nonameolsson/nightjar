@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { featureMarker } from './build.js';
 import type { OpenPull, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -24,6 +25,8 @@ import {
 } from './ui-pulls.js';
 import { readUpcoming, shareOpenPulls, TRACKER_EVERY_MS, type TrackerLists } from './ui-tracker.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 let root: string;
 let ui: Ui | null;
 beforeEach(() => {
@@ -128,7 +131,7 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(pulls).toContain('Pull checks green');
 		expect(mat(html, 'shelf')).not.toContain('Reports');
 		// Nightjar is off, and the page still shows its pull requests
-		expect(html).toContain('<span class="state">off</span>');
+		expect(html).toContain('<span class="state" data-yours>off</span>');
 	});
 
 	it('takes the oldest open pull request of a Feature that has two, whatever order the Code host lists them in', async () => {
@@ -154,6 +157,18 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		expect(html).not.toContain(his.url);
 		expect(mat(html, 'pull')).toContain('<h2>Pull request</h2><i class="tally">0</i>');
 		expect(readPulls(pullsPath(root))?.open[0]?.mine).toBeUndefined();
+	});
+
+	it('keeps a Feature in Pull request while its own pull request is open, though the whole lists hold it nowhere', async () => {
+		const host = new FakeCodeHost();
+		const pull = await drafted(host, '5');
+		// the page saw it open while Feature 5 was on Ann's lists, so it is hers
+		await look(host, at, ['5']);
+		// then she closed Feature 5 and left the pull request open; the lists are whole and hold it nowhere
+		const lists = await read(tracker({ '1': 'Mine' }, { '5': 'Reports' }));
+		const html = page(await look(host, at, []), lists);
+		expect(mat(html, 'pull')).toContain('<h2>Pull request</h2><i class="tally">1</i>');
+		expect(mat(html, 'pull')).toContain(pull.url);
 	});
 
 	it('marks a published pull request published, and shows its Pull checks and a conflict', async () => {

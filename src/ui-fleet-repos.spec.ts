@@ -151,7 +151,7 @@ function queue(...features: readonly { id: string; title: string; body?: string 
 }
 
 describe('the Fleet over several repos', () => {
-	it('lists the Builds of every recorded repo, each row naming its repo', async () => {
+	it('lists the Builds of every recorded repo, each repo on a shelf of its own under its name', async () => {
 		const [app, api, web] = [repo(), repo(), repo()];
 		built(app, '1', 120, 10);
 		built(api, '2', 90, 10);
@@ -167,8 +167,14 @@ describe('the Fleet over several repos', () => {
 		expect(rowOf(page, HOME, '1')).toContain('Failed');
 		expect(rowOf(page, API, '2')).toContain('Failed');
 		expect(rowOf(page, WEB, '3')).toContain('Building');
-		expect(page).toContain('<th>Repo</th>');
-		expect(page).toContain(`<span class="clip" title="${API}">${API}</span>`);
+		// one shelf per repo, the Failed first and the most recent of them first, each headed by its name
+		const shelves = [...page.matchAll(/<section class="shelf" data-shelf="([^"]*)"/g)].map(
+			(m) => m[1]
+		);
+		expect(shelves).toEqual([API, HOME, WEB]);
+		expect(page).toContain(
+			`<h3><span class="clip" title="${API}">${API}</span> <small>1 Feature, 1 Build, $0.00 today</small></h3>`
+		);
 	});
 
 	it('names the Home repo by the record, and without one by its ledger', async () => {
@@ -280,9 +286,10 @@ describe('the Fleet over several repos', () => {
 		await vi.waitFor(async () => {
 			expect(rowOf(await get(), API, '12')).toContain('data-standing="merged"');
 		});
-		const row = rowOf(await get(), API, '12');
-		expect(row).toContain('Draft opened');
-		expect(row).toContain('<td class="col-state">Merged</td>');
+		const page = await get();
+		expect(rowOf(page, API, '12')).toContain('Draft opened');
+		const line = page.split(`<tr class="fline" data-fline="${API} 12"`)[1]?.split('</tr>')[0] ?? '';
+		expect(line).toContain('<td class="col-state">Merged</td>');
 		// the Home repo is read through `codeHost`, never by name
 		expect(asked).not.toContain(HOME);
 	});
@@ -412,9 +419,8 @@ describe('the Fleet over several repos', () => {
 		const page = await get();
 		expect(stat(page, 'failed')).toBe('0');
 		expect(page).not.toContain('data-stat="failed" data-hot');
-		// nothing Handed back, Stuck or Costly: no Build needs the person
-		expect(stat(page, 'needyou')).toBe('0');
-		expect(page).not.toContain('data-stat="needyou" data-ask');
+		// an old failure still needs the person: its line stays washed until a new Build runs
+		expect(stat(page, 'needyou')).toBe('1');
 	});
 
 	it('sums the spend of today across repos, and opens into each repo’s', async () => {

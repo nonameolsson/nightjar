@@ -65,10 +65,10 @@ export function lastRunOf(entries: readonly LogbookEntry[]): LoggedRun | null {
 	};
 }
 
-// The Signals a run hands a Feature on with, or that send it to the Queue: a Feature that carries one was let go.
-const LET_GO: readonly Signal[] = ['go', 'needsInfo', 'human'];
+// The Signals a run hands a Feature to a person with: a Feature that carries one was let go.
+const HANDED_BACK: readonly Signal[] = ['needsInfo', 'human'];
 
-// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its last local run started and never ended, the process that ran it is not alive, and the Tracker shows it with working, or with no Signal and a Building or Paused note or none. A Feature with no local start, a live run, a Signal that hands it back or the Go, or a note a run's end wrote, is not.
+// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its last local run started and never ended, the process that ran it is not alive, and the Tracker shows it with working, or with no Signal and a Building or Paused note or none. A Feature with no local start, a live run, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
 export function strandedOf(o: {
 	readonly lastRun: LastRun | null;
 	readonly alive: (pid: number) => boolean;
@@ -77,10 +77,13 @@ export function strandedOf(o: {
 	const { lastRun, alive, tracker } = o;
 	if (lastRun === null || lastRun.endedAt !== null) return null;
 	if (lastRun.pid !== null && alive(lastRun.pid)) return null;
-	if (tracker.signals.some((s) => LET_GO.includes(s))) return null;
+	if (tracker.signals.some((s) => HANDED_BACK.includes(s))) return null;
+	const working = tracker.signals.includes('working');
+	// the Go with working on is a Pause, which puts the Go back before it takes working off, whose run died between the two: no run builds a Feature that shows working, so it would wait for ever
+	if (tracker.signals.includes('go') && !working) return null;
 	const building =
 		tracker.note === null || tracker.note === 'building' || tracker.note === 'paused';
-	if (!tracker.signals.includes('working') && !building) return null;
+	if (!working && !building) return null;
 	return {
 		startedAt: lastRun.startedAt,
 		reason: reasonOf(lastRun.entries),
@@ -142,6 +145,10 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 				: `it was building Ticket #${e.ticket}`;
 		case 'ticketBuilt':
 			return e.ticket === undefined ? 'it built a Ticket' : `it built Ticket #${e.ticket}`;
+		case 'take':
+			return `it ended Take ${String(e.take)} of ${String(e.of)}${e.ticket === undefined ? '' : ` of Ticket #${e.ticket}`}`;
+		case 'picked':
+			return `it picked Take ${String(e.take)}${e.ticket === undefined ? '' : ` of Ticket #${e.ticket}`}`;
 		case 'checkRed':
 			return `the check was red${onTicket(e)}, fix round ${String(e.round)} of ${String(e.rounds)}`;
 		case 'quickRed':
@@ -150,6 +157,8 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 			return `the check stayed red${onTicket(e)} after ${count(e.rounds, 'fix round', 'fix rounds')}`;
 		case 'flaky':
 			return `the check ran again over flaky tests${onTicket(e)}`;
+		case 'baseRun':
+			return `the check ran on the base commit${onTicket(e)}`;
 		case 'stepVerdict':
 			return `the Step ${e.step} of the Workflow ${e.workflow} ${VERDICT[e.verdict]}${because(e.why)}`;
 		case 'preflight':

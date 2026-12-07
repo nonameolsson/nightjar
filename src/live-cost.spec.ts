@@ -1,4 +1,4 @@
-// What a running Session has cost so far, estimated from the usage its stream log reports, over temporary log files.
+// What a running Session has cost so far, estimated from the usage its Transcript reports, over temporary Transcripts.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +82,19 @@ describe('liveUsd', () => {
 				assistant('m2', 'claude-opus-5-5', { output_tokens: M })
 			].join('\n')
 		);
+		expect(liveUsd(log)).toBeCloseTo(20);
+	});
+
+	// a Quick round or a fix round resumes a Session, adding to its Transcript; the runs before it are in the ledger
+	it('counts only the run in flight, after the last result line of the Transcript', () => {
+		const log = join(dir, 's.jsonl');
+		const result = JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 20 });
+		writeFileSync(
+			log,
+			[assistant('m1', 'claude-opus-5-5', { output_tokens: M }), result, ''].join('\n')
+		);
+		expect(liveUsd(log)).toBe(0);
+		appendFileSync(log, assistant('m2', 'claude-opus-5-5', { output_tokens: M }) + '\n');
 		expect(liveUsd(log)).toBeCloseTo(20);
 	});
 

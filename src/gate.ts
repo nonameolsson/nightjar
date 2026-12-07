@@ -204,7 +204,8 @@ const CLOCK = /(?<![:\w.])\d{1,2}:\d\d(?::\d\d)?(?:\.\d+)?(?![:\d])/g;
 const DURATION =
 	/\b\d+(?:\.\d+)?\s?(?:ns|µs|us|ms|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/gi;
 
-const untimed = (line: string) =>
+// A line without its clock times, dates and durations, so two runs of one test name it alike.
+export const untimed = (line: string) =>
 	line.replace(DATE, '#').replace(CLOCK, '#').replace(DURATION, '#').replace(/\s+/g, ' ').trim();
 
 // The failing tests, else the red stages, else the end of the output, each without its timings; sorted, so the order a run prints them in does not count.
@@ -319,6 +320,9 @@ function report(lines: readonly string[], found: Found, saved: string | undefine
 }
 
 // Short, for a person reading the draft at a glance (#442).
+// The line an excerpt's end of the output starts under.
+const END_OF_OUTPUT = 'End of the output';
+
 function excerpt(lines: readonly string[], found: Found): string {
 	const parts: string[] = [];
 	if (found.red.length > 0) parts.push(`Red: ${found.red.join(', ')}`);
@@ -331,8 +335,17 @@ function excerpt(lines: readonly string[], found: Found): string {
 		);
 	}
 	const cut = lines.length > TAIL ? ` (last ${String(TAIL)} lines)` : '';
-	parts.push(`End of the output${cut}:\n${lines.slice(-TAIL).map(clip).join('\n')}`);
+	parts.push(`${END_OF_OUTPUT}${cut}:\n${lines.slice(-TAIL).map(clip).join('\n')}`);
 	return parts.join('\n\n');
+}
+
+// What an excerpt quotes of the output after its red stages, failing tests and files, for a place that names those itself; the whole text when it is no excerpt of a gate report.
+export function outputEndOf(excerpt: string): string {
+	const at = excerpt.lastIndexOf(`\n\n${END_OF_OUTPUT}`);
+	const from = at >= 0 ? at + 2 : excerpt.startsWith(END_OF_OUTPUT) ? 0 : -1;
+	if (from < 0) return excerpt;
+	const line = excerpt.indexOf('\n', from);
+	return line < 0 ? '' : excerpt.slice(line + 1);
 }
 
 // Where a Pull check failed, such as `job test, step Run npm test`; empty when the Code host names neither.

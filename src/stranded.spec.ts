@@ -128,11 +128,31 @@ describe('strandedOf', () => {
 		expect(strandedOf({ lastRun: ended, alive: DEAD, tracker: WORKING })).toBeNull();
 	});
 
-	it('leaves a Feature alone that the Tracker shows handed back, or with the Go', () => {
-		for (const signal of ['needsInfo', 'human', 'go'] as const) {
+	it('leaves a Feature alone that the Tracker shows handed back, or with the Go and no working', () => {
+		for (const signal of ['needsInfo', 'human'] as const) {
 			const tracker: TrackerView = { signals: ['working', signal], note: 'building' };
 			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
 		}
+		for (const note of ['building', 'paused', null] as const) {
+			const tracker: TrackerView = { signals: ['go'], note };
+			expect(strandedOf({ lastRun: lastRun(unended), alive: DEAD, tracker })).toBeNull();
+		}
+	});
+
+	it('calls it Stranded with the Go and working: a Pause that died between putting the Go back and taking working off', () => {
+		const paused = lastRun(
+			log(
+				started(),
+				took,
+				{ kind: 'paused', why: 'the plan’s usage limit' },
+				{ kind: 'signal', signal: 'go', on: true }
+			)
+		);
+		const tracker: TrackerView = { signals: ['go', 'working'], note: 'paused' };
+		expect(strandedOf({ lastRun: paused, alive: DEAD, tracker })).toMatchObject({
+			reason: 'it paused: the plan’s usage limit'
+		});
+		expect(strandedOf({ lastRun: paused, alive: LIVE, tracker })).toBeNull();
 	});
 
 	it('leaves a Feature alone with no Signal and a note a run ended on', () => {
@@ -205,6 +225,28 @@ describe('reasonOf', () => {
 				{ kind: 'signal', signal: 'working', on: true, ticket: '3' }
 			)
 		).toBe('the check was red while building Ticket #3, fix round 1 of 3');
+	});
+
+	it('names the last Take a run ended, or picked, with its Ticket when it has one', () => {
+		const take: Decision = {
+			kind: 'take',
+			take: 2,
+			of: 3,
+			model: null,
+			outcome: 'green',
+			rounds: 0,
+			lines: 1,
+			branch: 'b-take-7-2'
+		};
+		const picked: Decision = { kind: 'picked', take: 1, rule: 'judge', reason: 'It does it all.' };
+		expect(reason(started(), took, { ...take, ticket: '7' })).toBe(
+			'it ended Take 2 of 3 of Ticket #7'
+		);
+		expect(reason(started(), took, take)).toBe('it ended Take 2 of 3');
+		expect(reason(started(), took, { ...take, ticket: '7' }, { ...picked, ticket: '7' })).toBe(
+			'it picked Take 1 of Ticket #7'
+		);
+		expect(reason(started(), took, picked)).toBe('it picked Take 1');
 	});
 
 	it('says the run recorded nothing when it did not', () => {

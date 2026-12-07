@@ -126,7 +126,7 @@ describe('nightjar retro', () => {
 		expect(spend.entries()).toHaveLength(1);
 	});
 
-	it('hands one Session each failure with the end of its transcript, at $3 and 10 minutes', async () => {
+	it('hands one Session each failure with the end of its Transcript, at $3 and 10 minutes', async () => {
 		mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
 		const text = { type: 'text', text: 'No check.' };
 		const said = { type: 'assistant', message: { content: [text] } };

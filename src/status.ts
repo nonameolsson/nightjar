@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { needsAPerson } from './plan.js';
+import { overageStands, readingStands, type LimitReading, type LimitWarning } from './limit.js';
 import type { Spend } from './spend.js';
 import type {
 	Building,
@@ -11,6 +12,7 @@ import type {
 	HandBack,
 	Happened,
 	Named,
+	PauseState,
 	Queued,
 	RunState,
 	Status,
@@ -27,6 +29,8 @@ export type {
 	HandBack,
 	Happened,
 	Named,
+	PauseDetail,
+	PauseState,
 	Queued,
 	Status,
 	TicketCounts,
@@ -66,14 +70,6 @@ export function buildOfSession(status: Status | null, id: string): Building | un
 	}
 }
 
-// Whether Session `id` is still being written, by what status.json and the ledger say; whether the run's process is alive is the caller's to ask. A build's step must name it, and the ledger must have no line for it from that step's start on (`ended` holds the times its lines were written). A fix round resumes a Session the ledger already has a line for, so only a newer line says this run of it ended; a Session no build names any more, as after a run killed mid-Session and started again, has ended whatever the ledger says.
-export function sessionGoing(status: Status | null, id: string, ended: readonly number[]): boolean {
-	const build = buildOfSession(status, id);
-	if (build === undefined) return false;
-	const start = Date.parse(build.startedAt);
-	return !ended.some((at) => at >= start);
-}
-
 export const statusPath = (root: string) => join(root, '.factory', 'status.json');
 
 // What the build loop tells the status file; a spec records it instead.
@@ -99,6 +95,13 @@ const KEEP_HANDED_BACK = 50;
 type Item = Pick<HandBack, 'feature' | 'ticket'>;
 const sameItem = (a: Item, b: Item) => a.feature === b.feature && a.ticket === b.ticket;
 
+// A warning as the status file wrote it: its time read is a string and its reset a number or null.
+const isWarning = (value: unknown): value is LimitWarning => {
+	if (typeof value !== 'object' || value === null) return false;
+	const { readAt, resetsAt } = value as { readAt?: unknown; resetsAt?: unknown };
+	return typeof readAt === 'string' && (resetsAt === null || typeof resetsAt === 'number');
+};
+
 const StatusSchema = z.looseObject({
 	recent: z.array(z.looseObject({ seq: z.int() }))
 });
@@ -118,7 +121,11 @@ export class StatusFile implements StatusReport {
 	// what the run does with no build to show
 	private rest: Extract<Doing, { kind: 'idle' | 'off' }> = { kind: 'off' };
 	// the pause the run is under, which running builds do not end
-	private paused: { readonly why: string; readonly until: string | null } | null = null;
+	private paused: PauseState | null = null;
+	// the latest warning reading of each usage window, until that window resets
+	private warnings: LimitWarning[];
+	// the latest reading that said the run spends past the plan, while it still does
+	private overage: LimitWarning | null;
 	private moved: string | null = null;
 	private recent: Event[];
 	private handedBack: HandBack[];
@@ -131,6 +138,10 @@ export class StatusFile implements StatusReport {
 			readonly now: () => Date;
 			readonly pid: number;
 			readonly dailyUsd: number;
+			// the person's Usage reserve in percent, from `usageReserve`; left out when none is kept
+			readonly usageReserve?: number;
+			// whether the person's `useOverage` lets the run spend past the plan; left out when it does not
+			readonly useOverage?: boolean;
 			// the run's number of Slots, from `parallel`
 			readonly slots?: number;
 			// the Tracker account the run is signed in as, written on every rewrite; left out when it could not be read
@@ -143,7 +154,25 @@ export class StatusFile implements StatusReport {
 		// the events go on from the last run's, so a reader that saw them does not toast them again
 		this.recent = last?.recent ?? [];
 		this.handedBack = last?.handedBack ?? [];
+		// a file edited by hand may hold anything under `warnings`
+		const kept: unknown = last?.warnings;
+		this.warnings = Array.isArray(kept) ? kept.filter(isWarning) : [];
+		const over: unknown = last?.spendingOverage;
+		this.overage = this.o.useOverage === true && isWarning(over) ? over : null;
 	}
+
+	// A Session read that the run spends past the plan into paid overage, as `useOverage` allows: it stands, with the time it was read, until the window resets.
+	readonly overageRead = (reading: LimitReading) => {
+		this.overage = { ...reading, readAt: this.o.now().toISOString() };
+		this.write();
+	};
+
+	// A Session read a warning of a usage window: it stands as that window's latest reading, with the time it was read, until the window resets.
+	readonly limitRead = (reading: LimitReading) => {
+		const warning: LimitWarning = { ...reading, readAt: this.o.now().toISOString() };
+		this.warnings = [...this.warnings.filter((w) => w.window !== reading.window), warning];
+		this.write();
+	};
 
 	readonly doing = (doing: Doing) => {
 		switch (doing.kind) {
@@ -167,7 +196,10 @@ export class StatusFile implements StatusReport {
 				// A Feature's own pause names no time; the run's, which the queue sets, says when every Slot goes on. A Feature that pauses inside the run's pause keeps that time, so the pause still ends.
 				const until = this.paused?.until ?? null;
 				const held = until !== null && Date.parse(until) > this.o.now().getTime();
-				if (doing.until !== null || !held) this.paused = { why: doing.why, until: doing.until };
+				if (doing.until !== null || !held) {
+					const { kind: _kind, ...state } = doing;
+					this.paused = state;
+				}
 				break;
 			}
 			case 'idle':
@@ -234,6 +266,9 @@ export class StatusFile implements StatusReport {
 		// a pause whose time has passed no longer holds the run, even if a build still runs
 		const until = this.paused?.until ?? null;
 		if (until !== null && Date.parse(until) <= now.getTime()) this.paused = null;
+		// a window that has reset no longer has a reading to warn by, nor one read five hours ago that gave no reset
+		this.warnings = this.warnings.filter((w) => readingStands(w, now));
+		if (this.overage !== null && !overageStands(this.overage, now)) this.overage = null;
 		const builds = [...this.builds.values()];
 		const oldest = builds[0];
 		let run: RunState = this.rest.kind;
@@ -247,12 +282,16 @@ export class StatusFile implements StatusReport {
 			pid: this.o.pid,
 			spentTodayUsd: this.o.spend.today(now),
 			dailyUsd: this.o.dailyUsd,
+			...(this.o.usageReserve === undefined ? {} : { usageReserve: this.o.usageReserve }),
+			...(this.o.useOverage === true ? { useOverage: true } : {}),
+			...(this.overage === null ? {} : { spendingOverage: this.overage }),
 			...(this.o.slots === undefined ? {} : { slots: this.o.slots }),
 			...(this.o.trackerAccount === undefined ? {} : { trackerAccount: this.o.trackerAccount }),
 			doing,
 			run,
 			builds,
 			...(this.paused === null ? {} : { pause: this.paused }),
+			...(this.warnings.length === 0 ? {} : { warnings: this.warnings }),
 			...(this.o.watching === true ? { watching: true } : {}),
 			recent: this.recent,
 			...(this.handedBack.length === 0 ? {} : { handedBack: this.handedBack }),
