@@ -1198,7 +1198,15 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 		rounds: 3,
 		session: null,
 		startedAt: ago(7),
-		featureStartedAt: ago(7)
+		featureStartedAt: ago(7),
+		// its Workflow, whose Steps the Fleet names on its Build's row
+		workflow: {
+			name: 'api',
+			steps: [
+				{ name: 'lint-fix', point: 'afterEachTicket' },
+				{ name: 'openapi-check', point: 'afterAllTickets' }
+			]
+		}
 	});
 	tracker
 		.add({

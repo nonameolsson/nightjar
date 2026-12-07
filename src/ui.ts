@@ -68,9 +68,9 @@ import {
 	unendedRuns,
 	type BuildView,
 	type Completed,
-	type FactoryView,
-	type StepEnded
+	type FactoryView
 } from './status-reader.js';
+import { stepStands, type StepEnded } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
 import type {
 	Doing,
@@ -1702,48 +1702,6 @@ const POINT_TEXT = {
 	afterEachTicket: 'After each Ticket',
 	afterAllTickets: 'After all Tickets'
 } as const;
-
-// How one Step stands on a building card: running now, done, ended not done, or not run yet, with its words for a screen reader and a tooltip
-interface StepStands {
-	readonly state: 'live' | 'done' | 'failed' | 'neutral';
-	readonly said: string;
-	// for a Step after each Ticket, on how many of the Feature's Tickets it is done
-	readonly count?: string;
-}
-
-const MISSED_TEXT = { unmet: 'its condition unmet', undone: 'not done' } as const;
-
-function stepStands(
-	step: NonNullable<Building['workflow']>['steps'][number],
-	doing: Building,
-	ended: readonly StepEnded[]
-): StepStands {
-	const mine = ended.filter((e) => e.step === step.name);
-	const missed = mine.find((e) => e.verdict !== 'done');
-	const running = doing.step === 'step' && doing.stepName === step.name;
-	if (step.point === 'afterAllTickets') {
-		const last = mine.find((e) => e.ticket === null);
-		if (running) return { state: 'live', said: 'running now' };
-		if (last === undefined) return { state: 'neutral', said: 'not run yet' };
-		return last.verdict === 'done'
-			? { state: 'done', said: 'done' }
-			: { state: 'failed', said: MISSED_TEXT[last.verdict] };
-	}
-	const total = doing.tickets?.length ?? 0;
-	const done = mine.filter((e) => e.verdict === 'done' && e.ticket !== null).length;
-	const count = total === 0 || done === 0 ? undefined : `${String(done)} of ${String(total)}`;
-	const on = count === undefined ? '' : `, done on ${count} Tickets`;
-	if (running)
-		return { state: 'live', said: `running now${on}`, ...(count === undefined ? {} : { count }) };
-	if (missed !== undefined)
-		return {
-			state: 'failed',
-			said: `${MISSED_TEXT[missed.verdict as 'unmet' | 'undone']} on ${idText(missed.ticket ?? '')}${on}`,
-			...(count === undefined ? {} : { count })
-		};
-	if (count === undefined) return { state: 'neutral', said: 'not run yet' };
-	return { state: 'done', said: `done on ${count} Tickets`, count };
-}
 
 // How the Steps of a Feature in a Slot last ended, as the reader read them from its Logbook
 const stepsEndedOf = (view: FactoryView, feature: string): readonly StepEnded[] =>

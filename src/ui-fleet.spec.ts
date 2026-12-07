@@ -444,6 +444,47 @@ describe('the Fleet', () => {
 			expect(lineOf(page, feature)).not.toContain('>Logbook</a>');
 	});
 
+	it("names a Build in a Slot's Workflow Steps beside its Feature's title, each by its mark, how each stands in words", async () => {
+		started('5', 90);
+		log(
+			'5',
+			100,
+			{ kind: 'stepVerdict', workflow: 'w', step: 'lint', verdict: 'done', left: [] },
+			{ ticket: '1' }
+		);
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 20
+		});
+		file.doing({
+			...building('5', null),
+			step: 'step',
+			stepName: 'docs',
+			ticket: null,
+			tickets: [{ id: '1', title: 'One', state: 'built' }],
+			workflow: {
+				name: 'w',
+				steps: [
+					{ name: 'docs', point: 'afterAllTickets' },
+					{ name: 'lint', point: 'afterEachTicket' }
+				]
+			}
+		});
+		await open();
+		const line = lineOf(await get(), '5');
+		// those after each Ticket first, as a build runs them
+		expect(line).toContain(
+			'<small class="why fsteps" title="lint done on 1 of 1 Tickets, docs running now"><span class="wfrow wf-done"><svg class="wf-mark"'
+		);
+		expect(line).toContain(
+			'lint<span class="sr">: done on 1 of 1 Tickets</span></span><span class="wfrow wf-live">'
+		);
+		expect(line).toContain('docs<span class="sr">: running now</span>');
+	});
+
 	it('is a title and an id as text, never markup', async () => {
 		const file = new StatusFile({
 			path: join(root, '.factory', 'status.json'),

@@ -9,6 +9,7 @@ import { decisionText } from './logbook-text.js';
 import { ledgerPath, spends, type Spent } from './ledger.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
+import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
 import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
@@ -53,7 +54,11 @@ export interface Build {
 	readonly sessionUsd: number | null;
 	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
+	// only while Building with a Workflow: its Steps in the order a build runs them, each with how it stands
+	readonly steps?: readonly StepStanding[];
 }
+
+export type StepStanding = ReturnType<typeof stepStandings>[number];
 
 export interface BuildsOptions {
 	// the Features waiting for a Slot, in the order the Queue holds them; the Queue status.json keeps by default
@@ -358,7 +363,15 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				pullUrl: piece.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,
-				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null
+				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null,
+				...(live && slot.build.workflow !== undefined
+					? {
+							steps: stepStandings(
+								slot.build,
+								slot.stepsEnded ?? stepsEndedIn(entries, slot.build.workflow.name)
+							)
+						}
+					: {})
 			});
 		});
 	}

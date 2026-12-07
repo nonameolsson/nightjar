@@ -1,6 +1,6 @@
 // The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, under a health strip, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
 import { browserScript, serverValues } from './browser-script.js';
-import type { Build, BuildKind, BuildState } from './builds.js';
+import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import type { ReleaseState } from './code-host.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
@@ -16,6 +16,7 @@ import {
 	type RowContext
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
+import { stateIcon } from './ui-logbook-map.js';
 import { keyOf } from './ui-map.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
 
@@ -231,6 +232,17 @@ function endedAt(b: Build): string | null {
 	return new Date(began + (b.durationMs ?? 0)).toISOString();
 }
 
+// A Build in a Slot's Workflow Steps beside its Feature's title, as a building row of the Table holds them: each by its mark and name, the running one in Blue Ink, how each stands in its tooltip and for a screen reader
+function stepsHtml(steps: readonly StepStanding[]): Html {
+	const said = steps.map((s) => `${s.name} ${s.said}`).join(', ');
+	return html`<small class="why fsteps" title="${escape(said)}">${joinHtml(
+		steps.map(
+			(s) =>
+				html`<span class="wfrow wf-${s.state}">${stateIcon(s.state)}${escape(s.name)}<span class="sr">: ${escape(s.said)}</span></span>`
+		)
+	)}</small>`;
+}
+
 // What a Build is doing now, or why it ended as it did; a reason a newer Build of the same Feature gave already is named by that Build, so a repeated fault is read once
 function saidHtml(b: Build, sameAs: number | null): Html {
 	if (b.state === 'building' && b.lastStep !== null)
@@ -347,9 +359,11 @@ function featureLines(
 	const subtitle =
 		why !== null
 			? html`<small class="why" title="${escape(why)}">${escape(why)}</small>`
-			: b.kind === 'build' && b.nth === 1
-				? html``
-				: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
+			: b.state === 'building' && b.steps !== undefined && b.steps.length > 0
+				? stepsHtml(b.steps)
+				: b.kind === 'build' && b.nth === 1
+					? html``
+					: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
 	const spent = s.lines.reduce(
 		(sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd),
 		0

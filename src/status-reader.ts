@@ -27,6 +27,7 @@ import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
 import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
+import { stepsEndedIn, type StepEnded } from './step-standing.js';
 import { renderSession } from './session-render.js';
 import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
 import { lastRunOf, type LastRun } from './stranded.js';
@@ -68,24 +69,6 @@ export interface BuildView {
 	readonly stages?: readonly BuildStage[];
 	// how each Step of its Workflow last ended on each Ticket, from its Logbook; absent with no Workflow, and in a hand-made view
 	readonly stepsEnded?: readonly StepEnded[];
-}
-
-// How a Step last ended on a Ticket, or after all Tickets (`ticket` null)
-export interface StepEnded {
-	readonly step: string;
-	readonly ticket: ItemId | null;
-	readonly verdict: 'done' | 'unmet' | 'undone';
-}
-
-// The last verdict of each of a Workflow's Steps on each Ticket, from the Feature's Logbook. Every run of the Feature counts, as a Step done in a run before stays done on the branch and is not run again.
-export function stepsEndedIn(entries: readonly LogbookEntry[], workflow: string): StepEnded[] {
-	const last = new Map<string, StepEnded>();
-	for (const e of entries) {
-		if (e.kind !== 'stepVerdict' || e.workflow !== workflow) continue;
-		const ticket = e.ticket ?? null;
-		last.set(`${e.step} ${ticket ?? ''}`, { step: e.step, ticket, verdict: e.verdict });
-	}
-	return [...last.values()];
 }
 
 export interface FactoryView {
