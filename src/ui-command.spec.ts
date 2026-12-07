@@ -145,7 +145,10 @@ describe('nightjar ui', () => {
 	it('says the port is taken, and exits 2', async () => {
 		held = createServer();
 		await new Promise<void>((ready) => held?.listen(0, '127.0.0.1', ready));
-		const taken = (held.address() as { port: number }).port;
+		const where = held.address();
+		if (where === null || typeof where === 'string')
+			throw new Error('the held port has no address');
+		const taken = where.port;
 		const code = await runNightjar(['ui', '--port', String(taken)], host(dir));
 		expect(code).toBe(2);
 		expect(err.join('\n')).toContain(`port ${String(taken)} is taken`);

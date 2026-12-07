@@ -40,6 +40,8 @@ import {
 	type Upcoming
 } from './ui-tracker.js';
 import { Idiomorph } from './fakes/browser.js';
+import { defined } from './fakes/defined.js';
+import { z } from 'zod';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
 function element(found: unknown): HTMLElement {
@@ -653,9 +655,11 @@ describe('nightjar ui page', () => {
 		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
 		file.happened({ kind: 'failed', feature: '249', why: 'check red' });
 		file.happened({ kind: 'pull', feature: '259', url: 'javascript:alert(1)' });
-		const written = JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')) as {
-			recent: { feature: string; title?: string }[];
-		};
+		const written = z
+			.looseObject({
+				recent: z.array(z.looseObject({ feature: z.string(), title: z.string().optional() }))
+			})
+			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
 		for (const e of written.recent) if (e.feature === '249') e.title = 'Auth rewrite';
 		writeFileSync(join(root, '.factory', 'status.json'), JSON.stringify(written));
 		await open();
@@ -777,7 +781,7 @@ describe('nightjar ui reads the Tracker', () => {
 		expect(logbook).toContain('<title>nightjar: Audit log, Logbook of #4</title>');
 		// and its live stream draws the same heading
 		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/features/4/events`);
-		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+		const reader = defined(events.body, 'event stream').getReader();
 		expect(await nextPanels(reader)).toContain('<h1><b>#4</b> Audit log</h1>');
 		await reader.cancel();
 		// a Feature no source names leads by its id alone
@@ -1288,7 +1292,7 @@ async function nextPanels(reader: ReadableStreamDefaultReader<Uint8Array>): Prom
 	const { value } = await reader.read();
 	const text = new TextDecoder().decode(value);
 	expect(text).toMatch(/^data: /);
-	return JSON.parse(text.slice('data: '.length)) as string;
+	return z.string().parse(JSON.parse(text.slice('data: '.length)));
 }
 
 describe('nightjar ui events', () => {
@@ -1298,7 +1302,7 @@ describe('nightjar ui events', () => {
 		await open();
 		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/events`);
 		expect(events.headers.get('content-type')).toBe('text/event-stream');
-		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+		const reader = defined(events.body, 'event stream').getReader();
 		expect(await nextPanels(reader)).toContain('idle');
 		file.happened({ kind: 'failed', feature: '12', why: 'check red' });
 		const swapped = await nextPanels(reader);
@@ -2090,7 +2094,8 @@ describe('nightjar ui board', () => {
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {
 			const store: Record<string, string> = { 'nightjar-view': 'table' };
-			const panels = { dataset: {} as Record<string, string> };
+			const shown: Record<string, string> = {};
+			const panels = { dataset: shown };
 			const scroller = {
 				attrs: new Map<string, string>(),
 				setAttribute(name: string, value: string) {
@@ -2535,16 +2540,16 @@ describe('nightjar ui Table', () => {
 		const s = sandbox(page, store);
 		s.load();
 		expect(order(s)).toEqual(['3', '32', '31', '9', '10']);
-		const idSort = s.sorts[0] as (typeof s.sorts)[number];
+		const idSort = defined(s.sorts[0], 'sort');
 		s.click(idSort, 'sort');
 		expect(order(s)).toEqual(['3', '9', '10', '31', '32']);
 		s.click(idSort, 'sort');
 		expect(order(s)).toEqual(['32', '31', '10', '9', '3']);
-		const time = s.sorts[3] as (typeof s.sorts)[number];
+		const time = defined(s.sorts[3], 'sort');
 		s.click(time, 'sort');
 		// 31 took 5 minutes, 32 took 10; rows with no time come last
 		expect(order(s).slice(0, 2)).toEqual(['31', '32']);
-		s.click(s.chips[4] as (typeof s.chips)[number], 'chip');
+		s.click(defined(s.chips[4], 'chip'), 'chip');
 		expect(s.rows().map((r) => r.hidden)).toEqual([false, true, true, true, true]);
 		expect(order(s).filter((_, i) => !s.rows()[i]?.hidden)).toEqual(['31']);
 
@@ -2595,7 +2600,7 @@ describe('nightjar ui Table', () => {
 		s.load();
 		const visible = (x: ReturnType<typeof sandbox>) => x.rows().filter((r) => !r.hidden);
 		const ids = (x: ReturnType<typeof sandbox>) => visible(x).map((r) => r.dataset['id']);
-		const pick = (i: number) => s.picks[i] as (typeof s.picks)[number];
+		const pick = (i: number) => defined(s.picks[i], 'outcome button');
 		const [any, done, failed, waiting] = [pick(0), pick(1), pick(2), pick(3)];
 		expect(ids(s)).toEqual(['3', '32', '31', '9', '10']);
 		expect(s.shown.textContent).toBe('');
@@ -2617,10 +2622,10 @@ describe('nightjar ui Table', () => {
 
 		// it works with the state chips and the sort
 		s.click(failed, 'pick');
-		s.click(s.chips[3] as (typeof s.chips)[number], 'chip');
+		s.click(defined(s.chips[3], 'chip'), 'chip');
 		expect(ids(s)).toEqual(['32']);
-		s.click(s.chips[3] as (typeof s.chips)[number], 'chip');
-		s.click(s.sorts[0] as (typeof s.sorts)[number], 'sort');
+		s.click(defined(s.chips[3], 'chip'), 'chip');
+		s.click(defined(s.sorts[0], 'sort'), 'sort');
 		expect(ids(s)).toEqual(['32']);
 
 		// a live refresh keeps it
@@ -2940,7 +2945,8 @@ describe('nightjar ui audit fixes', () => {
 		await open();
 		const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const live = { textContent: '' };
-		const panels = { dataset: {} as Record<string, string>, innerHTML: '' };
+		const shown: Record<string, string> = {};
+		const panels = { dataset: shown, innerHTML: '' };
 		const row = (id: string, title: string) => ({ dataset: { state: 'waiting', id, title } });
 		const webhooks = row('3', 'Webhooks');
 		const audit = row('4', 'Audit log');
@@ -3130,7 +3136,8 @@ describe('nightjar ui audit fixes', () => {
 			await open();
 			const script = (await get('/')).text.split('<script>')[1]?.split('</script>')[0] ?? '';
 			const mat = (name: string, folded: boolean) => {
-				const section = { dataset: { folded: String(folded) } as Record<string, string> };
+				const sectionData: Record<string, string> = { folded: String(folded) };
+				const section = { dataset: sectionData };
 				const attrs: Record<string, string> = { 'aria-expanded': String(!folded) };
 				const button: El = {
 					dataset: { mat: name },
@@ -3443,8 +3450,9 @@ describe('nightjar ui audit fixes', () => {
 			'.detail': [el(12)]
 		};
 		const live = { textContent: '' };
+		const shown: Record<string, string> = {};
 		const panels = {
-			dataset: {} as Record<string, string>,
+			dataset: shown,
 			set innerHTML(_: string) {
 				found = { pre: [el(0)], '.scroll': [el(0)], '.detail': [el(0)] };
 			}
@@ -4326,7 +4334,7 @@ describe('nightjar ui Session page', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		logged();
 		const found = readSession(root, 'sess-1');
-		const page = sessionPage(found as NonNullable<typeof found>, {
+		const page = sessionPage(defined(found, 'session'), {
 			...NO_LINKS,
 			tracker: 'GitHub',
 			issue: (id) => `https://github.com/o/app/issues/${id}`
@@ -4994,11 +5002,9 @@ describe('nightjar ui Session page', () => {
 			if (done) return null;
 			const text = new TextDecoder().decode(value);
 			expect(text).toMatch(/^data: /);
-			return JSON.parse(text.slice('data: '.length)) as {
-				head: string;
-				view: string;
-				done: boolean;
-			};
+			return z
+				.object({ head: z.string(), view: z.string(), done: z.boolean() })
+				.parse(JSON.parse(text.slice('data: '.length)));
 		};
 
 		it('opens its own events while the ledger has no line for the Session and the run is going', async () => {
@@ -5072,7 +5078,7 @@ describe('nightjar ui Session page', () => {
 			expect(head).not.toContain('<dt>Outcome</dt>');
 			// each push brings the head again, with where it sits
 			const events = await fetch(eventsUrl());
-			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			const reader = defined(events.body, 'event stream').getReader();
 			const first = await next(reader);
 			expect(first?.head).toContain('<dt>Build</dt><dd>1st Build (building)</dd>');
 			expect(first?.head).toContain('/compare/main...factory/261-logbook');
@@ -5085,7 +5091,7 @@ describe('nightjar ui Session page', () => {
 			await open();
 			const events = await fetch(eventsUrl());
 			expect(events.headers.get('content-type')).toBe('text/event-stream');
-			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			const reader = defined(events.body, 'event stream').getReader();
 			const first = await next(reader);
 			expect(first?.view).toContain('<li id="passage-1" class="tx-passage">');
 			expect(first?.view).toContain('hello');
@@ -5134,7 +5140,7 @@ describe('nightjar ui Session page', () => {
 			building();
 			await open();
 			const events = await fetch(eventsUrl());
-			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			const reader = defined(events.body, 'event stream').getReader();
 			expect((await next(reader))?.done).toBe(false);
 			// the process is gone and the ledger has no line: the page is told it is over
 			alive = false;
@@ -5146,7 +5152,7 @@ describe('nightjar ui Session page', () => {
 			alive = true;
 			logged();
 			const again = await fetch(eventsUrl());
-			const second = (again.body as ReadableStream<Uint8Array>).getReader();
+			const second = defined(again.body, 'event stream').getReader();
 			expect((await next(second))?.done).toBe(true);
 			expect(await next(second)).toBeNull();
 		});
@@ -5184,7 +5190,7 @@ describe('nightjar ui Session page', () => {
 			expect(page).toContain('<span class="state" role="status">running</span>');
 			expect(page).toContain('<dt>Outcome</dt><dd>built</dd>');
 			const events = await fetch(eventsUrl());
-			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			const reader = defined(events.body, 'event stream').getReader();
 			expect((await next(reader))?.done).toBe(false);
 			// the fix round's own line ends it
 			logged({ at: new Date(at.getTime() + 120_000).toISOString() });
@@ -5201,7 +5207,7 @@ describe('nightjar ui Session page', () => {
 			expect(page).not.toContain('data-events');
 			expect(page).toContain('No outcome or cost was recorded for this Session.');
 			const events = await fetch(eventsUrl());
-			const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+			const reader = defined(events.body, 'event stream').getReader();
 			expect((await next(reader))?.done).toBe(true);
 			expect(await next(reader)).toBeNull();
 		});
@@ -6129,7 +6135,7 @@ describe('nightjar ui Logbook page', () => {
 		expect(page).toContain('new EventSource(panels.dataset.events)');
 		const events = await fetch(`http://127.0.0.1:${String(ui?.port)}/features/261/events`);
 		expect(events.headers.get('content-type')).toBe('text/event-stream');
-		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+		const reader = defined(events.body, 'event stream').getReader();
 		const first = await nextPanels(reader);
 		expect(first).toContain('Build started by the Go');
 		expect(first).not.toContain('<html');

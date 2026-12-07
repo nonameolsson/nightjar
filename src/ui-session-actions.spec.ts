@@ -22,6 +22,8 @@ import { NO_LINKS } from './ui-links.js';
 import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
+import { defined } from './fakes/defined.js';
+import { z } from 'zod';
 
 let root: string;
 let ui: Ui | null;
@@ -309,10 +311,11 @@ describe('the Session page’s actions', () => {
 		world();
 		await open(tracker());
 		const events = await fetch(`${base()}/sessions/s-5/events`);
-		const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-		const { value } = await reader.read();
-		const text = new TextDecoder().decode(value);
-		const first = JSON.parse(text.slice('data: '.length)) as { head: string };
+		const reader = defined(events.body, 'event stream')
+			.pipeThrough(new TextDecoderStream())
+			.getReader();
+		const text = (await reader.read()).value ?? '';
+		const first = z.object({ head: z.string() }).parse(JSON.parse(text.slice('data: '.length)));
 		expect([...first.head.matchAll(/data-saction="(\w+)"/g)].map((m) => m[1])).toEqual([
 			'takeOver',
 			'stop'
@@ -513,9 +516,11 @@ describe('the actions on one Build', () => {
 // the page script's half: a press posts to the Fleet's write, and the header says how it went
 describe('the Session page’s script on a press', () => {
 	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
-		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
+		const said: Record<string, string> = {};
+		const out = { hidden: true, textContent: '', dataset: said };
+		const pressed: Record<string, string> = { saction: action, starget: '3' };
 		const button = {
-			dataset: { saction: action, starget: '3' } as Record<string, string>,
+			dataset: pressed,
 			disabled: false,
 			textContent: '',
 			closest: (sel: string) => (sel === 'button[data-saction]' ? button : null)

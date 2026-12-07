@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
 	readRun,
 	runBanners,
@@ -810,7 +811,9 @@ describe('watchRun', () => {
 
 	const statusOf = (root: string) => join(root, '.factory', 'status.json');
 	const changeStatus = (root: string, change: Record<string, unknown>) => {
-		const status = JSON.parse(readFileSync(statusOf(root), 'utf8')) as Record<string, unknown>;
+		const status = z
+			.record(z.string(), z.unknown())
+			.parse(JSON.parse(readFileSync(statusOf(root), 'utf8')));
 		writeFileSync(statusOf(root), `${JSON.stringify({ ...status, ...change })}\n`);
 	};
 	const spentOf = (read: RunRead | undefined) => (read?.supported ? read.spend.todayUsd : null);
@@ -918,13 +921,13 @@ describe('the package surface of @nonameolsson/nightjar/run', () => {
 	const PACKAGE = join(import.meta.dirname, '..');
 
 	it('exports ./run with its types and default entries, built from src/run.ts', () => {
-		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
-			exports: Record<string, unknown>;
-		};
+		const pkg = z
+			.object({ exports: z.record(z.string(), z.unknown()) })
+			.parse(JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')));
 		expect(pkg.exports['./run']).toEqual({ types: './dist/run.d.ts', default: './dist/run.js' });
-		const build = JSON.parse(readFileSync(join(PACKAGE, 'tsconfig.build.json'), 'utf8')) as {
-			compilerOptions: { rootDir: string; outDir: string };
-		};
+		const build = z
+			.object({ compilerOptions: z.object({ rootDir: z.string(), outDir: z.string() }) })
+			.parse(JSON.parse(readFileSync(join(PACKAGE, 'tsconfig.build.json'), 'utf8')));
 		expect(build.compilerOptions).toMatchObject({ rootDir: 'src', outDir: 'dist' });
 		expect(existsSync(join(PACKAGE, 'src', 'run.ts'))).toBe(true);
 	});

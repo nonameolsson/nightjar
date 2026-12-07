@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { repairLedger } from './ledger-repair.js';
 
 const HAIKU = 'claude-haiku-5-5';
@@ -43,7 +44,7 @@ const costs = (text: string) =>
 	text
 		.split('\n')
 		.filter((l) => l !== '')
-		.map((l) => (JSON.parse(l) as { costUsd: number }).costUsd);
+		.map((l) => z.object({ costUsd: z.number() }).parse(JSON.parse(l)).costUsd);
 
 // A Session run on haiku, resumed on sonnet, and resumed again, as Claude Code 2.1.337 reported it: each total the whole Session's so far.
 const transcript = said(
@@ -89,7 +90,9 @@ describe('repairLedger', () => {
 		expect(costs(got.text)).toEqual([0.00242, 0.04845, 0.003]);
 		const [, quick, fix] = got.text
 			.split('\n')
-			.map((l) => (l === '' ? {} : (JSON.parse(l) as { models?: unknown })));
+			.map((l) =>
+				z.object({ models: z.unknown().optional() }).parse(l === '' ? {} : JSON.parse(l))
+			);
 		expect(quick?.models).toEqual([kept(SONNET, 0.04845, 40)]);
 		// haiku did nothing in the last run, so only sonnet is named
 		expect(fix?.models).toEqual([kept(SONNET, 0.003, 6)]);

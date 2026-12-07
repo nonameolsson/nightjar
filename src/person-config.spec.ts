@@ -143,8 +143,8 @@ describe('loadPersonConfig', () => {
 		} catch (caught) {
 			fault = caught;
 		}
-		expect(fault).toBeInstanceOf(ConfigError);
-		const message = (fault as Error).message;
+		if (!(fault instanceof ConfigError)) throw fault;
+		const message = fault.message;
 		expect(message).toContain(`${path}: dailyUsd: `);
 		expect(message).toContain(`${path}: Unrecognized key: "asignee"`);
 	});

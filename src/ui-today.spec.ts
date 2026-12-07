@@ -418,7 +418,7 @@ describe("Today's window, in the browser", () => {
 		const band = {
 			querySelectorAll: (sel: string) =>
 				sel === '[data-at]' ? cards : sel === '[data-since]' ? since : [],
-			querySelector: (sel: string) => (sel in parts ? parts[sel as keyof typeof parts] : null)
+			querySelector: (sel: string) => new Map(Object.entries(parts)).get(sel) ?? null
 		};
 		const element = () => ({ append: () => {} });
 		class FixedDate extends Date {

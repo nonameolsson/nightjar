@@ -2,22 +2,19 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { repoFiles } from './leak-check.js';
 
-interface Marketplace {
-	name: string;
-	owner: { name: string };
-	plugins: { name: string; source: string; description: string }[];
-}
-interface Manifest {
-	name: string;
-	version: string;
-	description: string;
-}
+const Marketplace = z.object({
+	name: z.string(),
+	owner: z.object({ name: z.string() }),
+	plugins: z.array(z.object({ name: z.string(), source: z.string(), description: z.string() }))
+});
+const Manifest = z.object({ name: z.string(), version: z.string(), description: z.string() });
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
 
-const marketplace = readJson('.claude-plugin/marketplace.json') as Marketplace;
+const marketplace = Marketplace.parse(readJson('.claude-plugin/marketplace.json'));
 const entry = (name: string) => marketplace.plugins.find((p) => p.name === name);
 
 describe('the plugin marketplace', () => {
@@ -35,7 +32,7 @@ describe('the plugin marketplace', () => {
 
 	it.each(['nightjar', 'nightjar-status'])('has a manifest for %s that names it', (name) => {
 		const dir = entry(name)?.source ?? '';
-		const manifest = readJson(join(dir, '.claude-plugin', 'plugin.json')) as Manifest;
+		const manifest = Manifest.parse(readJson(join(dir, '.claude-plugin', 'plugin.json')));
 		expect(manifest.name).toBe(name);
 		expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
 		expect(manifest.description).toMatch(/\S/);
@@ -135,7 +132,7 @@ describe('the nightjar plugin', () => {
 
 describe('the package', () => {
 	it('ships the marketplace and both plugins', () => {
-		const pkg = readJson('package.json') as { files: string[] };
+		const pkg = z.object({ files: z.array(z.string()) }).parse(readJson('package.json'));
 		expect(pkg.files).toEqual(
 			expect.arrayContaining(['.claude-plugin', 'plugin/nightjar', 'plugin/nightjar-status'])
 		);

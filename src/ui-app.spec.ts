@@ -4,7 +4,7 @@ import { appIcon, appManifest, iconPath, MANIFEST_PATH } from './ui-app.js';
 
 describe('the page as an app', () => {
 	it('has a manifest a browser installs: a window of its own, with icons of 192 and 512 pixels', () => {
-		const manifest = JSON.parse(appManifest()) as Record<string, unknown>;
+		const manifest: unknown = JSON.parse(appManifest());
 		expect(MANIFEST_PATH).toBe('/app.webmanifest');
 		expect(manifest).toMatchObject({
 			name: 'nightjar',
@@ -13,7 +13,7 @@ describe('the page as an app', () => {
 			display: 'standalone',
 			launch_handler: { client_mode: 'focus-existing' }
 		});
-		expect(manifest.icons).toEqual([
+		expect(manifest).toHaveProperty('icons', [
 			{ src: '/app-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
 			{ src: '/app-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }
 		]);

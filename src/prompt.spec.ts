@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { gateReport } from './gate.js';
 import {
 	BUILD_SCHEMA,
@@ -739,8 +740,9 @@ describe('conflictsPrompt', () => {
 });
 
 describe('plain-language comments', () => {
+	const Capped = z.object({ maxLength: z.number().optional() });
 	const capped = (schema: { properties: Record<string, unknown> }, key: string) =>
-		(schema.properties[key] as { maxLength?: number }).maxLength;
+		Capped.parse(schema.properties[key]).maxLength;
 
 	it('caps every field a person reads', () => {
 		expect(capped(BUILD_SCHEMA, 'summary')).toBe(600);
@@ -748,9 +750,9 @@ describe('plain-language comments', () => {
 		expect(capped(REVIEW_SCHEMA, 'summary')).toBe(400);
 		expect(capped(CONFLICTS_SCHEMA, 'summary')).toBe(600);
 		const question = BUILD_SCHEMA.properties.questions.items.properties.question;
-		expect((question as { maxLength?: number }).maxLength).toBe(300);
+		expect(Capped.parse(question).maxLength).toBe(300);
 		const problem = REVIEW_SCHEMA.properties.issues.items.properties.problem;
-		expect((problem as { maxLength?: number }).maxLength).toBe(300);
+		expect(Capped.parse(problem).maxLength).toBe(300);
 	});
 
 	it('tells every prompt that writes for a person to write plainly', () => {

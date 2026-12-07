@@ -3989,7 +3989,8 @@ describe('the Stranded Features', () => {
 	});
 
 	it('leaves alone a Feature already handed back, or with the Go and no working', async () => {
-		for (const signals of [['needsInfo'], ['human'], ['go']] as Signal[][]) {
+		const handedBack: Signal[][] = [['needsInfo'], ['human'], ['go']];
+		for (const signals of handedBack) {
 			await untouched(await strandedWorld(signals, { note: 'building' }), signals);
 		}
 	});

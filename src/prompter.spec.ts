@@ -3,6 +3,8 @@ import * as clack from '@clack/prompts';
 import { clackPrompter } from './prompter.js';
 
 vi.mock('@clack/prompts', () => ({
+	// what clack gives back when the person presses Ctrl-C
+	CANCEL_SYMBOL: Symbol('clack:cancel'),
 	isCancel: (v: unknown) => typeof v === 'symbol',
 	text: vi.fn(),
 	select: vi.fn(),
@@ -11,16 +13,15 @@ vi.mock('@clack/prompts', () => ({
 	log: { info: vi.fn() }
 }));
 
-// what clack gives back when the person presses Ctrl-C
-const cancel = Symbol('clack:cancel') as never;
-
 describe('clackPrompter', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
 
 	it('trims a typed answer, and gives null on cancel', async () => {
-		vi.mocked(clack.text).mockResolvedValueOnce('  make check  ').mockResolvedValueOnce(cancel);
+		vi.mocked(clack.text)
+			.mockResolvedValueOnce('  make check  ')
+			.mockResolvedValueOnce(clack.CANCEL_SYMBOL);
 		const p = clackPrompter();
 		expect(await p.text('Check', undefined, () => null)).toBe('make check');
 		expect(await p.text('Check', undefined, () => null)).toBeNull();
@@ -43,7 +44,9 @@ describe('clackPrompter', () => {
 	});
 
 	it('picks from a list, and gives null on cancel', async () => {
-		vi.mocked(clack.select).mockResolvedValueOnce('github').mockResolvedValueOnce(cancel);
+		vi.mocked(clack.select)
+			.mockResolvedValueOnce('github')
+			.mockResolvedValueOnce(clack.CANCEL_SYMBOL);
 		const p = clackPrompter();
 		const choices = [{ value: 'github', label: 'github', hint: 'issues' }];
 		expect(await p.select('Tracker', choices, 'github')).toBe('github');
@@ -56,7 +59,9 @@ describe('clackPrompter', () => {
 	});
 
 	it('lets every item of a multi-select be unticked, and gives null on cancel', async () => {
-		vi.mocked(clack.multiselect).mockResolvedValueOnce([]).mockResolvedValueOnce(cancel);
+		vi.mocked(clack.multiselect)
+			.mockResolvedValueOnce([])
+			.mockResolvedValueOnce(clack.CANCEL_SYMBOL);
 		const p = clackPrompter();
 		const choices = [{ value: 'npm test', label: 'npm test' }];
 		expect(await p.multiselect('Commands', choices, ['npm test'])).toEqual([]);
@@ -68,7 +73,9 @@ describe('clackPrompter', () => {
 	});
 
 	it('confirms, and gives null on cancel', async () => {
-		vi.mocked(clack.confirm).mockResolvedValueOnce(false).mockResolvedValueOnce(cancel);
+		vi.mocked(clack.confirm)
+			.mockResolvedValueOnce(false)
+			.mockResolvedValueOnce(clack.CANCEL_SYMBOL);
 		const p = clackPrompter();
 		expect(await p.confirm('Run doctor?', true)).toBe(false);
 		expect(await p.confirm('Run doctor?', true)).toBeNull();

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import {
@@ -60,10 +61,15 @@ describe('refreshPullStates', () => {
 			now: at
 		});
 		expect(read).toBe(true);
-		const file = JSON.parse(readFileSync(measuresPath(root), 'utf8')) as {
-			readAt: string;
-			states: Record<string, { merged: boolean; commits: { message: string }[] }>;
-		};
+		const file = z
+			.object({
+				readAt: z.string(),
+				states: z.record(
+					z.string(),
+					z.object({ merged: z.boolean(), commits: z.array(z.object({ message: z.string() })) })
+				)
+			})
+			.parse(JSON.parse(readFileSync(measuresPath(root), 'utf8')));
 		expect(file.readAt).toBe(at.toISOString());
 		expect(file.states[one.url]?.merged).toBe(true);
 		expect(file.states[one.url]?.commits.map((c) => c.message)).toEqual([

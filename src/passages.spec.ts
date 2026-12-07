@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defined } from './fakes/defined.js';
 import {
 	callField,
 	callText,
@@ -6,8 +7,6 @@ import {
 	loopText,
 	sessionPassages,
 	wordsText,
-	type Loop,
-	type Passage,
 	type ToolCall
 } from './passages.js';
 
@@ -329,7 +328,7 @@ describe('sessionPassages folds', () => {
 		expect(folds).toEqual([
 			{ kind: 'reads', first: 1, last: 5, count: 5, files: 2, searches: 2, commands: 1 }
 		]);
-		expect(foldText(folds[0] as (typeof folds)[number], callsOf(lines)[0] as ToolCall)).toBe(
+		expect(foldText(defined(folds[0], 'fold'), defined(callsOf(lines)[0], 'Tool call'))).toBe(
 			'read 2 files, 2 searches, 1 command'
 		);
 	});
@@ -342,13 +341,13 @@ describe('sessionPassages folds', () => {
 			{ kind: 'reads', first: 1, last: 17, count: 17, files: 14, searches: 3, commands: 0 }
 		]);
 		const [fold] = both.folds;
-		expect(foldText(fold as NonNullable<typeof fold>, both.calls[0] as ToolCall)).toBe(
+		expect(foldText(defined(fold, 'fold'), defined(both.calls[0], 'Tool call'))).toBe(
 			'read 14 files, 3 searches'
 		);
 		const only = sessionPassages(searches, options);
-		expect(
-			foldText(only.folds[0] as NonNullable<(typeof only.folds)[0]>, only.calls[0] as ToolCall)
-		).toBe('3 searches');
+		expect(foldText(defined(only.folds[0], 'fold'), defined(only.calls[0], 'Tool call'))).toBe(
+			'3 searches'
+		);
 	});
 
 	it('folds only a run of two or more, so a lone read keeps its line', () => {
@@ -452,7 +451,7 @@ describe('sessionPassages folds', () => {
 			{ kind: 'repeat', first: 1, last: 3, count: 3 },
 			{ kind: 'repeat', first: 5, last: 6, count: 2 }
 		]);
-		expect(foldText(folds[0] as NonNullable<(typeof folds)[0]>, calls[0] as ToolCall)).toBe(
+		expect(foldText(defined(folds[0], 'fold'), defined(calls[0], 'Tool call'))).toBe(
 			'npm install · ran 3 times, same result'
 		);
 	});
@@ -545,7 +544,7 @@ describe('sessionPassages loops and jumps', () => {
 		];
 		expect(loopsOf(lines)).toEqual([['same-call', 1, 3, 5]]);
 		const { loops, calls } = sessionPassages(lines, options);
-		expect(loopText(loops[0] as Loop, calls[0] as ToolCall)).toBe(
+		expect(loopText(defined(loops[0], 'loop'), defined(calls[0], 'Tool call'))).toBe(
 			'Read src/a.ts · called 3 times with the same input'
 		);
 	});
@@ -577,7 +576,7 @@ describe('sessionPassages loops and jumps', () => {
 		];
 		expect(loopsOf(lines)).toEqual([['edit-back', 1, 5]]);
 		const { loops, calls } = sessionPassages(lines, options);
-		expect(loopText(loops[0] as Loop, calls[0] as ToolCall)).toBe(
+		expect(loopText(defined(loops[0], 'loop'), defined(calls[0], 'Tool call'))).toBe(
 			'src/a.ts · edited back to what it was, 2 edits'
 		);
 	});
@@ -608,7 +607,7 @@ describe('sessionPassages loops and jumps', () => {
 		];
 		expect(loopsOf(lines)).toEqual([['same-error', 1, 4]]);
 		const { loops, calls } = sessionPassages(lines, options);
-		expect(loopText(loops[0] as Loop, calls[0] as ToolCall)).toBe(
+		expect(loopText(defined(loops[0], 'loop'), defined(calls[0], 'Tool call'))).toBe(
 			'npm run build · failed 2 times with the same output'
 		);
 		expect(loopsOf(lines.slice(0, 2))).toEqual([]);
@@ -819,7 +818,7 @@ describe('sessionPassages hides secrets', () => {
 			);
 			const [call] = found.calls;
 			expect(call?.thinking, what).toBe(`It printed ${hidden(what)} there.`);
-			expect(callField(call as ToolCall, 'command'), what).toBe(`echo ${hidden(what)}`);
+			expect(callField(defined(call, 'Tool call'), 'command'), what).toBe(`echo ${hidden(what)}`);
 			expect(call?.target, what).toBe(`echo ${hidden(what)}`);
 			expect(call?.result, what).toBe(`token=${hidden(what)}\nok`);
 			expect(found.passages[1]?.words, what).toBe(`Found ${hidden(what)}.`);
@@ -859,7 +858,7 @@ describe('sessionPassages hides secrets', () => {
 		);
 		const [call] = calls;
 		expect(call?.thinking).toBe(`The token is ${hidden('$MY_SERVICE_TOKEN')}.`);
-		expect(callField(call as ToolCall, 'command')).toBe(
+		expect(callField(defined(call, 'Tool call'), 'command')).toBe(
 			`curl -u me:${hidden('$DB_PASSWORD')} -H "x: ${hidden('$AZURE_DEVOPS_EXT_PAT')}" ${hidden('$api_key')}`
 		);
 		expect(call?.result).toBe(
@@ -915,7 +914,7 @@ describe('callText and wordsText', () => {
 			{ env: { SOME_KEY: 'plain-value-1234' }, check: [] }
 		);
 		const [command] = calls;
-		expect(callText(command as ToolCall, about)).toBe(
+		expect(callText(defined(command, 'Tool call'), about)).toBe(
 			[
 				'Tool call 1 of Session sess-1, Ticket #266 of Feature #261',
 				'command (Bash): npm run build',
@@ -932,7 +931,7 @@ describe('callText and wordsText', () => {
 				'KEY=[secret hidden: $SOME_KEY]'
 			].join('\n')
 		);
-		expect(wordsText(passages[0] as Passage, about)).toBe(
+		expect(wordsText(defined(passages[0], 'Passage'), about)).toBe(
 			"Passage 1 of Session sess-1, Ticket #266 of Feature #261\nThe Coding agent's words\n900 in, 12 out\n\nBuilding."
 		);
 	});
@@ -941,10 +940,13 @@ describe('callText and wordsText', () => {
 		const [call] = callsOf([
 			assistant([tool('a', 'Task', { description: 'Look', prompt: 'Where?' })])
 		]);
-		expect(callText(call as ToolCall, { ...about, ticket: null })).toBe(
+		expect(callText(defined(call, 'Tool call'), { ...about, ticket: null })).toBe(
 			'Tool call 1 of Session sess-1, Feature #261\nsubagent (Task): Look\ndone\n\nPrompt:\nWhere?\n\nAnswer:\nNothing came back.'
 		);
-		const other = callsOf([assistant([tool('b', 'TodoWrite', { todos: [] })])])[0] as ToolCall;
+		const other = defined(
+			callsOf([assistant([tool('b', 'TodoWrite', { todos: [] })])])[0],
+			'Tool call'
+		);
 		expect(callText(other, { session: 'sess-1', feature: null, ticket: null })).toBe(
 			'Tool call 1 of Session sess-1\nTodoWrite\ndone\n\nInput:\n{\n  "todos": []\n}\n\nResult:\nNothing came back.'
 		);

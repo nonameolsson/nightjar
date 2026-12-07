@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { runMcpCommand } from './mcp-command.js';
 
 let root: string;
@@ -20,17 +21,18 @@ describe('nightjar mcp', () => {
 		execFileSync('git', ['init', '-q'], { cwd: root });
 		const stdin = new PassThrough();
 		const stdout = new PassThrough();
-		const lines: Record<string, unknown>[] = [];
+		// a JSON-RPC message as the spec reads it: its id, and the rest kept for toMatchObject
+		const message = z.looseObject({ id: z.number().optional() });
+		const lines: z.infer<typeof message>[] = [];
 		let buffer = '';
 		stdout.on('data', (chunk: Buffer) => {
 			buffer += chunk.toString();
 			const parts = buffer.split('\n');
 			buffer = parts.pop() ?? '';
-			for (const p of parts)
-				if (p.trim() !== '') lines.push(JSON.parse(p) as Record<string, unknown>);
+			for (const p of parts) if (p.trim() !== '') lines.push(message.parse(JSON.parse(p)));
 		});
 		const answered = (id: number) =>
-			new Promise<Record<string, unknown>>((done) => {
+			new Promise<z.infer<typeof message>>((done) => {
 				const look = () => {
 					const found = lines.find((l) => l.id === id);
 					if (found === undefined) setTimeout(look, 5);
@@ -59,7 +61,9 @@ describe('nightjar mcp', () => {
 		expect(await answered(1)).toMatchObject({ result: { serverInfo: { name: 'nightjar' } } });
 		send({ jsonrpc: '2.0', method: 'notifications/initialized' });
 		send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-		const listed = (await answered(2)) as { result: { tools: { name: string }[] } };
+		const listed = z
+			.object({ result: z.object({ tools: z.array(z.object({ name: z.string() })) }) })
+			.parse(await answered(2));
 		expect(listed.result.tools.map((x) => x.name)).toEqual([
 			'status',
 			'case_file',

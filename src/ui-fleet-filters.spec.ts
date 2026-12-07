@@ -93,7 +93,9 @@ const WEB = 'contoso/Fabrikam/web';
 //   api: 21 failed 4 days ago; 22 opened a draft on release/1, 10 minutes ago
 //   web: 31 is in a Slot, begun 5 minutes ago
 function world(): readonly RecordedRepo[] {
-	const [app, api, web] = [repo(), repo(), repo()] as [string, string, string];
+	const app = repo();
+	const api = repo();
+	const web = repo();
 	built(app, '11', 3 * DAY, 'main', { draft: 30 });
 	built(app, '11', 20, 'main', { fault: 5 });
 	built(app, '12', 120, 'main', { handed: 2 });
@@ -311,7 +313,8 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 		value: ''
 	}));
 	const shown = { textContent: '' };
-	const clear = { hidden: true, dataset: { fclear: '' } as Record<string, string> };
+	const cleared: Record<string, string> = { fclear: '' };
+	const clear = { hidden: true, dataset: cleared };
 	let message: ((e: { data: string }) => void) | undefined;
 	const panels: {
 		dataset: Record<string, string>;
