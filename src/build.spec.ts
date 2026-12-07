@@ -23,6 +23,7 @@ import {
 	handedOver,
 	letGo,
 	LIMITS,
+	limitsOf,
 	payOwedWrites,
 	pullFixLimits,
 	type Deps,
@@ -8545,7 +8546,7 @@ describe('a request for changes under --watch', () => {
 	const roomy = (world: World) => setup(world, { limits: { ...LIMITS, dailyUsd: 1000 } });
 
 	// Feature 1 built into a draft pull request, which leaves it with no Signal; every run after shares the seams, so Session ids never repeat
-	async function opened(world: World) {
+	async function opened(world: World, feedbackRounds?: number) {
 		const d = deps(world);
 		const s = roomy(world);
 		await buildFeature(d, s, '1');
@@ -8555,7 +8556,11 @@ describe('a request for changes under --watch', () => {
 		// a run of the queue: --watch stops on its first idle tick, --once after one piece of work
 		const run = async (once = false) => {
 			const stop = new AbortController();
-			const pass = feedbackPass(world.host, (f, asked) => buildFeature(d, s, f.id, { asked }));
+			const pass = feedbackPass(
+				world.host,
+				(f, asked) => buildFeature(d, s, f.id, { asked }),
+				feedbackRounds
+			);
 			const q: QueueDeps = {
 				tracker: world.tracker,
 				person: 'ann',
@@ -8695,6 +8700,20 @@ describe('a request for changes under --watch', () => {
 		const last = rounds(world).at(-1);
 		expect(last?.feedback.map((f) => f.id)).toEqual([sixth]);
 		expect(newest(world)).not.toContain('Factory-Feedback-Asked');
+	});
+
+	it("stops at the limit factory.json's limits.feedbackRounds sets", async () => {
+		const world = makeWorld();
+		const { pull, run } = await opened(world, 2);
+		for (let n = 1; n <= 3; n += 1) {
+			ask(world, pull);
+			expect(await run(true)).toBe(0);
+		}
+		expect(rounds(world)).toHaveLength(2);
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(world.tracker.said('1').some((c) => c.includes('2 automatic Feedback rounds'))).toBe(
+			true
+		);
 	});
 
 	it('counts only the rounds a request for changes started, not those a Go started', async () => {
@@ -10695,6 +10714,22 @@ describe('Quick rounds', () => {
 		expect(world.trees.messages(tree()).join('\n')).toContain('Built #2\n\nfixed');
 	});
 
+	it("runs as many Quick rounds as factory.json's limits.quickRounds allows, then the check", async () => {
+		const world = makeWorld();
+		world.quickOk = [false, false, false];
+		const run = ran(world);
+		const s = quickSetup(world);
+		await buildFeature(run.deps, { ...s, limits: { ...s.limits, quickRounds: 1 } }, '1');
+
+		// Ticket 2's quick command stays red after its one Quick round, so its check runs anyway; Ticket 3 gets its own
+		expect(run.order.slice(0, 3)).toEqual(['quick', 'quick', 'check']);
+		expect(quickRounds(world).map((f) => f.round)).toEqual([1, 1]);
+		expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
+			{ round: 1, rounds: 1, ticket: '2' },
+			{ round: 1, rounds: 1, ticket: '3' }
+		]);
+	});
+
 	it('runs the check after 2 red Quick rounds, and a red check gets every fix round, its first report led by the last quick output', async () => {
 		const world = makeWorld();
 		world.quickOk = [false, false, false];
@@ -11895,5 +11930,34 @@ describe('the tests and check files no Ticket asked to change', () => {
 		await buildFeature(deps(world), setup(world), '1');
 		expect(bodyOf(world)).toContain('## Built');
 		expect(bodyOf(world)).not.toContain(HEADING);
+	});
+});
+
+describe('limitsOf', () => {
+	it('keeps every default when factory.json names no limits', () => {
+		expect(limitsOf(null)).toEqual(LIMITS);
+		expect(limitsOf({}, 20)).toEqual({ ...LIMITS, dailyUsd: 20 });
+	});
+
+	it("takes each limit factory.json names, and the person's own daily limit", () => {
+		const got = limitsOf(
+			{
+				limits: { ticketUsd: 25, fixRounds: 5, questionRounds: 0, feedbackRounds: 2 },
+				review: { usd: 4, minutes: 15 },
+				pullChecks: { fixUsd: 7 }
+			},
+			80
+		);
+		expect(got).toEqual({
+			...LIMITS,
+			ticketUsd: 25,
+			fixRounds: 5,
+			questionRounds: 0,
+			feedbackRounds: 2,
+			reviewUsd: 4,
+			reviewMinutes: 15,
+			pullFixUsd: 7,
+			dailyUsd: 80
+		});
 	});
 });

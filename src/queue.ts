@@ -234,6 +234,8 @@ export interface FeedbackPass {
 		say: Say,
 		portEnv?: PortEnv
 	) => Promise<FeatureOutcome>;
+	// how many automatic Feedback rounds `open` may get, from its repo's factory.json (limits.feedbackRounds); AUTOMATIC_ROUNDS when left out
+	readonly rounds?: (open: OpenPull) => number;
 }
 
 // Nightjar's open pull requests, or null when the Code host cannot list them or cannot answer their feedback.
@@ -248,10 +250,11 @@ function openPullsOf(codeHost: CodeHost): FeedbackPass['pulls'] | null {
 // The pass, or null when the Code host cannot list Nightjar's open pull requests or answer their feedback.
 export function feedbackPass(
 	codeHost: CodeHost,
-	answer: FeedbackPass['answer']
+	answer: FeedbackPass['answer'],
+	rounds: number = AUTOMATIC_ROUNDS
 ): FeedbackPass | null {
 	const pulls = openPullsOf(codeHost);
-	return pulls === null ? null : { pulls, answer };
+	return pulls === null ? null : { pulls, answer, rounds: () => rounds };
 }
 
 // A revisit pass: the Code host's open drafts on Nightjar's branches, and one fix of a draft it takes.
@@ -910,13 +913,16 @@ interface AskedFeature {
 	readonly signals: readonly Signal[];
 	// the Feedback rounds a request for changes started on the pull request, counted from its branch's trailers
 	readonly rounds: number;
+	// the most it may get, from its repo's factory.json
+	readonly limit: number;
 }
 
 // The Features a trusted request for changes may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
 async function askedFeatures(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'feedback'>,
 	pulls: readonly OpenPull[]
 ): Promise<AskedFeature[]> {
+	const limitOf = deps.feedback?.rounds ?? (() => AUTOMATIC_ROUNDS);
 	const found: AskedFeature[] = [];
 	for (const open of [...pulls].sort((a, b) => a.pull.id - b.pull.id)) {
 		const request = newRequest(open);
@@ -931,7 +937,7 @@ async function askedFeatures(
 			// the build works on the branch the title names, so a pull request on another is not the one it would answer
 			if (branchFor(id, title) !== open.branch) continue;
 			const rounds = feedbackHistory(open.commits).automatic;
-			found.push({ feature: { id, title }, open, request, signals, rounds });
+			found.push({ feature: { id, title }, open, request, signals, rounds, limit: limitOf(open) });
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${id} of ${open.pull.url}: ${why(fault)}`);
@@ -940,11 +946,12 @@ async function askedFeatures(
 	return found;
 }
 
-const atLimit = (a: AskedFeature) => a.rounds >= AUTOMATIC_ROUNDS;
+const atLimit = (a: AskedFeature) => a.rounds >= a.limit;
 
 const askedKey = (a: AskedFeature) => `${String(a.open.pull.id)} ${a.request.id}`;
 
-const limitWhy = `its pull request has had its ${String(AUTOMATIC_ROUNDS)} automatic Feedback rounds`;
+const limitWhy = (a: AskedFeature) =>
+	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
 // A request for changes past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
 async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
@@ -952,7 +959,8 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	const { author } = a.request;
 	const { url } = a.open.pull;
 	if (a.signals.includes('human')) return;
-	deps.say(`#${id}: ${author} asked for changes on ${url}, and ${limitWhy}; handed to a person`);
+	const because = limitWhy(a);
+	deps.say(`#${id}: ${author} asked for changes on ${url}, and ${because}; handed to a person`);
 	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
 	try {
 		await deps.tracker.addSignal(id, 'human');
@@ -961,7 +969,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		await askAPerson(deps, feature, {
 			ask: {
 				sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-				cause: `${limitWhy.charAt(0).toUpperCase()}${limitWhy.slice(1)}, and only a Go starts another.`,
+				cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
 				pull: { url },
 				next
 			},
@@ -1633,7 +1641,7 @@ export async function dryRun(
 		if (!atLimit(a)) {
 			deps.say(`would answer feedback on #${id} ${title}, on ${a.open.pull.url}`);
 		} else if (!a.signals.includes('human')) {
-			deps.say(`would hand #${id} ${title} to a person: ${limitWhy}`);
+			deps.say(`would hand #${id} ${title} to a person: ${limitWhy(a)}`);
 		}
 	}
 	for (const { draft, feature, title } of resolving) {

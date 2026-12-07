@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import type { Args } from './args.js';
-import { LIMITS } from './build.js';
+import { limitsOf } from './build.js';
 import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
@@ -401,7 +401,7 @@ export async function runExploreCommand(args: Args, ready: Ready): Promise<numbe
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			defaults: { model: config.model, effort: config.effort },
-			limits: LIMITS,
+			limits: limitsOf(config),
 			signal: stop.signal
 		},
 		(req) => runSession(req)

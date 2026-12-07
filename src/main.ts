@@ -5,11 +5,10 @@ import { homedir } from 'node:os';
 import { parseArgs, platformProblem, USAGE, type Args } from './args.js';
 import {
 	buildFeature,
-	conflictFixLimits,
 	fixConflicts,
 	fixPullChecks,
 	LIMITS,
-	pullFixLimits,
+	limitsOf,
 	type Asked,
 	type Deps,
 	type FeatureOutcome,
@@ -32,6 +31,7 @@ import { runMcpCommand } from './mcp-command.js';
 import { runSweepCommand } from './sweep.js';
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
+import type { OpenPull } from './code-host.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, noteFor } from './logbook.js';
 import { fileLoginPauses, loginPausePath } from './login-pause.js';
@@ -387,12 +387,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				: {}),
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
-			limits: {
-				...LIMITS,
-				dailyUsd: ready.person.dailyUsd,
-				...pullFixLimits(own.pullChecks),
-				...conflictFixLimits(own.conflicts)
-			},
+			limits: limitsOf(own, ready.person.dailyUsd),
 			signal: stop.signal
 		};
 		const deps: Deps = {
@@ -554,19 +549,29 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 	};
 	const answer: FeedbackPass['answer'] = (feature, asked, say, portEnv) =>
 		build(feature, say, portEnv, { asked });
-	const homeFeedback = feedbackPass(adapters.codeHost, answer);
-	// with many repos, the open pull requests of each one whose Code host answers feedback
+	const homeFeedback = feedbackPass(
+		adapters.codeHost,
+		answer,
+		repos.home.setup.limits.feedbackRounds
+	);
+	// with many repos, the open pull requests of each one whose Code host answers feedback, each with its own repo's limit on Feedback rounds
+	const roundsOf = new WeakMap<OpenPull, number>();
 	const feedback: FeedbackPass | null = spans
 		? {
 				pulls: async () => {
 					const all = [];
 					for (const work of await repos.known()) {
 						const pass = feedbackPass(work.codeHost, answer);
-						if (pass !== null) all.push(...(await pass.pulls()));
+						if (pass === null) continue;
+						for (const open of await pass.pulls()) {
+							roundsOf.set(open, work.setup.limits.feedbackRounds);
+							all.push(open);
+						}
 					}
 					return all;
 				},
-				answer
+				answer,
+				rounds: (open) => roundsOf.get(open) ?? repos.home.setup.limits.feedbackRounds
 			}
 		: homeFeedback;
 	// the page's Give the Go wakes the Queue's poll sleep (docs/adr/0021)
