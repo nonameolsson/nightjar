@@ -35,6 +35,7 @@ with more than one line goes in through a heredoc into `-F body=@-`.
   `gh api -X POST repos/{owner}/{repo}/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`.
   Read them with `gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by`.
   A ticket is unblocked when every blocker is closed.
+  Nightjar reads only a Ticket's blockers: a Feature blocked by another Feature still builds at once. To make a Feature wait on another, block the Ticket that needs that work.
 - **Comment on an issue**: `gh api -X POST repos/{owner}/{repo}/issues/<n>/comments -F body=@-`.
 - **Apply / remove labels**: `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=<label>'`;
   remove one with `gh api -X DELETE repos/{owner}/{repo}/issues/<n>/labels/<label>`.

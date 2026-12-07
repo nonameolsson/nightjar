@@ -39,7 +39,7 @@ The order a Feature's Tickets are built in: their blocking links, then the Featu
 _Avoid_: dependency graph, queue
 
 **Blocking Feature**:
-Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature that blocks it directly. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges.
+Another Feature that one of this Feature's Tickets waits on: the Feature that owns an open Ticket blocking it, or a Feature the Ticket itself is blocked by. The waiting Ticket is built once that Ticket closes, or that Feature does, which is when its pull request merges. Only a Ticket's blocking links are read: a link on the Feature itself blocks nothing, bar a Lone issue's, which is its own Ticket.
 _Avoid_: dependency, upstream Feature, parent Feature, prerequisite
 
 **Queue**:
@@ -71,7 +71,7 @@ _Avoid_: trigger, automation, integration, hook, feed
 ### Steering
 
 **Signal**:
-One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to steer a build: the Go, ready, working, needs info, needs a person. Each Tracker shows a Signal in its own way (a label, a tag), under a name the repo configures, and never as a tracker state. Ready belongs to a Ticket: on a Feature, a Lone issue too, it means nothing, and Nightjar treats it as absent.
+One of a fixed set of marks a person or Nightjar puts on a Feature or Ticket to steer a build: the Go, ready, working, needs info, needs a person, explore (six in all). Each Tracker shows a Signal in its own way (a label, a tag), under a name the repo configures, and never as a tracker state. Ready belongs to a Ticket: on a Feature, a Lone issue too, it means nothing, and Nightjar treats it as absent.
 _Avoid_: label, tag, status (when the generic mark is meant)
 
 **Nightjar mark**:
@@ -81,6 +81,14 @@ _Avoid_: Hallmark, factory label, managed label, Signal (for this mark)
 **Go**:
 The Signal by which a person tells Nightjar to build a Feature assigned to them. Its own mark, never shared with a triage role. Nightjar gives it in one place only: a Source with `"go": true` gives it to each Feature it makes, in the name of the trusted owner whose commit put that Source in `factory.json` (docs/adr/0003).
 _Avoid_: ready-for-agent (on a Feature), start, trigger
+
+**Explore**:
+The Signal by which a person tells Nightjar to investigate an open issue assigned to them, Feature or not, instead of building it. `factory-explore` by default. Its own mark, never shared with another Signal or a triage role. It starts an Exploration under the same claim as the Go: the issue is assigned to the machine's person and carries the Signal (docs/adr/0033).
+_Avoid_: investigate label, agent:explore
+
+**Exploration**:
+One sandboxed Session that investigates an issue and posts its findings as one comment: the cause, how to reproduce it, the probable fix and its side effects. Nothing is committed and no pull request opens.
+_Avoid_: investigation, spike
 
 **Hand back**:
 What a build does when it puts needs info or needs a person on a Feature and stops. The Build is then Handed back. The person's press in the Fleet that does the same is **Take over**: it puts needs a person on a Build's Feature, so it waits on the person as a Hand back does. Stop does the same once it has ended the Build's Session. The Fleet's **Give the Go** is the opposite press: it puts the Go (and takes off needs info and needs a person) so the Feature builds again.
@@ -150,6 +158,14 @@ _Avoid_: pipeline, progress bar, timeline, stepper
 One Workflow's drawing on its own page of `nightjar ui` (`/workflows/<name>`, opened from the Workflows page's ledger at `/workflows`): the fixed build loop in the order a build reaches it (Preflight, the Tickets, the Steps at their points, the Feedback round, the Review and its rounds, the draft pull request, then the Conflict fix, the Pull-check fix and Publish), with brackets that carry the Steps bar's stage names, and where a person comes in (the Go, a standing Go from a Source, a trusted request for changes at the Feedback round) and where the build hands the Feature back (needs info, needs a person), each exit with its causes. One per Workflow in the checkout's `factory.json`, the `defaultWorkflow` marked, and a "No Workflow" map when no `defaultWorkflow` is set. It shows what a build will do, never how one went.
 _Avoid_: pipeline, flowchart, diagram, catalog, timeline, build plan
 
+**Measures**:
+The view of `nightjar ui` that says how well the factory worked over the last 7, 30 or 90 days, each figure beside the same number of days before: what was lost or reworked first, then the merged pull requests, Autonomy, what a pull request cost and how long it took, where the money went, and how the Builds from the Go flowed. It reads `.factory/`, asks the Code host only which pull requests merged and whose commits they hold, and changes nothing. The Overview keeps one line of it.
+_Avoid_: metrics, stats, analytics, dashboard, insights
+
+**Autonomy**:
+The share of a period's merged pull requests whose commits are all Nightjar's. A commit is Nightjar's when its message carries a `Factory-` trailer, as every commit Nightjar makes does, so a merged pull request with even one commit a person added counts against it. It is read from the Code host, so it shows only where the Code host can say which pull requests merged.
+_Avoid_: automation rate, hands-off rate, success rate, merge rate
+
 ### Where things are
 
 **Tracker**:
@@ -165,7 +181,7 @@ A Tracker's or Code host's refusal to answer any more requests until a time it n
 _Avoid_: throttle, quota error, API limit
 
 **Pause**:
-The run taking no new work until a time, on the day's spend, the plan's usage limit or a Rate limit. The Features it was building keep the Go and their branches.
+The run taking no new work until a time, on the day's spend, the plan's usage limit, a Rate limit, a key that would bill per token, or a Claude login that failed to authenticate. The Features it was building keep the Go and their branches. No wait mends a login that failed, so `--watch` ends on that one instead of waiting.
 _Avoid_: hold, suspend, wait, throttle
 
 **Check**:
@@ -221,7 +237,7 @@ The Session, before a Feature's first Ticket is built, that reads the Feature, i
 _Avoid_: pre-check, feasibility check, triage, gate
 
 **Review**:
-What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). Nightjar, not a Session, gives the verdict: approve exactly when both axes finished and found no issue, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
+What reads the Feature's whole diff after the last Ticket and the Steps, on two axes at once: **Standards** and **Spec**, each a Session of its own that starts fresh, with its own cap and retry, so neither colours the other. Each axis lists the issues it found, each naming its axis and whether it is a Session's to fix (`agent`) or a person's to settle (`person`, a decision or a trade-off). The Spec axis also answers each acceptance criterion of each Ticket (met, not met, or unverified), shown as a checklist. Nightjar, not a Session, gives the verdict: approve exactly when both axes finished, found no issue and left no criterion not met, else changes; a skipped Standards axis holds nothing back. The pull request shows the two axes side by side. It is on unless the repo switches it off. Its findings are never Feedback.
 _Avoid_: self-review, AI review, code review (when Nightjar's own is meant)
 
 **Standards**:

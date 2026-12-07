@@ -171,6 +171,25 @@ describe('nightjar FEATURE', () => {
 		expect(pull).not.toContain('\u001b');
 	});
 
+	it('pauses on a Session whose login has expired, changing no Signal and saying how to sign in again', () => {
+		const { root, nightjar, calls } = world();
+		const run = nightjar(['1'], { FAKE_CLAUDE_EXPIRED: '1' });
+		expect(run.stdout + run.stderr).toContain('claude auth login');
+		expect(run.stdout + run.stderr).not.toContain('ended with success');
+		// the claim and the Go come off as the build starts, and the pause puts the Go back; no other label moves
+		const labels = calls()
+			.split('\n')
+			.filter((l) => /-X (POST|DELETE) repos\/o\/r\/issues\/\d+\/labels/.test(l));
+		expect(labels.filter((l) => !/agent-working|factory-go/.test(l))).toEqual([]);
+		expect(labels.filter((l) => l.includes('factory-go')).at(-1)).toBe(
+			'api -X POST repos/o/r/issues/1/labels -f labels[]=factory-go'
+		);
+		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8');
+		expect(logbook).toContain('claude auth login');
+		expect(logbook).not.toContain('needs-info');
+		expect(logbook).not.toContain('ended with success');
+	});
+
 	it('hands the Feature back, claim off and reason said, when a step fails', () => {
 		const { root, nightjar, calls } = world();
 		const run = nightjar(['1'], { FAKE_GH_FAIL_TICKETS: '1' });

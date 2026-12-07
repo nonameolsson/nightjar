@@ -35,7 +35,8 @@ const MINE: SignalNames = {
 	ready: 'queued',
 	working: 'bot-busy',
 	needsInfo: 'bot-asks',
-	human: 'over-to-you'
+	human: 'over-to-you',
+	explore: 'dig-in'
 };
 
 describe('GitHubTracker', () => {
@@ -439,6 +440,20 @@ describe('GitHubTracker', () => {
 			]);
 		});
 
+		it('reads a Signal from a label that differs from its configured name only in case', async () => {
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/issues/1', ok(rawIssue(1, { sub_issues_summary: { total: 1 } }))),
+				on(
+					'GET',
+					'repos/o/r/issues/1/sub_issues',
+					ok([rawIssue(2, { labels: [{ name: 'Ship-It' }, { name: 'QUEUED' }] })])
+				),
+				on('GET', 'repos/o/r/issues/2/dependencies/blocked_by', ok([]))
+			);
+			const found = await tracker(gh, MINE).tickets('1');
+			expect(found.map((t) => t.signals)).toEqual([['go', 'ready']]);
+		});
+
 		it('adds and removes a Signal under its configured name', async () => {
 			const { gh, calls } = fakeGh(on('POST', 'repos/o/r/issues/7/labels', ok([])));
 			const t = tracker(gh, MINE);
@@ -606,5 +621,155 @@ describe('GitHubTracker', () => {
 				GitHubFailure
 			);
 		});
+	});
+});
+
+describe('GitHubTracker explorations', () => {
+	const explore = (number: number, over: Record<string, unknown> = {}) =>
+		rawIssue(number, {
+			labels: [{ name: DEFAULT_SIGNAL_NAMES.explore }],
+			created_at: `2026-10-30T0${String(number)}:00:00Z`,
+			...over
+		});
+
+	it('asks for the open issues assigned to the person that carry the explore Signal, oldest first', async () => {
+		const { gh, calls } = fakeGh(on('GET', 'repos/o/r/issues', ok([explore(1)])));
+		await tracker(gh).explorations('ann');
+		expect(Object.fromEntries(calls[0]?.query ?? [])).toMatchObject({
+			assignee: 'ann',
+			labels: DEFAULT_SIGNAL_NAMES.explore,
+			state: 'open',
+			sort: 'created',
+			direction: 'asc'
+		});
+	});
+
+	it('asks for the label factory.json names for the Signal', async () => {
+		const { gh, calls } = fakeGh(on('GET', 'repos/o/r/issues', ok([])));
+		await tracker(gh, MINE).explorations('ann');
+		expect(Object.fromEntries(calls[0]?.query ?? [])).toMatchObject({ labels: 'dig-in' });
+	});
+
+	it('gives each its id, title and creation time, leaving out a pull request and an issue that carries the working Signal', async () => {
+		const { gh } = fakeGh(
+			on(
+				'GET',
+				'repos/o/r/issues',
+				ok([
+					explore(1),
+					explore(2, { pull_request: {} }),
+					explore(3, {
+						labels: [{ name: DEFAULT_SIGNAL_NAMES.explore }, { name: DEFAULT_SIGNAL_NAMES.working }]
+					}),
+					// a Feature is explored as any issue is, and a lone issue or a Ticket
+					explore(4, { sub_issues_summary: { total: 2 } }),
+					explore(5, { parent_issue_url: 'https://api.github.com/repos/o/r/issues/4' })
+				])
+			)
+		);
+		expect(await tracker(gh).explorations('ann')).toEqual([
+			{ id: '1', title: 'Issue 1', createdAt: '2026-10-30T01:00:00Z' },
+			{ id: '4', title: 'Issue 4', createdAt: '2026-10-30T04:00:00Z' },
+			{ id: '5', title: 'Issue 5', createdAt: '2026-10-30T05:00:00Z' }
+		]);
+	});
+
+	it('puts the oldest first whatever order GitHub answered in', async () => {
+		const { gh } = fakeGh(on('GET', 'repos/o/r/issues', ok([explore(3), explore(1), explore(2)])));
+		expect((await tracker(gh).explorations('ann')).map((e) => e.id)).toEqual(['1', '2', '3']);
+	});
+
+	it('fails when GitHub does not answer', async () => {
+		const { gh } = fakeGh(on('GET', 'repos/o/r/issues', failed('HTTP 502')));
+		await expect(tracker(gh).explorations('ann')).rejects.toThrow(GitHubFailure);
+	});
+});
+
+describe('GitHubTracker referenced', () => {
+	// issue 1 is the subject, with the body given; issues 2 to 7 follow, with the bodies `bodyOf` gives
+	function world(subject: string, bodyOf: (n: number) => string = (n) => `Body ${String(n)}`) {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.grant('ann', 'write');
+		github.issue({ title: 'Subject', body: subject, state: 'open', labels: [], assignees: [] });
+		for (let n = 2; n <= 7; n += 1) {
+			github.issue({
+				title: `Issue ${String(n)}`,
+				body: bodyOf(n),
+				state: 'open',
+				labels: [],
+				assignees: []
+			});
+		}
+		const t = new GitHubTracker('o/r', github.gh, DEFAULT_SIGNAL_NAMES);
+		// the issues gh was asked to read, by number
+		const read = () =>
+			github.calls
+				.map((c) => /^repos\/o\/r\/issues\/(\d+)$/.exec(c.path)?.[1])
+				.filter((n): n is string => n !== undefined);
+		return { github, tracker: t, read };
+	}
+
+	it('reads each issue the body names, as #N, owner/repo#N or a link of this repo, and no other repo', async () => {
+		const { tracker: t } = world(
+			'See #2, o/r#3, https://github.com/o/r/issues/4 and other/repo#5 or https://github.com/other/repo/issues/6.'
+		);
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['2', '3', '4']);
+	});
+
+	it('gives each its title, body and every comment, trusted or not', async () => {
+		const { github, tracker: t } = world('See #2.');
+		github.say(2, 'ann', 'First.');
+		github.say(2, 'stranger', 'Second.');
+		const [got] = await t.referenced('1', 5);
+		expect([got?.id, got?.title, got?.body]).toEqual(['2', 'Issue 2', 'Body 2']);
+		expect(got?.comments.map((c) => [c.author, c.body, c.trusted])).toEqual([
+			['ann', 'First.', true],
+			['stranger', 'Second.', false]
+		]);
+	});
+
+	it('takes the body first and then the comments oldest first, and leaves out the subject itself', async () => {
+		const { github, tracker: t } = world('Mentions #1, then #4.');
+		github.say(1, 'bob', 'Also #3 and #4 again.');
+		github.say(1, 'bob', 'And #2.');
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['4', '3', '2']);
+	});
+
+	it('reads at most as many as asked for, and no more', async () => {
+		const { tracker: t, read } = world('See #2 #3 #4 #5 #6 #7.');
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['2', '3', '4', '5', '6']);
+		// the subject, then the five
+		expect(read()).toEqual(['1', '2', '3', '4', '5', '6']);
+	});
+
+	it('follows no reference of what it reads, in a body or a comment', async () => {
+		const { github, tracker: t, read } = world('See #2.', (n) => (n === 2 ? 'Caused by #3.' : ''));
+		github.say(2, 'ann', 'Also #4.');
+		expect((await t.referenced('1', 5)).map((r) => r.id)).toEqual(['2']);
+		expect(read()).toEqual(['1', '2']);
+	});
+
+	it('skips a reference GitHub does not answer for, and reads the next in its place', async () => {
+		const { tracker: t } = world('See #99, #2 and #3.');
+		expect((await t.referenced('1', 2)).map((r) => r.id)).toEqual(['2', '3']);
+	});
+
+	it('gives nothing for an issue that refers to nothing', async () => {
+		const { tracker: t } = world('Nothing to see.');
+		expect(await t.referenced('1', 5)).toEqual([]);
+	});
+
+	it('tries only a few unreadable references for each one asked for', async () => {
+		const missing = Array.from({ length: 30 }, (_, i) => `#${String(100 + i)}`).join(' ');
+		const { tracker: t, read } = world(`${missing} #2`);
+		expect(await t.referenced('1', 2)).toEqual([]);
+		// the subject, then 2 * 4 tries
+		expect(read()).toHaveLength(1 + 8);
+	});
+
+	it('fails when the subject itself cannot be read', async () => {
+		const { tracker: t } = world('See #2.');
+		await expect(t.referenced('77', 5)).rejects.toThrow(GitHubFailure);
+		await expect(t.referenced('PROJ-1', 5)).rejects.toThrow(GitHubFailure);
 	});
 });

@@ -14,5 +14,6 @@
 		"verbatimModuleSyntax": true,
 		"noEmit": true
 	},
-	"include": ["src", "scripts", "*.config.ts", "*.config.js"]
+	"include": ["src", "scripts", "*.config.ts", "*.config.js"],
+	"exclude": ["src/browser"]
 }

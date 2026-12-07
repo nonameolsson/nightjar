@@ -92,6 +92,63 @@ describe('settle', () => {
 		});
 	});
 
+	it('names what an error result says, not its subtype, when Claude Code sends is_error with success', () => {
+		const refused = result({
+			is_error: true,
+			subtype: 'success',
+			result: '  API Error: 400 {"type":"error","error":{"message":"prompt is too long"}}\n'
+		});
+		expect(settle(refused, false)).toEqual({
+			kind: 'stopped',
+			costUsd: 1.25,
+			why: 'it ended with an error: API Error: 400 {"type":"error","error":{"message":"prompt is too long"}}',
+			failure: 'lasting'
+		});
+	});
+
+	it('hides credentials in an error result, and cuts a long one', () => {
+		const said = result({
+			is_error: true,
+			subtype: 'success',
+			result: `Invalid API key sk-ant-api03-${'a'.repeat(40)} with Authorization: Bearer abcdefghijklmnop ${'x'.repeat(300)}`
+		});
+		const why = (settle(said, false) as { why: string }).why;
+		expect(why).toMatch(
+			/^it ended with an error: Invalid API key \[hidden\] with Authorization: Bearer \[hidden\] x+…$/
+		);
+		expect(why).not.toContain('sk-ant');
+		expect(why.length).toBeLessThan(260);
+	});
+
+	it('falls back to the subtype for an error result with no text, but never to success', () => {
+		for (const text of [undefined, '', '   ']) {
+			expect(
+				settle(result({ is_error: true, subtype: 'success', result: text }), false)
+			).toMatchObject({
+				kind: 'stopped',
+				why: 'it ended with an error and gave no reason',
+				failure: 'lasting'
+			});
+			expect(
+				settle(result({ is_error: true, subtype: 'error_during_execution', result: text }), false)
+			).toMatchObject({ why: 'it ended with error_during_execution' });
+		}
+	});
+
+	it('counts an error result that names an overload or the network as a passing fault', () => {
+		for (const text of [
+			'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+			'API Error: Connection error. (fetch failed)'
+		]) {
+			expect(
+				settle(result({ is_error: true, subtype: 'success', result: text }), false)
+			).toMatchObject({
+				why: `it ended with an error: ${text}`,
+				failure: 'passing'
+			});
+		}
+	});
+
 	it('gives no models for a result without modelUsage, or with one it cannot read', () => {
 		const unreadable = [undefined, {}, 'none', { 'model-a': 'x' }];
 		for (const modelUsage of unreadable) {
@@ -166,6 +223,38 @@ describe('settle', () => {
 		expect(
 			settle({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } }, false)
 		).toBeNull();
+	});
+
+	it('settles as signed out on an answer the API refused for its login', () => {
+		const refused = {
+			type: 'assistant',
+			error: 'authentication_failed',
+			message: { content: [{ type: 'text', text: 'Failed to authenticate. API Error: 401' }] }
+		};
+		expect(settle(refused, false)).toEqual({ kind: 'signed-out' });
+		expect(settle({ type: 'assistant', message: { content: [] } }, false)).toBeNull();
+		// a retry of a refused call may yet go through
+		expect(
+			settle({ type: 'system', subtype: 'api_retry', error: 'authentication_failed' }, false)
+		).toBeNull();
+	});
+
+	it('settles as signed out on a result that failed to authenticate', () => {
+		const structured = result({
+			is_error: true,
+			api_error_status: 401,
+			api_error_type: 'authentication_error',
+			result: 'Failed to authenticate. API Error: 401 OAuth access token is invalid.',
+			total_cost_usd: 0
+		});
+		expect(settle(structured, false)).toEqual({ kind: 'signed-out' });
+		// a result with only the text says so in its first words
+		const text = result({
+			is_error: true,
+			result: 'Failed to authenticate: this login reached its time limit and cannot be renewed.',
+			total_cost_usd: 0
+		});
+		expect(settle(text, false)).toEqual({ kind: 'signed-out' });
 	});
 
 	it('names the stop of a result that is an error, or that has no structured output', () => {
@@ -314,6 +403,40 @@ describe('runSession', () => {
 		chmodSync(path, 0o755);
 		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
 		expect(got).toMatchObject({ kind: 'stopped', failure: 'passing' });
+	});
+
+	it('settles as signed out when claude says on stderr that it failed to authenticate', async () => {
+		const path = join(dir, 'claude');
+		const line = JSON.stringify(result({ is_error: true, total_cost_usd: 0 }));
+		writeFileSync(
+			path,
+			`#!/bin/sh\necho 'Failed to authenticate: this login reached its time limit and cannot be renewed.' >&2\necho '${line}'\n`
+		);
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got).toEqual({ kind: 'signed-out', sessionId: '11111111-2222-4333-8444-555555555555' });
+	});
+
+	it('keeps the reason of a result that named one, whatever stderr says of the login', async () => {
+		const path = join(dir, 'claude');
+		const line = JSON.stringify(
+			result({ is_error: true, subtype: 'error_max_turns', total_cost_usd: 1.2 })
+		);
+		writeFileSync(
+			path,
+			`#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\necho '${line}'\n`
+		);
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got).toMatchObject({ kind: 'stopped', why: 'it ended with error_max_turns' });
+	});
+
+	it('settles as signed out when claude exits with no result after failing to authenticate', async () => {
+		const path = join(dir, 'claude');
+		writeFileSync(path, "#!/bin/sh\necho 'Failed to authenticate. API Error: 401' >&2\nexit 1\n");
+		chmodSync(path, 0o755);
+		const got = await runSession(request({ cwd: dir, log: join(dir, 'run.jsonl') }), path);
+		expect(got.kind).toBe('signed-out');
 	});
 
 	it('calls a claude that cannot start a passing failure', async () => {

@@ -3,7 +3,7 @@ import type { BaseFailures } from './base-run.js';
 import type { CheckResult } from './check.js';
 import {
 	envOf,
-	resetOf,
+	pauseFacts,
 	type CodingAgent,
 	type Ended,
 	type Fixing,
@@ -438,7 +438,7 @@ export class WorkflowRun {
 				case 'paused':
 					await tree.revert(before);
 					log({ ...entry, outcome: `${label}: paused: ${got.why}` });
-					return { kind: 'paused', why: got.why, ...resetOf(got) };
+					return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 				case 'failed':
 					log({ ...entry, outcome: `${label}: failed: ${got.why}`, failure: got.failure });
 					return giveUp(got.why);

@@ -278,6 +278,7 @@ const CHILD = 'System.LinkTypes.Hierarchy-Forward';
 const PARENT = 'System.LinkTypes.Hierarchy-Reverse';
 const SUCCESSOR = 'System.LinkTypes.Dependency-Forward';
 const PREDECESSOR = 'System.LinkTypes.Dependency-Reverse';
+const RELATED = 'System.LinkTypes.Related';
 
 const json = (status: number, body?: unknown): AzureDevOpsReply => ({
 	status,
@@ -302,6 +303,8 @@ export class FakeAzureDevOps {
 	private changeClock = Date.UTC(2026, 10, 1, 9, 0);
 	// every call it answered, in order
 	readonly asked: Asked[] = [];
+	// the batch read answers in id order, not the order asked: the API does not promise the order asked
+	replyById = false;
 	private readonly faults: { match: RegExp; status: number }[] = [];
 	private readonly repositories = new Map<string, Repository>();
 	private readonly pulls: FakePullRequest[] = [];
@@ -424,6 +427,12 @@ export class FakeAzureDevOps {
 	precede(predecessor: number, successor: number): void {
 		this.link(predecessor, SUCCESSOR, successor);
 		this.link(successor, PREDECESSOR, predecessor);
+	}
+
+	// Relates two work items to each other, as a person does with a Related link.
+	relate(a: number, b: number): void {
+		this.link(a, RELATED, b);
+		this.link(b, RELATED, a);
 	}
 
 	say(id: number, author: string, text: string, { html = false } = {}): void {
@@ -1563,7 +1572,7 @@ export class FakeAzureDevOps {
 		if (ids.length === 0 || ids.length > 200)
 			throw fault(`ids takes 1 to 200 ids, not ${String(ids.length)}`);
 		const value = [];
-		for (const id of ids) {
+		for (const id of this.replyById ? [...ids].sort((x, y) => x - y) : ids) {
 			const item = this.items.get(id);
 			if (item === undefined && omit === null) {
 				return refusal(

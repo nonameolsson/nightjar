@@ -9,6 +9,8 @@ import {
 	assumptionsOf,
 	BASE_WORKTREE,
 	branchFor,
+	exploreFolder,
+	openScratch,
 	branchPushed,
 	openBaseWorktree,
 	openWorktree,
@@ -698,6 +700,19 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await again.built()).toEqual(new Set(['2']));
 	});
 
+	it('lists the files the branch edits that its base had, not those it adds or the base wrote since', async () => {
+		const { world, reopen, moveBase } = await forked();
+		const tree = await reopen();
+		world.write(tree, 'seed.txt');
+		await tree.commitTicket('3', 'Change the seed', 'Done.', 's2');
+		moveBase('later.txt', 'from the base\n');
+		const merging = await reopen();
+		await merging.mergeBase();
+		await merging.commitConflictFix(1, 'Took it.', 's5');
+
+		expect(await merging.branchEdits()).toEqual(['seed.txt']);
+	});
+
 	it('keeps a thrown-away Conflict fix on the -attempt-conflicts side branch, and the merge is gone', async () => {
 		const { world, branch, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');
@@ -1262,6 +1277,45 @@ describe('the git worktree against its remote', () => {
 			expect(inTree(tree, 'rev-parse', `${branch}-attempt-push`)).toBe(mine);
 			expect(await tree.head()).toBe(theirs);
 		});
+	});
+});
+
+describe('openScratch, the throwaway worktree of an Exploration', () => {
+	const app = () => join(repo, 'app');
+	const branches = () => sh('-C', app(), 'branch', '--list', '--all', '--format=%(refname:short)');
+
+	it('is made at the base branch on no branch, and is gone with what was left in it once removed', async () => {
+		const before = branches();
+		const folder = exploreFolder(join(repo, 'scratch'), '42');
+		const scratch = await openScratch(app(), folder, 'main', env);
+		expect(scratch.folder).toBe(folder);
+		expect(scratch.base).toBe('origin/main');
+		expect(existsSync(join(folder, 'README.md'))).toBe(true);
+		expect(sh('-C', folder, 'rev-parse', 'HEAD')).toBe(sh('-C', app(), 'rev-parse', 'origin/main'));
+		expect(sh('-C', folder, 'branch', '--show-current')).toBe('');
+		expect(branches()).toBe(before);
+
+		writeFileSync(join(folder, 'repro.spec.ts'), 'a failing test\n');
+		mkdirSync(join(folder, 'node_modules'));
+		await scratch.remove();
+		expect(existsSync(folder)).toBe(false);
+		expect(sh('-C', app(), 'worktree', 'list')).not.toContain(folder);
+		await scratch.remove();
+	});
+
+	it('removes the one a run that died left, and makes it again', async () => {
+		const folder = exploreFolder(join(repo, 'scratch'), '43');
+		await openScratch(app(), folder, 'main', env);
+		writeFileSync(join(folder, 'left.txt'), 'left by a run that died\n');
+		const again = await openScratch(app(), folder, 'main', env);
+		expect(existsSync(join(folder, 'left.txt'))).toBe(false);
+		expect(existsSync(join(folder, 'README.md'))).toBe(true);
+		await again.remove();
+	});
+
+	it('keeps its folder apart from every Feature branch folder', () => {
+		expect(exploreFolder('/w', '42')).toBe('/w/explore-42');
+		expect(exploreFolder('/w', 'team/a b')).toBe('/w/explore-team-a-b');
 	});
 });
 

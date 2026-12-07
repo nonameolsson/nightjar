@@ -38,7 +38,8 @@ const SCENARIOS = [
 	'off',
 	'shelf',
 	'preflight-stopped',
-	'long-session'
+	'long-session',
+	'measures'
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -1155,6 +1156,154 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 	);
 }
 
+// `measures`: six months of past Features for the Measures tab, the last 30 days cheaper than the 30 before, each built, reworked, failed, handed back or stopped, its ledger lines and Logbook as a run writes them, and what the Code host said of its draft already in .factory/measures.json, read a minute ago
+// the drafts it opened, which the Code host stand-in holds below
+const pastPulls: { feature: string; title: string; id: number; opened: number; merged?: number }[] =
+	[];
+if (scenario === 'measures') {
+	let seed = 7;
+	// the same history on every start
+	const random = () => {
+		seed = (seed * 16807) % 2147483647;
+		return (seed - 1) / 2147483646;
+	};
+	const chance = (p: number) => random() < p;
+	const between = (low: number, high: number) => low + random() * (high - low);
+	const TITLES = [
+		'Saved views',
+		'Audit export',
+		'Team invites',
+		'Dark charts',
+		'CSV import',
+		'Billing page',
+		'Search filters',
+		'Webhook log',
+		'Bulk archive',
+		'Usage alerts',
+		'API tokens',
+		'Weekly digest'
+	];
+	const REFUSED = [
+		'Bash: curl https://registry.example.com/pkg',
+		'Bash: npm run e2e',
+		'Bash: docker compose up -d',
+		'Bash: git push'
+	];
+	const states: Record<
+		string,
+		{ merged: boolean; mergedAt?: string; commits: { message: string; at: string }[] }
+	> = {};
+	const DAY_MIN = 24 * 60;
+	for (let i = 0; i < 64; i += 1) {
+		const feature = String(100 + i);
+		// more Features lately, none in the last few hours
+		const start = Math.round(DAY_MIN * (2 + 174 * random() ** 1.3));
+		const recent = start < 30 * DAY_MIN;
+		const thrift = recent ? 0.75 : 1;
+		const title = `${TITLES[i % TITLES.length] ?? 'Feature'} ${String(Math.floor(i / TITLES.length) + 1)}`;
+		const branch = `nightjar/${feature}`;
+		let t = start;
+		const line = (
+			step: Entry['step'],
+			costUsd: number,
+			outcome: string,
+			more: Partial<Entry> = {}
+		) => {
+			t -= Math.round(between(4, 14));
+			const usd = Math.round(costUsd * thrift * 100) / 100;
+			record(ledger, {
+				at: ago(t),
+				repo: 'o/app',
+				feature,
+				ticket: step === 'build' || step === 'fix' || step === 'quick' ? '1' : null,
+				branch,
+				step,
+				session: `h-${feature}-${String(t)}`,
+				costUsd: usd,
+				models: models(usd),
+				outcome,
+				durationMs: Math.round(between(2, 12) * 60_000),
+				...more
+			});
+		};
+		const log = (e: Decision & Place) => logbook.write({ at: ago(t), feature, ...e });
+		log({ kind: 'buildStarted', by: 'go', branch, base: 'main', workflow: null });
+		const setupFails = chance(0.03);
+		log({ kind: 'setup', command: 'npm ci', ok: !setupFails });
+		if (setupFails) {
+			log({ kind: 'fault', place: 'in setup', why: 'npm ci exited with 1', passing: false });
+			continue;
+		}
+		const tickets = 1 + Math.floor(random() * 3);
+		for (let k = 0; k < tickets; k += 1) {
+			if (chance(0.06))
+				line('build', between(0.2, 0.5), 'failed: overloaded', { failure: 'passing' });
+			line(
+				'build',
+				between(0.6, 2.4),
+				'built',
+				chance(0.12)
+					? { refused: [REFUSED[Math.floor(random() * REFUSED.length)] ?? 'Bash: npm run e2e'] }
+					: {}
+			);
+			if (chance(0.15)) line('quick', between(0.1, 0.3), 'round 1');
+			if (chance(0.3)) line('fix', between(0.3, 0.9), 'round 1');
+			if (chance(0.08))
+				log({ kind: 'flaky', tests: ['src/sync.spec.ts > retries after a timeout'] });
+		}
+		const end = random();
+		if (end < 0.1) {
+			line('fix', between(0.4, 1), 'round 3 gave up', { failure: 'lasting' });
+			log({ kind: 'handed', to: 'human', why: 'the check stayed red after 3 fix rounds' });
+			continue;
+		}
+		if (end < 0.18) {
+			log({
+				kind: 'fault',
+				place: 'in the build',
+				why: 'git commit failed: the index is locked',
+				passing: false
+			});
+			continue;
+		}
+		if (end < 0.23) {
+			log({ kind: 'stopped' });
+			continue;
+		}
+		line('review', between(0.4, 0.9), chance(0.3) ? 'changes' : 'approve');
+		if (chance(0.25)) line('reviewRound', between(0.6, 1.4), 'fixed');
+		t -= 3;
+		const url = `https://github.com/o/app/pull/${String(500 + i)}`;
+		log({ kind: 'pullOpened', url, created: true });
+		if (chance(0.1)) line('pullChecks', between(0.3, 0.8), 'pushed');
+		if (chance(0.06)) line('conflicts', between(0.3, 0.7), 'pushed');
+		if (chance(0.15)) line('feedback', between(0.5, 1.2), 'answered');
+		if (chance(0.05))
+			log({ kind: 'paused', why: 'Rate limit: the model resets at 4:00 PM', until: ago(t - 60) });
+		const ours = { message: ticketCommitMessage(feature, title, 'Built it.', 'dev'), at: ago(t) };
+		const merges = t > 2 * DAY_MIN && chance(0.85);
+		const mergedAt = t - Math.round(between(3 * 60, 3 * DAY_MIN));
+		states[url] = {
+			merged: merges,
+			...(merges ? { mergedAt: ago(mergedAt) } : {}),
+			commits: chance(recent ? 0.9 : 0.75)
+				? [ours]
+				: [ours, { message: 'Tidy the copy', at: ago(t - 60) }]
+		};
+		pastPulls.push({
+			feature,
+			title,
+			id: 500 + i,
+			opened: t,
+			...(merges ? { merged: mergedAt } : {})
+		});
+	}
+	writeFileSync(
+		join(root, '.factory', 'measures.json'),
+		JSON.stringify({ readAt: ago(1), states }, null, '\t')
+	);
+}
+
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
 const codeHost = new FakeCodeHost();
 codeHost.commitsAt = () => [ticketCommitMessage('277', 'Ticket 277', 'Built it.', 'dev')];
@@ -1202,6 +1351,15 @@ await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
 await pull('260', 'Rate limits', 290, 3 * DAY, { mergedMinutes: 2 * DAY });
+for (const p of pastPulls) {
+	await pull(
+		p.feature,
+		p.title,
+		p.id,
+		p.opened,
+		p.merged === undefined ? {} : { mergedMinutes: p.merged }
+	);
+}
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
 
 // `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
