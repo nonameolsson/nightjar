@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escape, html, joinHtml, trusted, type Html } from './html.js';
+import { escape, html, joinHtml, splitHtml, trusted, type Html } from './html.js';
 
 describe('html', () => {
 	it('joins its parts as a template literal does, a number as its digits', () => {
@@ -61,5 +61,13 @@ describe('joinHtml', () => {
 		expect(joinHtml([html`<b>1</b>`, html`<b>2</b>`], html`<br>`)).toBe('<b>1</b><br><b>2</b>');
 		expect(joinHtml([html`a`, html`b`])).toBe('ab');
 		expect(joinHtml([])).toBe('');
+	});
+});
+
+describe('splitHtml', () => {
+	it('splits markup at a marker, each piece markup', () => {
+		const pieces: Html[] = splitHtml(html`<b>1</b><!--m--><i>2</i>`, html`<!--m-->`);
+		expect(pieces).toEqual(['<b>1</b>', '<i>2</i>']);
+		expect(splitHtml(html`<b>1</b>`, html`<!--m-->`)).toEqual(['<b>1</b>']);
 	});
 });

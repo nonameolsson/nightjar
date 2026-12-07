@@ -38,7 +38,7 @@ import {
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { html, joinHtml, trusted, type Html } from './html.js';
+import { html, joinHtml, splitHtml, trusted, type Html } from './html.js';
 import { escapeHtml as escape } from './markdown.js';
 import {
 	EXTERNAL,
@@ -1606,7 +1606,7 @@ const runFold = (id: string, run: Completed | undefined) =>
 	run === undefined ? html`` : costFold(run.cost, foldKey('card', id, run.event.at), SPLIT_SUMMARY);
 
 // One Feature as a nest in the ledger: who, its egg row, where it stands, its clock; what sits `under` its title, in
-// the Feature column beside the other cells; and what hangs `beneath` the whole row.
+// the Feature column beside the other cells; and what hangs `beneath` the whole row. `lead` is attributes written ahead of its class, as Done's dates.
 function nest(
 	cls: Html,
 	card: FeatureCard,
@@ -1615,10 +1615,11 @@ function nest(
 	now: Html,
 	meta: Html,
 	beneath: Html | '' = '',
-	under: Html | '' = ''
+	under: Html | '' = '',
+	lead: Html | '' = ''
 ): Html {
 	const below = under === '' ? html`` : html`<div class="under">${under}</div>`;
-	return html`<article class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
+	return html`<article${lead} class="entry ${cls}"${card.id === '' ? html`` : html` data-id="${escape(card.id)}"`}><div class="who">${feature(card, links)}${logbookLink(card.id)}</div><div class="eggcell">${eggs}${stepsBar(card, true)}</div><div class="now">${moverHtml(card)}${now}</div><div class="clock">${meta}</div>${below}${beneath}</article>`;
 }
 
 function buildingCard(card: BuildingCard, links: Links): Html {
@@ -1796,7 +1797,8 @@ function costFold(cost: BuildCost | undefined, key: Html, summary: Html): Html {
 	]);
 }
 
-const SPLIT_SUMMARY = html`Cost by part of the build and by model`;
+const SPLIT_WORDS = 'Cost by part of the build and by model';
+const SPLIT_SUMMARY = escape(SPLIT_WORDS);
 
 // A Feature in the Queue: its Ticket count, `k of N` built (closed, or on its open pull request) and its eggs; "?" and no eggs when the count failed; nothing when the Tracker cannot count.
 function queuedCard(card: QueuedCard, links: Links): Html {
@@ -1821,7 +1823,7 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 }
 
 // A Feature whose draft pull request a Logbook shows opened: its link, when it opened, and the run that opened it while the recent events hold it
-function pullRequestCard(card: PullCard, links: Links): Html {
+function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = ''): Html {
 	const run = card.done;
 	const runs =
 		card.runs === undefined ? html`` : html`<p class="meta runs">${runsText(card.runs)}</p>`;
@@ -1854,12 +1856,14 @@ function pullRequestCard(card: PullCard, links: Links): Html {
 			pullLinkHtml(card.url, html`Open pull request`),
 			took === '' ? html`` : html`<span>${took}</span>`
 		]),
-		runFold(card.id, run)
+		runFold(card.id, run),
+		'',
+		lead
 	);
 }
 
 // A Feature whose pull request merged: when and how long ago, the link, and what all its Sessions took, where the ledger has them
-function mergedCard(card: MergedCard, links: Links): Html {
+function mergedCard(card: MergedCard, links: Links, lead: Html | '' = ''): Html {
 	const age = inStanding(card.at);
 	const when = html`merged ${stampHtml(card.at)}${age === '' ? html`` : html`, ${age} ago`}`;
 	const now = html`<p class="label">${escape(STANDING_WORDS.merged)}</p><p class="merged-pr">${pullLinkHtml(card.url, html`pull request`)} <small>${when}</small></p>`;
@@ -1867,7 +1871,17 @@ function mergedCard(card: MergedCard, links: Links): Html {
 	const took =
 		total?.ms == null ? html`` : html`<time class="took">${escape(elapsed(total.ms))}</time> `;
 	const clock = total === undefined ? html`` : html`${took}${escape(dollars(total.costUsd))}`;
-	return nest(html`merged`, card, links, html``, joinHtml([now, notesHtml(card)]), clock);
+	return nest(
+		html`merged`,
+		card,
+		links,
+		html``,
+		joinHtml([now, notesHtml(card)]),
+		clock,
+		'',
+		'',
+		lead
+	);
 }
 
 const SHELF_CANNOT = 'Shelf is not available from this Tracker';
@@ -2127,14 +2141,9 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="lines">${note}${cards}</div></section>`;
 }
 
-// One Feature in Done, with when it finished, which the page script holds against the window
-const doneCard = (card: Html, at: string, done: 'opened' | 'merged'): Html =>
-	trusted(
-		card.replace(
-			'<article class="entry ',
-			html`<article data-at="${escape(at)}" data-done="${done}" class="entry `
-		)
-	);
+// A Feature's card in Done carries when it finished, which the page script holds against the window
+const doneAt = (at: string, done: 'opened' | 'merged'): Html =>
+	html` data-at="${escape(at)}" data-done="${done}"`;
 
 // A pull request in Your move that opened, by when: no card in Done, as a Feature shows in one band only, but Done still counts it and says where it sits
 const doneInYours = (at: string) =>
@@ -2150,9 +2159,9 @@ function todayDone(all: Features, links: Links): Html {
 				at: c.since,
 				html: asksOfYou(c)
 					? doneInYours(c.since)
-					: doneCard(pullRequestCard(c, links), c.since, 'opened')
+					: pullRequestCard(c, links, doneAt(c.since, 'opened'))
 			})),
-		...merged.map((c) => ({ at: c.at, html: doneCard(mergedCard(c, links), c.at, 'merged') }))
+		...merged.map((c) => ({ at: c.at, html: mergedCard(c, links, doneAt(c.at, 'merged')) }))
 	].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
 	// Merged is known only from a Code host that says which pull requests merged
 	const unknown =
@@ -2304,7 +2313,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 				: costFold(
 						r.split.cost,
 						foldKey('row', r.card.id, r.split.at),
-						html`${escape(dollars(r.cost))}<span class="sr">, ${trusted(SPLIT_SUMMARY.toLowerCase())}</span>`
+						html`${escape(dollars(r.cost))}<span class="sr">, ${escape(SPLIT_WORDS.toLowerCase())}</span>`
 					);
 		return fold === '' ? escape(dollars(r.cost)) : fold;
 	};
@@ -2697,7 +2706,7 @@ const VIEW_LINKS = joinHtml(
 );
 
 const PAGE = (panels: Html, links: Links) => {
-	const [top = '', main = ''] = panels.split(MAIN).map(trusted);
+	const [top = '', main = ''] = splitHtml(panels, MAIN);
 	return html`<!doctype html>
 <html lang="en">
 <head>
@@ -3201,9 +3210,17 @@ function logbookReview(
 	]);
 }
 
-// Text with its `backticked` words as code: escaped first, so only the <code> tags this adds are markup.
-const withCode = (text: string): Html =>
-	trusted(escape(text).replace(/`([^`]*)`/g, '<code>$1</code>'));
+// Text with its `backticked` words as code; a backtick with no partner stays as it is.
+const withCode = (text: string): Html => {
+	const parts: Html[] = [];
+	let from = 0;
+	for (const m of text.matchAll(/`([^`]*)`/g)) {
+		parts.push(escape(text.slice(from, m.index)), html`<code>${escape(m[1] ?? '')}</code>`);
+		from = m.index + m[0].length;
+	}
+	parts.push(escape(text.slice(from)));
+	return joinHtml(parts);
+};
 
 // One decision in a Logbook, in a line, with what it holds folded beneath it.
 function logbookDecision(
@@ -3215,9 +3232,11 @@ function logbookDecision(
 ): Html {
 	const said = decisionText(entry, links.signals);
 	let line = withCode(said.line);
-	if (entry.kind === 'pullOpened' && safeUrl(entry.url)) {
+	// the draft's address as a link, where the line names it
+	const at = entry.kind === 'pullOpened' && safeUrl(entry.url) ? said.line.indexOf(entry.url) : -1;
+	if (entry.kind === 'pullOpened' && at !== -1) {
 		const url = escape(entry.url);
-		line = trusted(line.replace(url, html`<a class="ext" href="${url}" ${EXTERNAL}>${url}</a>`));
+		line = html`${withCode(said.line.slice(0, at))}<a class="ext" href="${url}" ${EXTERNAL}>${url}</a>${withCode(said.line.slice(at + entry.url.length))}`;
 	}
 	const ticket =
 		entry.ticket === undefined ? html`` : html`Ticket ${idHtml(entry.ticket, links)}: `;
