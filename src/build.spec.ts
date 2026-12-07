@@ -10921,8 +10921,9 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(ticketCommitted(world, '2')).toBe(true);
 		expect(ticketCommitted(world, '3')).toBe(true);
 		expect(world.trees.sides.size).toBe(0);
+		const paused: unknown = expect.stringMatching(/^paused: /);
 		expect(ledger(world).filter((e) => e.session === 'a-1')).toMatchObject([
-			{ ticket: '2', step: 'build', outcome: expect.stringMatching(/^paused: /) as unknown },
+			{ ticket: '2', step: 'build', outcome: paused },
 			{ ticket: '2', step: 'build', outcome: 'built' }
 		]);
 	});
@@ -11020,11 +11021,12 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
 			'ticket-2.txt'
 		]);
+		const gone: unknown = expect.stringContaining('can no longer be resumed');
 		expect(loggedOf(world, 'thrownAway')).toContainEqual(
 			expect.objectContaining({
 				ticket: '2',
 				session: 'a-1',
-				why: expect.stringContaining('can no longer be resumed') as unknown
+				why: gone
 			})
 		);
 		expect(ticketCommitted(world, '2')).toBe(true);

@@ -467,9 +467,10 @@ describe('AzureReposCodeHost.postReview', () => {
 		]);
 		expect(asked(ado, /\/changes$/)).toHaveLength(2);
 		const diffs = asked(ado, /\/FileDiffs$/);
+		const anyCommit: unknown = expect.any(String);
 		expect(diffs.map((a) => a.body)).toEqual([
 			{
-				baseVersionCommit: expect.any(String) as unknown,
+				baseVersionCommit: anyCommit,
 				targetVersionCommit: ado.headOf(pull.id),
 				fileDiffParams: [{ path: '/src/f105.ts', originalPath: '/src/f105.ts' }]
 			}

@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { Window } from 'happy-dom';
+import { HTMLElement, Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { browserScript, MORPH_SCRIPT } from './browser-script.js';
 import { checkFeatureTickets } from './doctor-feature.js';
@@ -9,6 +9,12 @@ import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { FEATURE_SCRIPT, featureAnswer, featurePanel } from './ui-feature.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { detailFrom, readFeature } from './ui-tracker.js';
+
+// An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
+function element(found: unknown): HTMLElement {
+	if (found instanceof HTMLElement) return found;
+	throw new Error(`no HTML element: ${String(found)}`);
+}
 
 const links: Links = {
 	...NO_LINKS,
@@ -441,20 +447,17 @@ describe('the panel script', () => {
 		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature' });
 		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
-		(doc.querySelector('button[data-feature]') as unknown as { click: () => void }).click();
+		element(doc.querySelector('button[data-feature]')).click();
 		const top = doc.getElementById('feature-top');
-		const answer = top?.querySelector('button.ask') as unknown as {
-			focus: () => void;
-			isConnected: boolean;
-		} | null;
-		expect(answer).not.toBeNull();
-		answer?.focus();
+		const answer = element(top?.querySelector('button.ask'));
+		answer.focus();
 		const held = doc.querySelector('[data-drawer="1"]');
 		if (held) held.innerHTML = drawer('Ticket 2 of 3');
-		(window as unknown as { refreshDrawer: () => void }).refreshDrawer();
+		// the drawer's script sets `refreshDrawer` on the window, as page.ts calls it after a swap
+		window.eval('refreshDrawer()');
 		expect(top?.textContent).toContain('Ticket 2 of 3');
 		expect(top?.querySelector('button.ask')).toBe(answer);
-		expect(answer?.isConnected).toBe(true);
+		expect(answer.isConnected).toBe(true);
 		expect(doc.activeElement).toBe(answer);
 		window.close();
 	});
@@ -476,14 +479,11 @@ describe('the panel script', () => {
 		const morph: unknown = window.eval(`${MORPH_SCRIPT.source};Idiomorph`);
 		Object.assign(window, { Idiomorph: morph, FEATURE_PATH: '/feature', fetch });
 		window.eval(`${browserScript('morph').source};${browserScript('feature').source}`);
-		const open = (id: string) =>
-			(
-				doc.querySelector(`button[data-feature="${id}"]`) as unknown as { click: () => void }
-			).click();
+		const open = (id: string) => element(doc.querySelector(`button[data-feature="${id}"]`)).click();
 		const body = doc.getElementById('feature-body');
 		open('1');
 		await vi.waitFor(() => expect(body?.textContent).toContain('Saved views'));
-		(doc.querySelector('[data-close]') as unknown as { click: () => void }).click();
+		element(doc.querySelector('[data-close]')).click();
 		open('2');
 		expect(body?.textContent).toBe('loading from the Tracker');
 		await vi.waitFor(() => expect(body?.textContent).toContain('Exports'));

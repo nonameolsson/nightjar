@@ -1914,9 +1914,10 @@ describe.each(kinds)('how %s ends besides its answer', (_name, call, sessionId) 
 		});
 		// a token beside a config folder wins over it, so the token is what was refused
 		const both = { ...SETUP, env: { ...profile.env, CLAUDE_CODE_OAUTH_TOKEN: 't' } };
+		const refused: unknown = expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused');
 		expect(await ended({ kind: 'signed-out' }, both)).toMatchObject({
 			kind: 'paused',
-			why: expect.stringContaining('CLAUDE_CODE_OAUTH_TOKEN was refused') as unknown
+			why: refused
 		});
 	});
 
