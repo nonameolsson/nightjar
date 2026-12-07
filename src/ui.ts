@@ -2716,8 +2716,8 @@ const GLANCE_SCRIPT =
 const LOGBOOK_SCRIPT =
 	serverValues({ two, elapsed }) + browserScript('morph') + browserScript('logbook');
 
-// The Session page's own script: it follows a running Session. Each event brings the head again and the Transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
-const SESSION_SCRIPT = browserScript('session');
+// The Session page's own script: it follows a running Session. Each event brings the head again, which `swapIn` morphs in, and the Transcript lines added; they are appended, and the page keeps to the newest line unless the person scrolled up. `data-from` is how many lines the page was drawn with, which a reconnect asks to continue from. It runs in a block of its own: the page's first script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+const SESSION_SCRIPT = browserScript('morph') + browserScript('session');
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
@@ -2923,7 +2923,7 @@ export function sessionPage(
 		links,
 		{
 			events: escape(`/sessions/${session.id}/events`),
-			scripts: [SESSION_SCRIPT],
+			scripts: [SESSION_SCRIPT, MORPH_SCRIPT],
 			from: String(session.lines.length)
 		}
 	);

@@ -1,7 +1,7 @@
 {
-	// A Session's page: the shell's script, the Session's own and the Key.
+	// A Session's page: the shell's script, the morph and the Session's own, and the Key.
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
-	"files": ["shell.ts", "session.ts", "key.ts"]
+	"files": ["shell.ts", "morph.ts", "session.ts", "key.ts"]
 }

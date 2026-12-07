@@ -4425,7 +4425,8 @@ describe('nightjar ui Session page', () => {
 				.split('<script>')
 				.slice(1)
 				.map((s) => s.split('</script>')[0] ?? '');
-			expect(scripts).toHaveLength(3);
+			expect(scripts).toHaveLength(4);
+			expect(scripts).toContain(MORPH_SCRIPT);
 			let message: ((e: { data: string }) => void) | undefined;
 			let failed: (() => void) | undefined;
 			const urls: string[] = [];
@@ -4477,7 +4478,8 @@ describe('nightjar ui Session page', () => {
 					};
 				}
 			});
-			for (const script of scripts) runInContext(script, browser);
+			// the page's Idiomorph would take the place of the stand-in, which morphs into the plain object `head` is here
+			for (const script of scripts) if (script !== MORPH_SCRIPT) runInContext(script, browser);
 			// the page was drawn with one line, and is at its end
 			expect(urls).toEqual(['/sessions/sess-1/events?from=1']);
 			const send = (over: object) =>

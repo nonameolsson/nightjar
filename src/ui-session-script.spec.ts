@@ -1,5 +1,6 @@
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MORPH_SCRIPT } from './browser-script.js';
 import type { SessionLine } from './session-render.js';
 import { sessionPage, sessionUpdate } from './ui.js';
 
@@ -39,7 +40,9 @@ function follow(drawn: readonly SessionLine[]) {
 			this.closed = true;
 		}
 	}
-	Object.assign(window, { EventSource });
+	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
+	const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+	Object.assign(window, { EventSource, Idiomorph: morph });
 	const document = window.document;
 	document.write(sessionPage(session(drawn), undefined, true));
 	const log = document.getElementById('log');
@@ -69,10 +72,21 @@ function follow(drawn: readonly SessionLine[]) {
 		);
 		return page.getElementById('log')?.innerHTML;
 	};
-	return { log, send, expected, sources };
+	return { log, send, expected, sources, head: document.getElementById('session-head') };
 }
 
 describe('a followed Session page', () => {
+	it('morphs the head an event brings, so what it kept stays the same element', () => {
+		const { send, head } = follow([text('Reading the ticket')]);
+		const title = head?.querySelector('h1');
+		expect(head?.querySelector('.state')?.textContent).toBe('running');
+		send([], 'ended');
+		expect(head?.querySelector('.state')).toBeNull();
+		expect(head?.textContent).toContain('No outcome or cost was recorded');
+		expect(head?.querySelector('h1')).toBe(title);
+		expect(title?.isConnected).toBe(true);
+	});
+
 	it('opens its events from the line it was drawn with', () => {
 		const { sources } = follow([text('Reading the ticket')]);
 		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events?from=1']);
