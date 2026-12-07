@@ -1,11 +1,12 @@
 {
-	// A Session's page: the shell's script, the Transcript's, the Session's own (a running Session's), the actions' (a page that can write) and the Key.
+	// A Session's page: the shell's script, the morph, the Transcript's, the Session's own (a running Session's), the actions' (a page that can write) and the Key.
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
 	"files": [
 		"session-values.d.ts",
 		"shell.ts",
+		"morph.ts",
 		"transcript.ts",
 		"session.ts",
 		"session-actions.ts",

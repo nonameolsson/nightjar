@@ -5221,8 +5221,9 @@ describe('nightjar ui Session page', () => {
 				.split('<script>')
 				.slice(1)
 				.map((s) => s.split('</script>')[0] ?? '');
-			// the shell's, the Transcript's script, the follow script and the Key's
-			expect(scripts).toHaveLength(4);
+			// the shell's, the Transcript's script, the follow script, the morph and the Key's
+			expect(scripts).toHaveLength(5);
+			expect(scripts).toContain(MORPH_SCRIPT);
 			// a view of Tool calls 1 to n, with a fold at Tool call 1
 			const view = (n: number) =>
 				`<details data-key="fold-1"></details>${Array.from({ length: n }, (_, i) => `<a data-at="call-${String(i + 1)}"></a>`).join('')}`;
@@ -5354,7 +5355,8 @@ describe('nightjar ui Session page', () => {
 					};
 				}
 			});
-			for (const script of scripts) runInContext(script, browser);
+			// the page's Idiomorph would take the place of the stand-in, which morphs into the plain object `head` is here
+			for (const script of scripts) if (script !== MORPH_SCRIPT) runInContext(script, browser);
 			const send = (over: object) =>
 				message?.({ data: JSON.stringify({ head: 'H', view: html, done: false, ...over }) });
 			const scroll = (to: number) => {

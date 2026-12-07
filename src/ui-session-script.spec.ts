@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionView } from './logbook-reader.js';
+import { MORPH_SCRIPT } from './browser-script.js';
 import { sessionPage, sessionUpdate } from './ui.js';
 
 // The scripts a followed Session page runs (TRANSCRIPT_SCRIPT in src/ui-transcript.ts, then SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. Each event brings the whole Transcript view again; what the page shows after it is held to what the server draws for all the lines at once.
@@ -54,7 +55,9 @@ function follow(drawn: readonly string[], hash = '') {
 			this.closed = true;
 		}
 	}
-	Object.assign(window, { EventSource });
+	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
+	const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+	Object.assign(window, { EventSource, Idiomorph: morph });
 	const document = window.document;
 	document.write(sessionPage(session(drawn), undefined, { live: true }));
 	const view = document.getElementById('session-view');
@@ -77,10 +80,29 @@ function follow(drawn: readonly string[], hash = '') {
 		[...view.querySelectorAll('.tx-detail')]
 			.filter((d) => !d.hasAttribute('hidden'))
 			.map((d) => d.getAttribute('data-at'));
-	return { document, view, send, sources, selected, shown };
+	return {
+		document,
+		view,
+		send,
+		sources,
+		selected,
+		shown,
+		head: document.getElementById('session-head')
+	};
 }
 
 describe('a followed Session page', () => {
+	it('morphs the head an event brings, so what it kept stays the same element', () => {
+		const { send, head } = follow([text('Reading the ticket')]);
+		const title = head?.querySelector('h1');
+		expect(head?.querySelector('.state')?.textContent).toBe('running');
+		send([], 'ended');
+		expect(head?.querySelector('.state')).toBeNull();
+		expect(head?.textContent).toContain('No outcome or cost was recorded');
+		expect(head?.querySelector('h1')).toBe(title);
+		expect(title?.isConnected).toBe(true);
+	});
+
 	it('opens its events, and follows the end of the Transcript from the first', () => {
 		const { sources, selected, shown, document } = follow([text('Reading'), read('a', 'a.ts')]);
 		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events']);

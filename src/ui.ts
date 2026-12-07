@@ -2737,8 +2737,8 @@ const GLANCE_SCRIPT =
 const LOGBOOK_SCRIPT =
 	serverValues({ two, elapsed }) + browserScript('morph') + browserScript('logbook');
 
-// The Session page's own script: it follows a running Session, each event bringing the head and the whole Transcript view again (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
-const SESSION_SCRIPT = browserScript('session');
+// The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
+const SESSION_SCRIPT = browserScript('morph') + browserScript('session');
 
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
@@ -3015,7 +3015,7 @@ export function sessionPage(
 		links,
 		{
 			events: escape(`/sessions/${session.id}/events`),
-			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, ...acts]
+			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts]
 		}
 	);
 }

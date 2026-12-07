@@ -111,7 +111,7 @@
 		source.onmessage = (e) => {
 			const got = JSON.parse(e.data as string) as SessionEvent;
 			if (got.head !== shown) {
-				head.innerHTML = got.head;
+				swapIn(head, got.head);
 				shown = got.head;
 				// the header's actions are drawn anew: their script shows again a press waiting for its second
 				panels.dispatchEvent(new CustomEvent('head-drawn'));
