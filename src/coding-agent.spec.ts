@@ -65,7 +65,7 @@ const SETUP: AgentSetup = {
 	allowApiKey: false,
 	env: { PATH: '/bin' },
 	portEnv: { WEB_PORT: '4500' },
-	limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3 }
+	limits: { ticketMinutes: 60, reviewMinutes: 10, fixRounds: 3, quickRounds: 2 }
 };
 
 // A Session that answers every request with `settled`, keeping each request it was sent.

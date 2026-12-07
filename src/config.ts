@@ -118,8 +118,21 @@ export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
 // An Exploration's caps when factory.json names none.
 export const DEFAULT_EXPLORE = { usd: 3, minutes: 20 } as const;
 
-// How many Quick rounds one piece of work may get while its quickCheck is red: a fixed limit beside the fix rounds', with no key.
-export const QUICK_ROUNDS = 2;
+// What one Ticket's work may spend and run, and the rounds it and a pull request may get, when factory.json's limits names none.
+export const DEFAULT_LIMITS = {
+	ticketUsd: 15,
+	ticketMinutes: 60,
+	fixRounds: 3,
+	questionRounds: 2,
+	quickRounds: 2,
+	feedbackRounds: 5
+} as const;
+
+// The Review's caps when factory.json names none; the Retro and the judge of a Ticket's Takes run on them too.
+export const DEFAULT_REVIEW = { usd: 3, minutes: 10 } as const;
+
+// How many Quick rounds one piece of work may get while its quickCheck is red, when limits.quickRounds names none.
+export const QUICK_ROUNDS = DEFAULT_LIMITS.quickRounds;
 
 // How many rounds a Step with an `until` runs when it names no maxRounds.
 export const DEFAULT_ROUNDS = 3;
@@ -473,7 +486,7 @@ export const ConfigSchema = z
 			.regex(/\S/, 'name the quick command, or leave quickCheck out')
 			.optional()
 			.meta({
-				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after ${String(QUICK_ROUNDS)} Quick rounds the check runs anyway. Left out, the check runs alone.`
+				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (${String(QUICK_ROUNDS)} when left out) the check runs anyway. Left out, the check runs alone.`
 			}),
 		gate: Gate.optional(),
 		allowedCommands: z
@@ -534,12 +547,84 @@ export const ConfigSchema = z
 					.optional()
 					.meta({
 						description: `How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. ${String(DEFAULT_REVIEW_FIX_ROUNDS)} when left out; 0 keeps the review advisory`
+					}),
+				usd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most the review may cost in dollars, and the Retro and the judge of a Ticket's Takes too; ${String(DEFAULT_REVIEW.usd)} when left out. A Review round spends as a Ticket does`
+					}),
+				minutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes the review may run, and the Retro and the judge of a Ticket's Takes too; ${String(DEFAULT_REVIEW.minutes)} when left out`
 					})
 			})
 			.optional()
 			.meta({
 				description:
 					'The read-only review of the whole diff, run before the draft pull request opens'
+			}),
+		limits: z
+			.strictObject({
+				ticketUsd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most one Ticket's build may cost in dollars, its fix rounds and Quick rounds too (each of its Takes has its own); also the cap of each Review round, Feedback round and Step with no budgetUsd. ${String(DEFAULT_LIMITS.ticketUsd)} when left out. Your own dailyUsd still bounds the day`
+					}),
+				ticketMinutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes one Ticket's build may run, its fix rounds too; also each Review round's and Feedback round's. ${String(DEFAULT_LIMITS.ticketMinutes)} when left out`
+					}),
+				fixRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many fix rounds a red check gets after a build Session, a Review round, a Feedback round or a Step; ${String(DEFAULT_LIMITS.fixRounds)} when left out. 0 hands a red check to a person at once`
+					}),
+				questionRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many times a Ticket may be handed back with questions and built again before it goes to a person; ${String(DEFAULT_LIMITS.questionRounds)} when left out`
+					}),
+				quickRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many Quick rounds one piece of work gets while quickCheck is red, before the check runs anyway; ${String(DEFAULT_LIMITS.quickRounds)} when left out`
+					}),
+				feedbackRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(50)
+					.optional()
+					.meta({
+						description: `How many automatic Feedback rounds requests for changes may start on one pull request, after which only a Go starts another; ${String(DEFAULT_LIMITS.feedbackRounds)} when left out`
+					})
+			})
+			.optional()
+			.meta({
+				description:
+					"What a Ticket's work may spend and run, and how many rounds of each kind Nightjar gives it before a person looks. Each key left out keeps its default"
 			}),
 		preflight: z
 			.strictObject({

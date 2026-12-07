@@ -177,6 +177,30 @@ describe('loadConfig', () => {
 		expect(refusal()).toMatch(/^factory\.json: publish: /m);
 	});
 
+	it("loads a Ticket's limits and the review's caps", () => {
+		const limits = {
+			ticketUsd: 25,
+			ticketMinutes: 90,
+			fixRounds: 5,
+			questionRounds: 0,
+			quickRounds: 3,
+			feedbackRounds: 8
+		};
+		write({ ...VALID, limits, review: { usd: 4, minutes: 15 } });
+		expect(loadConfig(root)).toMatchObject({ limits, review: { usd: 4, minutes: 15 } });
+	});
+
+	it('refuses limits out of range or not ones it knows', () => {
+		write({ ...VALID, limits: { ticketUsd: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: limits\.ticketUsd: /m);
+		write({ ...VALID, limits: { fixRounds: 1.5 } });
+		expect(refusal()).toMatch(/^factory\.json: limits\.fixRounds: /m);
+		write({ ...VALID, limits: { dailyUsd: 100 } });
+		expect(refusal()).toMatch(/^factory\.json: limits: /m);
+		write({ ...VALID, review: { usd: -1 } });
+		expect(refusal()).toMatch(/^factory\.json: review\.usd: /m);
+	});
+
 	it("loads the Pull-check pass's round, dollar and minute limits", () => {
 		write({ ...VALID, pullChecks: { enabled: true, fixRounds: 3, fixUsd: 2.5, fixMinutes: 20 } });
 		expect(loadConfig(root)).toMatchObject({

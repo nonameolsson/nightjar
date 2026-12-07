@@ -4,7 +4,6 @@ import { gitShow, loadReviewRules, type BaseReader, type ReviewFiles } from './b
 import { ConfigError } from './config.js';
 import type { Env } from './git.js';
 import type { Feedback } from './code-host.js';
-import { QUICK_ROUNDS } from './config.js';
 import { DAILY_LIMIT, isoOf, pauseWords, type LimitFacts, type LimitReading } from './limit.js';
 import {
 	BUILD_SCHEMA,
@@ -111,6 +110,7 @@ export interface AgentSetup {
 		readonly ticketMinutes: number;
 		readonly reviewMinutes: number;
 		readonly fixRounds: number;
+		readonly quickRounds: number;
 	};
 	readonly signal?: AbortSignal;
 	// the clock a Pause's words count "from now" by; the machine's by default
@@ -184,7 +184,7 @@ export interface FixRequest extends Work {
 	readonly round: number;
 	// the failing check's output; for a Pull-check fix, the failed Pull checks in the gate report's shape; for a Quick round, the quick command's
 	readonly tail: string;
-	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of QUICK_ROUNDS
+	// set for a Quick round (GLOSSARY.md): factory.json's quickCheck, which failed, and `round` is its Quick round of limits.quickRounds
 	readonly quick?: string;
 	// the failing tests in files the Feature's branch did not change that stayed red when the check ran again on the same commit; left out for none, and for a check that was not run twice
 	readonly outside?: readonly string[];
@@ -629,7 +629,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			if (req.quick !== undefined) {
 				return quickPrompt(
 					req.round,
-					QUICK_ROUNDS,
+					setup.limits.quickRounds,
 					req.quick,
 					setup.check,
 					req.tail,

@@ -13,9 +13,11 @@ import {
 } from './coding-agent.js';
 import {
 	DEFAULT_CONFLICTS,
+	DEFAULT_LIMITS,
 	DEFAULT_PULL_CHECKS,
+	DEFAULT_REVIEW,
 	DEFAULT_REVIEW_FIX_ROUNDS,
-	QUICK_ROUNDS
+	type Config
 } from './config.js';
 import {
 	BuildFault,
@@ -197,6 +199,10 @@ export interface Limits {
 	readonly reviewUsd: number;
 	readonly reviewMinutes: number;
 	readonly questionRounds: number;
+	// how many Quick rounds one piece of work may get while its quickCheck is red
+	readonly quickRounds: number;
+	// how many automatic Feedback rounds one pull request may get, counted from its branch's trailers
+	readonly feedbackRounds: number;
 	readonly dailyUsd: number;
 	// how many Pull-check fix rounds one pull request may get, counted from its branch's trailers
 	readonly pullFixRounds: number;
@@ -210,13 +216,16 @@ export interface Limits {
 	readonly conflictFixMinutes: number;
 }
 
+// The limits when factory.json and config.json name none.
 export const LIMITS: Limits = {
-	ticketUsd: 15,
-	ticketMinutes: 60,
-	fixRounds: 3,
-	reviewUsd: 3,
-	reviewMinutes: 10,
-	questionRounds: 2,
+	ticketUsd: DEFAULT_LIMITS.ticketUsd,
+	ticketMinutes: DEFAULT_LIMITS.ticketMinutes,
+	fixRounds: DEFAULT_LIMITS.fixRounds,
+	reviewUsd: DEFAULT_REVIEW.usd,
+	reviewMinutes: DEFAULT_REVIEW.minutes,
+	questionRounds: DEFAULT_LIMITS.questionRounds,
+	quickRounds: DEFAULT_LIMITS.quickRounds,
+	feedbackRounds: DEFAULT_LIMITS.feedbackRounds,
 	dailyUsd: DEFAULT_DAILY_USD,
 	pullFixRounds: DEFAULT_PULL_CHECKS.fixRounds,
 	pullFixUsd: DEFAULT_PULL_CHECKS.fixUsd,
@@ -225,6 +234,27 @@ export const LIMITS: Limits = {
 	conflictFixUsd: DEFAULT_CONFLICTS.fixUsd,
 	conflictFixMinutes: DEFAULT_CONFLICTS.fixMinutes
 };
+
+// The limits a repo's factory.json sets, each one it leaves out at its default; the day's limit is the person's own (config.json's dailyUsd), so `dailyUsd` names it.
+export function limitsOf(
+	config: Pick<Config, 'limits' | 'review' | 'pullChecks' | 'conflicts'> | null,
+	dailyUsd: number = LIMITS.dailyUsd
+): Limits {
+	const own = config?.limits;
+	return {
+		ticketUsd: own?.ticketUsd ?? LIMITS.ticketUsd,
+		ticketMinutes: own?.ticketMinutes ?? LIMITS.ticketMinutes,
+		fixRounds: own?.fixRounds ?? LIMITS.fixRounds,
+		reviewUsd: config?.review?.usd ?? LIMITS.reviewUsd,
+		reviewMinutes: config?.review?.minutes ?? LIMITS.reviewMinutes,
+		questionRounds: own?.questionRounds ?? LIMITS.questionRounds,
+		quickRounds: own?.quickRounds ?? LIMITS.quickRounds,
+		feedbackRounds: own?.feedbackRounds ?? LIMITS.feedbackRounds,
+		dailyUsd,
+		...pullFixLimits(config?.pullChecks),
+		...conflictFixLimits(config?.conflicts)
+	};
+}
 
 // What factory.json's pullChecks, or its conflicts block, says of a pass's limits.
 interface FixSettings {
@@ -3428,7 +3458,7 @@ const named = (check: CheckResult): boolean =>
 // The check's result on a piece of work that was halted before the check ran; no caller reads it, as each looks at the halt first.
 const NOT_RUN: CheckResult = { ok: false, tail: 'the check did not run' };
 
-// Fix rounds while the check fails, each in the session that built the work; `cap` is the most the whole piece of work may cost. After every Session the check follows (the work's own, and each fix round) factory.json's quickCheck runs first, a red one starting a Quick round in that Session and skipping the check that time; at most QUICK_ROUNDS Quick rounds run on the whole piece of work, and none counts as a fix round. A `check` already run on the work is taken as it is; left out, the quick command and the check run first.
+// Fix rounds while the check fails, each in the session that built the work; `cap` is the most the whole piece of work may cost. After every Session the check follows (the work's own, and each fix round) factory.json's quickCheck runs first, a red one starting a Quick round in that Session and skipping the check that time; at most limits.quickRounds Quick rounds run on the whole piece of work, and none counts as a fix round. A `check` already run on the work is taken as it is; left out, the quick command and the check run first.
 async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 	const { deps, setup, tree } = ctx;
 	const { limits, check: command } = setup;
@@ -3676,7 +3706,7 @@ interface QuickEnd {
 	readonly halt?: Halt;
 }
 
-// Quick rounds while factory.json's quickCheck fails, each in the Session that did the work, before the check runs: the work as a whole gets at most QUICK_ROUNDS, of which `had` have run (after earlier Sessions of it), each started only while the work's `cap` allows, and none counted as a fix round. With no quickCheck, none: the check runs as it always did.
+// Quick rounds while factory.json's quickCheck fails, each in the Session that did the work, before the check runs: the work as a whole gets at most limits.quickRounds, of which `had` have run (after earlier Sessions of it), each started only while the work's `cap` allows, and none counted as a fix round. With no quickCheck, none: the check runs as it always did.
 async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Promise<QuickEnd> {
 	const { deps, setup, tree } = ctx;
 	const command = setup.quickCheck;
@@ -3698,7 +3728,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 		if (quick.ok || quick.broken === true) return { spent, summaries, assumptions, rounds };
 		// still red after its rounds, out of money or out of time: the check runs anyway, and its fix rounds see this output first
 		const ran = { spent, summaries, assumptions, rounds, red: quick };
-		if (round > QUICK_ROUNDS) return ran;
+		if (round > setup.limits.quickRounds) return ran;
 		const { usd: budget, enough } = allowance(o.cap, spent);
 		if (!enough) return ran;
 		const minutes = minutesLeft(deps.now, o.deadline);
@@ -3710,7 +3740,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			command,
 			report: quick.tail,
 			round,
-			rounds: QUICK_ROUNDS,
+			rounds: setup.limits.quickRounds,
 			...(o.ticket === null ? {} : { ticket: o.ticket }),
 			session: o.sessionId
 		});
@@ -3723,7 +3753,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			sleep: deps.sleep,
 			signal: setup.signal,
 			run: (usd, attempt) => {
-				ctx.quicking(o.ticket, o.sessionId, { round, rounds: QUICK_ROUNDS }, attempt);
+				ctx.quicking(o.ticket, o.sessionId, { round, rounds: setup.limits.quickRounds }, attempt);
 				return deps.codingAgent.fix({
 					kind: 'fix',
 					at: tree.at,

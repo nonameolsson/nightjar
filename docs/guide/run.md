@@ -72,7 +72,7 @@ Press Ctrl-C once to stop. Tickets already built stay on the branch. Nightjar ta
 
 ## What things cost
 
-Each Ticket may spend up to $15 and 60 minutes. A whole day in one repo is capped at $60 (the **daily limit**). When it is reached, Nightjar pauses and carries on when there is room again. To change the daily limit, see [Configure](configure.md#your-own-settings).
+Each Ticket may spend up to $15 and 60 minutes, unless the repo's `factory.json` sets [`limits`](configure.md#limits-how-much-a-ticket-may-spend). A whole day in one repo is capped at $60 (the **daily limit**). When it is reached, Nightjar pauses and carries on when there is room again. To change the daily limit, see [Configure](configure.md#your-own-settings).
 
 ## Keep the login for unattended runs
 

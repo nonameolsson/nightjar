@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import type { Args } from './args.js';
 import { baseOf } from './base-line.js';
-import { ensureSetUp, LIMITS } from './build.js';
+import { ensureSetUp, limitsOf } from './build.js';
 import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent } from './coding-agent.js';
@@ -210,7 +210,7 @@ export async function runPreflightCommand(args: Args, ready: Ready): Promise<num
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			defaults: { model: config.model, effort: config.effort },
 			...(config.preflight === undefined ? {} : { preflight: config.preflight }),
-			limits: LIMITS,
+			limits: limitsOf(config),
 			signal: stop.signal
 		},
 		(req) => runSession(req)
