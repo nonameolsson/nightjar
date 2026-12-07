@@ -43,3 +43,6 @@ export const trusted = (markup: string): Html => markup as Html;
 // Markup pieces joined with markup between them.
 export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Html =>
 	parts.join(separator) as Html;
+
+// Markup split at a marker of markup, such as a comment the page splits its panels at; each piece is markup as the whole was.
+export const splitHtml = (markup: Html, at: Html): Html[] => markup.split(at) as Html[];
