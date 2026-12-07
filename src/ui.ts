@@ -1749,6 +1749,34 @@ function stepStands(
 const stepsEndedOf = (view: FactoryView, feature: string): readonly StepEnded[] =>
 	buildViews(view).find((b) => b.build.feature === feature)?.stepsEnded ?? [];
 
+// Markup's text, as an attribute that escapes it again wants it
+const textOf = (markup: Html): string =>
+	markup.replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
+
+// The Feature's Workflow in its Table row, after where the build stands: each Step by its mark and name on the row's one line, in the order a build runs them; the words of each, for its tooltip, as `text`. Nothing with no Workflow.
+function workflowRow(
+	doing: Building,
+	ended: readonly StepEnded[]
+): { readonly html: Html; readonly text: string } {
+	const workflow = doing.workflow;
+	if (workflow === undefined || workflow.steps.length === 0) return { html: html``, text: '' };
+	const order = [
+		...workflow.steps.filter((s) => s.point === 'afterEachTicket'),
+		...workflow.steps.filter((s) => s.point === 'afterAllTickets')
+	];
+	const stands = order.map((s) => ({ step: s, ...stepStands(s, doing, ended) }));
+	const items = joinHtml(
+		stands.map(
+			({ step, state, said }) =>
+				html`<span class="wfrow wf-${state}">${stateIcon(state)}${escape(step.name)}<span class="sr">: ${escape(said)}</span></span>`
+		)
+	);
+	return {
+		html: html`<span class="sr">Workflow ${escape(workflow.name)}: </span>${items}`,
+		text: `Workflow ${workflow.name}: ${stands.map(({ step, said }) => `${step.name} ${said}`).join(', ')}`
+	};
+}
+
 const POINT_SAID = {
 	afterEachTicket: 'after each Ticket',
 	afterAllTickets: 'after all Tickets'
@@ -2508,6 +2536,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 	for (const card of all.building) {
 		// its Tickets that wait on the person, as the Waiting rows say why
 		const waits = card.waitingTickets.map((t) => `${idText(t.id)} ${t.title}: ${t.why}`).join('; ');
+		// where the build stands, then its Workflow's Steps, each by its mark and name
+		const steps = workflowRow(card.doing, card.stepsEnded ?? []);
+		const where = [textOf(stepLine(card.doing)), steps.text, waits].filter((t) => t !== '');
 		// the elapsed time is counted by the browser, so the row stays the same between events
 		rows.push({
 			card,
@@ -2516,8 +2547,13 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			timeText: html`<time data-since="${escape(featureStart(card.doing))}"></time>`,
 			cost: card.costUsd,
 			split: { cost: card.cost, at: featureStart(card.doing) },
-			outcome: waits,
-			outcomeText: joinHtml([escape(waits), earlierHtml(card)]),
+			outcome: where.join('; '),
+			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it
+			outcomeText: joinHtml([
+				steps.html,
+				waits === '' ? html`` : html`${steps.html === '' ? '' : '; '}${escape(waits)}`,
+				earlierHtml(card)
+			]),
 			progress: card.progress
 		});
 	}

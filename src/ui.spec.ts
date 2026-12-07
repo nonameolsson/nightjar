@@ -6970,6 +6970,14 @@ describe('nightjar ui Steps bar', () => {
 		expect(card).toContain(item('live', 'polish', 'running now'));
 		doing('build');
 		expect(cardOf(panels(), '272')).toContain(item('failed', 'polish', 'its condition unmet'));
+		// the Table's row names each Step by its mark on its one line, and says how each stands in its tooltip
+		const row = rowOf(panels(), '272');
+		expect(row).toContain('<span class="wfrow wf-done"><svg class="wf-mark"');
+		expect(row).toContain('critique<span class="sr">: done</span></span>');
+		expect(row).toContain('polish<span class="sr">: its condition unmet</span>');
+		expect(row).toContain(
+			'Workflow design: lint done on 2 of 2 Tickets, critique done, polish its condition unmet'
+		);
 		// the Logbook page's side card lists them too, under the Workflow it names
 		const page = logbookPage(
 			readLogbook(root, '272'),

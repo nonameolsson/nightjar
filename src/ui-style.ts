@@ -199,6 +199,10 @@ td.col-state .mover { margin-left: 10px; }
 .wflist li.wf-live { font-weight: 500; }
 .wflist li.wf-live small { color: var(--blue-ink); }
 .wflist li small { color: var(--muted); }
+/* a building row's Workflow Steps, after where it stands: each by its mark and name, the running one in Blue Ink */
+.wfrow + .wfrow { margin-left: 10px; }
+.wfrow .wf-mark { height: 11px; margin-right: 4px; vertical-align: -1px; width: 11px; }
+.wfrow.wf-live { color: var(--blue-ink); font-weight: 500; }
 .meters { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; margin-bottom: 12px; }
 .meters div { background: var(--surface-2); border-radius: 6px; padding: 6px 10px; }
 .meters small { display: block; font-size: 11.5px; }
