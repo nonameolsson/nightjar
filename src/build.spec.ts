@@ -2747,17 +2747,45 @@ describe('buildFeature', () => {
 			expect({ ...proved, proofs: 0 }).toEqual({ ...without, proofs: 0 });
 		});
 
-		it('runs on the winning Take alone', async () => {
+		it("runs once, on the winning Take's files alone, with no Proof round though a file is not proven", async () => {
 			const world = makeWorld();
 			writing(world);
 			world.proofOutput = onBase;
 			const item = world.tracker.items.get('3');
 			if (item) world.tracker.items.set('3', { ...item, body: `${item.body}\n\n**Takes:** 2` });
-			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+			// Take 1 loses (the judge names the last Take) and adds a test file Take 2 does not
+			let n = 0;
+			const d = deps(world);
+			const taking: Deps = {
+				...d,
+				codingAgent: {
+					...d.codingAgent,
+					build: (req) => {
+						if (req.ticket.id === '3' && (n += 1) === 1) {
+							write(world, req.at.folder, 'src/loser.spec.ts');
+						}
+						return d.codingAgent.build(req);
+					}
+				}
+			};
+			await buildFeature(taking, setup(world, { tests: TESTS }), '1');
 
 			expect(askedOf(world, 'build').filter((r) => r.ticket.id === '3')).toHaveLength(2);
-			expect(world.proofRuns).toHaveLength(2);
-			expect(proofsOf(world)).toMatchObject([{ ticket: '3', proven: 1 }]);
+			// one Proof run: the unit command and the end-to-end command, each on the winner's files
+			expect(world.proofRuns.map((r) => r.command)).toEqual([
+				"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+				"e2e 'e2e/marks.e2e.ts'"
+			]);
+			expect(world.proofRuns.flatMap((r) => r.held)).not.toContain('src/loser.spec.ts');
+			expect(proofsOf(world)).toMatchObject([{ ticket: '3', proven: 1, notProven: 1, notRun: 1 }]);
+			expect(proofsOf(world)[0]?.files.map((f) => f.file)).not.toContain('src/loser.spec.ts');
+			// the e2e file is not proven, and no Proof round is asked of the winner
+			expect(proofsOf(world)[0]?.files).toContainEqual({
+				file: 'e2e/marks.e2e.ts',
+				verdict: 'not proven'
+			});
+			expect(askedOf(world, 'fix').filter((r) => r.proof)).toEqual([]);
+			expect(world.spend.entries().filter((e) => e.step === 'proof')).toEqual([]);
 		});
 
 		it('copies the files in and puts the base worktree back at the base commit the branch holds, over real git', async () => {
