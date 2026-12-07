@@ -1,6 +1,12 @@
 // A Ticket's body checked against docs/ticket-contract.md, with no Coding agent.
 import { describe, expect, it } from 'vitest';
-import { acceptanceCriteria, takesOf, ticketFaults, ticketLine } from './ticket-contract.js';
+import {
+	acceptanceCriteria,
+	criteriaOf,
+	takesOf,
+	ticketFaults,
+	ticketLine
+} from './ticket-contract.js';
 
 const BODY = `**Model:** opus
 **Effort:** high
@@ -27,6 +33,22 @@ describe('acceptanceCriteria', () => {
 	it('gives null for a body without the heading, or with it only in a code block', () => {
 		expect(acceptanceCriteria('Do it.')).toBeNull();
 		expect(acceptanceCriteria('```\n### Acceptance criteria\n- [ ] no\n```')).toBeNull();
+	});
+});
+
+describe('criteriaOf', () => {
+	it('gives the text of each checklist item under the heading, without its checkbox', () => {
+		expect(criteriaOf(BODY)).toEqual(['one module exports escapeHtml', 'the old copy is gone']);
+		expect(
+			criteriaOf(
+				'## Acceptance criteria\n\n- [ ] a\n  * [X] nested\n- not a task\n\n## Notes\n\n- [ ] no'
+			)
+		).toEqual(['a', 'nested']);
+	});
+
+	it('gives none for a body without the heading, or an item only in a code block', () => {
+		expect(criteriaOf('Do it.')).toEqual([]);
+		expect(criteriaOf('### Acceptance criteria\n\n```\n- [ ] in code\n```')).toEqual([]);
 	});
 });
 

@@ -31,10 +31,13 @@ import { unaskedChanges, unaskedSection, type Unasked } from './touched-tests.js
 import type { BaseFailures, BaseRun, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
 import {
+	keptTests,
 	proofCounts,
 	proofReport,
 	proofRun,
 	proofSection,
+	testsToProve,
+	withCriteria,
 	withReasons,
 	type ProofResult,
 	type ProofRunEnd
@@ -102,6 +105,7 @@ import {
 	type Question,
 	type Review,
 	type ReviewAxis,
+	type TestNamed,
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
@@ -128,7 +132,13 @@ import {
 } from './next-step.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
-import { takesOf, ticketFaults, ticketSettings, type Takes } from './ticket-contract.js';
+import {
+	criteriaOf,
+	takesOf,
+	ticketFaults,
+	ticketSettings,
+	type Takes
+} from './ticket-contract.js';
 import {
 	pickTake,
 	shareDiffs,
@@ -185,6 +195,7 @@ import {
 	type OpenWorktree,
 	type TicketAssumptions,
 	type TakeOf,
+	type TestShown,
 	type Worktree
 } from './worktree.js';
 import {
@@ -1939,6 +1950,7 @@ class FeatureRun {
 					cost: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
 					...(test === undefined ? {} : { test }),
 					...(got.assumptions === undefined ? {} : { assumptions: got.assumptions }),
+					...(got.tests === undefined ? {} : { tests: got.tests }),
 					...(resumed === null
 						? {}
 						: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
@@ -1988,6 +2000,10 @@ class FeatureRun {
 					built: this.tickets.filter((t) => this.built.has(t.id)),
 					...(workflow === null ? {} : { workflow }),
 					...this.output,
+					// a repo with `tests` has its Sessions name each test file with the criterion it shows
+					...((this.setup.tests ?? []).length > 0 && this.output.output !== 'note'
+						? { tests: true as const }
+						: {}),
 					...(model === undefined ? {} : { model }),
 					...(resumed === null ? {} : { cut: resumed.session }),
 					budgetUsd
@@ -2160,8 +2176,17 @@ class FeatureRun {
 		const summary = [got.summary, ...fixed.summaries].join('\n\n');
 		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
 		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
+		const shown = await this.testsShown(ticket, before, got.tests);
 		if (
-			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take, assumptions))
+			!(await this.tree.commitTicket(
+				ticket.id,
+				ticket.title,
+				summary,
+				session,
+				take,
+				assumptions,
+				shown
+			))
 		) {
 			await this.tree.revert(before);
 			const end = { kind: 'noChange' as const, session };
@@ -2388,6 +2413,8 @@ class FeatureRun {
 			readonly cost: number;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
+			// the test files the build Session says show an acceptance criterion, each with it
+			readonly tests?: readonly TestNamed[];
 			readonly resumed?: FixWork['resumed'];
 		}
 	): Promise<Step> {
@@ -2430,6 +2457,7 @@ class FeatureRun {
 		}
 		// the build Session's Assumptions, then each Quick and fix round's in order, an exact repeat kept once
 		const assumptions = [...new Set([...(o.assumptions ?? []), ...(fixed.assumptions ?? [])])];
+		const shown = await this.testsShown(ticket, before, o.tests);
 		if (
 			!(await this.tree.commitTicket(
 				ticket.id,
@@ -2437,7 +2465,8 @@ class FeatureRun {
 				summary,
 				sessionId,
 				undefined,
-				assumptions
+				assumptions,
+				shown
 			))
 		) {
 			await this.handBackUnchanged(ticket, before, sessionId);
@@ -2575,6 +2604,18 @@ class FeatureRun {
 		const again = await this.proofRunOf(ticket, before);
 		if (again !== null) this.noteProof(ticket, again.commit, withReasons(again.results, reasons));
 		return { fixed: withRound(checked) };
+	}
+
+	// The entries of the build Session's `tests` the Ticket's commit records as `Factory-Test` trailers: a file its Proof run covers (the test files the Ticket changed since `before`), with one of the Ticket's acceptance criteria. None for a repo without `tests` and for a note Workflow.
+	private async testsShown(
+		ticket: Ticket,
+		before: string,
+		named: readonly TestNamed[] | undefined
+	): Promise<TestShown[]> {
+		const tests = this.setup.tests ?? [];
+		if (named === undefined || tests.length === 0 || this.output.output === 'note') return [];
+		const covered = testsToProve(await this.tree.filesSince(before), tests).flatMap((g) => g.files);
+		return keptTests(named, covered, criteriaOf(ticket.body));
 	}
 
 	// The Proof round's quick command, check and fix rounds: shown as the Ticket's, and logged under the Proof round.
@@ -2950,7 +2991,8 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
-			proofs: this.proofs,
+			// the criterion beside each file is read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too
+			proofs: withCriteria(this.proofs, await this.tree.testsShown()),
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);

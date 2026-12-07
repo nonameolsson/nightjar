@@ -4,12 +4,14 @@ import type { CheckResult } from './check.js';
 import type { TestsConfig } from './config.js';
 import {
 	commandFor,
+	keptTests,
 	NOT_RUN,
 	proofReport,
 	proofRun,
 	proofSection,
 	testsToProve,
 	verdictsOf,
+	withCriteria,
 	withReasons,
 	type ProofResult,
 	type ProofSeams
@@ -22,6 +24,78 @@ const UNIT: TestsConfig = {
 	support: ['fixtures/**']
 };
 const E2E: TestsConfig = { files: ['e2e/**'], run: 'e2e {files}' };
+
+describe('keptTests', () => {
+	const criteria = ['one module exports escapeHtml', 'the old copy is gone'];
+
+	it('keeps a covered file with a criterion of the Ticket, naming the criterion as the Ticket words it', () => {
+		expect(
+			keptTests(
+				[
+					{ file: ' ./src/a.spec.ts ', criterion: '- [ ] one module   exports escapeHtml' },
+					{ file: 'e2e/b.spec.ts', criterion: 'the old copy is gone' }
+				],
+				['src/a.spec.ts', 'e2e/b.spec.ts'],
+				criteria
+			)
+		).toEqual([
+			{ file: 'src/a.spec.ts', criterion: 'one module exports escapeHtml' },
+			{ file: 'e2e/b.spec.ts', criterion: 'the old copy is gone' }
+		]);
+	});
+
+	it('drops a file the Proof run did not cover and a criterion that is not the Ticket’s', () => {
+		expect(
+			keptTests(
+				[
+					{ file: 'src/other.spec.ts', criterion: criteria[0] ?? '' },
+					{ file: 'src/a.spec.ts', criterion: 'it is fast' }
+				],
+				['src/a.spec.ts'],
+				criteria
+			)
+		).toEqual([]);
+	});
+
+	it('keeps the first entry for a file named twice', () => {
+		expect(
+			keptTests(
+				[
+					{ file: 'src/a.spec.ts', criterion: 'nope' },
+					{ file: 'src/a.spec.ts', criterion: criteria[1] ?? '' },
+					{ file: 'src/a.spec.ts', criterion: criteria[0] ?? '' }
+				],
+				['src/a.spec.ts'],
+				criteria
+			)
+		).toEqual([{ file: 'src/a.spec.ts', criterion: 'the old copy is gone' }]);
+	});
+});
+
+describe('withCriteria', () => {
+	const result = (ticket: string, file: string): ProofResult => ({
+		ticket,
+		file,
+		verdict: 'proven'
+	});
+
+	it('puts the criterion a Ticket’s commit names beside that Ticket’s file alone, the last entry winning', () => {
+		expect(
+			withCriteria(
+				[result('2', 'a.spec.ts'), result('3', 'a.spec.ts'), result('3', 'b.spec.ts')],
+				[
+					{ ticket: '2', file: 'a.spec.ts', criterion: 'old' },
+					{ ticket: '2', file: 'a.spec.ts', criterion: 'new' },
+					{ ticket: '9', file: 'b.spec.ts', criterion: 'another Ticket’s' }
+				]
+			)
+		).toEqual([
+			{ ...result('2', 'a.spec.ts'), criterion: 'new' },
+			result('3', 'a.spec.ts'),
+			result('3', 'b.spec.ts')
+		]);
+	});
+});
 
 describe('testsToProve', () => {
 	it('gives each test file to the first entry that matches it, at any depth, the root too', () => {

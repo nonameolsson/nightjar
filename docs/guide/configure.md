@@ -61,6 +61,7 @@ A test that passes without the change shows nothing. List your test files and ho
 - `support` lists the helpers a test needs beside it, copied onto the base with the tests.
 - A file that fails on the base is **proven**, one that passes there **not proven**, and one that fails with no failing test named in it **not run**. The draft's Proof section lists each.
 - A Ticket with a file not proven gets one **Proof round**: its Session is asked to make the test fail on the base, or say why it cannot. The round counts toward the Ticket's money cap, not its fix rounds.
+- With `tests` set, the build Session is asked to name each test file it writes with the acceptance criterion it shows. The Proof section lists the criterion beside the file's verdict.
 - Nightjar reads which tests failed with `gate`. A runner whose output has no Vitest-style `FAIL name` lines needs a `gate.failingTest` that names its failing tests with their file.
 
 Proof changes no Signal and no verdict. See [Proof](../../README.md#proof-a-tickets-tests-run-on-the-base).

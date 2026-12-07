@@ -30,6 +30,7 @@ import {
 	CUT_PROMPT,
 	EXPLORE_SCHEMA,
 	PROOF_SCHEMA,
+	TESTS_SCHEMA,
 	JUDGE_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_AXES,
@@ -225,6 +226,23 @@ describe('a build', () => {
 		});
 		expect(sent[0]?.prompt).toContain('Name your Assumptions in the `assumptions` list');
 		expect(sent[0]?.schema).toHaveProperty('properties.assumptions');
+	});
+
+	it('asks a build for the tests it writes with their criteria only when the request says the repo has `tests`, and reads them', async () => {
+		const tests = [{ file: 'src/a.spec.ts', criterion: 'it escapes' }];
+		const answer = done({ outcome: 'built', summary: 'Built it', tests });
+		const asked = fakeSession(answer);
+		const got = await codingAgent(SETUP, asked.session).build({ ...buildRequest(), tests: true });
+		expect(got).toMatchObject({ kind: 'built', tests });
+		expect(asked.sent[0]?.schema).toBe(TESTS_SCHEMA);
+		expect(asked.sent[0]?.prompt).toContain('in the `tests` list of your answer');
+
+		// a repo without `tests` is not asked, and drops a list it gives anyway
+		const unasked = fakeSession(answer);
+		const plain = await codingAgent(SETUP, unasked.session).build(buildRequest());
+		expect(plain).not.toHaveProperty('tests');
+		expect(unasked.sent[0]?.schema).toBe(BUILD_SCHEMA);
+		expect(unasked.sent[0]?.prompt).not.toContain('`tests` list');
 	});
 
 	it("puts the Workflow's prompt in the Session's instructions, and the test it names in the outcome", async () => {

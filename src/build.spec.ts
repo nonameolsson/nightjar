@@ -102,6 +102,7 @@ import {
 	openBaseWorktree,
 	openWorktree,
 	takeBranch,
+	testsShownOf,
 	ticketAssumptionsOf,
 	type OpenWorktree
 } from './worktree.js';
@@ -209,6 +210,8 @@ interface World {
 	tests: Record<string, string>;
 	// the Assumptions the scripted agent names when it builds a Ticket, by Ticket
 	assumed: Record<string, string[]>;
+	// the test files, each with the criterion it shows, that the scripted agent names when it builds a Ticket and is asked to (`tests` of the request), by Ticket
+	shows: Record<string, { file: string; criterion: string }[]>;
 	// an end to give a piece of work in place of the scripted agent's answer
 	settle: (req: Work) => Ending | undefined;
 	// what every Session reports of the models it ran on, when set
@@ -436,6 +439,7 @@ function worldOf(o: {
 		tries: {},
 		tests: {},
 		assumed: {},
+		shows: {},
 		settle: () => undefined,
 		models: undefined,
 		checkOk: true,
@@ -528,11 +532,13 @@ function deps(world: World): Deps {
 					}
 					const test = world.tests[n];
 					const assumptions = world.assumed[n];
+					const shows = req.tests === true ? world.shows[n] : undefined;
 					return {
 						kind: 'built',
 						summary: `Built #${n}`,
 						...(test === undefined ? {} : { test }),
 						...(assumptions === undefined ? {} : { assumptions }),
+						...(shows === undefined ? {} : { tests: shows }),
 						sessionId,
 						costUsd: 3
 					};
@@ -2769,6 +2775,137 @@ describe('buildFeature', () => {
 			expect(untracked(world, baseTree(world))).toEqual([]);
 			expect(git(world, baseTree(world), 'status', '--porcelain')).toBe('');
 			expect(proofsOf(world)[0]).toMatchObject({ base: held, proven: 1, notProven: 1, notRun: 1 });
+		});
+
+		describe('the criterion a test shows', () => {
+			const FIRST = 'the marks page escapes input';
+			const SECOND = 'the flow works end to end';
+			// #3 has two acceptance criteria; its Session names four test files, two of them to be dropped
+			const naming = (world: World, over: string = '') => {
+				const item = world.tracker.items.get('3');
+				if (item) {
+					const body = `Use it.\n\n### Acceptance criteria\n\n- [ ] ${FIRST}\n- [x] ${SECOND}${over}`;
+					world.tracker.items.set('3', { ...item, body });
+				}
+				world.shows['3'] = [
+					{ file: 'src/marks.spec.ts', criterion: FIRST },
+					// as a checklist item, the way a Session may copy it
+					{ file: 'e2e/marks.e2e.ts', criterion: `- [ ] ${SECOND}` },
+					// not one of the Ticket's acceptance criteria
+					{ file: 'src/escape.spec.ts', criterion: 'it is fast' },
+					// not a file the Proof run covered
+					{ file: 'src/other.spec.ts', criterion: FIRST }
+				];
+			};
+
+			it("keeps the entries whose file the Proof run covered and whose criterion is the Ticket's, as trailers on the Ticket's commit, and shows each beside its verdict in the draft", async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				naming(world);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				const message = git(world, tree(), 'log', '-1', '--format=%B');
+				expect(message).toContain('Factory-Ticket: #3');
+				expect(testsShownOf(message)).toEqual([
+					{ file: 'src/marks.spec.ts', criterion: FIRST },
+					{ file: 'e2e/marks.e2e.ts', criterion: SECOND }
+				]);
+				expect(message).not.toContain('it is fast');
+				expect(message).not.toContain('src/other.spec.ts');
+				expect(proofSectionOf(world)).toContain(
+					[
+						'#3 Use it in marks',
+						'',
+						`- \`src/escape.spec.ts\`: not run: it failed on the base with no failing test named in it`,
+						`- \`src/marks.spec.ts\`: proven (shows: ${FIRST})`,
+						`- \`e2e/marks.e2e.ts\`: not proven (shows: ${SECOND})`
+					].join('\n')
+				);
+				expect(proofSectionOf(world)).not.toContain('it is fast');
+			});
+
+			it("keeps the criterion beside a file still not proven after the Proof round, with the Session's reason", async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				naming(world);
+				world.fixAgent = (req) => ({
+					kind: 'fixed',
+					summary: 'Left it.',
+					notProven: [{ file: 'e2e/marks.e2e.ts', reason: 'The base already does it.' }],
+					sessionId: req.resume,
+					costUsd: 1
+				});
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofSectionOf(world)).toContain(
+					`- \`e2e/marks.e2e.ts\`: not proven: The base already does it. (shows: ${SECOND})`
+				);
+			});
+
+			it('asks the build Session for the list only when the repo has `tests`, and ignores one it gives unasked', async () => {
+				const asked = async (over: Partial<Setup>) => {
+					const world = makeWorld();
+					writing(world);
+					world.proofOutput = onBase;
+					naming(world);
+					await buildFeature(deps(world), setup(world, over), '1');
+					return {
+						asked: askedOf(world, 'build').map((r) => r.tests),
+						message: world.trees.messages(tree()).join('\n'),
+						body: bodyOf(world)
+					};
+				};
+				const without = await asked({});
+				expect(without.asked).toEqual([undefined, undefined]);
+				expect(without.message).not.toContain('Factory-Test');
+				expect(without.body).not.toContain('(shows:');
+
+				const withTests = await asked({ tests: TESTS });
+				expect(withTests.asked).toEqual([true, true]);
+				expect(withTests.message).toContain('Factory-Test');
+			});
+
+			it('keeps no entry for a Ticket whose change holds only test files, which gets no Proof run', async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.acts['3'] = 'empty';
+				naming(world);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(git(world, tree(), 'log', '-1', '--format=%B')).not.toContain('Factory-Test');
+				expect(bodyOf(world)).not.toContain('## Proof');
+			});
+
+			it("records the winning Take's entries on its commit and shows them in the draft", async () => {
+				const world = makeGitWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				naming(world, '\n\n**Takes:** 2');
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(askedOf(world, 'build').filter((r) => r.ticket.id === '3')).toHaveLength(2);
+				expect(testsShownOf(git(world, tree(), 'log', '-1', '--format=%B'))).toHaveLength(2);
+				expect(proofSectionOf(world)).toContain(
+					`- \`src/marks.spec.ts\`: proven (shows: ${FIRST})`
+				);
+			});
+
+			it('changes nothing for the `bug` Workflow’s own `test` answer', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = onBase;
+				world.tests['3'] = 'src/marks.spec.ts > escapes';
+				naming(world);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(bodyOf(world)).toContain(
+					'## Test that shows the bug\n\n- #3: src/marks.spec.ts > escapes'
+				);
+				expect(proofSectionOf(world)).toContain('(shows:');
+			});
 		});
 
 		describe('the Proof round', () => {

@@ -771,7 +771,13 @@ When a file is not proven, Nightjar resumes the Ticket's Session once, in a **Pr
 - Proof never stops a build: a round that gives up, fails, is paused, or leaves the check red after its fix rounds is undone, and the Ticket commits its green work from before the round with the first Proof run's verdicts. A pause then comes once the Ticket is committed.
 - The ledger records the round and its fix rounds as step `proof`, and the draft's cost lines show it as `Proof round`. The status file, the live view and `nightjar ui` show it as `Proof round`; in the Steps bar the Tickets stage is passed after a round, as after a Quick round.
 
-The draft gets a `## Proof` section listing, per Ticket, each test file and its verdict, with the reason beside one not run, or beside one not proven when the Proof round gave one; it is left out when no file ran. The Logbook gets a `proof` decision per Ticket, from its last Proof run, with how many files were proven, not proven and not run, and each file's verdict. Proof is advisory: it changes no Signal, no Review verdict and no Publish decision.
+The Proof section names the acceptance criterion each test file shows. When the repo has `tests`, the build Session's prompt asks for an optional `tests` list in its answer, each entry a `{ file, criterion }`: a test file it added or changed, and the Ticket's acceptance criterion it shows, copied as the Ticket words it. A repo without `tests` is not asked, and a list it gets anyway is ignored.
+
+- Nightjar keeps an entry whose file the Proof run covered (a test file the Ticket changed that an entry's `files` match, so none for a Ticket that only adds tests) and whose criterion is one of the Ticket's acceptance criteria, as the checklist under its "Acceptance criteria" heading words them. A leading `- [ ]` and the spacing are ignored when comparing, and the Ticket's own wording is what is kept. A file named twice keeps its first entry. The rest are dropped, without a word to the Session.
+- The kept entries are written as `Factory-Test: <file> :: <criterion>` trailers on the Ticket's commit, one per file, so a later run reads them back from the branch (`git log --format=%B`). For a Ticket built with Takes they are on the winning Take's commit.
+- The `bug` Workflow's `test` answer, and its "Test that shows the bug" section, are unchanged: `tests` is a separate list.
+
+The draft gets a `## Proof` section listing, per Ticket, each test file and its verdict, with the reason beside one not run, or beside one not proven when the Proof round gave one, and `(shows: <criterion>)` after it when a criterion was named for the file; it is left out when no file ran. The Logbook gets a `proof` decision per Ticket, from its last Proof run, with how many files were proven, not proven and not run, and each file's verdict. Proof is advisory: it changes no Signal, no Review verdict and no Publish decision.
 
 ## The Logbook
 

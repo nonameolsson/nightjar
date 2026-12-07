@@ -17,6 +17,7 @@ import {
 	stepCommitMessage,
 	ticketAssumptionsOf,
 	ticketCommitMessage,
+	ticketTestsOf,
 	trailersOf,
 	type CatchUp,
 	type FeatureBranch,
@@ -27,6 +28,7 @@ import {
 	type SetupStatus,
 	type StepCommit,
 	type TakeOf,
+	type TestShown,
 	type Worktree
 } from '../worktree.js';
 import { join } from 'node:path';
@@ -309,15 +311,18 @@ class MemoryWorktree implements Worktree {
 	assumptions = () =>
 		Promise.resolve(ticketAssumptionsOf(this.folder.commits.map((c) => c.message)));
 
+	testsShown = () => Promise.resolve(ticketTestsOf(this.folder.commits.map((c) => c.message)));
+
 	commitTicket(
 		id: string,
 		title: string,
 		summary: string,
 		session: string,
 		take?: TakeOf,
-		assumptions: readonly string[] = []
+		assumptions: readonly string[] = [],
+		shown: readonly TestShown[] = []
 	) {
-		const message = ticketCommitMessage(id, title, summary, session, take, assumptions);
+		const message = ticketCommitMessage(id, title, summary, session, take, assumptions, shown);
 		return Promise.resolve(this.commit({ message, ticket: id }));
 	}
 

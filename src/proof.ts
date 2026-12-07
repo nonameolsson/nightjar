@@ -5,7 +5,7 @@ import type { CheckResult, RunCheck } from './check.js';
 import { PROOF_FILES, type TestsConfig } from './config.js';
 import type { Env } from './git.js';
 import type { ItemId } from './tracker.js';
-import { GitFailure, type OpenBaseWorktree } from './worktree.js';
+import { GitFailure, type OpenBaseWorktree, type TestShown, type TicketTest } from './worktree.js';
 
 export const PROOF_VERDICTS = ['proven', 'not proven', 'not run'] as const;
 export type ProofVerdict = (typeof PROOF_VERDICTS)[number];
@@ -49,6 +49,40 @@ export function testsToProve(
 	return tests
 		.map((entry) => ({ entry, files: changed.filter((file) => entryOf(file, tests) === entry) }))
 		.filter((group) => group.files.length > 0);
+}
+
+// A criterion as the Ticket words it and as a Session may copy it: whitespace folded, a leading list marker and checkbox dropped.
+const criterionKey = (text: string): string =>
+	text
+		.replace(/^\s*(?:[-*]\s+)?(?:\[[ xX]\]\s+)?/, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+// The entries of a build answer's `tests` that Nightjar keeps: a file the Proof run covers (a test file the Ticket changed that an entry's `files` match, see `testsToProve`) with one of the Ticket's acceptance criteria. Each kept entry names the criterion as the Ticket words it. A file named twice keeps its first entry; the rest are dropped.
+export function keptTests(
+	named: readonly { readonly file: string; readonly criterion: string }[],
+	covered: readonly string[],
+	criteria: readonly string[]
+): TestShown[] {
+	const kept = new Map<string, TestShown>();
+	for (const entry of named) {
+		const file = entry.file.trim().replace(/^\.\//, '');
+		const criterion = criteria.find((c) => criterionKey(c) === criterionKey(entry.criterion));
+		if (criterion === undefined || !covered.includes(file) || kept.has(file)) continue;
+		kept.set(file, { file, criterion });
+	}
+	return [...kept.values()];
+}
+
+// The results with the criterion beside each file a Ticket's commit names one for, read back from the branch's `Factory-Test` trailers; the last entry for a Ticket's file wins.
+export function withCriteria(
+	results: readonly ProofResult[],
+	shown: readonly TicketTest[]
+): ProofResult[] {
+	return results.map((r) => {
+		const found = shown.findLast((t) => t.ticket === r.ticket && t.file === r.file);
+		return found === undefined ? r : { ...r, criterion: found.criterion };
+	});
 }
 
 // A path quoted for the shell.

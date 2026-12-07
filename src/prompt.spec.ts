@@ -7,6 +7,7 @@ import {
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	TESTS_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
 	feedbackPrompt,
@@ -117,6 +118,53 @@ describe('readBuildAnswer assumptions', () => {
 		expect(field.items).toEqual({ type: 'string', maxLength: 300 });
 		expect(field.description).toContain('Not a restatement of what you built');
 		expect(BUILD_SCHEMA.required).not.toContain('assumptions');
+	});
+});
+
+describe('the tests a build answer names', () => {
+	it('reads each file with the criterion it shows, trimmed, and drops an item without either', () => {
+		const got = readBuildAnswer({
+			outcome: 'built',
+			summary: 'done',
+			tests: [
+				{ file: ' src/a.spec.ts ', criterion: ' it escapes ' },
+				{ file: 'src/b.spec.ts', criterion: '' },
+				{ criterion: 'no file' },
+				'src/c.spec.ts'
+			]
+		});
+		expect(got).toEqual({
+			outcome: 'built',
+			summary: 'done',
+			assumptions: [],
+			tests: [{ file: 'src/a.spec.ts', criterion: 'it escapes' }]
+		});
+		expect(readBuildAnswer({ outcome: 'built', summary: 'done', tests: [] })).not.toHaveProperty(
+			'tests'
+		);
+	});
+
+	it('asks for the build answer with an optional list of files and criteria; the build schema alone has none', () => {
+		expect(TESTS_SCHEMA.required).toEqual(BUILD_SCHEMA.required);
+		expect(TESTS_SCHEMA.properties.tests.items.required).toEqual(['file', 'criterion']);
+		expect(BUILD_SCHEMA.properties).not.toHaveProperty('tests');
+		expect(PROOF_SCHEMA.properties).not.toHaveProperty('tests');
+	});
+
+	const context = (tests?: true) => ({
+		feature,
+		ticket: { id: '2', title: 'Share it', body: 'Do it.', open: true, signals: [], blockedBy: [] },
+		featureComments: [],
+		ticketComments: [],
+		built: [],
+		allowed: ['npm test'],
+		check: 'npm run check',
+		...(tests === undefined ? {} : { tests })
+	});
+
+	it('tells the Session to name them only for a repo with `tests`', () => {
+		expect(buildPrompt(context(true))).toContain('in the `tests` list of your answer');
+		expect(buildPrompt(context())).not.toContain('`tests` list');
 	});
 });
 

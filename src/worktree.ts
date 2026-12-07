@@ -54,6 +54,18 @@ export const SESSION_TRAILER = 'Factory-Session';
 // The trailer of the merge commit that takes a merged pull request's base in; its value is the merge's commit on the base.
 export const MERGED_TRAILER = 'Factory-Merged';
 
+// Names a test file a Ticket's commit holds and the acceptance criterion its Session says the file shows, as `<file> :: <criterion>`; one trailer for each such file, so a later run reads them back from the branch.
+export const TEST_TRAILER = 'Factory-Test';
+
+// What a TEST_TRAILER holds: the separator between the file and the criterion.
+const TEST_SEPARATOR = ' :: ';
+
+// A test file and the acceptance criterion it shows.
+export interface TestShown {
+	readonly file: string;
+	readonly criterion: string;
+}
+
 // Every trailer Nightjar writes starts with it; a head commit without one is not Nightjar's.
 export const TRAILER_PREFIX = 'Factory-';
 
@@ -99,15 +111,53 @@ export function ticketCommitMessage(
 	summary: string,
 	session: string,
 	take?: TakeOf,
-	assumptions: readonly string[] = []
+	assumptions: readonly string[] = [],
+	shown: readonly TestShown[] = []
 ): string {
 	const taken = take === undefined ? '' : `\n${TAKE_TRAILER}: ${String(take.k)}/${String(take.of)}`;
+	const tests = shown
+		.map((t) => ({ file: t.file.trim(), criterion: t.criterion.replace(/\s+/g, ' ').trim() }))
+		.filter((t) => t.file !== '' && t.criterion !== '')
+		.map((t) => `\n${TEST_TRAILER}: ${t.file}${TEST_SEPARATOR}${t.criterion}`)
+		.join('');
 	const lines = assumptions.map((a) => a.replace(/\s+/g, ' ').trim()).filter((a) => a !== '');
 	const listed =
 		lines.length === 0
 			? ''
 			: `${ASSUMPTIONS_HEADING}\n${lines.map((a) => `- ${a}`).join('\n')}\n\n`;
-	return `${title} (#${id})\n\n${summary.trim()}\n\n${listed}${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}`;
+	return `${title} (#${id})\n\n${summary.trim()}\n\n${listed}${TICKET_TRAILER}: #${id}\n${SESSION_TRAILER}: ${session}${taken}${tests}`;
+}
+
+// The test files a Ticket's commit message names with the criterion each shows: its `Factory-Test` trailers, in the order written.
+export function testsShownOf(message: string): TestShown[] {
+	const last =
+		message
+			.trimEnd()
+			.split(/\n\s*\n/)
+			.at(-1) ?? '';
+	return last.split('\n').flatMap((line) => {
+		const value = new RegExp(`^${TEST_TRAILER}:\\s*(.*)$`).exec(line)?.[1] ?? '';
+		const at = value.indexOf(TEST_SEPARATOR);
+		if (at < 0) return [];
+		const file = value.slice(0, at).trim();
+		const criterion = value.slice(at + TEST_SEPARATOR.length).trim();
+		return file === '' || criterion === '' ? [] : [{ file, criterion }];
+	});
+}
+
+// A built Ticket's test file and the criterion its commit says it shows.
+export interface TicketTest extends TestShown {
+	readonly ticket: string;
+}
+
+// The test files the Tickets the given commit messages built name in `Factory-Test` trailers, in the order given.
+export function ticketTestsOf(messages: readonly string[]): TicketTest[] {
+	return messages.flatMap((message) => {
+		const ticket = trailersOf(message).get(TICKET_TRAILER);
+		return ticket?.startsWith('#') === true
+			? testsShownOf(message).map((t) => ({ ticket: ticket.slice(1), ...t }))
+			: [];
+	});
 }
 
 // The Assumptions a Ticket's commit message lists: the `- ` lines of the paragraph just before its trailers.
@@ -261,14 +311,17 @@ export interface Worktree {
 	built(): Promise<Set<string>>;
 	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
 	assumptions(): Promise<TicketAssumptions[]>;
-	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, and a Take's names the Take in its trailers.
+	// The test files the branch's own Ticket commits name in `Factory-Test` trailers, each with the criterion it shows, oldest first.
+	testsShown(): Promise<TicketTest[]>;
+	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions and names each test file with the criterion it shows (`shown`) in trailers, and a Take's names the Take in its trailers.
 	commitTicket(
 		id: string,
 		title: string,
 		summary: string,
 		session: string,
 		take?: TakeOf,
-		assumptions?: readonly string[]
+		assumptions?: readonly string[],
+		shown?: readonly TestShown[]
 	): Promise<boolean>;
 	// A side branch `side` at the head commit, overwriting one of that name kept before; the branch itself stays where it is.
 	keep(side: string): Promise<void>;
@@ -496,6 +549,12 @@ export class GitWorktree implements Worktree {
 		return ticketAssumptionsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
 	}
 
+	// The test files the branch's own Ticket commits name, each with the criterion it shows, oldest first.
+	async testsShown(): Promise<TicketTest[]> {
+		const out = await this.git(['log', '--reverse', '--format=%x1e%B', `${this.at.base}..HEAD`]);
+		return ticketTestsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
+	}
+
 	// One commit of everything the session left, or false when it left nothing.
 	async commitTicket(
 		id: string,
@@ -503,11 +562,12 @@ export class GitWorktree implements Worktree {
 		summary: string,
 		session: string,
 		take?: TakeOf,
-		assumptions: readonly string[] = []
+		assumptions: readonly string[] = [],
+		shown: readonly TestShown[] = []
 	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(ticketCommitMessage(id, title, summary, session, take, assumptions));
+		await this.commit(ticketCommitMessage(id, title, summary, session, take, assumptions, shown));
 		return true;
 	}
 

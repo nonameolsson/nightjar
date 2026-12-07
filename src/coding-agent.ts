@@ -20,6 +20,7 @@ import {
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
+	TESTS_SCHEMA,
 	buildPrompt,
 	conflictsPrompt,
 	explorePrompt,
@@ -54,6 +55,7 @@ import {
 	type JudgedTake,
 	type NotProven,
 	type OnBase,
+	type TestNamed,
 	type RetroFailure,
 	type Question,
 	type Declined,
@@ -157,6 +159,8 @@ export interface BuildRequest extends Work {
 	readonly workflow?: { readonly name: string; readonly prompt: string };
 	// "note": the Feature's Workflow has `output: "note"`, so the Session may write only a note under docs/research/
 	readonly output?: 'note';
+	// factory.json has `tests`: the Session is asked to name each test file it writes with the acceptance criterion it shows (`tests` of its answer)
+	readonly tests?: true;
 	// a Take's model, from a Takes line that lists models: it wins over the Ticket's Model line, and --model wins over it
 	readonly model?: string;
 }
@@ -363,11 +367,13 @@ type Outcome<T> = (T | Ended) & {
 export type BuildOutcome = Outcome<
 	// `test`: the test the Session says shows the bug, when it reports one
 	// `assumptions`: the Assumptions the Session named; left out when it named none
+	// `tests`: the test files the Session says show an acceptance criterion, each with it, when it was asked and named any
 	| {
 			readonly kind: 'built';
 			readonly summary: string;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
+			readonly tests?: readonly TestNamed[];
 	  }
 	| { readonly kind: 'questions'; readonly questions: readonly Question[] }
 >;
@@ -601,8 +607,10 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					check: setup.check,
 					rules: setup.rules,
 					...(req.workflow === undefined ? {} : { workflow: req.workflow }),
-					...(req.output === undefined ? {} : { output: req.output })
+					...(req.output === undefined ? {} : { output: req.output }),
+					...(req.tests === true ? { tests: true as const } : {})
 				}),
+				...(req.tests === true ? { schema: TESTS_SCHEMA } : {}),
 				...noting(req.output),
 				sessionId: req.sessionId,
 				...pick({
@@ -618,7 +626,9 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 							kind: 'built' as const,
 							summary: answer.summary,
 							...(answer.test === undefined ? {} : { test: answer.test }),
-							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions })
+							...(answer.assumptions.length === 0 ? {} : { assumptions: answer.assumptions }),
+							// only a Session that was asked names its tests
+							...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests })
 						}
 					: { kind: 'questions' as const, questions: answer.questions };
 			}
