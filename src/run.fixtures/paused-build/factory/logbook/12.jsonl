@@ -1,0 +1,3 @@
+{"at":"2026-11-30T10:00:00.000Z","feature":"12","kind":"buildStarted","by":"go","branch":"factory/12-billing","base":"main","workflow":null}
+{"at":"2026-11-30T10:01:00.000Z","feature":"12","kind":"ticketStarted","ticket":"121"}
+{"at":"2026-11-30T10:20:00.000Z","feature":"12","kind":"paused","why":"today's spend reached the daily limit"}

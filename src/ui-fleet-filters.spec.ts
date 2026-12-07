@@ -157,7 +157,8 @@ describe('the Fleet’s filters and shelves, as served', () => {
 			'handedBack',
 			'draftOpened',
 			'failed',
-			'stopped'
+			'stopped',
+			'paused'
 		]);
 		expect(fleet).toContain(
 			'<button type="button" data-fchip="failed" aria-pressed="false"><i class="bmark" data-bstate="failed" aria-hidden="true"></i>Failed</button>'

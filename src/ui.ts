@@ -45,7 +45,7 @@ import {
 	safeUrl,
 	type Links
 } from './ui-links.js';
-import { opensBuild, queuedOnly, readBuilds } from './builds.js';
+import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
 import {
 	buildAnchor,
@@ -3571,9 +3571,11 @@ export function logbookMain(
 		return had;
 	};
 	// the decisions that open a Build, numbered as the Fleet numbers the Feature's Builds
-	const opens = new Map<LogbookEntry, number>();
-	for (const item of book.items)
-		if (item.kind === 'decision' && opensBuild(item.entry)) opens.set(item.entry, opens.size + 1);
+	const opens = new Map<LogbookEntry, number>(
+		buildOpenings(book.items.flatMap((item) => (item.kind === 'decision' ? [item.entry] : []))).map(
+			(entry, i) => [entry, i + 1]
+		)
+	);
 	// only the whole list holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')

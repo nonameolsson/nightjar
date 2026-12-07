@@ -627,7 +627,8 @@ describe('the Fleet’s Stop', () => {
 		world();
 		await open(tracker(), undefined, { alive: () => false });
 		const page = await get();
-		expect(rowOf(page, '5', 1)).toContain('data-bstate="stopped"');
+		// the run ended without an outcome, so the Build is Failed (ADR 0030)
+		expect(rowOf(page, '5', 1)).toContain('data-bstate="failed"');
 		expect(offered(lineOf(page, '5'))).not.toContain('stop');
 	});
 

@@ -41,10 +41,10 @@ export const ACTION_WORDS: Readonly<
 	}
 };
 
-// The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft or by the person's own hand, Take over on one that is waiting, running, failed or done
+// The states of a Build each action is offered on: Stop on one in a Slot (a Build is Building only while its run is alive), Give the Go on one that ended without a draft, by the person's own hand or by a Pause, Take over on one that is waiting, running, failed or done
 const OFFERED: Readonly<Record<FleetAction, readonly BuildState[]>> = {
 	stop: ['building'],
-	giveGo: ['failed', 'handedBack', 'stopped'],
+	giveGo: ['failed', 'handedBack', 'stopped', 'paused'],
 	takeOver: ['queued', 'building', 'failed', 'draftOpened']
 };
 

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { opensBuild, readBuilds, type Build } from './builds.js';
+import { buildOpenings, readBuilds, type Build } from './builds.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision, type LogbookEntry } from './logbook.js';
 import { readFactory } from './status-reader.js';
@@ -141,13 +141,13 @@ describe('the Builds of a repo', () => {
 		expect(of('2').map((b) => [b.nth, b.costUsd])).toEqual([[1, 5]]);
 	});
 
-	it('reads a build with no end, whose run is gone, as Stopped, and does not read it as Building', () => {
+	it('reads a build with no end, whose run is gone, as Failed, and does not read it as Building', () => {
 		started('7', 0);
 		status().doing(slot('7', 'build'));
 		expect(builds({ alive: true }).find((b) => b.feature === '7')?.state).toBe('building');
 		expect(builds({ alive: false }).find((b) => b.feature === '7')).toMatchObject({
-			state: 'stopped',
-			reason: 'the run ended before it did'
+			state: 'failed',
+			reason: 'the run that took it ended without an outcome'
 		});
 	});
 
@@ -368,19 +368,44 @@ describe('the Builds of a repo', () => {
 	});
 
 	it('knows which Logbook decisions open a Build, as the Logbook page numbers them', () => {
-		const entry = (decision: Decision): LogbookEntry => ({ at: t(0), feature: '1', ...decision });
-		expect(opensBuild(entry({ kind: 'buildStarted', by: 'go', branch: 'b', workflow: null }))).toBe(
-			true
+		const entry = (minute: number, decision: Decision, session?: string): LogbookEntry => ({
+			at: t(minute),
+			feature: '1',
+			...decision,
+			...(session === undefined ? {} : { session })
+		});
+		const started = entry(0, { kind: 'buildStarted', by: 'go', branch: 'b', workflow: null });
+		const fix = entry(
+			20,
+			{ kind: 'pullFix', round: 1, rounds: 1, failing: [], end: 'faulted', why: 'x' },
+			'f1'
 		);
+		const conflict = entry(40, {
+			kind: 'fault',
+			place: 'in Conflict fix 2',
+			why: 'x',
+			passing: false
+		});
 		expect(
-			opensBuild(entry({ kind: 'pullFix', round: 1, rounds: 1, failing: [], end: 'pushed' }))
-		).toBe(true);
-		expect(
-			opensBuild(entry({ kind: 'fault', place: 'in Conflict fix 2', why: 'x', passing: false }))
-		).toBe(true);
-		expect(
-			opensBuild(entry({ kind: 'fault', place: 'in the Review', why: 'x', passing: false }))
-		).toBe(false);
-		expect(opensBuild(entry({ kind: 'ticketStarted' }))).toBe(false);
+			buildOpenings([
+				started,
+				entry(1, { kind: 'ticketStarted' }),
+				entry(2, { kind: 'fault', place: 'in the Review', why: 'x', passing: false }),
+				fix,
+				// the fault the fix's push ended on is part of the fix, not a Build of its own
+				entry(
+					20,
+					{
+						kind: 'fault',
+						place: 'in Pull-check fix 1',
+						where: { kind: 'pullFix', round: 1 },
+						why: 'x',
+						passing: false
+					},
+					'f1'
+				),
+				conflict
+			])
+		).toEqual([started, fix, conflict]);
 	});
 });

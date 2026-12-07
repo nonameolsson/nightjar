@@ -1,6 +1,11 @@
-// The fold of src/builds.ts, entries in and Builds out: one Feature's Logbook entries, its ledger lines and the work a live process holds it for give its Builds in order, with no file read. One row per case.
+// The fold of src/builds.ts, entries in and Builds out: one Feature's Logbook entries, its ledger lines and the work a live process holds it for give its Builds in order, each ended by the rule of GLOSSARY.md's Build, with no file read. One row per case; a second table reads Logbooks and ledgers written before the writers recorded structure (ADR 0030) the same as their structured twins.
 import { describe, expect, it } from 'vitest';
-import { foldBuilds, type FeatureRecord, type FoldedBuild } from './builds.js';
+import {
+	ENDED_WITHOUT_AN_OUTCOME,
+	foldBuilds,
+	type FeatureRecord,
+	type FoldedBuild
+} from './builds.js';
 import type { Spent } from './ledger.js';
 import type { Decision, LogbookEntry } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
@@ -24,7 +29,7 @@ const opened = (minute: number, created = true) =>
 const line = (
 	minute: number,
 	step: Spent['step'],
-	over: { id?: string; usd?: number; took?: number; outcome?: string } = {}
+	over: { id?: string; usd?: number; took?: number; outcome?: string; end?: Spent['end'] } = {}
 ): Spent => ({
 	feature: '1',
 	branch: 'factory/1',
@@ -35,6 +40,7 @@ const line = (
 	step,
 	session: over.id ?? `s-${String(minute)}`,
 	outcome: over.outcome ?? 'ok',
+	...(over.end === undefined ? {} : { end: over.end }),
 	...(over.took === undefined ? {} : { durationMs: over.took * 60_000 })
 });
 
@@ -60,6 +66,14 @@ const pullFix = (end: FixEnd, why?: string): Pick<Row, 'entries' | 'lines'> => (
 	],
 	lines: [line(60, 'pullChecks', { id: 'fix1', took: 5 })]
 });
+
+// a fault, with `where` only where a test gives it, as an entry logged before it had one
+const fault = (
+	minute: number,
+	place: string,
+	why: string,
+	more: Pick<Extract<Decision, { kind: 'fault' }>, 'where'> = {}
+) => entry(minute, { kind: 'fault', place, why, passing: false, ...more });
 
 interface Row {
 	readonly name: string;
@@ -95,17 +109,10 @@ const rows: readonly Row[] = [
 			}
 		]
 	},
+	// the ends
 	{
 		name: 'a build that faulted is Failed, with the fault as its reason',
-		entries: [
-			started(0),
-			entry(12, {
-				kind: 'fault',
-				place: 'while building Ticket #3',
-				why: 'the Session ran\nout of budget',
-				passing: false
-			})
-		],
+		entries: [started(0), fault(12, 'while building Ticket #3', 'the Session ran\nout of budget')],
 		builds: [{ state: 'failed', reason: 'the Session ran out of budget', durationMs: 12 * 60_000 }]
 	},
 	{
@@ -117,23 +124,24 @@ const rows: readonly Row[] = [
 		builds: [{ state: 'handedBack', reason: 'the Preflight asked 2 questions' }]
 	},
 	{
-		name: 'a build a person stopped from the Fleet is Stopped',
+		name: 'a build a person stopped is Stopped',
 		entries: [started(0), entry(6, { kind: 'stopped' })],
 		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{
-		name: 'a Ticket thrown away because a person stopped it is Stopped',
-		entries: [started(0), entry(6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON })],
-		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
-	},
-	{
-		name: 'a Session whose ledger line says a person stopped it is Stopped',
+		name: 'a Session whose ledger line ended stopped is Stopped',
 		entries: [started(0)],
-		lines: [line(4, 'build', { outcome: STOPPED_BY_A_PERSON })],
+		lines: [line(4, 'build', { outcome: 'ended', end: 'stopped' })],
 		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{
-		name: 'a Feedback round a person stopped is Stopped',
+		name: "a ledger line's end is read before its outcome's words",
+		entries: [started(0), opened(9)],
+		lines: [line(4, 'build', { outcome: `built, once ${STOPPED_BY_A_PERSON}`, end: 'done' })],
+		builds: [draft]
+	},
+	{
+		name: 'a Feedback round Build a person stopped is Stopped',
 		entries: [
 			started(0, 'feedback'),
 			entry(4, { kind: 'feedbackRound', end: 'stopped', answered: [], left: [] })
@@ -141,48 +149,52 @@ const rows: readonly Row[] = [
 		builds: [{ kind: 'feedbackRound', state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{
-		name: 'a paused build is Stopped, saying it was paused',
-		entries: [started(0), entry(9, { kind: 'paused', why: 'the daily limit was reached' })],
-		builds: [{ state: 'stopped', reason: 'paused: the daily limit was reached' }]
+		name: 'a paused build is Paused, with why',
+		entries: [started(0), entry(9, { kind: 'paused', why: 'the daily limit\nwas reached' })],
+		builds: [{ state: 'paused', reason: 'the daily limit was reached' }]
 	},
 	{
-		name: 'a build with no end and no live work is Stopped, the run having ended before it did',
-		entries: [started(0)],
-		lines: [line(7, 'build')],
-		builds: [{ state: 'stopped', reason: 'the run ended before it did', durationMs: 7 * 60_000 }]
+		name: 'a Feedback round that paused is Paused',
+		entries: [
+			started(0, 'feedback'),
+			entry(4, {
+				kind: 'feedbackRound',
+				end: 'paused',
+				why: 'the Rate limit',
+				answered: [],
+				left: []
+			})
+		],
+		builds: [{ kind: 'feedbackRound', state: 'paused', reason: 'the Rate limit' }]
 	},
-	{
-		name: 'a build with no end that live work holds is Building, with no duration',
-		entries: [started(0)],
-		lines: [line(10, 'build', { usd: 2 })],
-		alive: { kind: 'build', startedAt: t(5) },
-		builds: [
-			{
-				kind: 'build',
-				state: 'building',
-				startedAt: t(0),
-				durationMs: null,
-				costUsd: 2,
-				reason: null
-			}
-		]
-	},
+	// the ends that compete
 	{
 		name: 'a fault beats a later hand-back',
 		entries: [
 			started(0),
-			entry(3, { kind: 'fault', place: 'in the Review', why: 'it broke', passing: false }),
+			fault(3, 'in the Review', 'it broke'),
 			entry(4, { kind: 'handed', to: 'human', why: 'a person has to look' })
 		],
 		builds: [{ state: 'failed', reason: 'it broke' }]
 	},
 	{
-		name: "a person's Stop beats a later pause",
+		name: "a fault beats a person's Stop",
+		entries: [started(0), entry(3, { kind: 'stopped' }), fault(4, 'in the Review', 'it broke')],
+		builds: [{ state: 'failed', reason: 'it broke' }]
+	},
+	{
+		name: "a person's Stop beats a later Pause",
 		entries: [
 			started(0),
 			entry(3, { kind: 'stopped' }),
 			entry(4, { kind: 'paused', why: 'the daily limit was reached' })
 		],
+		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
+	},
+	{
+		name: "a person's Stop in a ledger line beats a later draft",
+		entries: [started(0), opened(9)],
+		lines: [line(4, 'review', { end: 'stopped' })],
 		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{
@@ -195,12 +207,13 @@ const rows: readonly Row[] = [
 		builds: [draft]
 	},
 	{
-		name: 'the last of a draft and a pause counts',
+		name: 'the last of a draft and a Pause counts',
 		entries: [started(0), opened(3), entry(5, { kind: 'paused', why: 'the limit' })],
-		builds: [{ state: 'stopped', reason: 'paused: the limit' }]
+		builds: [{ state: 'paused', reason: 'the limit' }]
 	},
+	// a thrown-away entry is never an end
 	{
-		name: 'a Ticket thrown away for another reason leaves a later draft the end',
+		name: 'a Ticket thrown away, then a draft opened, is Draft opened',
 		entries: [
 			started(0),
 			entry(3, { kind: 'thrownAway', branch: 'attempt/1', why: 'its check failed' }),
@@ -208,6 +221,16 @@ const rows: readonly Row[] = [
 		],
 		builds: [draft]
 	},
+	{
+		name: 'a Feedback round thrown away inside a build leaves the draft its end',
+		entries: [
+			started(0),
+			opened(10),
+			entry(20, { kind: 'feedbackRound', end: 'thrownAway', why: 'red', answered: [], left: [] })
+		],
+		builds: [draft]
+	},
+	// what started it
 	{
 		name: 'a Feedback round inside a build from the Go is part of that Build',
 		entries: [
@@ -219,7 +242,16 @@ const rows: readonly Row[] = [
 		builds: [draft]
 	},
 	{
-		name: 'a build started by a request for changes is a Feedback round Build',
+		name: 'a Feedback round inside a build from the Go that a person stopped stops that Build',
+		entries: [
+			started(0),
+			opened(10),
+			entry(20, { kind: 'feedbackRound', end: 'stopped', answered: [], left: [] })
+		],
+		builds: [{ kind: 'build', state: 'stopped', reason: STOPPED_BY_A_PERSON }]
+	},
+	{
+		name: 'a build started by a request for changes is a Feedback round Build, even when it builds Tickets',
 		entries: [
 			started(0, 'feedback'),
 			entry(2, { kind: 'ticketStarted' }, { ticket: '5' }),
@@ -227,6 +259,7 @@ const rows: readonly Row[] = [
 		],
 		builds: [{ kind: 'feedbackRound', state: 'draftOpened' }]
 	},
+	// the fixes
 	{
 		name: 'a Pull-check fix that pushed is Draft opened, starting when its Session did and still naming the draft',
 		...pullFix('pushed'),
@@ -256,19 +289,19 @@ const rows: readonly Row[] = [
 		builds: [draft, { kind: 'pullCheckFix', state: 'failed', reason: 'git push was refused' }]
 	},
 	{
-		name: 'a Pull-check fix that paused is Stopped, saying it was paused',
+		name: 'a Pull-check fix that paused is Paused, with why',
 		...pullFix('paused', 'the limit'),
-		builds: [draft, { kind: 'pullCheckFix', state: 'stopped', reason: 'paused: the limit' }]
+		builds: [draft, { kind: 'pullCheckFix', state: 'paused', reason: 'the limit' }]
 	},
 	{
-		name: 'a Pull-check fix that paused with no why is Stopped, paused',
+		name: 'a Pull-check fix that paused with no why is Paused',
 		...pullFix('paused'),
-		builds: [draft, { kind: 'pullCheckFix', state: 'stopped', reason: 'paused' }]
+		builds: [draft, { kind: 'pullCheckFix', state: 'paused', reason: null }]
 	},
 	{
-		name: 'a Pull-check fix whose push a person beat is Stopped, a person having pushed first',
-		...pullFix('diverged'),
-		builds: [draft, { kind: 'pullCheckFix', state: 'stopped', reason: 'a person pushed first' }]
+		name: 'a Pull-check fix whose push a person beat is Handed back, a person having pushed first',
+		...pullFix('diverged', 'a person pushed to the branch first; the fix is kept on x'),
+		builds: [draft, { kind: 'pullCheckFix', state: 'handedBack', reason: 'a person pushed first' }]
 	},
 	{
 		name: 'a Pull-check fix a person stopped is Stopped',
@@ -276,12 +309,18 @@ const rows: readonly Row[] = [
 		builds: [draft, { kind: 'pullCheckFix', state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{
-		name: 'a Conflict fix a person stopped is Stopped',
+		name: 'a Conflict fix a person stopped is Stopped, and what it threw away and its Stop leave the build before it alone',
 		entries: [
 			started(0),
 			opened(20),
 			entry(
-				40,
+				41,
+				{ kind: 'thrownAway', branch: 'factory/1-attempt', why: STOPPED_BY_A_PERSON },
+				{ session: 'merge1' }
+			),
+			entry(41, { kind: 'stopped' }),
+			entry(
+				42,
 				{ kind: 'conflictFix', round: 1, rounds: 2, conflicting: ['a.ts'], end: 'stopped' },
 				{ session: 'merge1' }
 			)
@@ -293,18 +332,55 @@ const rows: readonly Row[] = [
 		]
 	},
 	{
-		name: 'a fix round that faulted in its Session is a Failed Build of its own',
+		name: 'a fix whose push a person beat hands back only the fix, not the build before it',
 		entries: [
 			started(0),
 			opened(20),
-			entry(70, {
-				kind: 'fault',
-				place: 'in Conflict fix 1',
-				why: 'git push was refused',
-				passing: true
+			entry(59, { kind: 'thrownAway', branch: 'x', why: 'a person pushed first' }),
+			entry(59, { kind: 'handed', to: 'human', why: 'a person pushed first' }),
+			entry(
+				60,
+				{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'diverged' },
+				{ session: 'fix1' }
+			)
+		],
+		lines: [line(60, 'pullChecks', { id: 'fix1', took: 5 })],
+		builds: [draft, { kind: 'pullCheckFix', state: 'handedBack', reason: 'a person pushed first' }]
+	},
+	{
+		name: 'a fix round that faulted in its Session is a Failed Build of its own, found from where the fault was',
+		entries: [
+			started(0),
+			opened(20),
+			fault(70, 'in Conflict fix 1', 'git push was refused', {
+				where: { kind: 'conflictFix', round: 1 }
 			})
 		],
 		builds: [draft, { kind: 'conflictFix', state: 'failed', reason: 'git push was refused' }]
+	},
+	{
+		name: "the fault a fix's push ended on is part of that fix, not a Build of its own",
+		entries: [
+			...pullFix('faulted', 'git push was refused').entries,
+			entry(
+				60,
+				{
+					kind: 'fault',
+					place: 'in Pull-check fix 1',
+					where: { kind: 'pullFix', round: 1 },
+					why: 'git push was refused',
+					passing: true
+				},
+				{ session: 'fix1' }
+			)
+		],
+		lines: pullFix('faulted').lines,
+		builds: [draft, { kind: 'pullCheckFix', state: 'failed', reason: 'git push was refused' }]
+	},
+	{
+		name: "a fault's where is read before its sentence: one that is not a fix's is the build's",
+		entries: [started(0), fault(5, 'in Conflict fix 1', 'it broke', { where: { kind: 'review' } })],
+		builds: [{ kind: 'build', state: 'failed', reason: 'it broke' }]
 	},
 	{
 		name: 'a fix round merged with no Session begins when it ends',
@@ -314,6 +390,49 @@ const rows: readonly Row[] = [
 			entry(60, { kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'pushed' })
 		],
 		builds: [draft, { kind: 'pullCheckFix', startedAt: t(60), durationMs: 0, costUsd: 0 }]
+	},
+	// a Build that never ended
+	{
+		name: 'a build with no end and no live process is Failed, the run that took it having ended without an outcome',
+		entries: [started(0)],
+		lines: [line(7, 'build')],
+		builds: [{ state: 'failed', reason: ENDED_WITHOUT_AN_OUTCOME, durationMs: 7 * 60_000 }]
+	},
+	{
+		name: 'a build with no end that a later run took in as Stranded is Handed back, with why',
+		entries: [
+			started(0),
+			entry(90, {
+				kind: 'stranded',
+				started: t(0),
+				why: 'the run that took it\nstopped at Ticket #3',
+				pushed: false
+			})
+		],
+		lines: [line(7, 'build')],
+		builds: [
+			{
+				state: 'handedBack',
+				reason: 'the run that took it stopped at Ticket #3',
+				durationMs: 7 * 60_000
+			}
+		]
+	},
+	{
+		name: 'a build with no end that a live process holds is Building, with no duration',
+		entries: [started(0)],
+		lines: [line(10, 'build', { usd: 2 })],
+		alive: { kind: 'build', startedAt: t(5) },
+		builds: [
+			{
+				kind: 'build',
+				state: 'building',
+				startedAt: t(0),
+				durationMs: null,
+				costUsd: 2,
+				reason: null
+			}
+		]
 	},
 	{
 		name: 'a Pull-check fix in a Slot is a Building Build after the build that opened the draft',
@@ -347,8 +466,9 @@ const rows: readonly Row[] = [
 		alive: { kind: 'build', startedAt: t(90) },
 		builds: [{ kind: 'build', state: 'building', startedAt: t(90), costUsd: 0, base: null }]
 	},
+	// whose ledger lines
 	{
-		name: "a Build's Sessions are the ledger lines from its start up to the next Build's",
+		name: "a ledger line no entry names belongs to the Build whose time it falls in, from its start up to the next Build's",
 		entries: [
 			started(0),
 			opened(30),
@@ -358,7 +478,7 @@ const rows: readonly Row[] = [
 		],
 		lines: [
 			line(10, 'build', { usd: 1 }),
-			// written as the Feedback round began: today the round's
+			// written as the Feedback round began, and named by no entry: the round's
 			line(40, 'review', { usd: 2 }),
 			line(45, 'feedback', { usd: 4 }),
 			line(70, 'feedback', { usd: 8 })
@@ -366,7 +486,49 @@ const rows: readonly Row[] = [
 		builds: [
 			{ kind: 'build', costUsd: 1, durationMs: 30 * 60_000 },
 			{ kind: 'feedbackRound', costUsd: 6, state: 'draftOpened' },
-			{ kind: 'feedbackRound', costUsd: 8, state: 'stopped', durationMs: 10 * 60_000 }
+			{
+				kind: 'feedbackRound',
+				costUsd: 8,
+				state: 'failed',
+				reason: ENDED_WITHOUT_AN_OUTCOME,
+				durationMs: 10 * 60_000
+			}
+		]
+	},
+	{
+		name: 'a ledger line belongs to the Build whose entries name its Session, even one that ends just as the next Build starts',
+		entries: [
+			started(0),
+			entry(39, { kind: 'ticketBuilt', commit: 'abc' }, { ticket: '3', session: 'late' }),
+			opened(39),
+			started(40, 'feedback'),
+			opened(50, false)
+		],
+		lines: [line(40, 'build', { id: 'late', usd: 2 }), line(45, 'feedback', { usd: 4 })],
+		builds: [
+			{ kind: 'build', costUsd: 2, durationMs: 40 * 60_000 },
+			{ kind: 'feedbackRound', costUsd: 4 }
+		]
+	},
+	{
+		name: "a fix that resumed the build's Session has the fix's ledger lines, and the build its own",
+		entries: [
+			started(0),
+			entry(10, { kind: 'ticketBuilt', commit: 'abc' }, { ticket: '3', session: 's1' }),
+			opened(20),
+			entry(
+				60,
+				{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'pushed' },
+				{ session: 's1' }
+			)
+		],
+		lines: [
+			line(10, 'build', { id: 's1', usd: 1 }),
+			line(60, 'pullChecks', { id: 's1', usd: 4, took: 5 })
+		],
+		builds: [
+			{ kind: 'build', costUsd: 1 },
+			{ kind: 'pullCheckFix', costUsd: 4, startedAt: t(55) }
 		]
 	}
 ];
@@ -392,5 +554,92 @@ describe('the fold of a Feature into its Builds', () => {
 		expect(pullCheckFix?.lines).toEqual(fix.lines);
 		expect(feedback?.entries).toEqual([round, answered]);
 		expect(feedback?.lines).toEqual([]);
+	});
+});
+
+// A Logbook and ledger written before the writers recorded structure (words only), and its structured twin: both read the same, as `builds` says.
+interface Twin {
+	readonly name: string;
+	readonly old: Pick<Row, 'entries' | 'lines'>;
+	readonly now: Pick<Row, 'entries' | 'lines'>;
+	readonly builds: readonly Partial<FoldedBuild>[];
+}
+
+const twins: readonly Twin[] = [
+	{
+		name: 'a Ticket thrown away because a person stopped it reads as a `stopped` entry',
+		old: {
+			entries: [
+				started(0),
+				entry(6, { kind: 'thrownAway', branch: null, why: STOPPED_BY_A_PERSON }, { ticket: '3' })
+			]
+		},
+		now: { entries: [started(0), entry(6, { kind: 'stopped' })] },
+		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
+	},
+	{
+		name: 'a Session whose outcome says a person stopped it reads as one that ended `stopped`',
+		old: { entries: [started(0)], lines: [line(4, 'build', { outcome: STOPPED_BY_A_PERSON })] },
+		now: {
+			entries: [started(0)],
+			lines: [line(4, 'build', { outcome: 'ended', end: 'stopped' })]
+		},
+		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
+	},
+	{
+		name: "a fix's fault found from its sentence reads as one found from its where",
+		old: {
+			entries: [started(0), opened(20), fault(70, 'in Conflict fix 1', 'git push was refused')]
+		},
+		now: {
+			entries: [
+				started(0),
+				opened(20),
+				fault(70, 'in Conflict fix 1', 'git push was refused', {
+					where: { kind: 'conflictFix', round: 1 }
+				})
+			]
+		},
+		builds: [draft, { kind: 'conflictFix', state: 'failed', reason: 'git push was refused' }]
+	},
+	{
+		name: 'a fault in a Pull-check fix not yet counted reads as one whose where says so',
+		old: { entries: [started(0), opened(20), fault(70, 'in a Pull-check fix', 'no checks')] },
+		now: {
+			entries: [
+				started(0),
+				opened(20),
+				fault(70, 'in a Pull-check fix', 'no checks', { where: { kind: 'pullFix', round: null } })
+			]
+		},
+		builds: [draft, { kind: 'pullCheckFix', state: 'failed', reason: 'no checks' }]
+	},
+	{
+		name: 'a fault in a build reads the same with or without its where',
+		old: { entries: [started(0), fault(5, 'in the Review', 'it broke')] },
+		now: {
+			entries: [started(0), fault(5, 'in the Review', 'it broke', { where: { kind: 'review' } })]
+		},
+		builds: [{ kind: 'build', state: 'failed', reason: 'it broke' }]
+	}
+];
+
+// what a Build says of itself, without the entries and lines it holds, which differ between twins
+const said = (builds: readonly FoldedBuild[]) =>
+	builds.map(({ kind, state, reason, startedAt, durationMs, costUsd }) => ({
+		kind,
+		state,
+		reason,
+		startedAt,
+		durationMs,
+		costUsd
+	}));
+
+describe('the fold of a Logbook and ledger written before the structure', () => {
+	it.each(twins)('$name', ({ old, now, builds }) => {
+		const fold = (r: Pick<Row, 'entries' | 'lines'>) =>
+			foldBuilds({ entries: r.entries, lines: r.lines ?? [], alive: null });
+		expect(fold(old)).toMatchObject(builds);
+		expect(said(fold(old))).toEqual(said(fold(now)));
 	});
 });
