@@ -85,6 +85,19 @@ describe('liveUsd', () => {
 		expect(liveUsd(log)).toBeCloseTo(20);
 	});
 
+	// a Quick round or a fix round resumes a Session, adding to its Transcript; the runs before it are in the ledger
+	it('counts only the run in flight, after the last result line of the Transcript', () => {
+		const log = join(dir, 's.jsonl');
+		const result = JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 20 });
+		writeFileSync(
+			log,
+			[assistant('m1', 'claude-opus-5-5', { output_tokens: M }), result, ''].join('\n')
+		);
+		expect(liveUsd(log)).toBe(0);
+		appendFileSync(log, assistant('m2', 'claude-opus-5-5', { output_tokens: M }) + '\n');
+		expect(liveUsd(log)).toBeCloseTo(20);
+	});
+
 	it('is 0 for a Session that has written no log yet', () => {
 		expect(liveUsd(join(dir, 'missing.jsonl'))).toBe(0);
 	});
