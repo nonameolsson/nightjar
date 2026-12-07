@@ -495,21 +495,45 @@ function overviewQueue(all: Features, lists: Lists, links: Links): Html {
 }
 
 // Where a build stands, in words: `Ticket #3 (2 of 3), build, round 1 of 2`. The Ticket leads by its id, as every list names it, and its place among the Feature's Tickets follows in brackets, so the place never reads as an id.
-// `brief`, for a card: a build's question round only once it has asked, as its first says nothing; any other step's round still shows.
-function stepLine(doing: Building, brief = false): Html {
+function stepLine(doing: Building): Html {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
 	const where =
 		at < 0
 			? html``
 			: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length}), `;
-	const first = brief && doing.step === 'build' && doing.round === 1;
 	const round =
-		doing.round === null || doing.rounds === null || first
+		doing.round === null || doing.rounds === null
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
 	return html`${where}${escape(stepText(doing.step))}${round}${again}`;
+}
+
+// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says.
+function stepParts(doing: Building): { readonly ticket: Html; readonly now: Html } {
+	const tickets = doing.tickets ?? [];
+	const at = tickets.findIndex((t) => t.id === doing.ticket);
+	const plain =
+		doing.step === 'build' &&
+		(doing.round === null || doing.round === 1) &&
+		doing.retry === undefined;
+	const round =
+		doing.round === null || doing.rounds === null || (doing.step === 'build' && doing.round === 1)
+			? html``
+			: html`, round ${doing.round} of ${doing.rounds}`;
+	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
+	const said = stepText(doing.step);
+	// a step that is itself a round counts it in its own name: `Review round 2 of 2`, never `Review round, round 2 of 2`
+	const now =
+		said.endsWith(' round') && round !== ''
+			? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
+			: html`${escape(said)}${round}${again}`;
+	if (at < 0) return { ticket: html``, now };
+	return {
+		ticket: html`Ticket ${escape(idText(tickets[at]?.id ?? ''))} (${at + 1} of ${tickets.length})`,
+		now: plain ? html`` : now
+	};
 }
 
 // A paused run lets the Sessions it has finish; their panels say so.
@@ -963,8 +987,11 @@ function stoppedText(card: FeatureCard): string {
 	return at === null ? '' : `stopped ${at === 'pullChecks' ? 'at' : 'in'} ${STAGE_TEXT[at]}`;
 }
 
+// `2 of 6 Tickets built now`: the count names what it counts, so the eggs above it read as Tickets and not as the build's stages
 const progressText = (p: Progress | null) =>
-	p === null ? '?' : `${String(p.built)} of ${String(p.total)} ${p.counts}`;
+	p === null
+		? '?'
+		: `${String(p.built)} of ${String(p.total)} ${p.total === 1 ? 'Ticket' : 'Tickets'} ${p.counts}`;
 
 // counted from status.json's recent events only, so older runs are not in it
 const runsText = (runs: number) =>
@@ -1034,11 +1061,17 @@ function stepsBar(card: FeatureCard, caption = false): Html {
 			return html`<li class="seg ${s.state}" title="${text}"><span class="sr">${text}</span></li>`;
 		})
 	);
-	const bar = html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
-	const running = caption ? stages.find((s) => s.state === 'running') : undefined;
-	if (running === undefined) return bar;
-	// a screen reader has the segment's own words already
-	return html`<div class="stepsrow">${bar}<span class="segcap" aria-hidden="true">${escape(STAGE_TEXT[running.stage])}, ${escape(STATE_TEXT.running)}</span></div>`;
+	// a build in flight, on its card, names every stage under its segment, so what the build has done and has still to do reads without the Key or the Logbook; the stage it is in is said in words
+	if (caption && card.stages !== undefined && stages.some((s) => s.state === 'running'))
+		return html`<ol class="stepsbar named" aria-label="Steps bar of ${of}">${joinHtml(
+			stages.map((s) => {
+				const text = segmentText(s);
+				const now =
+					s.state === 'running' ? html`<span class="segnow" aria-hidden="true">now</span>` : html``;
+				return html`<li class="${s.state}" title="${text}"><i class="seg ${s.state}"></i><span class="segname" aria-hidden="true">${escape(STAGE_TEXT[s.stage])}${now}</span><span class="sr">${text}</span></li>`;
+			})
+		)}</ol>`;
+	return html`<ol class="stepsbar" aria-label="Steps bar of ${of}">${segments}</ol>`;
 }
 
 const STEPS_LEGEND = html`<p class="legend stepslegend"><span>Steps bar, one segment per part of the build:</span>${joinHtml(
@@ -1627,12 +1660,19 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 	// the Ticket being built, by its title, as its id says nothing of what it is
 	const named = tickets.find((t) => t.id === doing.ticket)?.title ?? '';
 	const ticket = named === '' ? html`` : html`<p class="ticket-title">${escape(named)}</p>`;
+	// which Ticket leads, its title under it, and what is done to it only when that is more than building it; with no Ticket in hand, what the build does leads alone
+	const parts = stepParts(doing);
+	const lead = parts.ticket === '' ? parts.now : parts.ticket;
+	const now =
+		parts.ticket === '' || parts.now === ''
+			? html``
+			: html`<p class="ticket-now">Now: ${parts.now}</p>`;
 	return nest(
 		html`building`,
 		card,
 		links,
 		card.progress === null ? html`` : progressHtml(card.progress, tickets),
-		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing' : '<span class="sr">Building</span>'}</p><p>${stepLine(doing, true)}</p>${ticket}${earlierHtml(card)}`,
+		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links)
