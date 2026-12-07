@@ -1745,13 +1745,17 @@ function stepStands(
 	return { state: 'done', said: `done on ${count} Tickets`, count };
 }
 
+// How the Steps of a Feature in a Slot last ended, as the reader read them from its Logbook
+const stepsEndedOf = (view: FactoryView, feature: string): readonly StepEnded[] =>
+	buildViews(view).find((b) => b.build.feature === feature)?.stepsEnded ?? [];
+
 const POINT_SAID = {
 	afterEachTicket: 'after each Ticket',
 	afterAllTickets: 'after all Tickets'
 } as const;
 
 // The Feature's Workflow in the drawer's Building now, under its Tickets: one line per Step in the order a build runs them (those after each Ticket, then those after all), each led by the card's mark, with when it runs and how it stands in words. Nothing with no Workflow.
-function workflowList(doing: Building, ended: readonly StepEnded[]): Html {
+function workflowList(doing: Building, ended: readonly StepEnded[], head = true): Html {
 	const workflow = doing.workflow;
 	if (workflow === undefined) return html``;
 	const order = [
@@ -1768,7 +1772,7 @@ function workflowList(doing: Building, ended: readonly StepEnded[]): Html {
 		order.length === 0
 			? html`<p class="sub">no Steps</p>`
 			: html`<ol class="steps wflist">${items}</ol>`;
-	return html`<p class="dlist">Workflow ${escape(workflow.name)}</p>${list}`;
+	return head ? html`<p class="dlist">Workflow ${escape(workflow.name)}</p>${list}` : list;
 }
 
 // The Feature's Workflow on its building card, under the Steps bar: its name, then its Steps by name at each point, in factory.json's order, each led by a mark of how it stands, the Logbook's own (a filled disc done, a half-filled ring running, a ring with a cross ended not done, a small dot not run yet). A Step after each Ticket counts the Tickets it is done on; the one whose round runs is in Blue Ink and said to be now. Nothing for a Feature with no Workflow, or a status file from before builds wrote it.
@@ -3505,7 +3509,12 @@ export function logbookMain(
 		html`<summary><h2 id="all">Every entry</h2> <small>${entriesText(book.items.length)}</small></summary>`,
 		html`${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`,
 		html`</details></section></div>`,
-		html`<div class="wf-side">${aboutCard(book, stampHtml, doing !== null)}</div>`,
+		html`<div class="wf-side">${aboutCard(
+			book,
+			stampHtml,
+			doing !== null,
+			doing === null ? '' : workflowList(doing, stepsEndedOf(view, book.feature), false)
+		)}</div>`,
 		html`</div>`
 	]);
 }

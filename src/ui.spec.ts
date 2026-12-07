@@ -6970,6 +6970,13 @@ describe('nightjar ui Steps bar', () => {
 		expect(card).toContain(item('live', 'polish', 'running now'));
 		doing('build');
 		expect(cardOf(panels(), '272')).toContain(item('failed', 'polish', 'its condition unmet'));
+		// the Logbook page's side card lists them too, under the Workflow it names
+		const page = logbookPage(
+			readLogbook(root, '272'),
+			readFactory(root, { alive: () => true, now: () => at })
+		);
+		expect(page).toContain('<h3>Steps</h3><ol class="steps wflist">');
+		expect(page).toContain('polish <small>after all Tickets · its condition unmet</small>');
 		// the drawer's Building now names its Tickets and lists the Workflow's Steps, each with when it runs and how it stands
 		const drawer = panels();
 		expect(drawer).toContain('<p class="dlist">Tickets</p>');

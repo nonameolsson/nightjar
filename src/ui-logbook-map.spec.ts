@@ -135,6 +135,35 @@ describe('a Ticket that needed a Quick round', () => {
 		]);
 	});
 
+	it('names the part of a running Step by the Step, with its earlier rounds that wait for its verdict', () => {
+		const live: Building = {
+			kind: 'building',
+			feature: '9',
+			ticket: null,
+			step: 'step',
+			stepName: 'Polish',
+			round: 2,
+			rounds: 2,
+			session: 's',
+			startedAt: at()
+		};
+		expect(
+			shape(
+				book(
+					decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+					session({ kind: 'step', ticket: null, outcome: 'round 1' })
+				),
+				live
+			)
+		).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 1 },
+			{ name: 'Polish', state: 'live', said: 'building now', visits: 1, items: 1 }
+		]);
+		// a status file from before builds named the Step calls it a Step
+		const { stepName: _name, ...unnamed } = live;
+		expect(shape(book(), unnamed).map((p) => p.name)).toEqual(['Step']);
+	});
+
 	it('shows a running Quick round in its Ticket', () => {
 		const live: Building = {
 			kind: 'building',
