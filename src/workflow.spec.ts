@@ -301,14 +301,16 @@ describe('the Steps of a Workflow', () => {
 				step: 'step',
 				session: 'session-1',
 				costUsd: 1,
-				outcome: 'w/critique: round 1'
+				outcome: 'w/critique: round 1',
+				end: 'done'
 			},
 			{
 				ticket: null,
 				step: 'step',
 				session: 'session-2',
 				costUsd: 1,
-				outcome: 'w/polish: round 1'
+				outcome: 'w/polish: round 1',
+				end: 'done'
 			}
 		]);
 		expect(b.shown).toEqual([

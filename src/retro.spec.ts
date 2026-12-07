@@ -192,6 +192,7 @@ describe('nightjar retro', () => {
 			session: 's-retro',
 			costUsd: 0.75,
 			outcome: 'proposed',
+			end: 'done',
 			durationMs: 0
 		});
 		// the Retro's own cost counts against the day

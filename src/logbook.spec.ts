@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLogbook } from './fakes/logbook.js';
+import { placeText, type FaultPlace } from './fault.js';
 import { fileLogbook, logbookPath, noteFor, type Logbook, type LogbookEntry } from './logbook.js';
 
 let dir: string;
@@ -193,6 +194,54 @@ describe('the Logbook file', () => {
 		appendFileSync(logbookPath(root, '1'), '\n');
 		logbook.write(red);
 		expect(logbook.read('1')).toEqual([started, red]);
+	});
+
+	it('reads a fault entry with the place as structure, whichever place, and one written before it', () => {
+		const root = join(dir, 'app');
+		const places: FaultPlace[] = [
+			{ kind: 'setup' },
+			{ kind: 'preflight' },
+			{ kind: 'ticket', ticket: '2' },
+			{ kind: 'step', workflow: 'w', ticket: null },
+			{ kind: 'step', workflow: null, ticket: '3' },
+			{ kind: 'review' },
+			{ kind: 'reviewRound', round: 2 },
+			{ kind: 'feedback' },
+			{ kind: 'pull' },
+			{ kind: 'pullFix', round: 1 },
+			{ kind: 'pullFix', round: null },
+			{ kind: 'conflictFix', round: 2 },
+			{ kind: 'conflictFix', round: null }
+		];
+		const faults: LogbookEntry[] = places.map((where) => ({
+			at: at(11),
+			feature: '1',
+			kind: 'fault',
+			place: placeText(where),
+			where,
+			why: 'it broke',
+			passing: false
+		}));
+		const old = {
+			at: at(12),
+			feature: '1',
+			kind: 'fault',
+			place: 'in the Review',
+			why: 'x',
+			passing: true
+		};
+		const logbook = fileLogbook(root);
+		for (const entry of faults) logbook.write(entry);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
+		expect(logbook.read('1')).toEqual([...faults, old]);
+	});
+
+	it('reads the `stopped` entry, which carries no field of its own', () => {
+		const root = join(dir, 'app');
+		const stopped: LogbookEntry = { at: at(13), feature: '1', kind: 'stopped' };
+		const logbook = fileLogbook(root);
+		logbook.write(stopped);
+		expect(logbook.read('1')).toEqual([stopped]);
 	});
 
 	it("reads a Review's entry tagged with its axis, and one written before the Review had axes", () => {

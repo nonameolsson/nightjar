@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
-import { localDay, spendOver, type Entry, type Spend } from './spend.js';
+import { localDay, SESSION_ENDS, spendOver, type Entry, type Spend } from './spend.js';
 
 export const ledgerPath = (root: string) => join(root, '.factory', 'runs.jsonl');
 
@@ -31,6 +31,8 @@ const EntrySchema = z.looseObject({
 	session: z.string(),
 	costUsd: z.number(),
 	outcome: z.string(),
+	// how the session ended; older lines lack it, and a word not known is read as absent, so the line still counts
+	end: z.enum(SESSION_ENDS).optional().catch(undefined),
 	// only a failed session has it
 	failure: z.enum(['passing', 'budget', 'lasting']).optional(),
 	// older lines lack it

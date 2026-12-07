@@ -90,18 +90,18 @@ export function retroFile(root: string, now: Date): string {
 }
 
 // How the Session ended, in the ledger's words.
-function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'failure'> {
+function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'end' | 'failure'> {
 	switch (got.kind) {
 		case 'proposed':
-			return { outcome: 'proposed' };
+			return { outcome: 'proposed', end: 'done' };
 		case 'nothing':
-			return { outcome: 'nothing to propose' };
+			return { outcome: 'nothing to propose', end: 'done' };
 		case 'failed':
-			return { outcome: `failed: ${got.why}`, failure: got.failure };
+			return { outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure };
 		case 'paused':
-			return { outcome: `paused: ${got.why}` };
+			return { outcome: `paused: ${got.why}`, end: 'paused' };
 		case 'aborted':
-			return { outcome: 'stopped by a person' };
+			return { outcome: 'stopped by a person', end: 'stopped' };
 	}
 }
 

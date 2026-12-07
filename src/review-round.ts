@@ -1,7 +1,7 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer.
 import type { CodingAgent } from './coding-agent.js';
 import type { Declined, Review } from './prompt.js';
-import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
+import { sessionFactsOf, type Allowance, type LogEntry, type SessionEnd } from './spend.js';
 import type { Feature } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import type { Worktree } from './worktree.js';
@@ -64,7 +64,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		...(ctx.output === undefined ? {} : { output: ctx.output }),
 		budgetUsd: cap
 	});
-	const log = (outcome: string, extra: Partial<LogEntry> = {}) =>
+	const log = (outcome: string, end: SessionEnd, extra: Partial<LogEntry> = {}) =>
 		ctx.log({
 			ticket: null,
 			step: 'reviewRound',
@@ -72,6 +72,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			costUsd: got.costUsd,
 			...sessionFactsOf(got),
 			outcome,
+			end,
 			...extra
 		});
 	const failed = async (why: string): Promise<ReviewRoundEnd> => {
@@ -86,19 +87,19 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 
 	switch (got.kind) {
 		case 'paused':
-			log(`paused: ${got.why}`);
+			log(`paused: ${got.why}`, 'paused');
 			return halted(got);
 		case 'aborted':
-			log('stopped by a person');
+			log('stopped by a person', 'stopped');
 			return halted(got);
 		case 'failed':
-			log(`failed: ${got.why}`, { failure: got.failure });
+			log(`failed: ${got.why}`, 'failed', { failure: got.failure });
 			return failed(got.why);
 		case 'blocked':
-			log('blocked');
+			log('blocked', 'gaveUp');
 			return failed(`it reports itself blocked: ${got.blocker}`);
 		case 'fixed':
-			log('fixed');
+			log('fixed', 'done');
 	}
 
 	// the quick command and then the check run first, in the fix's own hands
