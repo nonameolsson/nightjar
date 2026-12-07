@@ -1158,7 +1158,7 @@ export class FakeGitHub {
 		if (!Array.isArray(comments)) return INVALID('comments is no array');
 		const diff = this.diffs.get(number) ?? [];
 		const lines: { path: string; line: number; body: string }[] = [];
-		for (const c of comments as unknown[]) {
+		for (const c of comments) {
 			if (!isRecord(c)) return INVALID('a comment is no JSON object');
 			const { path, line, body: said, side = 'RIGHT' } = c;
 			if (typeof path !== 'string' || typeof line !== 'number' || typeof said !== 'string') {

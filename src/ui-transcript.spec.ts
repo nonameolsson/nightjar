@@ -113,7 +113,7 @@ describe('transcriptView', () => {
 		// the script copies the template's text and says it did
 		expect(TRANSCRIPT_SCRIPT.source).toContain("closest('[data-copy-line]')");
 		expect(TRANSCRIPT_SCRIPT.source).toContain(
-			"detail.querySelector('template[data-copy-text]').content"
+			'template instanceof HTMLTemplateElement ? template.content.textContent'
 		);
 		expect(TRANSCRIPT_SCRIPT.source).toContain('navigator.clipboard.writeText(text)');
 		expect(TRANSCRIPT_SCRIPT.source).toContain("tell('Copied.')");
@@ -298,7 +298,7 @@ describe('transcriptView', () => {
 		it('selects a jump’s Tool call, opening the fold that holds it', () => {
 			expect(TRANSCRIPT_SCRIPT.source).toContain("target.closest('a[data-jump]')");
 			expect(TRANSCRIPT_SCRIPT.source).toMatch(
-				/select\(jump\.dataset\.jump, \{\s*address: true,\s*scroll: true,\s*open: true,\s*focus: true,\s*person: true\s*\}\);/
+				/select\(jump\.dataset\.jump \?\? null, \{\s*address: true,\s*scroll: true,\s*open: true,\s*focus: true,\s*person: true\s*\}\);/
 			);
 		});
 	});
@@ -312,20 +312,22 @@ describe('transcriptView', () => {
 
 	it('listens where a running Session’s push leaves it, and tells a person’s selection from the page’s', () => {
 		// on `#panels`, which a push keeps, finding the Tool calls anew each time
-		expect(TRANSCRIPT_SCRIPT.source).toContain("const panels = document.getElementById('panels');");
+		expect(TRANSCRIPT_SCRIPT.source).toContain(
+			"const panels = document.getElementById('panels') ?? document.createElement('div');"
+		);
 		expect(TRANSCRIPT_SCRIPT.source).toContain(
 			"const links = () => Array.from(panels.querySelectorAll('.tx-list a[data-at]'));"
 		);
 		// the follow script names the Tool call to select once it has drawn the Tool calls again
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(
-			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*select\(e\.detail, \{\}\);/
+			/panels\.addEventListener\('transcript-drawn', \(e\) => \{\s*if \(e instanceof CustomEvent && typeof e\.detail === 'string'\)\s*select\(e\.detail, \{\}\);/
 		);
 		// a click, a key, a jump or the address is the person's choice, and stops following
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(
 			/if \(how\.person\)\s*panels\.dispatchEvent\(new CustomEvent\('line-chosen'\)\);/
 		);
 		expect(TRANSCRIPT_SCRIPT.source).toMatch(
-			/select\(a\.dataset\.at, \{\s*address: true,\s*pane: e\.detail === 0 \|\| stacked\.matches,\s*person: true\s*\}\);/
+			/select\(a\.dataset\.at \?\? null, \{\s*address: true,\s*pane: e\.detail === 0 \|\| stacked\.matches,\s*person: true\s*\}\);/
 		);
 		expect(TRANSCRIPT_SCRIPT.source).toContain(
 			'select(to.dataset.at, { address: true, focus: true, scroll: true, person: true });'

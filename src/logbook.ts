@@ -65,7 +65,11 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// the branch `branch` is cut from; older entries lack it
 		base: z.string().optional(),
 		// the Feature's Workflow, null with none
-		workflow: z.string().nullable()
+		workflow: z.string().nullable(),
+		// the Workflow's Steps, each at its point; older entries lack it
+		steps: z
+			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
+			.optional()
 	}),
 	// factory.json's setup command ran in a new worktree
 	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),

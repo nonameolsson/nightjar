@@ -10,14 +10,15 @@
 		pane?: boolean;
 		person?: boolean;
 	};
-	const panels = document.getElementById('panels') as HTMLElement;
+	// a page without the element gets a detached stand-in, so the rest of the script still runs
+	const panels = document.getElementById('panels') ?? document.createElement('div');
 	const stacked = matchMedia('(max-width: 899px)');
 	const links = () => Array.from(panels.querySelectorAll<HTMLAnchorElement>('.tx-list a[data-at]'));
 	const select = (at: string | null, how: How) => {
 		const all = links();
 		const link = all.find((a) => a.dataset.at === at) || all[0];
 		if (!link) return;
-		const pane = document.getElementById('tx-pane') as HTMLElement;
+		const pane = document.getElementById('tx-pane');
 		// a Tool call inside a fold the person did not open: the address that names it opens its fold
 		const fold = link.closest<HTMLDetailsElement>('.tx-fold > details');
 		if (how.open && fold) fold.open = true;
@@ -27,13 +28,16 @@
 			if (on) a.setAttribute('aria-current', 'true');
 			else a.removeAttribute('aria-current');
 		}
-		for (const d of pane.querySelectorAll<HTMLElement>('.tx-detail'))
-			d.hidden = d.dataset.at !== link.dataset.at;
-		pane.scrollTop = 0;
-		if (how.address) history.replaceState(null, '', '#' + (link.dataset.at as string));
+		if (pane) {
+			for (const d of pane.querySelectorAll<HTMLElement>('.tx-detail'))
+				d.hidden = d.dataset.at !== link.dataset.at;
+			pane.scrollTop = 0;
+		}
+		const address = link.dataset.at;
+		if (how.address && address !== undefined) history.replaceState(null, '', '#' + address);
 		if (how.scroll) link.scrollIntoView({ block: 'nearest' });
 		if (how.focus) link.focus({ preventScroll: !how.scroll });
-		if (how.pane) {
+		if (how.pane && pane) {
 			if (stacked.matches) pane.scrollIntoView({ block: 'start' });
 			pane.focus({ preventScroll: true });
 		}
@@ -41,30 +45,33 @@
 	};
 	const asked = () => {
 		const m = /^#((?:passage|call)-\d+)$/.exec(location.hash);
-		return m ? (m[1] as string) : null;
+		return m?.[1] ?? null;
 	};
 	const first = asked();
 	select(first, { scroll: first !== null, open: first !== null, person: first !== null });
 	// a running Session's page drew its Transcript again: the line it names is selected, as the page and not the person chose it
 	panels.addEventListener('transcript-drawn', (e) => {
-		select((e as CustomEvent<string>).detail, {});
+		if (e instanceof CustomEvent && typeof e.detail === 'string') select(e.detail, {});
 	});
 	panels.addEventListener('click', (e) => {
-		const target = e.target as Element;
-		const copy = target.closest ? target.closest('[data-copy-line]') : null;
+		const target = e.target;
+		if (!(target instanceof Element)) return;
+		const copy = target.closest('[data-copy-line]');
 		if (copy) {
 			// the line's text as the server wrote it, secrets already hidden
-			const detail = copy.closest('.tx-detail') as Element;
-			const said = detail.querySelector('.tx-copied') as HTMLElement;
+			const detail = copy.closest('.tx-detail');
+			if (!detail) return;
+			const said = detail.querySelector('.tx-copied');
 			const tell = (text: string) => {
+				if (!said) return;
 				said.textContent = text;
 				setTimeout(() => {
 					if (said.textContent === text) said.textContent = '';
 				}, 3000);
 			};
+			const template = detail.querySelector('template[data-copy-text]');
 			const text =
-				(detail.querySelector('template[data-copy-text]') as HTMLTemplateElement).content
-					.textContent || '';
+				template instanceof HTMLTemplateElement ? template.content.textContent || '' : '';
 			try {
 				navigator.clipboard.writeText(text).then(
 					() => {
@@ -80,10 +87,10 @@
 			return;
 		}
 		// a jump from the bar selects its Tool call, opening the fold it is in, and takes focus to its line
-		const jump = target.closest ? target.closest<HTMLElement>('a[data-jump]') : null;
+		const jump = target.closest<HTMLElement>('a[data-jump]');
 		if (jump) {
 			e.preventDefault();
-			select(jump.dataset.jump as string, {
+			select(jump.dataset.jump ?? null, {
 				address: true,
 				scroll: true,
 				open: true,
@@ -92,21 +99,20 @@
 			});
 			return;
 		}
-		const a = target.closest ? target.closest<HTMLElement>('.tx-list a[data-at]') : null;
+		const a = target.closest<HTMLElement>('.tx-list a[data-at]');
 		if (!a) return;
 		e.preventDefault();
 		// Enter on a link is a click with no detail: it opens the line in the pane
-		select(a.dataset.at as string, {
+		select(a.dataset.at ?? null, {
 			address: true,
-			pane: (e as MouseEvent).detail === 0 || stacked.matches,
+			pane: e.detail === 0 || stacked.matches,
 			person: true
 		});
 	});
 	panels.addEventListener('keydown', (e) => {
-		const target = e.target as Element;
-		const a = target.closest
-			? target.closest<HTMLElement>('.tx-list a[data-at], .tx-fold summary')
-			: null;
+		const target = e.target;
+		if (!(target instanceof Element)) return;
+		const a = target.closest<HTMLElement>('.tx-list a[data-at], .tx-fold summary');
 		const pane = document.getElementById('tx-pane');
 		if (a) {
 			// the lines on show: a Tool call in a closed fold is not one, its fold's own line is

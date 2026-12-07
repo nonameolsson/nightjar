@@ -60,9 +60,10 @@ export function median(values: readonly number[]): number | null {
 	if (values.length === 0) return null;
 	const sorted = [...values].sort((a, b) => a - b);
 	const mid = Math.floor(sorted.length / 2);
-	return sorted.length % 2 === 1
-		? (sorted[mid] as number)
-		: ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+	const upper = sorted[mid];
+	const lower = sorted[mid - 1];
+	if (upper === undefined) return null;
+	return sorted.length % 2 === 1 || lower === undefined ? upper : (lower + upper) / 2;
 }
 
 // A pull request Nightjar opened, as its Feature's Logbook tells it. A Feature built again on the same branch updates the same pull request, so each url is one.

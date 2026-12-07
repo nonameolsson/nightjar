@@ -2,14 +2,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import type { RecordedRepo } from './repo-record.js';
 import { StatusFile } from './status.js';
 import { startUi, type Ui } from './ui.js';
-import { Idiomorph } from './fakes/browser.js';
+import { Idiomorph, runInStandIn } from './fakes/browser.js';
 
 // noon on the machine's own day, so the minutes before it are on the same local day whatever the zone
 const at = new Date(2026, 9, 30, 12, 0);
@@ -323,7 +322,7 @@ function sandbox(html: string, store: Record<string, string>, nowAt: Date = at) 
 	} = { dataset: {} };
 	const code = html.split('<script>')[1]?.split('</script>')[0] ?? '';
 	const load = (): void => {
-		runInNewContext(code, {
+		runInStandIn(code, {
 			matchMedia: () => ({ matches: false, addEventListener: () => {} }),
 			document: {
 				getElementById: () => panels,

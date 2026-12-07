@@ -7,7 +7,8 @@ export function windowStart(kept: unknown, now: number): number {
 	day.setHours(0, 0, 0, 0);
 	const start = day.getTime();
 	if (kept === null || typeof kept !== 'object') return start;
-	const { since, seen } = kept as { since?: unknown; seen?: unknown };
+	const since: unknown = 'since' in kept ? kept.since : undefined;
+	const seen: unknown = 'seen' in kept ? kept.seen : undefined;
 	if (typeof seen !== 'number' || !(seen <= now)) return start;
 	if (now - seen >= 30 * 60_000) return seen;
 	return typeof since === 'number' && since <= seen ? since : start;

@@ -17,23 +17,43 @@ export type { Script };
 
 const script = (js: string) => new Script(js);
 
-type Transpiler = {
-	transpileModule: (
-		source: string,
-		options: { compilerOptions: { target: number } }
-	) => { outputText: string };
-	ScriptTarget: { ES2024: number };
-};
+// TypeScript's transpileModule, read from the module as it loads: the package is a dev dependency, so a built package never reaches here.
+function transpile(source: string): string {
+	const ts: unknown = createRequire(import.meta.url)('typescript');
+	if (
+		typeof ts !== 'object' ||
+		ts === null ||
+		!('transpileModule' in ts) ||
+		!('ScriptTarget' in ts)
+	)
+		throw new Error('typescript has no transpileModule');
+	const { transpileModule, ScriptTarget } = ts;
+	const target =
+		typeof ScriptTarget === 'object' && ScriptTarget !== null && 'ES2024' in ScriptTarget
+			? ScriptTarget.ES2024
+			: undefined;
+	if (typeof transpileModule !== 'function' || typeof target !== 'number')
+		throw new Error('typescript has no transpileModule for ES2024');
+	const out: unknown = Reflect.apply(transpileModule, ts, [
+		source,
+		{ compilerOptions: { target } }
+	]);
+	if (
+		typeof out !== 'object' ||
+		out === null ||
+		!('outputText' in out) ||
+		typeof out.outputText !== 'string'
+	)
+		throw new Error('typescript gave no outputText');
+	return out.outputText;
+}
 
 // A built package holds dist/browser/<name>.js, which `npm run build` compiles; a checkout run from src (the specs, `npm run ui:dev`) compiles the .ts here with the TypeScript it develops with, so both read the same JavaScript.
 export function browserScript(name: string): Script {
 	const built = new URL(`./browser/${name}.js`, import.meta.url);
 	if (existsSync(built)) return tidy(readFileSync(built, 'utf8'));
 	const source = readFileSync(new URL(`./browser/${name}.ts`, import.meta.url), 'utf8');
-	const ts = createRequire(import.meta.url)('typescript') as Transpiler;
-	return tidy(
-		ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2024 } }).outputText
-	);
+	return tidy(transpile(source));
 }
 
 // The scripts run as classic scripts, as they ran when the page held them as strings: the strict prologue TypeScript adds would change that, and a source map comment points at nothing in a page.

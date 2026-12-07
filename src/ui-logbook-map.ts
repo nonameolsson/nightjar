@@ -85,8 +85,11 @@ function partOfKey(key: string): { kind: PartKind; name: string } {
 	// a Step whose name is not known yet: its rounds ran, its verdict has not come
 	if (key === 'step:?') return { kind: 'step', name: 'Step' };
 	if (key.startsWith('step:')) return { kind: 'step', name: key.slice(5) };
-	const kind = key as Exclude<PartKind, 'ticket' | 'step'>;
-	return { kind, name: PART_NAME[kind] };
+	const kind = Object.keys(PART_NAME).find(
+		(k): k is keyof typeof PART_NAME => Object.hasOwn(PART_NAME, k) && k === key
+	);
+	// every key entryKey gives is a part's; one it does not know reads as a Step of that name
+	return kind === undefined ? { kind: 'step', name: key } : { kind, name: PART_NAME[kind] };
 }
 
 // Which part a decision is about; null for one that belongs where the build already is, as a Signal or a pause.
@@ -687,7 +690,7 @@ export function aboutCard(
 	book: LogbookView,
 	stamp: (at: string) => Html,
 	building = false,
-	// the Workflow's Steps and how each stands, while the Feature builds
+	// the Workflow's Steps and how each stands: now, while the Feature builds, else when its last build ended
 	steps: Html | '' = ''
 ): Html {
 	const sessions = sessionsOfItems(book.items);

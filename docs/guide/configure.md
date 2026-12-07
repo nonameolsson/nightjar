@@ -57,6 +57,16 @@ The defaults for every Session:
 
 A Ticket can override them with its own `**Model:**` and `**Effort:**` lines. For a one-off, `nightjar --watch --model opus` overrides both.
 
+### `limits`: how much a Ticket may spend
+
+A Ticket's build, with its fix rounds, may spend $15 and run 60 minutes, and a red check gets 3 fix rounds. A Ticket that stops on "the money cap" is too big for that, or your repo's check is costly to fix. Split the Ticket, or raise the cap:
+
+```json
+"limits": { "ticketUsd": 25, "fixRounds": 4 }
+```
+
+`limits` also sets the minutes (`ticketMinutes`), the question rounds (`questionRounds`), the Quick rounds (`quickRounds`) and the Feedback rounds on one pull request (`feedbackRounds`); `review.usd` and `review.minutes` cap the review. Your own `dailyUsd` still caps the day. Every limit, its default and its key: [README: Limits](../../README.md#limits).
+
 ### `signals`: rename the labels
 
 If your repo already uses other label names, map them:

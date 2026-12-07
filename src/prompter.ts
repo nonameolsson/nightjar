@@ -25,13 +25,13 @@ export interface Prompter {
 	note(text: string): void;
 }
 
-const orNull = <T>(got: T): Exclude<T, symbol> | null =>
-	typeof got === 'symbol' ? null : (got as Exclude<T, symbol>);
+// clack answers its cancel as a symbol, which reads as no answer
+const orNull = <T>(got: T | symbol): T | null => (typeof got === 'symbol' ? null : got);
 
 export function clackPrompter(): Prompter {
 	return {
 		text: async (message, fallback, accept) =>
-			orNull(
+			orNull<string>(
 				await clack.text({
 					message,
 					...(fallback === undefined ? {} : { placeholder: fallback, defaultValue: fallback }),
@@ -39,7 +39,7 @@ export function clackPrompter(): Prompter {
 				})
 			)?.trim() ?? null,
 		select: async (message, choices, initial) =>
-			orNull(
+			orNull<string>(
 				await clack.select({
 					message,
 					options: [...choices],
@@ -47,7 +47,7 @@ export function clackPrompter(): Prompter {
 				})
 			),
 		multiselect: async (message, choices, initial) =>
-			orNull(
+			orNull<string[]>(
 				await clack.multiselect({
 					message: `${message} (space selects, enter confirms)`,
 					options: [...choices],
@@ -56,7 +56,7 @@ export function clackPrompter(): Prompter {
 				})
 			),
 		confirm: async (message, initial) =>
-			orNull(await clack.confirm({ message, initialValue: initial })),
+			orNull<boolean>(await clack.confirm({ message, initialValue: initial })),
 		note: (text) => {
 			clack.log.info(text);
 		}

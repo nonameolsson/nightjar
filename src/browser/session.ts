@@ -1,13 +1,14 @@
-{
-	// The Session page's own script: it follows a running Session. Each event brings the head again (saying `head-drawn`, so the header's actions show a press still waiting) and the whole Transcript view, which replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (src/browser/transcript.ts's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a block of its own: the shell's script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows.
+(() => {
+	// The Session page's own script: it follows a running Session. Each event brings the head again (saying `head-drawn`, so the header's actions show a press still waiting) and the whole Transcript view, which replaces the one drawn; the selected line, every open fold (`details[data-key]`), the place read in the pane and the focus are kept, as the Logbook page keeps what the person chose. While following, the newest line is selected and the page keeps to the end; the person selecting a line (src/browser/transcript.ts's `line-chosen`) or scrolling up pauses it, and Follow resumes it. The last event hides Follow and takes the newest Passage's Building mark off (`live`). It runs in a function of its own: the shell's script already declares `scroller` in the scope every classic script shares, and a second declaration there throws before anything follows; a page without one of its elements is one it has nothing to follow on, so it stops there.
 	// what each event brings, as sessionUpdate in src/ui.ts sends it
 	type SessionEvent = { head: string; view: string; done: boolean };
-	const panels = document.getElementById('panels') as HTMLElement;
-	const scroller = document.getElementById('scroll') as HTMLElement;
-	const head = document.getElementById('session-head') as HTMLElement;
-	const view = document.getElementById('session-view') as HTMLElement;
-	const bar = document.getElementById('follow-bar') as HTMLElement;
-	const said = document.getElementById('follow-said') as HTMLElement;
+	const panels = document.getElementById('panels');
+	const scroller = document.getElementById('scroll');
+	const head = document.getElementById('session-head');
+	const view = document.getElementById('session-view');
+	const bar = document.getElementById('follow-bar');
+	const said = document.getElementById('follow-said');
+	if (!panels || !scroller || !head || !view || !bar || !said) return;
 	let shown = head.innerHTML;
 	let drawn = view.innerHTML;
 	let ended = false;
@@ -17,7 +18,7 @@
 	const box = () =>
 		scroller.scrollHeight > scroller.clientHeight
 			? scroller
-			: (document.scrollingElement as Element);
+			: (document.scrollingElement ?? scroller);
 	const atEnd = () => {
 		const b = box();
 		return b.scrollHeight - b.scrollTop - b.clientHeight < 48;
@@ -28,12 +29,12 @@
 	};
 	const lines = () => Array.from(view.querySelectorAll<HTMLElement>('.tx-list a[data-at]'));
 	const newest = () => {
-		const all = lines();
-		return all.length === 0 ? null : ((all[all.length - 1] as HTMLElement).dataset.at as string);
+		const last = lines().at(-1);
+		return last ? (last.dataset.at ?? null) : null;
 	};
 	const selected = () => {
 		const on = lines().find((a) => a.getAttribute('aria-current') === 'true');
-		return on ? (on.dataset.at as string) : null;
+		return on ? (on.dataset.at ?? null) : null;
 	};
 	// the Transcript's script selects it, as the page's choice and not the person's
 	const pick = (at: string | null) => {
@@ -56,12 +57,14 @@
 		tell();
 	};
 	panels.addEventListener('line-chosen', pause);
-	(document.getElementById('follow') as HTMLElement).addEventListener('click', () => {
-		// the address no longer names the line the person chose
-		if (/^#(passage|call)-/.test(location.hash))
-			history.replaceState(null, '', location.pathname + location.search);
-		follow();
-	});
+	const followButton = document.getElementById('follow');
+	if (followButton)
+		followButton.addEventListener('click', () => {
+			// the address no longer names the line the person chose
+			if (/^#(passage|call)-/.test(location.hash))
+				history.replaceState(null, '', location.pathname + location.search);
+			follow();
+		});
 	// scrolling up, away from the end, pauses; the page's own move to the end goes down and does not
 	let top = box().scrollTop;
 	const scrolled = () => {
@@ -73,17 +76,17 @@
 	addEventListener('scroll', scrolled);
 	// what has focus inside the Transcript, as a selector that finds it again in the view drawn next
 	const focusKey = (el: Element | null): string | null => {
-		if (!el || !view.contains(el)) return null;
-		const at = (el as HTMLElement).dataset;
+		if (!el || !view.contains(el) || !(el instanceof HTMLElement)) return null;
+		const at = el.dataset;
 		if (el.id === 'tx-pane') return '#tx-pane';
-		if (el.matches('.tx-list a[data-at]')) return '.tx-list a[data-at="' + (at.at as string) + '"]';
-		if (el.matches('a[data-jump]')) return 'a[data-jump="' + (at.jump as string) + '"]';
+		if (el.matches('.tx-list a[data-at]')) return '.tx-list a[data-at="' + (at.at ?? '') + '"]';
+		if (el.matches('a[data-jump]')) return 'a[data-jump="' + (at.jump ?? '') + '"]';
 		const parent = el.parentElement;
 		if (el.matches('summary') && parent && parent.dataset.key)
 			return 'details[data-key="' + parent.dataset.key + '"] > summary';
 		const detail = el.closest<HTMLElement>('.tx-detail');
 		if (detail && el.matches('[data-copy-line]'))
-			return '.tx-detail[data-at="' + (detail.dataset.at as string) + '"] [data-copy-line]';
+			return '.tx-detail[data-at="' + (detail.dataset.at ?? '') + '"] [data-copy-line]';
 		return null;
 	};
 	const redraw = (markup: string) => {
@@ -106,10 +109,24 @@
 		if (again) again.focus({ preventScroll: true });
 		if (following) toEnd();
 	};
+	// an event as the server sent it, or null when it is not one
+	const sessionEvent = (data: unknown): SessionEvent | null => {
+		if (typeof data !== 'string') return null;
+		const got: unknown = JSON.parse(data);
+		if (typeof got !== 'object' || got === null) return null;
+		if (!('head' in got) || !('view' in got) || !('done' in got)) return null;
+		return typeof got.head === 'string' &&
+			typeof got.view === 'string' &&
+			typeof got.done === 'boolean'
+			? { head: got.head, view: got.view, done: got.done }
+			: null;
+	};
 	const listen = () => {
-		const source = new EventSource(panels.dataset.events as string);
+		if (panels.dataset.events === undefined) return;
+		const source = new EventSource(panels.dataset.events);
 		source.onmessage = (e) => {
-			const got = JSON.parse(e.data as string) as SessionEvent;
+			const got = sessionEvent(e.data);
+			if (!got) return;
 			if (got.head !== shown) {
 				swapIn(head, got.head);
 				shown = got.head;
@@ -134,4 +151,4 @@
 	if (following) follow();
 	else tell();
 	listen();
-}
+})();

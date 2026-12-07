@@ -124,7 +124,8 @@ export function readBuildAnswer(output: unknown): BuildAnswer | null {
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
 	if (output.outcome === 'built') {
 		const test = typeof output.test === 'string' ? output.test.trim() : '';
-		const assumptions = (Array.isArray(output.assumptions) ? (output.assumptions as unknown[]) : [])
+		const given: readonly unknown[] = Array.isArray(output.assumptions) ? output.assumptions : [];
+		const assumptions = given
 			.filter((a): a is string => typeof a === 'string')
 			.map((a) => a.trim())
 			.filter((a) => a !== '');
@@ -851,7 +852,8 @@ export function readReviewRoundAnswer(output: unknown): ReviewRoundAnswer | null
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
 	if (output.outcome === 'fixed') {
 		const declined: { issue: number; reason: string }[] = [];
-		for (const entry of Array.isArray(output.issues) ? (output.issues as unknown[]) : []) {
+		const issues: readonly unknown[] = Array.isArray(output.issues) ? output.issues : [];
+		for (const entry of issues) {
 			if (!isRecord(entry) || typeof entry.issue !== 'number') return null;
 			if (entry.outcome !== 'declined') continue;
 			const reason = typeof entry.reason === 'string' ? entry.reason.trim() : '';

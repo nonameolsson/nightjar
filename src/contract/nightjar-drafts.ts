@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import type { CodeHost, DraftsListing, NightjarDraft, Pull } from '../code-host.js';
 import { markPublished, publishedByNightjar } from '../publish.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, DraftsWorld } from './code-host.js';
 
 type Listing = Omit<CodeHostSubject, 'codeHost' | 'drafts'> & {
@@ -27,7 +27,7 @@ function draftsCase(
 			const subject = await harness();
 			try {
 				const { codeHost, drafts } = subject;
-				assert.ok(codeHost.nightjarDrafts !== undefined, 'the Code host has nightjarDrafts');
+				assert.ok(has(codeHost, 'nightjarDrafts'), 'the Code host has nightjarDrafts');
 				assert.ok(drafts !== undefined, 'the harness gives the drafts world');
 				const opened = async (
 					branch: string,
@@ -39,7 +39,7 @@ function draftsCase(
 				};
 				await check({
 					...subject,
-					codeHost: codeHost as Listing['codeHost'],
+					codeHost,
 					drafts,
 					opened
 				});

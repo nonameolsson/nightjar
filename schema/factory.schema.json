@@ -219,7 +219,7 @@
 			"description": "The shell command that checks the work in the worktree, run after each Ticket; it fails with a non-zero exit"
 		},
 		"quickCheck": {
-			"description": "A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after 2 Quick rounds the check runs anyway. Left out, the check runs alone.",
+			"description": "A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (2 when left out) the check runs anyway. Left out, the check runs alone.",
 			"type": "string",
 			"pattern": "\\S"
 		},
@@ -315,6 +315,57 @@
 					"type": "integer",
 					"minimum": 0,
 					"maximum": 5
+				},
+				"usd": {
+					"description": "The most the review may cost in dollars, and the Retro and the judge of a Ticket's Takes too; 3 when left out. A Review round spends as a Ticket does",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"minutes": {
+					"description": "The most minutes the review may run, and the Retro and the judge of a Ticket's Takes too; 10 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				}
+			},
+			"additionalProperties": false
+		},
+		"limits": {
+			"description": "What a Ticket's work may spend and run, and how many rounds of each kind Nightjar gives it before a person looks. Each key left out keeps its default",
+			"type": "object",
+			"properties": {
+				"ticketUsd": {
+					"description": "The most one Ticket's build may cost in dollars, its fix rounds and Quick rounds too (each of its Takes has its own); also the cap of each Review round, Feedback round and Step with no budgetUsd. 15 when left out. Your own dailyUsd still bounds the day",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"ticketMinutes": {
+					"description": "The most minutes one Ticket's build may run, its fix rounds too; also each Review round's and Feedback round's. 60 when left out",
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"fixRounds": {
+					"description": "How many fix rounds a red check gets after a build Session, a Review round, a Feedback round or a Step; 3 when left out. 0 hands a red check to a person at once",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10
+				},
+				"questionRounds": {
+					"description": "How many times a Ticket may be handed back with questions and built again before it goes to a person; 2 when left out",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10
+				},
+				"quickRounds": {
+					"description": "How many Quick rounds one piece of work gets while quickCheck is red, before the check runs anyway; 2 when left out",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 10
+				},
+				"feedbackRounds": {
+					"description": "How many automatic Feedback rounds requests for changes may start on one pull request, after which only a Go starts another; 5 when left out",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 50
 				}
 			},
 			"additionalProperties": false

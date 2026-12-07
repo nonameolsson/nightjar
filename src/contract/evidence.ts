@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CodeHost, EvidenceLink } from '../code-host.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { CodeHostHarness, CodeHostSubject, EvidenceBench } from './code-host.js';
 
 type Attaching = Omit<CodeHostSubject, 'codeHost' | 'evidence'> & {
@@ -33,7 +33,7 @@ function evidenceCase(
 			const subject = await harness();
 			try {
 				const { codeHost, evidence } = subject;
-				assert.ok(codeHost.attachEvidence !== undefined, 'the Code host has attachEvidence');
+				assert.ok(has(codeHost, 'attachEvidence'), 'the Code host has attachEvidence');
 				assert.ok(evidence !== undefined, 'the harness gives an evidence bench');
 				// a Code host that attaches to the pull request itself, as Azure Repos does, needs the draft open, as the build has it when it asks
 				const pushed = async (branch: string) => {
@@ -56,7 +56,7 @@ function evidenceCase(
 				};
 				await check({
 					...subject,
-					codeHost: codeHost as Attaching['codeHost'],
+					codeHost,
 					evidence,
 					pushed,
 					shoot

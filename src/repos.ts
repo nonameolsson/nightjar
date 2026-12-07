@@ -6,6 +6,7 @@ import type { Deps, Setup } from './build.js';
 import type { CodeHost, NightjarDraft } from './code-host.js';
 import { CONFIG_FILE, ConfigError, loadConfig, loadRules, type Config } from './config.js';
 import { firstLine, run, type Env } from './git.js';
+import { SIGNALS } from './signals.js';
 import { ledgerPath, readEntries, record } from './ledger.js';
 import { inProject, namesRepo, otherRepo, type RepoReach } from './repo-line.js';
 import { cloneFolder, recordedRepos, recordRepo } from './repo-record.js';
@@ -78,8 +79,9 @@ export function disagreement(home: Config, own: Config, name: string): string | 
 	if (JSON.stringify(loginsOf(own.trusted)) !== JSON.stringify(loginsOf(home.trusted))) {
 		return `its factory.json has ${listed(own.trusted)}, and the Home repo's has ${listed(home.trusted)}`;
 	}
-	for (const [signal, named] of Object.entries(home.signals)) {
-		const mine = own.signals[signal as keyof Config['signals']];
+	for (const signal of SIGNALS) {
+		const named = home.signals[signal];
+		const mine = own.signals[signal];
 		if (mine !== named) {
 			return `its factory.json names the ${signal} Signal \`${mine}\`, and ${theirs} \`${named}\``;
 		}

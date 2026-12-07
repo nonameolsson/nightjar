@@ -27,8 +27,11 @@ function packageManager(root: string): 'npm' | 'pnpm' | 'yarn' | 'bun' {
 function fromPackageJson(root: string, names: readonly string[]): Detected[] {
 	let scripts: unknown;
 	try {
-		scripts = (JSON.parse(read(root, 'package.json') ?? 'null') as { scripts?: unknown } | null)
-			?.scripts;
+		const manifest: unknown = JSON.parse(read(root, 'package.json') ?? 'null');
+		scripts =
+			typeof manifest === 'object' && manifest !== null && 'scripts' in manifest
+				? manifest.scripts
+				: undefined;
 	} catch {
 		return [];
 	}

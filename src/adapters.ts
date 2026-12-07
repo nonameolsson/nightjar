@@ -311,18 +311,17 @@ const CODE_HOSTS: {
 	}
 };
 
-// Calls the bundle maker of `spec`'s own kind; TypeScript cannot pair a union's member with its key.
-const trackerFor = (spec: Config['tracker'], m: Machine) =>
-	(TRACKERS[spec.type] as (s: Config['tracker'], m: Machine) => Promise<TrackerBundle>)(spec, m);
+// Calls the bundle maker of `spec`'s own kind: the kind is passed apart from the spec, so TypeScript pairs the maker with its spec through `K`.
+function trackerFor<K extends TrackerKind>(kind: K, spec: TrackerSpec<K>, m: Machine) {
+	const make: (spec: TrackerSpec<K>, m: Machine) => Promise<TrackerBundle> = TRACKERS[kind];
+	return make(spec, m);
+}
 
-const codeHostFor = (spec: Config['codeHost'], m: Machine, t: TrackerBundle) =>
-	(
-		CODE_HOSTS[spec.type] as (
-			s: Config['codeHost'],
-			m: Machine,
-			t: TrackerBundle
-		) => Promise<HostBundle>
-	)(spec, m, t);
+function codeHostFor<K extends HostKind>(kind: K, spec: HostSpec<K>, m: Machine, t: TrackerBundle) {
+	const make: (spec: HostSpec<K>, m: Machine, t: TrackerBundle) => Promise<HostBundle> =
+		CODE_HOSTS[kind];
+	return make(spec, m, t);
+}
 
 // What reaches outside this process: `request` answers every Azure DevOps call and `gh` every GitHub call.
 export interface Seams {
@@ -373,7 +372,7 @@ export async function makeAdapters(
 		}
 	};
 
-	const t = await trackerFor(config.tracker, machine);
+	const t = await trackerFor(config.tracker.type, config.tracker, machine);
 	// taken before any wrapping for the Code host, which keeps only the Tracker's own methods
 	const writer =
 		t.cannotCreate === null && canCreate(t.tracker)
@@ -384,7 +383,7 @@ export async function makeAdapters(
 			? writer
 			: (t.cannotSweep ??
 				(canSweep(writer) ? writer : `${CONFIG_FILE}: tracker: this Tracker reads no Sweeps`));
-	const host = await codeHostFor(config.codeHost, machine, t);
+	const host = await codeHostFor(config.codeHost.type, config.codeHost, machine, t);
 	return {
 		tracker: host.fit === null ? t.tracker : referencing(t.tracker, host.fit),
 		codeHost: host.codeHost,

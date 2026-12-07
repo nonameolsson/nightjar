@@ -1,5 +1,5 @@
 // The Workflows page of `nightjar ui`: one Workflow map per Workflow in the checkout's factory.json (GLOSSARY.md), each the fixed build loop in the order a build reaches it with that Workflow's Steps at their points. It reads factory.json on every request and shows no live state.
-import { conflictFixLimits, LIMITS, pullFixLimits } from './build.js';
+import { conflictFixLimits, limitsOf, pullFixLimits } from './build.js';
 import { STAGE_TEXT, type Stage } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
 import {
@@ -10,7 +10,6 @@ import {
 	promptFileOf,
 	type Config
 } from './config.js';
-import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
 import { why } from './say.js';
 import { promptOf, skillsNamed } from './workflow.js';
@@ -236,14 +235,16 @@ const RUNS_CHECK: ReadonlySet<BoxKind> = new Set([
 ]);
 
 // The check's fix rounds on a box, from the build loop's own limit, and spent within the Session's budget.
-const checkCap = (on: BoxKind): BareCap =>
-	cap(
+const checkCap = (on: BoxKind, config: Config): BareCap => {
+	const { fixRounds } = limitsOf(config);
+	return cap(
 		'check',
-		LIMITS.fixRounds,
+		fixRounds,
 		'Fix rounds on a red check',
 		on,
-		html`up to ${LIMITS.fixRounds}, within the budget`
+		html`up to ${fixRounds}, within the budget`
 	);
+};
 
 // A box's own round besides the check's, each cap read where the build loop reads it: the config, else its default. A Step's own is on its box already.
 const CAP_OF: Readonly<Record<BoxKind, (config: Config) => BareCap[]>> = {
@@ -260,13 +261,13 @@ const CAP_OF: Readonly<Record<BoxKind, (config: Config) => BareCap[]>> = {
 	tickets: () => [],
 	step: () => [],
 	noSteps: () => [],
-	feedback: () => [
+	feedback: (config) => [
 		cap(
 			'feedback',
-			AUTOMATIC_ROUNDS,
+			limitsOf(config).feedbackRounds,
 			'Automatic rounds',
 			'feedback',
-			html`up to ${AUTOMATIC_ROUNDS} per pull request, then only a Go starts another`
+			html`up to ${limitsOf(config).feedbackRounds} per pull request, then only a Go starts another`
 		)
 	],
 	review: () => [],
@@ -326,8 +327,8 @@ interface Spend {
 
 // A Session that runs on the defaults a build runs on: the config's own model and effort, and what a Ticket may spend.
 const ticketSpend = (config: Config): Spend => ({
-	usd: LIMITS.ticketUsd,
-	minutes: LIMITS.ticketMinutes,
+	usd: limitsOf(config).ticketUsd,
+	minutes: limitsOf(config).ticketMinutes,
 	model: config.model,
 	effort: config.effort
 });
@@ -351,8 +352,8 @@ const SPEND: Readonly<Record<BoxKind, (config: Config) => Spend | null>> = {
 	noSteps: () => null,
 	feedback: ticketSpend,
 	review: (config) => ({
-		usd: LIMITS.reviewUsd,
-		minutes: LIMITS.reviewMinutes,
+		usd: limitsOf(config).reviewUsd,
+		minutes: limitsOf(config).reviewMinutes,
 		...reviewOwn(config)
 	}),
 	reviewRounds: (config) => ({ ...ticketSpend(config), ...reviewOwn(config) }),
@@ -395,7 +396,7 @@ function spendFacts(spend: Spend | null): Fact[] {
 }
 
 // A Step's detail: when it runs, its prompt (an `@file` as its path, never the file's text, and "missing" when the checkout has none), its `until`, its rounds, its dollars and the skills its prompt names.
-async function stepFacts(s: Step, read: ReadFile): Promise<Fact[]> {
+async function stepFacts(s: Step, config: Config, read: ReadFile): Promise<Fact[]> {
 	const prompt = await promptOf(s.prompt, read);
 	const named = 'missing' in prompt ? [] : skillsNamed(prompt.text);
 	return [
@@ -403,7 +404,7 @@ async function stepFacts(s: Step, read: ReadFile): Promise<Fact[]> {
 		promptFact(s.prompt, prompt),
 		{ label: 'Until', value: s.until ?? 'none, one round' },
 		{ label: 'Max rounds', value: roundsText(s) },
-		{ label: 'Budget', value: budgetText(s) },
+		{ label: 'Budget', value: budgetText(s, config) },
 		{ label: 'Skills', value: named.length === 0 ? 'none' : named.map((k) => `/${k}`).join(', ') }
 	];
 }
@@ -422,8 +423,8 @@ function roundsText(s: Step): string {
 }
 
 // What a Step's run may cost: its own `budgetUsd`, else a Ticket's.
-function budgetText(s: Step): Html {
-	if (s.budgetUsd === undefined) return html`${usdText(LIMITS.ticketUsd)}, a Ticket's`;
+function budgetText(s: Step, config: Config): Html {
+	if (s.budgetUsd === undefined) return html`${usdText(limitsOf(config).ticketUsd)}, a Ticket's`;
 	return usdText(s.budgetUsd);
 }
 
@@ -435,7 +436,7 @@ async function detailOf(
 	read: ReadFile
 ): Promise<BoxDetail> {
 	const step = b.kind === 'step' ? flow?.steps.find((s) => s.name === b.name) : undefined;
-	if (step !== undefined) return { facts: await stepFacts(step, read) };
+	if (step !== undefined) return { facts: await stepFacts(step, config, read) };
 	const text = b.kind === 'tickets' ? flow?.prompt : undefined;
 	const prompt: Fact[] = text === undefined ? [] : [{ label: 'Workflow prompt', value: text }];
 	return { facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
@@ -455,7 +456,7 @@ function boxesOf(config: Config, name: string | null, read: ReadFile): Promise<M
 			const caps = [
 				...(b.caps ?? []),
 				...CAP_OF[b.kind](config),
-				...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind)] : [])
+				...(RUNS_CHECK.has(b.kind) ? [checkCap(b.kind, config)] : [])
 			];
 			return {
 				...b,

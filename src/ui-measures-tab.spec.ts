@@ -710,7 +710,7 @@ describe('measuresTab', () => {
 		);
 		expect(win).not.toContain('after a red check');
 		expect(fixOf('Sessions that failed and were tried again')).toBe(
-			"A passing fault, such as an overloaded model, needs nothing. A Session that reached its budget had too much to do: split such Tickets smaller. A lasting fault is in the Session's Transcript; open it to see what broke."
+			"A passing fault, such as an overloaded model, needs nothing. A Session that reached its budget had too much to do: split such Tickets smaller, or raise limits.ticketUsd in factory.json. A lasting fault is in the Session's Transcript; open it to see what broke."
 		);
 		expect(fixOf('Flaky tests')).toBe(
 			"Fix or quarantine each test named here, or name it in the repo's guidance so Sessions do not chase it. Each ran the check again, though no Fix round was spent."
