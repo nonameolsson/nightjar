@@ -125,7 +125,7 @@ describe('readLogbook', () => {
 		]);
 	});
 
-	it("gives each Session its kind, Ticket, outcome, cost, duration and transcript's path", () => {
+	it("gives each Session its kind, Ticket, outcome, cost, duration and Transcript's path", () => {
 		record(ledgerPath(root), session(4, {}));
 		// a line written before durations were
 		const { durationMs: _none, ...review } = session(9, {
@@ -371,7 +371,7 @@ describe('featureTotals', () => {
 });
 
 describe('sessionSummary', () => {
-	it("reads a Session's transcript as its text and tool calls, and nothing when it has none here", () => {
+	it("reads a Session's Transcript as its text and Tool calls, and nothing when it has none here", () => {
 		record(ledgerPath(root), session(4, {}));
 		const [item] = readLogbook(root, '1').items;
 		if (item?.kind !== 'session') throw new Error('no Session');
@@ -402,7 +402,7 @@ describe('readSession', () => {
 	};
 	const assistant = (...content: unknown[]) => ({ type: 'assistant', message: { content } });
 
-	it('reads the transcript in full, tool results included, with the ledger lines of the Session', () => {
+	it('reads the Transcript in full, tool results included, with the ledger lines of the Session', () => {
 		transcript('session-1', [
 			assistant({ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }),
 			{
@@ -424,7 +424,7 @@ describe('readSession', () => {
 		]);
 	});
 
-	it('has no runs for a Session the ledger does not know, and none at all without a transcript', () => {
+	it('has no runs for a Session the ledger does not know, and none at all without a Transcript', () => {
 		transcript('session-1', [assistant({ type: 'text', text: 'hi' })]);
 		expect(readSession(root, 'session-1')?.runs).toEqual([]);
 		record(ledgerPath(root), session(4, { session: 'session-3' }));

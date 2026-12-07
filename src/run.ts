@@ -5,16 +5,31 @@ import { isDeepStrictEqual } from 'node:util';
 import { readBuilds, type BuildKind, type BuildState } from './builds.js';
 import { loadConfig, type Config } from './config.js';
 import { watchFactory } from './factory-watch.js';
+import type { LimitWarning } from './limit.js';
+import {
+	lifeOf,
+	loginPauseOfView,
+	spendingOverageOf,
+	warningsOf,
+	type RunLife,
+	type RunPause
+} from './run-banner.js';
 import { recordedRepos, type RecordedRepo } from './repo-record.js';
 import { why } from './say.js';
 import type { SignalNames } from './signals.js';
 import { pidAlive, readFactory, type BuildView, type FactoryView } from './status-reader.js';
 import { readStatus, statusPath, type Building } from './status.js';
-import { buildViews, pauseOf, running } from './view-text.js';
+import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
 // why a Feature was handed to a person, and each Cause's label and move, so a client says it in the page's words
 export { CAUSES, causeOf, causeWords, type Cause, type CauseWords } from './cause.js';
+// A Pause and a warning in Nightjar's words, from the data the view holds (docs/adr/0019): the terminal, the Status note, the Logbook and `nightjar ui` say them with these, so a client says them the same.
+export { overageWords, pauseWords, warningWords } from './limit.js';
+// What a run says first, a Pause and the warnings before a limit, in those words: the banner `nightjar ui` shows at the top of Today, from the view's `run` and `warnings`.
+export { runBanners } from './run-banner.js';
+export type { RunBanner, RunLife, RunPause } from './run-banner.js';
+export type { LimitWarning, PauseData, PauseLimit, PauseWindow, PauseWork } from './limit.js';
 export type { RecordedRepo } from './repo-record.js';
 // the kind of work a Build is (its build from the Go, a Pull-check fix, a Conflict fix, a Feedback round), and where it is or how it ended; `handedBack` is with needs info or needs a person, `draftOpened` with the draft pull request pushed or updated. Whether the draft merged is the Feature's Standing, which no file here holds.
 export type { BuildKind, BuildState } from './builds.js';
@@ -28,17 +43,6 @@ export interface RunItem {
 	readonly id: string;
 	readonly title: string | null;
 }
-
-// Whether a run is alive: `never` with no status.json; `stopped` when its process is dead, whatever the file last said; else the run's own state. `wroteAt` is when the run last wrote.
-export type RunLife =
-	| { readonly state: 'never' }
-	| { readonly state: 'stopped' | 'idle' | 'building' | 'off'; readonly wroteAt: string }
-	| {
-			readonly state: 'paused';
-			readonly wroteAt: string;
-			// why the run is paused, and when it goes on: null when that is not known
-			readonly pause: { readonly why: string; readonly until: string | null };
-	  };
 
 // The kind of work a busy Slot's Session does, in Nightjar's words, not the build loop's.
 export type SlotKind =
@@ -148,7 +152,7 @@ export interface RepoBuild {
 	// the branch its Feature's branch is cut from, and the Feature's branch; null where the Logbook names none
 	readonly base: string | null;
 	readonly branch: string | null;
-	// while Building: the running Session's latest tool call, else the Feature's latest Logbook entry
+	// while Building: the running Session's latest Tool call, else the Feature's latest Logbook entry
 	readonly lastStep: string | null;
 	// why it Failed, was Handed back or was Stopped, in one line
 	readonly reason: string | null;
@@ -173,6 +177,16 @@ export interface RunView {
 	readonly configuration: RunConfiguration;
 	// the account the run is signed in as; the last run's when none is alive; null in a file that has none
 	readonly trackerAccount: TrackerAccount | null;
+	// the latest warning reading of each usage window the run read from a Session before it was full, until that window resets; none in a file from before Nightjar wrote them
+	readonly warnings: readonly LimitWarning[];
+	// the Pause the Claude login holds (docs/adr/0019): one file per login, so every repo whose run uses that login reads the same Pause, whether or not a run is going; null when it holds none, or its reset has passed. A run that waits on it also shows it as `run`'s own Pause.
+	readonly loginPause: RunPause | null;
+	// the Usage reserve the run keeps, in percent of each usage limit window (the person's `usageReserve`); null when it keeps none, and in a file from before Nightjar wrote it
+	readonly usageReserve: number | null;
+	// whether the person's `useOverage` lets the run spend past the plan into paid overage; false when it does not, and in a file from before Nightjar wrote it
+	readonly useOverage: boolean;
+	// the run's latest reading of a limit event that said it spends past the plan, until the window it moved past resets; null when it does not spend past the plan, and in a file from before Nightjar wrote it. `overageWords` says it, and `runBanners` carries it as a warning.
+	readonly spendingOverage: LimitWarning | null;
 }
 
 // A .factory/ written in a format this reader does not know, by a newer Nightjar.
@@ -190,6 +204,8 @@ export interface RunReadOptions {
 	// whether a process is alive; the run's pid is checked by default
 	readonly alive?: (pid: number) => boolean;
 	readonly now?: () => Date;
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read, as the person's `profile` setting then picks; the process's own by default
+	readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 // The run state of the repo at `root`, the folder that holds factory.json and .factory/, read whether or not a run is up. It never throws.
@@ -234,7 +250,7 @@ export function watchRun(
 		last = read;
 		onChange(read);
 	};
-	const watch = watchFactory(root, look);
+	const watch = watchFactory(root, look, options.env);
 	try {
 		look();
 	} catch (fault) {
@@ -306,23 +322,6 @@ function factoryOf(root: string, options: RunReadOptions): FactoryView {
 	}
 }
 
-function lifeOf(view: FactoryView): RunLife {
-	const { status } = view;
-	if (status === null) return { state: 'never' };
-	const wroteAt = status.at;
-	if (view.stopped) return { state: 'stopped', wroteAt };
-	const pause = pauseOf(view);
-	// an older file has no `run`: its `doing` says the run's state
-	const own = status.run ?? status.doing.kind;
-	if (pause !== null || own === 'paused')
-		return {
-			state: 'paused',
-			wroteAt,
-			pause: { why: pause?.why ?? '', until: pause?.until ?? null }
-		};
-	return { state: own, wroteAt };
-}
-
 function slotOf({ build, tail, costUsd }: BuildView): BusySlot {
 	const ticket = build.ticket;
 	return {
@@ -370,6 +369,12 @@ function project(
 	const { status } = view;
 	return {
 		run: lifeOf(view),
+		warnings: warningsOf(status?.warnings),
+		loginPause: loginPauseOfView(view),
+		usageReserve: typeof status?.usageReserve === 'number' ? status.usageReserve : null,
+		useOverage: status?.useOverage === true,
+		// a run that has stopped spends nothing
+		spendingOverage: view.stopped ? null : spendingOverageOf(status?.spendingOverage),
 		slots: typeof status?.slots === 'number' ? status.slots : null,
 		busySlots: running(view) ? buildViews(view).map(slotOf) : [],
 		spend: {

@@ -62,14 +62,25 @@ export const featureStopStep = (n: SignalNames): NextStep => [
 
 export function featureAfterRunStep(
 	n: SignalNames,
-	why: { readonly waiting: boolean; readonly red: boolean; readonly broken?: boolean }
+	why: {
+		readonly waiting: boolean;
+		readonly red: boolean;
+		readonly broken?: boolean;
+		// the check command and the Feature's branch, so a red check's step says what to run where
+		readonly check?: { readonly command: string; readonly branch: string };
+	}
 ): NextStep {
+	const fixRed =
+		why.check === undefined
+			? 'Fix the failing check on the branch.'
+			: `Run ${tag(why.check.command)} on the branch ${tag(why.check.branch)}, fix what fails, and push the fix to that branch.`;
+	const red = why.red && why.broken !== true;
 	const todo = [
 		...(why.red
 			? [
 					why.broken === true
 						? "Make the check run in the Feature's worktree, such as installing its dependencies there."
-						: 'Fix the failing check on the branch.'
+						: fixRed
 				]
 			: []),
 		...(why.waiting
@@ -81,7 +92,12 @@ export function featureAfterRunStep(
 	if (todo.length === 0) {
 		return ['Add a Ticket to the Feature, or close the Feature if it is done.'];
 	}
-	return [...todo, `${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch.`];
+	// the next build takes in what a person pushed to the branch (src/worktree.ts)
+	const goesOn =
+		red && why.check !== undefined
+			? 'Nightjar takes in your push and goes on from the branch.'
+			: 'Nightjar goes on from the branch.';
+	return [...todo, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
 }
 
 // The Preflight had questions: the Feature waits for needs-info to come off, and the Preflight runs again on the Go and reads the answer.
@@ -151,7 +167,7 @@ export const pausedStep = (retries: boolean): NextStep => [
 		: 'Nothing to do now: the Go stays on this Feature, and Nightjar goes on from the branch the next time it runs.'
 ];
 
-// A build a passing fault stopped, which the run tries again by itself (docs/adr/0027): nothing to do, and when the Feature comes back to the person. `at` is the time of the next try as the note says it; it was try `attempt` of `of`.
+// A build a passing fault stopped, which the run tries again by itself (docs/adr/0035): nothing to do, and when the Feature comes back to the person. `at` is the time of the next try as the note says it; it was try `attempt` of `of`.
 export function retryStep(
 	n: SignalNames,
 	o: { readonly at: string; readonly attempt: number; readonly of: number }
@@ -180,6 +196,19 @@ export function faultStep(
 			: `${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again, going on from the branch.`;
 	return [task, back];
 }
+
+// An Exploration's write-up: the person weighs it, and builds the fix or has the issue explored again.
+export const exploredStep = (n: SignalNames): NextStep => [
+	'Read the write-up above and check its cause against the code.',
+	`To have the fix built, make it a Feature with Tickets, assign it to yourself and add ${tag(n.go)}.`,
+	`To explore again, say in a comment here where to look, then add ${tag(n.explore)} again ${KEEP}. The next Exploration reads your comment.`
+];
+
+// An Exploration that gave no answer: its Signals are off, so a person puts the explore Signal back once the reason is dealt with.
+export const exploreFailedStep = (n: SignalNames): NextStep => [
+	"Read the reason above, and fix what it names where it is the machine's or the repo's.",
+	`To explore again, add ${tag(n.explore)} again ${KEEP}.`
+];
 
 // A person stopped the run: whatever made them stop is theirs to settle before the Go.
 export const stoppedStep = (n: SignalNames): NextStep => [

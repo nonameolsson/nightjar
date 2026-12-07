@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	gateReport,
 	OUTPUT_CHARS,
+	outputEndOf,
 	pullChecksReport,
 	sandboxBlockedIn,
 	testFile,
@@ -345,6 +346,21 @@ describe("gateReport's excerpt, for a person on the draft", () => {
 			'src/c.ts:9:1 is fine'
 		].join('\n');
 		expect(gateReport(output, {}, () => null).excerpt).toContain('Files: src/a.ts, src/b.ts\n');
+	});
+});
+
+describe('outputEndOf', () => {
+	it('gives the end of the output an excerpt quotes, without its failing tests and files', () => {
+		const { excerpt } = gateReport(vitest(), {}, () => null);
+		const end = outputEndOf(excerpt);
+		expect(end).toContain('Duration  1.23s');
+		expect(end).not.toContain('Failing tests');
+		expect(end).not.toContain('Files:');
+		expect(end).not.toContain('End of the output');
+	});
+
+	it('gives back text that is no excerpt as it is', () => {
+		expect(outputEndOf('lint: 1 problem')).toBe('lint: 1 problem');
 	});
 });
 

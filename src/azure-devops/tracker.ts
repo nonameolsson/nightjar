@@ -1,6 +1,7 @@
-// Azure DevOps Boards as a Tracker: a work item's state is never read or set (docs/adr/0002).
+// Azure DevOps Boards as a Tracker: a work item's state is read and set only to close a Feature Nightjar made (`closeFeature`); no Signal is ever a state (docs/adr/0002).
 import { z } from 'zod';
-import { SIGNALS, type Signal, type SignalNames } from '../signals.js';
+import { featureSignals, signalsFrom, type Signal, type SignalNames } from '../signals.js';
+import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
 	Blocker,
@@ -9,6 +10,7 @@ import type {
 	FeatureWriter,
 	ItemId,
 	ItemText,
+	ReferencedItem,
 	Shelf,
 	Standing,
 	Sweep,
@@ -19,15 +21,18 @@ import type {
 	Tracker
 } from '../tracker.js';
 import {
+	oldestFirst,
 	sourcedFrom,
 	statusNoteOf,
 	waitingFrom,
 	type SourcedFeature,
+	type WaitingExploration,
 	type WaitingFeature
 } from '../tracker.js';
 import { reposOf } from '../repo-line.js';
 import { markerSearch } from '../template.js';
 import { AzureDevOpsFailure, type AzureDevOpsApi } from './api.js';
+import { referencesIn } from './references.js';
 import { plainText } from './text.js';
 import { AzureTrust, IdentityRefSchema, same } from './trust.js';
 
@@ -80,6 +85,11 @@ const BacklogConfigurationSchema = z.looseObject({
 	taskBacklog: BacklogLevelSchema
 });
 
+// The states of a work item type, each in the category Azure DevOps files it under.
+const StatesSchema = z.looseObject({
+	value: z.array(z.looseObject({ name: z.string(), category: z.string().nullish() }))
+});
+
 const CommentsSchema = z.looseObject({
 	comments: z.array(
 		z.looseObject({
@@ -109,21 +119,26 @@ const tagsOf = (item: Item): string[] =>
 		.filter((t) => t !== '');
 
 // The id a link names, from its address .../_apis/wit/workItems/<id>.
-const linked = (item: Item, rel: string): number[] =>
+const linksWhere = (item: Item, wanted: (rel: string) => boolean): number[] =>
 	(item.relations ?? []).flatMap((r) => {
-		const id = r.rel === rel ? /\/workItems\/(\d+)$/i.exec(r.url)?.[1] : undefined;
+		const id = wanted(r.rel) ? /\/workItems\/(\d+)$/i.exec(r.url)?.[1] : undefined;
 		return id === undefined ? [] : [Number(id)];
 	});
+
+const linked = (item: Item, rel: string): number[] => linksWhere(item, (r) => r === rel);
+
+// How many references are tried for each one asked for, so unreadable ones cost a bounded number of reads.
+const REFERENCE_TRIES = 4;
 
 // A team's process ranks its backlog by one of these; an item no one has ordered has neither.
 const RANKS = ['Microsoft.VSTS.Common.StackRank', 'Microsoft.VSTS.Common.BacklogPriority'];
 
-const rankOf = (item: Item): number => {
+const rankOf = (item: Item): number | undefined => {
 	for (const field of RANKS) {
 		const value = item.fields[field];
 		if (typeof value === 'number') return value;
 	}
-	return Infinity;
+	return undefined;
 };
 
 const quoted = (value: string) => `'${value.replace(/'/g, "''")}'`;
@@ -144,8 +159,7 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	}
 
 	private signalsOf(item: Item): Signal[] {
-		const tags = tagsOf(item);
-		return SIGNALS.filter((s) => tags.some((t) => same(t, this.names[s])));
+		return signalsFrom(tagsOf(item), this.names);
 	}
 
 	private body(item: Item): string {
@@ -227,7 +241,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 	async shelf(person: string, max: number): Promise<Shelf> {
 		const items = await this.assignedItems(person, `find the Features assigned to ${person}`, '');
 		const shelved = items
-			.filter((i) => i.fields[CLOSED_DATE] === undefined && this.signalsOf(i).length === 0)
+			.filter(
+				(i) => i.fields[CLOSED_DATE] === undefined && featureSignals(this.signalsOf(i)).length === 0
+			)
 			.map((i) => ({ item: i, updated: text(i.fields[CHANGED_DATE]) }))
 			.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated) || b.item.id - a.item.id);
 		return {
@@ -240,13 +256,44 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 		};
 	}
 
-	// Every work item of `featureType` assigned to `person`, open or closed, with its fields and links; `more` adds WIQL clauses.
-	private async assignedItems(person: string, what: string, more: string): Promise<Item[]> {
+	// The open work items assigned to `person` that carry the explore Signal and not the working Signal, oldest first. Any type will do: a Feature is explored as any work item is.
+	async explorations(person: string): Promise<WaitingExploration[]> {
+		const items = await this.assignedItems(
+			person,
+			`find the work items to explore, assigned with ${this.names.explore}`,
+			` AND [System.Tags] CONTAINS ${quoted(this.names.explore)}`,
+			false
+		);
+		return oldestFirst(
+			items
+				.filter((i) => {
+					const signals = this.signalsOf(i);
+					return (
+						i.fields[CLOSED_DATE] === undefined &&
+						signals.includes('explore') &&
+						!signals.includes('working')
+					);
+				})
+				.map((i) => ({
+					id: String(i.id),
+					title: text(i.fields['System.Title']),
+					createdAt: text(i.fields['System.CreatedDate'])
+				}))
+		);
+	}
+
+	// Every work item assigned to `person`, open or closed, with its fields and links: of `featureType` unless `onlyFeatures` is false; `more` adds WIQL clauses.
+	private async assignedItems(
+		person: string,
+		what: string,
+		more: string,
+		onlyFeatures = true
+	): Promise<Item[]> {
 		// @Me matches the signed-in person however the directory spells their name
 		const assignee = same(person, await this.me()) ? '@Me' : quoted(person);
 		const query =
 			'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project' +
-			` AND [System.WorkItemType] = ${quoted(this.settings.featureType)}` +
+			(onlyFeatures ? ` AND [System.WorkItemType] = ${quoted(this.settings.featureType)}` : '') +
 			` AND [System.AssignedTo] = ${assignee}` +
 			more +
 			' ORDER BY [System.Id]';
@@ -329,12 +376,9 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 				const found = byId.get(id) ?? others.get(id);
 				return found ? [{ id: String(id), open: found.fields[CLOSED_DATE] === undefined }] : [];
 			});
-		// the backlog's order, and the order of the links where the backlog has none
-		const ranked = children
-			.map((child) => ({ child, rank: rankOf(child), at: order.indexOf(child.id) }))
-			.sort((a, b) => a.rank - b.rank || a.at - b.at)
-			.map((r) => r.child);
-		return ranked.map((child) => ({
+		// the backlog's order, and the order of the links where the backlog has none; the API's reply order is not the links'
+		const linkOrder = order.flatMap((id) => byId.get(id) ?? []);
+		return rankOrder(linkOrder, rankOf).map((child) => ({
 			id: String(child.id),
 			title: text(child.fields['System.Title']),
 			body: this.body(child),
@@ -393,6 +437,39 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			});
 		}
 		return comments;
+	}
+
+	// The work items the item links to (all but its children, which a Feature has by the dozen) and those its description and comments refer to as `AB#12`, `#12` or a link, each read with its comments: the links first, then the texts, in the order they appear. Only these are read: what they refer to is not followed. A reference Azure DevOps gives no work item for is skipped, and the tries are capped, as anyone may write a thousand references.
+	async referenced(id: ItemId, max: number): Promise<ReferencedItem[]> {
+		const n = workItem(id);
+		const subject = await this.item(n);
+		const texts = [this.body(subject), ...(await this.comments(id)).map((c) => c.body)];
+		const candidates = [
+			...new Set([
+				...linksWhere(subject, (rel) => rel !== CHILD),
+				...texts.flatMap((t) => referencesIn(t, this.api.organization).map(Number))
+			])
+		]
+			.filter((ref) => ref !== n)
+			.slice(0, max * REFERENCE_TRIES);
+		if (candidates.length === 0) return [];
+		const found: ReferencedItem[] = [];
+		// one read for all of them, kept in the order they were referred to: an item Azure DevOps cannot show is left out, and the next takes its place
+		const read = new Map((await this.items(candidates, true)).map((i) => [i.id, i]));
+		for (const item of candidates.flatMap((ref) => read.get(ref) ?? [])) {
+			if (found.length >= max) break;
+			try {
+				found.push({
+					id: String(item.id),
+					title: text(item.fields['System.Title']),
+					body: this.body(item),
+					comments: await this.comments(String(item.id))
+				});
+			} catch {
+				// one whose comments cannot be read is left out too
+			}
+		}
+		return found;
 	}
 
 	trusts(person: string): Promise<boolean> {
@@ -487,6 +564,51 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 				`${this.project}/_apis/wit/workItems/${n}/comments/${String(found.id)}?format=markdown&${COMMENTS_API}`
 			),
 			body: { text: body }
+		});
+	}
+
+	// Moves the work item to the first state of its own type that Azure DevOps files under Completed, as Closed on Agile and Done on Scrum; Azure DevOps then stamps its Closed Date. One already closed is left as it is, so a person's Removed stays so. Never Removed, which rules an item out.
+	async closeFeature(id: ItemId): Promise<void> {
+		const n = String(workItem(id));
+		const item = await this.item(Number(n));
+		if (item.fields[CLOSED_DATE] !== undefined) return;
+		const type = text(item.fields['System.WorkItemType']);
+		const { value } = await this.api.parse(
+			`read the states of ${type}`,
+			{
+				method: 'GET',
+				url: this.api.at(
+					`${this.project}/_apis/wit/workitemtypes/${encodeURIComponent(type)}/states?${API}`
+				)
+			},
+			StatesSchema
+		);
+		const completed = value.find((s) => s.category === 'Completed');
+		if (completed === undefined) {
+			throw new AzureDevOpsFailure(
+				`The work item type ${type} has no completed state, so work item ${n} is left open.`
+			);
+		}
+		await this.api.call(`set work item ${n} to ${completed.name}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [{ op: 'add', path: '/fields/System.State', value: completed.name }],
+			contentType: 'application/json-patch+json'
+		});
+	}
+
+	// The title and description only, written as Markdown as `create` writes them; the state, the tags and the assignee stay as they are.
+	async rewriteFeature(id: ItemId, { title, body }: ItemText): Promise<void> {
+		const n = String(workItem(id));
+		await this.api.call(`rewrite work item ${n}`, {
+			method: 'PATCH',
+			url: this.api.at(`${this.project}/_apis/wit/workitems/${n}?${API}`),
+			body: [
+				{ op: 'add', path: '/fields/System.Title', value: title },
+				{ op: 'add', path: '/fields/System.Description', value: body },
+				{ op: 'add', path: '/multilineFieldsFormat/System.Description', value: 'Markdown' }
+			],
+			contentType: 'application/json-patch+json'
 		});
 	}
 

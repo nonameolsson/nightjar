@@ -11,9 +11,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	readRun,
+	runBanners,
+	overageWords,
+	pauseWords,
+	warningWords,
 	watchRun,
 	type BusySlot,
 	type RunRead,
@@ -27,7 +31,16 @@ const live = () => true;
 const dead = () => false;
 
 const roots: string[] = [];
+// The Claude login a read looks at: an empty folder of the spec's own, so the machine's own login and its Pause never reach a read. `CLAUDE_CONFIG_DIR` names the login, and `XDG_CONFIG_HOME` keeps the person's own config.json (which may pick a profile) out of it.
+let login = '';
+beforeEach(() => {
+	login = mkdtempSync(join(tmpdir(), 'nightjar-login-'));
+	roots.push(login);
+	vi.stubEnv('CLAUDE_CONFIG_DIR', login);
+	vi.stubEnv('XDG_CONFIG_HOME', login);
+});
 afterEach(() => {
+	vi.unstubAllEnvs();
 	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -50,7 +63,8 @@ const DEFAULT_SIGNALS = {
 	ready: 'ready-for-agent',
 	working: 'agent-working',
 	needsInfo: 'needs-info',
-	human: 'ready-for-human'
+	human: 'ready-for-human',
+	explore: 'factory-explore'
 };
 
 const github = (workflows: string[] = []) => ({
@@ -81,7 +95,12 @@ describe('readRun', () => {
 			completed: [],
 			builds: [],
 			configuration: NEVER_CONFIGURATION,
-			trackerAccount: null
+			trackerAccount: null,
+			warnings: [],
+			loginPause: null,
+			usageReserve: null,
+			useOverage: false,
+			spendingOverage: null
 		});
 	});
 
@@ -111,7 +130,12 @@ describe('readRun', () => {
 			],
 			builds: [],
 			configuration: github(),
-			trackerAccount: null
+			trackerAccount: null,
+			warnings: [],
+			loginPause: null,
+			usageReserve: null,
+			useOverage: false,
+			spendingOverage: null
 		});
 	});
 
@@ -126,7 +150,12 @@ describe('readRun', () => {
 			completed: [],
 			builds: [],
 			configuration: github(),
-			trackerAccount: null
+			trackerAccount: null,
+			warnings: [],
+			loginPause: null,
+			usageReserve: null,
+			useOverage: false,
+			spendingOverage: null
 		});
 	});
 
@@ -216,9 +245,279 @@ describe('readRun', () => {
 		expect(read.run).toEqual({
 			state: 'paused',
 			wroteAt: '2026-11-30T11:50:00.000Z',
-			pause: { why: "today's spend reached the daily limit", until: '2026-12-01T00:00:00.000Z' }
+			pause: {
+				why: "today's spend reached the daily limit",
+				until: '2026-12-01T00:00:00.000Z',
+				// the file is from before Nightjar wrote the Pause as data: none of it is known
+				limit: null,
+				window: null,
+				fill: null,
+				reset: null,
+				work: null
+			}
 		});
 		expect(read.spend).toMatchObject({ todayUsd: 60.25, dailyUsd: 60 });
+	});
+
+	describe('a Pause as data, with each limit', () => {
+		const pauseOf = (name: string) => {
+			const { run } = supported(readRun(fixture(name), { alive: live, now }));
+			if (run.state !== 'paused') throw new Error(`${name} reads as ${run.state}`);
+			return run.pause;
+		};
+
+		it('reads a Pause on the daily limit, with no window and no reset of its own', () => {
+			expect(pauseOf('paused-daily')).toEqual({
+				why: "today's estimated spend, $60.25, reached the daily limit of $60.00",
+				until: '2026-12-01T00:00:00.000Z',
+				limit: 'daily',
+				window: null,
+				fill: null,
+				reset: null,
+				work: { feature: '7', ticket: null, kept: true }
+			});
+		});
+
+		it("reads a Pause on Claude's usage limit, with its window, its fill, its reset and the work set aside", () => {
+			const pause = pauseOf('paused-usage');
+			expect(pause).toMatchObject({
+				until: '2026-11-30T14:50:00.000Z',
+				limit: 'usage',
+				window: 'fiveHour',
+				fill: 100,
+				reset: '2026-11-30T14:50:00.000Z',
+				work: { feature: '7', ticket: '9', kept: false }
+			});
+			expect(pause.why).toContain("Claude's five-hour usage limit was reached");
+		});
+
+		it('reads a Pause on a Usage reserve, on the weekly window, which goes on days later', () => {
+			expect(pauseOf('paused-reserve')).toMatchObject({
+				until: '2026-12-03T09:00:00.000Z',
+				limit: 'reserve',
+				window: 'weekly',
+				fill: 80,
+				reset: '2026-12-03T09:00:00.000Z',
+				work: null
+			});
+		});
+
+		it('reads the Usage reserve a run keeps, and what it keeps on a Pause on it, as data', () => {
+			expect(pauseOf('paused-reserve-kept')).toMatchObject({
+				until: '2026-12-03T09:00:00.000Z',
+				limit: 'reserve',
+				window: 'weekly',
+				fill: 80,
+				reserve: 20,
+				reset: '2026-12-03T09:00:00.000Z'
+			});
+			expect(
+				supported(readRun(fixture('paused-reserve-kept'), { alive: live, now })).usageReserve
+			).toBe(20);
+			// a file from before the reserve, and a run that keeps none, read as none
+			expect(
+				supported(readRun(fixture('paused-reserve'), { alive: live, now })).usageReserve
+			).toBeNull();
+		});
+
+		it('reads a Pause on paid overage, whose reset is not known', () => {
+			expect(pauseOf('paused-overage')).toMatchObject({
+				until: null,
+				limit: 'overage',
+				window: null,
+				fill: null,
+				reset: null,
+				work: { feature: '7', ticket: '9', kept: true }
+			});
+		});
+
+		it("says each Pause in Nightjar's words from its data, with the time counted from the client's clock", () => {
+			const at = new Date('2026-11-30T11:55:00.000Z');
+			const data = (name: string) => {
+				const { why: _why, until: _until, limit, ...rest } = pauseOf(name);
+				if (limit === null) throw new Error(`${name} names no limit`);
+				return { limit, ...rest };
+			};
+			const usage = pauseWords(data('paused-usage'), at, 'UTC');
+			expect(usage).toBe(
+				"Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then. Feature #7, Ticket #9 was in flight; its work was set aside and the Ticket is built again."
+			);
+			// a file from before Nightjar wrote the reserve says what it knows, never a number it does not have
+			expect(pauseWords(data('paused-reserve'), at, 'UTC')).toBe(
+				'Your weekly usage is at 80%, you keep the rest: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
+			);
+			expect(pauseWords(data('paused-reserve-kept'), at, 'UTC')).toBe(
+				'Your weekly usage is at 80%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
+			);
+			expect(pauseWords(data('paused-overage'), at, 'UTC')).toBe(
+				"Your Claude login's plan limit is used up, and going on would spend past your plan into paid overage, which is billed. Nightjar pauses instead; set useOverage to true in your own config to allow it. It is your Claude login's, so your own use of Claude spends against it too. The limit did not say when it resets, so Nightjar looks again later. Feature #7, Ticket #9 was in flight; its work is kept."
+			);
+			expect(pauseWords(data('paused-daily'), at, 'UTC')).toContain(
+				'Your daily limit for this repo was reached.'
+			);
+		});
+
+		it("reads a Pause on the daily limit with its amount and its reset, the person's local midnight, and says it as a usage limit's", () => {
+			const pause = pauseOf('paused-daily-midnight');
+			expect(pause).toMatchObject({
+				until: '2026-12-01T00:00:00.000Z',
+				limit: 'daily',
+				window: null,
+				fill: null,
+				usd: 60,
+				reset: '2026-12-01T00:00:00.000Z'
+			});
+			const { why: _why, until: _until, limit, ...rest } = pause;
+			if (limit === null) throw new Error('names no limit');
+			const words = pauseWords({ limit, ...rest }, new Date('2026-11-30T11:50:00.000Z'), 'UTC');
+			expect(words).toContain('Your daily limit for this repo, $60.00, was reached.');
+			expect(words).toContain(
+				'It resets at Tue 1 Dec 00:00 (in 12 h 10 min), and the run goes on then.'
+			);
+		});
+	});
+
+	describe('the warning before a limit', () => {
+		it('reads the latest warning of each window, with the time it was read, and leaves out one that is no reading', () => {
+			const read = supported(readRun(fixture('with-warnings'), { alive: live, now }));
+			expect(read.warnings).toEqual([
+				{ window: 'fiveHour', fill: 87, resetsAt: 1796050800, readAt: '2026-11-30T11:45:00.000Z' },
+				{ window: 'weekly', fill: 91, resetsAt: 1796374800, readAt: '2026-11-30T11:40:00.000Z' }
+			]);
+		});
+
+		it('says a warning in words, with its fill, its reset and how old the reading is', () => {
+			const [warning] = supported(readRun(fixture('with-warnings'), { alive: live, now })).warnings;
+			if (warning === undefined) throw new Error('no warning read');
+			const words = warningWords(warning, new Date('2026-11-30T11:55:00.000Z'), 'UTC');
+			expect(words).toBe(
+				"Claude's five-hour usage limit is 87% used, resets at 15:00; read 10 min ago."
+			);
+		});
+
+		it('reads no warnings from a file that has none', () => {
+			expect(supported(readRun(fixture('paused-usage'), { alive: live, now })).warnings).toEqual(
+				[]
+			);
+		});
+	});
+
+	describe('spending past the plan, which useOverage allows', () => {
+		const at = new Date('2026-11-30T11:55:00.000Z');
+
+		it('reads that the person allows overage and the latest reading of the run spending past the plan, as data', () => {
+			const read = supported(readRun(fixture('spending-overage'), { alive: live, now }));
+			expect(read.useOverage).toBe(true);
+			expect(read.spendingOverage).toEqual({
+				window: 'fiveHour',
+				fill: 100,
+				resetsAt: 1796050800,
+				readAt: '2026-11-30T11:45:00.000Z'
+			});
+		});
+
+		it('says it as a warning banner, in the words overageWords gives', () => {
+			const read = supported(readRun(fixture('spending-overage'), { alive: live, now }));
+			expect(runBanners(read, at, 'UTC')).toEqual([
+				{
+					kind: 'warning',
+					overage: true,
+					text: "Spending past your plan into paid overage, as useOverage in your own config allows. Claude's five-hour usage limit resets at 15:00. Read 10 min ago."
+				}
+			]);
+			if (read.spendingOverage === null) throw new Error('no reading');
+			expect(runBanners(read, at, 'UTC')[0]?.text).toBe(
+				overageWords(read.spendingOverage, at, 'UTC')
+			);
+		});
+
+		it('stops saying it once the window it moved past has reset, or the run has stopped', () => {
+			const read = supported(readRun(fixture('spending-overage'), { alive: live, now }));
+			expect(runBanners(read, new Date('2026-11-30T15:30:00.000Z'), 'UTC')).toEqual([]);
+			const stopped = supported(readRun(fixture('spending-overage'), { alive: dead, now }));
+			expect(stopped.spendingOverage).toBeNull();
+			expect(runBanners(stopped, at, 'UTC')).toEqual([]);
+		});
+
+		it('reads none from a run that does not allow overage', () => {
+			const read = supported(readRun(fixture('paused-usage'), { alive: live, now }));
+			expect(read.useOverage).toBe(false);
+			expect(read.spendingOverage).toBeNull();
+		});
+	});
+
+	describe('what a run says first, as banners', () => {
+		const at = new Date('2026-11-30T11:55:00.000Z');
+		const banners = (name: string, when = at) =>
+			runBanners(supported(readRun(fixture(name), { alive: live, now })), when, 'UTC');
+
+		it('says a Pause in its words, counted from the client’s clock, and no warning where none stands', () => {
+			const [pause, ...rest] = banners('paused-usage');
+			expect(pause?.kind).toBe('pause');
+			expect(pause?.text).toContain(
+				"Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then."
+			);
+			expect(pause?.text).toContain('Feature #7, Ticket #9 was in flight');
+			expect(rest).toEqual([]);
+		});
+
+		it('says each warning in its words, with its fill, its reset and how old the reading is', () => {
+			expect(banners('with-warnings')).toEqual([
+				{
+					kind: 'warning',
+					text: "Claude's five-hour usage limit is 87% used, resets at 15:00; read 10 min ago."
+				},
+				{
+					kind: 'warning',
+					text: "Claude's weekly usage limit is 91% used, resets at Fri 4 Dec 09:00; read 15 min ago."
+				}
+			]);
+		});
+
+		it('leaves out the warning of a window that has reset since it was read', () => {
+			const later = new Date('2026-11-30T15:30:00.000Z');
+			const [only, ...rest] = banners('with-warnings', later);
+			expect(only?.text).toContain("Claude's weekly usage limit is 91% used");
+			expect(rest).toEqual([]);
+		});
+
+		it('puts the Pause before the warnings', () => {
+			const paused = supported(readRun(fixture('paused-usage'), { alive: live, now }));
+			const warned = supported(readRun(fixture('with-warnings'), { alive: live, now }));
+			const kinds = runBanners({ run: paused.run, warnings: warned.warnings }, at, 'UTC').map(
+				(b) => b.kind
+			);
+			expect(kinds).toEqual(['pause', 'warning', 'warning']);
+		});
+
+		it('says nothing while nothing is paused and no warning stands, and nothing of a Pause once the run has stopped', () => {
+			expect(banners('never')).toEqual([]);
+			expect(banners('paused-usage')).not.toEqual([]);
+			const stopped = supported(readRun(fixture('paused-usage'), { alive: dead, now }));
+			expect(runBanners(stopped, at, 'UTC')).toEqual([]);
+		});
+
+		it('says a Pause that is no limit’s in the words the run gave, with when it goes on', () => {
+			const run = {
+				state: 'paused',
+				wroteAt: '2026-11-30T11:50:00.000Z',
+				pause: {
+					why: 'the session billed an API key',
+					until: '2026-11-30T14:50:00.000Z',
+					limit: null,
+					window: null,
+					fill: null,
+					reset: null,
+					work: null
+				}
+			} as const;
+			expect(runBanners({ run, warnings: [] }, at, 'UTC')).toEqual([
+				{
+					kind: 'pause',
+					text: 'the session billed an API key. The run goes on at 14:50 (in 2 h 55 min).'
+				}
+			]);
+		});
 	});
 
 	it('reads a factory.json with a fault as that fault, in Nightjar words, and still reads the run', () => {
@@ -399,6 +698,110 @@ describe('readRun', () => {
 	});
 });
 
+// The Pause a login holds, as a run stores it in the login's config folder (docs/adr/0019).
+const PAUSE_FILE = 'nightjar-pause.json';
+const usagePause = (until: string) => ({
+	limit: 'usage',
+	window: 'fiveHour',
+	fill: 100,
+	reset: until,
+	until,
+	at: '2026-11-30T11:50:00.000Z'
+});
+const storePause = (folder: string, pause: Record<string, unknown>) =>
+	writeFileSync(join(folder, PAUSE_FILE), `${JSON.stringify(pause)}\n`);
+
+describe("the Claude login's Pause", () => {
+	const at = new Date('2026-11-30T11:55:00.000Z');
+	const READS = { alive: live, now };
+
+	it('shows with no run going, in the words every surface says it in, for any repo on the login', () => {
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		const reads = [fixture('never'), fixture('format-1-with-slots')].map((root) =>
+			supported(readRun(root, READS))
+		);
+		for (const read of reads) {
+			expect(read.run.state).not.toBe('paused');
+			expect(read.loginPause).toMatchObject({
+				limit: 'usage',
+				window: 'fiveHour',
+				fill: 100,
+				reset: '2026-11-30T14:50:00.000Z',
+				until: '2026-11-30T14:50:00.000Z',
+				work: null
+			});
+			expect(runBanners(read, at, 'UTC')).toEqual([
+				{
+					kind: 'pause',
+					text: "Claude's five-hour usage limit was reached. It is your Claude login's, so your own use of Claude spends against it too. It resets at 14:50 (in 2 h 55 min), and the run goes on then."
+				}
+			]);
+		}
+		expect(reads[0]?.loginPause).toEqual(reads[1]?.loginPause);
+	});
+
+	it('shows a Pause on the Usage reserve with the reserve it keeps, in the words every surface says it in, and the day and time it goes on', () => {
+		storePause(login, {
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 82,
+			reserve: 20,
+			reset: '2026-12-03T09:00:00.000Z',
+			until: '2026-12-03T09:00:00.000Z',
+			at: '2026-11-30T11:50:00.000Z'
+		});
+		const read = supported(readRun(fixture('never'), READS));
+		expect(read.loginPause).toMatchObject({
+			limit: 'reserve',
+			window: 'weekly',
+			fill: 82,
+			reserve: 20,
+			reset: '2026-12-03T09:00:00.000Z'
+		});
+		expect(runBanners(read, at, 'UTC')).toEqual([
+			{
+				kind: 'pause',
+				text: 'Your weekly usage is at 82%, you keep 20%: that is your Usage reserve. Nightjar starts no new work until the window resets, so the rest stays yours. It resets at Thu 3 Dec 09:00 (in 2 days 21 h), and the run goes on then.'
+			}
+		]);
+	});
+
+	it("is another login's no Pause", () => {
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-other-login-'));
+		roots.push(other);
+		const read = supported(
+			readRun(fixture('never'), { ...READS, env: { CLAUDE_CONFIG_DIR: other } })
+		);
+		expect(read.loginPause).toBeNull();
+	});
+
+	it('is forgotten once its reset has passed', () => {
+		storePause(login, usagePause('2026-11-30T11:54:59.000Z'));
+		const read = supported(readRun(fixture('never'), READS));
+		expect(read.loginPause).toBeNull();
+		expect(runBanners(read, at, 'UTC')).toEqual([]);
+	});
+
+	it('reads a file that is no Pause as none, never a fault', () => {
+		writeFileSync(join(login, PAUSE_FILE), '{ "limit": ');
+		expect(supported(readRun(fixture('never'), READS)).loginPause).toBeNull();
+		storePause(login, { limit: 'daily', until: '2026-11-30T14:50:00.000Z' });
+		expect(supported(readRun(fixture('never'), READS)).loginPause).toBeNull();
+	});
+
+	it("shows beside a run's own Pause on another limit, and once when the run says it as its own", () => {
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		const daily = supported(readRun(fixture('paused-daily'), READS));
+		expect(runBanners(daily, at, 'UTC').map((b) => b.text.slice(0, 20))).toEqual([
+			'Your daily limit for',
+			"Claude's five-hour u"
+		]);
+		const same = supported(readRun(fixture('paused-usage'), READS));
+		expect(runBanners(same, at, 'UTC')).toHaveLength(1);
+	});
+});
+
 describe('watchRun', () => {
 	const watches: RunWatch[] = [];
 	afterEach(() => {
@@ -482,6 +885,20 @@ describe('watchRun', () => {
 		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
 		expect(spentOf(reads[2])).toBe(7);
 	}, 10_000);
+
+	it("calls onChange when the Claude login's Pause is written and when it is cleared, with no run going", async () => {
+		const root = fixture('never');
+		const { reads } = watching(root);
+		const paused = (read: RunRead | undefined) => (read?.supported ? read.loginPause : undefined);
+		expect(paused(reads[0])).toBeNull();
+		await sleep(300);
+		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
+		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+		expect(paused(reads[1])).toMatchObject({ limit: 'usage', window: 'fiveHour' });
+		rmSync(join(login, PAUSE_FILE));
+		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
+		expect(paused(reads[2])).toBeNull();
+	});
 
 	it('calls onChange no more after close, not for a file change and not for a dead process', async () => {
 		const root = fixture('format-1-with-slots');

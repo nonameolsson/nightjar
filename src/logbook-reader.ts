@@ -1,4 +1,4 @@
-// The one reader of a Feature's Logbook, for the page and the CLI: its decisions from .factory/logbook/, joined with its Sessions from the ledger, each with its transcript's path.
+// The one reader of a Feature's Logbook, for the page and the CLI: its decisions from .factory/logbook/, joined with its Sessions from the ledger, each with its Transcript's path.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
@@ -27,6 +27,12 @@ export interface LoggedSession {
 	readonly axis?: ReviewAxis;
 	// how a Session that failed failed, as the ledger line says; absent for one that did not fail, and in an older line
 	readonly failure?: Entry['failure'];
+	// the models it ran on, as the ledger line names them; absent in an older line and for a Session that reported none
+	readonly models?: readonly string[];
+	// each tool call the Session's settings refused, as one line (`Bash: npm test`); absent when none was, and in an older line
+	readonly refused?: readonly string[];
+	// the effort it was started with, `default` where none was named; absent in an older line
+	readonly effort?: string;
 }
 
 // One axis of one Review: its Sessions (a Session retried after a passing fault comes before the one that counts), and what Nightjar logged of it.
@@ -80,7 +86,12 @@ const sessionOf = (root: string, e: Entry): LoggedSession => ({
 	...(e.durationMs === undefined ? {} : { durationMs: e.durationMs }),
 	transcript: join(logsPath(root), `${e.session}.jsonl`),
 	...(e.axis === undefined ? {} : { axis: e.axis }),
-	...(e.failure === undefined ? {} : { failure: e.failure })
+	...(e.failure === undefined ? {} : { failure: e.failure }),
+	...(e.models === undefined || e.models.length === 0
+		? {}
+		: { models: e.models.map((m) => m.model) }),
+	...(e.refused === undefined || e.refused.length === 0 ? {} : { refused: e.refused }),
+	...(e.effort === undefined ? {} : { effort: e.effort })
 });
 
 // Both lists are oldest first. At the same moment a decision comes before a Session, unless it is about that Session, as a Review's verdict or a red check after it is.
@@ -195,32 +206,35 @@ export interface SessionRun extends LoggedSession {
 	readonly feature: ItemId;
 }
 
-// One Session, whole: what the ledger says of it and its transcript as the views show it.
+// One Session, whole: what the ledger says of it and its Transcript as the views show it.
 export interface SessionView {
 	readonly id: string;
 	// the ledger's lines for it, oldest first; a fix round resumes the Session it fixes, so a Session may have several, and none when the ledger has no line for it
 	readonly runs: readonly SessionRun[];
-	// the Coding agent's text, each tool call, and each tool result
+	// the Coding agent's text, each Tool call, and each tool result
 	readonly lines: readonly SessionLine[];
+	// the Transcript's lines as written, which the page reads as Passages
+	readonly transcript: readonly string[];
 }
 
-// A Session from what was read of it: the ledger's entries (of any Session; the Session's own are kept) and its transcript's rendered lines.
+// A Session from what was read of it: the ledger's entries (of any Session; the Session's own are kept) and its Transcript's lines as written.
 export function sessionFromReads(
 	root: string,
 	id: string,
 	entries: readonly Entry[],
-	lines: readonly SessionLine[]
+	transcript: readonly string[]
 ): SessionView {
 	return {
 		id,
 		runs: entries
 			.filter((e) => e.session === id)
 			.map((e) => ({ ...sessionOf(root, e), feature: e.feature })),
-		lines
+		lines: renderSession(transcript, 'full'),
+		transcript
 	};
 }
 
-// A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no transcript. The ledger is read before the transcript, so a line written as the Session ends is not missed.
+// A Session read from the repo root's .factory/ and nothing else; null for an id that is not a Session id or has no Transcript. The ledger is read before the Transcript, so a line written as the Session ends is not missed.
 export function readSession(root: string, id: string): SessionView | null {
 	if (!isSessionId(id)) return null;
 	const entries = readEntries(ledgerPath(root));
@@ -230,7 +244,7 @@ export function readSession(root: string, id: string): SessionView | null {
 	} catch {
 		return null;
 	}
-	return sessionFromReads(root, id, entries, renderSession(text.split('\n'), 'full'));
+	return sessionFromReads(root, id, entries, text.split('\n'));
 }
 
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.
@@ -246,7 +260,7 @@ export function readLogbook(root: string, feature: ItemId): LogbookView {
 	};
 }
 
-// A Session's transcript in the summary rendering: the Coding agent's text and one line per tool call; none when it has no transcript on this machine.
+// A Session's Transcript in the summary rendering: the Coding agent's text and one line per Tool call; none when it has no Transcript on this machine.
 export function sessionSummary(session: LoggedSession): SessionLine[] {
 	try {
 		return renderSession(readFileSync(session.transcript, 'utf8').split('\n'), 'summary');

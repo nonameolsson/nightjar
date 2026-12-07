@@ -1,7 +1,7 @@
-// `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir and a fake Tracker, to work on the page without a run.
+// `npm run ui:dev [SCENARIO]`: the ui page over made-up .factory/ files in a temp dir kept per scenario, and a fake Tracker, to work on the page without a run.
 // `npm run ui:dev -- SCENARIO --get PATH`: prints that route's HTML once the page has read the fake Tracker, and exits.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -11,7 +11,9 @@ import { featureMarker } from '../src/build.js';
 import { ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
 import type { Entry } from '../src/spend.js';
+import { promptLine } from '../src/session.js';
 import { fileLogbook, type Decision, type Place } from '../src/logbook.js';
+import { pauseWords } from '../src/limit.js';
 import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
@@ -21,7 +23,8 @@ import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { sweepsReader } from '../src/ui-sweeps.js';
-import { detailFrom, listsFrom } from '../src/ui-tracker.js';
+import { detailFrom, listsFrom, remoteFrom } from '../src/ui-tracker.js';
+import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
 
 const SCENARIOS = [
 	'building',
@@ -36,7 +39,9 @@ const SCENARIOS = [
 	'stopped',
 	'off',
 	'shelf',
-	'preflight-stopped'
+	'preflight-stopped',
+	'long-session',
+	'measures'
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 
@@ -76,8 +81,23 @@ if (get === undefined && process.env.NIGHTJAR_UI_DEV_WATCHED === undefined) {
 	process.exit(code);
 }
 
-const root = mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
-mkdirSync(join(root, '.factory', 'logs'), { recursive: true });
+// Serving, the mock root is one folder per scenario, kept across restarts so a file added by hand under .factory/logs/ stays: each start empties the rest and writes it again, as the ledger and the Logbook only append. `--get` reads a fresh folder of its own and removes it.
+const kept = get === undefined;
+const root = kept
+	? join(tmpdir(), 'nightjar-ui-dev', scenario)
+	: mkdtempSync(join(tmpdir(), 'nightjar-ui-dev-'));
+const logs = join(root, '.factory', 'logs');
+mkdirSync(logs, { recursive: true });
+// everything but the path down to .factory/logs/
+const empty = (dir: string, keep: string) => {
+	for (const name of readdirSync(dir)) {
+		if (name !== keep) rmSync(join(dir, name), { recursive: true, force: true });
+	}
+};
+if (kept) {
+	empty(root, '.factory');
+	empty(join(root, '.factory'), 'logs');
+}
 // placeholder repo names only: scripts/leak-check.ts rejects a real one
 // two Workflows for the Workflows page (/workflows): one with Steps at both points, the default, and one that writes a note
 writeFileSync(
@@ -165,10 +185,14 @@ const ran = (
 	costUsd: number,
 	outcome: string,
 	failure?: Entry['failure'],
-	axis?: Entry['axis']
+	axis?: Entry['axis'],
+	refused?: Entry['refused']
 ) =>
 	record(ledger, {
+		...(refused === undefined ? {} : { refused }),
 		models: models(costUsd),
+		// a review runs on Claude Code's default effort, the rest on the one factory.json names
+		effort: step === 'review' ? 'default' : 'medium',
 		at: ago(minutes),
 		repo: 'o/app',
 		feature,
@@ -196,7 +220,9 @@ ran('270', 47, '1', 'fix', 's-270-1', 0.5, 'round 3 gave up', 'lasting');
 ran('271', 140, '1', 'build', 's-271-1a', 0.3, 'failed: overloaded', 'passing');
 ran('271', 135, '1', 'build', 's-271-1', 1.6, 'built');
 ran('271', 132, '1', 'fix', 's-271-1', 0.5, 'round 1');
-ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built');
+ran('271', 125, '2', 'build', 's-271-2', 1.2, 'built', undefined, undefined, [
+	'Bash: npm test -- src/bulk-form.spec.ts'
+]);
 ran('271', 117, null, 'step', 's-271-polish-1', 0.6, 'Polish: round 1');
 ran('271', 114, null, 'step', 's-271-polish-2', 0.6, 'Polish: round 2');
 ran('271', 110, null, 'review', 's-271-r1', 0.8, 'changes');
@@ -269,34 +295,68 @@ if (scenario === 'preflight-stopped') {
 	session('287', null, 62, 0.5);
 }
 
-// a transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed. A command `edit <file>` is an Edit of that file; output that fails or errs is a failed result.
-function transcript(id: string, steps: readonly (readonly [string, string, string?])[]) {
-	const lines = steps.flatMap(([text, command, output = 'ok']) => {
-		const edit = command.startsWith('edit ') ? command.slice(5) : null;
-		const call =
-			edit === null
-				? { type: 'tool_use', name: 'Bash', input: { command } }
-				: { type: 'tool_use', name: 'Edit', input: { file_path: edit } };
-		const result = {
-			type: 'tool_result',
-			tool_use_id: 't',
-			content: edit === null ? `$ ${command}\n${output}` : output,
-			is_error: /FAIL|error|fatal/.test(output)
-		};
-		return [
-			{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
-			{ type: 'assistant', message: { content: [call] } },
-			{ type: 'user', message: { content: [result] } }
-		];
-	});
+// a Transcript as the Coding agent streams it, for a Session's summary and its page; a step's third part is what its command printed, its fourth that the command failed (left out, output that fails or errs is a failed result), and a fifth `true` a call the Session's settings refused, which the closing `result` line lists in `permission_denials`. A command `edit <file>` is an Edit of that file. Each list of steps after the id is a process of its own, as a resumed Session's fix rounds are.
+type Step = readonly [string, string, string?, boolean?, boolean?];
+function transcript(id: string, ...rounds: readonly (readonly Step[])[]) {
+	let n = 0;
+	const denials: object[] = [];
+	const lines: object[] = rounds.flatMap((steps, round) => [
+		// Nightjar's own line with the prompt each process was given, as runSession writes it
+		promptLine(
+			round === 0
+				? `Build Ticket ${id} of this Feature.\n\nAcceptance criteria:\n- the specs pass`
+				: 'The check is red. Fix what the gate report names.'
+		),
+		...(rounds.length > 1 ? [{ type: 'system', subtype: 'init', cwd: root }] : []),
+		...steps.flatMap(([text, command, output = 'ok', failed, refused = false]) => {
+			n += 1;
+			const callId = `${id}-t${String(n)}`;
+			const edit = command.startsWith('edit ') ? command.slice(5) : null;
+			const call =
+				edit === null
+					? { type: 'tool_use', id: callId, name: 'Bash', input: { command } }
+					: { type: 'tool_use', id: callId, name: 'Edit', input: { file_path: edit } };
+			if (refused)
+				denials.push({ tool_name: call.name, tool_use_id: callId, tool_input: call.input });
+			const result = {
+				type: 'tool_result',
+				tool_use_id: callId,
+				content: edit === null && !refused ? `$ ${command}\n${output}` : output,
+				is_error: refused || (failed ?? /FAIL|error|fatal/.test(output))
+			};
+			return [
+				{ type: 'assistant', message: { content: [{ type: 'text', text }] } },
+				{ type: 'assistant', message: { content: [call] } },
+				{ type: 'user', message: { content: [result] } }
+			];
+		})
+	]);
+	if (denials.length > 0) lines.push({ type: 'result', permission_denials: denials });
 	const text = lines.map((l) => JSON.stringify(l)).join('\n');
 	writeFileSync(join(root, '.factory', 'logs', `${id}.jsonl`), text);
 }
-transcript('s-270-1', [
-	['Reading the filter store.', 'npm test'],
-	['The saved filter needs an owner; adding it.', 'npm run lint']
+// #270's build and its three fix rounds, each a resume of the one Session
+const red =
+	' FAIL  src/filters.spec.ts > keeps a saved filter\n  owner is undefined\n Tests  1 failed | 30 passed';
+transcript(
+	's-270-1',
+	[
+		['Reading the filter store.', 'npm test'],
+		['The saved filter needs an owner; adding it.', 'npm run lint']
+	],
+	[['The check is red: a saved filter has no owner.', 'npm test', red, true]],
+	[['Passing the owner through the store.', 'npm test', red, true]],
+	[['The owner comes from the session; it is not there in the spec.', 'npm test', red, true]]
+);
+// a made-up token in a command's output, which the Session page hides
+transcript('s-268-1', [
+	[
+		'Checking where the branch pushes.',
+		'git remote -v',
+		`origin  https://x-access-token:ghs_${'Zz09'.repeat(9)}@github.com/o/app.git (fetch)`
+	],
+	['Adding the retry queue.', 'npm test']
 ]);
-transcript('s-268-1', [['Adding the retry queue.', 'npm test']]);
 // #271's Sessions, so each segment of its Steps bar opens a log with something in it
 transcript('s-271-1', [
 	['Reading the bulk edit spec and the table component.', 'cat src/table.ts'],
@@ -313,8 +373,16 @@ transcript('s-271-1', [
 	['Running the table specs again.', 'npm test -- table', ' Tests  42 passed'],
 	['Committing Ticket 1.', 'git commit -m "Bulk edit: select rows"']
 ]);
+// one call of #271's second Ticket was refused, as `allowedCommands` listed `npm test` alone; its ledger line lists it too
 transcript('s-271-2', [
 	['Adding the bulk edit form.', 'npm run lint'],
+	[
+		'Running the form spec alone.',
+		'npm test -- src/bulk-form.spec.ts',
+		"Claude requested permissions to use Bash, but you haven't granted it yet.",
+		undefined,
+		true
+	],
 	['Lint is clean; running the whole suite.', 'npm test', ' Tests  57 passed (57)']
 ]);
 transcript('s-271-polish-1', [
@@ -863,7 +931,8 @@ if (
 	scenario === 'two-builds' ||
 	scenario === 'stopped' ||
 	scenario === 'review-round' ||
-	scenario === 'conflict-fix'
+	scenario === 'conflict-fix' ||
+	scenario === 'long-session'
 )
 	tracker.add({ id: '272', title: 'Custom <views>', assignees: ['ann'], signals: ['working'] });
 // `shelf` has more than a Shelf lists, so the page ends it with "and N more in the Tracker"
@@ -882,7 +951,8 @@ if (
 	scenario === 'conflict-fix' ||
 	scenario === 'fleet' ||
 	scenario === 'many-repos' ||
-	scenario === 'sweep'
+	scenario === 'sweep' ||
+	scenario === 'long-session'
 ) {
 	const log = (name: string, texts: readonly string[]) =>
 		writeFileSync(
@@ -893,7 +963,7 @@ if (
 				)
 				.join('\n')
 		);
-	// the Session in flight: its text, its tool calls and what they printed
+	// the Session in flight: its text, its Tool calls and what they printed
 	transcript('dev', [
 		['Reading the views list and its spec.', 'cat src/views.ts'],
 		[
@@ -918,6 +988,11 @@ if (
 			'[nightjar/272 a1b2c3d] Custom views: models'
 		]
 	]);
+	// `long-session`: the same two Sessions as Claude Code writes them, the running one and Ticket 1's, ended
+	if (scenario === 'long-session') {
+		writeFileSync(join(logs, 'dev.jsonl'), streamJson('dev', RUNNING, false));
+		writeFileSync(join(logs, 's-272-1.jsonl'), streamJson('s-272-1', FINISHED, true));
+	}
 	// the build in flight writes its Logbook as it goes: open /features/272 to watch it
 	const building = (minutes: number, entry: Decision & Place) =>
 		logbook.write({ at: ago(minutes), feature: '272', ...entry });
@@ -998,7 +1073,20 @@ if (
 } else if (scenario === 'idle' || scenario === 'preflight-stopped') {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
 } else if (scenario === 'paused') {
-	file.doing({ kind: 'paused', why: 'the day is over $8.00', until: ago(-180) });
+	// Claude's five-hour usage limit, reached three hours before it resets, with the weekly window warning beneath it
+	const pause = {
+		limit: 'usage',
+		window: 'fiveHour',
+		fill: null,
+		reset: ago(-180),
+		work: { feature: '275', ticket: '277', kept: true }
+	} as const;
+	file.doing({ kind: 'paused', why: pauseWords(pause, now), until: pause.reset, ...pause });
+	file.limitRead({
+		window: 'weekly',
+		fill: 82,
+		resetsAt: Math.floor(now.getTime() / 1000) + 2 * 86_400
+	});
 } else {
 	file.doing({ kind: 'off' });
 }
@@ -1115,6 +1203,154 @@ if (scenario === 'many-repos' || scenario === 'sweep') {
 	);
 }
 
+// `measures`: six months of past Features for the Measures tab, the last 30 days cheaper than the 30 before, each built, reworked, failed, handed back or stopped, its ledger lines and Logbook as a run writes them, and what the Code host said of its draft already in .factory/measures.json, read a minute ago
+// the drafts it opened, which the Code host stand-in holds below
+const pastPulls: { feature: string; title: string; id: number; opened: number; merged?: number }[] =
+	[];
+if (scenario === 'measures') {
+	let seed = 7;
+	// the same history on every start
+	const random = () => {
+		seed = (seed * 16807) % 2147483647;
+		return (seed - 1) / 2147483646;
+	};
+	const chance = (p: number) => random() < p;
+	const between = (low: number, high: number) => low + random() * (high - low);
+	const TITLES = [
+		'Saved views',
+		'Audit export',
+		'Team invites',
+		'Dark charts',
+		'CSV import',
+		'Billing page',
+		'Search filters',
+		'Webhook log',
+		'Bulk archive',
+		'Usage alerts',
+		'API tokens',
+		'Weekly digest'
+	];
+	const REFUSED = [
+		'Bash: curl https://registry.example.com/pkg',
+		'Bash: npm run e2e',
+		'Bash: docker compose up -d',
+		'Bash: git push'
+	];
+	const states: Record<
+		string,
+		{ merged: boolean; mergedAt?: string; commits: { message: string; at: string }[] }
+	> = {};
+	const DAY_MIN = 24 * 60;
+	for (let i = 0; i < 64; i += 1) {
+		const feature = String(100 + i);
+		// more Features lately, none in the last few hours
+		const start = Math.round(DAY_MIN * (2 + 174 * random() ** 1.3));
+		const recent = start < 30 * DAY_MIN;
+		const thrift = recent ? 0.75 : 1;
+		const title = `${TITLES[i % TITLES.length] ?? 'Feature'} ${String(Math.floor(i / TITLES.length) + 1)}`;
+		const branch = `nightjar/${feature}`;
+		let t = start;
+		const line = (
+			step: Entry['step'],
+			costUsd: number,
+			outcome: string,
+			more: Partial<Entry> = {}
+		) => {
+			t -= Math.round(between(4, 14));
+			const usd = Math.round(costUsd * thrift * 100) / 100;
+			record(ledger, {
+				at: ago(t),
+				repo: 'o/app',
+				feature,
+				ticket: step === 'build' || step === 'fix' || step === 'quick' ? '1' : null,
+				branch,
+				step,
+				session: `h-${feature}-${String(t)}`,
+				costUsd: usd,
+				models: models(usd),
+				outcome,
+				durationMs: Math.round(between(2, 12) * 60_000),
+				...more
+			});
+		};
+		const log = (e: Decision & Place) => logbook.write({ at: ago(t), feature, ...e });
+		log({ kind: 'buildStarted', by: 'go', branch, base: 'main', workflow: null });
+		const setupFails = chance(0.03);
+		log({ kind: 'setup', command: 'npm ci', ok: !setupFails });
+		if (setupFails) {
+			log({ kind: 'fault', place: 'in setup', why: 'npm ci exited with 1', passing: false });
+			continue;
+		}
+		const tickets = 1 + Math.floor(random() * 3);
+		for (let k = 0; k < tickets; k += 1) {
+			if (chance(0.06))
+				line('build', between(0.2, 0.5), 'failed: overloaded', { failure: 'passing' });
+			line(
+				'build',
+				between(0.6, 2.4),
+				'built',
+				chance(0.12)
+					? { refused: [REFUSED[Math.floor(random() * REFUSED.length)] ?? 'Bash: npm run e2e'] }
+					: {}
+			);
+			if (chance(0.15)) line('quick', between(0.1, 0.3), 'round 1');
+			if (chance(0.3)) line('fix', between(0.3, 0.9), 'round 1');
+			if (chance(0.08))
+				log({ kind: 'flaky', tests: ['src/sync.spec.ts > retries after a timeout'] });
+		}
+		const end = random();
+		if (end < 0.1) {
+			line('fix', between(0.4, 1), 'round 3 gave up', { failure: 'lasting' });
+			log({ kind: 'handed', to: 'human', why: 'the check stayed red after 3 fix rounds' });
+			continue;
+		}
+		if (end < 0.18) {
+			log({
+				kind: 'fault',
+				place: 'in the build',
+				why: 'git commit failed: the index is locked',
+				passing: false
+			});
+			continue;
+		}
+		if (end < 0.23) {
+			log({ kind: 'stopped' });
+			continue;
+		}
+		line('review', between(0.4, 0.9), chance(0.3) ? 'changes' : 'approve');
+		if (chance(0.25)) line('reviewRound', between(0.6, 1.4), 'fixed');
+		t -= 3;
+		const url = `https://github.com/o/app/pull/${String(500 + i)}`;
+		log({ kind: 'pullOpened', url, created: true });
+		if (chance(0.1)) line('pullChecks', between(0.3, 0.8), 'pushed');
+		if (chance(0.06)) line('conflicts', between(0.3, 0.7), 'pushed');
+		if (chance(0.15)) line('feedback', between(0.5, 1.2), 'answered');
+		if (chance(0.05))
+			log({ kind: 'paused', why: 'Rate limit: the model resets at 4:00 PM', until: ago(t - 60) });
+		const ours = { message: ticketCommitMessage(feature, title, 'Built it.', 'dev'), at: ago(t) };
+		const merges = t > 2 * DAY_MIN && chance(0.85);
+		const mergedAt = t - Math.round(between(3 * 60, 3 * DAY_MIN));
+		states[url] = {
+			merged: merges,
+			...(merges ? { mergedAt: ago(mergedAt) } : {}),
+			commits: chance(recent ? 0.9 : 0.75)
+				? [ours]
+				: [ours, { message: 'Tidy the copy', at: ago(t - 60) }]
+		};
+		pastPulls.push({
+			feature,
+			title,
+			id: 500 + i,
+			opened: t,
+			...(merges ? { merged: mergedAt } : {})
+		});
+	}
+	writeFileSync(
+		join(root, '.factory', 'measures.json'),
+		JSON.stringify({ readAt: ago(1), states }, null, '\t')
+	);
+}
+
 // #275's open pull request, whose branch built #277: its Tracker issue stays open until the pull request merges
 const codeHost = new FakeCodeHost();
 codeHost.commitsAt = () => [ticketCommitMessage('277', 'Ticket 277', 'Built it.', 'dev')];
@@ -1162,6 +1398,15 @@ await pull('269', 'Slack alerts', 303, 4 * 60, { conflict: true });
 await pull('268', 'Webhook retries', 301, 70, { mergedMinutes: 25 });
 await pull('266', 'Bulk import', 296, 5 * 60, { mergedMinutes: 3 * 60, draft: false });
 await pull('260', 'Rate limits', 290, 3 * DAY, { mergedMinutes: 2 * DAY });
+for (const p of pastPulls) {
+	await pull(
+		p.feature,
+		p.title,
+		p.id,
+		p.opened,
+		p.merged === undefined ? {} : { mergedMinutes: p.merged }
+	);
+}
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
 
 // `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
@@ -1264,7 +1509,14 @@ if (scenario === 'sweep') {
 	});
 }
 
-const page = () => Promise.resolve({ tracker, codeHost, person: 'ann', workflows: [] });
+const page = () =>
+	Promise.resolve({
+		tracker,
+		codeHost,
+		hosts: { tracker, codeHost },
+		person: 'ann',
+		workflows: []
+	});
 const ui = await startUi({
 	root,
 	// a one-shot read takes any free port, beside a dev server on its own
@@ -1273,12 +1525,14 @@ const ui = await startUi({
 	codeHost: () => Promise.resolve(codeHost),
 	tracker: listsFrom(page),
 	feature: detailFrom(page),
+	// a Feature's Case file reads the same fake Tracker and Code host
+	remote: remoteFrom(page),
 	repos: () => repos,
 	...(sweeps === undefined ? {} : { sweeps })
 });
 const stop = async (code: number) => {
 	await ui.close();
-	rmSync(root, { recursive: true, force: true });
+	if (!kept) rmSync(root, { recursive: true, force: true });
 	for (const dir of siblings) rmSync(dir, { recursive: true, force: true });
 	process.exit(code);
 };

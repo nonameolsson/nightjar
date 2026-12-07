@@ -1,6 +1,6 @@
 // What happens to a pull request on the fake GitHub outside Nightjar, as the contract suites and specs play it.
 import type { DraftsWorld } from '../contract/code-host.js';
-import type { Pull, PullChecks } from '../code-host.js';
+import type { CommitCheckState, Pull, PullChecks } from '../code-host.js';
 import type { FakeGitHub } from './fake-github.js';
 
 // each line stamped with its time, as GitHub writes an Actions log
@@ -30,6 +30,16 @@ export function setChecks(github: FakeGitHub, pull: Pull, checks: PullChecks): v
 	}
 }
 
+// The Code host's own checks on a commit as GitHub reports them: green is a finished run and a commit status, pending a run still going, red a failed run beside a green one.
+export function setCommitChecks(github: FakeGitHub, commit: string, state: CommitCheckState): void {
+	github.clearChecks(commit);
+	if (state === 'none') return;
+	github.checkRun(commit, { name: 'build', conclusion: 'success' });
+	github.commitStatus(commit, { context: 'ci/legacy', state: 'success' });
+	if (state === 'pending') github.checkRun(commit, { name: 'test', status: 'in_progress' });
+	if (state === 'failed') github.checkRun(commit, { name: 'test', conclusion: 'failure' });
+}
+
 export function gitHubDrafts(github: FakeGitHub): DraftsWorld {
 	const done = (act: () => void) => {
 		act();
@@ -45,6 +55,7 @@ export function gitHubDrafts(github: FakeGitHub): DraftsWorld {
 		ready: (pull) => done(() => github.markReady(pull.id)),
 		closePull: (pull) => done(() => github.close(pull.id)),
 		merge: (pull) => done(() => github.merge(pull.id)),
-		fork: (pull) => done(() => github.fork(pull.id))
+		fork: (pull) => done(() => github.fork(pull.id)),
+		commitChecks: (commit, state) => done(() => setCommitChecks(github, commit, state))
 	};
 }

@@ -1,0 +1,174 @@
+import { Window } from 'happy-dom';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { SessionView } from './logbook-reader.js';
+import { MORPH_SCRIPT } from './browser-script.js';
+import { sessionPage, sessionUpdate } from './ui.js';
+
+// The scripts a followed Session page runs (TRANSCRIPT_SCRIPT in src/ui-transcript.ts, then SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. Each event brings the whole Transcript view again; what the page shows after it is held to what the server draws for all the lines at once.
+
+const assistant = (content: object) =>
+	JSON.stringify({ type: 'assistant', message: { content: [content] } });
+const text = (t: string) => assistant({ type: 'text', text: t });
+const read = (id: string, file: string) =>
+	assistant({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
+const answer = (id: string, content: string, failed = false) =>
+	JSON.stringify({
+		type: 'user',
+		message: {
+			content: [
+				{ type: 'tool_result', tool_use_id: id, content, ...(failed ? { is_error: true } : {}) }
+			]
+		}
+	});
+
+const session = (transcript: readonly string[]): SessionView => ({
+	id: 'sess-1',
+	runs: [],
+	lines: [],
+	transcript
+});
+
+let opened: Window[] = [];
+afterEach(async () => {
+	await Promise.all(opened.map((w) => w.happyDOM.close()));
+	opened = [];
+});
+
+// The page drawn with `drawn` at `hash`, its scripts run; `send` gives it the event that brings `added` as the server would, and `view` is the Transcript as the page has it.
+function follow(drawn: readonly string[], hash = '') {
+	const window = new Window({
+		url: `http://127.0.0.1/sessions/sess-1${hash}`,
+		settings: { enableJavaScriptEvaluation: true }
+	});
+	opened.push(window);
+	const sources: { url: string; onmessage?: (e: { data: string }) => void; closed: boolean }[] = [];
+	class EventSource {
+		url: string;
+		onmessage?: (e: { data: string }) => void;
+		onerror?: () => void;
+		closed = false;
+		constructor(url: string) {
+			this.url = url;
+			sources.push(this);
+		}
+		close() {
+			this.closed = true;
+		}
+	}
+	// happy-dom runs each of the page's scripts in a scope of its own, where a browser shares one, so the page's Idiomorph goes on the window here
+	const morph: unknown = window.eval(`${MORPH_SCRIPT};Idiomorph`);
+	Object.assign(window, { EventSource, Idiomorph: morph });
+	const document = window.document;
+	document.write(sessionPage(session(drawn), undefined, { live: true }));
+	const view = document.getElementById('session-view');
+	if (view === null) throw new Error('the page has no #session-view');
+	let all = [...drawn];
+	const send = (added: readonly string[], state: 'going' | 'ended' = 'going') => {
+		all = [...all, ...added];
+		const update = sessionUpdate({
+			session: session(all),
+			lines: [],
+			cursor: { start: null, given: all.length },
+			state
+		});
+		sources.at(-1)?.onmessage?.({ data: JSON.stringify(update) });
+	};
+	// the line the page shows selected
+	const selected = () =>
+		view.querySelector('.tx-list a[aria-current="true"]')?.getAttribute('data-at') ?? null;
+	const shown = () =>
+		[...view.querySelectorAll('.tx-detail')]
+			.filter((d) => !d.hasAttribute('hidden'))
+			.map((d) => d.getAttribute('data-at'));
+	return {
+		document,
+		view,
+		send,
+		sources,
+		selected,
+		shown,
+		head: document.getElementById('session-head')
+	};
+}
+
+describe('a followed Session page', () => {
+	it('morphs the head an event brings, so what it kept stays the same element', () => {
+		const { send, head } = follow([text('Reading the ticket')]);
+		const title = head?.querySelector('h1');
+		expect(head?.querySelector('.state')?.textContent).toBe('running');
+		send([], 'ended');
+		expect(head?.querySelector('.state')).toBeNull();
+		expect(head?.textContent).toContain('No outcome or cost was recorded');
+		expect(head?.querySelector('h1')).toBe(title);
+		expect(title?.isConnected).toBe(true);
+	});
+
+	it('opens its events, and follows the end of the Transcript from the first', () => {
+		const { sources, selected, shown, document } = follow([text('Reading'), read('a', 'a.ts')]);
+		expect(sources.map((s) => s.url)).toEqual(['/sessions/sess-1/events']);
+		expect(selected()).toBe('call-1');
+		expect(shown()).toEqual(['call-1']);
+		expect(document.getElementById('follow-said')?.textContent).toBe(
+			'Following the end of the Transcript.'
+		);
+	});
+
+	it('draws the whole view an event brings, and selects the newest line while following', () => {
+		const { view, send, selected, shown } = follow([text('Reading'), read('a', 'a.ts')]);
+		send([answer('a', 'x'), text('Running'), read('b', 'b.ts')]);
+		expect(view.querySelectorAll('.tx-passage')).toHaveLength(2);
+		expect(selected()).toBe('call-2');
+		expect(shown()).toEqual(['call-2']);
+	});
+
+	it('keeps an open fold open and the line the person chose, and pauses following', () => {
+		const { view, send, selected, document } = follow([
+			text('Reading'),
+			read('a', 'a.ts'),
+			answer('a', 'x'),
+			read('b', 'b.ts'),
+			answer('b', 'y')
+		]);
+		const fold = view.querySelector('details[data-key="fold-1"]');
+		fold?.setAttribute('open', '');
+		const words = view.querySelector('a[data-at="passage-1"]') as unknown as {
+			click: () => void;
+		} | null;
+		words?.click();
+		expect(selected()).toBe('passage-1');
+		expect(document.getElementById('follow-said')?.textContent).toBe(
+			'Paused. Follow goes back to the end of the Transcript.'
+		);
+		send([read('c', 'c.ts')]);
+		expect(view.querySelector('details[data-key="fold-1"]')?.hasAttribute('open')).toBe(true);
+		expect(selected()).toBe('passage-1');
+		// Follow goes back to the newest line
+		(document.getElementById('follow') as unknown as { click: () => void } | null)?.click();
+		expect(selected()).toBe('call-3');
+	});
+
+	it('opens paused at the line its address names', () => {
+		const { send, selected } = follow([text('Reading'), read('a', 'a.ts')], '#passage-1');
+		expect(selected()).toBe('passage-1');
+		send([read('b', 'b.ts')]);
+		expect(selected()).toBe('passage-1');
+	});
+
+	it('marks a Passage failed when an event says its Tool call failed', () => {
+		const { view, send } = follow([text('Testing'), read('a', 'a.ts')]);
+		expect(view.querySelector('#passage-1')?.className).toBe('tx-passage');
+		send([answer('a', 'ENOENT', true)]);
+		expect(view.querySelector('#passage-1')?.className).toBe('tx-passage failed');
+	});
+
+	it('takes off the live mark, hides Follow and closes the stream once the Session is done', () => {
+		const { view, send, sources, document } = follow([text('One')]);
+		expect(view.classList.contains('live')).toBe(true);
+		send([read('a', 'a.ts')]);
+		expect(view.classList.contains('live')).toBe(true);
+		send([], 'ended');
+		expect(view.classList.contains('live')).toBe(false);
+		expect(document.getElementById('follow-bar')?.hasAttribute('hidden')).toBe(true);
+		expect(sources.at(-1)?.closed).toBe(true);
+	});
+});

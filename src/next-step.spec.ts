@@ -80,6 +80,20 @@ describe('next steps', () => {
 		expect(got).toContain('on this Feature, remove `needs-info` and add `factory-go`');
 	});
 
+	it('names the check command and the branch to run it on, and says the push is taken in', () => {
+		const got = text(
+			next.featureAfterRunStep(names, {
+				waiting: false,
+				red: true,
+				check: { command: 'npm run check', branch: 'factory/7-retry' }
+			})
+		);
+		expect(got).toContain(
+			'1. Run `npm run check` on the branch `factory/7-retry`, fix what fails, and push the fix to that branch.'
+		);
+		expect(got).toContain('Nightjar takes in your push and goes on from the branch.');
+	});
+
 	it('sends a person from a check that could not run to the worktree, not to the code', () => {
 		const got = featureAfterRunStep(names, { waiting: false, red: true, broken: true });
 		expect(got).toContain("Make the check run in the Feature's worktree");

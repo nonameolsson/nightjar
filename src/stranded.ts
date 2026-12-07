@@ -145,6 +145,10 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 				: `it was building Ticket #${e.ticket}`;
 		case 'ticketBuilt':
 			return e.ticket === undefined ? 'it built a Ticket' : `it built Ticket #${e.ticket}`;
+		case 'take':
+			return `it ended Take ${String(e.take)} of ${String(e.of)}${e.ticket === undefined ? '' : ` of Ticket #${e.ticket}`}`;
+		case 'picked':
+			return `it picked Take ${String(e.take)}${e.ticket === undefined ? '' : ` of Ticket #${e.ticket}`}`;
 		case 'checkRed':
 			return `the check was red${onTicket(e)}, fix round ${String(e.round)} of ${String(e.rounds)}`;
 		case 'quickRed':
@@ -153,6 +157,8 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 			return `the check stayed red${onTicket(e)} after ${count(e.rounds, 'fix round', 'fix rounds')}`;
 		case 'flaky':
 			return `the check ran again over flaky tests${onTicket(e)}`;
+		case 'baseRun':
+			return `the check ran on the base commit${onTicket(e)}`;
 		case 'stepVerdict':
 			return `the Step ${e.step} of the Workflow ${e.workflow} ${VERDICT[e.verdict]}${because(e.why)}`;
 		case 'preflight':

@@ -7,6 +7,9 @@ import { why } from './say.js';
 
 export const PULL_STATES_EVERY_MS = 60 * 60_000;
 
+// How far back the file keeps the pull requests: the longest window the Measures tab shows, 90 days, and the 90 days it is compared with.
+export const PULL_STATE_DAYS = 180;
+
 export const measuresPath = (root: string) => join(root, '.factory', 'measures.json');
 
 const CacheSchema = z.object({
@@ -15,6 +18,8 @@ const CacheSchema = z.object({
 		z.string(),
 		z.object({
 			merged: z.boolean(),
+			// when it merged; kept since the Measures tab dates a merge, so older files lack it
+			mergedAt: z.string().optional(),
 			commits: z.array(z.object({ message: z.string(), at: z.string() }))
 		})
 	),

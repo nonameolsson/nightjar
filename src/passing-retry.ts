@@ -1,4 +1,4 @@
-// A build that stopped on a passing fault is tried again by the run on its own (docs/adr/0027): the Go goes back on, and the run takes the Feature again no sooner than its next try. The count of passing faults in a row and the time of the next try live in the Feature's local Logbook, as its `retry` entries, so a restarted run on the same machine finds them. One pure judgment over those entries, which the queue reads.
+// A build that stopped on a passing fault is tried again by the run on its own (docs/adr/0035): the Go goes back on, and the run takes the Feature again no sooner than its next try. The count of passing faults in a row and the time of the next try live in the Feature's local Logbook, as its `retry` entries, so a restarted run on the same machine finds them. One pure judgment over those entries, which the queue reads.
 import type { LogbookEntry } from './logbook.js';
 
 // How many tries a build gets in a row when each stops on a passing fault: the one a person's Go started, and the retries after it. The last one's passing fault hands the Feature back with needs info.

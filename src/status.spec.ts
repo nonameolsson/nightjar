@@ -55,6 +55,76 @@ describe('StatusFile', () => {
 		expect(readStatus(path)?.trackerAccount).toEqual(trackerAccount);
 	});
 
+	it('writes the Usage reserve the run keeps on every rewrite, and none when it keeps none', () => {
+		const path = join(dir, 'status.json');
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			usageReserve: 20
+		});
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.usageReserve).toBe(20);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.usageReserve).toBe(20);
+		file(path).doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('usageReserve');
+	});
+
+	it('writes that the run may spend past the plan, and the latest reading of it doing so until the window resets', () => {
+		const path = join(dir, 'status.json');
+		let now = at;
+		const status = new StatusFile({
+			path,
+			spend,
+			now: () => now,
+			pid: 42,
+			dailyUsd: 60,
+			useOverage: true
+		});
+		status.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		expect(readStatus(path)?.useOverage).toBe(true);
+		expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		const resetsAt = at.getTime() / 1000 + 3 * 3600;
+		status.overageRead({ window: 'fiveHour', fill: 100, resetsAt });
+		expect(readStatus(path)?.spendingOverage).toEqual({
+			window: 'fiveHour',
+			fill: 100,
+			resetsAt,
+			readAt: at.toISOString()
+		});
+		// a later write keeps it; a restarted run reads it back; the reset ends it
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)?.spendingOverage).toMatchObject({ resetsAt });
+		new StatusFile({ path, spend, now: () => at, pid: 43, dailyUsd: 60, useOverage: true }).doing({
+			kind: 'off'
+		});
+		expect(readStatus(path)?.spendingOverage).toMatchObject({ resetsAt });
+		now = new Date(at.getTime() + 4 * 3_600_000);
+		status.doing({ kind: 'off' });
+		expect(readStatus(path)).not.toHaveProperty('spendingOverage');
+		expect(readStatus(path)?.useOverage).toBe(true);
+	});
+
+	it('writes no useOverage for a run that may not spend past the plan, and drops a reading a run that may not left in the file', () => {
+		const path = join(dir, 'status.json');
+		const allowed = new StatusFile({
+			path,
+			spend,
+			now: () => at,
+			pid: 42,
+			dailyUsd: 60,
+			useOverage: true
+		});
+		allowed.overageRead({ window: 'fiveHour', fill: 100, resetsAt: at.getTime() / 1000 + 3600 });
+		file(path).doing({ kind: 'off' });
+		const written = readStatus(path);
+		expect(written).not.toHaveProperty('useOverage');
+		expect(written).not.toHaveProperty('spendingOverage');
+	});
+
 	it('writes an id of null as null, so a client can compare by name', () => {
 		const path = join(dir, 'status.json');
 		const trackerAccount = { name: 'ann@contoso.com', id: null };
@@ -428,6 +498,84 @@ describe('StatusFile', () => {
 			status.doing(build('20'));
 			expect(readStatus(path)?.run).toBe('building');
 			expect(readStatus(path)?.pause).toBeUndefined();
+		});
+
+		it('writes the Pause as data beside its words: the limit, its window and fill, its reset and the work it cut off', () => {
+			const path = join(dir, 'status.json');
+			const status = file(path);
+			const until = new Date(at.getTime() + 3 * 3_600_000).toISOString();
+			const detail = {
+				limit: 'usage',
+				window: 'weekly',
+				fill: 100,
+				reset: until,
+				work: { feature: '12', ticket: '13', kept: false }
+			} as const;
+			status.doing({ kind: 'paused', why: 'Claude’s weekly usage limit', until, ...detail });
+			expect(readStatus(path)?.pause).toEqual({
+				why: 'Claude’s weekly usage limit',
+				until,
+				...detail
+			});
+			// with no build left, doing is the same pause
+			expect(readStatus(path)?.doing).toEqual({
+				kind: 'paused',
+				why: 'Claude’s weekly usage limit',
+				until,
+				...detail
+			});
+		});
+
+		it('writes the warning reading of each usage window with the time it was read, and keeps the latest of each', () => {
+			const path = join(dir, 'status.json');
+			let now = at;
+			const status = file(path, () => now);
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			status.limitRead({ window: 'fiveHour', fill: 80, resetsAt });
+			now = new Date(at.getTime() + 60_000);
+			status.limitRead({ window: 'weekly', fill: 91, resetsAt: resetsAt + 86_400 });
+			now = new Date(at.getTime() + 120_000);
+			status.limitRead({ window: 'fiveHour', fill: 85, resetsAt });
+			expect(readStatus(path)?.warnings).toEqual([
+				{
+					window: 'weekly',
+					fill: 91,
+					resetsAt: resetsAt + 86_400,
+					readAt: new Date(at.getTime() + 60_000).toISOString()
+				},
+				{
+					window: 'fiveHour',
+					fill: 85,
+					resetsAt,
+					readAt: new Date(at.getTime() + 120_000).toISOString()
+				}
+			]);
+		});
+
+		it('carries a warning to the next run, and drops it once its window has reset', () => {
+			const path = join(dir, 'status.json');
+			const resetsAt = (at.getTime() + 2 * 3_600_000) / 1000;
+			file(path).limitRead({ window: 'fiveHour', fill: 80, resetsAt });
+			// another run's file starts from what the last one wrote
+			let now = new Date(at.getTime() + 3_600_000);
+			const next = file(path, () => now);
+			next.doing({ kind: 'off' });
+			expect(readStatus(path)?.warnings).toHaveLength(1);
+			now = new Date(at.getTime() + 3 * 3_600_000);
+			next.doing({ kind: 'idle', nextPollAt: now.toISOString() });
+			expect(readStatus(path)).not.toHaveProperty('warnings');
+		});
+
+		it('drops a warning that gave no reset five hours after it was read, so the next run does not keep it for good', () => {
+			const path = join(dir, 'status.json');
+			file(path).limitRead({ window: 'fiveHour', fill: 92, resetsAt: null });
+			let now = new Date(at.getTime() + 4 * 3_600_000);
+			const next = file(path, () => now);
+			next.doing({ kind: 'off' });
+			expect(readStatus(path)?.warnings).toHaveLength(1);
+			now = new Date(at.getTime() + 5 * 3_600_000);
+			next.doing({ kind: 'idle', nextPollAt: now.toISOString() });
+			expect(readStatus(path)).not.toHaveProperty('warnings');
 		});
 
 		it("keeps the run's pause and its end when another Slot's Feature pauses inside it, so the pause still ends", () => {
