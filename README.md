@@ -760,6 +760,7 @@ A test that passes without the Feature's change shows nothing, yet it reads as g
   - **not proven**: the command passes on the base. The test passes without the change.
   - **not run**: the command fails on the base but names no failing test in the file (it did not load, the runner crashed), the command could not run, or `setup` failed there. The reason is kept.
 - A runner whose output the default `failingTest` pattern (a `FAIL name` line, as Vitest prints) does not read needs a `gate` whose `failingTest` names its failing tests with their file, or every red file comes out not run.
+- `nightjar doctor` warns, never fails, when a `tests` entry has `files` or `support` globs that match no file in the checkout, naming the entry and its globs, so a typo does not silently turn Proof off.
 - There is no Proof run for a repo without `tests`, for a Ticket whose every changed file matches a `files` or `support` glob (a Ticket that only adds tests), for a Feature whose Workflow has `output: "note"`, or for a Ticket whose check stayed red. A Ticket built with Takes gets one on the winning Take only.
 
 When a file is not proven, Nightjar resumes the Ticket's Session once, in a **Proof round**: these tests pass without your change, so make them fail without it, or say why they cannot. The Session is handed the files and the output of the commands that ran them on the base, cut from the middle as a fix round's report is.
