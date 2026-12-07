@@ -141,7 +141,7 @@ async function post(
 		body
 	});
 	const text = await res.text();
-	return { status: res.status, json: text === '' ? null : (JSON.parse(text) as unknown) };
+	return { status: res.status, json: text === '' ? null : JSON.parse(text) };
 }
 
 const features = () => [...tracker.items.values()].filter((i) => i.children.length > 0);

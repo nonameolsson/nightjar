@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fromPartial } from '@total-typescript/shoehorn';
 import type { CodeHost, ConflictState } from './code-host.js';
 import {
 	conflicts,
@@ -15,12 +16,12 @@ const BODY = 'Nightjar built all of #1 One.\n\n## Built\n\n- #2 Two';
 // a Code host that answers each ask in turn, and the last one for every ask after
 function asking(...answers: ConflictState[]) {
 	const asked: number[] = [];
-	const codeHost = {
+	const codeHost = fromPartial<CodeHost>({
 		conflicts: () => {
 			asked.push(asked.length);
 			return Promise.resolve(answers[Math.min(asked.length, answers.length) - 1] ?? 'unknown');
 		}
-	} as unknown as CodeHost;
+	});
 	return { codeHost, asked };
 }
 

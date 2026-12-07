@@ -1,8 +1,14 @@
-import { Window } from 'happy-dom';
+import { HTMLElement, Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionView } from './logbook-reader.js';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { sessionPage, sessionUpdate } from './ui.js';
+
+// An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
+function element(found: unknown): HTMLElement {
+	if (found instanceof HTMLElement) return found;
+	throw new Error(`no HTML element: ${String(found)}`);
+}
 
 // The scripts a followed Session page runs (TRANSCRIPT_SCRIPT.source in src/ui-transcript.ts, then SESSION_SCRIPT in src/ui.ts), run by happy-dom against the page `sessionPage` draws, with an EventSource the spec sends events through. Each event brings the whole Transcript view again; what the page shows after it is held to what the server draws for all the lines at once.
 
@@ -131,10 +137,7 @@ describe('a followed Session page', () => {
 		]);
 		const fold = view.querySelector('details[data-key="fold-1"]');
 		fold?.setAttribute('open', '');
-		const words = view.querySelector('a[data-at="passage-1"]') as unknown as {
-			click: () => void;
-		} | null;
-		words?.click();
+		element(view.querySelector('a[data-at="passage-1"]')).click();
 		expect(selected()).toBe('passage-1');
 		expect(document.getElementById('follow-said')?.textContent).toBe(
 			'Paused. Follow goes back to the end of the Transcript.'
@@ -143,7 +146,7 @@ describe('a followed Session page', () => {
 		expect(view.querySelector('details[data-key="fold-1"]')?.hasAttribute('open')).toBe(true);
 		expect(selected()).toBe('passage-1');
 		// Follow goes back to the newest line
-		(document.getElementById('follow') as unknown as { click: () => void } | null)?.click();
+		element(document.getElementById('follow')).click();
 		expect(selected()).toBe('call-3');
 	});
 

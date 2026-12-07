@@ -10,7 +10,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext, runInNewContext, Script } from 'node:vm';
-import { Window } from 'happy-dom';
+import { HTMLElement, Window } from 'happy-dom';
 import { MORPH_SCRIPT } from './browser-script.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
@@ -40,6 +40,12 @@ import {
 	type Upcoming
 } from './ui-tracker.js';
 import { Idiomorph } from './fakes/browser.js';
+
+// An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
+function element(found: unknown): HTMLElement {
+	if (found instanceof HTMLElement) return found;
+	throw new Error(`no HTML element: ${String(found)}`);
+}
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -3668,14 +3674,10 @@ describe('nightjar ui audit fixes', () => {
 		try {
 			const doc = window.document;
 			doc.write(page);
-			const header = doc.querySelector('button[data-sort]') as unknown as {
-				focus: () => void;
-				isConnected: boolean;
-			} | null;
+			const header = element(doc.querySelector('button[data-sort]'));
 			const card = doc.querySelector('[data-id="281"]');
-			expect(header).not.toBeNull();
 			expect(card).not.toBeNull();
-			header?.focus();
+			header.focus();
 			// the server's next drawing: the same page with one Feature's title changed
 			const drawn = new window.DOMParser().parseFromString(page, 'text/html');
 			const top = drawn.getElementById('top')?.innerHTML ?? '';
@@ -3686,7 +3688,7 @@ describe('nightjar ui audit fixes', () => {
 			expect(doc.getElementById('panels')?.textContent).toContain('Saved views');
 			expect(doc.getElementById('panels')?.textContent).not.toContain('Saved filters');
 			// the header and the other Feature's card are the elements they were, and the header still has focus
-			expect(header?.isConnected).toBe(true);
+			expect(header.isConnected).toBe(true);
 			expect(doc.activeElement).toBe(header);
 			expect(card?.isConnected).toBe(true);
 		} finally {
