@@ -37,7 +37,7 @@ export type Text = string & { readonly [marked]?: never };
 export const escape = (text: Text): Html =>
 	text.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`) as Html;
 
-// Markup a function of this program built without `html` (an inline SVG, Markdown rendered by `markdown`, a page's own script), named as markup where it joins the page.
+// Markup this program built without `html`, as a page's own script, named as markup where it joins the page.
 export const trusted = (markup: string): Html => markup as Html;
 
 // Markup pieces joined with markup between them.
