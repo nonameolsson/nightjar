@@ -60,6 +60,7 @@
 		"typecheck": "tsc --noEmit && tsc --noEmit -p plugin && npm run typecheck:browser",
 		"typecheck:browser": "tsc -p src/browser/tsconfig.board.json && tsc -p src/browser/tsconfig.logbook.json && tsc -p src/browser/tsconfig.workflows.json && tsc -p src/browser/tsconfig.session.json",
 		"lint": "eslint .",
+		"quick": "npm run typecheck && npm run lint",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "vitest run",
@@ -68,7 +69,7 @@
 		"self": "npm run build && node dist/cli.js",
 		"leaks": "tsx scripts/leak-check.ts",
 		"pack:check": "tsx scripts/pack-install.ts",
-		"check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check",
+		"check": "npm run quick && npm run format:check && npm test && npm run build && npm run leaks && npm run pack:check",
 		"prepack": "npm run build",
 		"prepare": "husky"
 	},
