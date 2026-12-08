@@ -181,9 +181,16 @@ describe('runCreateCommand --dry-run', () => {
 			2
 		);
 		expect(err.join('\n')).toContain(
-			"line 9: Ticket 1's **Takes:** line must be a number from 2 to 4 or 2 to 4 model names"
+			"line 9: Ticket 1's **Takes:** line must be a number from 1 to 4 or 2 to 4 model names"
 		);
 		expect(out).toEqual([]);
+	});
+
+	it('says nothing of Takes for a Ticket whose Takes line is 1, which builds once', async () => {
+		expect(await dryRun(FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** 1'))).toBe(
+			0
+		);
+		expect(out.join('\n')).not.toContain('take');
 	});
 });
 

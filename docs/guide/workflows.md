@@ -87,6 +87,30 @@ What a Step changes goes through your check and lands as its own commit. A Step 
 
 Run `nightjar doctor` after adding one: it checks that every skill a Step names can be found.
 
+## Build every Ticket more than once
+
+A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several times from the same commit, keeps the ones whose check is green, and a judge picks the best. Add `takes` to the Workflow, a number from 2 to 4, or a list of 2 to 4 models to build one Take on each:
+
+```json
+{
+	"workflows": {
+		"hard-bug": {
+			"prompt": "This Ticket is a bug. Reproduce it with a test before you fix it.",
+			"takes": ["opus", "sonnet"]
+		}
+	}
+}
+```
+
+- It applies to every Ticket of a Feature on that Workflow (picked with `**Workflow:**`, or through `defaultWorkflow`) that has no `**Takes:**` line of its own. For every Feature, set it on your `defaultWorkflow`.
+- A Ticket's own `**Takes:**` line wins. `**Takes:** 1` builds the Ticket once, so a Ticket can opt out.
+- A Ticket with a `**Model:**` line gets as many Takes as the list has, all on its own model.
+- It is refused on a Workflow with `"output": "note"`, which writes no code.
+
+Each Take has its own budget, and the cost adds up: the README says how much ([README: Workflows](../../README.md#workflows)).
+
+The judge does not see which model built a Take, since a model tends to favour its own work. The draft pull request's `## Takes` section does name each Take's model, and says when the Takes came from the Workflow. How a Take is built and judged is in [the Ticket contract](../ticket-contract.md).
+
 ## A scan that must pass doesn't go in a Step
 
 A Step can't stop a Feature: if it fails, the pull request still opens. If something must hold the build back, such as a security scan, add it to your `check` instead:

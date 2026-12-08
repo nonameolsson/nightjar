@@ -11678,8 +11678,8 @@ describe('Takes', () => {
 		expect(req?.ticket.id).toBe('2');
 		expect(req?.feature.id).toBe('1');
 		expect(req?.takes.map(({ diff: _diff, ...t }) => t)).toEqual([
-			{ k: 1, model: 'opus', rounds: 1, lines: 1 },
-			{ k: 3, model: 'haiku', rounds: 0, lines: 1 }
+			{ k: 1, rounds: 1, lines: 1 },
+			{ k: 3, rounds: 0, lines: 1 }
 		]);
 		expect(req?.takes[0]?.diff).toEqual({
 			text: 'diff --git a/ticket-2.txt b/ticket-2.txt\n+++ b/ticket-2.txt\n+work\n',
@@ -11884,6 +11884,117 @@ describe('Takes', () => {
 		]);
 		expect(notes[1]).toMatch(/Ticket \d of 2, take 2 of 3: Share the function/);
 		expect(world.tracker.note('1')).not.toContain('take ');
+	});
+
+	it('shows the judge no Take’s model, though the Takes ran on listed models', async () => {
+		const world = makeWorld();
+		withTakes(world, 'opus, sonnet');
+		await buildFeature(deps(world), setup(world), '1');
+		expect(takes(world).map((e) => e.model)).toEqual(['opus', 'sonnet']);
+		const [req] = judged(world);
+		expect(req?.takes.map((t) => Object.keys(t).sort())).toEqual([
+			['diff', 'k', 'lines', 'rounds'],
+			['diff', 'k', 'lines', 'rounds']
+		]);
+		// the pull request still names each Take's model
+		expect(body(world)).toContain('- Take 1 on opus: green');
+		expect(body(world)).toContain('- Take 2 on sonnet: green');
+	});
+
+	describe('given by a Workflow’s takes', () => {
+		// Feature 1 picks Workflow `w`, whose takes are `given`; the day's limit is roomy for all the Takes
+		const onWorkflow = (world: World, given: WorkflowConfig['takes'], viaDefault = false) => {
+			const feature = world.tracker.items.get('1');
+			if (feature && !viaDefault)
+				world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+			return setup(world, {
+				workflows: {
+					w: { prompt: 'p', steps: [], ...(given === undefined ? {} : { takes: given }) }
+				},
+				...(viaDefault ? { defaultWorkflow: 'w' } : {}),
+				limits: { ...LIMITS, dailyUsd: 1000 }
+			});
+		};
+		const withBody = (world: World, id: string, add: string) => {
+			const item = world.tracker.items.get(id);
+			if (item) world.tracker.items.set(id, { ...item, body: `${item.body}\n\n${add}` });
+		};
+		const workflowOf = (world: World, id: string) =>
+			world.logbook
+				.all()
+				.flatMap((e) => (e.kind === 'take' && e.ticket === id ? [e.workflow] : []));
+
+		it('builds each Ticket with no Takes line that many times, and says in the pull request and the Logbook where the Takes came from', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, 2), '1');
+			expect(builds(world)).toHaveLength(2);
+			expect(builds(world, '3')).toHaveLength(2);
+			expect(workflowOf(world, '2')).toEqual(['w', 'w']);
+			expect(workflowOf(world, '3')).toEqual(['w', 'w']);
+			expect(body(world)).toContain(
+				'### #2 Share the function\n\nThe Ticket has no **Takes:** line, so its Takes came from the Workflow `w`.'
+			);
+			expect(body(world)).toContain('### #3 Use it in marks\n\nThe Ticket has no **Takes:** line');
+		});
+
+		it('runs one Take on each model a list gives, in order', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, ['opus', 'Sonnet']), '1');
+			expect(takes(world).map((e) => e.model)).toEqual(['opus', 'sonnet']);
+			expect(builds(world).map((r) => r.model)).toEqual(['opus', 'sonnet']);
+		});
+
+		it('applies to a Feature that gets the Workflow through defaultWorkflow', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, 3, true), '1');
+			expect(builds(world)).toHaveLength(3);
+			expect(workflowOf(world, '2')).toEqual(['w', 'w', 'w']);
+		});
+
+		it('builds once a Ticket on a Workflow with no takes', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, undefined), '1');
+			expect(builds(world)).toHaveLength(1);
+			expect(takes(world)).toEqual([]);
+			expect(body(world)).not.toContain('## Takes');
+		});
+
+		it('lets a Ticket’s own Takes line win, and says nothing of the Workflow for its Takes', async () => {
+			const world = makeWorld();
+			withTakes(world, 'haiku, opus, sonnet');
+			await buildFeature(deps(world), onWorkflow(world, 2), '1');
+			expect(takes(world).map((e) => e.model)).toEqual(['haiku', 'opus', 'sonnet']);
+			expect(workflowOf(world, '2')).toEqual([undefined, undefined, undefined]);
+			expect(builds(world, '3')).toHaveLength(2);
+			expect(body(world)).toContain('### #2 Share the function\n\n- Take 1 on haiku');
+		});
+
+		it('builds a Ticket once on a Takes line of 1, though its Workflow gives Takes', async () => {
+			const world = makeWorld();
+			withTakes(world, '1');
+			await buildFeature(deps(world), onWorkflow(world, 3), '1');
+			expect(builds(world)).toHaveLength(1);
+			expect(takes(world)).toEqual([]);
+			expect(builds(world, '3')).toHaveLength(3);
+			expect(body(world)).not.toContain('### #2');
+		});
+
+		it('builds once on a Takes line of 1 anywhere, with no Workflow', async () => {
+			const world = makeWorld();
+			withTakes(world, '1');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(builds(world)).toHaveLength(1);
+			expect(takes(world)).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'ticketBuilt')).toHaveLength(2);
+		});
+
+		it('gives a Ticket with a Model line as many Takes as the list has, all on its own model', async () => {
+			const world = makeWorld();
+			withBody(world, '2', '**Model:** haiku');
+			await buildFeature(deps(world), onWorkflow(world, ['opus', 'sonnet', 'opus']), '1');
+			expect(takes(world).map((e) => e.model)).toEqual(['haiku', 'haiku', 'haiku']);
+			expect(builds(world, '3').map((r) => r.model)).toEqual(['opus', 'sonnet', 'opus']);
+		});
 	});
 });
 

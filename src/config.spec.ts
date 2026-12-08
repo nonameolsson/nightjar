@@ -1026,6 +1026,44 @@ describe('workflows', () => {
 		expect(refusal()).toContain('output: output can only be "note"');
 	});
 
+	it('loads a Workflow’s takes as a count from 2 to 4 or a list of 2 to 4 models, and leaves it out when none', () => {
+		write({
+			...VALID,
+			workflows: {
+				count: { prompt: 'p', takes: 3 },
+				models: { prompt: 'p', takes: ['opus', 'sonnet'] },
+				none: { prompt: 'p' }
+			}
+		});
+		const { workflows } = loadConfig(root);
+		expect(workflows?.count?.takes).toBe(3);
+		expect(workflows?.models?.takes).toEqual(['opus', 'sonnet']);
+		expect(workflows?.none).not.toHaveProperty('takes');
+	});
+
+	it.each([
+		['a count of one', 1],
+		['a count of five', 5],
+		['a fractional count', 2.5],
+		['one model', ['opus']],
+		['five models', ['a', 'b', 'c', 'd', 'e']],
+		['a model of two words', ['opus 4', 'sonnet']],
+		['a number as a model', ['opus', '3']],
+		['a comma inside a model', ['opus,sonnet', 'haiku']],
+		['an empty model', ['opus', '']],
+		['a string', 'opus, sonnet'],
+		['a bool', true]
+	])('refuses a Workflow’s takes of %s, as a Takes line would', (_what, takes) => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', takes } } });
+		expect(refusal()).toContain('workflows.w.takes');
+	});
+
+	it('refuses takes on a Workflow with output "note", which writes no code', () => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', output: 'note', takes: 2 } } });
+		expect(refusal()).toContain('takes');
+		expect(refusal()).toContain('output "note"');
+	});
+
 	it('accepts the exploration Workflow Nightjar ships: a note of findings, sources and a recommendation, no code', () => {
 		const exploration: unknown = JSON.parse(
 			readFileSync(new URL('../templates/workflows/exploration.json', import.meta.url), 'utf8')
