@@ -1,7 +1,7 @@
 // How each stage of a build went, from its ledger lines: what the Steps bar draws, and what the Logbook can read too.
 import { resumes, STAGES, stagesOf, type CostLine, type Stage } from './build-cost.js';
 import { PREFLIGHT_ANSWERS } from './prompt.js';
-import type { Entry } from './spend.js';
+import { sessionEndOf, type Entry } from './spend.js';
 import type { Doing } from './status-shape.js';
 
 // passed first time; passed after a retry or a round; failed; running now; stopped the build, which only the Preflight does when it asks questions or says the Feature is out of reach; not got to yet; never run by this build
@@ -19,7 +19,7 @@ export const STATE_TEXT: Readonly<Record<StageState, string>> = {
 };
 
 // What of a ledger line the stages read. `answer` is a Preflight's, and absent in an older line; `axis` is a Review's, and absent in a line from before the axes.
-export type StageLine = CostLine & Pick<Entry, 'outcome' | 'failure' | 'answer' | 'axis'>;
+export type StageLine = CostLine & Pick<Entry, 'outcome' | 'end' | 'failure' | 'answer' | 'axis'>;
 
 export interface BuildStage {
 	readonly stage: Stage;
@@ -79,11 +79,14 @@ export function runningStage(doing: Pick<Extract<Doing, { kind: 'building' }>, '
 const BAD = /(?:^|: )(?:failed|blocked)\b|\bfailed: |gave up$|^questions\b|^answered 0 of /;
 
 // A line whose Session was paused or stopped by a person: its work was thrown away, and a later run does it again.
-const INTERRUPTED = /(?:^|: )(?:paused|stopped by a person)\b/;
+const interrupted = (line: StageLine): boolean => {
+	const end = sessionEndOf(line);
+	return end === 'paused' || end === 'stopped';
+};
 
 // A try that may be done again: a passing failure, a pause or a stop.
 const triedAgainLater = (line: StageLine) =>
-	line.failure === 'passing' || (line.failure === undefined && INTERRUPTED.test(line.outcome));
+	line.failure === 'passing' || (line.failure === undefined && interrupted(line));
 
 // The round a line's outcome names, as `round 2` or `pull checks 2`; 1 when it names none.
 function roundOf(outcome: string): number {

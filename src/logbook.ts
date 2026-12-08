@@ -54,6 +54,24 @@ const OwedNote = z.object({
 	session: z.string().nullable()
 });
 
+// Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
+const FaultWhere = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('setup') }),
+	z.object({ kind: z.literal('preflight') }),
+	z.object({ kind: z.literal('ticket'), ticket: z.string() }),
+	z.object({
+		kind: z.literal('step'),
+		workflow: z.string().nullable(),
+		ticket: z.string().nullable()
+	}),
+	z.object({ kind: z.literal('review') }),
+	z.object({ kind: z.literal('reviewRound'), round: z.number() }),
+	z.object({ kind: z.literal('feedback') }),
+	z.object({ kind: z.literal('pull') }),
+	z.object({ kind: z.literal('pullFix'), round: z.number().nullable() }),
+	z.object({ kind: z.literal('conflictFix'), round: z.number().nullable() })
+]);
+
 // What Nightjar decided, by kind; each kind's own fields beside it.
 const DecisionSchema = z.discriminatedUnion('kind', [
 	// the build began: by the Go, or by a request for changes on its pull request, whose id is `asked`
@@ -221,12 +239,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
 	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person
 	z.object({ kind: z.literal('handed'), to: z.enum(['needsInfo', 'human']), why: z.string() }),
-	// a person stopped the Build from the Fleet (docs/adr/0021): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
+	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),
-	// a fault stopped the build: where, as the comment says it, its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
+	// a fault stopped the build: where, as the comment says it (and as `where`, structure), its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
 	z.object({
 		kind: z.literal('fault'),
 		place: z.string(),
+		// the same place as structure (the kind of work and its round); entries logged before it lack it
+		where: FaultWhere.optional(),
 		why: z.string(),
 		passing: z.boolean(),
 		stack: z.string().optional()
@@ -287,21 +307,44 @@ export const logbookFolder = (root: string) => join(root, '.factory', 'logbook')
 export const logbookPath = (root: string, feature: ItemId) =>
 	join(logbookFolder(root), `${encodeURIComponent(feature)}.jsonl`);
 
-// The entries of a Logbook file's text that parse; a line that does not is skipped.
-export function parseLogbook(text: string): LogbookEntry[] {
+// The entries of a Logbook file's text that parse, and how many lines were dropped (not JSON, or failing the schema). Never throws.
+export function parseLogbookCounted(text: string): {
+	entries: LogbookEntry[];
+	unreadable: number;
+} {
 	const entries: LogbookEntry[] = [];
+	let unreadable = 0;
 	for (const line of text.split('\n')) {
 		if (line.trim() === '') continue;
 		let value: unknown;
 		try {
 			value = JSON.parse(line);
 		} catch {
+			unreadable++;
 			continue;
 		}
 		const parsed = EntrySchema.safeParse(value);
 		if (parsed.success) entries.push(parsed.data);
+		else unreadable++;
 	}
-	return entries;
+	return { entries, unreadable };
+}
+
+// The entries of a Logbook file's text that parse; a line that does not is skipped.
+export function parseLogbook(text: string): LogbookEntry[] {
+	return parseLogbookCounted(text).entries;
+}
+
+// A Feature's Logbook file, parsed with its dropped-line count; null when it has no file.
+export function readLogbookCounted(
+	root: string,
+	feature: ItemId
+): { entries: LogbookEntry[]; unreadable: number } | null {
+	try {
+		return parseLogbookCounted(readFileSync(logbookPath(root, feature), 'utf8'));
+	} catch {
+		return null;
+	}
 }
 
 // The Logbook over the files under .factory/logbook/, written whether or not a terminal is attached.

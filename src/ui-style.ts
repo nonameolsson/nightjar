@@ -1078,6 +1078,7 @@ button.fact[data-armed="true"] { background: color-mix(in oklab, var(--fault) va
 .bmark[data-bstate="draftOpened"] { --bh: var(--built); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .bmark[data-bstate="failed"] { --bh: var(--fault); background: linear-gradient(45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--bh) 42% 58%, transparent 58%); border: 1.5px solid var(--bh); }
 .bmark[data-bstate="stopped"] { --bh: var(--gray); background: transparent; border: 1.5px solid var(--bh); border-radius: 1px; }
+.bmark[data-bstate="paused"] { --bh: var(--gray); background: linear-gradient(90deg, var(--bh) 0 35%, transparent 35% 65%, var(--bh) 65%); border-radius: 0; }
 .fleetlegend .bmark { margin-right: 0; }
 .fleetfilters .chips button .bmark { margin-right: 6px; }
 .fleetfilters .fpick { align-items: center; display: inline-flex; gap: 6px; }

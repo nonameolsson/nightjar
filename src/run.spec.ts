@@ -209,6 +209,62 @@ describe('readRun', () => {
 		]);
 	});
 
+	it('reads a Build a Pause ended as paused, with why, never as stopped', () => {
+		const read = supported(readRun(fixture('paused-build'), { alive: live, now }));
+		expect(read.format).toBe(2);
+		expect(read.builds).toEqual([
+			{
+				feature: { id: '12', title: null },
+				kind: 'build',
+				state: 'paused',
+				nth: 1,
+				startedAt: '2026-11-30T10:00:00.000Z',
+				durationMs: 1_200_000,
+				costUsd: 1.25,
+				base: 'main',
+				branch: 'factory/12-billing',
+				lastStep: null,
+				reason: "today's spend reached the daily limit",
+				pullUrl: null
+			}
+		]);
+	});
+
+	it('reads a Conflict fix a person stopped as stopped, and leaves the build that opened the draft as it ended', () => {
+		const read = supported(readRun(fixture('stopped-conflict-fix'), { alive: live, now }));
+		expect(read.format).toBe(2);
+		expect(read.builds).toEqual([
+			{
+				feature: { id: '14', title: null },
+				kind: 'build',
+				state: 'draftOpened',
+				nth: 1,
+				startedAt: '2026-11-30T09:00:00.000Z',
+				durationMs: 1_800_000,
+				costUsd: 2,
+				base: 'main',
+				branch: 'factory/14-search',
+				lastStep: null,
+				reason: null,
+				pullUrl: 'https://github.com/o/app/pull/14'
+			},
+			{
+				feature: { id: '14', title: null },
+				kind: 'conflictFix',
+				state: 'stopped',
+				nth: 2,
+				startedAt: '2026-11-30T10:30:00.000Z',
+				durationMs: 600_000,
+				costUsd: 0.75,
+				base: 'main',
+				branch: 'factory/14-search',
+				lastStep: null,
+				reason: 'stopped by a person',
+				pullUrl: 'https://github.com/o/app/pull/14'
+			}
+		]);
+	});
+
 	it('reads a Build in a Slot as Building, with no duration that the clock would change, so watchRun settles', () => {
 		const read = supported(readRun(fixture('busy-slots'), { alive: live, now }));
 		const building = read.builds.find((b) => b.feature.id === '103');

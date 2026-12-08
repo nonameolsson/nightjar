@@ -4,6 +4,7 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { buildCost, type BuildCost, type Stage } from './build-cost.js';
+import { aliveOf, foldEvery, latestBuilds, type FoldedBuild, type LatestBuild } from './builds.js';
 import {
 	buildStages,
 	neverRun,
@@ -29,8 +30,8 @@ import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.
 import { everyLogbook } from './logbook-reader.js';
 import { stepsEndedIn, type StepEnded } from './step-standing.js';
 import { renderSession } from './session-render.js';
-import { logbookMarks, STOPPED_BY_A_PERSON, type Mark } from './standing.js';
-import { lastRunOf, type LastRun } from './stranded.js';
+import { draftsOf, type Draft } from './standing.js';
+import { unendedBuildOf, type LastBuild } from './stranded.js';
 import {
 	buildsOf,
 	featureStart,
@@ -81,10 +82,12 @@ export interface FactoryView {
 	readonly builds?: readonly BuildView[];
 	// the pull and failed events in `recent`, oldest first
 	readonly completed: readonly Completed[];
-	// each Feature's marks from its Logbook and the ledger, which with `completed` give its History; absent in a hand-made view
-	readonly marks?: ReadonlyMap<ItemId, readonly Mark[]>;
-	// the Features whose last run on this machine started and never ended, and that no live process holds (docs/adr/0024): each with that run, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
-	readonly unended?: ReadonlyMap<ItemId, LastRun>;
+	// how each Feature's latest Build stands by the fold (src/builds.ts), from its Logbook, the ledger and the Slots; with `completed` it gives the Feature's History. Absent in a hand-made view
+	readonly latest?: ReadonlyMap<ItemId, LatestBuild>;
+	// the draft pull requests each Feature's Logbook says its builds opened, which with `completed` give the draft it holds; absent in a hand-made view
+	readonly drafts?: ReadonlyMap<ItemId, readonly Draft[]>;
+	// the Features whose latest Build on this machine was never let go, and that no live process holds (docs/adr/0024): each with that Build, whose `pushed` is left false, as the page does not look at the branch. The Tracker says which of them are Stranded (`strandedOf`); absent when there is none, and in a hand-made view
+	readonly unended?: ReadonlyMap<ItemId, LastBuild>;
 	// what the oldest build's sessions cost since it started; 0 when nothing is building
 	readonly featureCostUsd: number;
 	// how each stage went on the latest run of a Feature the Preflight stopped, which ends in no pull request and no failure and so is in no `completed` run; a Feature stands here until a later Session of it is recorded; absent when none is, and in a hand-made view
@@ -169,62 +172,70 @@ function pullOf(done: readonly Done[], line: Spent): Done | undefined {
 	);
 }
 
-// How the Features ended and who was handed what, for the week: every Logbook's draft pull requests, faults and hand-overs to a person, which each keep a week and more, besides status.json's, which keep a fault that stopped the run before its Feature's Logbook could say so.
-function weekEnds(
+// The faults of status.json's `recent` that no Logbook holds, for the week: a fault that stopped the run before its Feature's Logbook could say so. A Logbook holds one when its Feature's Logbook has a fault entry at or before it with no Build opened since, as the fault entry is written first and the event follows it, in the same Build.
+export function faultsNoLogbookHolds(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
-	done: readonly Done[],
-	handedBack: WeekSource['handedBack']
-): Pick<WeekSource, 'outcomes' | 'handedBack'> {
-	const outcomes: WeekSource['outcomes'][number][] = [...done];
-	const handed = [...handedBack];
-	for (const entries of books.values())
-		for (const e of entries) {
-			if (e.kind === 'pullOpened') outcomes.push({ feature: e.feature, kind: 'pull', at: e.at });
-			if (e.kind === 'fault') outcomes.push({ feature: e.feature, kind: 'failed', at: e.at });
-			if (e.kind === 'handed') handed.push({ feature: e.feature, at: e.at });
+	done: readonly Done[]
+): WeekSource['faults'] {
+	return done.filter((event) => {
+		if (event.kind !== 'failed') return false;
+		const at = Date.parse(event.at);
+		const entries = books.get(event.feature) ?? [];
+		for (let i = entries.length - 1; i >= 0; i--) {
+			const e = entries[i];
+			if (e === undefined || Date.parse(e.at) > at) continue;
+			if (e.kind === 'fault') return false;
+			if (e.kind === 'buildStarted') return true;
 		}
-	return { outcomes, handedBack: handed };
+		return true;
+	});
 }
 
-// Each Feature's marks, for its Standing: its Logbook's, and the ledger's Sessions a person stopped, which a Logbook does not always record.
-function marksOf(
+// Every Feature's Builds by the fold, for the week, Standing and the Logbook page's standing line. A live process holds a Feature while status.json has a Slot on it and its pid is alive.
+function foldedOf(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
-	spent: readonly Spent[]
-): Map<ItemId, Mark[]> {
-	const marks = new Map<ItemId, Mark[]>();
-	for (const [feature, entries] of books) marks.set(feature, logbookMarks(entries));
-	for (const s of spent)
-		if (s.outcome.includes(STOPPED_BY_A_PERSON))
-			marks.set(s.feature, [
-				...(marks.get(s.feature) ?? []),
-				{ kind: 'stopped', at: new Date(s.at).toISOString() }
-			]);
-	return marks;
+	spent: readonly Spent[],
+	status: Status | null,
+	stopped: boolean
+): Map<ItemId, FoldedBuild[]> {
+	const live = status !== null && !stopped && status.doing.kind !== 'off';
+	const holding = new Map(
+		(live ? buildsOf(status) : []).map((slot) => [slot.feature, aliveOf(slot)] as const)
+	);
+	return foldEvery(books, spent, holding);
 }
 
-// The runs that began and never ended: each Feature's last Logbook run with no end, whose process is gone. The process is the one its start names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
+// The latest Builds whose run never let the Feature go: each Feature's latest Build by the fold (src/builds.ts) when it was never let go, and whose process is gone. The process is the one its working Signal names, else the one status.json names, which an entry logged before the pid was kept leaves to; a run no process holds is not building, whatever its Logbook last said.
 function unendedIn(
 	books: ReadonlyMap<ItemId, readonly LogbookEntry[]>,
+	spent: readonly Spent[],
 	status: Status | null,
 	alive: (pid: number) => boolean
-): Map<ItemId, LastRun> {
-	const runs = new Map<ItemId, LastRun>();
+): Map<ItemId, LastBuild> {
+	const lines = new Map<ItemId, Spent[]>();
+	for (const s of spent) lines.set(s.feature, [...(lines.get(s.feature) ?? []), s]);
+	const found = new Map<ItemId, LastBuild>();
 	for (const [feature, entries] of books) {
-		const run = lastRunOf(entries);
-		if (run === null || run.endedAt !== null) continue;
-		const pid = run.pid ?? status?.pid ?? null;
+		const build = unendedBuildOf(entries, lines.get(feature) ?? []);
+		if (build === null) continue;
+		const pid = build.pid ?? status?.pid ?? null;
 		if (pid !== null && alive(pid)) continue;
-		runs.set(feature, { ...run, pid, pushed: false });
+		found.set(feature, { ...build, pid, pushed: false });
 	}
-	return runs;
+	return found;
 }
 
-// The Features with a run that began here and never ended, and that no live process holds, read from the repo root's .factory/: the ones the page asks the Tracker about.
+// The Features whose latest Build here was never let go, and that no live process holds, read from the repo root's .factory/: the ones the page asks the Tracker about.
 export function unendedRuns(
 	root: string,
 	alive: (pid: number) => boolean = pidAlive
-): Map<ItemId, LastRun> {
-	return unendedIn(everyLogbook(root), readStatus(statusPath(root)), alive);
+): Map<ItemId, LastBuild> {
+	return unendedIn(
+		everyLogbook(root),
+		spends(ledgerPath(root)),
+		readStatus(statusPath(root)),
+		alive
+	);
 }
 
 // What a view shows, read from the repo root's .factory/ and nothing else.
@@ -266,21 +277,33 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	const oldest = builds[0];
 	const stoppedByPreflight = preflightStopped(spent, done, never);
 	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
-	const unended = unendedIn(books, status, alive);
+	const unended = unendedIn(books, spent, status, alive);
+	const stopped = status !== null && !alive(status.pid);
+	const folded = foldedOf(books, spent, status, stopped);
 	return {
 		status,
 		builds,
 		...(loginPause === null ? {} : { loginPause }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
-		marks: marksOf(books, spent),
+		latest: latestBuilds(folded),
+		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),
 		...(unended.size === 0 ? {} : { unended }),
 		featureCostUsd: oldest?.costUsd ?? 0,
 		...(oldest?.cost === undefined ? {} : { featureCost: oldest.cost }),
 		...(oldest?.stages === undefined ? {} : { featureStages: oldest.stages }),
 		medianTicketMs: medianTicketMs(spent),
 		builtToday: builtOn(ledgerPath(root), now),
-		week: lastWeek({ sessions: spent, ...weekEnds(books, done, status?.handedBack ?? []) }, now),
-		stopped: status !== null && !alive(status.pid),
+		week: lastWeek(
+			{
+				sessions: spent,
+				builds: [...folded].flatMap(([feature, builds]) =>
+					builds.map((b) => ({ feature, state: b.state, endedAt: b.endedAt }))
+				),
+				faults: faultsNoLogbookHolds(books, done)
+			},
+			now
+		),
+		stopped,
 		tail: builds[0]?.tail ?? [],
 		completed: done.map((event, i) => {
 			const before = done.slice(0, i).findLast((e) => e.feature === event.feature);

@@ -1,5 +1,6 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; the open part's entries under the map; and a side with what the build is and what it cost. The Logbook's own list of every entry stays under it.
 import { resumes } from './build-cost.js';
+import type { BuildState, LatestBuild } from './builds.js';
 import {
 	sessionsOfItems,
 	type LoggedSession,
@@ -9,8 +10,9 @@ import {
 } from './logbook-reader.js';
 import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
-import { escape, html, joinHtml, type Html } from './html.js';
+import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import type { Building } from './status.js';
+import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { arrowSvg, keyOf, loopSvg, mapRegion, n, nameLines, viewSwitchHead } from './ui-map.js';
 import { dollars, elapsed, KIND_TEXT } from './view-text.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
@@ -650,12 +652,20 @@ export function runCard(parts: readonly Part[], entries: EntriesHtml): Html {
 	]);
 }
 
-// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or the last decision that left it with a person, stopped it, opened its pull request or paused it; a hand-over to a person ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
+// How each end of a Build draws on the standing line: the mark of the part it is nearest to.
+const ENDED_MARK: Readonly<Record<Exclude<BuildState, 'queued' | 'building'>, PartState>> = {
+	draftOpened: 'done',
+	handedBack: 'handed',
+	failed: 'failed',
+	stopped: 'handed',
+	paused: 'neutral'
+};
+
+// Where the build stands, as a line under the page's heading (what it says is one span, so its words and code flow as a sentence in the line's flex row): building now (led by its Tickets' ring when it has any), or how the Feature's latest Build ended, by the fold's states and the Fleet's words (`latest`, which the Fleet shows too): Draft opened, Handed back, Failed, Stopped or Paused, each with its reason. A Build handed back ends with `answer`, the Answer link the Board's card gives it. A Stranded Feature (`stranded`, the text its Board card says, as HTML) stands as waiting on the person.
 export function standingLine(
 	parts: readonly Part[],
-	book: LogbookView,
+	latest: LatestBuild | null,
 	liveText: Html | null,
-	said: (entry: LogbookEntry) => Html,
 	ring: Html | '' = '',
 	answer: Html | '' = '',
 	stranded: Html | '' = ''
@@ -666,26 +676,21 @@ export function standingLine(
 	// a run that took the Feature ended without an outcome: it waits on the person, whatever its last decision says
 	if (stranded !== '' && parts.length > 0)
 		return html`<p class="lb-standing lb-is-handed">${stateIcon('handed')}<strong>Waiting on you</strong> <span>${stranded}</span></p>`;
-	const last = [...book.items]
-		.reverse()
-		.flatMap((i) => (i.kind === 'decision' ? [i.entry] : []))
-		.find((e) =>
-			['handed', 'fault', 'thrownAway', 'pullOpened', 'paused', 'stopped'].includes(e.kind)
-		);
-	if (last === undefined || parts.length === 0) return html``;
-	const standing = standingOf(last);
-	const state = standing?.state ?? 'neutral';
-	const label: Readonly<Record<string, string>> = {
-		handed: 'Waiting on you',
-		stopped: 'Stopped',
-		fault: 'Stopped',
-		thrownAway: 'Thrown away',
-		pullOpened: 'Pull request open',
-		paused: 'Paused'
-	};
-	// Waiting on you carries the Answer its Board card gives, so the fix is on the Logbook too
-	const act = last.kind === 'handed' ? answer : '';
-	return html`<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${escape(label[last.kind] ?? '')}</strong> <span>${said(last)}</span>${act}</p>`;
+	if (latest === null || parts.length === 0) return html``;
+	const { state } = latest;
+	if (state === 'building') return html``;
+	const mark = ENDED_MARK[state];
+	let said = withCode(latest.reason ?? '');
+	if (state === 'draftOpened') {
+		const url = latest.pullUrl;
+		said =
+			url !== null && /^https:\/\//.test(url)
+				? html`Draft pull request opened <a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url.replace(/^https:\/\//, ''))}</a>`
+				: html`Draft pull request opened`;
+	}
+	// a Build handed back carries the Answer its Board card gives, so the fix is on the Logbook too
+	const act = state === 'handedBack' ? answer : '';
+	return html`<p class="lb-standing lb-is-${mark}">${stateIcon(mark)}<strong>${escape(BUILD_STATE_WORDS[state])}</strong>${said === '' ? '' : html` <span>${said}</span>`}${act}</p>`;
 }
 
 // The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.

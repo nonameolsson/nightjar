@@ -352,7 +352,7 @@ function headline(
 		merged,
 		unread,
 		autonomy,
-		costPerPullUsd: median(pulls.map((o) => o.costUsd)),
+		costPerPullUsd: median(pulls.flatMap((o) => (o.costUsd === null ? [] : [o.costUsd]))),
 		costPerMergedUsd: merged === null || merged === 0 ? null : spentUsd / merged,
 		timeToPullMs: median(times),
 		timeToMergeMs: median(toMerge),

@@ -15,7 +15,7 @@ import type { RetroFailure } from './prompt.js';
 import { say, why } from './say.js';
 import { runSession } from './session.js';
 import { renderSession } from './session-render.js';
-import type { Entry, LogEntry, Spend } from './spend.js';
+import { sessionEndOf, type Entry, type LogEntry, type Spend } from './spend.js';
 import type { FeatureWriter, Tracker } from './tracker.js';
 
 // One Session, capped at the review's limits: factory.json's review.usd and review.minutes, else their defaults.
@@ -34,9 +34,9 @@ export const plansPath = (root: string) => join(root, '.factory', 'plans');
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
 // A pause and a person's stop are neither, and a Retro never reads another Retro.
 export function isFailure(e: Entry): boolean {
-	if (e.step === 'retro' || e.outcome.includes('stopped by a person')) return false;
-	if (e.failure !== undefined) return true;
-	return /\bfailed\b|\bgave up\b|\bblocked\b|^questions\b/.test(e.outcome);
+	if (e.step === 'retro') return false;
+	const end = sessionEndOf(e);
+	return end === 'failed' || end === 'gaveUp' || end === 'questions';
 }
 
 // The failed and handed-back Sessions of the RETRO_DAYS up to `now`, oldest first.
@@ -88,18 +88,18 @@ export function retroFile(root: string, now: Date): string {
 }
 
 // How the Session ended, in the ledger's words.
-function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'failure'> {
+function ledgerLine(got: RetroOutcome): Pick<LogEntry, 'outcome' | 'end' | 'failure'> {
 	switch (got.kind) {
 		case 'proposed':
-			return { outcome: 'proposed' };
+			return { outcome: 'proposed', end: 'done' };
 		case 'nothing':
-			return { outcome: 'nothing to propose' };
+			return { outcome: 'nothing to propose', end: 'done' };
 		case 'failed':
-			return { outcome: `failed: ${got.why}`, failure: got.failure };
+			return { outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure };
 		case 'paused':
-			return { outcome: `paused: ${got.why}` };
+			return { outcome: `paused: ${got.why}`, end: 'paused' };
 		case 'aborted':
-			return { outcome: 'stopped by a person' };
+			return { outcome: 'stopped by a person', end: 'stopped' };
 	}
 }
 
