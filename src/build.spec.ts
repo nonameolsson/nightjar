@@ -4062,7 +4062,9 @@ describe('Evidence', () => {
 		};
 		await buildFeature(deps(world), captured(world), '1');
 		expect(asked).toBe(0);
-		expect(body(world)).toContain('  - desktop: not taken: no Chrome or Chromium was found');
+		expect(body(world)).toContain(
+			'  - desktop: not taken: no Chrome or Chromium found; set CHROME_PATH'
+		);
 	});
 
 	const unattached = [
@@ -4132,7 +4134,9 @@ describe('Evidence', () => {
 		world.capture.browserless = true;
 		await buildFeature(deps(world), captured(world), '1');
 
-		expect(body(world)).toContain('  - phone: not taken: no Chrome or Chromium was found');
+		expect(body(world)).toContain(
+			'  - phone: not taken: no Chrome or Chromium found; set CHROME_PATH'
+		);
 		expect(world.stopped).toBe(1);
 		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 0, notTaken: 4 }]);
 	});

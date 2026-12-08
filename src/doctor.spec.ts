@@ -1016,9 +1016,9 @@ describe('the sandbox every Session runs in', () => {
 			expect(lines.map((l) => [l.status, l.detail])).toEqual([
 				[
 					'warn',
-					expect.stringMatching(/^Workflow ui: no Chrome or Chromium was found: set CHROME_PATH/)
+					expect.stringMatching(/^Workflow ui: no Chrome or Chromium found; set CHROME_PATH/)
 				],
-				['warn', expect.stringMatching(/^Workflow shots: no Chrome or Chromium was found/)]
+				['warn', expect.stringMatching(/^Workflow shots: no Chrome or Chromium found/)]
 			]);
 			expect(failures(checked.lines)).toBe(0);
 			expect(checked.ready?.workflowProblems).toEqual({});

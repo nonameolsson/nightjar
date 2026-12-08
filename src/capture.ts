@@ -77,8 +77,7 @@ export function findBrowser(
 export const SHOT_MS = 30_000;
 const TAIL = 500;
 
-export const NO_BROWSER =
-	'no Chrome or Chromium was found: set CHROME_PATH, or put google-chrome or chromium on the PATH';
+export const NO_BROWSER = 'no Chrome or Chromium found; set CHROME_PATH';
 
 export interface CaptureOptions {
 	// how long one screenshot may take before its process group is killed
