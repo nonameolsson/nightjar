@@ -747,8 +747,8 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .tx-prose.md { white-space: normal; }
 .tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: 13.5px; font-weight: 600; margin: 14px 0 4px; }
-.md pre { color: var(--ink); }
-.md pre code { background: none; padding: 0; }
+.tx-detail .md pre { color: var(--ink); }
+.tx-detail .md pre code { background: none; padding: 0; }
 .tx-detail pre { max-height: none; }
 .tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
 .tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
