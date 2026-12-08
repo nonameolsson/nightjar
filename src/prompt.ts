@@ -3,7 +3,7 @@ import type { Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
-import { withoutTakesLine } from './ticket-contract.js';
+import { withoutModelAndTakesLines } from './ticket-contract.js';
 import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 
 // Marks Nightjar's own question comments, so a later run counts the rounds already asked.
@@ -1012,7 +1012,7 @@ ${c.feature.body}
 
 # The Ticket: #${c.ticket.id} ${c.ticket.title}
 
-${withoutTakesLine(c.ticket.body)}
+${withoutModelAndTakesLines(c.ticket.body)}
 
 # The Takes
 

@@ -584,7 +584,8 @@
 								"maxItems": 4,
 								"type": "array",
 								"items": {
-									"type": "string"
+									"type": "string",
+									"pattern": "^(?!\\d+$)[^\\s,]+$"
 								}
 							}
 						]

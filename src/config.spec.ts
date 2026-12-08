@@ -1049,6 +1049,7 @@ describe('workflows', () => {
 		['five models', ['a', 'b', 'c', 'd', 'e']],
 		['a model of two words', ['opus 4', 'sonnet']],
 		['a number as a model', ['opus', '3']],
+		['a comma inside a model', ['opus,sonnet', 'haiku']],
 		['an empty model', ['opus', '']],
 		['a string', 'opus, sonnet'],
 		['a bool', true]

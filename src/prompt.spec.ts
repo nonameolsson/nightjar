@@ -404,16 +404,17 @@ describe('judgePrompt', () => {
 	});
 
 	it('names no Take’s model, in the prompt or in the Ticket it copies', () => {
-		expect(prompt).not.toMatch(/opus/i);
+		expect(prompt).not.toMatch(/opus|sonnet/i);
 		expect(prompt).not.toMatch(/\bOn (sonnet|the default model)/);
 		expect(prompt).not.toContain('the model each ran on');
 		expect(prompt).toContain('## Take 1\n\n0 fix rounds; 3 changed lines.');
 		expect(prompt).toContain('## Take 2\n\n1 fix round; 5 changed lines.');
 	});
 
-	it('leaves the Ticket’s **Takes:** line out of its copy of the Ticket, and keeps the rest', () => {
+	it('leaves the Ticket’s **Model:** and **Takes:** lines out of its copy of the Ticket, and keeps the rest', () => {
 		expect(prompt).not.toContain('**Takes:**');
-		expect(prompt).toContain('**Model:** sonnet\n\n## Acceptance criteria\n\n- [ ] it is shared');
+		expect(prompt).not.toContain('**Model:**');
+		expect(prompt).toContain('## Acceptance criteria\n\n- [ ] it is shared');
 	});
 });
 

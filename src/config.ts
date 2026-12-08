@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
-import { isModelName, MAX_TAKES, MIN_TAKES, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
+import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
 export class ConfigError extends Error {}
@@ -270,7 +270,7 @@ const Workflow = z
 			.union(
 				[
 					z.number().int().min(MIN_TAKES).max(MAX_TAKES),
-					z.array(z.string().refine(isModelName)).min(MIN_TAKES).max(MAX_TAKES)
+					z.array(z.string().regex(MODEL_NAME)).min(MIN_TAKES).max(MAX_TAKES)
 				],
 				{ error: `takes ${WORKFLOW_TAKES_RULE}` }
 			)

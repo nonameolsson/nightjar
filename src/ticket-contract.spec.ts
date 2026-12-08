@@ -6,7 +6,7 @@ import {
 	takesPlan,
 	ticketFaults,
 	ticketLine,
-	withoutTakesLine,
+	withoutModelAndTakesLines,
 	workflowTakes
 } from './ticket-contract.js';
 
@@ -147,12 +147,16 @@ describe('workflowTakes', () => {
 	});
 });
 
-describe('withoutTakesLine', () => {
-	it('drops the Takes line, bold or not, and keeps every other line', () => {
-		expect(withoutTakesLine('**Model:** opus\n**Takes:** opus, sonnet\n\nDo it.')).toBe(
-			'**Model:** opus\n\nDo it.'
+describe('withoutModelAndTakesLines', () => {
+	it('drops the Model and Takes lines, bold or not, and keeps every other line', () => {
+		expect(
+			withoutModelAndTakesLines(
+				'**Effort:** high\n**Model:** opus\n**Takes:** opus, sonnet\n\nDo it.'
+			)
+		).toBe('**Effort:** high\n\nDo it.');
+		expect(withoutModelAndTakesLines('model: opus\ntakes: 3\nDo it. It takes: 3 days')).toBe(
+			'Do it. It takes: 3 days'
 		);
-		expect(withoutTakesLine('takes: 3\nDo it. It takes: 3 days')).toBe('Do it. It takes: 3 days');
 	});
 });
 

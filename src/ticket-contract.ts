@@ -7,6 +7,7 @@ const FENCE = /^\s*(```|~~~)/;
 // the lines the build reads a Ticket's model and effort from (ticketLine), and its Takes
 const SETTING = /^(?:\*\*)?(Model|Effort|Takes):(?:\*\*)?(.*)$/i;
 const TAKES = /^(?:\*\*)?Takes:(?:\*\*)?(.*)$/i;
+const MODEL = /^(?:\*\*)?Model:(?:\*\*)?(.*)$/i;
 // the fewest and the most Takes a Workflow's `takes` or a list of models gives, and the most a count gives
 export const MIN_TAKES = 2;
 export const MAX_TAKES = 4;
@@ -23,8 +24,9 @@ export const WORKFLOW_TAKES_RULE =
 // How many times a Ticket asks to be built: so many Takes on its own model, or one Take on each model named, in order. A count of 1 is one build.
 export type Takes = { readonly count: number } | { readonly models: readonly string[] };
 
-// Whether a word names a model in a list of them: one word, not a number.
-export const isModelName = (m: string) => /^\S+$/.test(m) && !/^\d+$/.test(m);
+// A model's name in a list of models: one word with no comma, and not a number. A Workflow's `takes` gives zod this as a pattern, so the JSON Schema states it too (schema/factory.schema.json).
+export const MODEL_NAME = /^(?!\d+$)[^\s,]+$/;
+export const isModelName = (m: string) => MODEL_NAME.test(m);
 
 // A Ticket's `**Takes:**` line, the first when there are several: null when there is none, a fault when it is out of the contract.
 export function takesOf(body: string): Takes | { readonly fault: string } | null {
@@ -45,11 +47,11 @@ export function takesOf(body: string): Takes | { readonly fault: string } | null
 	return words && models.length >= MIN_TAKES && models.length <= MAX_TAKES ? { models } : fault;
 }
 
-// A Ticket's body without its `**Takes:**` line, as the judge of its Takes reads it: a list of models there would name each Take's model by its place.
-export function withoutTakesLine(body: string): string {
+// A Ticket's body without its `**Model:**` and `**Takes:**` lines, as the judge of its Takes reads it: a Take's model is no reason to pick it (docs/adr/0027), and a list of models there would name each Take's model by its place.
+export function withoutModelAndTakesLines(body: string): string {
 	return body
 		.split('\n')
-		.filter((l) => !TAKES.test(l.trim()))
+		.filter((l) => !MODEL.test(l.trim()) && !TAKES.test(l.trim()))
 		.join('\n');
 }
 

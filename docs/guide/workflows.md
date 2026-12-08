@@ -106,7 +106,8 @@ A Workflow can give its Tickets **Takes**: Nightjar builds each Ticket several t
 - A Ticket's own `**Takes:**` line wins. `**Takes:** 1` builds the Ticket once, so a Ticket can opt out.
 - A Ticket with a `**Model:**` line gets as many Takes as the list has, all on its own model.
 - It is refused on a Workflow with `"output": "note"`, which writes no code.
-- Each Take costs a Ticket's budget, so a Ticket on 3 Takes can spend three times as much.
+
+Each Take has its own budget, and the cost adds up: the README says how much ([README: Workflows](../../README.md#workflows)).
 
 The judge does not see which model built a Take, since a model tends to favour its own work. The draft pull request's `## Takes` section does name each Take's model, and says when the Takes came from the Workflow. How a Take is built and judged is in [the Ticket contract](../ticket-contract.md).
 
