@@ -4899,10 +4899,10 @@ describe('nightjar ui Session page', () => {
 		expect(edit).toContain('<p class="meta">src/x.ts</p><h3>Change</h3>');
 		expect(edit).toContain(
 			'<pre class="tx-diff">' +
-				'<span class="tx-remove">- const a = &#60;1&#62;;</span>' +
-				'<span class="tx-remove">- const t = &#34;old&#34;;</span>' +
-				'<span class="tx-add">+ const a = &#60;2&#62;;</span>' +
-				'<span class="tx-add">+ const t = &#34;[secret hidden: a GitHub token]&#34;;</span></pre>'
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">1</span>&#62;;</span>' +
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;old&#34;</span>;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">2</span>&#62;;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;[secret hidden: a GitHub token]&#34;</span>;</span></pre>'
 		);
 		expect(edit).toContain('<h3>Result</h3><pre>ok</pre>');
 		// the diff stands for the input, which the pane no longer prints

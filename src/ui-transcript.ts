@@ -226,7 +226,7 @@ const DIFF_SIGN = { add: '+ ', remove: '- ', same: '  ' } as const;
 function diffPre(diff: CallDiff): Html {
 	if (diff.lines.length === 0) return html`<p class="empty">An empty file.</p>`;
 	return html`<pre class="tx-diff">${diff.lines.map(
-		(l) => html`<span class="tx-${l.op}">${DIFF_SIGN[l.op]}${escape(l.text)}</span>`
+		(l) => html`<span class="tx-${l.op}">${DIFF_SIGN[l.op]}${highlight(l.text)}</span>`
 	)}</pre>`;
 }
 
