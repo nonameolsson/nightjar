@@ -1235,6 +1235,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.headline { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; grid-template-columns: none; }
 }
 @media (pointer: coarse) {
+	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
+	dialog.case-file-copy div { gap: 16px; }
 	th button, #views a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-follow button, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	#views a, .chips button { padding-inline: 14px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
