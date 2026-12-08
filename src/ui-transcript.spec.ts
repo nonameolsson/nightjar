@@ -69,6 +69,69 @@ describe('transcriptView', () => {
 		expect(detailOf(page, 1)).toContain('<h3>Output</h3><p class="empty">Nothing came back.</p>');
 	});
 
+	describe('highlighting', () => {
+		const command = (cmd: string, out: string) => [
+			assistant([tool('a', 'Bash', { command: cmd })]),
+			user([result('a', out)])
+		];
+
+		it("highlights a Bash Tool call's command line in the pane, and leaves its output plain", () => {
+			const page = drawn(command('git commit -m "x" # now', 'say "hi" # 3 if'));
+			expect(detailOf(page, 1)).toContain(
+				'<pre class="tx-term">$ git commit -m <span class="tk-string">&#34;x&#34;</span> <span class="tk-comment"># now</span></pre>'
+			);
+			expect(detailOf(page, 1)).toContain('<pre class="tx-term">say &#34;hi&#34; # 3 if</pre>');
+		});
+
+		it('escapes a command line it highlights', () => {
+			const page = drawn(command('echo "<script>" && true', ''));
+			expect(detailOf(page, 1)).toContain(
+				'<span class="tk-string">&#34;&#60;script&#62;&#34;</span>'
+			);
+			expect(detailOf(page, 1)).not.toContain('<script>');
+		});
+
+		it("highlights a Read's result in the pane, with each line's number left plain", () => {
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'src/a.ts' })]),
+				user([result('a', '     1→const a = "x"; // <b>\n     2→return 42\n     3→')])
+			]);
+			expect(detailOf(page, 1)).toContain(
+				'<h3>Result</h3><pre class="tx-code">     1→<span class="tk-keyword">const</span> a = <span class="tk-string">&#34;x&#34;</span>; <span class="tk-comment">// &#60;b&#62;</span>\n' +
+					'     2→<span class="tk-keyword">return</span> <span class="tk-number">42</span>\n' +
+					'     3→</pre>'
+			);
+		});
+
+		it("highlights a Read's result with no line numbers too", () => {
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'a.txt' })]),
+				user([result('a', 'let n = 7')])
+			]);
+			expect(detailOf(page, 1)).toContain(
+				'<pre class="tx-code"><span class="tk-keyword">let</span> n = <span class="tk-number">7</span></pre>'
+			);
+		});
+
+		it('does not highlight the timeline', () => {
+			const page = drawn([
+				...command('echo "a" # b', 'ok'),
+				assistant([tool('b', 'Read', { file_path: 'src/const.ts' })]),
+				user([result('b', 'const a = 1')])
+			]);
+			const timeline = page.split('<section id="tx-pane"')[0] ?? '';
+			expect(timeline).not.toContain('tk-');
+		});
+
+		it("leaves another tool's result plain", () => {
+			const page = drawn([
+				assistant([tool('a', 'Grep', { pattern: 'x' })]),
+				user([result('a', 'const a = "x"')])
+			]);
+			expect(detailOf(page, 1)).not.toContain('tk-');
+		});
+	});
+
 	it('gives a duration and tokens on the line only where the transcript has them', () => {
 		const page = drawn([
 			assistant([tool('a', 'Grep', { pattern: 'x' })], {

@@ -19,6 +19,10 @@ colors:
     purple: "#9065b0"
     gray: "#787774"
     on-fill: "#ffffff"
+    code-keyword: "#1f1e1b"
+    code-string: "#54534e"
+    code-number: "#54534e"
+    code-comment: "#6b6a64"
     scrim: "rgba(15, 15, 15, 0.25)"
   dark:
     bg: "#191919"
@@ -37,6 +41,10 @@ colors:
     purple: "#9d68d3"
     gray: "#9b9b9b"
     on-fill: "#191919"
+    code-keyword: "#ececea"
+    code-string: "#bcbcba"
+    code-number: "#bcbcba"
+    code-comment: "#9a9a98"
     scrim: "rgba(0, 0, 0, 0.5)"
 typography:
   title:
@@ -148,6 +156,7 @@ Rules:
 - The Standing Owns Its Region Rule. A Standing's hue washes the whole region it holds: a Mat's field, its cards' edges, its count, a Table row, a map box.
 - The Both Schemes Rule. Every text and state mark meets WCAG AA contrast in the light scheme and in the dark one.
 - The Mono Means Code Rule. Monospace marks what is typed or logged: a Signal's name, a command, a Tool call, a Transcript.
+- The Code In Greys Rule. Code on the Session page is told apart by ink strength, weight and italic, never by a hue: a keyword is the strongest ink in semibold, a string and a number a second ink step (a number in medium weight), a comment the muted ink in italic. One highlighter serves every language and picks none from a file extension; the tokens are `code-keyword`, `code-string`, `code-number` and `code-comment`, each meeting AA in both schemes. Only code is highlighted (a command line, a file's contents), never a program's output or the timeline.
 - The Flat Page Rule. A card, a Mat, a row, a box and a fold sit on the page with a Hairline and no shadow.
 Elevation:
 - Drawer: --shadow-pop

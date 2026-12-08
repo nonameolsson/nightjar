@@ -4011,8 +4011,8 @@ describe('nightjar ui Session page', () => {
 		expect(words).toContain(
 			'<div class="tx-prose" dir="auto">Reading &#60;the&#62; spec\nand the module.</div>'
 		);
-		// a result whole, not cut to 2,000 characters
-		expect(detailOf(page, 1)).toContain(`<pre>${long}</pre>`);
+		// a result whole, not cut to 2,000 characters (a Read's result is code, so its pre is a tx-code)
+		expect(detailOf(page, 1)).toContain(`<pre class="tx-code">${long}</pre>`);
 		// a command as a terminal log, and that it failed
 		expect(detailOf(page, 2)).toContain('<pre class="tx-term">$ npm run build</pre>');
 		expect(detailOf(page, 2)).toContain('<pre class="tx-term">tsc: 1 error</pre>');
@@ -6549,6 +6549,35 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		expect(found.logbook).toContain('<span class="label">Building now</span>');
 	});
 
+	const CODE_TOKENS = ['code-keyword', 'code-string', 'code-number', 'code-comment'];
+
+	it('tells code tokens apart by ink strength, weight and italic: each is a grey token in both schemes, with no new hue', () => {
+		const { found } = pages();
+		const style = styleOf(found.logbook);
+		for (const scheme of ['light', 'dark']) {
+			const line = style.split('\n').find((l) => l.startsWith(`:root { color-scheme: ${scheme};`));
+			for (const name of CODE_TOKENS) {
+				const hex = new RegExp(`--${name}: #([0-9a-f]{6});`, 'i').exec(line ?? '')?.[1];
+				expect(hex, `${name} in ${scheme}`).toBeDefined();
+				// a grey of the page's warm ramp: its channels sit within a few steps of each other
+				const channels = [0, 2, 4].map((i) => parseInt((hex ?? '').slice(i, i + 2), 16));
+				expect(
+					Math.max(...channels) - Math.min(...channels),
+					`${name} in ${scheme}`
+				).toBeLessThanOrEqual(8);
+			}
+		}
+		// each kind looks different, and takes its colour only from its token
+		const looks = ['keyword', 'string', 'number', 'comment'].map((kind) =>
+			rule(style, `.tk-${kind}`)
+		);
+		looks.forEach((look, i) => {
+			expect(look).toContain(`var(--${CODE_TOKENS[i]})`);
+			expect(look).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+		});
+		expect(new Set(looks).size).toBe(4);
+	});
+
 	it('meets WCAG AA contrast for text and marks in the light and the dark scheme', () => {
 		const { found } = pages();
 		const style = styleOf(found.logbook);
@@ -6577,6 +6606,10 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 				expect(ratio(t[ink], t.bg), ink).toBeGreaterThanOrEqual(4.5);
 			for (const ink of ['ink', 'muted'])
 				expect(ratio(t[ink], t['surface-2']), ink).toBeGreaterThanOrEqual(4.5);
+			for (const code of CODE_TOKENS) {
+				expect(ratio(t[code], t.bg), code).toBeGreaterThanOrEqual(4.5);
+				expect(ratio(t[code], t['surface-2']), code).toBeGreaterThanOrEqual(4.5);
+			}
 			for (const mark of ['gray', 'blue', 'ask'])
 				expect(ratio(t[mark], t.bg), mark).toBeGreaterThanOrEqual(3);
 			expect(ratio(t['on-fill'], t.ask), 'the hand-over mark').toBeGreaterThanOrEqual(3);

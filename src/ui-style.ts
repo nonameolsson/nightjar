@@ -4,9 +4,9 @@
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 export const STYLE = `
-:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --code-keyword: #1f1e1b; --code-string: #54534e; --code-number: #54534e; --code-comment: #6b6a64;--tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-:root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
+:root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --code-keyword: #ececea; --code-string: #bcbcba; --code-number: #bcbcba; --code-comment: #9a9a98;--tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
 :root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
 * { box-sizing: border-box; }
@@ -745,7 +745,11 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-copied { color: var(--muted); font-size: 12px; }
 .tx-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
 .tx-detail pre { max-height: none; }
-.tx-detail pre.tx-term { color: var(--ink); }
+.tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
+.tk-keyword { color: var(--code-keyword); font-weight: 600; }
+.tk-string { color: var(--code-string); }
+.tk-number { color: var(--code-number); font-weight: 500; }
+.tk-comment { color: var(--code-comment); font-style: italic; }
 .tx-detail pre.tx-diff { color: var(--ink); padding: 8px 0; }
 .tx-diff span { display: block; padding: 0 10px; white-space: pre-wrap; }
 .tx-diff .tx-add { background: var(--accent-bg); }

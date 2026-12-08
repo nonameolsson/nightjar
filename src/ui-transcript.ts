@@ -1,6 +1,7 @@
 // The Session page's Transcript: a timeline of its Passages, split at each resume, each Passage the Coding agent's words then a line per Tool call; and the words or the Tool call selected, whole, in a pane beside it (under it on a narrow page).
 import type { SessionView } from './logbook-reader.js';
 import { browserScript } from './browser-script.js';
+import { highlight } from './highlight.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import {
 	callField as field,
@@ -237,6 +238,22 @@ function diffBody(call: ToolCall, diff: readonly CallDiff[]): Html {
 	return html`${call.target === '' ? '' : html`<p class="meta">${escape(call.target)}</p>`}${changes}`;
 }
 
+// A line of a Read's result as Claude Code numbers it: spaces, the line number, then an arrow or a tab before the file's own line.
+const NUMBERED = /^(\s*\d+[→\t])([\s\S]*)$/;
+
+// A Read's result highlighted line by line, each line's number left plain so it is not taken for a number in the code.
+function readCode(text: string): Html {
+	return joinHtml(
+		text.split('\n').map((line) => {
+			const numbered = NUMBERED.exec(line);
+			return numbered === null
+				? highlight(line)
+				: html`${escape(numbered[1] ?? '')}${highlight(numbered[2] ?? '')}`;
+		}),
+		html`\n`
+	);
+}
+
 // What a Tool call holds, whole, as its kind reads best: an edit or a write as its change, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
 function callBody(call: ToolCall): Html {
 	const result = (log: boolean) =>
@@ -248,8 +265,11 @@ function callBody(call: ToolCall): Html {
 	if (call.kind === 'command' || call.kind === 'check') {
 		const command = field(call, 'command') ?? '';
 		const description = field(call, 'description');
-		return html`${description === null ? '' : html`<p class="meta">${escape(description)}</p>`}${section(html`Command`, html`<pre class="tx-term">$ ${escape(command)}</pre>`)}${section(html`Output`, result(true))}`;
+		// the command line is code; what the program printed is not, so the output stays plain
+		return html`${description === null ? '' : html`<p class="meta">${escape(description)}</p>`}${section(html`Command`, html`<pre class="tx-term">$ ${highlight(command)}</pre>`)}${section(html`Output`, result(true))}`;
 	}
+	if (call.tool === 'Read')
+		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : html`<pre class="tx-code">${readCode(call.result)}</pre>`)}`;
 	if (call.kind === 'subagent') {
 		const prompt = field(call, 'prompt');
 		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : prose(prompt))}${section(html`Answer`, call.result === '' ? nothing : prose(call.result))}`;
