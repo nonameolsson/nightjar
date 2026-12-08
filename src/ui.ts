@@ -2958,11 +2958,14 @@ function shell(
 		events = null,
 		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
 		scripts = events === null ? [] : [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT],
-		pages = ''
+		pages = '',
+		actions = ''
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
 		pages?: Html | '';
+		// what the page does for the person, apart from the links that move between pages
+		actions?: Html | '';
 	} = {}
 ): Html {
 	return html`<!doctype html>
@@ -2976,7 +2979,7 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${elsewhere(links)}</div>
+<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${actions === '' ? '' : html`<div role="group" aria-label="Case file">${actions}</div>`}${elsewhere(links)}</div>
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
 ${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
@@ -3610,7 +3613,7 @@ export function logbookPage(
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		{ events, pages: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
+		{ events, actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
 	);
 }
 
@@ -3622,7 +3625,7 @@ const caseFileHref = (feature: string, repo?: string) =>
 
 // The "Copy Case file" button, in the bar so a live page never redraws it, and the line beside it that says the copy happened (read out as it changes).
 const caseFileButton = (href: string) =>
-	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint" role="status"></span>`;
+	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {

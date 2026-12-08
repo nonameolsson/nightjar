@@ -38,10 +38,11 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held b { font-weight: 600; }
 .held button.copy { background: var(--bg); }
 .held button.copy:hover { background: var(--surface-2); }
-button.copy:disabled { cursor: progress; opacity: 0.7; }
+button.copy[aria-busy="true"] { cursor: progress; opacity: 0.7; }
 dialog.case-file-copy { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); max-width: min(48rem, 92vw); padding: 12px 14px; width: 100%; }
+dialog.case-file-copy h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
 dialog.case-file-copy p { margin: 0 0 8px; }
-dialog.case-file-copy textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; color: var(--ink); font: 12px/1.5 var(--mono); height: 50vh; width: 100%; }
+dialog.case-file-copy textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; color: var(--ink); font: 12px/1.5 var(--mono); height: 50vh; resize: none; width: 100%; }
 dialog.case-file-copy div { align-items: center; display: flex; gap: 12px; margin-top: 8px; }
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
 #cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
@@ -507,6 +508,10 @@ button.why[aria-expanded="true"] span { color: var(--ink); }
 .help li { padding: 2px 0; }
 code { background: var(--surface-3); border-radius: 4px; font: 12px var(--mono); padding: 1px 4px; }
 .hint { color: var(--muted); display: block; font-size: 12px; margin-top: 2px; }
+.bar [role="group"] { align-items: center; display: flex; gap: 6px; }
+.bar [role="group"] button.copy { margin-left: 0; }
+.hint.fail { color: var(--fault); }
+.hint.fail::before { background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); border: 1.5px solid currentColor; border-radius: 50%; content: ''; display: inline-block; height: 9px; margin-right: 6px; vertical-align: -1px; width: 9px; }
 button.copy { background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); cursor: pointer; font: inherit; font-size: 12px; margin-left: 4px; min-height: 24px; padding: 1px 8px; }
 button.copy:hover { background: var(--surface-2); }
 button.open { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; min-height: 24px; padding: 0; text-align: left; }
@@ -1240,6 +1245,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.lost .items a.open { position: relative; }
 	.lost .items a.open::after { content: ""; inset-block: 0; left: 50%; min-width: 44px; position: absolute; transform: translateX(-50%); width: 100%; }
 	.tab { min-height: 44px; }
+	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
+	dialog.case-file-copy div { gap: 16px; }
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
