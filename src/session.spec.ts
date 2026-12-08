@@ -2,6 +2,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { defined } from './fakes/defined.js';
+import { fromPartial } from '@total-typescript/shoehorn';
+import { z } from 'zod';
 import { buildCost } from './build-cost.js';
 import { memorySpend } from './fakes/spend.js';
 import {
@@ -156,7 +159,9 @@ describe('settle', () => {
 			subtype: 'success',
 			result: `Invalid API key sk-ant-api03-${'a'.repeat(40)} with Authorization: Bearer abcdefghijklmnop ${'x'.repeat(300)}`
 		});
-		const why = (settle(said, false) as { why: string }).why;
+		const settled = defined(settle(said, false), 'settled');
+		if (!('why' in settled)) throw new Error(`settled without a why: ${settled.kind}`);
+		const why = settled.why;
 		expect(why).toMatch(
 			/^it ended with an error: Invalid API key \[hidden\] with Authorization: Bearer \[hidden\] x+…$/
 		);
@@ -662,7 +667,7 @@ describe('runSession', () => {
 		const lines = readFileSync(log, 'utf8')
 			.trim()
 			.split('\n')
-			.map((l) => JSON.parse(l) as { type: string });
+			.map((l) => z.looseObject({ type: z.string() }).parse(JSON.parse(l)));
 		expect(lines.map((l) => l.type)).toEqual([
 			'nightjar',
 			'system',
@@ -937,7 +942,7 @@ describe('sessionExists', () => {
 
 describe('heldSession', () => {
 	const morning = new Date(2026, 9, 30, 8);
-	const req = { budgetUsd: 10, sessionId: 's-2' } as SessionRequest;
+	const req = fromPartial<SessionRequest>({ budgetUsd: 10, sessionId: 's-2' });
 
 	const spent = (spend: ReturnType<typeof memorySpend>, costUsd: number) =>
 		spend.record({

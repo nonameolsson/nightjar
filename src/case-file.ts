@@ -32,7 +32,7 @@ import type { Entry } from './spend.js';
 import { pidAlive, readFactory } from './status-reader.js';
 import { buildsOf, readStatus, statusPath, type Building } from './status.js';
 import { readStatusNote, type NoteState } from './status-note.js';
-import { lastRunOf, reasonOf, strandedOf, type LoggedRun } from './stranded.js';
+import { reasonOf, strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
 import type { Comment, ItemId } from './tracker.js';
 import { BUILD_STATE_WORDS, KIND_WORDS } from './ui-fleet.js';
 import { linksFor } from './ui-links.js';
@@ -354,6 +354,7 @@ export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null>
 	const entries = fileLogbook(root).read(feature) ?? [];
 	const last = lastRunOf(entries);
 	const pid = last?.pid ?? status?.pid ?? null;
+	const unended = unendedBuildOf(entries);
 	const home = env.HOME ?? homedir();
 	const started = entries.findLast((e) => e.kind === 'buildStarted');
 	const branchName =
@@ -382,8 +383,8 @@ export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null>
 			held: pid !== null && alive(pid),
 			reason: last === null ? null : reasonOf(last.entries),
 			stranded: strandedVerdict({
-				last,
-				pid,
+				unended,
+				pid: unended?.pid ?? status?.pid ?? null,
 				alive,
 				pushed: git.worktree.pushed,
 				tracker: remote.tracker,
@@ -402,17 +403,42 @@ export async function gatherCaseFile(o: CaseFileReads): Promise<CaseFile | null>
 	};
 }
 
+// The Feature's own working Signal on, and what lets it go: off, a write owed, or a later run taking it in. A Ticket's is logged with its id.
+const tookIt = (e: LogbookEntry) =>
+	e.kind === 'signal' && e.signal === 'working' && e.on && e.ticket === undefined;
+const letsGo = (e: LogbookEntry) =>
+	(e.kind === 'signal' && e.signal === 'working' && !e.on && e.ticket === undefined) ||
+	e.kind === 'owed' ||
+	e.kind === 'stranded';
+
+// The last run on this machine that put working on the Feature, from that Signal to the entry that let it go, for `Where it stands`; null when none did.
+function lastRunOf(entries: readonly LogbookEntry[]) {
+	const start = entries.findLastIndex(tookIt);
+	const took = entries[start];
+	if (took?.kind !== 'signal') return null;
+	// the run's own entries begin after the run before it let go, so its buildStarted, logged before working, is among them
+	const from = entries.slice(0, start).findLastIndex(letsGo) + 1;
+	const after = entries.slice(start + 1).findIndex(letsGo);
+	const end = after < 0 ? null : (entries[start + 1 + after] ?? null);
+	return {
+		startedAt: took.at,
+		endedAt: end?.at ?? null,
+		entries: entries.slice(from, end === null ? undefined : start + 2 + after),
+		pid: took.pid ?? null
+	};
+}
+
 // The Stranded Feature judgment (`strandedOf`) with the Tracker's view the reads gave; `unread` when that view is missing a part the judgment needs.
 function strandedVerdict(o: {
-	readonly last: LoggedRun | null;
+	readonly unended: UnendedBuild | null;
 	readonly pid: number | null;
 	readonly alive: (pid: number) => boolean;
 	readonly pushed: boolean;
 	readonly tracker: Read<TrackerFacts>;
 	readonly at: string;
 }): Stands['stranded'] {
-	const { last, pid, alive, tracker } = o;
-	if (last === null || last.endedAt !== null) return { kind: 'no' };
+	const { unended, pid, alive, tracker } = o;
+	if (unended === null) return { kind: 'no' };
 	if (pid !== null && alive(pid)) return { kind: 'no' };
 	if (tracker.kind !== 'read' || tracker.value.standing.kind !== 'read') return { kind: 'unread' };
 	const { signals } = tracker.value.standing.value;
@@ -426,7 +452,7 @@ function strandedVerdict(o: {
 		}
 	}
 	const found = strandedOf({
-		lastRun: { ...last, pid, pushed: o.pushed },
+		lastBuild: { ...unended, pid, pushed: o.pushed },
 		alive,
 		tracker: { signals, note }
 	});

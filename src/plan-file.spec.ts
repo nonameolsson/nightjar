@@ -96,14 +96,23 @@ describe('writing a plan', () => {
 describe("the ledger's words for a plan's Session", () => {
 	const ran = { sessionId: 's-1', costUsd: 1 };
 	it.each([
-		[{ kind: 'proposed', summary: 's', featureFile: FILE }, { outcome: 'proposed' }],
-		[{ kind: 'nothing', summary: 's' }, { outcome: 'nothing to propose' }],
+		[
+			{ kind: 'proposed', summary: 's', featureFile: FILE },
+			{ outcome: 'proposed', end: 'done' }
+		],
+		[
+			{ kind: 'nothing', summary: 's' },
+			{ outcome: 'nothing to propose', end: 'done' }
+		],
 		[
 			{ kind: 'failed', why: 'it reached its budget', failure: 'budget' },
-			{ outcome: 'failed: it reached its budget', failure: 'budget' }
+			{ outcome: 'failed: it reached its budget', end: 'failed', failure: 'budget' }
 		],
-		[{ kind: 'paused', why: 'the daily limit' }, { outcome: 'paused: the daily limit' }],
-		[{ kind: 'aborted' }, { outcome: 'stopped by a person' }]
+		[
+			{ kind: 'paused', why: 'the daily limit' },
+			{ outcome: 'paused: the daily limit', end: 'paused' }
+		],
+		[{ kind: 'aborted' }, { outcome: 'stopped by a person', end: 'stopped' }]
 	] as const)('%o', (got, words) => {
 		expect(planLedgerLine({ ...ran, ...got })).toEqual(words);
 	});

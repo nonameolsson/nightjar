@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { sourceMarker } from '../template.js';
 import { canCreate, type SourcedFeature, type Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 const ANN = 'ann';
@@ -22,8 +22,8 @@ function sourcesCase(
 			const subject = await harness({ person: ANN, trusted: [ANN], items });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.featuresFrom !== undefined, 'the Tracker has featuresFrom');
-				await check({ ...subject, tracker: tracker as Finding['tracker'] });
+				assert.ok(has(tracker, 'featuresFrom'), 'the Tracker has featuresFrom');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}

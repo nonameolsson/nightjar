@@ -57,6 +57,31 @@ The defaults for every Session:
 
 A Ticket can override them with its own `**Model:**` and `**Effort:**` lines. For a one-off, `nightjar --watch --model opus` overrides both.
 
+### `limits`: how much a Ticket may spend
+
+A Ticket's build, with its fix rounds, may spend $15 and run 60 minutes, and a red check gets 3 fix rounds. A Ticket that stops on "the money cap" is too big for that, or your repo's check is costly to fix. Split the Ticket, or raise the cap:
+
+```json
+"limits": { "ticketUsd": 25, "fixRounds": 4 }
+```
+
+`limits` also sets the minutes (`ticketMinutes`), the question rounds (`questionRounds`), the Quick rounds (`quickRounds`) and the Feedback rounds on one pull request (`feedbackRounds`); `review.usd` and `review.minutes` cap the review. Your own `dailyUsd` still caps the day. Every limit, its default and its key: [README: Limits](../../README.md#limits).
+
+### `branchPrefix`: name Nightjar's branches
+
+Each Feature is built on a branch starting with `factory/`. To match your branch rules:
+
+```json
+"branchPrefix": "nightjar/"
+```
+
+New Features use it. Drafts already open on `factory/` branches keep going there, so nothing is orphaned.
+
+### Slow CI or a slow dev server
+
+- Publish counts a draft with no Pull checks as green 10 minutes after it opened. If your CI registers its checks later, write `"publish": { "enabled": true, "noChecksMinutes": 20 }` instead of `"publish": true`.
+- A Workflow's `serve` command gets 60 seconds to answer on its port. Raise it with `"serveReadySeconds": 180`.
+
 ### `signals`: rename the labels
 
 If your repo already uses other label names, map them:
@@ -95,6 +120,8 @@ What is yours rather than the repo's lives in `~/.config/nightjar/config.json`. 
 | `parallel`    | `1`     | How many Features one run builds at once, from 1 to 8.               |
 | `pollSeconds` | `120`   | How often `--watch` looks for new work when idle. Give the Go in `nightjar ui` starts the Build at once. |
 | `assignee`    | you     | Whose Features to build, if not the signed-in person's.              |
+| `pauseMinutes` | `30`  | How long a paused run waits to look again when the limit gave no reset time. |
+| `backoffSeconds` | `60` | The first wait after a Rate limit with no reset time; it doubles up to `pauseMinutes`. |
 
 ## Everything else
 

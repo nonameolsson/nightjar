@@ -60,18 +60,22 @@ const iso = (value: unknown): string | null =>
 // A Pause read from a file; null for anything that is not one, a file edited by hand never a fault.
 function parse(value: unknown): LoginPause | null {
 	if (typeof value !== 'object' || value === null) return null;
-	const v = value as Record<string, unknown>;
-	const until = iso(v.until);
-	if (!isLimit(v.limit) || until === null) return null;
+	const v: ReadonlyMap<string, unknown> = new Map(Object.entries(value));
+	const limit = v.get('limit');
+	const window = v.get('window');
+	const fill = v.get('fill');
+	const reserve = v.get('reserve');
+	const until = iso(v.get('until'));
+	if (!isLimit(limit) || until === null) return null;
 	return {
-		limit: v.limit,
-		window: v.window === 'fiveHour' || v.window === 'weekly' ? v.window : null,
-		fill: typeof v.fill === 'number' ? v.fill : null,
-		...(typeof v.reserve === 'number' ? { reserve: v.reserve } : {}),
-		...(v.overageUsedUp === true ? { overageUsedUp: true } : {}),
-		reset: iso(v.reset),
+		limit,
+		window: window === 'fiveHour' || window === 'weekly' ? window : null,
+		fill: typeof fill === 'number' ? fill : null,
+		...(typeof reserve === 'number' ? { reserve } : {}),
+		...(v.get('overageUsedUp') === true ? { overageUsedUp: true } : {}),
+		reset: iso(v.get('reset')),
 		until,
-		at: iso(v.at) ?? until
+		at: iso(v.get('at')) ?? until
 	};
 }
 

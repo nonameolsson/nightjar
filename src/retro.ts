@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
-import { LIMITS } from './build.js';
+import { LIMITS, limitsOf, type Limits } from './build.js';
 import type { Ready } from './checks.js';
 import { logsPath, type CodingAgent } from './coding-agent.js';
 import { fileSpend, ledgerPath } from './ledger.js';
@@ -20,11 +20,9 @@ import {
 import type { RetroFailure } from './prompt.js';
 import { say } from './say.js';
 import { renderSession } from './session-render.js';
-import { onNoFeature, type Entry, type Spend } from './spend.js';
+import { onNoFeature, sessionEndOf, type Entry, type Spend } from './spend.js';
 
-// One Session, capped at the review's limits.
-export const RETRO_USD = LIMITS.reviewUsd;
-export const RETRO_MINUTES = LIMITS.reviewMinutes;
+// One Session, capped at the review's limits: factory.json's review.usd and review.minutes, else their defaults.
 export const RETRO_DAYS = MEASURE_DAYS;
 
 // The most failed Sessions the prompt lists, the latest; the Session finds the others in the ledger.
@@ -38,9 +36,9 @@ const DAY_MS = 86_400_000;
 // A Session that failed, or handed its work back to a person: it asked questions, gave up or reported itself blocked.
 // A pause and a person's stop are neither, and a Retro never reads another Retro, nor a Survey.
 export function isFailure(e: Entry): boolean {
-	if (onNoFeature(e.step) || e.outcome.includes('stopped by a person')) return false;
-	if (e.failure !== undefined) return true;
-	return /\bfailed\b|\bgave up\b|\bblocked\b|^questions\b/.test(e.outcome);
+	if (onNoFeature(e.step)) return false;
+	const end = sessionEndOf(e);
+	return end === 'failed' || end === 'gaveUp' || end === 'questions';
 }
 
 // The failed and handed-back Sessions of the RETRO_DAYS up to `now`, oldest first.
@@ -89,6 +87,8 @@ export interface RetroDeps extends PlanDeps {
 	// the ledger: what the Retro reads, where its Session's cost is recorded, and the day's spend
 	readonly spend: Spend;
 	readonly dailyUsd: number;
+	// the review's caps, which the Retro's Session runs on; LIMITS' when left out
+	readonly limits?: Pick<Limits, 'reviewUsd' | 'reviewMinutes'>;
 	readonly now: () => Date;
 	readonly newId: () => string;
 }
@@ -115,10 +115,11 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		);
 		return 1;
 	}
-	const budgetUsd = Math.min(RETRO_USD, left.usd);
+	const { reviewUsd, reviewMinutes } = d.limits ?? LIMITS;
+	const budgetUsd = Math.min(reviewUsd, left.usd);
 	const listed = failed.slice(-MAX_FAILURES);
 	d.say(
-		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(RETRO_MINUTES)} minutes`
+		`reading ${String(failed.length)} failed or handed-back Sessions of the last ${String(RETRO_DAYS)} days in one read-only Session, at most $${budgetUsd.toFixed(2)} and ${String(reviewMinutes)} minutes`
 	);
 	const sessionId = d.newId();
 	const got = await d.agent.retro({
@@ -126,7 +127,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 		sessionId,
 		folder: d.root,
 		budgetUsd,
-		minutes: RETRO_MINUTES,
+		minutes: reviewMinutes,
 		days: RETRO_DAYS,
 		failures: listed.map((e) => failureOf(d.root, e)),
 		more: failed.length - listed.length
@@ -161,7 +162,7 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 
 // The command, after the machine's checks a build runs: one Session on the run's login, model and effort, stopped by Ctrl-C.
 export async function runRetroCommand(args: Args, ready: Ready): Promise<number> {
-	const { root, adapters } = ready;
+	const { root, adapters, config } = ready;
 	const error = (line: string) => console.error(`nightjar: ${line}`);
 	const create = planCreate(args, ready);
 	if (typeof create === 'string') {
@@ -172,6 +173,7 @@ export async function runRetroCommand(args: Args, ready: Ready): Promise<number>
 		runRetro({
 			root,
 			repo: adapters.repo,
+			limits: limitsOf(config),
 			agent,
 			spend: fileSpend(ledgerPath(root)),
 			dailyUsd: ready.person.dailyUsd,

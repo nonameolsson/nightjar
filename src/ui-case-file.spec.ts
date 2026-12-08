@@ -258,7 +258,9 @@ describe("a Feature's page: the Copy Case file button", () => {
 
 		expect(page.status).toBe(200);
 		expect(buttonOf(page.text)).toBe('/features/1/case-file.md');
-		expect(page.text).toContain('Copy Case file</button><span class="hint" role="status"></span>');
+		expect(page.text).toContain(
+			'Copy Case file</button><span class="hint sr" role="status"></span>'
+		);
 	});
 
 	it('carries the repo of a Feature that builds in another repo, so the copy is that repo’s Case file', () => {
@@ -296,5 +298,7 @@ describe("a Feature's page: the Copy Case file button", () => {
 		for (const code of scripts) expect(() => new Script(code)).not.toThrow();
 		expect(scripts.join('\n')).toContain('button[data-case-file]');
 		expect(scripts.join('\n')).toContain('dataset.caseFile');
+		expect(scripts.join('\n')).toContain('Copying…');
+		expect(scripts.join('\n')).toContain('case-file-copy');
 	});
 });

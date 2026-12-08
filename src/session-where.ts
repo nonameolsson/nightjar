@@ -95,7 +95,9 @@ function modelOfTranscript(lines: readonly string[]): string | null {
 		try {
 			const line: unknown = JSON.parse(text);
 			if (typeof line !== 'object' || line === null) continue;
-			const { type, subtype, model } = line as Record<string, unknown>;
+			const field = (key: string): unknown => (key in line ? Reflect.get(line, key) : undefined);
+			const model = field('model');
+			const [type, subtype] = [field('type'), field('subtype')];
 			if (type === 'system' && subtype === 'init' && typeof model === 'string' && model !== '')
 				return model;
 		} catch {

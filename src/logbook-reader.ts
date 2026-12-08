@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
 import { ledgerPath, readEntries } from './ledger.js';
-import { fileLogbook, logbookFolder, type LogbookEntry } from './logbook.js';
+import { fileLogbook, logbookFolder, readLogbookCounted, type LogbookEntry } from './logbook.js';
 import { REVIEW_AXES, type ReviewAxis } from './prompt.js';
 import { renderSession, type SessionLine } from './session-render.js';
 import { onNoFeature, type Entry } from './spend.js';
@@ -74,6 +74,8 @@ export interface LogbookView {
 	readonly recorded: boolean;
 	// the Sessions and the decisions, in the order they happened
 	readonly items: readonly LogbookItem[];
+	// how many lines of the Logbook file could not be read; absent when none
+	readonly unreadable?: number;
 }
 
 const sessionOf = (root: string, e: Entry): LoggedSession => ({
@@ -249,14 +251,15 @@ export function readSession(root: string, id: string): SessionView | null {
 
 // A Feature's Logbook, read from the repo root's .factory/ and nothing else.
 export function readLogbook(root: string, feature: ItemId): LogbookView {
-	const decisions = fileLogbook(root).read(feature);
+	const read = readLogbookCounted(root, feature);
 	const sessions = readEntries(ledgerPath(root))
 		.filter((e) => e.feature === feature)
 		.map((e) => sessionOf(root, e));
 	return {
 		feature,
-		recorded: decisions !== null,
-		items: groupReviews(merge(decisions ?? [], sessions))
+		recorded: read !== null,
+		items: groupReviews(merge(read?.entries ?? [], sessions)),
+		...(read !== null && read.unreadable > 0 ? { unreadable: read.unreadable } : {})
 	};
 }
 

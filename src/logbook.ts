@@ -54,6 +54,24 @@ const OwedNote = z.object({
 	session: z.string().nullable()
 });
 
+// Where a fault happened, as structure: a `FaultPlace` (src/fault.ts) as is, so a reader never has to take it from the fault's sentence.
+const FaultWhere = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('setup') }),
+	z.object({ kind: z.literal('preflight') }),
+	z.object({ kind: z.literal('ticket'), ticket: z.string() }),
+	z.object({
+		kind: z.literal('step'),
+		workflow: z.string().nullable(),
+		ticket: z.string().nullable()
+	}),
+	z.object({ kind: z.literal('review') }),
+	z.object({ kind: z.literal('reviewRound'), round: z.number() }),
+	z.object({ kind: z.literal('feedback') }),
+	z.object({ kind: z.literal('pull') }),
+	z.object({ kind: z.literal('pullFix'), round: z.number().nullable() }),
+	z.object({ kind: z.literal('conflictFix'), round: z.number().nullable() })
+]);
+
 // What Nightjar decided, by kind; each kind's own fields beside it.
 const DecisionSchema = z.discriminatedUnion('kind', [
 	// the build began: by the Go, or by a request for changes on its pull request, whose id is `asked`
@@ -65,18 +83,23 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// the branch `branch` is cut from; older entries lack it
 		base: z.string().optional(),
 		// the Feature's Workflow, null with none
-		workflow: z.string().nullable()
+		workflow: z.string().nullable(),
+		// the Workflow's Steps, each at its point; older entries lack it
+		steps: z
+			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
+			.optional()
 	}),
 	// factory.json's setup command ran in a new worktree
 	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch
 	z.object({ kind: z.literal('ticketBuilt'), commit: z.string() }),
-	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it.
+	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it. `workflow` names the Workflow whose `takes` gave the Ticket its Takes; left out when the Ticket's own line did.
 	z.object({
 		kind: z.literal('take'),
 		take: z.number(),
 		of: z.number(),
+		workflow: z.string().optional(),
 		model: z.string().nullable(),
 		outcome: z.enum(TAKE_OUTCOMES),
 		why: z.string().optional(),
@@ -139,6 +162,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		why: z.string().optional(),
 		rounds: z.number().optional(),
 		left: z.array(z.string())
+	}),
+	// the build's capture of the Feature's pages before its Review: the screenshots `taken` and `notTaken`; `skipped`, with `why`, when no file the branch changes matches the Workflow's capture.changed, so nothing was served or taken
+	z.object({
+		kind: z.literal('capture'),
+		taken: z.number(),
+		notTaken: z.number(),
+		skipped: z.boolean().optional(),
+		why: z.string().optional()
 	}),
 	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on
 	z.object({
@@ -208,12 +239,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('skipped'), why: z.string() }),
 	// the Feature, or the entry's Ticket, handed to a person with needs info or needs a person
 	z.object({ kind: z.literal('handed'), to: z.enum(['needsInfo', 'human']), why: z.string() }),
-	// a person stopped the Build from the Fleet (docs/adr/0021): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
+	// a person stopped the Build, from the Fleet (docs/adr/0021) or with Ctrl-C (docs/adr/0030): its Session ended, the Tickets committed before it stayed on the branch, and the Feature waits on them with needs a person
 	z.object({ kind: z.literal('stopped') }),
-	// a fault stopped the build: where, as the comment says it, its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
+	// a fault stopped the build: where, as the comment says it (and as `where`, structure), its message, whether it looks like one that goes away by itself, and its stack trace, which stays here and never goes to the Tracker
 	z.object({
 		kind: z.literal('fault'),
 		place: z.string(),
+		// the same place as structure (the kind of work and its round); entries logged before it lack it
+		where: FaultWhere.optional(),
 		why: z.string(),
 		passing: z.boolean(),
 		stack: z.string().optional()
@@ -274,21 +307,44 @@ export const logbookFolder = (root: string) => join(root, '.factory', 'logbook')
 export const logbookPath = (root: string, feature: ItemId) =>
 	join(logbookFolder(root), `${encodeURIComponent(feature)}.jsonl`);
 
-// The entries of a Logbook file's text that parse; a line that does not is skipped.
-export function parseLogbook(text: string): LogbookEntry[] {
+// The entries of a Logbook file's text that parse, and how many lines were dropped (not JSON, or failing the schema). Never throws.
+export function parseLogbookCounted(text: string): {
+	entries: LogbookEntry[];
+	unreadable: number;
+} {
 	const entries: LogbookEntry[] = [];
+	let unreadable = 0;
 	for (const line of text.split('\n')) {
 		if (line.trim() === '') continue;
 		let value: unknown;
 		try {
 			value = JSON.parse(line);
 		} catch {
+			unreadable++;
 			continue;
 		}
 		const parsed = EntrySchema.safeParse(value);
 		if (parsed.success) entries.push(parsed.data);
+		else unreadable++;
 	}
-	return entries;
+	return { entries, unreadable };
+}
+
+// The entries of a Logbook file's text that parse; a line that does not is skipped.
+export function parseLogbook(text: string): LogbookEntry[] {
+	return parseLogbookCounted(text).entries;
+}
+
+// A Feature's Logbook file, parsed with its dropped-line count; null when it has no file.
+export function readLogbookCounted(
+	root: string,
+	feature: ItemId
+): { entries: LogbookEntry[]; unreadable: number } | null {
+	try {
+		return parseLogbookCounted(readFileSync(logbookPath(root, feature), 'utf8'));
+	} catch {
+		return null;
+	}
 }
 
 // The Logbook over the files under .factory/logbook/, written whether or not a terminal is attached.

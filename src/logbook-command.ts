@@ -49,7 +49,7 @@ function pidAlive(pid: number): boolean {
 		return true;
 	} catch (fault) {
 		// signalling a process of another user is refused, but it exists
-		return (fault as NodeJS.ErrnoException).code === 'EPERM';
+		return fault instanceof Error && 'code' in fault && fault.code === 'EPERM';
 	}
 }
 

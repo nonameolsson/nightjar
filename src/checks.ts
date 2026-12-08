@@ -11,8 +11,9 @@ import {
 } from './account.js';
 import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
+import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
-import { checkReviewStandards, loadConfig, loadRules, type Config } from './config.js';
+import { checkReviewStandards, loadConfig, loadRules, publishOn, type Config } from './config.js';
 import { installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
@@ -346,7 +347,7 @@ export const publishCheck = check({
 	needs: ['adapters', 'loaded'],
 	unmet: null,
 	run: ({ adapters, loaded }) => {
-		if (loaded.config.publish !== true) return {};
+		if (!publishOn(loaded.config.publish)) return {};
 		const { codeHost } = adapters;
 		const lacking = (['publish', 'nightjarDrafts'] as const).filter(
 			(method) => typeof codeHost[method] !== 'function'
@@ -361,6 +362,30 @@ export const publishCheck = check({
 					summary: null
 				}
 			]
+		};
+	}
+});
+
+// a warning per Workflow with capture: with no browser each screenshot is listed as not taken, but every build still runs
+export const captureCheck = check({
+	name: 'capture',
+	needs: ['loaded'],
+	unmet: null,
+	run: ({ loaded, person }, o) => {
+		const capturing = Object.entries(loaded.config.workflows ?? {})
+			.filter(([, w]) => w.capture !== undefined)
+			.map(([name]) => name);
+		if (capturing.length === 0) return {};
+		// the build looks for it in the same environment, on the same machine; a Keychain token changes neither PATH nor CHROME_PATH, so the profile's environment is enough
+		const env = profileEnv(o.profile ?? person?.profile, o.env);
+		if (findBrowser(env, o.os.platform) !== null) return {};
+		return {
+			lines: capturing.map((name): Line => ({
+				name: 'capture',
+				status: 'warn',
+				detail: `Workflow ${name}: ${NO_BROWSER}; until then each of its screenshots is listed as not taken.`,
+				summary: null
+			}))
 		};
 	}
 });
@@ -648,6 +673,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	pullChecksCheck,
 	conflictsCheck,
 	publishCheck,
+	captureCheck,
 	installsCheck,
 	leftWorkingCheck,
 	claudeCheck,

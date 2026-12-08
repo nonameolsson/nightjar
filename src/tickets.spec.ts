@@ -2,6 +2,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
 	buildOrder,
 	checkTickets,
@@ -168,9 +169,9 @@ describe('the package surface of @nonameolsson/nightjar/tickets', () => {
 	const PACKAGE = join(import.meta.dirname, '..');
 
 	it('exports ./tickets with its types and default entries, built from src/tickets.ts', () => {
-		const pkg = JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')) as {
-			exports: Record<string, unknown>;
-		};
+		const pkg = z
+			.object({ exports: z.record(z.string(), z.unknown()) })
+			.parse(JSON.parse(readFileSync(join(PACKAGE, 'package.json'), 'utf8')));
 		expect(pkg.exports['./tickets']).toEqual({
 			types: './dist/tickets.d.ts',
 			default: './dist/tickets.js'

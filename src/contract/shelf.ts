@@ -1,7 +1,7 @@
 // The shelf contract (docs/custom-adapters.md): run over a Tracker that has the optional method.
 import assert from 'node:assert/strict';
 import { SHELF_MAX, type ItemId, type Shelf, type Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 const ANN = 'ann';
@@ -21,8 +21,8 @@ function shelfCase(
 			const subject = await harness({ person: ANN, trusted: [ANN], items });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.shelf !== undefined, 'the Tracker has shelf');
-				await check({ ...subject, tracker: tracker as Shelving['tracker'] });
+				assert.ok(has(tracker, 'shelf'), 'the Tracker has shelf');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}

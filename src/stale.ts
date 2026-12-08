@@ -28,9 +28,8 @@ export const realSeams = (packageDir: string, env: Env): StaleSeams => ({
 	isCheckout: () => existsSync(join(packageDir, '.git')),
 	installedVersion: () => {
 		try {
-			const pkg = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as {
-				version?: unknown;
-			};
+			const pkg: unknown = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+			if (typeof pkg !== 'object' || pkg === null || !('version' in pkg)) return null;
 			return typeof pkg.version === 'string' ? pkg.version : null;
 		} catch {
 			return null;

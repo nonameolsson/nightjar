@@ -201,6 +201,7 @@ describe('nightjar survey', () => {
 			session: 's-survey',
 			costUsd: 0.75,
 			outcome: 'proposed',
+			end: 'done',
 			durationMs: 0
 		});
 		expect(spend.today(NOW)).toBe(0.75);

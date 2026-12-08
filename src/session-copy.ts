@@ -8,7 +8,7 @@ import { sessionExists } from './session.js';
 import { onNoFeature } from './spend.js';
 import { buildOfSession, readStatus, statusPath } from './status.js';
 import type { ItemId } from './tracker.js';
-import { BRANCH_PREFIX, folderFor, worktreesFor } from './worktree.js';
+import { folderFor, worktreesFor } from './worktree.js';
 
 // A word for a POSIX shell: as it is when it holds only plain characters, else in single quotes with each quote written `'\''`.
 export function shellQuote(word: string): string {
@@ -32,7 +32,7 @@ export function copyCommandForFeature(
 	if (!sessionExists(id, env, home)) return null;
 	const started = (fileLogbook(root).read(feature) ?? []).filter((e) => e.kind === 'buildStarted');
 	const last = started.at(-1);
-	if (last?.kind !== 'buildStarted' || !last.branch.startsWith(BRANCH_PREFIX)) return null;
+	if (last?.kind !== 'buildStarted') return null;
 	const folder = folderFor(worktreesFor(home, root), last.branch);
 	return existsSync(folder) ? copyCommand(folder, id) : null;
 }

@@ -110,6 +110,8 @@ const SCHEMA_URL = 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.sche
 type Kind = Config['tracker']['type'];
 // the Tracker kinds the schema takes, which the Code host takes too
 const KINDS: readonly Kind[] = ConfigSchema.shape.tracker.options.map((o) => o.shape.type.value);
+// the kind a text names, if it names one
+const kindNamed = (text: unknown): Kind | undefined => KINDS.find((kind) => kind === text);
 
 // The problem the real schema finds with `key` of a candidate that is otherwise valid, if any.
 function problemWith(schema: z.ZodType, candidate: Record<string, unknown>, key: string) {
@@ -209,7 +211,7 @@ async function originUrl(root: string, env: Env): Promise<string | null> {
 }
 
 const kindOf = (text: string): string | null =>
-	(KINDS as readonly string[]).includes(text)
+	kindNamed(text) !== undefined
 		? null
 		: `choose ${KINDS.slice(0, -1).join(', ')} or ${KINDS.at(-1) ?? ''}`;
 
@@ -228,17 +230,22 @@ async function chooseKind(
 	label: string,
 	guess: Kind,
 	help: string
-): Promise<string> {
+): Promise<Kind> {
 	const { prompter } = o;
-	if (prompter === undefined || o.yes || o.flags.has(prefix))
-		return answer(o, prefix, `${label}: ${KINDS.join(', ')}`, guess, kindOf, { short: help });
+	if (prompter === undefined || o.yes || o.flags.has(prefix)) {
+		const given = await answer(o, prefix, `${label}: ${KINDS.join(', ')}`, guess, kindOf, {
+			short: help
+		});
+		// kindOf has refused any answer that names no kind
+		return kindNamed(given) ?? guess;
+	}
 	prompter.note(help);
 	const got = await prompter.select(
 		label,
 		KINDS.map((k) => ({ value: k, label: k })),
 		guess
 	);
-	return orCancel(got, label);
+	return kindNamed(orCancel(got, label)) ?? guess;
 }
 
 // The type of a Ticket may be left out, so --yes leaves it out.
@@ -325,7 +332,7 @@ async function section(
 		which === 'tracker'
 			? 'The Tracker is where your Features and Tickets live (issues or work items).'
 			: 'The Code host is where Nightjar pushes the branch and opens the draft pull request.';
-	const kind = (await chooseKind(o, prefix, label, guess.kind, kindHelp)) as Kind;
+	const kind = await chooseKind(o, prefix, label, guess.kind, kindHelp);
 	if (kind === 'github') {
 		const ask1 = probing(o, prefix, schema, { type: 'github' });
 		const where = which === 'tracker' ? 'whose issues are the Features' : 'the branch is pushed to';
@@ -630,7 +637,8 @@ async function askPair(o: InitOptions, fromOrigin: string | null) {
 	const azure: SectionGuess | undefined =
 		o.azure === undefined ? undefined : { kind: 'azure-devops', ...o.azure };
 	const tracker = await section(o, 'tracker', fromOrigin, azure ?? { kind: 'github' });
-	const kind = tracker.section.type as Kind;
+	// section() wrote the kind it chose
+	const kind = kindNamed(tracker.section.type) ?? 'github';
 	const codeHost = await section(
 		o,
 		'codeHost',
@@ -973,10 +981,10 @@ function hasPrettierConfig(root: string): boolean {
 	try {
 		if (readdirSync(root).some((n) => /^(\.prettierrc(\..+)?|prettier\.config\..+)$/.test(n)))
 			return true;
-		const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-			prettier?: unknown;
-		};
-		return pkg.prettier !== undefined;
+		const pkg: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+		return (
+			typeof pkg === 'object' && pkg !== null && 'prettier' in pkg && pkg.prettier !== undefined
+		);
 	} catch {
 		return false;
 	}
@@ -1118,7 +1126,8 @@ async function showDryRun(
 		shown =
 			missing.length === 0
 				? answersFrom(pair, check, allowed, extras).parsed
-				: ({
+				: // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a dry run with answers missing shows what it has, which the schema would refuse
+					({
 						...pair,
 						check,
 						allowedCommands: allowed,

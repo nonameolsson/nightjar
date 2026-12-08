@@ -35,8 +35,13 @@ const sum = (text: string) =>
 		.split('\n')
 		.flatMap((line) => {
 			try {
-				const value = JSON.parse(line) as { costUsd?: unknown };
-				return typeof value.costUsd === 'number' ? [value.costUsd] : [];
+				const value: unknown = JSON.parse(line);
+				return typeof value === 'object' &&
+					value !== null &&
+					'costUsd' in value &&
+					typeof value.costUsd === 'number'
+					? [value.costUsd]
+					: [];
 			} catch {
 				return [];
 			}

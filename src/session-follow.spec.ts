@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ledgerPath, record } from './ledger.js';
 import { followSession } from './session-follow.js';
 import type { Entry } from './spend.js';
+import { statusFile } from './fakes/status.js';
+import type { Building } from './status-shape.js';
 
 let dir: string;
 beforeEach(() => {
@@ -34,9 +36,13 @@ const ran = (minute: number, over: Partial<Entry> = {}): Entry => ({
 });
 
 // a run whose build's step, begun at `minute`, runs `session`; null for no build
-const status = (session: string | null = 'session-1', minute = 0, step = 'build') => {
+const status = (
+	session: string | null = 'session-1',
+	minute = 0,
+	step: Building['step'] = 'build'
+) => {
 	mkdirSync(join(dir, '.factory'), { recursive: true });
-	const builds =
+	const builds: Building[] =
 		session === null
 			? []
 			: [
@@ -51,16 +57,16 @@ const status = (session: string | null = 'session-1', minute = 0, step = 'build'
 						startedAt: at(minute)
 					}
 				];
-	writeFileSync(
-		join(dir, '.factory', 'status.json'),
-		JSON.stringify({
-			pid: PID,
-			recent: [],
-			run: session === null ? 'idle' : 'building',
-			doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
-			builds
-		})
-	);
+	statusFile(dir, {
+		at: at(0),
+		spentTodayUsd: 0,
+		dailyUsd: 60,
+		pid: PID,
+		recent: [],
+		run: session === null ? 'idle' : 'building',
+		doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+		builds
+	});
 };
 
 const text = (words: string) => ({

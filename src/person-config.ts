@@ -48,7 +48,9 @@ const PersonConfigSchema = z.strictObject({
 		.min(0, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.max(MAX_USAGE_RESERVE, `a whole percent from 0 to ${String(MAX_USAGE_RESERVE)}`)
 		.optional(),
-	useOverage: z.boolean('true or false').optional()
+	useOverage: z.boolean('true or false').optional(),
+	pauseMinutes: z.number().positive('a number of minutes above 0').optional(),
+	backoffSeconds: z.number().positive('a number of seconds above 0').optional()
 });
 
 export interface PersonConfig {
@@ -70,6 +72,10 @@ export interface PersonConfig {
 	readonly usageReserve?: number;
 	// whether Nightjar may spend past the plan into paid overage, which is billed; left out or false, a run pauses where Claude moves the login into overage
 	readonly useOverage?: boolean;
+	// how long --watch waits after a pause that gave no reset time before it looks again, in minutes; left out, PAUSE_MS
+	readonly pauseMinutes?: number;
+	// how long the first Rate limit with no reset time pauses the run, in seconds, doubling on each after it up to the pause; left out, BACKOFF_MS
+	readonly backoffSeconds?: number;
 }
 
 export function personConfigPath(env: Env): string {
@@ -117,7 +123,9 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		assignee,
 		profile,
 		usageReserve,
-		useOverage
+		useOverage,
+		pauseMinutes,
+		backoffSeconds
 	} = parsed.data;
 	return {
 		dailyUsd,
@@ -128,6 +136,8 @@ export function loadPersonConfig(env: Env): PersonConfig {
 		...(assignee === undefined ? {} : { assignee }),
 		...(profile === undefined ? {} : { profile }),
 		...(usageReserve === undefined ? {} : { usageReserve }),
+		...(pauseMinutes === undefined ? {} : { pauseMinutes }),
+		...(backoffSeconds === undefined ? {} : { backoffSeconds }),
 		...(useOverage === undefined ? {} : { useOverage })
 	};
 }

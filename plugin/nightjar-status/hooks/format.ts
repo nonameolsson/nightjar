@@ -1,5 +1,6 @@
 // What the status line and the toasts say, from .factory/status.json (shape: src/status-shape.ts).
-import type { Event, Status } from '../../../src/status-shape.js';
+import type { Event } from '../../../src/status-shape.js';
+import type { Seen } from './read';
 
 const two = (n: number) => String(n).padStart(2, '0');
 const clock = (iso: string) => {
@@ -12,13 +13,13 @@ const sameDay = (iso: string, nowMs: number) =>
 	new Date(iso).toDateString() === new Date(nowMs).toDateString();
 
 // The status line, or undefined when Nightjar is off.
-export function line(status: Status, nowMs: number): string | undefined {
+export function line(status: Seen, nowMs: number): string | undefined {
 	const said = what(status, nowMs);
 	if (said === undefined || !status.codeMoved) return said;
 	return `${said} · restart: main has new Nightjar code (${status.codeMoved})`;
 }
 
-function what(status: Status, nowMs: number): string | undefined {
+function what(status: Seen, nowMs: number): string | undefined {
 	const d = status.doing;
 	// the file keeps yesterday's spend until Nightjar writes again
 	const spent = sameDay(status.at, nowMs) ? status.spentTodayUsd : 0;

@@ -2,9 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_VIEWPORTS, PAGE_PATH } from './capture.js';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
+import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
 export class ConfigError extends Error {}
@@ -109,6 +111,29 @@ export const DEFAULT_PULL_CHECKS = { fixRounds: 2, fixUsd: 5, fixMinutes: 30 } a
 // The Conflict fix's limits when factory.json names none: the Pull-check pass's.
 export const DEFAULT_CONFLICTS = DEFAULT_PULL_CHECKS;
 
+// How long after a draft opened Publish takes a head commit with no Pull checks as green, when factory.json's publish names none.
+export const DEFAULT_NO_CHECKS_MINUTES = 10;
+
+// How long a serve command may take to answer on its port, when factory.json's serveReadySeconds names none.
+export const DEFAULT_SERVE_READY_SECONDS = 60;
+
+// How long a serve command may take to answer on its port, in milliseconds.
+export const serveReadyMs = (config: { readonly serveReadySeconds?: number | undefined }) =>
+	(config.serveReadySeconds ?? DEFAULT_SERVE_READY_SECONDS) * 1000;
+
+// Whether factory.json's publish switches Publish on: true, or an object with enabled true.
+export const publishOn = (
+	publish: boolean | { readonly enabled?: boolean | undefined } | undefined
+) => publish === true || (typeof publish === 'object' && publish.enabled === true);
+
+// How long Publish waits for a draft's first Pull checks, in milliseconds.
+export const noChecksWaitMs = (
+	publish: boolean | { readonly noChecksMinutes?: number | undefined } | undefined
+) =>
+	(typeof publish === 'object'
+		? (publish.noChecksMinutes ?? DEFAULT_NO_CHECKS_MINUTES)
+		: DEFAULT_NO_CHECKS_MINUTES) * 60_000;
+
 // How many Review rounds a build gets when factory.json names none.
 export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 
@@ -118,8 +143,21 @@ export const DEFAULT_PREFLIGHT = { usd: 1, minutes: 10 } as const;
 // An Exploration's caps when factory.json names none.
 export const DEFAULT_EXPLORE = { usd: 3, minutes: 20 } as const;
 
-// How many Quick rounds one piece of work may get while its quickCheck is red: a fixed limit beside the fix rounds', with no key.
-export const QUICK_ROUNDS = 2;
+// What one Ticket's work may spend and run, and the rounds it and a pull request may get, when factory.json's limits names none.
+export const DEFAULT_LIMITS = {
+	ticketUsd: 15,
+	ticketMinutes: 60,
+	fixRounds: 3,
+	questionRounds: 2,
+	quickRounds: 2,
+	feedbackRounds: 5
+} as const;
+
+// The Review's caps when factory.json names none; the Retro and the judge of a Ticket's Takes run on them too.
+export const DEFAULT_REVIEW = { usd: 3, minutes: 10 } as const;
+
+// How many Quick rounds one piece of work may get while its quickCheck is red, when limits.quickRounds names none.
+export const QUICK_ROUNDS = DEFAULT_LIMITS.quickRounds;
 
 // How many rounds a Step with an `until` runs when it names no maxRounds.
 export const DEFAULT_ROUNDS = 3;
@@ -158,6 +196,10 @@ const Step = z
 				description:
 					'What the agent is told to do, such as "/some-skill critique"; it may name any skill. Starting with @, it is a path from the repo\'s root to a Markdown file that holds the prompt, such as "@factory/steps/design-review.md", read from the Feature\'s worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard.'
 			}),
+		description: z.string().regex(/\S/, 'description is empty').optional().meta({
+			description:
+				"What the Step does, in plain words for a person; nightjar ui shows it on the Step's box. The agent is never given it"
+		}),
 		point: z
 			.enum(['afterEachTicket', 'afterAllTickets'], {
 				error: missingOr('say when the Step runs: afterEachTicket or afterAllTickets')
@@ -195,6 +237,61 @@ const Step = z
 			`the prompt of the Step "${nameOf(issue.input)}" must be @ and a path inside the repo, such as @factory/steps/x.md, not absolute and not leaving the repo`
 	});
 
+const Viewport = z.strictObject({
+	name: z
+		.string()
+		.regex(/^[a-z0-9-]+$/, 'a viewport name is lowercase letters, digits and -')
+		.meta({ description: "The viewport's name, in each screenshot's file name, such as phone" }),
+	width: z.number().int().min(200).max(4000).meta({ description: 'Its width in pixels' }),
+	height: z.number().int().min(200).max(4000).meta({ description: 'Its height in pixels' })
+});
+
+const Capture = z
+	.strictObject({
+		paths: z
+			.array(
+				z
+					.string()
+					.regex(
+						PAGE_PATH,
+						'a page is a path on the served app such as /settings: one / first, no whitespace'
+					)
+			)
+			.default([])
+			.meta({
+				description:
+					'Paths on the served app to capture on every build, such as "/" or "/settings"; each Ticket\'s Session may name more'
+			}),
+		viewports: z
+			.array(Viewport)
+			.min(1, 'list a viewport at least')
+			.refine((all) => new Set(all.map((v) => v.name)).size === all.length, {
+				error: 'a viewport name is used twice'
+			})
+			.default(() => DEFAULT_VIEWPORTS.map((v) => ({ ...v })))
+			.meta({
+				description:
+					'The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out'
+			}),
+		changed: z
+			.array(
+				z
+					.string()
+					.regex(/\S/, 'a glob is empty')
+					.refine((glob) => !isAbsolute(glob), "a glob is relative to the repo's root")
+			)
+			.min(1, 'list a glob at least, or leave changed out')
+			.optional()
+			.meta({
+				description:
+					'Globs relative to the repo\'s root, such as ["src/ui/**", "src/**/*.css"], naming the files of the app\'s UI: Nightjar captures only when the Feature changes one. Left out, every build captures.'
+			})
+	})
+	.meta({
+		description:
+			"Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve."
+	});
+
 const Workflow = z
 	.strictObject({
 		prompt: z.string().regex(/\S/, 'prompt is empty').optional().meta({
@@ -228,11 +325,37 @@ const Workflow = z
 		}),
 		localNetwork: z.boolean().optional().meta({
 			description: "true lets the Workflow's Steps reach localhost, and nothing else on the network"
-		})
+		}),
+		takes: z
+			.union(
+				[
+					z.number().int().min(MIN_TAKES).max(MAX_TAKES),
+					z.array(z.string().regex(MODEL_NAME)).min(MIN_TAKES).max(MAX_TAKES)
+				],
+				{ error: `takes ${WORKFLOW_TAKES_RULE}` }
+			)
+			.optional()
+			.meta({
+				description:
+					"Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\"."
+			}),
+		capture: Capture.optional()
 	})
 	.refine((w) => w.steps.length > 0 || w.prompt !== undefined, {
 		path: ['steps'],
 		error: 'a Workflow needs at least one Step or a prompt'
+	})
+	.refine((w) => w.capture === undefined || w.serve !== undefined, {
+		path: ['capture'],
+		error: 'capture needs serve, the command that runs the app to capture'
+	})
+	.refine((w) => w.capture === undefined || w.output !== 'note', {
+		path: ['capture'],
+		error: 'a Workflow with output "note" builds no app to capture'
+	})
+	.refine((w) => w.takes === undefined || w.output === undefined, {
+		path: ['takes'],
+		error: 'a Workflow with output "note" writes a note, not code, so it takes no Takes'
 	})
 	.meta({
 		description:
@@ -344,11 +467,13 @@ const Source = z
 			'Makes Features with nobody writing them: a schedule or a signed webhook, each from a template. nightjar intake runs it.'
 	});
 
+const RESERVED: readonly string[] = RESERVED_NAMES;
+
 const signalName = (fallback: string, what: string) =>
 	z
 		.string()
 		.regex(/\S/, 'a Signal name is empty')
-		.refine((name) => !(RESERVED_NAMES as readonly string[]).includes(name.trim().toLowerCase()), {
+		.refine((name) => !RESERVED.includes(name.trim().toLowerCase()), {
 			error: 'this is a triage role; Nightjar never reads or sets it'
 		})
 		.default(fallback)
@@ -473,7 +598,7 @@ export const ConfigSchema = z
 			.regex(/\S/, 'name the quick command, or leave quickCheck out')
 			.optional()
 			.meta({
-				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after ${String(QUICK_ROUNDS)} Quick rounds the check runs anyway. Left out, the check runs alone.`
+				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (${String(QUICK_ROUNDS)} when left out) the check runs anyway. Left out, the check runs alone.`
 			}),
 		gate: Gate.optional(),
 		allowedCommands: z
@@ -534,12 +659,84 @@ export const ConfigSchema = z
 					.optional()
 					.meta({
 						description: `How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. ${String(DEFAULT_REVIEW_FIX_ROUNDS)} when left out; 0 keeps the review advisory`
+					}),
+				usd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most the review may cost in dollars, and the Retro and the judge of a Ticket's Takes too; ${String(DEFAULT_REVIEW.usd)} when left out. A Review round spends as a Ticket does`
+					}),
+				minutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes the review may run, and the Retro and the judge of a Ticket's Takes too; ${String(DEFAULT_REVIEW.minutes)} when left out`
 					})
 			})
 			.optional()
 			.meta({
 				description:
 					'The read-only review of the whole diff, run before the draft pull request opens'
+			}),
+		limits: z
+			.strictObject({
+				ticketUsd: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most one Ticket's build may cost in dollars, its fix rounds and Quick rounds too (each of its Takes has its own); also the cap of each Review round, Feedback round and Step with no budgetUsd. ${String(DEFAULT_LIMITS.ticketUsd)} when left out. Your own dailyUsd still bounds the day`
+					}),
+				ticketMinutes: z
+					.number()
+					.positive()
+					.optional()
+					.meta({
+						description: `The most minutes one Ticket's build may run, its fix rounds too; also each Review round's and Feedback round's. ${String(DEFAULT_LIMITS.ticketMinutes)} when left out`
+					}),
+				fixRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many fix rounds a red check gets after a build Session, a Review round, a Feedback round or a Step; ${String(DEFAULT_LIMITS.fixRounds)} when left out. 0 hands a red check to a person at once`
+					}),
+				questionRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many times a Ticket may be handed back with questions and built again before it goes to a person; ${String(DEFAULT_LIMITS.questionRounds)} when left out`
+					}),
+				quickRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(10)
+					.optional()
+					.meta({
+						description: `How many Quick rounds one piece of work gets while quickCheck is red, before the check runs anyway; ${String(DEFAULT_LIMITS.quickRounds)} when left out`
+					}),
+				feedbackRounds: z
+					.number()
+					.int()
+					.min(0)
+					.max(50)
+					.optional()
+					.meta({
+						description: `How many automatic Feedback rounds requests for changes may start on one pull request, after which only a Go starts another; ${String(DEFAULT_LIMITS.feedbackRounds)} when left out`
+					})
+			})
+			.optional()
+			.meta({
+				description:
+					"What a Ticket's work may spend and run, and how many rounds of each kind Nightjar gives it before a person looks. Each key left out keeps its default"
 			}),
 		preflight: z
 			.strictObject({
@@ -619,6 +816,25 @@ export const ConfigSchema = z
 				"The logins whose comments reach the agent (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default."
 		}),
 		// worktree setup and reserved ports (N5)
+		branchPrefix: z
+			.string()
+			.regex(
+				/^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/$/,
+				'one or more names of letters, digits, dots, dashes and underscores, each ending in a slash, such as nightjar/'
+			)
+			.refine((p) => !p.includes('..') && !/\.\//.test(p), 'no name may end in a dot or hold ..')
+			.optional()
+			.meta({
+				description:
+					'What every branch Nightjar builds on starts with, ending in a slash, such as "nightjar/"; "factory/" when left out. Branches under factory/ stay Nightjar\'s after a change, so a draft opened before it is still found and its Feature built on'
+			}),
+		serveReadySeconds: z
+			.number()
+			.positive()
+			.optional()
+			.meta({
+				description: `How long a Workflow's or explore's serve command may take to answer on its port before the Step or Exploration fails; ${String(DEFAULT_SERVE_READY_SECONDS)} when left out`
+			}),
 		setup: z.string().regex(/\S/, 'name the setup command, or leave setup out').optional().meta({
 			description:
 				'The shell command run once in each new worktree, before the first session, such as one that installs dependencies. When it fails, the Feature stops with a comment saying why. Left out, nothing is run.'
@@ -716,10 +932,27 @@ export const ConfigSchema = z
 				description:
 					"The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone"
 			}),
-		publish: z.boolean().optional().meta({
-			description:
-				'true has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.'
-		})
+		publish: z
+			.union([
+				z.boolean(),
+				z.strictObject({
+					enabled: z.boolean().optional().meta({
+						description: 'true switches Publish on, as publish: true does; off by default'
+					}),
+					noChecksMinutes: z
+						.number()
+						.positive()
+						.optional()
+						.meta({
+							description: `How long after a draft opened a head commit with no Pull checks counts as green, for a Code host that registers its checks late; ${String(DEFAULT_NO_CHECKS_MINUTES)} when left out`
+						})
+				})
+			])
+			.optional()
+			.meta({
+				description:
+					'true (or { "enabled": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.'
+			})
 	})
 	.refine(
 		(c) => c.defaultWorkflow === undefined || c.workflows?.[c.defaultWorkflow] !== undefined,
@@ -813,7 +1046,7 @@ function newerKeysLine(issues: readonly z.core.$ZodIssue[], version: string): st
 // A `nightjar` that is no plain X.Y.Z is left to the schema, which names the key.
 function tooOldLine(value: unknown, version: string): string | null {
 	if (typeof value !== 'object' || value === null) return null;
-	const needed = (value as Record<string, unknown>).nightjar;
+	const needed = 'nightjar' in value ? value.nightjar : undefined;
 	if (typeof needed !== 'string' || !RELEASE_VERSION.test(needed)) return null;
 	if (!isOlder(version, needed)) return null;
 	return `${CONFIG_FILE} needs Nightjar ${needed} or newer, and this is ${version}: upgrade it (npm i -g @nonameolsson/nightjar@latest, or npm ci where it is a dev dependency)`;

@@ -18,6 +18,8 @@ import { runNightjar } from './main.js';
 import { copyCommand } from './session-copy.js';
 import type { Entry } from './spend.js';
 import { folderFor, worktreesFor } from './worktree.js';
+import { statusFile } from './fakes/status.js';
+import type { Building } from './status-shape.js';
 
 let dir: string;
 let out: string[];
@@ -413,9 +415,13 @@ describe('nightjar logbook: a copy in Claude Code', () => {
 describe('nightjar logbook --session ID --follow', () => {
 	const PID = 4242;
 	// a run whose build's step, begun at `minute`, runs `session`; null for none
-	const status = (session: string | null = 'session-1', minute = 0, step = 'build') => {
+	const status = (
+		session: string | null = 'session-1',
+		minute = 0,
+		step: Building['step'] = 'build'
+	) => {
 		mkdirSync(join(dir, '.factory'), { recursive: true });
-		const builds =
+		const builds: Building[] =
 			session === null
 				? []
 				: [
@@ -430,16 +436,16 @@ describe('nightjar logbook --session ID --follow', () => {
 							startedAt: at(minute)
 						}
 					];
-		writeFileSync(
-			join(dir, '.factory', 'status.json'),
-			JSON.stringify({
-				pid: PID,
-				recent: [],
-				run: session === null ? 'idle' : 'building',
-				doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
-				builds
-			})
-		);
+		statusFile(dir, {
+			at: at(0),
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: PID,
+			recent: [],
+			run: session === null ? 'idle' : 'building',
+			doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+			builds
+		});
 	};
 	const grow = (id: string, ...lines: unknown[]) =>
 		appendFileSync(
@@ -621,7 +627,7 @@ describe('nightjar logbook FEATURE --follow', () => {
 	const PID = 4242;
 	const status = (feature: string | null, session: string | null) => {
 		mkdirSync(join(dir, '.factory'), { recursive: true });
-		const builds =
+		const builds: Building[] =
 			feature === null
 				? []
 				: [
@@ -636,16 +642,16 @@ describe('nightjar logbook FEATURE --follow', () => {
 							startedAt: at(0)
 						}
 					];
-		writeFileSync(
-			join(dir, '.factory', 'status.json'),
-			JSON.stringify({
-				pid: PID,
-				recent: [],
-				run: feature === null ? 'idle' : 'building',
-				doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
-				builds
-			})
-		);
+		statusFile(dir, {
+			at: at(0),
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: PID,
+			recent: [],
+			run: feature === null ? 'idle' : 'building',
+			doing: builds[0] ?? { kind: 'idle', nextPollAt: at(0) },
+			builds
+		});
 	};
 	const grow = (id: string, ...lines: unknown[]) =>
 		appendFileSync(

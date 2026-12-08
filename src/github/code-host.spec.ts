@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Pull } from '../code-host.js';
 import type { Run } from '../git.js';
+import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubFailure } from './api.js';
 import { GitHubCodeHost, RECHECK_MS, type GitRunner } from './code-host.js';
 import { failed, fakeGh, ok, on, type GhCall } from './fake-gh.js';
@@ -245,6 +246,22 @@ const STAMPED_AT = '2026-11-04T06:53:39.1234567Z';
 const stamped = (...lines: string[]) => lines.map((l) => `${STAMPED_AT} ${l}`).join('\n');
 
 describe('GitHubCodeHost lists its drafts', () => {
+	it("lists the drafts under each of factory.json's branch prefixes, the default's too", async () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit, {
+			branchPrefixes: ['nightjar/', 'factory/']
+		});
+		for (const branch of ['factory/1-a', 'nightjar/2-b', 'person/3-c']) {
+			github.pushed(branch, `sha-${branch.replaceAll('/', '-')}`);
+			await host.createDraft({ title: branch, head: branch, base: 'main', body: 'b' });
+		}
+		expect((await host.nightjarDrafts()).map((d) => d.branch)).toEqual([
+			'factory/1-a',
+			'nightjar/2-b'
+		]);
+		expect(host.branchPrefixes).toEqual(['nightjar/', 'factory/']);
+	});
+
 	it("lists only open drafts on Nightjar's branches, oldest first, with their head commit and body", async () => {
 		const { github, host, open } = draftsWorld();
 		const first = await open('factory/1-a', 'abc1234');
@@ -260,6 +277,15 @@ describe('GitHubCodeHost lists its drafts', () => {
 			[last, 'factory/4-d']
 		]);
 		expect(drafts[0]).toMatchObject({ headCommit: 'abc1234', body: 'Body of factory/1-a' });
+	});
+
+	it("never reads a factory-evidence/ branch as a Feature's, in its drafts or in the open pull requests the queue and nightjar ui list", async () => {
+		const { host, open } = draftsWorld();
+		const feature = await open('factory/1-a');
+		await open(evidenceBranchFor('factory/1-a'));
+		expect((await host.nightjarDrafts()).map((d) => d.pull)).toEqual([feature]);
+		// the Feedback pass and nightjar ui list them by BRANCH_PREFIX
+		expect((await host.openPulls(BRANCH_PREFIX)).map((p) => p.pull)).toEqual([feature]);
 	});
 
 	it('leaves out a draft whose branch comes from a fork', async () => {

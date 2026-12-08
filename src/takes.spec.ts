@@ -102,6 +102,27 @@ describe('takesSection', () => {
 		);
 	});
 
+	it('says when a Ticket’s Takes came from its Workflow, and still names each Take’s model', () => {
+		const text = takesSection(
+			[
+				{
+					ticket: '2',
+					workflow: 'bugfix',
+					takes: [take(1, { model: 'opus' }), take(2, { model: 'sonnet' })],
+					picked: { k: 1, rule: 'judge' }
+				},
+				{ ticket: '3', takes: [take(1), take(2)], picked: { k: 1, rule: 'alone' } }
+			],
+			(id) => `#${id}`,
+			() => undefined
+		);
+		expect(text).toContain(
+			'### #2\n\nThe Ticket has no **Takes:** line, so its Takes came from the Workflow `bugfix`.\n\n- Take 1 on opus: green'
+		);
+		expect(text).toContain('- Take 2 on sonnet: green');
+		expect(text.match(/came from the Workflow/g)).toHaveLength(1);
+	});
+
 	it('says the judge picked the winner, with its reason, or why it left the pick to the fixed rule', () => {
 		const section = (picked: Picked) =>
 			takesSection(

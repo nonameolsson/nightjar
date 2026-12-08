@@ -1,5 +1,6 @@
 // Single checks, each run in-process on the facts it needs; doctor.spec.ts runs them all on a machine.
 import { describe, expect, it } from 'vitest';
+import { fromPartial } from '@total-typescript/shoehorn';
 import type { Adapters } from './adapters.js';
 import { runChecks } from './check-runner.js';
 import { apiKeyCheck, codeHostCheck, trackerCheck, type CheckOptions } from './checks.js';
@@ -17,14 +18,14 @@ const options = (over: Partial<CheckOptions> = {}): CheckOptions => ({
 function adapters(fault: string | null): Adapters {
 	const reach = () => (fault === null ? Promise.resolve() : Promise.reject(new Error(fault)));
 	const tracker = { me: () => reach().then(() => 'ann') };
-	return {
+	return fromPartial({
 		tracker,
 		repo: 'o/app',
 		checked: (person: string) => `the board as ${person}`,
 		trackerFix: (m: string) => `${m} Sign in to the board.`,
 		reachCodeHost: reach,
 		codeHostFix: (m: string) => `${m} Sign in to the host.`
-	} as unknown as Adapters;
+	});
 }
 
 describe('the API key check', () => {

@@ -2,11 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import type { Args } from './args.js';
-import { LIMITS } from './build.js';
+import { limitsOf } from './build.js';
 import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
-import { DEFAULT_EXPLORE } from './config.js';
+import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
 import { FOOTER } from './footer.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
@@ -345,7 +345,7 @@ export function exploreDepsOf(ready: Ready, own: ExploreRun): ExploreDeps {
 		openScratch: (issue) =>
 			openScratch(root, exploreFolder(worktrees, issue), ready.baseBranch, gitEnv),
 		runSetup: runCheck,
-		serve: startServe,
+		serve: (command, cwd, env, port) => startServe(command, cwd, env, port, serveReadyMs(config)),
 		spend: own.spend,
 		dailyUsd: ready.person.dailyUsd,
 		repo: adapters.repo,
@@ -401,7 +401,7 @@ export async function runExploreCommand(args: Args, ready: Ready): Promise<numbe
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			defaults: { model: config.model, effort: config.effort },
-			limits: LIMITS,
+			limits: limitsOf(config),
 			signal: stop.signal
 		},
 		(req) => runSession(req)

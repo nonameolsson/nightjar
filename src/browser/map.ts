@@ -46,6 +46,12 @@ function mapSelect(id: string | null | undefined, reveal = true): boolean {
 	}
 	return true;
 }
+// tells a screen reader which box's detail now shows, as the panel changes in place
+function mapSay(id: string) {
+	const said = document.querySelector<HTMLElement>('[data-said]');
+	const panel = document.getElementById(id);
+	if (said && panel) said.textContent = 'Showing ' + (panel.getAttribute('aria-label') ?? '');
+}
 function mapShow(view: string) {
 	const loop = mapLoop();
 	if (!loop) return;
@@ -65,15 +71,21 @@ function mapRestore(x?: number) {
 }
 document.addEventListener('click', (e) => {
 	const a = e.target instanceof Element ? e.target.closest<HTMLElement>('a[data-box]') : null;
-	if (a && mapSelect(a.dataset.box)) {
+	const box = a ? a.dataset.box : undefined;
+	if (box !== undefined && mapSelect(box)) {
 		e.preventDefault();
-		mapChosen = a.dataset.box;
-		history.replaceState(null, '', '#' + encodeURIComponent(a.dataset.box as string));
+		mapChosen = box;
+		history.replaceState(null, '', '#' + encodeURIComponent(box));
+		mapSay(box);
+		// a row of the table opens a detail that may sit below the fold: bring it into view
+		const panel = document.getElementById(box);
+		if (a?.closest('.wf-table') && panel) panel.scrollIntoView({ block: 'nearest' });
 	}
 	const b = e.target instanceof Element ? e.target.closest<HTMLElement>('button[data-show]') : null;
 	if (b) {
-		mapView = b.dataset.show;
-		mapShow(mapView as string);
+		const show = b.dataset.show;
+		mapView = show;
+		if (show !== undefined) mapShow(show);
 	}
 });
 document.addEventListener(

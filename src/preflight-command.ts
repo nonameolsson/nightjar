@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import type { Args } from './args.js';
 import { baseOf } from './base-line.js';
-import { ensureSetUp, LIMITS } from './build.js';
+import { ensureSetUp, featureBranch, limitsOf } from './build.js';
 import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent } from './coding-agent.js';
@@ -19,7 +19,7 @@ import { runSession } from './session.js';
 import type { Spend } from './spend.js';
 import { isStatusNote, type ItemId, type Tracker } from './tracker.js';
 import { chooseWorkflow, type WorkflowSettings } from './workflow.js';
-import { branchFor, openWorktree, worktreesFor, type OpenWorktree } from './worktree.js';
+import { openWorktree, worktreesFor, type OpenWorktree } from './worktree.js';
 
 export interface PreflightOnlyDeps {
 	readonly tracker: Pick<Tracker, 'standing' | 'feature' | 'tickets' | 'comments'>;
@@ -40,6 +40,8 @@ export interface PreflightOnlySetup extends WorkflowSettings {
 	readonly repo: string;
 	readonly worktrees: string;
 	readonly baseBranch: string;
+	// factory.json's branchPrefix; `factory/` when left out
+	readonly branchPrefix?: string;
 	readonly env: Env;
 	readonly portEnv?: Readonly<Record<string, string>>;
 	readonly setupCommand?: string;
@@ -98,7 +100,7 @@ export async function runPreflightOnly(
 	const tree = await d.openWorktree(
 		s.root,
 		s.worktrees,
-		branchFor(id, feature.title),
+		featureBranch(d.logbook, { id, title: feature.title }, s.branchPrefix),
 		base?.branch ?? s.baseBranch,
 		s.env
 	);
@@ -210,7 +212,7 @@ export async function runPreflightCommand(args: Args, ready: Ready): Promise<num
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			defaults: { model: config.model, effort: config.effort },
 			...(config.preflight === undefined ? {} : { preflight: config.preflight }),
-			limits: LIMITS,
+			limits: limitsOf(config),
 			signal: stop.signal
 		},
 		(req) => runSession(req)
@@ -234,6 +236,7 @@ export async function runPreflightCommand(args: Args, ready: Ready): Promise<num
 				repo: adapters.repo,
 				worktrees: worktreesFor(ready.env.HOME ?? homedir(), root),
 				baseBranch: ready.baseBranch,
+				...(config.branchPrefix === undefined ? {} : { branchPrefix: config.branchPrefix }),
 				env: ready.env,
 				...portEnv,
 				...(config.setup === undefined ? {} : { setupCommand: config.setup }),

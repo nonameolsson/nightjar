@@ -1,6 +1,6 @@
 // The Fleet (GLOSSARY.md): the view of `nightjar ui` that lists the Builds of every repo the person's run builds in, under a health strip, beside the Board, the Table and the Overview: a shelf per repo, one line per Feature with its Builds as a run of marks, and beneath each line its history, a row per Build that says what it is and where it stands and links to its Logbook, its draft pull request, and while it builds its branch's compare view. Where the page can write to the Tracker, a line also offers Stop, Give the Go and Take over on its latest Build (src/ui-fleet-actions.ts), each the person's own press.
-import { browserScript, serverValues } from './browser-script.js';
-import type { Build, BuildKind, BuildState } from './builds.js';
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
+import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import type { ReleaseState } from './code-host.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
@@ -16,6 +16,7 @@ import {
 	type RowContext
 } from './ui-fleet-actions.js';
 import { EXTERNAL, featureHref, idHtml, safeUrl, type Links } from './ui-links.js';
+import { stateIcon } from './ui-logbook-map.js';
 import { keyOf } from './ui-map.js';
 import { dollars, elapsed, idText, ordinal } from './view-text.js';
 
@@ -48,7 +49,8 @@ export const BUILD_STATE_WORDS = {
 	handedBack: 'Handed back',
 	draftOpened: 'Draft opened',
 	failed: 'Failed',
-	stopped: 'Stopped'
+	stopped: 'Stopped',
+	paused: 'Paused'
 } as const satisfies Readonly<Record<BuildState, string>>;
 
 // The anchor of a Build in its Feature's Logbook page: the Logbook numbers the Builds as the Fleet does
@@ -231,6 +233,17 @@ function endedAt(b: Build): string | null {
 	return new Date(began + (b.durationMs ?? 0)).toISOString();
 }
 
+// A Build in a Slot's Workflow Steps beside its Feature's title, as a building row of the Table holds them: each by its mark and name, the running one in Blue Ink, how each stands in its tooltip and for a screen reader
+function stepsHtml(steps: readonly StepStanding[]): Html {
+	const said = steps.map((s) => `${s.name} ${s.said}`).join(', ');
+	return html`<small class="why fsteps" title="${escape(said)}">${joinHtml(
+		steps.map(
+			(s) =>
+				html`<span class="wfrow wf-${s.state}">${stateIcon(s.state)}${escape(s.name)}<span class="sr">: ${escape(s.said)}</span></span>`
+		)
+	)}</small>`;
+}
+
 // What a Build is doing now, or why it ended as it did; a reason a newer Build of the same Feature gave already is named by that Build, so a repeated fault is read once
 function saidHtml(b: Build, sameAs: number | null): Html {
 	if (b.state === 'building' && b.lastStep !== null)
@@ -347,9 +360,11 @@ function featureLines(
 	const subtitle =
 		why !== null
 			? html`<small class="why" title="${escape(why)}">${escape(why)}</small>`
-			: b.kind === 'build' && b.nth === 1
-				? html``
-				: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
+			: b.state === 'building' && b.steps !== undefined && b.steps.length > 0
+				? stepsHtml(b.steps)
+				: b.kind === 'build' && b.nth === 1
+					? html``
+					: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
 	const spent = s.lines.reduce(
 		(sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd),
 		0
@@ -403,10 +418,12 @@ const columnsOf = (
 
 // The Key holds only the trouble marks: the state chips already name each state beside its mark
 const STATE_KEY = html`<p class="legend fleetlegend"><span>A Build in a Slot that is:</span>${joinHtml(
-	(Object.keys(TROUBLE_WORDS) as Trouble[]).map(
-		(t) =>
-			html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
-	)
+	Object.keys(TROUBLE_WORDS)
+		.filter((t): t is Trouble => Object.hasOwn(TROUBLE_WORDS, t))
+		.map(
+			(t) =>
+				html`<span><i class="tmark" data-trouble="${t}" aria-hidden="true"></i>${TROUBLE_WORDS[t]}</span>`
+		)
 )}</p>`;
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -482,10 +499,12 @@ const FILTER_NOTE = 'Builds in a Slot or waiting for one stay in view, whatever 
 function filters(lines: readonly Line[], input: FleetInput): Html {
 	const sweeps = input.sweeps?.reads ?? [];
 	const states = joinHtml(
-		(Object.keys(BUILD_STATE_WORDS) as BuildState[]).map(
-			(s) =>
-				html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
-		)
+		Object.keys(BUILD_STATE_WORDS)
+			.filter((s): s is BuildState => Object.hasOwn(BUILD_STATE_WORDS, s))
+			.map(
+				(s) =>
+					html`<button type="button" data-fchip="${s}" aria-pressed="false"><i class="bmark" data-bstate="${s}" aria-hidden="true"></i>${BUILD_STATE_WORDS[s]}</button>`
+			)
 	);
 	// one native select, not four chips, so the filter bar stays short; "any" is its value with no limit
 	const ranges = html`<label class="fpick" title="${FILTER_NOTE}"><span class="chips-label">Started</span><select data-ffilter="range">${joinHtml(
@@ -741,7 +760,7 @@ export function fleetPanel(input: FleetInput): Html {
 }
 
 // The page script's half of the filters and the opened histories, which the page's own script includes. The choices live in local storage and are applied again after each live swap; the lines keep the order the server gave them, and a filter only hides them, and a shelf with no line left. A value a menu no longer lists is dropped, so no filter hides every line behind a menu that says "any".
-export const FLEET_SCRIPT =
+export const FLEET_SCRIPT = joinScripts(
 	serverValues({
 		FLEET_STATES: Object.keys(BUILD_STATE_WORDS),
 		FLEET_RANGES: Object.fromEntries(RANGES.map(([k, , ms]) => [k, ms])),
@@ -749,4 +768,6 @@ export const FLEET_SCRIPT =
 		FLEET_FAILED: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].failed])),
 		FLEET_BUTTON: Object.fromEntries(FLEET_ACTIONS.map((a) => [a, ACTION_WORDS[a].button])),
 		ACTION_PATH
-	}) + browserScript('fleet');
+	}),
+	browserScript('fleet')
+);

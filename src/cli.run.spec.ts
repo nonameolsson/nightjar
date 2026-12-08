@@ -89,7 +89,9 @@ describe('nightjar FEATURE', () => {
 		const ledger = readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
 			.trim()
 			.split('\n')
-			.map((l) => JSON.parse(l) as { step: string; refused?: string[] });
+			.map((l) =>
+				z.object({ step: z.string(), refused: z.array(z.string()).optional() }).parse(JSON.parse(l))
+			);
 		expect(ledger.find((l) => l.step === 'build')?.refused).toEqual([
 			'Bash: npm test -- src/a.spec.ts'
 		]);
@@ -118,7 +120,7 @@ describe('nightjar FEATURE', () => {
 			.trim()
 			.split('\n');
 		expect(ledger).toHaveLength(2);
-		const session = (JSON.parse(ledger[0] ?? '{}') as { session: string }).session;
+		const { session } = z.object({ session: z.string() }).parse(JSON.parse(ledger[0] ?? '{}'));
 		expect(existsSync(join(root, '.factory', 'logs', `${session}.jsonl`))).toBe(true);
 		// no call was refused, so no line names any
 		for (const line of ledger) expect(JSON.parse(line)).not.toHaveProperty('refused');
@@ -127,16 +129,14 @@ describe('nightjar FEATURE', () => {
 		const logbook = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
 			.trim()
 			.split('\n')
-			.map((l) => (JSON.parse(l) as { kind: string }).kind);
+			.map((l) => z.object({ kind: z.string() }).parse(JSON.parse(l)).kind);
 		expect(logbook[0]).toBe('buildStarted');
 		expect(logbook).toContain('ticketBuilt');
 		expect(logbook).toContain('pullOpened');
 
-		const status = JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')) as {
-			doing: unknown;
-			spentTodayUsd: number;
-			recent: unknown[];
-		};
+		const status = z
+			.object({ doing: z.unknown(), spentTodayUsd: z.number(), recent: z.array(z.unknown()) })
+			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
 		expect(status.doing).toEqual({ kind: 'off' });
 		expect(status.spentTodayUsd).toBe(1);
 		expect(status.recent).toMatchObject([
@@ -203,9 +203,9 @@ describe('nightjar FEATURE', () => {
 		expect(calls()).toMatch(
 			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Waiting on you\*\*: Nightjar stopped on a fault while setting up the Feature: gh could not list the sub-issues/
 		);
-		const status = JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')) as {
-			recent: unknown[];
-		};
+		const status = z
+			.object({ recent: z.array(z.unknown()) })
+			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
 		expect(status.recent).toMatchObject([{ kind: 'failed', feature: '1' }]);
 	});
 });
@@ -228,14 +228,14 @@ describe("nightjar FEATURE on Claude's usage limit (docs/adr/0019)", () => {
 		const paused = readFileSync(join(root, '.factory', 'logbook', '1.jsonl'), 'utf8')
 			.trim()
 			.split('\n')
-			.map((l) => JSON.parse(l) as { kind: string; why?: string })
+			.map((l) => z.object({ kind: z.string(), why: z.string().optional() }).parse(JSON.parse(l)))
 			.find((e) => e.kind === 'paused');
 		expect(paused?.why).toContain("Claude's five-hour usage limit was reached.");
 
 		// the Pause is stored for the Claude login, until the limit's own reset
-		const stored = JSON.parse(
+		const stored: unknown = JSON.parse(
 			readFileSync(join(env.HOME ?? '', '.claude', 'nightjar-pause.json'), 'utf8')
-		) as { limit: string; window: string; until: string };
+		);
 		expect(stored).toMatchObject({
 			limit: 'usage',
 			window: 'fiveHour',
@@ -330,9 +330,9 @@ describe('nightjar FEATURE on a Tracker module keyed by strings', () => {
 			feature: 'PROJ-1',
 			ticket: 'PROJ-2'
 		});
-		const status = JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')) as {
-			recent: unknown[];
-		};
+		const status = z
+			.object({ recent: z.array(z.unknown()) })
+			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
 		expect(status.recent).toMatchObject([
 			{ kind: 'built', feature: 'PROJ-1', ticket: 'PROJ-2' },
 			{ kind: 'pull', feature: 'PROJ-1' }
@@ -354,9 +354,9 @@ describe("the person's own config.json", () => {
 		expect(calls()).toMatch(/repos\/o\/r\/issues\?[^\n]*assignee=zed/);
 		const run = nightjar(['--once']);
 		expect(run.stdout).toContain('building the Features assigned to zed');
-		const status = JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')) as {
-			dailyUsd: number;
-		};
+		const status = z
+			.object({ dailyUsd: z.number() })
+			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
 		expect(status.dailyUsd).toBe(25);
 	});
 
@@ -530,7 +530,7 @@ describe('nightjar retro', () => {
 		const lines = readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
 			.trim()
 			.split('\n');
-		return lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+		return lines.map((l) => z.record(z.string(), z.unknown()).parse(JSON.parse(l)));
 	}
 
 	it('reads the failed Sessions in one read-only Session and writes a Feature file that nightjar create accepts', () => {
@@ -811,7 +811,7 @@ describe('nightjar preflight', () => {
 		return readFileSync(join(root, '.factory', 'runs.jsonl'), 'utf8')
 			.trim()
 			.split('\n')
-			.map((l) => JSON.parse(l) as Record<string, unknown>);
+			.map((l) => z.record(z.string(), z.unknown()).parse(JSON.parse(l)));
 	}
 
 	it('runs setup in the worktree a build would use, then one read-only Session, and changes nothing on the Tracker', () => {

@@ -48,7 +48,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 ## What you'll see
 
-- A new branch, `factory/<id>-<title>`, with one commit.
+- A new branch, `factory/<id>-<title>` (`branchPrefix` in `factory.json` changes the prefix), with one commit.
 - A **draft** pull request that closes the Feature's issue when merged.
 - A **Status note** comment on the Feature, saying what happened.
 

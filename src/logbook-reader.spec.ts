@@ -18,6 +18,8 @@ import type { ReviewAxis } from './prompt.js';
 import {
 	fileLogbook,
 	logbookPath,
+	parseLogbook,
+	parseLogbookCounted,
 	type Decision,
 	type LogbookEntry,
 	type Place
@@ -178,6 +180,23 @@ describe('readLogbook', () => {
 		appendFileSync(logbookPath(root, '1'), 'not json\n');
 		book.write(decision(1, { kind: 'signal', signal: 'go', on: true }));
 		expect(readLogbook(root, '1').items.map(line)).toEqual(['paused', 'signal']);
+	});
+
+	it('counts the lines it could not read: bad JSON and a schema failure', () => {
+		const book = fileLogbook(root);
+		book.write(decision(0, { kind: 'paused', why: 'the day is over' }));
+		appendFileSync(logbookPath(root, '1'), 'not json\n');
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ at: at(1), kind: 'nonsense' })}\n`);
+		const view = readLogbook(root, '1');
+		expect(view.unreadable).toBe(2);
+		expect(parseLogbookCounted('{bad\n\n')).toEqual({ entries: [], unreadable: 1 });
+		expect(parseLogbook('{bad')).toEqual([]);
+		expect(readLogbook(root, '1').items.map(line)).toEqual(['paused']);
+	});
+
+	it('has no count when every line read', () => {
+		fileLogbook(root).write(decision(0, { kind: 'paused', why: 'the day is over' }));
+		expect(readLogbook(root, '1').unreadable).toBeUndefined();
 	});
 });
 

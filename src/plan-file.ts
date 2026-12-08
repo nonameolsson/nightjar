@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Args } from './args.js';
-import { LIMITS } from './build.js';
+import { limitsOf } from './build.js';
 import type { Ready } from './checks.js';
 import { codingAgent, type CodingAgent, type PlanOutcome } from './coding-agent.js';
 import { makeFeature } from './create.js';
@@ -29,18 +29,18 @@ export function planFile(root: string, prefix: PlanPrefix, now: Date): string {
 }
 
 // How the Session ended, in the ledger's words.
-export function planLedgerLine(got: PlanOutcome): Pick<LogEntry, 'outcome' | 'failure'> {
+export function planLedgerLine(got: PlanOutcome): Pick<LogEntry, 'outcome' | 'end' | 'failure'> {
 	switch (got.kind) {
 		case 'proposed':
-			return { outcome: 'proposed' };
+			return { outcome: 'proposed', end: 'done' };
 		case 'nothing':
-			return { outcome: 'nothing to propose' };
+			return { outcome: 'nothing to propose', end: 'done' };
 		case 'failed':
-			return { outcome: `failed: ${got.why}`, failure: got.failure };
+			return { outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure };
 		case 'paused':
-			return { outcome: `paused: ${got.why}` };
+			return { outcome: `paused: ${got.why}`, end: 'paused' };
 		case 'aborted':
-			return { outcome: 'stopped by a person' };
+			return { outcome: 'stopped by a person', end: 'stopped' };
 	}
 }
 
@@ -131,7 +131,7 @@ export async function withPlanAgent(
 			...(args.model === undefined ? {} : { model: args.model }),
 			...(args.effort === undefined ? {} : { effort: args.effort }),
 			defaults: { model: config.model, effort: config.effort },
-			limits: LIMITS,
+			limits: limitsOf(config),
 			signal: stop.signal
 		},
 		(req) => runSession(req)
