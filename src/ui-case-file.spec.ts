@@ -296,5 +296,7 @@ describe("a Feature's page: the Copy Case file button", () => {
 		for (const code of scripts) expect(() => new Script(code)).not.toThrow();
 		expect(scripts.join('\n')).toContain('button[data-case-file]');
 		expect(scripts.join('\n')).toContain('dataset.caseFile');
+		expect(scripts.join('\n')).toContain('Copying…');
+		expect(scripts.join('\n')).toContain('case-file-copy');
 	});
 });
