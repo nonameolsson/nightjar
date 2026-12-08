@@ -209,6 +209,8 @@ export interface StepRequest extends Work {
 	readonly feature: Feature;
 	// the Ticket an afterEachTicket Step runs after
 	readonly ticket: Ticket | null;
+	// the Feature's built Tickets in Build order, for an afterEachTicket Step those built so far; left out for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	// the notes folder every Step of the run shares
 	readonly notes: string;
 	readonly diff?: { readonly text: string; readonly truncated: boolean };
@@ -229,6 +231,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly kind: 'reviewRound';
 	readonly sessionId: string;
 	readonly feature: Feature;
+	// the Feature's built Tickets in Build order, as the Spec axis saw them; left out for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	// what the last Review asked to change
 	readonly issues: Review['issues'];
 	// the issues a Review round declined earlier in the build, each with its reason
@@ -742,6 +746,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 								rounds: req.rounds,
 								feature: req.feature,
 								...(req.ticket === null ? {} : { ticket: req.ticket }),
+								...(req.tickets === undefined ? {} : { tickets: req.tickets }),
 								allowed: [...setup.allowedCommands, ...(req.extras.allowedCommands ?? [])],
 								check: setup.check,
 								...(setup.rules === undefined ? {} : { rules: setup.rules }),
@@ -828,6 +833,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			request(req, {
 				prompt: reviewRoundPrompt({
 					feature: req.feature,
+					...(req.tickets === undefined ? {} : { tickets: req.tickets }),
 					base: req.at.base,
 					diff: req.diff,
 					issues: req.issues,

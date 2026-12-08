@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { runNightjar } from './main.js';
+import { statusFile } from './fakes/status.js';
 
 let dir: string;
 let out: string[];
@@ -48,20 +49,17 @@ describe('nightjar ui', () => {
 
 	it('serves the .factory/ of the repo root of the current directory, until it is told to stop', async () => {
 		mkdirSync(join(dir, '.factory'));
-		writeFileSync(
-			join(dir, '.factory', 'status.json'),
-			JSON.stringify({
-				at: '2026-10-30T08:00:00.000Z',
-				// the page lists what completed whether or not this pid is alive
-				pid: 42,
-				spentTodayUsd: 0,
-				dailyUsd: 8,
-				doing: { kind: 'idle', nextPollAt: '2026-10-30T08:02:00.000Z' },
-				recent: [
-					{ seq: 1, at: '2026-10-30T07:50:00.000Z', kind: 'failed', feature: '77', why: 'nope' }
-				]
-			})
-		);
+		statusFile(dir, {
+			at: '2026-10-30T08:00:00.000Z',
+			// the page lists what completed whether or not this pid is alive
+			pid: 42,
+			spentTodayUsd: 0,
+			dailyUsd: 8,
+			doing: { kind: 'idle', nextPollAt: '2026-10-30T08:02:00.000Z' },
+			recent: [
+				{ seq: 1, at: '2026-10-30T07:50:00.000Z', kind: 'failed', feature: '77', why: 'nope' }
+			]
+		});
 		const sub = join(dir, 'packages', 'app');
 		mkdirSync(sub, { recursive: true });
 		const stop = new AbortController();

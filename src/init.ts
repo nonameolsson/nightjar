@@ -1126,7 +1126,8 @@ async function showDryRun(
 		shown =
 			missing.length === 0
 				? answersFrom(pair, check, allowed, extras).parsed
-				: ({
+				: // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a dry run with answers missing shows what it has, which the schema would refuse
+					({
 						...pair,
 						check,
 						allowedCommands: allowed,

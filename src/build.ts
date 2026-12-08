@@ -84,7 +84,6 @@ import {
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
-	REVIEW_AXES,
 	SKIPPED_TEXT,
 	type AxisReview,
 	quickSection,
@@ -130,7 +129,14 @@ import {
 } from './next-step.js';
 import { markPublished, publishedByNightjar, publishMark } from './publish.js';
 import type { Signal, SignalNames } from './signals.js';
-import { takesOf, ticketFaults, ticketSettings, type Takes } from './ticket-contract.js';
+import {
+	takesPlan,
+	ticketFaults,
+	ticketSettings,
+	workflowTakes,
+	type Takes,
+	type TakesPlan
+} from './ticket-contract.js';
 import {
 	pickTake,
 	shareDiffs,
@@ -180,6 +186,7 @@ import {
 import {
 	SESSION_TRAILER,
 	TRAILER_PREFIX,
+	BRANCH_PREFIX,
 	branchFor,
 	GitFailure,
 	takeBranch,
@@ -342,6 +349,8 @@ export interface Setup extends WorkflowSettings {
 	readonly repo: string;
 	readonly worktrees: string;
 	readonly baseBranch: string;
+	// factory.json's branchPrefix, which a new Feature's branch starts with; `factory/` when left out
+	readonly branchPrefix?: string;
 	// factory.json's check and allowedCommands
 	readonly check: string;
 	readonly allowedCommands: readonly string[];
@@ -550,10 +559,12 @@ interface TakeEnd extends TakeRun {
 // How many Takes a Takes line asks for.
 const takesCount = (takes: Takes) => ('count' in takes ? takes.count : takes.models.length);
 
-// A Ticket's Takes line, when it has one within the contract.
-function takesOfTicket(ticket: Ticket): Takes | null {
-	const got = takesOf(ticket.body);
-	return got === null || 'fault' in got ? null : got;
+// The Takes a Ticket is built with, from its own line or its Workflow's `takes` (see `takesPlan`); null builds it once.
+function takesOfTicket(ticket: Ticket, workflow: WorkflowConfig | undefined): TakesPlan | null {
+	return takesPlan(
+		ticket.body,
+		workflow?.takes === undefined ? undefined : workflowTakes(workflow.takes)
+	);
 }
 
 // The Take as the pull request and the Logbook keep it, without what the run ended the Ticket on.
@@ -721,6 +732,19 @@ export async function payRateLimit(
 	);
 }
 
+// The branch a Feature builds on: the one its Logbook says its last build was on, when that is its branch under the default prefix (a draft opened before factory.json's branchPrefix changed goes on there), else its branch under the repo's prefix.
+export function featureBranch(
+	logbook: Pick<Logbook, 'read'>,
+	feature: Pick<Feature, 'id' | 'title'>,
+	prefix: string = BRANCH_PREFIX
+): string {
+	const branch = branchFor(feature.id, feature.title, prefix);
+	if (prefix === BRANCH_PREFIX) return branch;
+	const before = branchFor(feature.id, feature.title, BRANCH_PREFIX);
+	const last = (logbook.read(feature.id) ?? []).filter((e) => e.kind === 'buildStarted').at(-1);
+	return last?.kind === 'buildStarted' && last.branch === before ? before : branch;
+}
+
 async function startFeature(
 	deps: Deps,
 	setup: Setup,
@@ -731,7 +755,7 @@ async function startFeature(
 ): Promise<FeatureOutcome> {
 	const { tracker } = deps;
 	const { id } = feature;
-	const branch = branchFor(feature.id, feature.title);
+	const branch = featureBranch(deps.logbook, feature, setup.branchPrefix);
 	deps.say(`${hash(id)} ${feature.title}: building on ${branch}`);
 	beginRun(tracker, id);
 	// the Feature's start, before anything else reads the clock
@@ -1385,6 +1409,13 @@ class FeatureRun {
 		};
 	}
 
+	// The Tickets built so far in Build order, which a Review round and a Step are given as written. None for a Lone issue, which is its own Ticket and whose body the Feature holds.
+	private builtTickets(): Ticket[] {
+		return this.feature.lone === true
+			? []
+			: buildOrder(this.tickets).filter((t) => this.built.has(t.id));
+	}
+
 	// The Workflow's Steps at one point, the place a fault would name.
 	private runSteps(steps: WorkflowRun, ticket: Ticket | null): Promise<Step> {
 		const workflow = this.workflow?.name ?? null;
@@ -1713,6 +1744,7 @@ class FeatureRun {
 			say: deps.say,
 			setup: this.setup,
 			feature: this.feature,
+			tickets: () => this.builtTickets(),
 			tree: this.tree,
 			fix: (work) => this.fixUntilGreen(work),
 			log: (entry, of) => {
@@ -1876,8 +1908,8 @@ class FeatureRun {
 		this.note({ kind: 'ticketStarted', ticket: ticket.id });
 		const before = await this.tree.head();
 		const faults = ticketFaults(ticket.body);
-		const takes = faults.length === 0 ? takesOfTicket(ticket) : null;
-		if (takes !== null) this.take = { ticket: ticket.id, k: 1, of: takesCount(takes) };
+		const takes = faults.length === 0 ? takesOfTicket(ticket, this.workflow?.workflow) : null;
+		if (takes !== null) this.take = { ticket: ticket.id, k: 1, of: takesCount(takes.takes) };
 		// a Ticket that fails its contract starts no Session, so it is not shown as building
 		if (faults.length === 0) await this.noteBuilding(ticket);
 		if (faults.length === 0) await this.signals.on('working', ticket.id);
@@ -1898,7 +1930,7 @@ class FeatureRun {
 		ticket: Ticket,
 		before: string,
 		faults: readonly string[],
-		takes: Takes | null
+		takes: TakesPlan | null
 	): Promise<Step> {
 		if (faults.length > 0) {
 			await this.handBack(
@@ -2091,10 +2123,13 @@ class FeatureRun {
 	private async buildTakes(
 		ticket: Ticket,
 		before: string,
-		takes: Takes,
+		plan: TakesPlan,
 		ticketComments: readonly Comment[]
 	): Promise<Step> {
+		const { takes } = plan;
 		const of = takesCount(takes);
+		// the Workflow whose `takes` gave the Ticket its Takes, which the pull request and the Logbook say
+		const from = plan.fromWorkflow ? this.workflow?.name : undefined;
 		const ran: TakeEnd[] = [];
 		for (let k = 1; k <= of; k += 1) {
 			const listed = 'models' in takes ? takes.models[k - 1] : undefined;
@@ -2108,7 +2143,13 @@ class FeatureRun {
 			if (k > 1 && !this.dayCovers()) {
 				const skipped = { k, model, outcome: 'notStarted' as const, why: 'the daily limit' };
 				ran.push(
-					this.noteTake(ticket, of, { ...skipped, rounds: 0, lines: 0, usd: 0, side: null })
+					this.noteTake(ticket, of, from, {
+						...skipped,
+						rounds: 0,
+						lines: 0,
+						usd: 0,
+						side: null
+					})
 				);
 				continue;
 			}
@@ -2116,10 +2157,10 @@ class FeatureRun {
 			if (k > 1) await this.noteBuilding(ticket);
 			const got = await this.runTake(ticket, before, { k, of }, model, listed, ticketComments);
 			if ('kind' in got) return got;
-			ran.push(this.noteTake(ticket, of, got));
+			ran.push(this.noteTake(ticket, of, from, got));
 		}
 		this.take = null;
-		return this.pickTakes(ticket, before, ran);
+		return this.pickTakes(ticket, before, ran, from);
 	}
 
 	// Whether what is left of the day's limit covers another Take at the Ticket's own cap, which a Take may spend in all.
@@ -2233,12 +2274,13 @@ class FeatureRun {
 	}
 
 	// The Logbook's line of one Take, as it ended.
-	private noteTake(ticket: Ticket, of: number, t: TakeEnd): TakeEnd {
+	private noteTake(ticket: Ticket, of: number, workflow: string | undefined, t: TakeEnd): TakeEnd {
 		this.note({
 			kind: 'take',
 			ticket: ticket.id,
 			take: t.k,
 			of,
+			...(workflow === undefined ? {} : { workflow }),
 			model: t.model,
 			outcome: t.outcome,
 			...(t.why === undefined ? {} : { why: t.why }),
@@ -2251,10 +2293,16 @@ class FeatureRun {
 	}
 
 	// The winner becomes the Ticket's commit, and the run goes on as after any Ticket's commit: among two or more green Takes the judge's, else the fixed rule's. With no Take built, the Ticket ends as one build would: the earliest Take's questions, else its failure, are handed back. A pause or a stop in the judge ends the run once the fixed rule's winner is committed.
-	private async pickTakes(ticket: Ticket, before: string, ran: readonly TakeEnd[]): Promise<Step> {
+	private async pickTakes(
+		ticket: Ticket,
+		before: string,
+		ran: readonly TakeEnd[],
+		workflow: string | undefined
+	): Promise<Step> {
 		const ruled = pickTake(ran);
+		const from = workflow === undefined ? {} : { workflow };
 		if (ruled === null || !isKept(ruled.take)) {
-			this.takes.push({ ticket: ticket.id, takes: ran.map(takeRun), picked: null });
+			this.takes.push({ ticket: ticket.id, ...from, takes: ran.map(takeRun), picked: null });
 			return this.handBackTakes(ticket, before, ran);
 		}
 		const green = ran.filter((t): t is KeptTake => t.outcome === 'green' && isKept(t));
@@ -2275,6 +2323,7 @@ class FeatureRun {
 		this.note({ kind: 'picked', ticket: ticket.id, take: k, ...how, session: won.session });
 		this.takes.push({
 			ticket: ticket.id,
+			...from,
 			takes: ran.map((t) => takeRun(t.k === take.k ? { ...t, side: null } : t)),
 			picked
 		});
@@ -2291,7 +2340,6 @@ class FeatureRun {
 		);
 		const takes = green.map((t, i) => ({
 			k: t.k,
-			model: t.model,
 			rounds: t.rounds,
 			lines: t.lines,
 			diff: diffs[i] ?? t.end.diff
@@ -3147,6 +3195,7 @@ class FeatureRun {
 				say: deps.say,
 				setup: this.setup,
 				feature: this.feature,
+				tickets: this.builtTickets(),
 				tree: this.tree,
 				round,
 				issues: agentIssues(review.issues),
@@ -4955,30 +5004,27 @@ async function reviewFeature(
 	evidence?: ReviewEvidence
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
-	const ended = await Promise.all(
-		REVIEW_AXES.map((axis) =>
-			reviewAxis({
-				deps,
-				setup,
-				tree,
-				before,
-				feature,
-				built,
-				// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
-				declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
-				tickets,
-				show,
-				log,
-				note,
-				axis,
-				// Standards judges the code against the rules, never what the app looks like
-				...(axis === 'spec' && evidence !== undefined ? { evidence } : {})
-			})
-		)
-	);
-	const pause = ended.find((e) => e.kind === 'paused');
-	if (pause?.kind === 'paused') return { paused: pause.pause };
-	const [standards, spec] = ended as [AxisReview, AxisReview];
+	const review = (axis: ReviewAxis) =>
+		reviewAxis({
+			deps,
+			setup,
+			tree,
+			before,
+			feature,
+			built,
+			// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
+			declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+			tickets,
+			show,
+			log,
+			note,
+			axis,
+			// Standards judges the code against the rules, never what the app looks like
+			...(axis === 'spec' && evidence !== undefined ? { evidence } : {})
+		});
+	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
+	if (standards.kind === 'paused') return { paused: standards.pause };
+	if (spec.kind === 'paused') return { paused: spec.pause };
 	return joinAxes({ standards, spec });
 }
 

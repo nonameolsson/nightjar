@@ -10,6 +10,9 @@ import {
 	BASE_WORKTREE,
 	BRANCH_PREFIX,
 	branchFor,
+	branchPrefixesOf,
+	folderFor,
+	isFeatureBranch,
 	exploreFolder,
 	openScratch,
 	branchPushed,
@@ -131,6 +134,25 @@ describe('ticketCommitMessage and pagesOn', () => {
 	});
 });
 
+describe('a branch prefix of factory.json', () => {
+	it("starts a Feature branch with it, and keeps the default factory/ one Nightjar's too", () => {
+		expect(branchFor('12', 'Dark mode', 'nightjar/')).toBe('nightjar/12-dark-mode');
+		expect(branchPrefixesOf(undefined)).toEqual(['factory/']);
+		expect(branchPrefixesOf('factory/')).toEqual(['factory/']);
+		expect(branchPrefixesOf('nightjar/')).toEqual(['nightjar/', 'factory/']);
+		const both = branchPrefixesOf('nightjar/');
+		expect(isFeatureBranch('factory/12-dark-mode', '12', 'Dark mode', both)).toBe(true);
+		expect(isFeatureBranch('nightjar/12-dark-mode', '12', 'Dark mode', both)).toBe(true);
+		expect(isFeatureBranch('other/12-dark-mode', '12', 'Dark mode', both)).toBe(false);
+		expect(isFeatureBranch('nightjar/12-dark-mode', '12', 'Dark mode', ['factory/'])).toBe(false);
+	});
+
+	it("keeps a factory/ branch in its folder as before, and gives another prefix's its whole name", () => {
+		expect(folderFor('/w', 'factory/12-dark-mode')).toBe(join('/w', '12-dark-mode'));
+		expect(folderFor('/w', 'team/nj/12-dark-mode')).toBe(join('/w', 'team-nj-12-dark-mode'));
+	});
+});
+
 describe('branchFor', () => {
 	it('names the branch by the Feature and a short slug of its title', () => {
 		expect(branchFor('12', 'Add a "dark" mode — at last!')).toBe(
@@ -201,7 +223,8 @@ beforeAll(() => {
 	sh('-C', join(repo, 'app'), 'commit', '-q', '-m', 'first');
 	sh('-C', join(repo, 'app'), 'push', '-q', 'origin', 'main');
 });
-afterAll(() => rmSync(repo, { recursive: true, force: true }));
+// removing the many temp repos can pass the default 10s hook timeout when the whole suite runs under load
+afterAll(() => rmSync(repo, { recursive: true, force: true }), 60_000);
 
 const inTree = (tree: Worktree, ...args: string[]) => sh('-C', tree.at.folder, ...args);
 

@@ -571,6 +571,25 @@
 						"description": "true lets the Workflow's Steps reach localhost, and nothing else on the network",
 						"type": "boolean"
 					},
+					"takes": {
+						"description": "Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\".",
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": 2,
+								"maximum": 4
+							},
+							{
+								"minItems": 2,
+								"maxItems": 4,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^(?!\\d+$)[^\\s,]+$"
+								}
+							}
+						]
+					},
 					"capture": {
 						"type": "object",
 						"properties": {
@@ -732,6 +751,16 @@
 				"pattern": "\\S"
 			}
 		},
+		"branchPrefix": {
+			"description": "What every branch Nightjar builds on starts with, ending in a slash, such as \"nightjar/\"; \"factory/\" when left out. Branches under factory/ stay Nightjar's after a change, so a draft opened before it is still found and its Feature built on",
+			"type": "string",
+			"pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\\/$"
+		},
+		"serveReadySeconds": {
+			"description": "How long a Workflow's or explore's serve command may take to answer on its port before the Step or Exploration fails; 60 when left out",
+			"type": "number",
+			"exclusiveMinimum": 0
+		},
 		"setup": {
 			"description": "The shell command run once in each new worktree, before the first session, such as one that installs dependencies. When it fails, the Feature stops with a comment saying why. Left out, nothing is run.",
 			"type": "string",
@@ -818,8 +847,27 @@
 			"additionalProperties": false
 		},
 		"publish": {
-			"description": "true has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.",
-			"type": "boolean"
+			"description": "true (or { \"enabled\": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.",
+			"anyOf": [
+				{
+					"type": "boolean"
+				},
+				{
+					"type": "object",
+					"properties": {
+						"enabled": {
+							"description": "true switches Publish on, as publish: true does; off by default",
+							"type": "boolean"
+						},
+						"noChecksMinutes": {
+							"description": "How long after a draft opened a head commit with no Pull checks counts as green, for a Code host that registers its checks late; 10 when left out",
+							"type": "number",
+							"exclusiveMinimum": 0
+						}
+					},
+					"additionalProperties": false
+				}
+			]
 		}
 	},
 	"required": [

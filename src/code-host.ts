@@ -176,6 +176,8 @@ export interface CodeHost {
 	comment(pull: Pull, body: string): Promise<void>;
 	// optional, so a Code host module written before it still loads: the open draft pull requests whose head branch starts with Nightjar's branch prefix, oldest first, and those Nightjar published itself, whose body carries the mark `markPublished` writes (a pull request a person marked ready is left out); a Code host without it gets no Pull-check pass and never publishes
 	nightjarDrafts?(listing?: DraftsListing): Promise<NightjarDraft[]>;
+	// optional: the branch prefixes whose branches are Nightjar's, from factory.json's branchPrefix (worktree.ts's branchPrefixesOf); left out, `factory/` alone
+	readonly branchPrefixes?: readonly string[];
 	// Optional, both or neither. Every page of each list; whatever ends with the footer is left out, whoever wrote it.
 	feedback?(pull: Pull): Promise<Feedback[]>;
 	// A line comment is answered in its thread, anything else in the conversation quoting its start; the body ends with the footer.
@@ -204,4 +206,14 @@ export interface CodeHost {
 		branch: string,
 		files: readonly string[]
 	): Promise<EvidenceLink[]>;
+}
+
+// The open pull requests on Nightjar's branches, under each of the Code host's branch prefixes (`factory/` when it names none): one prefix's as the Code host lists them, several's oldest first.
+export async function nightjarPulls(
+	host: Pick<CodeHost, 'branchPrefixes'> & { openPulls(prefix: string): Promise<OpenPull[]> }
+): Promise<OpenPull[]> {
+	const prefixes = host.branchPrefixes ?? ['factory/'];
+	const found: OpenPull[] = [];
+	for (const prefix of prefixes) found.push(...(await host.openPulls(prefix)));
+	return prefixes.length === 1 ? found : found.sort((a, b) => a.pull.id - b.pull.id);
 }

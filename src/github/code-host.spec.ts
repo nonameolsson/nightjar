@@ -246,6 +246,22 @@ const STAMPED_AT = '2026-11-04T06:53:39.1234567Z';
 const stamped = (...lines: string[]) => lines.map((l) => `${STAMPED_AT} ${l}`).join('\n');
 
 describe('GitHubCodeHost lists its drafts', () => {
+	it("lists the drafts under each of factory.json's branch prefixes, the default's too", async () => {
+		const github = new FakeGitHub('o/r', 'nightjar-bot');
+		const host = new GitHubCodeHost('o/r', github.gh, noGit, {
+			branchPrefixes: ['nightjar/', 'factory/']
+		});
+		for (const branch of ['factory/1-a', 'nightjar/2-b', 'person/3-c']) {
+			github.pushed(branch, `sha-${branch.replaceAll('/', '-')}`);
+			await host.createDraft({ title: branch, head: branch, base: 'main', body: 'b' });
+		}
+		expect((await host.nightjarDrafts()).map((d) => d.branch)).toEqual([
+			'factory/1-a',
+			'nightjar/2-b'
+		]);
+		expect(host.branchPrefixes).toEqual(['nightjar/', 'factory/']);
+	});
+
 	it("lists only open drafts on Nightjar's branches, oldest first, with their head commit and body", async () => {
 		const { github, host, open } = draftsWorld();
 		const first = await open('factory/1-a', 'abc1234');

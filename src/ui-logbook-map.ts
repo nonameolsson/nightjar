@@ -271,11 +271,11 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		part.items.push({ item, at });
 		current = key;
 	};
-	book.items.forEach((item, at) => {
+	for (const [at, item] of book.items.entries()) {
 		if (item.kind === 'session') {
 			into(sessionKey(item.session, current, reviewed), item, at);
 			if (item.session.kind === 'review') reviewed = true;
-			return;
+			continue;
 		}
 		// a Review of axes is one item of the Review part, whose standing it sets
 		if (item.kind === 'review') {
@@ -283,7 +283,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			reviewed = true;
 			const part = parts.get('review');
 			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
-			return;
+			continue;
 		}
 		const e = item.entry;
 		let key = entryKey(e, current);
@@ -309,7 +309,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			part.said = standing.said;
 			settled.set(key, at);
 		}
-	});
+	}
 	for (const part of parts.values()) {
 		if (part.said !== '') continue;
 		// a part with Sessions only, as a build before the Logbook kept decisions: its last Session's outcome
@@ -320,9 +320,12 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		const key = liveKey(live);
 		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part
 		const pending = parts.get('step:?');
-		// the forEach above set it, which narrowing does not see
-		const last = current as string | null;
-		if (key !== 'step:?' && key.startsWith('step:') && last === 'step:?' && pending !== undefined) {
+		if (
+			key !== 'step:?' &&
+			key.startsWith('step:') &&
+			current === 'step:?' &&
+			pending !== undefined
+		) {
 			parts.delete('step:?');
 			const named = parts.get(key);
 			if (named === undefined) parts.set(key, { ...pending, key, ...partOfKey(key) });
@@ -685,7 +688,7 @@ export function standingLine(
 	return html`<p class="lb-standing lb-is-${state}">${stateIcon(state)}<strong>${escape(label[last.kind] ?? '')}</strong> <span>${said(last)}</span>${act}</p>`;
 }
 
-// The side card: what the build is (how it started, its branch, its Workflow, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
+// The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
 export function aboutCard(
 	book: LogbookView,
 	stamp: (at: string) => Html,
@@ -704,10 +707,13 @@ export function aboutCard(
 		facts.push(field(html`Started`, stamp(started.at)));
 		facts.push(field(html`By`, started.by === 'go' ? html`the Go` : html`a request for changes`));
 		facts.push(field(html`Branch`, html`<code>${escape(started.branch)}</code>`, 'wf-wide'));
+		// the Workflow of the last build, whose Steps the card lists
+		const last = decisions.findLast((e) => e.kind === 'buildStarted');
+		const name = last?.kind === 'buildStarted' ? last.workflow : started.workflow;
 		const workflow =
-			started.workflow === null
+			name === null
 				? html`<span class="wf-none">none</span>`
-				: html`<a href="${WORKFLOWS_PATH}">${escape(started.workflow)}</a>`;
+				: html`<a href="${WORKFLOWS_PATH}">${escape(name)}</a>`;
 		facts.push(field(html`Workflow`, workflow));
 	}
 	if (pull?.kind === 'pullOpened' && /^https:\/\//.test(pull.url)) {

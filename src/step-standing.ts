@@ -77,10 +77,10 @@ export function standsAt(
 	const on = count === undefined ? '' : `, done on ${count} Tickets`;
 	if (running)
 		return { state: 'live', said: `running now${on}`, ...(count === undefined ? {} : { count }) };
-	if (missed !== undefined)
+	if (missed !== undefined && missed.verdict !== 'done')
 		return {
 			state: 'failed',
-			said: `${MISSED_TEXT[missed.verdict as 'unmet' | 'undone']} on ${idText(missed.ticket ?? '')}${on}`,
+			said: `${MISSED_TEXT[missed.verdict]} on ${idText(missed.ticket ?? '')}${on}`,
 			...(count === undefined ? {} : { count })
 		};
 	if (count === undefined) return never;

@@ -120,7 +120,9 @@ export async function runDiagnoseCommand(
 	try {
 		writeFileSync(path, text);
 	} catch (fault) {
-		console.error(`nightjar: could not write ${path}: ${(fault as Error).message}`);
+		console.error(
+			`nightjar: could not write ${path}: ${fault instanceof Error ? fault.message : String(fault)}`
+		);
 		return 1;
 	}
 	console.log(path);

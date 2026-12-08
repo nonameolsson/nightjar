@@ -13,7 +13,7 @@ import { apiKeyProblem } from './args.js';
 import type { AzureDevOpsRequest } from './azure-devops/index.js';
 import { findBrowser, NO_BROWSER } from './capture.js';
 import { checksOver, runChecks, type Check, type Line } from './check-runner.js';
-import { checkReviewStandards, loadConfig, loadRules, type Config } from './config.js';
+import { checkReviewStandards, loadConfig, loadRules, publishOn, type Config } from './config.js';
 import { installs } from './install-commands.js';
 import { narrowRunner } from './test-commands.js';
 import { localTime, nextDue, parseCron } from './cron.js';
@@ -347,7 +347,7 @@ export const publishCheck = check({
 	needs: ['adapters', 'loaded'],
 	unmet: null,
 	run: ({ adapters, loaded }) => {
-		if (loaded.config.publish !== true) return {};
+		if (!publishOn(loaded.config.publish)) return {};
 		const { codeHost } = adapters;
 		const lacking = (['publish', 'nightjarDrafts'] as const).filter(
 			(method) => typeof codeHost[method] !== 'function'

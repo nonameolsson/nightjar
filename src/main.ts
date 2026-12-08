@@ -29,7 +29,7 @@ import { runCreateCommand } from './create.js';
 import { runIntakeCommand } from './intake.js';
 import { runMcpCommand } from './mcp-command.js';
 import { runSweepCommand } from './sweep.js';
-import { ConfigError } from './config.js';
+import { ConfigError, serveReadyMs } from './config.js';
 import type { Env } from './git.js';
 import type { OpenPull } from './code-host.js';
 import { fileSpend, ledgerPath } from './ledger.js';
@@ -45,8 +45,10 @@ import {
 	fixNamed,
 	handBack,
 	loginHold,
-	PAUSE_MS,
+	pauseMsOf,
+	backoffMsOf,
 	publishPass,
+	readinessOf,
 	pullChecksPass,
 	rememberPause,
 	revisitExit,
@@ -83,7 +85,13 @@ import { readStatus, StatusFile, statusPath, type Named } from './status.js';
 import { pidAlive } from './status-reader.js';
 import { watchStops } from './stop-request.js';
 import type { ItemId } from './tracker.js';
-import { branchPushed, openBaseWorktree, openWorktree, worktreesFor } from './worktree.js';
+import {
+	branchPrefixesOf,
+	branchPushed,
+	openBaseWorktree,
+	openWorktree,
+	worktreesFor
+} from './worktree.js';
 import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
 import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
 import { say, why } from './say.js';
@@ -361,6 +369,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			repo: parts.repo,
 			worktrees: worktreesFor(homeDir, parts.root),
 			baseBranch: parts.baseBranch,
+			...(own.branchPrefix === undefined ? {} : { branchPrefix: own.branchPrefix }),
 			check: own.check,
 			...(own.quickCheck === undefined ? {} : { quickCheck: own.quickCheck }),
 			allowedCommands: own.allowedCommands,
@@ -401,7 +410,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			runQuick: (command, cwd, env) =>
 				runCheck(command, cwd, env, { gate: own.gate ?? {}, save: QUICK_OUTPUT }),
 			runSetup: runCheck,
-			serve: startServe,
+			serve: (command, cwd, env, port) => startServe(command, cwd, env, port, serveReadyMs(own)),
 			capture,
 			spend,
 			// written on a terminal or not, as the ledger is
@@ -415,8 +424,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 			sessionExists: (id) => sessionExists(id, ready.env),
 			say: runSay,
 			status,
-			// --watch tries a paused Feature again after PAUSE_MS, which its Status note gives as the time it is paused until
-			...(args.mode === 'watch' ? { pauseMs: PAUSE_MS } : {})
+			// --watch tries a paused Feature again after the person's pause (PAUSE_MS by default), which its Status note gives as the time it is paused until
+			...(args.mode === 'watch' ? { pauseMs: pauseMsOf(ready.person) } : {})
 		};
 		return { setup, deps };
 	};
@@ -518,7 +527,7 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 		publishPass(work.config.publish, work.codeHost, work.config.conflicts);
 	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>
 		// each repo's drafts are held to its own conflicts setting here, so the pass over all of them adds none
-		readyToPublish(draft, clock(), { conflicts: pass.conflicts === true })
+		readyToPublish(draft, clock(), readinessOf(pass))
 	);
 	const publish: PublishPass | null = spans
 		? {
@@ -615,6 +624,9 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				}
 			: {}),
 		pollMs: (args.poll ?? ready.person.pollSeconds) * 1000,
+		pauseMs: pauseMsOf(ready.person),
+		backoffMs: backoffMsOf(ready.person),
+		branchPrefixes: branchPrefixesOf(config.branchPrefix),
 		slots: slotsFor(args.parallel, ready.person),
 		alive: pidAlive,
 		pid: process.pid,
@@ -669,7 +681,8 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 				// what an earlier run on this machine left Stranded is taken in first; then a Feature with a red draft is fixed, not built: it holds no Go by now
 				const fixed = await fixNamed(queueDeps, args.feature, lease?.env);
 				if (fixed !== null) {
-					if (fixed.kind === 'paused') rememberPause(login, fixed, new Date(), runSay);
+					if (fixed.kind === 'paused')
+						rememberPause(login, fixed, new Date(), runSay, pauseMsOf(ready.person));
 					return ended(revisitExit(fixed));
 				}
 				let refusal: string | null;
@@ -692,9 +705,10 @@ async function runBuilds(args: Args, host: Host, env: Env): Promise<Built> {
 					return ended(2);
 				}
 				const done: FeatureOutcome | null = outcome;
-				if (done?.kind === 'paused') rememberPause(login, done, new Date(), runSay);
+				if (done?.kind === 'paused')
+					rememberPause(login, done, new Date(), runSay, pauseMsOf(ready.person));
 				else if (done?.kind === 'pull' && done.pause !== undefined) {
-					rememberPause(login, done.pause, new Date(), runSay);
+					rememberPause(login, done.pause, new Date(), runSay, pauseMsOf(ready.person));
 				}
 				return { code: featureExit(outcome), outcome };
 			} finally {

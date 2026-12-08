@@ -4,7 +4,7 @@ import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Declined, Review } from './prompt.js';
 import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
-import type { Feature } from './tracker.js';
+import type { Feature, Ticket } from './tracker.js';
 import { DIFF_CHARS, type FixEnd, type FixWork, type Halt } from './workflow.js';
 import type { Worktree } from './worktree.js';
 
@@ -26,6 +26,8 @@ export interface ReviewRoundContext {
 		readonly limits: { readonly ticketUsd: number };
 	};
 	readonly feature: Feature;
+	// the Feature's built Tickets in Build order, which the round is given as written; left out or empty for a Lone issue, which is its own Ticket
+	readonly tickets?: readonly Ticket[];
 	readonly tree: Pick<Worktree, 'at' | 'head' | 'diff' | 'discard' | 'commitReview'>;
 	// the round of the build this is, from 1
 	readonly round: number;
@@ -72,6 +74,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		at: tree.at,
 		sessionId,
 		feature,
+		...(ctx.tickets === undefined || ctx.tickets.length === 0 ? {} : { tickets: ctx.tickets }),
 		issues: ctx.issues,
 		declined: ctx.declined,
 		diff: await tree.diff(DIFF_CHARS),

@@ -214,7 +214,8 @@ A Code host module is the same, exporting `createCodeHost` and returning `push`,
 To let Nightjar fix the failed Pull checks of its own draft pull requests (`pullChecks.enabled` in `factory.json`), give the Code host one more optional method. A Code host without it builds as before, and gets no Pull-check pass.
 
 ```js
-		// the open draft pull requests whose head branch starts with factory/, oldest first, each as
+		// the open draft pull requests whose head branch starts with factory/ (or one of the
+		// optional `branchPrefixes` the Code host lists), oldest first, each as
 		// { pull: { id, url }, branch, headCommit, body,
 		//   checks: { pending, failed: [{ check, job, step, logTail }] }, personEngaged,
 		//   openedAt, checkCount, commits: [{ message, at }] }:
@@ -272,6 +273,8 @@ What `feedback` returns: line comments, comments in the pull request's conversat
 Trust follows the Tracker's rule: the logins of `trusted` in `factory.json` when it is set, else your host's own default (write access on GitHub). A check's author is the app that ran it; the GitHub Code host trusts GitHub Actions, and the apps named in `codeHost.trustedChecks`.
 
 `reply(pull, feedbackId, body)` answers a line comment in its thread. Anything else it answers as a comment on the pull request's conversation, which quotes the start of what it answers so the reader can tell which piece it is for. It fails when the host has no such feedback.
+
+A Code host's branches start with `factory/`. When `factory.json` sets `branchPrefix`, a module that should find its drafts under it gives the Code host an optional `branchPrefixes` property, such as `['nightjar/', 'factory/']`: `nightjarDrafts` lists the drafts under any of them, and Nightjar calls `openPulls` once for each. Without it, Nightjar looks under `factory/` alone.
 
 To let a trusted request for changes start a Feedback round under `--watch` with no Go, give a Code host that has `feedback` and `reply` one more optional method. Without it, only a new Go starts a round.
 

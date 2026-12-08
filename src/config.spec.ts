@@ -8,7 +8,10 @@ import {
 	ConfigError,
 	configJsonSchemaText,
 	loadConfig,
-	loadRules
+	loadRules,
+	noChecksWaitMs,
+	publishOn,
+	serveReadyMs
 } from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { packageVersion } from './version.js';
@@ -175,6 +178,30 @@ describe('loadConfig', () => {
 	it('refuses a publish that is not true or false', () => {
 		write({ ...VALID, publish: 'yes' });
 		expect(refusal()).toMatch(/^factory\.json: publish: /m);
+	});
+
+	it('loads a branchPrefix, a serveReadySeconds and a publish block, and refuses a bad prefix', () => {
+		write({
+			...VALID,
+			branchPrefix: 'team/nightjar/',
+			serveReadySeconds: 180,
+			publish: { enabled: true, noChecksMinutes: 20 }
+		});
+		const config = loadConfig(root);
+		expect(config).toMatchObject({ branchPrefix: 'team/nightjar/', serveReadySeconds: 180 });
+		expect(publishOn(config.publish)).toBe(true);
+		expect(noChecksWaitMs(config.publish)).toBe(20 * 60_000);
+		expect(serveReadyMs(config)).toBe(180_000);
+		expect(publishOn(true)).toBe(true);
+		expect(publishOn({ enabled: false })).toBe(false);
+		expect(noChecksWaitMs(true)).toBe(10 * 60_000);
+		expect(serveReadyMs({})).toBe(60_000);
+		for (const bad of ['nightjar', '/nightjar/', 'a b/', 'x//', 'a../', '../x/', 'x./']) {
+			write({ ...VALID, branchPrefix: bad });
+			expect(refusal(), bad).toMatch(/^factory\.json: branchPrefix: /m);
+		}
+		write({ ...VALID, publish: { noChecksMinutes: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: publish/m);
 	});
 
 	it("loads a Ticket's limits and the review's caps", () => {
@@ -1068,6 +1095,44 @@ describe('workflows', () => {
 		expect(loadConfig(root).workflows?.['design-review']).not.toHaveProperty('output');
 		write({ ...VALID, workflows: { w: { prompt: 'p', output: 'code' } } });
 		expect(refusal()).toContain('output: output can only be "note"');
+	});
+
+	it('loads a Workflow’s takes as a count from 2 to 4 or a list of 2 to 4 models, and leaves it out when none', () => {
+		write({
+			...VALID,
+			workflows: {
+				count: { prompt: 'p', takes: 3 },
+				models: { prompt: 'p', takes: ['opus', 'sonnet'] },
+				none: { prompt: 'p' }
+			}
+		});
+		const { workflows } = loadConfig(root);
+		expect(workflows?.count?.takes).toBe(3);
+		expect(workflows?.models?.takes).toEqual(['opus', 'sonnet']);
+		expect(workflows?.none).not.toHaveProperty('takes');
+	});
+
+	it.each([
+		['a count of one', 1],
+		['a count of five', 5],
+		['a fractional count', 2.5],
+		['one model', ['opus']],
+		['five models', ['a', 'b', 'c', 'd', 'e']],
+		['a model of two words', ['opus 4', 'sonnet']],
+		['a number as a model', ['opus', '3']],
+		['a comma inside a model', ['opus,sonnet', 'haiku']],
+		['an empty model', ['opus', '']],
+		['a string', 'opus, sonnet'],
+		['a bool', true]
+	])('refuses a Workflow’s takes of %s, as a Takes line would', (_what, takes) => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', takes } } });
+		expect(refusal()).toContain('workflows.w.takes');
+	});
+
+	it('refuses takes on a Workflow with output "note", which writes no code', () => {
+		write({ ...VALID, workflows: { w: { prompt: 'p', output: 'note', takes: 2 } } });
+		expect(refusal()).toContain('takes');
+		expect(refusal()).toContain('output "note"');
 	});
 
 	it('accepts the exploration Workflow Nightjar ships: a note of findings, sources and a recommendation, no code', () => {
