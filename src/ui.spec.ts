@@ -4926,6 +4926,9 @@ describe('nightjar ui Session page', () => {
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		expect(style).toContain('.tx-diff .tx-add {');
 		expect(style).toContain('.tx-diff .tx-remove {');
+		// only a diff line is a padded block; the token spans inside it stay inline
+		expect(style).toContain('.tx-diff > span {');
+		expect(style).not.toMatch(/\.tx-diff span\s*\{/);
 	});
 
 	describe('a copy in Claude Code', () => {

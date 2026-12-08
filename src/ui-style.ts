@@ -761,7 +761,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tk-number { color: var(--code-number); font-weight: 500; }
 .tk-comment { color: var(--code-comment); font-style: italic; }
 .tx-detail pre.tx-diff { color: var(--ink); padding: 8px 0; }
-.tx-diff span { display: block; padding: 0 10px; white-space: pre-wrap; }
+.tx-diff > span { display: block; padding: 0 10px; white-space: pre-wrap; }
 .tx-diff .tx-add { background: var(--accent-bg); }
 .tx-diff .tx-remove { background: color-mix(in oklab, var(--fault) 16%, transparent); }
 .tx-thinking summary { color: var(--muted); cursor: pointer; font-size: 12px; margin-top: 8px; min-height: 24px; padding: 2px 0; }
