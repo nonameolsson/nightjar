@@ -1,0 +1,2 @@
+{"at":"2026-11-30T09:25:00.000Z","repo":"o/app","feature":"14","ticket":"141","branch":"factory/14-search","step":"build","session":"s14","costUsd":2,"outcome":"built","end":"done","durationMs":1200000}
+{"at":"2026-11-30T10:40:00.000Z","repo":"o/app","feature":"14","ticket":null,"branch":"factory/14-search","step":"conflicts","session":"m14","costUsd":0.75,"outcome":"stopped by a person","end":"stopped","durationMs":600000}

@@ -1,0 +1,16 @@
+{
+	"format": 2,
+	"at": "2026-11-30T11:50:00.000Z",
+	"pid": 4242,
+	"spentTodayUsd": 60.25,
+	"dailyUsd": 60,
+	"slots": 2,
+	"doing": { "kind": "idle", "nextPollAt": "2026-11-30T12:00:00.000Z" },
+	"run": "idle",
+	"builds": [],
+	"recent": [],
+	"codeMoved": null,
+	"queue": [],
+	"waitingOnYou": { "items": [], "trackerCannotList": false },
+	"refreshedAt": "2026-11-30T11:50:00.000Z"
+}

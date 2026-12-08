@@ -457,6 +457,7 @@ export class WorkflowRun {
 						costUsd: failed.costUsd,
 						...sessionFactsOf(failed),
 						outcome: `${label}: failed: ${failed.why}`,
+						end: 'failed',
 						failure: 'passing'
 					}),
 				retrying: (attempt, why) =>
@@ -476,7 +477,7 @@ export class WorkflowRun {
 			};
 			switch (got.kind) {
 				case 'aborted':
-					log({ ...entry, outcome: `${label}: stopped by a person` });
+					log({ ...entry, outcome: `${label}: stopped by a person`, end: 'stopped' });
 					await tree.revert(before);
 					return { kind: 'aborted' };
 				case 'paused': {
@@ -489,19 +490,24 @@ export class WorkflowRun {
 						summaries
 					});
 					if (!kept) await tree.revert(before);
-					log({ ...entry, outcome: `${label}: paused: ${got.why}` });
+					log({ ...entry, outcome: `${label}: paused: ${got.why}`, end: 'paused' });
 					return halt;
 				}
 				case 'failed':
-					log({ ...entry, outcome: `${label}: failed: ${got.why}`, failure: got.failure });
+					log({
+						...entry,
+						outcome: `${label}: failed: ${got.why}`,
+						end: 'failed',
+						failure: got.failure
+					});
 					return giveUp(got.why);
 				case 'blocked':
-					log({ ...entry, outcome: `${label}: blocked` });
+					log({ ...entry, outcome: `${label}: blocked`, end: 'gaveUp' });
 					return giveUp(`it reported itself blocked${got.blocker ? `: ${got.blocker}` : ''}`);
 				case 'done':
 					break;
 			}
-			log({ ...entry, outcome: `${label}: round ${String(round)}` });
+			log({ ...entry, outcome: `${label}: round ${String(round)}`, end: 'done' });
 			summaries.push(got.summary);
 			// the quick command and then the check run first, in the fix's own hands
 			const checked = await run.fix({

@@ -49,7 +49,8 @@ export const BUILD_STATE_WORDS = {
 	handedBack: 'Handed back',
 	draftOpened: 'Draft opened',
 	failed: 'Failed',
-	stopped: 'Stopped'
+	stopped: 'Stopped',
+	paused: 'Paused'
 } as const satisfies Readonly<Record<BuildState, string>>;
 
 // The anchor of a Build in its Feature's Logbook page: the Logbook numbers the Builds as the Fleet does

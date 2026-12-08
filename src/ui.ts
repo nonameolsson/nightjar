@@ -37,7 +37,7 @@ import {
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
-import { escape, html, joinHtml, scriptElement, splitHtml, type Html } from './html.js';
+import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
 import {
 	EXTERNAL,
 	featureHref,
@@ -47,7 +47,7 @@ import {
 	safeUrl,
 	type Links
 } from './ui-links.js';
-import { opensBuild, queuedOnly, readBuilds } from './builds.js';
+import { buildOpenings, queuedOnly, readBuilds } from './builds.js';
 import { capsOf } from './session-cap.js';
 import {
 	buildAnchor,
@@ -152,12 +152,13 @@ import {
 import { STAGE_TEXT, type BuildCost, type Stage } from './build-cost.js';
 import { STATE_TEXT, stoppedAt, type BuildStage } from './build-stages.js';
 import {
-	historyOf,
+	draftOf,
 	NO_HISTORY,
 	STANDINGS,
 	standingOf,
+	type BuildEnd,
+	type Draft,
 	type History,
-	type Mark,
 	type Mover,
 	type PullFact,
 	type Standing,
@@ -1134,18 +1135,38 @@ interface Features {
 	readonly standings: ReadonlyMap<string, StandingAnswer>;
 }
 
-// Each Feature's History: its marks from its Logbook and the ledger, and the pull and failed events of status.json, which keep a fault that stopped a run before its Logbook could say so.
+// Each Feature's History: how its latest Build ended by the fold, as the Fleet says it, and the draft its Logbook and status.json say it opened. The pull and failed events of status.json count for the end only when they come after the latest Build's own: a fault that stopped a run before its Logbook could say so.
 function historiesOf(view: FactoryView): Map<string, History> {
-	const marks = new Map<string, Mark[]>();
-	for (const [id, m] of view.marks ?? []) marks.set(id, [...m]);
+	const ends = new Map<string, BuildEnd>();
+	for (const [id, b] of view.latest ?? [])
+		// a Build whose run was lost is the Tracker's to judge, as Stranded (`strandedOf`), not an end the rule reads
+		if (b.state !== 'building' && !b.unended)
+			ends.set(id, { state: b.state, reason: b.reason, at: b.endedAt ?? b.startedAt ?? '' });
+	const drafts = new Map<string, Draft[]>();
+	for (const [id, d] of view.drafts ?? []) drafts.set(id, [...d]);
 	for (const { event } of view.completed) {
-		const mark: Mark =
+		const { feature } = event;
+		const latest = view.latest?.get(feature);
+		const own = ends.get(feature);
+		if (event.kind === 'pull')
+			drafts.set(feature, [
+				...(drafts.get(feature) ?? []),
+				{ at: event.at, url: event.url, created: false }
+			]);
+		const end: BuildEnd =
 			event.kind === 'pull'
-				? { kind: 'pull', at: event.at, url: event.url, created: false }
-				: { kind: 'failed', at: event.at, why: event.why };
-		marks.set(event.feature, [...(marks.get(event.feature) ?? []), mark]);
+				? { state: 'draftOpened', reason: null, at: event.at }
+				: { state: 'failed', reason: event.why, at: event.at };
+		// a Feature with a Build counts an event only past that Build's own end (or its start, while it runs)
+		const since =
+			latest === undefined ? -Infinity : Date.parse(latest.endedAt ?? latest.startedAt ?? '');
+		if (own?.state === end.state || !(Date.parse(event.at) > since)) continue;
+		ends.set(feature, end);
 	}
-	return new Map([...marks].map(([id, m]) => [id, historyOf(m)]));
+	const found = new Map<string, History>();
+	for (const id of new Set([...ends.keys(), ...drafts.keys()]))
+		found.set(id, { last: ends.get(id) ?? null, pull: draftOf(drafts.get(id) ?? []) });
+	return found;
 }
 
 // Whether the repo's factory.json has a watching run publish its ready drafts; false for a repo whose config cannot be read.
@@ -1330,11 +1351,11 @@ function features(
 	// a Feature a run took here and left unended, which the Tracker still shows as taken, is Stranded: the Queue and Waiting on you hold a Feature the Tracker shows with the Go or a hand-back, so only the rest are judged
 	const stranded = new Map<string, Stranded>();
 	if (lists.known)
-		for (const [id, lastRun] of view.unended ?? []) {
+		for (const [id, lastBuild] of view.unended ?? []) {
 			const seen = signals.has(id) ? undefined : lists.taken?.get(id);
 			if (seen === undefined) continue;
 			// the reader kept only runs no live process holds
-			const found = strandedOf({ lastRun, alive: () => false, tracker: seen });
+			const found = strandedOf({ lastBuild, alive: () => false, tracker: seen });
 			if (found !== null) stranded.set(id, found);
 		}
 	const shelfIds = new Set(shelfCards?.map((c) => c.id));
@@ -3396,18 +3417,6 @@ function logbookReview(
 	]);
 }
 
-// Text with its `backticked` words as code; a backtick with no partner stays as it is.
-const withCode = (text: string): Html => {
-	const parts: Html[] = [];
-	let from = 0;
-	for (const m of text.matchAll(/`([^`]*)`/g)) {
-		parts.push(escape(text.slice(from, m.index)), html`<code>${escape(m[1] ?? '')}</code>`);
-		from = m.index + m[0].length;
-	}
-	parts.push(escape(text.slice(from)));
-	return joinHtml(parts);
-};
-
 // One decision in a Logbook, in a line, with what it holds folded beneath it.
 function logbookDecision(
 	entry: LogbookEntry,
@@ -3449,10 +3458,6 @@ function liveBuild(view: FactoryView, feature: string): Building | null {
 
 const entriesText = (count: number) => (count === 1 ? html`1 entry` : html`${count} entries`);
 
-// A decision's line, its Signal names and commands set as code.
-const decisionLine = (entry: LogbookEntry, links: Links) =>
-	withCode(decisionText(entry, links.signals).line);
-
 // The build of the Feature in flight, at the end of its Logbook, as the ledger has no line for its Session yet
 function buildingNow(view: FactoryView, feature: string): Html {
 	const doing = liveBuild(view, feature);
@@ -3479,9 +3484,11 @@ export function logbookMain(
 		return had;
 	};
 	// the decisions that open a Build, numbered as the Fleet numbers the Feature's Builds
-	const opens = new Map<LogbookEntry, number>();
-	for (const item of book.items)
-		if (item.kind === 'decision' && opensBuild(item.entry)) opens.set(item.entry, opens.size + 1);
+	const opens = new Map<LogbookEntry, number>(
+		buildOpenings(book.items.flatMap((item) => (item.kind === 'decision' ? [item.entry] : []))).map(
+			(entry, i) => [entry, i + 1]
+		)
+	);
 	// only the whole list holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
@@ -3498,6 +3505,11 @@ export function logbookMain(
 	} else if (book.items.length > 0 && !book.recorded) {
 		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
 	}
+	// a gap in the history is never silent: shown up top, not in the folded list
+	const lost =
+		book.unreadable !== undefined && book.unreadable > 0
+			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
+			: html``;
 	const list = joinHtml([items, live]);
 	// with nothing recorded and nothing building, a count of nothing says no more than the note
 	const head =
@@ -3510,21 +3522,21 @@ export function logbookMain(
 		]);
 	const parts = partsOf(book, doing);
 	if (parts.length === 0) {
-		return html`${head}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
+		return html`${head}${lost}${note}${list === '' ? html`` : html`<ol class="book" aria-label="Logbook">${list}</ol>`}`;
 	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
 	const standing = standingLine(
 		parts,
-		book,
+		view.latest?.get(book.feature) ?? null,
 		doing === null ? null : html`${stepLine(doing)} ${sessionLink(doing.session)}`,
-		(entry) => decisionLine(entry, links),
 		doing === null ? html`` : ticketsRing(doing.tickets ?? []),
 		answerOf(book.feature, view, links, tracker),
 		strandedLine(book.feature, view, tracker)
 	);
 	return joinHtml([
 		head,
+		lost,
 		standing,
 		html`<div class="wf-body"><div class="wf-main">`,
 		runCard(parts, entries),

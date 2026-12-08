@@ -55,3 +55,15 @@ export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Htm
 
 // Markup split at a marker of markup, such as a comment the page splits its panels at; each piece is markup as the whole was.
 export const splitHtml = (whole: Html, at: Html): Html[] => whole.split(at).map(markup);
+
+// Text with its `backticked` words as code; a backtick with no partner stays as it is.
+export const withCode = (text: string): Html => {
+	const parts: Html[] = [];
+	let from = 0;
+	for (const m of text.matchAll(/`([^`]*)`/g)) {
+		parts.push(escape(text.slice(from, m.index)), html`<code>${escape(m[1] ?? '')}</code>`);
+		from = m.index + m[0].length;
+	}
+	parts.push(escape(text.slice(from)));
+	return joinHtml(parts);
+};

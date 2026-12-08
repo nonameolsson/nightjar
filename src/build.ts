@@ -155,6 +155,7 @@ import {
 	type Allowance,
 	type LogEntry,
 	type ModelUsage,
+	type SessionEnd,
 	type Spend
 } from './spend.js';
 import type { Doing, PauseDetail, StatusReport, TicketProgress } from './status.js';
@@ -627,6 +628,20 @@ const NO_ROUND = { round: null, rounds: null };
 // why work a person stopped was thrown away
 const STOPPED = 'stopped by a person';
 
+// How a fix or Quick round's Session ended, for the ledger: one that gave up, and so did one the Session reported failing or a person stopped, is named a round that gave up in its words, but the line says what really ended it.
+const fixRoundEnd = (kind: 'fixed' | 'gaveUp' | 'failed' | 'aborted'): SessionEnd => {
+	switch (kind) {
+		case 'fixed':
+			return 'done';
+		case 'failed':
+			return 'failed';
+		case 'aborted':
+			return 'stopped';
+		case 'gaveUp':
+			return 'gaveUp';
+	}
+};
+
 const haltWhy = (halt: Halt) => (halt.kind === 'paused' ? `paused: ${halt.why}` : STOPPED);
 
 // A build with no Go, which a trusted request for changes on the Feature's pull request started: its id, which the Feedback round's commit names.
@@ -649,6 +664,7 @@ function faultAt(fault: unknown, run: FaultRun, note: Note | null): BuildFault {
 		note?.({
 			kind: 'fault',
 			place: placeText(run.place),
+			where: run.place,
 			why: why(fault),
 			passing: passingFault(fault),
 			...(stack === undefined ? {} : { stack }),
@@ -1351,6 +1367,8 @@ class FeatureRun {
 	private feedbackAsk: Ask | null = null;
 	// where in the build the run is, which a fault that escapes it names
 	private place: FaultPlace = SETUP;
+	// whether the Logbook says a person stopped this Build yet
+	private stopNoted = false;
 	// why the run's Preflight gave no answer, once it gave none
 	private preflightMiss: string | null = null;
 	// the Feature's draft pull request, once the run has opened or updated it
@@ -1968,7 +1986,7 @@ class FeatureRun {
 
 		switch (got.kind) {
 			case 'aborted':
-				this.log({ ...entry, outcome: 'stopped by a person' });
+				this.log({ ...entry, outcome: 'stopped by a person', end: 'stopped' });
 				await this.throwAway(before, ticket.id, STOPPED);
 				return { kind: 'aborted' };
 			case 'paused': {
@@ -1987,22 +2005,22 @@ class FeatureRun {
 				} else {
 					await this.throwAway(before, ticket.id, `paused: ${got.why}`);
 				}
-				this.log({ ...entry, outcome: `paused: ${got.why}` });
+				this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return halt;
 			}
 			case 'failed': {
-				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+				this.log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 				await this.handBackFailed(ticket, before, got);
 				return NEXT;
 			}
 			case 'questions': {
 				const round = questionRounds(ticketComments) + 1;
-				this.log({ ...entry, outcome: `questions, round ${String(round)}` });
+				this.log({ ...entry, outcome: `questions, round ${String(round)}`, end: 'questions' });
 				await this.askAbout(ticket, before, got.questions, round, sessionId);
 				return NEXT;
 			}
 			case 'built': {
-				this.log({ ...entry, outcome: 'built' });
+				this.log({ ...entry, outcome: 'built', end: 'done' });
 				const test = got.test ?? resumed?.test;
 				return this.checkAndCommit(ticket, before, {
 					sessionId,
@@ -2074,6 +2092,7 @@ class FeatureRun {
 					costUsd: failed.costUsd,
 					...sessionFactsOf(failed),
 					outcome: `failed: ${failed.why}`,
+					end: 'failed',
 					failure: 'passing'
 				}),
 			retrying: async (attempt, why) => {
@@ -2199,15 +2218,15 @@ class FeatureRun {
 		const ran = { k: take.k, model, rounds: 0, lines: 0, side: null };
 		switch (got.kind) {
 			case 'aborted':
-				this.log({ ...entry, outcome: STOPPED });
+				this.log({ ...entry, outcome: STOPPED, end: 'stopped' });
 				await this.throwAway(before, ticket.id, STOPPED);
 				return { kind: 'aborted' };
 			case 'paused':
 				await this.throwAway(before, ticket.id, `paused: ${got.why}`);
-				this.log({ ...entry, outcome: `paused: ${got.why}` });
+				this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 			case 'failed': {
-				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+				this.log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 				await this.tree.revert(before);
 				const why = got.why.split('\n')[0]?.trim() ?? '';
 				const end = { kind: 'failed' as const, session, failed: got };
@@ -2215,7 +2234,7 @@ class FeatureRun {
 			}
 			case 'questions': {
 				const round = questionRounds(ticketComments) + 1;
-				this.log({ ...entry, outcome: `questions, round ${String(round)}` });
+				this.log({ ...entry, outcome: `questions, round ${String(round)}`, end: 'questions' });
 				await this.tree.revert(before);
 				const end = { kind: 'questions' as const, session, questions: got.questions, round };
 				return { ...ran, outcome: 'questions', usd: usd(), end };
@@ -2223,7 +2242,7 @@ class FeatureRun {
 			case 'built':
 				break;
 		}
-		this.log({ ...entry, outcome: 'built' });
+		this.log({ ...entry, outcome: 'built', end: 'done' });
 		const fixed = await this.fixUntilGreen({
 			ticket: ticket.id,
 			name: hash(ticket.id),
@@ -2376,6 +2395,7 @@ class FeatureRun {
 					costUsd: failed.costUsd,
 					...sessionFactsOf(failed),
 					outcome: `failed: ${failed.why}`,
+					end: 'failed',
 					failure: 'passing'
 				}),
 			retrying: (attempt, why) => {
@@ -2393,10 +2413,10 @@ class FeatureRun {
 		};
 		switch (got.kind) {
 			case 'picked':
-				this.log({ ...entry, outcome: `picked take ${String(got.winner)}` });
+				this.log({ ...entry, outcome: `picked take ${String(got.winner)}`, end: 'done' });
 				return { kind: 'picked', k: got.winner, reason: got.reason };
 			case 'failed': {
-				this.log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+				this.log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 				const why =
 					got.failure === 'budget'
 						? `it reached its cap of ${dollars(cap)}`
@@ -2404,14 +2424,14 @@ class FeatureRun {
 				return { kind: 'unjudged', why };
 			}
 			case 'paused':
-				this.log({ ...entry, outcome: `paused: ${got.why}` });
+				this.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return {
 					kind: 'unjudged',
 					why: `the run paused: ${got.why}`,
 					halt: { kind: 'paused', why: got.why, ...pauseFacts(got) }
 				};
 			case 'aborted':
-				this.log({ ...entry, outcome: STOPPED });
+				this.log({ ...entry, outcome: STOPPED, end: 'stopped' });
 				return { kind: 'unjudged', why: `it was ${STOPPED}`, halt: { kind: 'aborted' } };
 		}
 	}
@@ -2796,6 +2816,8 @@ class FeatureRun {
 			// only this first Review gets the Evidence: a Review round may change the code after it
 			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
 			const got = await this.review(done, [], evidence ?? undefined);
+			// a Review stopped with Ctrl-C does not end the run on its own: it is past its last Ticket, and the draft still goes up
+			this.noteStopIfAborted();
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
@@ -3001,8 +3023,21 @@ class FeatureRun {
 		};
 	}
 
+	// Records that a person stopped the Build, from Ctrl-C as from the Fleet's Stop, as structure the readers need no words for (docs/adr/0030). Once per Build: a Session stopped in the Review and the end the stop gives the run both come here.
+	private noteStop() {
+		if (this.stopNoted) return;
+		this.stopNoted = true;
+		this.note({ kind: 'stopped' });
+	}
+
+	// The stop the signal carries, if a Session was running when it came.
+	private noteStopIfAborted() {
+		if (this.aborted) this.noteStop();
+	}
+
 	// A stop notifies no one: the Status note says Stopped, with how to run the Feature again. A Tracker without a Status note hears it in a comment, as before it kept one.
 	private async stopped(): Promise<FeatureOutcome> {
+		this.noteStop();
 		const next = stoppedStep(this.setup.signals);
 		await this.letGo({
 			signal: null,
@@ -3769,6 +3804,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 						costUsd: failed.costUsd,
 						...sessionFactsOf(failed),
 						outcome: `failed: ${failed.why}`,
+						end: 'failed',
 						failure: 'passing'
 					},
 					work
@@ -3787,7 +3823,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			...sessionFactsOf(got)
 		};
 		if (got.kind === 'paused') {
-			ctx.log({ ...entry, outcome: `paused: ${got.why}` }, work);
+			ctx.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' }, work);
 			return {
 				check,
 				spent,
@@ -3804,6 +3840,7 @@ async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd> {
 			{
 				...entry,
 				outcome: `round ${String(round)}${gaveUp ? ' gave up' : ''}`,
+				end: fixRoundEnd(got.kind),
 				...(got.kind === 'failed' ? { failure: got.failure } : {})
 			},
 			work
@@ -3935,6 +3972,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 						costUsd: failed.costUsd,
 						...sessionFactsOf(failed),
 						outcome: `failed: ${failed.why}`,
+						end: 'failed',
 						failure: 'passing'
 					},
 					work
@@ -3953,7 +3991,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			...sessionFactsOf(got)
 		};
 		if (got.kind === 'paused') {
-			ctx.log({ ...entry, outcome: `paused: ${got.why}` }, work);
+			ctx.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' }, work);
 			return {
 				spent,
 				summaries,
@@ -3967,6 +4005,7 @@ async function quickUntilGreen(ctx: FixContext, o: QuickWork, had: number): Prom
 			{
 				...entry,
 				outcome: `quick round ${String(round)}${gaveUp ? ' gave up' : ''}`,
+				end: fixRoundEnd(got.kind),
 				...(got.kind === 'failed' ? { failure: got.failure } : {})
 			},
 			work
@@ -4511,12 +4550,15 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		// The round a pause or a person stopped, what it left thrown away.
 		halted: async (halt: Halt) => {
 			await throwAway(haltWhy(halt));
-			return halt.kind === 'paused'
-				? {
-						kind: 'paused' as const,
-						...dailyPaused({ why: halt.why, ...pauseFacts(halt) }, deps, setup)
-					}
-				: { kind: 'stopped' as const };
+			if (halt.kind === 'paused') {
+				return {
+					kind: 'paused' as const,
+					...dailyPaused({ why: halt.why, ...pauseFacts(halt) }, deps, setup)
+				};
+			}
+			// the Logbook records a stop as structure, whoever asked for it (docs/adr/0030)
+			note({ kind: 'stopped' });
+			return { kind: 'stopped' as const };
 		},
 		// The quick command and the repo's check with their usual rounds, in the round's Session, within what is left of its dollars and minutes; `check` is its result when it already ran on the work as it stands, left out when a Session has just changed it.
 		fixRounds: (spent: number, check: CheckResult | undefined, of: Fixing) =>
@@ -4638,23 +4680,24 @@ async function pullFixRound(
 	};
 	switch (got.kind) {
 		case 'paused':
-			r.log({ ...entry, outcome: `paused: ${got.why}` });
+			r.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 			return r.halted(got);
 		case 'aborted':
-			r.log({ ...entry, outcome: 'stopped by a person' });
+			r.log({ ...entry, outcome: 'stopped by a person', end: 'stopped' });
 			return r.halted(got);
 		case 'failed':
 			r.log({
 				...entry,
 				outcome: `pull checks ${String(round)} failed: ${got.why}`,
+				end: 'failed',
 				failure: got.failure
 			});
 			return r.gaveUp(got.why, got.costUsd);
 		case 'gaveUp':
-			r.log({ ...entry, outcome: `pull checks ${String(round)} gave up` });
+			r.log({ ...entry, outcome: `pull checks ${String(round)} gave up`, end: 'gaveUp' });
 			return r.gaveUp('the Session could not fix the Pull checks', got.costUsd);
 		case 'fixed':
-			r.log({ ...entry, outcome: `pull checks ${String(round)}` });
+			r.log({ ...entry, outcome: `pull checks ${String(round)}`, end: 'done' });
 	}
 	// the quick command and then the check run first, in the fix rounds' own hands
 	const fixed = await r.fixRounds(got.costUsd, undefined, { kind: 'build' });
@@ -4868,23 +4911,24 @@ async function resolveMerge(
 		};
 		switch (got.kind) {
 			case 'paused':
-				r.log({ ...entry, outcome: `paused: ${got.why}` });
+				r.log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 				return r.halted(got);
 			case 'aborted':
-				r.log({ ...entry, outcome: STOPPED });
+				r.log({ ...entry, outcome: STOPPED, end: 'stopped' });
 				return r.halted(got);
 			case 'failed':
 				r.log({
 					...entry,
 					outcome: `conflicts ${String(round)} failed: ${got.why}`,
+					end: 'failed',
 					failure: got.failure
 				});
 				return gaveUp(got.why, got.costUsd);
 			case 'blocked':
-				r.log({ ...entry, outcome: `conflicts ${String(round)} blocked` });
+				r.log({ ...entry, outcome: `conflicts ${String(round)} blocked`, end: 'gaveUp' });
 				return gaveUp(`the Session is blocked: ${got.blocker}`, got.costUsd);
 			case 'resolved':
-				r.log({ ...entry, outcome: `conflicts ${String(round)}` });
+				r.log({ ...entry, outcome: `conflicts ${String(round)}`, end: 'done' });
 				summary = got.summary;
 				files = got.files;
 				spent = got.costUsd;
@@ -5088,6 +5132,7 @@ async function reviewAxis(o: {
 				costUsd: failed.costUsd,
 				...sessionFactsOf(failed),
 				outcome: `failed: ${failed.why}`,
+				end: 'failed',
 				failure: 'passing'
 			}),
 		retrying: (attempt, why) =>
@@ -5115,7 +5160,7 @@ async function reviewAxis(o: {
 	};
 	switch (got.kind) {
 		case 'paused':
-			log({ ...entry, outcome: `paused: ${got.why}` });
+			log({ ...entry, outcome: `paused: ${got.why}`, end: 'paused' });
 			return { kind: 'paused', pause: { why: got.why, ...pauseFacts(got) } };
 		// no Session ran, so the ledger has no line; the Logbook says it was skipped
 		case 'skipped':
@@ -5127,7 +5172,7 @@ async function reviewAxis(o: {
 			const { summary } = got.review;
 			const issues = got.review.issues.map((i) => ({ ...i, axis }));
 			const verdict = verdictOf(issues);
-			log({ ...entry, outcome: verdict });
+			log({ ...entry, outcome: verdict, end: 'done' });
 			note({ kind: 'review', axis, verdict, summary, issues, session: got.sessionId });
 			return {
 				kind: 'reviewed',
@@ -5138,10 +5183,10 @@ async function reviewAxis(o: {
 		}
 		// a stopped review is one that did not finish: the run is past its last Ticket
 		case 'aborted':
-			log({ ...entry, outcome: 'failed: stopped by a person' });
+			log({ ...entry, outcome: 'failed: stopped by a person', end: 'stopped' });
 			return unfinished();
 		case 'failed':
-			log({ ...entry, outcome: `failed: ${got.why}`, failure: got.failure });
+			log({ ...entry, outcome: `failed: ${got.why}`, end: 'failed', failure: got.failure });
 			return unfinished();
 	}
 }

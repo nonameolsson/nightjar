@@ -249,7 +249,15 @@ describe('the Fleet', () => {
 		state('5', 'building', 'Building', null);
 		state('6', 'queued', 'Queued', null);
 		// each state's mark has its shape in the stylesheet, so no state is told by its hue alone
-		for (const s of ['queued', 'building', 'handedBack', 'draftOpened', 'failed', 'stopped'])
+		for (const s of [
+			'queued',
+			'building',
+			'handedBack',
+			'draftOpened',
+			'failed',
+			'stopped',
+			'paused'
+		])
 			expect(page).toContain(`.bmark[data-bstate="${s}"]`);
 		// the Handed back Build counts in the health strip as one that needs the person
 		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);

@@ -766,6 +766,7 @@ describe('the page over what it read of the Tracker', () => {
 		});
 
 		it('puts a stopped Feature in Pull request when its Logbook shows a draft, else on the Shelf, Stopped by you', async () => {
+			log('7', 5, { kind: 'buildStarted', by: 'go', branch: 'b', workflow: null });
 			draft('7');
 			// a stop the ledger records, and one the Logbook does
 			record(ledgerPath(root), {

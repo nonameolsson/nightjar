@@ -3278,7 +3278,11 @@ describe('a Session that cannot go on', () => {
 		expect(body).not.toContain('The review did not finish.');
 		expect(world.host.pulls[0]?.comments).toEqual([]);
 		expect(world.host.reviews).toEqual([]);
-		expect(ledger(world).at(-1)).toMatchObject({ step: 'review', outcome: `paused: ${why}` });
+		expect(ledger(world).at(-1)).toMatchObject({
+			step: 'review',
+			outcome: `paused: ${why}`,
+			end: 'paused'
+		});
 	});
 
 	it.each(cases)(
@@ -3396,9 +3400,109 @@ describe('a Session that cannot go on', () => {
 			expect(world.tracker.said('1')).toEqual([]);
 			expect(world.host.pulls).toEqual([]);
 			expect(left(world)).toEqual([]);
-			expect(ledger(world).find((e) => e.step === kind)).toMatchObject({ outcome, costUsd: 1.5 });
+			expect(ledger(world).find((e) => e.step === kind)).toMatchObject({
+				outcome,
+				end: 'stopped',
+				costUsd: 1.5
+			});
+			// a stop from Ctrl-C is recorded as a `stopped` entry, as a Stop from the Fleet is
+			expect(world.logbook.all().filter((e) => e.kind === 'stopped')).toHaveLength(1);
 		}
 	);
+});
+
+describe('how a Session ended, as the ledger and the Logbook record it', () => {
+	const endOf = (world: World, step: string) => ledger(world).find((e) => e.step === step);
+	const stopped = (world: World) => world.logbook.all().filter((e) => e.kind === 'stopped');
+
+	it('says done for a Ticket built and a Review that gave its verdict', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(endOf(world, 'build')).toMatchObject({ outcome: 'built', end: 'done' });
+		expect(endOf(world, 'review')).toMatchObject({ end: 'done' });
+		expect(stopped(world)).toEqual([]);
+	});
+
+	it('says failed for a Ticket whose build Session failed, with its failure', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build'
+				? {
+						kind: 'failed',
+						why: 'it broke',
+						failure: 'lasting',
+						sessionId: 'session-x',
+						costUsd: 1
+					}
+				: undefined;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(endOf(world, 'build')).toMatchObject({
+			outcome: 'failed: it broke',
+			end: 'failed',
+			failure: 'lasting'
+		});
+	});
+
+	it('says questions for a Ticket whose build Session asked instead of building', async () => {
+		const world = makeWorld();
+		world.acts['2'] = 'ask';
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(endOf(world, 'build')).toMatchObject({
+			outcome: 'questions, round 1',
+			end: 'questions'
+		});
+	});
+
+	it('says paused for a Session a pause ended, and writes no `stopped` entry', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build'
+				? { kind: 'paused', why: 'the plan limit', sessionId: 'session-x', costUsd: 0 }
+				: undefined;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(endOf(world, 'build')).toMatchObject({ end: 'paused' });
+		expect(stopped(world)).toEqual([]);
+	});
+
+	it('says stopped for a fix round a person stopped, though its words say it gave up', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.settle = (req) =>
+			req.kind === 'fix' ? { kind: 'aborted', sessionId: 'session-x', costUsd: 1 } : undefined;
+		await buildFeature(deps(world), setup(world), '1');
+
+		expect(endOf(world, 'fix')).toMatchObject({ outcome: 'round 1 gave up', end: 'stopped' });
+		expect(stopped(world)).toHaveLength(1);
+	});
+
+	it('writes a `stopped` entry when a stop lands in the Review', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'review' ? { kind: 'aborted', sessionId: 'session-x', costUsd: 1 } : undefined;
+		const stop = new AbortController();
+		const inner = deps(world);
+		await buildFeature(
+			{
+				...inner,
+				codingAgent: {
+					...inner.codingAgent,
+					review: (req) => {
+						stop.abort();
+						return inner.codingAgent.review(req);
+					}
+				}
+			},
+			{ ...setup(world), signal: stop.signal },
+			'1'
+		);
+
+		expect(endOf(world, 'review')).toMatchObject({ end: 'stopped' });
+		expect(stopped(world)).toHaveLength(1);
+	});
 });
 
 describe('Workflows', () => {
@@ -5268,6 +5372,7 @@ describe('the Pull-check pass in --watch', () => {
 			);
 			expect(world.logbook.read('1')?.find((e) => e.kind === 'fault')).toMatchObject({
 				place: 'in Pull-check fix 1',
+				where: { kind: 'pullFix', round: 1 },
 				why: `the connection was reset; the work is kept on ${SIDE}`
 			});
 			expect(comments[0]).toContain(`the work is kept on ${SIDE}`);
@@ -5588,6 +5693,11 @@ describe('the limits of the Pull-check pass', () => {
 			await watch(stopped);
 			expect(loggedOf(stopped, 'pullFix')).toMatchObject([{ end: 'stopped' }]);
 			expect(loggedOf(stopped, 'pullFix')[0]?.why).toBeUndefined();
+			// the stop is recorded as a `stopped` entry, besides the round's own end, and the ledger says how the Session ended
+			expect(loggedOf(stopped, 'stopped')).toHaveLength(1);
+			expect(loggedOf(paused, 'stopped')).toEqual([]);
+			expect(ledger(stopped).at(-1)).toMatchObject({ step: 'pullChecks', end: 'stopped' });
+			expect(ledger(paused).at(-1)).toMatchObject({ step: 'pullChecks', end: 'paused' });
 			// neither round changed a file, so neither kept an attempt branch
 			expect(loggedOf(paused, 'thrownAway')).toEqual([]);
 			expect(loggedOf(stopped, 'thrownAway')).toEqual([]);
@@ -6381,7 +6491,8 @@ describe('the Conflict fix in --watch', () => {
 		expect(ledger(world).find((e) => e.step === 'conflicts')).toMatchObject({
 			feature: '1',
 			ticket: null,
-			branch: BRANCH
+			branch: BRANCH,
+			end: 'done'
 		});
 	});
 
@@ -6712,6 +6823,10 @@ describe('the Conflict fix in --watch', () => {
 		expect(subjects(world)).toEqual(before);
 		expect(pushesOf(world)).toBe(1);
 		expect(conflictsLines(world)).toEqual([[expect.any(String), 1, 'conflicts 1 blocked']]);
+		// a blocked Session gave up, whatever its words say
+		expect(ledger(world).filter((e) => e.step === 'conflicts')).toMatchObject([
+			{ outcome: 'conflicts 1 blocked', end: 'gaveUp' }
+		]);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
 		expect(lastSaid(world)).toContain(
 			'Conflict fix 1 gave up: the Session is blocked: Both sides renamed it.'
@@ -7374,6 +7489,10 @@ describe('a Feedback round on the draft pull request', () => {
 					left: [{ id, why: 'stopped by a person' }]
 				}
 			]);
+			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
+				{ end: 'paused' },
+				{ outcome: 'stopped by a person', end: 'stopped' }
+			]);
 			// neither round changed a file, so neither kept an attempt branch
 			expect(loggedOf(world, 'thrownAway')).toEqual([]);
 		});
@@ -7626,6 +7745,9 @@ describe('a Feedback round on the draft pull request', () => {
 			expect(seen.at(-1)).toBe(
 				`**Pull request**: Feedback round on #${String(pull.id)} answered 1 of 2 replies; 1 left unanswered, listed in the pull request.`
 			);
+			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
+				{ outcome: 'answered 1 of 2', end: 'done' }
+			]);
 		});
 
 		it('says why a round that answered nothing was thrown away, as its comment does', async () => {
@@ -7648,6 +7770,10 @@ describe('a Feedback round on the draft pull request', () => {
 				'**Waiting on you**: Nightjar could not answer the feedback on its pull request: it reports itself blocked: the reviewers disagree.'
 			);
 			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(seen.at(-1));
+			// a blocked Session gave up, whatever its words say
+			expect(ledger(world).filter((e) => e.step === 'feedback')).toMatchObject([
+				{ outcome: 'blocked', end: 'gaveUp' }
+			]);
 		});
 	});
 
@@ -8313,6 +8439,7 @@ describe('a Review round', () => {
 			['session-5', 2, 'fixed'],
 			['session-5', 1, 'round 1']
 		]);
+		expect(rows.map((e) => e.end)).toEqual(['done', 'done']);
 		// two builds, two Reviews, the round and its fix round
 		expect(world.spend.today(NOW)).toBe(day + 6 + 1 + 3);
 		expect(newest(world)).toContain('Escaped once.\n\nFixed the lint.');
@@ -8334,7 +8461,10 @@ describe('a Review round', () => {
 		expect(world.trees.sides.has('factory/1-one-escape-attempt-review')).toBe(true);
 		expect(left(world)).toEqual([]);
 		expect(world.host.pulls).toHaveLength(1);
-		expect(ledger(world).filter((e) => e.step === 'reviewRound')).toHaveLength(1);
+		// a blocked Session gave up, whatever its words say
+		expect(ledger(world).filter((e) => e.step === 'reviewRound')).toMatchObject([
+			{ outcome: 'blocked', end: 'gaveUp' }
+		]);
 	});
 
 	it("pauses before a round once the day's spend has reached the limit, gives the Go back, and still opens the draft", async () => {
@@ -10469,10 +10599,13 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 		// each place a fault can stop the build, and how a spec makes one there
 		const places: {
 			readonly place: string;
+			// the same place as the Logbook's fault entry keeps it, as structure
+			readonly where: object;
 			readonly arrange: (world: World) => Promise<{ d?: Partial<Deps>; s?: Partial<Setup> }>;
 		}[] = [
 			{
 				place: 'while setting up the Feature',
+				where: { kind: 'setup' },
 				arrange: () => {
 					const d: Partial<Deps> = { runSetup: () => Promise.reject(disk()) };
 					return Promise.resolve({ d, s: { setupCommand: 'make deps' } });
@@ -10480,6 +10613,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			},
 			{
 				place: 'while building Ticket #2',
+				where: { kind: 'ticket', ticket: '2' },
 				arrange: (world) => {
 					world.settle = (req) => (req.kind === 'build' ? boom() : undefined);
 					return Promise.resolve({});
@@ -10487,6 +10621,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			},
 			{
 				place: 'in a Step of the Workflow w, after all Tickets',
+				where: { kind: 'step', workflow: 'w', ticket: null },
 				arrange: (world) => {
 					world.settle = (req) => (req.kind === 'step' ? boom() : undefined);
 					return Promise.resolve({ s: workflow(world) });
@@ -10494,6 +10629,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			},
 			{
 				place: 'in the Review',
+				where: { kind: 'review' },
 				arrange: (world) => {
 					world.settle = (req) => (req.kind === 'review' ? boom() : undefined);
 					return Promise.resolve({});
@@ -10501,6 +10637,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			},
 			{
 				place: 'in Review round 1',
+				where: { kind: 'reviewRound', round: 1 },
 				arrange: (world) => {
 					world.reviewAgent = (req) => reviewed(req, 'changes');
 					world.settle = (req) => (req.kind === 'reviewRound' ? boom() : undefined);
@@ -10509,6 +10646,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			},
 			{
 				place: 'in a Feedback round',
+				where: { kind: 'feedback' },
 				arrange: async (world) => {
 					await buildFeature(deps(world), setup(world), '1');
 					const pull = world.host.pulls[0];
@@ -10528,7 +10666,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			}
 		];
 
-		describe.each(places)('$place', ({ place, arrange }) => {
+		describe.each(places)('$place', ({ place, where, arrange }) => {
 			const faulted = async () => {
 				const world = makeWorld();
 				const { d = {}, s = {} } = await arrange(world);
@@ -10557,7 +10695,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			it('keeps the stack trace in the Logbook, and off the Tracker', async () => {
 				const world = await faulted();
 				const fault = world.logbook.read('1')?.find((e) => e.kind === 'fault');
-				expect(fault).toMatchObject({ place, why: 'the disk is full', passing: false });
+				expect(fault).toMatchObject({ place, where, why: 'the disk is full', passing: false });
 				const stack = fault?.kind === 'fault' ? fault.stack : undefined;
 				expect(stack).toMatch(/^Error: the disk is full\n\s+at /);
 				for (const text of everything(world)) expect(text).not.toMatch(/^\s+at /m);

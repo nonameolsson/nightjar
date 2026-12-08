@@ -100,6 +100,17 @@ describe('which Sessions a Retro reads', () => {
 		expect(isFailure(entry({ outcome, failure: undefined }))).toBe(read);
 	});
 
+	it.each([
+		['failed', true],
+		['gaveUp', true],
+		['questions', true],
+		['done', false],
+		['paused', false],
+		['stopped', false]
+	] as const)('reads a line by its `end` %s whatever its words say: %s', (end, read) => {
+		expect(isFailure(entry({ outcome: 'odd', failure: undefined, end }))).toBe(read);
+	});
+
 	it('reads a line with a failure whatever its outcome says, and never a Retro', () => {
 		expect(isFailure(entry({ outcome: 'odd', failure: 'lasting' }))).toBe(true);
 		expect(isFailure(entry({ step: 'retro', outcome: 'failed: x' }))).toBe(false);
@@ -192,6 +203,7 @@ describe('nightjar retro', () => {
 			session: 's-retro',
 			costUsd: 0.75,
 			outcome: 'proposed',
+			end: 'done',
 			durationMs: 0
 		});
 		// the Retro's own cost counts against the day

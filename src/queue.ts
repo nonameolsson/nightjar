@@ -50,7 +50,7 @@ import {
 import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } from './signals.js';
 import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
-import { lastRunOf, strandedOf, type LoggedRun } from './stranded.js';
+import { strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
 import { BRANCH_PREFIX, builtOn, isFeatureBranch } from './worktree.js';
 import {
 	waitingTickets,
@@ -510,7 +510,7 @@ export async function cannotClaim(
 	return `#${id} is skipped: ${other}. ${fix}`;
 }
 
-// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose local Logbook has a run that never ended is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
+// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose latest local Build (`unendedBuildOf`) was never let go is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
 export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	const { logbook } = deps;
 	if (logbook?.features === undefined) return;
@@ -520,8 +520,8 @@ export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	let me: string | null = null;
 	for (const id of logbook.features()) {
 		const entries = logbook.read(id) ?? [];
-		const run = lastRunOf(entries);
-		if (run === null || run.endedAt !== null) continue;
+		const run = unendedBuildOf(entries);
+		if (run === null) continue;
 		try {
 			me ??= await deps.tracker.me();
 			await takeIn(deps, { id, entries, run }, { alive, me, logbook });
@@ -547,7 +547,11 @@ async function noteStateOf(
 // One Feature whose last local run never ended: repaired when `strandedOf` says it is Stranded, else left as it is.
 async function takeIn(
 	deps: QueueDeps,
-	of: { readonly id: ItemId; readonly entries: readonly LogbookEntry[]; readonly run: LoggedRun },
+	of: {
+		readonly id: ItemId;
+		readonly entries: readonly LogbookEntry[];
+		readonly run: UnendedBuild;
+	},
 	o: { readonly alive: (pid: number) => boolean; readonly me: string; readonly logbook: Logbook }
 ): Promise<void> {
 	const { tracker } = deps;
@@ -560,7 +564,7 @@ async function takeIn(
 			? false
 			: await deps.branchPushed(run.branch);
 	const stranded = strandedOf({
-		lastRun: { ...run, pid: run.pid ?? deps.lastPid ?? null, pushed },
+		lastBuild: { ...run, pid: run.pid ?? deps.lastPid ?? null, pushed },
 		alive: o.alive,
 		tracker: { signals, note }
 	});

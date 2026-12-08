@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LatestBuild } from './builds.js';
 import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
 import type { Decision, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
@@ -572,44 +573,62 @@ describe('the run card', () => {
 		expect(card).toContain('<ul class="wf-legend" aria-label="Legend">');
 	});
 
-	it('says where the build stands: building now, or the last decision that left it with a person or opened its pull request', () => {
+	// how the Feature's latest Build stands by the fold, which the Fleet shows too
+	const latest = (state: LatestBuild['state'], reason: string | null = null): LatestBuild => ({
+		kind: 'build',
+		state,
+		startedAt: '2026-01-01T10:00:00.000Z',
+		endedAt: '2026-01-01T10:30:00.000Z',
+		reason,
+		pullUrl: 'https://example.test/pull/9',
+		unended: false
+	});
+
+	it('says where the build stands: building now, or how its latest Build ended', () => {
 		const parts = partsOf(whole(), null);
-		const said = () => html`Draft pull request opened`;
-		expect(standingLine(parts, whole(), null, said)).toContain(
-			'<strong>Pull request open</strong> <span>Draft pull request opened'
-		);
-		expect(standingLine(parts, whole(), html`Ticket 2 of 3`, said)).toContain(
+		const line = standingLine(parts, latest('draftOpened'), null);
+		expect(line).toContain('<strong>Draft opened</strong> <span>Draft pull request opened');
+		expect(line).toContain('href="https://example.test/pull/9"');
+		expect(standingLine(parts, latest('draftOpened'), html`Ticket 2 of 3`)).toContain(
 			'<strong>Building now</strong> <span>Ticket 2 of 3'
 		);
-		expect(standingLine([], book(), null, said)).toBe('');
+		expect(standingLine([], latest('draftOpened'), null)).toBe('');
+		expect(standingLine(parts, null, null)).toBe('');
 	});
 
-	it('names a build handed to a person by its Standing, Waiting on you', () => {
-		const handed = book(
-			decision({ kind: 'ticketStarted', ticket: '1' }),
-			decision({ kind: 'handed', to: 'human', why: 'blocked', ticket: '1' })
+	it('says each end by the Fleet’s words, with its reason, and never says Thrown away', () => {
+		// a Ticket thrown away which the build went on past does not end it: the Build says how it did
+		const parts = partsOf(
+			book(
+				decision({ kind: 'ticketStarted', ticket: '1' }),
+				decision({ kind: 'thrownAway', branch: null, why: 'the check stayed red', ticket: '1' })
+			),
+			null
 		);
-		const line = standingLine(partsOf(handed, null), handed, null, () => html`Handed back`);
-		expect(line).toContain('<strong>Waiting on you</strong> <span>Handed back');
-		expect(line).not.toContain('Waiting on a person');
+		for (const [state, words, reason] of [
+			['handedBack', 'Handed back', 'blocked'],
+			['failed', 'Failed', 'it broke'],
+			['stopped', 'Stopped', 'stopped by a person'],
+			['paused', 'Paused', 'the limit']
+		] as const) {
+			const line = standingLine(parts, latest(state, reason), null);
+			expect(line).toContain(`<strong>${words}</strong> <span>${reason}</span>`);
+			expect(line).not.toContain('Thrown away');
+		}
 	});
 
-	it('ends Waiting on you with the Answer its Board card gives, and no other line with it', () => {
+	it('ends a Build handed back with the Answer its Board card gives, and no other line with it', () => {
 		const answer = html`<a class="act ext" href="https://example.test/issues/1">Answer</a>`;
-		const handed = book(
-			decision({ kind: 'ticketStarted', ticket: '1' }),
-			decision({ kind: 'handed', to: 'needsInfo', why: 'asked', ticket: '1' })
+		const parts = partsOf(whole(), null);
+		const line = standingLine(parts, latest('handedBack', 'asked'), null, '', answer);
+		expect(line).toMatch(
+			/Handed back<\/strong> <span>asked<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/
 		);
-		const said = () => html`Handed back`;
-		const line = standingLine(partsOf(handed, null), handed, null, said, '', answer);
-		expect(line).toMatch(/Handed back<\/span><a class="act ext"[^>]*>Answer<\/a><\/p>$/);
 		// a build still going, or one whose pull request opened, has no Answer to give
-		expect(standingLine(partsOf(whole(), null), whole(), null, said, '', answer)).not.toContain(
+		expect(standingLine(parts, latest('draftOpened'), null, '', answer)).not.toContain('Answer');
+		expect(standingLine(parts, latest('handedBack'), html`Ticket 1`, '', answer)).not.toContain(
 			'Answer'
 		);
-		expect(
-			standingLine(partsOf(handed, null), handed, html`Ticket 1`, said, '', answer)
-		).not.toContain('Answer');
 	});
 
 	it('says what the build is and what its Sessions cost, by kind', () => {
