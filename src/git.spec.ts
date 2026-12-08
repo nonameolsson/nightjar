@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { run } from './git.js';
+import { run, type RunOptions } from './git.js';
 
-const sh = (script: string, options?: { maxBuffer?: number }) =>
+const sh = (script: string, options?: RunOptions) =>
 	run('sh', ['-c', script], process.cwd(), process.env, options);
 
 describe('run', () => {
@@ -27,6 +27,11 @@ describe('run', () => {
 	it('names the signal that stopped a silent command', async () => {
 		const got = await sh('kill -9 $$');
 		expect(got).toMatchObject({ ok: false, err: 'it was killed by SIGKILL' });
+	});
+
+	it('gives a command its input on stdin, and survives one that reads none of it', async () => {
+		expect(await sh('cat', { input: 'a\0b\n' })).toMatchObject({ ok: true, out: 'a\0b\n' });
+		expect(await sh('exit 0', { input: 'x'.repeat(1_000_000) })).toMatchObject({ ok: true });
 	});
 
 	it('names the exit code of a command that failed without a word', async () => {

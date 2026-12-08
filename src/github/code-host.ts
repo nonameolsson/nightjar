@@ -1,7 +1,7 @@
 // GitHub as a Code host: the branch goes to origin and each Ticket reference into the draft pull request.
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join as joinPath } from 'node:path';
+import { basename, join as joinPath } from 'node:path';
 import { z } from 'zod';
 import { failedCheckBody } from '../check-output.js';
 import type {
@@ -12,6 +12,7 @@ import type {
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
+	EvidenceLink,
 	FailedCheck,
 	Feedback,
 	MergedPull,
@@ -25,18 +26,23 @@ import type {
 	Review
 } from '../code-host.js';
 import { answerText, endsWithFooter, withFooter } from '../footer.js';
-import { pushFault, type Run } from '../git.js';
+import { firstLine, pushFault, type Run } from '../git.js';
 import { logTail } from '../log-tail.js';
 import { publishedByNightjar } from '../publish.js';
 import { placeIssues, resolvedByLaterReview, reviewText, threadText } from '../review-threads.js';
 import type { TicketReference } from '../tracker.js';
-import { BRANCH_PREFIX } from '../worktree.js';
+import { BRANCH_PREFIX, evidenceBranchFor } from '../worktree.js';
 import { GitHubApi, GitHubFailure, PAGE, type GhRunner } from './api.js';
 import { newSideLines } from './diff.js';
 import { Kept, type KeptRead } from './kept.js';
 import { GitHubTrust } from './trust.js';
 
-export type GitRunner = (args: readonly string[], cwd: string) => Promise<Run>;
+// git in `cwd`, reading `input` on stdin when it is given
+export type GitRunner = (args: readonly string[], cwd: string, input?: string) => Promise<Run>;
+
+// What one git command of the evidence commit gave: its output, trimmed, or why it failed.
+type Plumbed =
+	{ readonly ok: true; readonly out: string } | { readonly ok: false; readonly why: string };
 
 export interface GitHubCodeHostOptions {
 	// factory.json's trusted list; when set it replaces the write-access default
@@ -452,6 +458,90 @@ export class GitHubCodeHost implements CodeHost {
 		const got = await this.git(['push', '-q', '-u', 'origin', `HEAD:refs/heads/${branch}`], folder);
 		if (got.missing) throw new GitHubFailure('git is not on the PATH.');
 		if (!got.ok) throw new GitHubFailure(`git could not push ${branch}: ${pushFault(got.err)}`);
+	}
+
+	// GitHub has no API to put an image in a pull request's body, so the screenshots go on a branch of their own (docs/adr/0025): one commit with no parent, holding only them, force-pushed to EVIDENCE_PREFIX and the branch's name. It is made with git's plumbing, which writes objects and nothing else, so the Feature's branch, index and working tree are never touched. Each link names the commit, so a later build's push leaves an earlier draft's images where they were.
+	async attachEvidence(
+		folder: string,
+		branch: string,
+		files: readonly string[]
+	): Promise<EvidenceLink[]> {
+		// the commit's tree is flat, so each screenshot is named by its file's name; a second of one name is left out
+		const named = new Map<string, string>();
+		const twice: EvidenceLink[] = [];
+		for (const file of files) {
+			const name = basename(file);
+			if (named.has(name)) twice.push({ file, why: `another screenshot is named ${name}` });
+			else named.set(name, file);
+		}
+		const each = [...named];
+		if (each.length === 0) return twice;
+		const ref = evidenceBranchFor(branch);
+		const unattached = (why: string) => [...each.map(([, file]) => ({ file, why })), ...twice];
+		const made = await this.evidenceCommit(folder, branch, each);
+		if (!made.ok)
+			return unattached(`git could not make the commit of ${ref}: ${firstLine(made.why)}`);
+		const pushed = await this.plumbing(folder, [
+			'push',
+			'-q',
+			'--force',
+			'origin',
+			`${made.out}:refs/heads/${ref}`
+		]);
+		if (!pushed.ok) return unattached(`git could not push ${ref}: ${pushFault(pushed.why)}`);
+		return [
+			...each.map(([name, file]) => ({
+				file,
+				url: `https://github.com/${this.repo}/blob/${made.out}/${encodeURIComponent(name)}?raw=true`
+			})),
+			...twice
+		];
+	}
+
+	// The parentless commit holding `each` file under its name, made in `folder` as hash-object, mktree and commit-tree; its hash, or why git could not make it.
+	private async evidenceCommit(
+		folder: string,
+		branch: string,
+		each: readonly (readonly [string, string])[]
+	): Promise<Plumbed> {
+		// --no-filters keeps a repo's own filters, such as Git LFS, from storing anything but the PNG's bytes
+		const blobs = await this.plumbing(folder, [
+			'hash-object',
+			'-w',
+			'--no-filters',
+			'--',
+			...each.map(([, file]) => file)
+		]);
+		if (!blobs.ok) return blobs;
+		const hashes = blobs.out.split('\n').filter((line) => line !== '');
+		if (hashes.length !== each.length) {
+			return {
+				ok: false,
+				why: `git hash-object gave ${String(hashes.length)} hashes for ${String(each.length)} files`
+			};
+		}
+		const entries = each.map(([name], i) => `100644 blob ${hashes[i] ?? ''}\t${name}\0`).join('');
+		const tree = await this.plumbing(folder, ['mktree', '-z'], entries);
+		if (!tree.ok) return tree;
+		const message = `Evidence of ${branch}\n\nThe screenshots Nightjar took of the app, which its draft pull request shows. Never merged (docs/adr/0025).`;
+		return this.plumbing(folder, ['commit-tree', tree.out, '-m', message]);
+	}
+
+	// One git command in `folder`: its output, trimmed, or why it failed; it never throws.
+	private async plumbing(
+		folder: string,
+		args: readonly string[],
+		input?: string
+	): Promise<Plumbed> {
+		const got = await this.git(args, folder, input).catch((fault: unknown): Run => ({
+			ok: false,
+			out: '',
+			err: fault instanceof Error ? fault.message : String(fault),
+			missing: false
+		}));
+		if (got.missing) return { ok: false, why: 'git is not on the PATH' };
+		if (!got.ok) return { ok: false, why: got.err.trim() || `git ${args[0] ?? ''} failed` };
+		return { ok: true, out: got.out.trim() };
 	}
 
 	async openPull(branch: string): Promise<Pull | null> {

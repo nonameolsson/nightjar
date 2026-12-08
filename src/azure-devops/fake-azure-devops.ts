@@ -314,6 +314,8 @@ export class FakeAzureDevOps {
 	// the commit of each push to a pull request: iteration n is at n - 1
 	private readonly iterations = new Map<number, string[]>();
 	private readonly threads = new Map<number, PullThread[]>();
+	// the files attached to each pull request, by name
+	private readonly attachments = new Map<number, Map<string, Uint8Array>>();
 	// the diff from the commit a pull request's branch shares with its base to each pushed commit; none until a spec sets one
 	private readonly diffs = new Map<string, readonly FakeDiffFile[]>();
 	// each pull request's reviewers by id, with their vote
@@ -689,9 +691,14 @@ export class FakeAzureDevOps {
 	}
 
 	readonly request: AzureDevOpsRequest = (url, call) => {
-		const body: unknown = call.body === undefined ? undefined : JSON.parse(call.body);
+		// a file's bytes, such as an attachment's, are kept as they came
+		const text = typeof call.body === 'string' ? call.body : '';
+		const body: unknown =
+			call.body === undefined || call.body instanceof Uint8Array
+				? call.body
+				: JSON.parse(call.body);
 		// a change to a work item may name its state: `patch` allows only a move to a completed one
-		if (STATE.test(url) || (STATE.test(call.body ?? '') && call.method !== 'PATCH')) {
+		if (STATE.test(url) || (STATE.test(text) && call.method !== 'PATCH')) {
 			throw fault(`Nightjar never reads or sets a work item's state (docs/adr/0002): ${url}`);
 		}
 		this.asked.push({ method: call.method, url, body });
@@ -839,6 +846,19 @@ export class FakeAzureDevOps {
 				return refusal(404, `TF401019: The Git repository ${name} does not exist.`);
 			}
 			return this.renderFileDiffs(body);
+		}
+		const attaching = new RegExp(
+			`^${project}/_apis/git/repositories/([^/]+)/pullrequests/(\\d+)/attachments/([^/]+)$`,
+			'i'
+		).exec(url.pathname);
+		if (attaching && call.method === 'POST') {
+			this.query(url, { 'api-version': API });
+			return this.attach(
+				decodeURIComponent(attaching[1] ?? ''),
+				Number(attaching[2]),
+				decodeURIComponent(attaching[3] ?? ''),
+				call
+			);
 		}
 		const shape = new RegExp(
 			`^${project}/_apis/git/repositories/([^/]+)(?:/(pullrequests)(?:/(\\d+)(?:/(workitems|threads|statuses|iterations|commits)(?:/(\\d+)(?:/(comments|changes))?)?)?)?)?$`,
@@ -1418,6 +1438,60 @@ export class FakeAzureDevOps {
 	private replacePull(pull: FakePullRequest): void {
 		const at = this.pulls.findIndex((p) => p.pullRequestId === pull.pullRequestId);
 		this.pulls[at] = pull;
+	}
+
+	// A file uploaded as an attachment of a pull request, as its bytes: Azure Repos refuses a second of one name on the same pull request, and answers the address the file is fetched by.
+	private attach(
+		repoName: string,
+		id: number,
+		name: string,
+		call: AzureDevOpsCall
+	): AzureDevOpsReply {
+		const repo = this.repositories.get(repoName.toLowerCase());
+		if (repo === undefined) {
+			return refusal(404, `TF401019: The Git repository ${repoName} does not exist.`);
+		}
+		const pull = this.pulls.find((p) => p.pullRequestId === id && p.repository === repo.id);
+		if (pull === undefined)
+			return refusal(404, 'TF401180: The requested pull request was not found.');
+		if (!(call.body instanceof Uint8Array)) throw fault('an attachment is uploaded as its bytes');
+		if (call.headers['Content-Type'] !== 'application/octet-stream') {
+			throw fault('an attachment is uploaded as application/octet-stream');
+		}
+		const kept = this.attachments.get(id) ?? new Map<string, Uint8Array>();
+		if (kept.has(name)) {
+			return refusal(409, `An attachment named ${name} already exists on this pull request.`);
+		}
+		kept.set(name, Uint8Array.from(call.body));
+		this.attachments.set(id, kept);
+		return json(201, {
+			id: kept.size,
+			displayName: name,
+			createdDate: this.tick(),
+			author: this.identity(this.person),
+			url: this.attachmentUrl(repo, id, name)
+		});
+	}
+
+	private attachmentUrl(repo: Repository, id: number, name: string): string {
+		return `https://dev.azure.com/${encodeURIComponent(this.organization)}/${PROJECT_ID}/_apis/git/repositories/${repo.id}/pullRequests/${String(id)}/attachments/${encodeURIComponent(name)}`;
+	}
+
+	// The bytes of the attachment `url` fetches, as a person opening it gets them; null when it fetches none.
+	attachmentAt(url: string): Uint8Array | null {
+		for (const repo of this.repositories.values()) {
+			for (const [id, kept] of this.attachments) {
+				for (const [name, bytes] of kept) {
+					if (this.attachmentUrl(repo, id, name) === url) return bytes;
+				}
+			}
+		}
+		return null;
+	}
+
+	// The names of the files attached to a pull request, in the order they came.
+	attachmentsOf(id: number): string[] {
+		return [...(this.attachments.get(id)?.keys() ?? [])];
 	}
 
 	private artifactOf(pull: FakePullRequest): string {

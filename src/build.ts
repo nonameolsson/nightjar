@@ -1,6 +1,6 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
 import type { CheckResult, RunCheck } from './check.js';
-import type { CodeHost, NightjarDraft, PostedReview, Pull } from './code-host.js';
+import type { CodeHost, EvidenceLink, NightjarDraft, PostedReview, Pull } from './code-host.js';
 import {
 	envOf,
 	pauseFacts,
@@ -88,13 +88,24 @@ import {
 	type AxisReview,
 	quickSection,
 	type Declined,
+	type Page,
 	type PreflightAnswer,
 	type Question,
 	type Review,
 	type ReviewAxis,
+	type ReviewEvidence,
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
+import { findBrowser, type Capture } from './capture.js';
+import {
+	evidenceSection,
+	NOT_ATTACHED,
+	reviewEvidence,
+	takeEvidence,
+	takenFiles,
+	type Captured
+} from './evidence.js';
 import type { Failure } from './session.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
@@ -189,6 +200,7 @@ import {
 	DIFF_CHARS,
 	chooseWorkflow,
 	openWorkflow,
+	servePort,
 	type Chosen,
 	type FixEnd,
 	type FixWork,
@@ -304,6 +316,8 @@ export interface Deps {
 	readonly runSetup: RunCheck;
 	// starts a Workflow's serve command
 	readonly serve: Serve;
+	// takes the screenshots of a Workflow's capture in the browser findBrowser found, while serve runs
+	readonly capture: Capture;
 	// records each Session's cost and answers for the caps
 	readonly spend: Spend;
 	// each Feature's Logbook, where every decision between its Sessions is written
@@ -1996,6 +2010,7 @@ class FeatureRun {
 					cost: (resumed?.spent ?? 0) + got.costUsd + earlierUsd,
 					...(test === undefined ? {} : { test }),
 					...(got.assumptions === undefined ? {} : { assumptions: got.assumptions }),
+					...(got.pages === undefined ? {} : { pages: got.pages }),
 					...(resumed === null
 						? {}
 						: { resumed: { rounds: resumed.rounds, quickRounds: resumed.quickRounds } })
@@ -2045,6 +2060,7 @@ class FeatureRun {
 					built: this.tickets.filter((t) => this.built.has(t.id)),
 					...(workflow === null ? {} : { workflow }),
 					...this.output,
+					...(this.workflow?.workflow.capture === undefined ? {} : { capture: true as const }),
 					...(model === undefined ? {} : { model }),
 					...(resumed === null ? {} : { cut: resumed.session }),
 					budgetUsd
@@ -2227,7 +2243,15 @@ class FeatureRun {
 		// as in `checkAndCommit`: the build Session's Assumptions, then each round's, an exact repeat kept once
 		const assumptions = [...new Set([...(got.assumptions ?? []), ...(fixed.assumptions ?? [])])];
 		if (
-			!(await this.tree.commitTicket(ticket.id, ticket.title, summary, session, take, assumptions))
+			!(await this.tree.commitTicket(
+				ticket.id,
+				ticket.title,
+				summary,
+				session,
+				take,
+				assumptions,
+				got.pages
+			))
 		) {
 			await this.tree.revert(before);
 			const end = { kind: 'noChange' as const, session };
@@ -2459,6 +2483,8 @@ class FeatureRun {
 			readonly cost: number;
 			readonly test?: string;
 			readonly assumptions?: readonly string[];
+			// the pages the build Session named for the capture, kept as trailers on the Ticket's commit
+			readonly pages?: readonly Page[];
 			readonly resumed?: FixWork['resumed'];
 		}
 	): Promise<Step> {
@@ -2502,7 +2528,8 @@ class FeatureRun {
 				summary,
 				sessionId,
 				undefined,
-				assumptions
+				assumptions,
+				o.pages
 			))
 		) {
 			await this.handBackUnchanged(ticket, before, sessionId);
@@ -2622,6 +2649,73 @@ class FeatureRun {
 		this.deps.status.doing(this.shown);
 	}
 
+	// The Workflow's capture of the Feature's pages, when it has one: the screenshots taken and not taken, none when it has no capture or skipped it. Advisory: it changes no Signal and posts no comment.
+	private async captureEvidence(): Promise<Captured | null> {
+		const flow = this.workflow?.workflow;
+		if (flow?.capture === undefined || flow.serve === undefined) return null;
+		const { deps, setup } = this;
+		const evidence = await takeEvidence({
+			capture: deps.capture,
+			serve: deps.serve,
+			say: deps.say,
+			note: this.note,
+			feature: this.feature.id,
+			command: flow.serve,
+			config: flow.capture,
+			folder: this.tree.at.folder,
+			env: envOf(setup),
+			port: servePort(setup.portEnv),
+			browser: findBrowser(setup.env),
+			files: () => this.tree.branchFiles(),
+			named: () => this.tree.pages()
+		});
+		return evidence?.kind === 'captured' ? evidence : null;
+	}
+
+	// The Code host's links to the screenshots the capture took, so the draft shows them; null when it took none or the Code host cannot attach them. Advisory: a Code host that throws leaves each screenshot not attached, with why.
+	private async attachEvidence(captured: Captured | null): Promise<readonly EvidenceLink[] | null> {
+		const { codeHost, say } = this.deps;
+		if (captured === null || codeHost.attachEvidence === undefined) return null;
+		const files = takenFiles(captured);
+		if (files.length === 0) return null;
+		const { folder, branch } = this.tree.at;
+		let links: readonly EvidenceLink[];
+		try {
+			links = await codeHost.attachEvidence(folder, branch, files);
+		} catch (fault) {
+			const why = fault instanceof Error ? fault.message : String(fault);
+			links = files.map((file) => ({ file, why }));
+		}
+		// a Code host that attaches to the draft itself answers nothing before the draft opens, and is asked again once it has (attachToDraft)
+		if (links.length === 0) return links;
+		const attached = links.filter((l) => 'url' in l).length;
+		const id = `#${this.feature.id}`;
+		say(`${id}: attached ${String(attached)} of ${String(files.length)} screenshots to the draft`);
+		const missed = links.find((l) => 'why' in l);
+		if (missed !== undefined && 'why' in missed) say(`${id}: not attached: ${missed.why}`);
+		else if (attached < files.length) say(`${id}: not attached: ${NOT_ATTACHED}`);
+		return links;
+	}
+
+	// A Code host that attaches the screenshots to the pull request itself, as Azure Repos does, had no draft to attach them to before this build opened it, and answered for none of them: it is asked again now the draft is open, and the body's Evidence section shows what it attached. Answers the body the draft is left with.
+	private async attachToDraft(
+		pull: Pull,
+		body: string,
+		captured: Captured | null,
+		attached: readonly EvidenceLink[] | null
+	): Promise<string> {
+		if (captured === null || attached === null || attached.length > 0) return body;
+		const again = await this.attachEvidence(captured);
+		if (again === null || again.length === 0) return body;
+		const ref = (n: ItemId) => this.deps.tracker.reference(n).text;
+		const before = evidenceSection(captured, ref, attached);
+		const after = evidenceSection(captured, ref, again);
+		if (before === null || after === null) return body;
+		const edited = body.replace(before, () => after);
+		if (edited !== body) await this.deps.codeHost.editBody(pull, edited);
+		return edited;
+	}
+
 	private async finish(last: Step): Promise<FeatureOutcome> {
 		const { tracker, codeHost } = this.deps;
 		const id = this.feature.id;
@@ -2672,6 +2766,9 @@ class FeatureRun {
 					}
 				: null;
 		const done = [...this.built].flatMap((n) => this.tickets.filter((t) => t.id === n));
+		// the Evidence, on the conditions a Review round runs on, before the Review's first Session
+		const captured =
+			left.length === 0 && red === null && paused === null ? await this.captureEvidence() : null;
 		let review: Review | 'off' | null = 'off';
 		let open: ReviewLeftOpen | null = null;
 		let declined: readonly Declined[] = [];
@@ -2696,7 +2793,9 @@ class FeatureRun {
 				this.pause(paused);
 			}
 		} else if (this.setup.review?.enabled !== false) {
-			const got = await this.review(done);
+			// only this first Review gets the Evidence: a Review round may change the code after it
+			const evidence = captured === null ? null : reviewEvidence(captured, this.tree.at.folder);
+			const got = await this.review(done, [], evidence ?? undefined);
 			if (got !== null && 'paused' in got) {
 				// the pull request's Paused section says why, so it gets no Review section
 				if (paused === null) {
@@ -2736,6 +2835,8 @@ class FeatureRun {
 			return { kind: 'diverged', side: pushed.side };
 		}
 		if (pushed.kind === 'fault') throw pushed.fault;
+		// the screenshots go where the draft can show them, once the branch is pushed and the draft is sure to be written
+		const attached = await this.attachEvidence(captured);
 		// every Ticket built and the check green, but for Base failures, which keep the Feature from complete
 		const whole = left.length === 0 && red === null && paused === null;
 		const onBase = this.baseFailures();
@@ -2801,10 +2902,12 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
+			evidence: captured === null ? null : { captured, attached },
 			takes: this.takes
 		});
 		const { pull, written } = await this.openDraft(body);
-		const standing = await noteConflicts(this.deps, this.setup, pull, written);
+		const noted = await noteConflicts(this.deps, this.setup, pull, written);
+		const standing = await this.attachToDraft(pull, noted, captured, attached);
 		// a lone issue is its own Ticket, so it is named once
 		const linked = [...new Set([...(complete ? [id] : []), ...done.map((t) => t.id)])];
 		await codeHost.placeReferences(
@@ -3028,7 +3131,11 @@ class FeatureRun {
 		};
 	}
 
-	private review(done: readonly Ticket[], declined: readonly Declined[] = []) {
+	private review(
+		done: readonly Ticket[],
+		declined: readonly Declined[] = [],
+		evidence?: ReviewEvidence
+	) {
 		this.place = { kind: 'review' };
 		return reviewFeature(
 			this.deps,
@@ -3040,7 +3147,8 @@ class FeatureRun {
 			progress(this.tickets, this.built, null),
 			this.show,
 			(e) => this.log(e),
-			this.note
+			this.note,
+			evidence
 		);
 	}
 
@@ -4891,7 +4999,9 @@ async function reviewFeature(
 	tickets: TicketProgress[],
 	show: ShowBuilding,
 	log: (entry: LogEntry) => void,
-	note: Note
+	note: Note,
+	// the screenshots the build's capture took, for the Spec axis alone
+	evidence?: ReviewEvidence
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -4908,7 +5018,9 @@ async function reviewFeature(
 			show,
 			log,
 			note,
-			axis
+			axis,
+			// Standards judges the code against the rules, never what the app looks like
+			...(axis === 'spec' && evidence !== undefined ? { evidence } : {})
 		});
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
 	if (standards.kind === 'paused') return { paused: standards.pause };
@@ -4930,6 +5042,7 @@ async function reviewAxis(o: {
 	readonly log: (entry: LogEntry) => void;
 	readonly note: Note;
 	readonly axis: ReviewAxis;
+	readonly evidence?: ReviewEvidence;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const { deps, setup, tree, before, feature, built, declined, tickets, show, note, axis } = o;
 	const name = AXIS_NAMES[axis];
@@ -4963,6 +5076,7 @@ async function reviewAxis(o: {
 				feature,
 				tickets: built,
 				declined,
+				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				budgetUsd
 			});
 		},
@@ -5186,6 +5300,8 @@ function pullBody(p: {
 	feedback: string | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
+	// the pages the build's capture opened and the screenshots it took and did not take, with the Code host's links to them, null when it cannot attach any; null when it ran no capture
+	evidence: { captured: Captured; attached: readonly EvidenceLink[] | null } | null;
 	// each Ticket built more than once, with its Takes and the winner
 	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
@@ -5239,6 +5355,9 @@ function pullBody(p: {
 		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
 		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
 	}
+	const evidence =
+		p.evidence === null ? null : evidenceSection(p.evidence.captured, ref, p.evidence.attached);
+	if (evidence !== null) parts.push(evidence);
 	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
 	if (p.workflow !== null) parts.push(p.workflow);
 	if (p.feedback !== null) parts.push(p.feedback);
