@@ -163,6 +163,8 @@ describe('the Steps of a Workflow', () => {
 		checkOk: boolean;
 		// the Steps the branch holds already
 		done: string[];
+		// the Tickets the build loop says are built, in Build order; left out, the run lends none
+		tickets?: Ticket[];
 		// the files the worktree holds, by path from its root
 		files: Record<string, string>;
 		agent: (req: StepRequest) => StepOutcome;
@@ -244,6 +246,7 @@ describe('the Steps of a Workflow', () => {
 			say: (line) => b.said.push(line),
 			setup: { check: 'make check', env: ENV, limits: { ticketUsd: 15 }, ...over },
 			feature,
+			...(b.tickets === undefined ? {} : { tickets: () => b.tickets ?? [] }),
 			tree,
 			fix: (work) => {
 				b.fixes.push(work);
@@ -375,6 +378,39 @@ describe('the Steps of a Workflow', () => {
 			['critique', null, 'undone'],
 			['lint', '2', 'done']
 		]);
+	});
+
+	describe('the Tickets a Step is given', () => {
+		const written = (id: string): Ticket => ({ ...ticket(id), body: `Body of ${id}.` });
+
+		it('gives an afterAllTickets Step every built Ticket, in the order the build loop lends them', async () => {
+			const b = bench();
+			b.tickets = [written('2'), written('3'), written('4')];
+			const steps = await open(b, { steps: [critique] });
+			await steps.runAt('afterAllTickets', null);
+			expect(b.asked[0]?.tickets?.map((t) => [t.id, t.body])).toEqual([
+				['2', 'Body of 2.'],
+				['3', 'Body of 3.'],
+				['4', 'Body of 4.']
+			]);
+		});
+
+		it('gives an afterEachTicket Step the Tickets built so far, ending at the one it runs after', async () => {
+			const b = bench();
+			b.tickets = [written('2'), written('3'), written('4')];
+			const steps = await open(b, { steps: [lint] });
+			await steps.runAt('afterEachTicket', ticket('3'));
+			expect(b.asked[0]?.tickets?.map((t) => t.id)).toEqual(['2', '3']);
+			expect(b.asked[0]?.ticket?.id).toBe('3');
+		});
+
+		it('gives a Step none for a Lone issue, which lends no Tickets', async () => {
+			const b = bench();
+			b.tickets = [];
+			const steps = await open(b, { steps: [critique] });
+			await steps.runAt('afterAllTickets', null);
+			expect(b.asked[0]).not.toHaveProperty('tickets');
+		});
 	});
 
 	it('starts nothing at a point with no Step to run', async () => {

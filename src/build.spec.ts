@@ -7496,6 +7496,30 @@ describe('a Review round', () => {
 	const body = (world: World) => world.host.pulls[0]?.body ?? '';
 	const roundOf = (over: NonNullable<Setup['review']>) => ({ review: over });
 
+	it("gives a Review round the Feature's built Tickets as written, in Build order, and a Lone issue none", async () => {
+		const world = makeWorld();
+		changesFor(world, 1);
+		await buildFeature(deps(world), setup(world), '1');
+		const built = askedOf(world, 'build').map((r) => r.ticket);
+		const [round] = askedOf(world, 'reviewRound');
+		expect(built.length).toBeGreaterThan(1);
+		expect(round?.tickets).toEqual(built);
+
+		const lone = makeWorld();
+		lone.tracker.add({
+			id: '9',
+			title: 'Fix the typo',
+			body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone',
+			assignees: ['ann'],
+			signals: ['go']
+		});
+		changesFor(lone, 1);
+		await buildFeature(deps(lone), setup(lone), '9');
+		const [loneRound] = askedOf(lone, 'reviewRound');
+		expect(loneRound).toBeDefined();
+		expect(loneRound).not.toHaveProperty('tickets');
+	});
+
 	it('on a complete Feature, fixes what a Review that says changes found, and the Review runs again', async () => {
 		const world = makeWorld();
 		changesFor(world, 1);

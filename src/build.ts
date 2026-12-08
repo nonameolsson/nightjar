@@ -1387,6 +1387,13 @@ class FeatureRun {
 		};
 	}
 
+	// The Tickets built so far in Build order, which a Review round and a Step are given as written. None for a Lone issue, which is its own Ticket and whose body the Feature holds.
+	private builtTickets(): Ticket[] {
+		return this.feature.lone === true
+			? []
+			: buildOrder(this.tickets).filter((t) => this.built.has(t.id));
+	}
+
 	// The Workflow's Steps at one point, the place a fault would name.
 	private runSteps(steps: WorkflowRun, ticket: Ticket | null): Promise<Step> {
 		const workflow = this.workflow?.name ?? null;
@@ -1715,6 +1722,7 @@ class FeatureRun {
 			say: deps.say,
 			setup: this.setup,
 			feature: this.feature,
+			tickets: () => this.builtTickets(),
 			tree: this.tree,
 			fix: (work) => this.fixUntilGreen(work),
 			log: (entry, of) => {
@@ -3055,6 +3063,7 @@ class FeatureRun {
 				say: deps.say,
 				setup: this.setup,
 				feature: this.feature,
+				tickets: this.builtTickets(),
 				tree: this.tree,
 				round,
 				issues: agentIssues(review.issues),

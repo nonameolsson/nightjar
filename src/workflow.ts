@@ -213,6 +213,8 @@ export interface StepsRun {
 	readonly say: (line: string) => void;
 	readonly setup: StepsSetup;
 	readonly feature: Feature;
+	// the Feature's built Tickets now, in Build order, as written; none for a Lone issue, which is its own Ticket. Left out, a Step is given none.
+	readonly tickets?: () => readonly Ticket[];
 	readonly tree: StepsTree;
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
 	readonly log: (entry: StepLog, of: StepRound) => void;
@@ -353,6 +355,14 @@ export class WorkflowRun {
 		);
 	}
 
+	// The Tickets a Step is given: those built, in Build order. An afterEachTicket Step gets the Tickets built so far, which end at the one it runs after, as later ones may be built already when a kept Step goes on.
+	private ticketsFor(after: Ticket | null): readonly Ticket[] {
+		const built = this.run.tickets?.() ?? [];
+		if (after === null) return built;
+		const at = built.findIndex((t) => t.id === after.id);
+		return at < 0 ? built : built.slice(0, at + 1);
+	}
+
 	// One Step: its rounds, the check and fix rounds after each, and its own commit.
 	private async runStep(step: StepConfig, ticket: Ticket | null): Promise<StepEnd> {
 		const { run, name, workflow } = this;
@@ -375,6 +385,7 @@ export class WorkflowRun {
 		const cap = step.budgetUsd ?? setup.limits.ticketUsd;
 		const notes = await tree.notes();
 		const diff = step.point === 'afterAllTickets' ? await tree.diff(DIFF_CHARS) : undefined;
+		const tickets = this.ticketsFor(ticket);
 		const extras = {
 			allowedCommands: workflow.allowedCommands,
 			allowedTools: workflow.allowedTools,
@@ -430,6 +441,7 @@ export class WorkflowRun {
 						rounds,
 						feature: run.feature,
 						ticket,
+						...(tickets.length === 0 ? {} : { tickets }),
 						notes,
 						...(diff === undefined ? {} : { diff }),
 						left,
