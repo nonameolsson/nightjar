@@ -23,22 +23,30 @@ document.addEventListener('click', (e) => {
 	} catch {}
 });
 // the Case file button fetches the Markdown the page serves and puts it on the clipboard; the write begins inside the click, with the text still to come, as Safari asks
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 document.addEventListener('click', (e) => {
 	const button = e.target instanceof Element ? e.target.closest('button[data-case-file]') : null;
 	if (!(button instanceof HTMLButtonElement)) return;
 	const url = button.dataset.caseFile;
 	if (url === undefined || button.disabled) return;
 	const say = button.nextElementSibling;
-	const label = button.textContent;
+	button.dataset.label ??= button.textContent;
+	const label = button.dataset.label;
+	clearTimeout(copiedTimer);
+	// the result shows on the button; the line beside it is for a screen reader, and shows only when a read failed and no dialog explains it
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	const told = (text: string) => {
+	const told = (text: string, shown = false) => {
 		if (!(say instanceof HTMLElement)) return;
 		clearTimeout(timer);
+		say.classList.toggle('sr', !shown);
+		say.classList.toggle('fail', shown);
 		say.textContent = text;
-		timer = setTimeout(() => {
-			say.textContent = '';
-		}, 3000);
+		if (!shown)
+			timer = setTimeout(() => {
+				say.textContent = '';
+			}, 3000);
 	};
+	told('');
 	const idle = () => {
 		button.disabled = false;
 		button.removeAttribute('aria-busy');
@@ -48,7 +56,13 @@ document.addEventListener('click', (e) => {
 	const offer = (text: string) => {
 		const dialog = document.createElement('dialog');
 		dialog.className = 'case-file-copy';
+		dialog.setAttribute('aria-labelledby', 'case-file-copy-title');
+		dialog.setAttribute('aria-describedby', 'case-file-copy-note');
+		const title = document.createElement('h2');
+		title.id = 'case-file-copy-title';
+		title.textContent = 'Copy the Case file';
 		const note = document.createElement('p');
+		note.id = 'case-file-copy-note';
 		note.textContent =
 			'The browser would not copy it. Press Ctrl+C (Cmd+C on a Mac) to copy the Case file.';
 		const area = document.createElement('textarea');
@@ -66,7 +80,7 @@ document.addEventListener('click', (e) => {
 		dialog.addEventListener('close', () => dialog.remove());
 		const row = document.createElement('div');
 		row.append(link, close);
-		dialog.append(note, area, row);
+		dialog.append(title, note, area, row);
 		document.body.append(dialog);
 		dialog.showModal();
 		area.focus();
@@ -75,7 +89,6 @@ document.addEventListener('click', (e) => {
 	button.disabled = true;
 	button.setAttribute('aria-busy', 'true');
 	button.textContent = 'Copying…';
-	told('Copying the Case file…');
 	let failure: string | undefined;
 	const read = fetch(url).then(
 		(got) => {
@@ -106,12 +119,16 @@ document.addEventListener('click', (e) => {
 	written.then(
 		() => {
 			idle();
+			button.textContent = 'Copied';
+			copiedTimer = setTimeout(() => {
+				button.textContent = label;
+			}, 1500);
 			told('Case file copied');
 		},
 		() => {
 			idle();
 			if (failure !== undefined) {
-				told(failure);
+				told(failure, true);
 				return;
 			}
 			// the write was refused (or the clipboard is missing): the fetch may still be settling
@@ -120,7 +137,7 @@ document.addEventListener('click', (e) => {
 					told('Could not copy the Case file');
 					offer(value);
 				},
-				() => told(failure ?? 'Could not read the Case file')
+				() => told(failure ?? 'Could not read the Case file', true)
 			);
 		}
 	);
