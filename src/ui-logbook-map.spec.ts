@@ -623,6 +623,19 @@ describe('the run card', () => {
 		expect(about).not.toContain('running');
 	});
 
+	it("names the Workflow of the last build, as its Steps are that build's", () => {
+		const started = (workflow: string | null) =>
+			decision({ kind: 'buildStarted', by: 'go', branch: 'nightjar/9', workflow });
+		const stamp = (at: string) => escape(at);
+		expect(aboutCard(book(started('design')), stamp)).toContain('>design</a>');
+		const again = aboutCard(book(started('design'), started('docs')), stamp);
+		expect(again).toContain('>docs</a>');
+		expect(again).not.toContain('>design</a>');
+		expect(aboutCard(book(started('design'), started(null)), stamp)).toContain(
+			'<span class="wf-none">none</span>'
+		);
+	});
+
 	it('totals only the Sessions done while the Feature builds, and says the running one costs what it costs when it ends', () => {
 		const about = aboutCard(whole(), (at) => escape(at.slice(11, 16)), true);
 		expect(about).toMatch(/Total so far, 7m 00s in Sessions done<\/th><td>\$6\.50<\/td>/);
