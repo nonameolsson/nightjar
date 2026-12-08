@@ -9,6 +9,9 @@ import {
 	assumptionsOf,
 	BASE_WORKTREE,
 	branchFor,
+	branchPrefixesOf,
+	folderFor,
+	isFeatureBranch,
 	exploreFolder,
 	openScratch,
 	branchPushed,
@@ -101,6 +104,25 @@ describe('worktreesFor', () => {
 		expect(other).toMatch(/^\/home\/ann\/\.nightjar\/worktrees\/app-[0-9a-f]{8}$/);
 		expect(one).not.toBe(other);
 		expect(worktreesFor('/home/ann', '/work/app')).toBe(one);
+	});
+});
+
+describe('a branch prefix of factory.json', () => {
+	it("starts a Feature branch with it, and keeps the default factory/ one Nightjar's too", () => {
+		expect(branchFor('12', 'Dark mode', 'nightjar/')).toBe('nightjar/12-dark-mode');
+		expect(branchPrefixesOf(undefined)).toEqual(['factory/']);
+		expect(branchPrefixesOf('factory/')).toEqual(['factory/']);
+		expect(branchPrefixesOf('nightjar/')).toEqual(['nightjar/', 'factory/']);
+		const both = branchPrefixesOf('nightjar/');
+		expect(isFeatureBranch('factory/12-dark-mode', '12', 'Dark mode', both)).toBe(true);
+		expect(isFeatureBranch('nightjar/12-dark-mode', '12', 'Dark mode', both)).toBe(true);
+		expect(isFeatureBranch('other/12-dark-mode', '12', 'Dark mode', both)).toBe(false);
+		expect(isFeatureBranch('nightjar/12-dark-mode', '12', 'Dark mode', ['factory/'])).toBe(false);
+	});
+
+	it("keeps a factory/ branch in its folder as before, and gives another prefix's its whole name", () => {
+		expect(folderFor('/w', 'factory/12-dark-mode')).toBe(join('/w', '12-dark-mode'));
+		expect(folderFor('/w', 'team/nj/12-dark-mode')).toBe(join('/w', 'team-nj-12-dark-mode'));
 	});
 });
 

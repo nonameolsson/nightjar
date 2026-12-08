@@ -19,7 +19,13 @@ import {
 	type RevisitedDraft
 } from './build.js';
 import { RateLimit } from './rate-limit.js';
-import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-host.js';
+import {
+	nightjarPulls,
+	type ChangeRequest,
+	type CodeHost,
+	type NightjarDraft,
+	type OpenPull
+} from './code-host.js';
 import type { ExploreEnd } from './explore.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
@@ -31,6 +37,7 @@ import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
 import { markPublished, readyToPublish } from './publish.js';
+import { noChecksWaitMs, publishOn, type Config } from './config.js';
 import {
 	manyRepos,
 	otherRepo,
@@ -44,7 +51,7 @@ import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } f
 import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { lastRunOf, strandedOf, type LoggedRun } from './stranded.js';
-import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
+import { BRANCH_PREFIX, builtOn, isFeatureBranch } from './worktree.js';
 import {
 	waitingTickets,
 	type Named,
@@ -64,6 +71,12 @@ export const POLL_MS = DEFAULT_POLL_SECONDS * 1000;
 export const PAUSE_MS = 30 * 60_000;
 // how long the first Rate limit with no reset time of its own pauses the run; each such one after it doubles, up to PAUSE_MS
 export const BACKOFF_MS = 60_000;
+
+// The person's own pause and backoff (config.json's pauseMinutes and backoffSeconds), else PAUSE_MS and BACKOFF_MS.
+export const pauseMsOf = (person: { readonly pauseMinutes?: number }): number =>
+	person.pauseMinutes === undefined ? PAUSE_MS : person.pauseMinutes * 60_000;
+export const backoffMsOf = (person: { readonly backoffSeconds?: number }): number =>
+	person.backoffSeconds === undefined ? BACKOFF_MS : person.backoffSeconds * 1000;
 
 // 09:05, the hour and minute on this machine's clock, as a person at its terminal reads the time
 const clock = (at: Date) =>
@@ -124,6 +137,11 @@ export interface QueueDeps {
 	readonly signal?: AbortSignal;
 	// how long --watch waits when idle; POLL_MS when left out
 	readonly pollMs?: number;
+	// how long a pause with no reset time lasts, and the first Rate limit backoff (config.json's pauseMinutes and backoffSeconds); PAUSE_MS and BACKOFF_MS when left out
+	readonly pauseMs?: number;
+	readonly backoffMs?: number;
+	// the prefixes of Nightjar's branches (branchPrefixesOf), which a Feature's pull request may be on; `factory/` alone when left out
+	readonly branchPrefixes?: readonly string[];
 	// how many Slots the run holds (--parallel, else config.json's parallel); 1 when left out
 	readonly slots?: number;
 	// --watch only: newer Nightjar code than the one running, checked while idle
@@ -172,10 +190,11 @@ export function rememberPause(
 	login: LoginPauses | undefined,
 	paused: Pause,
 	now: Date,
-	say: Say
+	say: Say,
+	pauseMs: number = PAUSE_MS
 ): void {
 	if (login === undefined) return;
-	const stored = loginPauseOf(paused, now, PAUSE_MS);
+	const stored = loginPauseOf(paused, now, pauseMs);
 	if (stored === null) return;
 	try {
 		login.write(stored, now);
@@ -201,19 +220,22 @@ export interface PublishPass {
 	readonly publish: (draft: NightjarDraft) => Promise<void>;
 	// with the Conflict fix on, a draft the Code host says conflicts waits for it
 	readonly conflicts?: boolean;
+	// how long a draft's head commit with no Pull checks waits before it counts as green; NO_CHECKS_WAIT_MS when left out
+	readonly noChecksMs?: number;
 }
 
 // The pass, or null when factory.json leaves `publish` off or the Code host cannot publish or list Nightjar's drafts; `conflicts` is factory.json's conflicts block.
 export function publishPass(
-	publish: boolean | undefined,
+	publish: Config['publish'],
 	codeHost: CodeHost,
 	conflicts?: { readonly enabled?: boolean | undefined }
 ): PublishPass | null {
 	const list = codeHost.nightjarDrafts?.bind(codeHost);
 	const take = codeHost.publish?.bind(codeHost);
-	if (publish !== true || list === undefined || take === undefined) return null;
+	if (!publishOn(publish) || list === undefined || take === undefined) return null;
 	return {
 		conflicts: conflicts?.enabled === true,
+		noChecksMs: noChecksWaitMs(publish),
 		// only Publish reads the commits, to see that no person pushed
 		drafts: () => list({ commits: true }),
 		publish: async (draft) => {
@@ -244,7 +266,7 @@ function openPullsOf(codeHost: CodeHost): FeedbackPass['pulls'] | null {
 	if (list === undefined || codeHost.feedback === undefined || codeHost.reply === undefined) {
 		return null;
 	}
-	return () => list(BRANCH_PREFIX);
+	return () => nightjarPulls({ branchPrefixes: codeHost.branchPrefixes, openPulls: list });
 }
 
 // The pass, or null when the Code host cannot list Nightjar's open pull requests or answer their feedback.
@@ -294,10 +316,16 @@ export const conflictsPass = (
 	fix: ConflictsPass['fix']
 ): ConflictsPass | null => draftsPass(conflicts, codeHost, fix);
 
+// What a pass holds a draft to beyond the four conditions: its Conflict fix setting and its wait for Pull checks.
+export const readinessOf = (pass: Pick<PublishPass, 'conflicts' | 'noChecksMs'>) => ({
+	conflicts: pass.conflicts === true,
+	...(pass.noChecksMs === undefined ? {} : { noChecksMs: pass.noChecksMs })
+});
+
 // The drafts the pass would publish, oldest first.
 const readyDrafts = (pass: PublishPass, drafts: readonly NightjarDraft[], now: Date) =>
 	drafts
-		.filter((d) => readyToPublish(d, now, { conflicts: pass.conflicts === true }))
+		.filter((d) => readyToPublish(d, now, readinessOf(pass)))
 		.sort((a, b) => a.pull.id - b.pull.id);
 
 // One draft Publish takes out of draft, the oldest that meets its four conditions, or null when none does. A pull request whose publishing failed is not tried again in this run.
@@ -652,7 +680,7 @@ interface Backoff {
 
 // Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time, or one already past, backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
 async function waitOutPause(
-	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal'>,
+	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal' | 'pauseMs'>,
 	paused: Pause,
 	backoff: Backoff,
 	waitMs?: number
@@ -660,11 +688,12 @@ async function waitOutPause(
 	const { why: reason, resetsAt, rateLimit } = paused;
 	const now = deps.now().getTime();
 	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
-	let ms = waitMs ?? (reset > 0 ? reset : noResetWaitMs(paused.limit, PAUSE_MS));
+	const most = deps.pauseMs ?? PAUSE_MS;
+	let ms = waitMs ?? (reset > 0 ? reset : noResetWaitMs(paused.limit, most));
 	// a reset already behind the clock means the quota is likely back: back off, so a stale reset or a skewed clock cannot loop
 	if (rateLimit === true && (resetsAt === undefined || reset <= 0)) {
-		ms = Math.min(backoff.ms, PAUSE_MS);
-		backoff.ms = Math.min(backoff.ms * 2, PAUSE_MS);
+		ms = Math.min(backoff.ms, most);
+		backoff.ms = Math.min(backoff.ms * 2, most);
 	}
 	const until = new Date(now + ms);
 	deps.status.doing({
@@ -710,7 +739,7 @@ async function payLogged(
 
 // `nightjar <id>`: the Rate limit that stopped the build is waited out, then what its pause owes the Feature is written, so it is left with the Go and not with working, which only a person could clear. A Rate limit on those writes is waited out in turn. A person's stop ends the wait, and writes nothing.
 async function waitOutRateLimit(deps: QueueDeps, feature: ItemId, owing: Owing): Promise<void> {
-	const backoff = { ms: BACKOFF_MS };
+	const backoff = { ms: deps.backoffMs ?? BACKOFF_MS };
 	let paused: Pause = owing.pause;
 	for (;;) {
 		const until = await waitOutPause(deps, paused, backoff);
@@ -919,7 +948,7 @@ interface AskedFeature {
 
 // The Features a trusted request for changes may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
 async function askedFeatures(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'feedback'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'feedback' | 'branchPrefixes'>,
 	pulls: readonly OpenPull[]
 ): Promise<AskedFeature[]> {
 	const limitOf = deps.feedback?.rounds ?? (() => AUTOMATIC_ROUNDS);
@@ -935,7 +964,8 @@ async function askedFeatures(
 			if (signals.some((s) => s === 'go' || s === 'working' || s === 'needsInfo')) continue;
 			const { title } = await deps.tracker.feature(id);
 			// the build works on the branch the title names, so a pull request on another is not the one it would answer
-			if (branchFor(id, title) !== open.branch) continue;
+			if (!isFeatureBranch(open.branch, id, title, deps.branchPrefixes ?? [BRANCH_PREFIX]))
+				continue;
 			const rounds = feedbackHistory(open.commits).automatic;
 			found.push({ feature: { id, title }, open, request, signals, rounds, limit: limitOf(open) });
 		} catch (fault) {
@@ -1148,7 +1178,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 	// how long the next Rate limit with no reset time pauses for, doubling on each such pause this run
-	const backoff = { ms: BACKOFF_MS };
+	const backoff = { ms: deps.backoffMs ?? BACKOFF_MS };
 	// Every Slot waits out one pause together, as `waitOutPause` has it: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS. A Pause the login's store gave waits until the store forgets it (`waitMs`), which is the reset or a look later.
 	const pause = (paused: Pause, waitMs?: number) => waitOutPause(deps, paused, backoff, waitMs);
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
@@ -1408,7 +1438,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
-					rememberPause(deps.login, end.paused, deps.now(), deps.say);
+					rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
 						owed.set(work.feature, {

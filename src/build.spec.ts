@@ -16,6 +16,7 @@ import { z } from 'zod';
 import {
 	buildFeature,
 	conflictFixLimits,
+	featureBranch,
 	featureOfBody,
 	fixConflicts,
 	fixPullChecks,
@@ -11969,5 +11970,30 @@ describe('limitsOf', () => {
 			pullFixUsd: 7,
 			dailyUsd: 80
 		});
+	});
+});
+
+describe('featureBranch', () => {
+	const logbookOf = (branch: string | null) => ({
+		read: () =>
+			branch === null
+				? null
+				: [{ kind: 'buildStarted', at: '2026-01-01T00:00:00Z', branch } as unknown as LogbookEntry]
+	});
+	const feature = { id: '12', title: 'Dark mode' };
+
+	it("builds a new Feature on factory.json's branchPrefix", () => {
+		expect(featureBranch(logbookOf(null), feature, 'nightjar/')).toBe('nightjar/12-dark-mode');
+		expect(featureBranch(logbookOf(null), feature)).toBe('factory/12-dark-mode');
+	});
+
+	it('goes on with a Feature whose last build was on its factory/ branch, as before the change', () => {
+		expect(featureBranch(logbookOf('factory/12-dark-mode'), feature, 'nightjar/')).toBe(
+			'factory/12-dark-mode'
+		);
+		// a factory/ branch under an older title is not its branch now
+		expect(featureBranch(logbookOf('factory/12-light-mode'), feature, 'nightjar/')).toBe(
+			'nightjar/12-dark-mode'
+		);
 	});
 });

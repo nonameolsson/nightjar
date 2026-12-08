@@ -2,7 +2,7 @@
 import { makeAdapters, type Seams } from './adapters.js';
 import { featureOfBody } from './build.js';
 import type { Remote } from './case-file-remote.js';
-import type { CodeHost, OpenPull } from './code-host.js';
+import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
@@ -24,7 +24,7 @@ import {
 	type Tracker,
 	type WaitingFeature
 } from './tracker.js';
-import { BRANCH_PREFIX, TICKET_TRAILER, trailersOf } from './worktree.js';
+import { TICKET_TRAILER, trailersOf } from './worktree.js';
 
 // how often the page reads the Tracker again; a change under .factory/ never reads it
 export const TRACKER_EVERY_MS = 60_000;
@@ -42,12 +42,15 @@ export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
 
 // The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, and how their Pull checks stand; and whether a pull request merged, for Merged and the Measures.
-export type PullReader = Pick<CodeHost, 'openPulls' | 'pullState' | 'nightjarDrafts'>;
+export type PullReader = Pick<
+	CodeHost,
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'branchPrefixes'
+>;
 
 // The Code host of a repo a Sweep's Feature builds in, read-only: what the Sweep grid shows of its pull request (docs/adr/0023).
 export type SweepCodeHost = Pick<
 	CodeHost,
-	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState'
+	'openPulls' | 'pullState' | 'nightjarDrafts' | 'releaseState' | 'branchPrefixes'
 >;
 
 // What the Fleet's Sweep grids read, through the Tracker and a Code host for each repo (docs/adr/0023).
@@ -312,7 +315,7 @@ async function pullsOf(codeHost: PullReader | undefined): Promise<Map<ItemId, Fe
 	if (list === undefined) return found;
 	let pulls: OpenPull[];
 	try {
-		pulls = await list(BRANCH_PREFIX);
+		pulls = await nightjarPulls({ branchPrefixes: codeHost?.branchPrefixes, openPulls: list });
 	} catch {
 		return found;
 	}

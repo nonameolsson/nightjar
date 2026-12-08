@@ -109,6 +109,29 @@ export const DEFAULT_PULL_CHECKS = { fixRounds: 2, fixUsd: 5, fixMinutes: 30 } a
 // The Conflict fix's limits when factory.json names none: the Pull-check pass's.
 export const DEFAULT_CONFLICTS = DEFAULT_PULL_CHECKS;
 
+// How long after a draft opened Publish takes a head commit with no Pull checks as green, when factory.json's publish names none.
+export const DEFAULT_NO_CHECKS_MINUTES = 10;
+
+// How long a serve command may take to answer on its port, when factory.json's serveReadySeconds names none.
+export const DEFAULT_SERVE_READY_SECONDS = 60;
+
+// How long a serve command may take to answer on its port, in milliseconds.
+export const serveReadyMs = (config: { readonly serveReadySeconds?: number | undefined }) =>
+	(config.serveReadySeconds ?? DEFAULT_SERVE_READY_SECONDS) * 1000;
+
+// Whether factory.json's publish switches Publish on: true, or an object with enabled true.
+export const publishOn = (
+	publish: boolean | { readonly enabled?: boolean | undefined } | undefined
+) => publish === true || (typeof publish === 'object' && publish.enabled === true);
+
+// How long Publish waits for a draft's first Pull checks, in milliseconds.
+export const noChecksWaitMs = (
+	publish: boolean | { readonly noChecksMinutes?: number | undefined } | undefined
+) =>
+	(typeof publish === 'object'
+		? (publish.noChecksMinutes ?? DEFAULT_NO_CHECKS_MINUTES)
+		: DEFAULT_NO_CHECKS_MINUTES) * 60_000;
+
 // How many Review rounds a build gets when factory.json names none.
 export const DEFAULT_REVIEW_FIX_ROUNDS = 2;
 
@@ -706,6 +729,25 @@ export const ConfigSchema = z
 				"The logins whose comments reach the agent (on Azure DevOps, sign-in names such as ann@contoso.com). When set, it replaces the Tracker default (GitHub: write access; Azure DevOps: the project's Contributors group); leave it out to keep the default."
 		}),
 		// worktree setup and reserved ports (N5)
+		branchPrefix: z
+			.string()
+			.regex(
+				/^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/$/,
+				'one or more names of letters, digits, dots, dashes and underscores, each ending in a slash, such as nightjar/'
+			)
+			.refine((p) => !p.includes('..') && !/\.\//.test(p), 'no name may end in a dot or hold ..')
+			.optional()
+			.meta({
+				description:
+					'What every branch Nightjar builds on starts with, ending in a slash, such as "nightjar/"; "factory/" when left out. Branches under factory/ stay Nightjar\'s after a change, so a draft opened before it is still found and its Feature built on'
+			}),
+		serveReadySeconds: z
+			.number()
+			.positive()
+			.optional()
+			.meta({
+				description: `How long a Workflow's or explore's serve command may take to answer on its port before the Step or Exploration fails; ${String(DEFAULT_SERVE_READY_SECONDS)} when left out`
+			}),
 		setup: z.string().regex(/\S/, 'name the setup command, or leave setup out').optional().meta({
 			description:
 				'The shell command run once in each new worktree, before the first session, such as one that installs dependencies. When it fails, the Feature stops with a comment saying why. Left out, nothing is run.'
@@ -803,10 +845,27 @@ export const ConfigSchema = z
 				description:
 					"The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone"
 			}),
-		publish: z.boolean().optional().meta({
-			description:
-				'true has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.'
-		})
+		publish: z
+			.union([
+				z.boolean(),
+				z.strictObject({
+					enabled: z.boolean().optional().meta({
+						description: 'true switches Publish on, as publish: true does; off by default'
+					}),
+					noChecksMinutes: z
+						.number()
+						.positive()
+						.optional()
+						.meta({
+							description: `How long after a draft opened a head commit with no Pull checks counts as green, for a Code host that registers its checks late; ${String(DEFAULT_NO_CHECKS_MINUTES)} when left out`
+						})
+				})
+			])
+			.optional()
+			.meta({
+				description:
+					'true (or { "enabled": true }) has Nightjar publish its own draft pull request under --watch once the Feature is complete, its last Review approved, its Pull checks are green and no person has engaged; it never merges one or turns one back into a draft. Off by default, so every pull request stays a draft.'
+			})
 	})
 	.refine(
 		(c) => c.defaultWorkflow === undefined || c.workflows?.[c.defaultWorkflow] !== undefined,

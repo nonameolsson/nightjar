@@ -1651,6 +1651,22 @@ describe('queue with several Slots', () => {
 			}
 		});
 
+		it("waits the person's own pauseMinutes instead of PAUSE_MS when config.json sets it", async () => {
+			const w = four();
+			const s = slotted(w, 2);
+			const run = queue({ ...w.deps, pauseMs: 5 * 60_000 }, false);
+			await settle();
+			await s.end('2', { kind: 'paused', why: LIMIT });
+			expect(s.naps.map((n) => n.ms)).toEqual([5 * 60_000]);
+			expect(w.doing.at(-1)).toMatchObject({ kind: 'paused', until: at(5).toISOString() });
+			await s.end('4');
+			s.naps[0]?.wake();
+			await settle();
+			s.stop.abort();
+			for (const id of s.running()) await s.end(id);
+			await run;
+		});
+
 		it("waits out the window's full length on a Pause on the Usage reserve that gave no reset, starting no Session to look sooner", async () => {
 			const w = four();
 			const s = slotted(w, 2);
