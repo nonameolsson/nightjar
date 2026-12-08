@@ -11978,7 +11978,16 @@ describe('featureBranch', () => {
 		read: () =>
 			branch === null
 				? null
-				: [{ kind: 'buildStarted', at: '2026-01-01T00:00:00Z', branch } as unknown as LogbookEntry]
+				: [
+						{
+							kind: 'buildStarted',
+							at: '2026-01-01T00:00:00Z',
+							feature: '12',
+							by: 'go',
+							branch,
+							workflow: null
+						} satisfies LogbookEntry
+					]
 	});
 	const feature = { id: '12', title: 'Dark mode' };
 
