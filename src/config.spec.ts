@@ -8,7 +8,10 @@ import {
 	ConfigError,
 	configJsonSchemaText,
 	loadConfig,
-	loadRules
+	loadRules,
+	noChecksWaitMs,
+	publishOn,
+	serveReadyMs
 } from './config.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { packageVersion } from './version.js';
@@ -175,6 +178,30 @@ describe('loadConfig', () => {
 	it('refuses a publish that is not true or false', () => {
 		write({ ...VALID, publish: 'yes' });
 		expect(refusal()).toMatch(/^factory\.json: publish: /m);
+	});
+
+	it('loads a branchPrefix, a serveReadySeconds and a publish block, and refuses a bad prefix', () => {
+		write({
+			...VALID,
+			branchPrefix: 'team/nightjar/',
+			serveReadySeconds: 180,
+			publish: { enabled: true, noChecksMinutes: 20 }
+		});
+		const config = loadConfig(root);
+		expect(config).toMatchObject({ branchPrefix: 'team/nightjar/', serveReadySeconds: 180 });
+		expect(publishOn(config.publish)).toBe(true);
+		expect(noChecksWaitMs(config.publish)).toBe(20 * 60_000);
+		expect(serveReadyMs(config)).toBe(180_000);
+		expect(publishOn(true)).toBe(true);
+		expect(publishOn({ enabled: false })).toBe(false);
+		expect(noChecksWaitMs(true)).toBe(10 * 60_000);
+		expect(serveReadyMs({})).toBe(60_000);
+		for (const bad of ['nightjar', '/nightjar/', 'a b/', 'x//', 'a../', '../x/', 'x./']) {
+			write({ ...VALID, branchPrefix: bad });
+			expect(refusal(), bad).toMatch(/^factory\.json: branchPrefix: /m);
+		}
+		write({ ...VALID, publish: { noChecksMinutes: 0 } });
+		expect(refusal()).toMatch(/^factory\.json: publish/m);
 	});
 
 	it("loads a Ticket's limits and the review's caps", () => {

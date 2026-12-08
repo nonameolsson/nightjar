@@ -11,7 +11,7 @@ import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, type Entry } from './spend.js';
 import { inProject, namesRepo } from './repo-line.js';
 import type { RecordedRepo } from './repo-record.js';
-import { loadConfig } from './config.js';
+import { loadConfig, publishOn } from './config.js';
 import {
 	featureTotals,
 	isSessionId,
@@ -1151,7 +1151,7 @@ function historiesOf(view: FactoryView): Map<string, History> {
 // Whether the repo's factory.json has a watching run publish its ready drafts; false for a repo whose config cannot be read.
 function publishes(root: string): boolean {
 	try {
-		return loadConfig(root).publish === true;
+		return publishOn(loadConfig(root).publish);
 	} catch {
 		return false;
 	}

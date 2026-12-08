@@ -3,6 +3,7 @@ import { conflictFixLimits, limitsOf, pullFixLimits } from './build.js';
 import { STAGE_TEXT, type Stage } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
 import {
+	publishOn,
 	DEFAULT_PREFLIGHT,
 	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_ROUNDS,
@@ -197,7 +198,7 @@ const OFF: Readonly<Record<BoxKind, (config: Config, never: ReadonlySet<Stage>) 
 	pull: () => false,
 	conflictFix: (config) => config.conflicts?.enabled !== true,
 	pullCheckFix: (_, never) => never.has('pullChecks'),
-	publish: (config) => config.publish !== true
+	publish: (config) => !publishOn(config.publish)
 };
 
 const cap = (

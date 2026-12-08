@@ -71,6 +71,7 @@ const CODE_HOST_METHODS: Record<
 		| 'postReview'
 		| 'mergedPulls'
 		| 'commitChecks'
+		| 'branchPrefixes'
 	>,
 	true
 > = {

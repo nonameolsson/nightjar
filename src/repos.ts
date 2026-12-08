@@ -7,6 +7,7 @@ import type { CodeHost, NightjarDraft } from './code-host.js';
 import { CONFIG_FILE, ConfigError, loadConfig, loadRules, type Config } from './config.js';
 import { firstLine, run, type Env } from './git.js';
 import { SIGNALS } from './signals.js';
+import { BRANCH_PREFIX } from './worktree.js';
 import { ledgerPath, readEntries, record } from './ledger.js';
 import { inProject, namesRepo, otherRepo, type RepoReach } from './repo-line.js';
 import { cloneFolder, recordedRepos, recordRepo } from './repo-record.js';
@@ -85,6 +86,9 @@ export function disagreement(home: Config, own: Config, name: string): string | 
 		if (mine !== named) {
 			return `its factory.json names the ${signal} Signal \`${mine}\`, and ${theirs} \`${named}\``;
 		}
+	}
+	if ((own.branchPrefix ?? BRANCH_PREFIX) !== (home.branchPrefix ?? BRANCH_PREFIX)) {
+		return `its factory.json names the branchPrefix \`${own.branchPrefix ?? BRANCH_PREFIX}\`, and ${theirs} \`${home.branchPrefix ?? BRANCH_PREFIX}\``;
 	}
 	const host = own.codeHost;
 	if (host.type !== 'azure-devops') {

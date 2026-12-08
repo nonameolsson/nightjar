@@ -169,6 +169,7 @@ import {
 import {
 	SESSION_TRAILER,
 	TRAILER_PREFIX,
+	BRANCH_PREFIX,
 	branchFor,
 	GitFailure,
 	takeBranch,
@@ -328,6 +329,8 @@ export interface Setup extends WorkflowSettings {
 	readonly repo: string;
 	readonly worktrees: string;
 	readonly baseBranch: string;
+	// factory.json's branchPrefix, which a new Feature's branch starts with; `factory/` when left out
+	readonly branchPrefix?: string;
 	// factory.json's check and allowedCommands
 	readonly check: string;
 	readonly allowedCommands: readonly string[];
@@ -707,6 +710,19 @@ export async function payRateLimit(
 	);
 }
 
+// The branch a Feature builds on: the one its Logbook says its last build was on, when that is its branch under the default prefix (a draft opened before factory.json's branchPrefix changed goes on there), else its branch under the repo's prefix.
+export function featureBranch(
+	logbook: Pick<Logbook, 'read'>,
+	feature: Pick<Feature, 'id' | 'title'>,
+	prefix: string = BRANCH_PREFIX
+): string {
+	const branch = branchFor(feature.id, feature.title, prefix);
+	if (prefix === BRANCH_PREFIX) return branch;
+	const before = branchFor(feature.id, feature.title, BRANCH_PREFIX);
+	const last = (logbook.read(feature.id) ?? []).filter((e) => e.kind === 'buildStarted').at(-1);
+	return last?.kind === 'buildStarted' && last.branch === before ? before : branch;
+}
+
 async function startFeature(
 	deps: Deps,
 	setup: Setup,
@@ -717,7 +733,7 @@ async function startFeature(
 ): Promise<FeatureOutcome> {
 	const { tracker } = deps;
 	const { id } = feature;
-	const branch = branchFor(feature.id, feature.title);
+	const branch = featureBranch(deps.logbook, feature, setup.branchPrefix);
 	deps.say(`${hash(id)} ${feature.title}: building on ${branch}`);
 	beginRun(tracker, id);
 	// the Feature's start, before anything else reads the clock

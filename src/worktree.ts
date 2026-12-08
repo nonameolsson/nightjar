@@ -58,20 +58,32 @@ export const TRAILER_PREFIX = 'Factory-';
 // The notes the Steps of a run share, in the worktree and never committed.
 const NOTES = '.factory/notes';
 
-// Every branch Nightjar builds on starts with it.
+// Every branch Nightjar builds on starts with it, unless factory.json's branchPrefix names another; a branch under it stays Nightjar's after the change (docs/adr/0037).
 export const BRANCH_PREFIX = 'factory/';
+
+// The prefixes whose branches are Nightjar's: the repo's own (`branchPrefix`), and the default's, so the drafts opened before a change are still found.
+export const branchPrefixesOf = (prefix: string | undefined): readonly string[] =>
+	prefix === undefined || prefix === BRANCH_PREFIX ? [BRANCH_PREFIX] : [prefix, BRANCH_PREFIX];
+
+// Whether `branch` is the branch of the Feature `id` titled `title`, under any of `prefixes`.
+export const isFeatureBranch = (
+	branch: string,
+	id: string,
+	title: string,
+	prefixes: readonly string[]
+): boolean => prefixes.some((prefix) => branchFor(id, title, prefix) === branch);
 
 // An item id as a piece of a branch name: whatever a ref may not hold becomes a dash.
 const refPart = (id: string) => id.replace(/[^A-Za-z0-9_-]+/g, '-');
 
-export function branchFor(id: string, title: string): string {
+export function branchFor(id: string, title: string, prefix: string = BRANCH_PREFIX): string {
 	const slug = title
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '')
 		.slice(0, 40)
 		.replace(/-+$/, '');
-	return `${BRANCH_PREFIX}${refPart(id)}${slug ? `-${slug}` : ''}`;
+	return `${prefix}${refPart(id)}${slug ? `-${slug}` : ''}`;
 }
 
 // Out of the checkout, so the one a person works in is never touched; the hash keeps two checkouts of one name apart.
@@ -209,9 +221,12 @@ export function takeBranch(branch: string, ticket: string, k: number): string {
 	return `${branch}-take-${refPart(ticket)}-${String(k)}`;
 }
 
-// The Feature's folder under `worktrees`: its branch name without the prefix.
+// The Feature's folder under `worktrees`: its branch name without the default prefix, as it always was; under another prefix, the whole name with its slashes as dashes, so two prefixes never share a folder.
 export function folderFor(worktrees: string, branch: string): string {
-	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
+	const name = branch.startsWith(BRANCH_PREFIX)
+		? branch.slice(BRANCH_PREFIX.length)
+		: branch.replace(/\//g, '-');
+	return join(worktrees, name);
 }
 
 // An Exploration's throwaway folder under `worktrees`, apart from every Feature's, whose folder starts with its id.

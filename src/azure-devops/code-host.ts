@@ -52,6 +52,8 @@ export interface AzureReposSettings {
 	readonly trusted?: readonly string[] | undefined;
 	// factory.json's codeHost.trustedChecks: the names whose failed statuses count; when set it replaces Azure Pipelines
 	readonly trustedChecks?: readonly string[] | undefined;
+	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
+	readonly branchPrefixes?: readonly string[] | undefined;
 }
 
 const API = 'api-version=7.1';
@@ -515,7 +517,10 @@ export class AzureReposCodeHost implements CodeHost {
 		this.trustedChecks = new Set(
 			(settings.trustedChecks ?? ['Azure Pipelines']).map((name) => name.toLowerCase())
 		);
+		this.branchPrefixes = settings.branchPrefixes ?? [BRANCH_PREFIX];
 	}
+
+	readonly branchPrefixes: readonly string[];
 
 	private at(path: string): string {
 		return this.api.at(`${this.project}/_apis/git/repositories/${this.repo}/${path}`);
@@ -798,7 +803,7 @@ export class AzureReposCodeHost implements CodeHost {
 		const listed = await this.activePulls("list Nightjar's draft pull requests");
 		const drafts: NightjarDraft[] = [];
 		for (const { id, branch, draft } of listed) {
-			if (!branch.startsWith(BRANCH_PREFIX)) continue;
+			if (!this.branchPrefixes.some((prefix) => branch.startsWith(prefix))) continue;
 			// one out of draft is Nightjar's only when its own body says it published it; the list cuts a description short
 			if (!draft) {
 				const read = await this.read({ id, url: this.pullUrl(id) });

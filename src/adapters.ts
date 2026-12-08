@@ -21,6 +21,7 @@ import { conditionalGh } from './github/conditional.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { createSignalLabels } from './github/labels.js';
 import { GitHubTracker } from './github/tracker.js';
+import { branchPrefixesOf } from './worktree.js';
 import {
 	canCreate,
 	canSweep,
@@ -241,7 +242,8 @@ const CODE_HOSTS: {
 		return {
 			codeHost: new GitHubCodeHost(repo, m.gh, (args, cwd) => run('git', args, cwd, m.env), {
 				trusted: m.config.trusted,
-				trustedChecks: spec.trustedChecks
+				trustedChecks: spec.trustedChecks,
+				branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
 			}),
 			repo,
 			repoName: repo,
@@ -268,7 +270,8 @@ const CODE_HOSTS: {
 					repo: name,
 					referencesAs,
 					trusted: m.config.trusted,
-					trustedChecks
+					trustedChecks,
+					branchPrefixes: branchPrefixesOf(m.config.branchPrefix)
 				},
 				(args, cwd, extra) => run('git', args, cwd, { ...m.env, ...extra })
 			);
