@@ -3622,7 +3622,7 @@ const caseFileHref = (feature: string, repo?: string) =>
 
 // The "Copy Case file" button, in the bar so a live page never redraws it, and the line beside it that says the copy happened (read out as it changes).
 const caseFileButton = (href: string) =>
-	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint" role="status"></span>`;
+	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {

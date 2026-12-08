@@ -99,6 +99,6 @@ nightjar diagnose 42 --out case.md
 
 With the `nightjar` plugin, `/nightjar:diagnose 42` in Claude Code does this for you: on the machine that builds it runs `nightjar diagnose 42` itself, and in a cloud session it asks you for the file. Without the plugin, `nightjar init --skills` copies it as `nightjar-diagnose`.
 
-In `nightjar ui`, the same Case file is one press away: open the Feature's page and press **Copy Case file** at the top, then paste it into the conversation. The button reads "Copying…" while it works; if your browser refuses the copy, the page shows the text selected, so press Ctrl+C (Cmd+C on a Mac). It needs no terminal, and it holds the same sections as `nightjar diagnose 42`.
+In `nightjar ui`, the same Case file is one press away: open the Feature's page and press **Copy Case file** at the top, then paste it into the conversation. The button reads "Copying…" while it works, then "Copied"; if your browser refuses the copy, the page shows the text selected, so press Ctrl+C (Cmd+C on a Mac). It needs no terminal, and it holds the same sections as `nightjar diagnose 42`.
 
 If the Tracker or your login is the trouble, `--offline` makes the Case file without calling either. Tokens and your home folder are taken out, and it is capped near 60 KB, so paste or attach it as it is ([Diagnose a stuck Feature](../../README.md#diagnose-a-stuck-feature-nightjar-diagnose)).
