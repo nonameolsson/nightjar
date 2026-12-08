@@ -4015,7 +4015,10 @@ describe('nightjar ui Session page', () => {
 		expect(detailOf(page, 1)).toContain(`<pre class="tx-code">${long}</pre>`);
 		// a command as a terminal log, and that it failed
 		expect(detailOf(page, 2)).toContain('<pre class="tx-term">$ npm run build</pre>');
-		expect(detailOf(page, 2)).toContain('<pre class="tx-term">tsc: 1 error</pre>');
+		// the failed call's line that looks like an error is marked
+		expect(detailOf(page, 2)).toContain(
+			'<pre class="tx-term"><span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span>tsc: 1 error</span></pre>'
+		);
 		expect(detailOf(page, 2)).toContain('failed</span> · 2.4s</p>');
 		// a subagent's prompt and its answer
 		expect(detailOf(page, 3)).toContain(
@@ -6576,6 +6579,16 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 			expect(look).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
 		});
 		expect(new Set(looks).size).toBe(4);
+	});
+
+	it('marks a line that looks like an error with the fault mark and the fault token, and adds no hue', () => {
+		const { found } = pages();
+		const style = styleOf(found.logbook);
+		expect(rule(style, '.tx-err')).toContain('var(--fault)');
+		for (const selector of ['.tx-err', '.tx-jump', '.tx-fail'])
+			expect(rule(style, selector), selector).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+		// the mark is the one the Tool call line's failed tag draws
+		expect(rule(style, '.tx-fail')).toContain('var(--fault)');
 	});
 
 	it('meets WCAG AA contrast for text and marks in the light and the dark scheme', () => {

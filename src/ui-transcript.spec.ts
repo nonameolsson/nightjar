@@ -132,6 +132,93 @@ describe('transcriptView', () => {
 		});
 	});
 
+	describe('error marks and the jump to the end', () => {
+		const output = [
+			'ok line',
+			'Error: no such file',
+			'  at run (x.js:1)',
+			'Traceback (most recent call last):',
+			'build FAILED',
+			'it failed',
+			'errorHandler ran',
+			'failure rate 3',
+			'a < b'
+		].join('\n');
+		const run = (failed: boolean, out = output) =>
+			drawn([
+				assistant([tool('a', 'Bash', { command: 'npm test' })]),
+				user([{ ...result('a', out), ...(failed ? { is_error: true } : {}) }])
+			]);
+		const mark = (line: string) =>
+			`<span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span>${line}</span>`;
+
+		it('marks the lines of a failed Tool call that look like an error, and no other', () => {
+			const out = detailOf(run(true), 1).split('<h3>Output</h3>')[1] ?? '';
+			expect(out).toContain(`<pre class="tx-term">ok line\n${mark('Error: no such file')}\n`);
+			expect(out).toContain(mark('  at run (x.js:1)'));
+			expect(out).toContain(mark('Traceback (most recent call last):'));
+			expect(out).toContain(mark('build FAILED'));
+			expect(out).toContain(mark('it failed'));
+			expect(out.split('class="tx-err"')).toHaveLength(6);
+			// a word that only holds `error`, or `fail` in a longer word, is not marked
+			expect(out).toContain('\nerrorHandler ran\nfailure rate 3\na &#60; b</pre>');
+		});
+
+		it('marks nothing in a Tool call that did not fail, with the same output', () => {
+			const page = run(false);
+			expect(page).not.toContain('tx-err');
+			expect(detailOf(page, 1)).toContain(
+				`<pre class="tx-term">${output.replace('<', '&#60;')}</pre>`
+			);
+		});
+
+		it('marks an error in the result of any other failed call, and escapes it', () => {
+			const page = drawn([
+				assistant([tool('a', 'Grep', { pattern: 'x' })]),
+				user([{ ...result('a', 'error: <b>'), is_error: true }])
+			]);
+			expect(detailOf(page, 1)).toContain(`<pre>${mark('error: &#60;b&#62;')}</pre>`);
+		});
+
+		it('offers a link to the last line of a long output, and none for a short one', () => {
+			const long = Array.from({ length: 40 }, (_, i) => `line ${String(i + 1)}`).join('\n');
+			const page = run(true, `${long}\nError: end`);
+			expect(detailOf(page, 1)).toContain(
+				'<p class="tx-jump"><a href="#call-1-end" data-end="call-1-end">Jump to the end of the output <small>41 lines</small></a></p><pre class="tx-term">line 1\n'
+			);
+			expect(detailOf(page, 1)).toContain(
+				`\n<span id="call-1-end" tabindex="-1">${mark('Error: end')}</span></pre>`
+			);
+			expect(detailOf(run(true), 1)).not.toContain('tx-jump');
+			expect(detailOf(run(true), 1)).not.toContain('-end');
+		});
+
+		it('offers the jump on a long output that did not fail, and on a long Read', () => {
+			const long = Array.from({ length: 30 }, (_, i) => `const a${String(i)} = 1`).join('\n');
+			expect(detailOf(run(false, long), 1)).toContain('data-end="call-1-end"');
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'a.ts' })]),
+				user([result('a', long)])
+			]);
+			expect(detailOf(page, 1)).toContain('data-end="call-1-end"');
+			expect(detailOf(page, 1)).toContain('<span class="tk-keyword">const</span>');
+		});
+
+		it('does not take a failed Read for code', () => {
+			const page = drawn([
+				assistant([tool('a', 'Read', { file_path: 'a.ts' })]),
+				user([{ ...result('a', 'File does not exist. return error'), is_error: true }])
+			]);
+			expect(detailOf(page, 1)).not.toContain('tk-');
+			expect(detailOf(page, 1)).toContain('class="tx-err"');
+		});
+
+		it('scrolls the pane to the last line when the jump is followed', () => {
+			expect(TRANSCRIPT_SCRIPT.source).toContain("closest('a[data-end]')");
+			expect(TRANSCRIPT_SCRIPT.source).toContain("scrollIntoView({ block: 'end' })");
+		});
+	});
+
 	it('shows a file name first and its folder after, with the whole path in the title', () => {
 		const page = drawn([
 			assistant([tool('a', 'Read', { file_path: 'src/deep/x.ts' })]),

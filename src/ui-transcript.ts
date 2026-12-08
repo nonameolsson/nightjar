@@ -257,16 +257,48 @@ function diffBody(call: ToolCall, diff: readonly CallDiff[]): Html {
 const NUMBERED = /^(\s*\d+[→\t])([\s\S]*)$/;
 
 // A Read's result highlighted line by line, each line's number left plain so it is not taken for a number in the code.
-function readCode(text: string): Html {
-	return joinHtml(
-		text.split('\n').map((line) => {
-			const numbered = NUMBERED.exec(line);
-			return numbered === null
-				? highlight(line)
-				: html`${escape(numbered[1] ?? '')}${highlight(numbered[2] ?? '')}`;
-		}),
-		html`\n`
-	);
+function readLines(text: string): Html[] {
+	return text.split('\n').map((line) => {
+		const numbered = NUMBERED.exec(line);
+		return numbered === null
+			? highlight(line)
+			: html`${escape(numbered[1] ?? '')}${highlight(numbered[2] ?? '')}`;
+	});
+}
+
+// A line of a failed Tool call's output that looks like an error: `error`, `fail` or `failed` as a whole word in any case, or the start of a stack trace (a first word `at`, or `Traceback`). It is a guess about output from any toolchain, it marks and decides nothing, and the build loop never reads it.
+const ERROR_WORD = /\b(?:error|fail|failed)\b/i;
+const STACK_START = /^\s*(?:at\s|Traceback)/;
+export const looksLikeError = (line: string) => ERROR_WORD.test(line) || STACK_START.test(line);
+
+const ERROR_SAID = 'looks like an error';
+
+// A line that looks like an error: the fault mark (a shape) with the fault hue, and the words for a screen reader and on hover.
+const errorLine = (line: string) =>
+	html`<span class="tx-err" title="${ERROR_SAID}"><i class="tx-fail" aria-hidden="true"></i><span class="sr">${ERROR_SAID}: </span>${escape(line)}</span>`;
+
+// An output as its lines, plain; on a Tool call that failed, the lines that look like an error are marked, and on one that did not, none is.
+function outputLines(call: ToolCall, text: string): Html[] {
+	return text
+		.split('\n')
+		.map((line) => (call.failed && looksLikeError(line) ? errorLine(line) : escape(line)));
+}
+
+// An output longer than this many lines offers a jump to its end; the pane scrolls where it is taller than the page.
+const LONG_OUTPUT = 24;
+
+// A Tool call's output in a `pre`, one entry for each line. Where it is long, a link to its last line comes before it: a link, so the keyboard reaches it, which the page's script follows by scrolling the pane to that line.
+function outputPre(
+	call: ToolCall,
+	className: '' | ' class="tx-term"' | ' class="tx-code"',
+	lines: readonly Html[]
+): Html {
+	const last = lines[lines.length - 1];
+	if (lines.length <= LONG_OUTPUT || last === undefined)
+		return html`<pre${className}>${joinHtml(lines, html`\n`)}</pre>`;
+	const end = html`call-${call.n}-end`;
+	const shown = [...lines.slice(0, -1), html`<span id="${end}" tabindex="-1">${last}</span>`];
+	return html`<p class="tx-jump"><a href="#${end}" data-end="${end}">Jump to the end of the output <small>${escape(count(lines.length, 'line', 'lines'))}</small></a></p><pre${className}>${joinHtml(shown, html`\n`)}</pre>`;
 }
 
 // What a Tool call holds, whole, as its kind reads best: an edit or a write as its change, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
@@ -274,7 +306,7 @@ function callBody(call: ToolCall): Html {
 	const result = (log: boolean) =>
 		call.result === ''
 			? nothing
-			: html`<pre${log ? ' class="tx-term"' : ''}>${escape(call.result)}</pre>`;
+			: outputPre(call, log ? ' class="tx-term"' : '', outputLines(call, call.result));
 	if (call.diff !== undefined)
 		return html`${diffBody(call, call.diff)}${section(html`Result`, result(false))}`;
 	if (call.kind === 'command' || call.kind === 'check') {
@@ -283,8 +315,9 @@ function callBody(call: ToolCall): Html {
 		// the command line is code; what the program printed is not, so the output stays plain
 		return html`${description === null ? '' : html`<p class="meta">${escape(description)}</p>`}${section(html`Command`, html`<pre class="tx-term">$ ${highlight(command)}</pre>`)}${section(html`Output`, result(true))}`;
 	}
-	if (call.tool === 'Read')
-		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : html`<pre class="tx-code">${readCode(call.result)}</pre>`)}`;
+	// a Read that failed returns an error message, not the file, so it is not code
+	if (call.tool === 'Read' && !call.failed)
+		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : outputPre(call, ' class="tx-code"', readLines(call.result)))}`;
 	if (call.kind === 'subagent') {
 		const prompt = field(call, 'prompt');
 		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;

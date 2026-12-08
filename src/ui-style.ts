@@ -751,6 +751,11 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .md pre code { background: none; padding: 0; }
 .tx-detail pre { max-height: none; }
 .tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
+.tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
+.tx-jump { font-size: 12px; margin: 4px 0 0; }
+.tx-jump a { align-items: center; display: inline-flex; min-height: 24px; }
+.tx-jump small { color: var(--muted); margin-left: 6px; }
+.tx-jump a:focus-visible, .tx-pane [id$="-end"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tk-keyword { color: var(--code-keyword); font-weight: 600; }
 .tk-string { color: var(--code-string); }
 .tk-number { color: var(--code-number); font-weight: 500; }
