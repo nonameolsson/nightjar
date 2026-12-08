@@ -28,7 +28,7 @@ document.addEventListener('click', (e) => {
 	const button = e.target instanceof Element ? e.target.closest('button[data-case-file]') : null;
 	if (!(button instanceof HTMLButtonElement)) return;
 	const url = button.dataset.caseFile;
-	if (url === undefined || button.disabled) return;
+	if (url === undefined || button.getAttribute('aria-busy') === 'true') return;
 	const say = button.nextElementSibling;
 	button.dataset.label ??= button.textContent;
 	const label = button.dataset.label;
@@ -48,7 +48,6 @@ document.addEventListener('click', (e) => {
 	};
 	told('');
 	const idle = () => {
-		button.disabled = false;
 		button.removeAttribute('aria-busy');
 		button.textContent = label;
 	};
@@ -85,8 +84,9 @@ document.addEventListener('click', (e) => {
 		dialog.showModal();
 		area.focus();
 		area.select();
+		// select() scrolls to the end of the text; start the reader at its head
+		area.scrollTop = 0;
 	};
-	button.disabled = true;
 	button.setAttribute('aria-busy', 'true');
 	button.textContent = 'Copying…';
 	let failure: string | undefined;
@@ -126,18 +126,22 @@ document.addEventListener('click', (e) => {
 			told('Case file copied');
 		},
 		() => {
-			idle();
 			if (failure !== undefined) {
+				idle();
 				told(failure, true);
 				return;
 			}
-			// the write was refused (or the clipboard is missing): the fetch may still be settling
+			// the write was refused (or the clipboard is missing): the fetch may still be settling, and the button stays busy until it has
 			text.then(
 				(value) => {
+					idle();
 					told('Could not copy the Case file');
 					offer(value);
 				},
-				() => told(failure ?? 'Could not read the Case file', true)
+				() => {
+					idle();
+					told(failure ?? 'Could not read the Case file', true);
+				}
 			);
 		}
 	);
