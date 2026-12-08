@@ -571,6 +571,20 @@ describe('a Step round', () => {
 		expect([req?.budgetUsd, req?.minutes]).toEqual([4, 60]);
 	});
 
+	it('gives the Step the built Tickets with the one it runs after marked current, and a Lone issue none', async () => {
+		const withTickets = fakeSession(done(stepDone));
+		await codingAgent(SETUP, withTickets.session).step(
+			stepRequest({ ticket: plain, tickets: [ticket, plain] })
+		);
+		const prompt = withTickets.sent[0]?.prompt ?? '';
+		expect(prompt).toContain(`- #2 Share the function\n\n${ticket.body}`);
+		expect(prompt).toContain('- #3 Share the function (current)\n\nUse it.');
+
+		const lone = fakeSession(done(stepDone));
+		await codingAgent(SETUP, lone.session).step(stepRequest());
+		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
+	});
+
 	it('keeps the deny rules and opens only localhost to a Workflow that asks for its network', async () => {
 		const { sent, session } = fakeSession(done(stepDone));
 		await codingAgent(SETUP, session).step(stepRequest());
@@ -1171,6 +1185,20 @@ describe('a Review round', () => {
 		);
 		expect(sent[0]?.prompt).toContain('- `src/flag.ts`: The flag is unused.');
 		expect(sent[0]?.prompt).toContain('Reason: Tests read it.');
+	});
+
+	it("gives the round the Feature's built Tickets as written, and a Lone issue none", async () => {
+		const withTickets = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, withTickets.session).reviewRound(
+			reviewRoundRequest({ tickets: [ticket, plain] })
+		);
+		const prompt = withTickets.sent[0]?.prompt ?? '';
+		expect(prompt).toContain(`- #2 Share the function\n\n${ticket.body}`);
+		expect(prompt).toContain('- #3 Share the function\n\nUse it.');
+
+		const lone = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, lone.session).reviewRound(reviewRoundRequest());
+		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
 	});
 
 	it('names no declined issues when there are none', async () => {

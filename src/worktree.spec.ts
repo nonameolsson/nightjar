@@ -188,7 +188,8 @@ beforeAll(() => {
 	sh('-C', join(repo, 'app'), 'commit', '-q', '-m', 'first');
 	sh('-C', join(repo, 'app'), 'push', '-q', 'origin', 'main');
 });
-afterAll(() => rmSync(repo, { recursive: true, force: true }));
+// removing the many temp repos can pass the default 10s hook timeout when the whole suite runs under load
+afterAll(() => rmSync(repo, { recursive: true, force: true }), 60_000);
 
 const inTree = (tree: Worktree, ...args: string[]) => sh('-C', tree.at.folder, ...args);
 
