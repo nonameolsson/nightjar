@@ -38,6 +38,11 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held b { font-weight: 600; }
 .held button.copy { background: var(--bg); }
 .held button.copy:hover { background: var(--surface-2); }
+button.copy:disabled { cursor: progress; opacity: 0.7; }
+dialog.case-file-copy { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); max-width: min(48rem, 92vw); padding: 12px 14px; width: 100%; }
+dialog.case-file-copy p { margin: 0 0 8px; }
+dialog.case-file-copy textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; color: var(--ink); font: 12px/1.5 var(--mono); height: 50vh; width: 100%; }
+dialog.case-file-copy div { align-items: center; display: flex; gap: 12px; margin-top: 8px; }
 .held-mark { background: var(--ask); border-radius: 1px; flex: none; height: 8px; margin: 0 1px; transform: rotate(45deg) translateY(-1px); width: 8px; }
 #cards, #measures-line .stats, .fleetstrip .stats { color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12px; gap: 4px 20px; margin: 0; padding: 2px 0 10px; }
 .stat b { color: var(--ink); font-weight: 500; }
