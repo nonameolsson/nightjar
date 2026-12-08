@@ -1,14 +1,15 @@
 // PROTOTYPE, throwaway: the Survey tab's variant switcher. `?variant=A|B|C` picks one, kept on <html> so it outlives each swap of the panels; the bar and ← → cycle it while the Survey is in view. "Make this the Feature" makes nothing here: it says what the real one would do.
 {
-	const KEYS = ['A', 'B', 'C'];
+	const KEYS = ['D', 'A', 'B', 'C'];
 	const NAMES: Record<string, string> = {
 		A: 'A · Map first',
 		B: 'B · Candidates first',
-		C: 'C · Report'
+		C: 'C · Report',
+		D: 'D · Scatter and cards (the pick)'
 	};
 	const current = () => {
-		const v = new URLSearchParams(location.search).get('variant') ?? 'A';
-		return KEYS.includes(v) ? v : 'A';
+		const v = new URLSearchParams(location.search).get('variant') ?? 'D';
+		return KEYS.includes(v) ? v : 'D';
 	};
 	const show = (v: string) => {
 		if (document.documentElement.dataset['variant'] !== v)
@@ -36,6 +37,11 @@
 		const target = e.target instanceof Element ? e.target : null;
 		const by = target?.closest('[data-proto-step]')?.getAttribute('data-proto-step');
 		if (by != null) step(Number(by));
+		const goto = target?.closest('[data-proto-goto]')?.getAttribute('data-proto-goto');
+		if (goto != null)
+			document
+				.getElementById(`cand-${current()}-${goto}`)
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 		const rank = target?.closest('[data-proto-make]')?.getAttribute('data-proto-make');
 		if (rank != null) {
 			const note = document.querySelector<HTMLElement>('.proto-note');

@@ -1,4 +1,4 @@
-// PROTOTYPE, throwaway (see the prototype skill): what a Survey tab in `nightjar ui` could look like (#684). Three variants on `/#survey`, switched by `?variant=A|B|C` and the floating bar (← → keys).
+// PROTOTYPE, throwaway (see the prototype skill): what a Survey tab in `nightjar ui` could look like (#684). Four variants on `/#survey`, switched by `?variant=A|B|C|D` (D, B's cards under A's scatter, is the pick) and the floating bar (← → keys).
 // The rule all three keep: Nightjar draws every figure from the measures it took from git; the Session's words (titles, why, Tickets) are only ever text, escaped.
 // Reads `.factory/survey.json`, which only `npm run ui:dev -- survey` writes; no file, no tab content.
 import { existsSync, readFileSync } from 'node:fs';
@@ -91,7 +91,9 @@ ${joinHtml([0, Math.round(maxChanges / 2), maxChanges].map((n) => html`<text cla
 				const x = lx(f.lines);
 				const y = ly(f.changes);
 				const label =
-					r < 0 ? html`` : html`<text class="rk" x="${x + 8}" y="${y - 6}">${r + 1}</text>`;
+					r < 0
+						? html``
+						: html`<text class="rk" x="${x + 8}" y="${y - 6}" data-proto-goto="${r + 1}">${r + 1}</text>`;
 				return html`<g class="dot${r >= 0 ? ' cand' : ''}${f.tested ? '' : ' untested'}"><circle cx="${x}" cy="${y}" r="${r >= 0 ? 5.5 : 3.5}"><title>${t(f.path)}: ${f.lines} lines, ${f.changes} commits${f.tested ? '' : ', no tests'}</title></circle>${label}</g>`;
 			})
 	);
@@ -117,7 +119,7 @@ function variantA(s: Survey): Html {
 }
 
 // ---- B: the candidates first. Each is a row with its own evidence drawn beside it; the raw measures are tables at the end ----
-function variantB(s: Survey): Html {
+function variantB(s: Survey, key: 'B' | 'D' = 'B'): Html {
 	const maxLines = Math.max(...s.files.map((f) => f.lines));
 	const maxChanges = Math.max(...s.files.map((f) => f.changes));
 	const maxTogether = Math.max(...s.pairs.map((p) => p.together));
@@ -134,7 +136,7 @@ function variantB(s: Survey): Html {
 	const rows = joinHtml(
 		s.candidates.map(
 			(c, i) =>
-				html`<article class="sb-card${i === 0 ? ' top' : ''}"><header><span class="n">${i + 1}</span><h3>${t(c.title)}</h3><span class="kind">${t(c.kind)}</span>${make(i, i === 0)}</header><p>${t(c.why)}</p>${c.keeps === null ? html`` : html`<p class="keeps">${t(c.keeps)}</p>`}<table class="sev"><thead><tr><th>File</th><th>Size</th><th>Churn</th><th>Touched by</th><th>Changes most with</th></tr></thead><tbody>${evidence(c)}</tbody></table><details><summary>${c.tickets.length} ${c.tickets.length === 1 ? 'Ticket' : 'Tickets'} it would be sliced into</summary><ol>${joinHtml(c.tickets.map((x) => html`<li>${t(x)}</li>`))}</ol></details></article>`
+				html`<article class="sb-card${i === 0 ? ' top' : ''}" id="cand-${key}-${i + 1}"><header><span class="n">${i + 1}</span><h3>${t(c.title)}</h3><span class="kind">${t(c.kind)}</span>${make(i, i === 0)}</header><p>${t(c.why)}</p>${c.keeps === null ? html`` : html`<p class="keeps">${t(c.keeps)}</p>`}<table class="sev"><thead><tr><th>File</th><th>Size</th><th>Churn</th><th>Touched by</th><th>Changes most with</th></tr></thead><tbody>${evidence(c)}</tbody></table><details><summary>${c.tickets.length} ${c.tickets.length === 1 ? 'Ticket' : 'Tickets'} it would be sliced into</summary><ol>${joinHtml(c.tickets.map((x) => html`<li>${t(x)}</li>`))}</ol></details></article>`
 		)
 	);
 	const hot = s.files.toSorted((a, b) => b.lines * b.changes - a.lines * a.changes).slice(0, 8);
@@ -145,7 +147,8 @@ function variantB(s: Survey): Html {
 <div><h4>Change together</h4><table class="sm"><tbody>${joinHtml(pairs.map((p) => html`<tr><td><code>${t(base(p.a))}</code> + <code>${t(base(p.b))}</code></td><td>${meter(p.together, maxTogether, html`${p.together}×`)}</td></tr>`))}</tbody></table></div>
 <div><h4>No test names them</h4><table class="sm"><tbody>${joinHtml(untested.map((f) => html`<tr><td><code>${t(f.path)}</code></td><td>${f.changes}×</td></tr>`))}</tbody></table></div>
 </div>`;
-	return html`<section data-variant="B">${head(s, html`Survey`)}<p class="ssum">${t(s.summary)}</p>${rows}${measures}</section>`;
+	// D, the pick: A's scatter heads B's cards; a candidate's number on the scatter scrolls to its card
+	return html`<section data-variant="${key}">${head(s, html`Survey`)}<p class="ssum">${t(s.summary)}</p>${key === 'D' ? scatter(s) : html``}${key === 'D' ? html`<h3>Candidates, ranked by the Session</h3>` : html``}${rows}${measures}</section>`;
 }
 
 // ---- C: the report as a document. The top candidate is the Feature it would write, in full; a co-change grid; the rest one line each ----
@@ -195,6 +198,6 @@ export function surveyPrototypeTab(root: string): Html {
 	const s = readSurvey(root);
 	if (s === null)
 		return html`<div class="survey"><p class="hint">No Survey yet. Run <code>npm run ui:dev -- survey</code>.</p></div>`;
-	return html`<div class="survey">${variantA(s)}${variantB(s)}${variantC(s)}<div class="proto-bar" aria-label="Prototype variants"><button type="button" data-proto-step="-1" aria-label="Previous variant">←</button><span data-proto-label>A</span><button type="button" data-proto-step="1" aria-label="Next variant">→</button></div><p class="proto-note" role="status" hidden></p></div>`;
+	return html`<div class="survey">${variantA(s)}${variantB(s)}${variantC(s)}${variantB(s, 'D')}<div class="proto-bar" aria-label="Prototype variants"><button type="button" data-proto-step="-1" aria-label="Previous variant">←</button><span data-proto-label>A</span><button type="button" data-proto-step="1" aria-label="Next variant">→</button></div><p class="proto-note" role="status" hidden></p></div>`;
 }
 // its CSS sits in src/ui-style.ts, the page's one stylesheet, under PROTOTYPE

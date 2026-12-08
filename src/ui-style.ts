@@ -1287,7 +1287,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 #panels[data-view="survey"] :is(.today, .board, .table, .overview, .fleet, .measures) { display: none; }
 .survey { font-size: 14px; line-height: 1.45; max-width: 76rem; }
 .survey section[data-variant] { display: none; }
-html:not([data-variant]) .survey section[data-variant="A"], html[data-variant="A"] .survey section[data-variant="A"], html[data-variant="B"] .survey section[data-variant="B"], html[data-variant="C"] .survey section[data-variant="C"] { display: block; }
+html:not([data-variant]) .survey section[data-variant="D"], html[data-variant="D"] .survey section[data-variant="D"], html[data-variant="A"] .survey section[data-variant="A"], html[data-variant="B"] .survey section[data-variant="B"], html[data-variant="C"] .survey section[data-variant="C"] { display: block; }
 .survey code { font-size: 12.5px; }
 .survey h3 { font-size: 14px; font-weight: 600; margin: 28px 0 8px; }
 .survey h4 { color: var(--muted); font-size: 13px; font-weight: 500; margin: 18px 0 6px; }
@@ -1312,7 +1312,8 @@ button.smake.primary { background: var(--ink); border-color: var(--ink); color: 
 .sscatter .dot.untested circle { fill: var(--bg); opacity: 1; stroke: var(--ask); stroke-width: 1.5; }
 .sscatter .dot.cand circle { fill: var(--ink); opacity: 1; }
 .sscatter .dot.cand.untested circle { fill: var(--ask); stroke: var(--ink); }
-.sscatter .rk { fill: var(--ink); font-size: 12px; font-weight: 700; }
+.sscatter .rk { cursor: pointer; fill: var(--ink); font-size: 12px; font-weight: 700; }
+[data-variant="D"] .sscatter + h3 { margin-top: 12px; }
 .sscatter figcaption { color: var(--muted); display: flex; font-size: 12px; gap: 16px; margin-top: 4px; padding-left: 52px; }
 .sscatter .lg { align-items: center; display: inline-flex; gap: 6px; }
 .sscatter .d { background: var(--bar); border-radius: 50%; display: inline-block; height: 8px; opacity: .55; width: 8px; }
