@@ -2090,7 +2090,7 @@ describe('nightjar ui board', () => {
 		await open();
 		const page = (await get('/')).text;
 		expect(page).toContain(
-			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a><a href="#measures" data-view="measures">Measures</a></nav>'
+			'<nav id="views" aria-label="View"><a href="#today" data-view="today" data-on="true" aria-current="page">Today</a><a href="#board" data-view="board">Board</a><a href="#table" data-view="table">Table</a><a href="#overview" data-view="overview">Overview</a><a href="#fleet" data-view="fleet">Fleet</a><a href="#measures" data-view="measures">Measures</a><a href="#survey" data-view="survey">Survey</a></nav>'
 		);
 		const script = page.split('<script>')[1]?.split('</script>')[0] ?? '';
 		const load = (hash: string) => {

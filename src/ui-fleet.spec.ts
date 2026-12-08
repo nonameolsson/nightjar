@@ -169,7 +169,7 @@ describe('the Fleet', () => {
 			/data-view="board">Board<\/a><a href="#table" data-view="table">Table<\/a><a href="#overview" data-view="overview">Overview<\/a><a href="#fleet" data-view="fleet">Fleet<\/a><a href="#measures" data-view="measures">Measures<\/a>/
 		);
 		expect(page).toContain(
-			'const VIEWS = ["today","board","table","overview","fleet","measures"];'
+			'const VIEWS = ["today","board","table","overview","fleet","measures","survey"];'
 		);
 		expect(page).toContain('<div class="fleet">');
 		expect(page).toContain('#panels[data-view="fleet"]');

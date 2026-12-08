@@ -106,7 +106,7 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
-import { SURVEY_PROTOTYPE_STYLE, surveyPrototypeTab } from './ui-survey-prototype.js';
+import { surveyPrototypeTab } from './ui-survey-prototype.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -2898,7 +2898,6 @@ const PAGE = (panels: Html, links: Links) => {
 ${APP_HEAD}
 <title>nightjar</title>
 <style>${STYLE}</style>
-<style>${SURVEY_PROTOTYPE_STYLE}</style>
 </head>
 <body>
 <a class="skip" href="#panels">Skip to content</a>
