@@ -3983,7 +3983,7 @@ describe('nightjar ui Session page', () => {
 			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec\nand the module.</span>'
 		);
 		expect(lineOf(page, 1)).toContain(
-			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">src/x.ts</span><span class="tx-came">done</span>'
+			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">x.ts<span class="tx-dir"> src</span></span><span class="tx-came">done</span>'
 		);
 		expect(lineOf(page, 2)).toContain('data-failed="true"');
 		expect(lineOf(page, 2)).toContain(

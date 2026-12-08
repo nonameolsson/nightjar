@@ -67,11 +67,22 @@ const lineLink = (at: Html, selected: boolean, body: Html) =>
 const spentMark = (cost: string) =>
 	cost === '' ? '' : html`<span class="tx-spent">${escape(cost)}</span>`;
 
-// What a Tool call's line says: its number, kind, target, loops, how it came out, and what it spent. `mine` are the loops it is in.
+// The tools whose target is a file path.
+const PATH_KINDS = new Set(['read', 'edit', 'write']);
+
+// A path target as its file name, then the folder it sits in, so a cut takes the folder and keeps the name.
+function targetHtml(call: ToolCall): Html {
+	const path = call.target;
+	const slash = path.lastIndexOf('/');
+	if (!PATH_KINDS.has(call.kind) || slash <= 0 || slash === path.length - 1) return escape(path);
+	return html`${escape(path.slice(slash + 1))}<span class="tx-dir"> ${escape(path.slice(0, slash))}</span>`;
+}
+
+// What a Tool call's line says: its number, kind, target, loops, how it came out, and how long it took (its tokens stay in the detail pane). `mine` are the loops it is in.
 export function callSummary(call: ToolCall, mine: readonly number[]): Html {
-	const cost = spent(call);
+	const cost = spent(call.durationMs === undefined ? {} : { durationMs: call.durationMs });
 	const target = escape(call.target);
-	return html`<span class="tx-n">${call.n}</span><span class="tx-kind">${escape(kindWord(call))}</span><span class="tx-target"${target === '' ? '' : html` title="${target}"`}>${target}</span>${loopMark(mine)}${cameOut(call)}${spentMark(cost)}`;
+	return html`<span class="tx-n">${call.n}</span><span class="tx-kind">${escape(kindWord(call))}</span><span class="tx-target"${target === '' ? '' : html` title="${target}"`}>${targetHtml(call)}</span>${loopMark(mine)}${cameOut(call)}${spentMark(cost)}`;
 }
 
 // What a Passage's words line says: its number, the words cut to three lines, and what its message spent, which sits on the words as the first block of that message.

@@ -132,7 +132,20 @@ describe('transcriptView', () => {
 		});
 	});
 
-	it('gives a duration and tokens on the line only where the transcript has them', () => {
+	it('shows a file name first and its folder after, with the whole path in the title', () => {
+		const page = drawn([
+			assistant([tool('a', 'Read', { file_path: 'src/deep/x.ts' })]),
+			user([result('a', 'x')]),
+			assistant([tool('b', 'Grep', { pattern: 'src/a' })]),
+			user([result('b', 'x')])
+		]);
+		expect(lineOf(page, 1)).toContain(
+			'<span class="tx-target" title="src/deep/x.ts">x.ts<span class="tx-dir"> src/deep</span></span>'
+		);
+		expect(lineOf(page, 2)).toContain('<span class="tx-target" title="src/a">src/a</span>');
+	});
+
+	it('gives a duration, never tokens, on a Tool call line, only where the transcript has it', () => {
 		const page = drawn([
 			assistant([tool('a', 'Grep', { pattern: 'x' })], {
 				id: 'm1',
@@ -144,7 +157,8 @@ describe('transcriptView', () => {
 			assistant([tool('c', 'Read', { file_path: 'x' })]),
 			user([result('c', 'x')])
 		]);
-		expect(lineOf(page, 1)).toContain('<span class="tx-spent">310ms · 1.2k in, 34 out</span>');
+		expect(lineOf(page, 1)).toContain('<span class="tx-spent">310ms</span>');
+		expect(lineOf(page, 1)).not.toContain('in, 34 out');
 		expect(lineOf(page, 2)).toContain('<span class="tx-spent">1m 35s</span>');
 		expect(lineOf(page, 3)).not.toContain('tx-spent');
 	});

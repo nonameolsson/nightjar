@@ -713,6 +713,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-kind { min-width: 4.5rem; }
 .tx-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-call .tx-target, .tx-fold .tx-target { font: 12px/1.5 var(--mono); }
+.tx-dir { color: var(--muted); }
 .tx-came.failed { color: var(--ink); font-weight: 500; }
 .tx-refused { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); flex: none; font: 500 11.5px var(--sans); padding: 0 8px; }
 .tx-fail { border: 1.5px solid var(--fault); border-radius: 50%; display: inline-block; height: 10px; margin-right: 4px; position: relative; vertical-align: -1px; width: 10px; }
