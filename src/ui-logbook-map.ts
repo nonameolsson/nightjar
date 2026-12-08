@@ -271,11 +271,11 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		part.items.push({ item, at });
 		current = key;
 	};
-	book.items.forEach((item, at) => {
+	for (const [at, item] of book.items.entries()) {
 		if (item.kind === 'session') {
 			into(sessionKey(item.session, current, reviewed), item, at);
 			if (item.session.kind === 'review') reviewed = true;
-			return;
+			continue;
 		}
 		// a Review of axes is one item of the Review part, whose standing it sets
 		if (item.kind === 'review') {
@@ -283,7 +283,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			reviewed = true;
 			const part = parts.get('review');
 			if (part !== undefined) Object.assign(part, reviewStanding(item.review));
-			return;
+			continue;
 		}
 		const e = item.entry;
 		let key = entryKey(e, current);
@@ -309,7 +309,7 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 			part.said = standing.said;
 			settled.set(key, at);
 		}
-	});
+	}
 	for (const part of parts.values()) {
 		if (part.said !== '') continue;
 		// a part with Sessions only, as a build before the Logbook kept decisions: its last Session's outcome
@@ -320,9 +320,12 @@ export function partsOf(book: LogbookView, live: Building | null): Part[] {
 		const key = liveKey(live);
 		// the earlier rounds of the Step running now, which wait for its verdict to be named, are its part
 		const pending = parts.get('step:?');
-		// the forEach above set it, which narrowing does not see
-		const last = current as string | null;
-		if (key !== 'step:?' && key.startsWith('step:') && last === 'step:?' && pending !== undefined) {
+		if (
+			key !== 'step:?' &&
+			key.startsWith('step:') &&
+			current === 'step:?' &&
+			pending !== undefined
+		) {
 			parts.delete('step:?');
 			const named = parts.get(key);
 			if (named === undefined) parts.set(key, { ...pending, key, ...partOfKey(key) });

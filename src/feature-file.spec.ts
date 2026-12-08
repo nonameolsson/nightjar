@@ -100,7 +100,7 @@ describe('readFeatureFile', () => {
 		[
 			'a Takes line out of the contract',
 			FILE.replace('**Effort:** high', '**Effort:** high\n**Takes:** opus'),
-			"line 13: Ticket 1's **Takes:** line must be a number from 2 to 4 or 2 to 4 model names"
+			"line 13: Ticket 1's **Takes:** line must be a number from 1 to 4 or 2 to 4 model names"
 		],
 		[
 			'an empty Takes line',

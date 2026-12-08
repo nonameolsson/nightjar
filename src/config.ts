@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
+import { MAX_TAKES, MIN_TAKES, MODEL_NAME, WORKFLOW_TAKES_RULE } from './ticket-contract.js';
 import { isOlder, packageVersion, RELEASE_VERSION } from './version.js';
 
 export class ConfigError extends Error {}
@@ -264,11 +265,28 @@ const Workflow = z
 		}),
 		localNetwork: z.boolean().optional().meta({
 			description: "true lets the Workflow's Steps reach localhost, and nothing else on the network"
-		})
+		}),
+		takes: z
+			.union(
+				[
+					z.number().int().min(MIN_TAKES).max(MAX_TAKES),
+					z.array(z.string().regex(MODEL_NAME)).min(MIN_TAKES).max(MAX_TAKES)
+				],
+				{ error: `takes ${WORKFLOW_TAKES_RULE}` }
+			)
+			.optional()
+			.meta({
+				description:
+					"Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\"."
+			})
 	})
 	.refine((w) => w.steps.length > 0 || w.prompt !== undefined, {
 		path: ['steps'],
 		error: 'a Workflow needs at least one Step or a prompt'
+	})
+	.refine((w) => w.takes === undefined || w.output === undefined, {
+		path: ['takes'],
+		error: 'a Workflow with output "note" writes a note, not code, so it takes no Takes'
 	})
 	.meta({
 		description:

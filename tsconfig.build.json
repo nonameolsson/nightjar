@@ -8,5 +8,5 @@
 		"sourceMap": true
 	},
 	"include": ["src"],
-	"exclude": ["src/**/*.spec.ts", "src/browser"]
+	"exclude": ["src/**/*.spec.ts", "src/fakes/login.ts", "src/browser"]
 }
