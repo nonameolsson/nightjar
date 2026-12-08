@@ -290,10 +290,10 @@ export async function measureRepo(o: MeasureOptions): Promise<SurveyMeasures> {
 	};
 }
 
-// A Markdown table, or "none" when it has no rows; a `|` in a cell is escaped.
+// A Markdown table, or "none" when it has no rows; `\` and `|` in a cell are escaped.
 function table(head: readonly string[], rows: readonly (readonly (string | number)[])[]): string {
 	if (rows.length === 0) return 'none';
-	const cell = (v: string | number) => String(v).replace(/\|/g, '\\|');
+	const cell = (v: string | number) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 	const line = (cells: readonly (string | number)[]) => `| ${cells.map(cell).join(' | ')} |`;
 	return [line(head), line(head.map(() => '---')), ...rows.map(line)].join('\n');
 }
