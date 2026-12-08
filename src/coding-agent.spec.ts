@@ -243,6 +243,24 @@ describe('a build', () => {
 		expect(got).toMatchObject({ kind: 'built', test: 'src/a.spec.ts: x' });
 	});
 
+	it('asks for the pages only when the Workflow has capture, and carries the valid ones in the outcome', async () => {
+		const pages = [
+			{ path: '/settings', shows: 'saved filters list' },
+			{ path: 'http://evil.example/', shows: 'dropped' }
+		];
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it', pages }));
+		const got = await codingAgent(SETUP, session).build({ ...buildRequest(), capture: true });
+		expect(sent[0]?.prompt).toContain('# Pages to capture');
+		expect(got).toMatchObject({
+			kind: 'built',
+			pages: [{ path: '/settings', shows: 'saved filters list' }]
+		});
+
+		const plain = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		await codingAgent(SETUP, plain.session).build(buildRequest());
+		expect(plain.sent[0]?.prompt).not.toContain('# Pages to capture');
+	});
+
 	it("runs a note Workflow's Session on the note settings, told to write only under docs/research/ and given no repo command", async () => {
 		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Wrote it' }));
 		await codingAgent(SETUP, session).build({ ...buildRequest(), output: 'note' });
@@ -719,6 +737,19 @@ describe('the review', () => {
 		expect(prompt).toContain('is the behaviour they ask for tested?');
 		expect(prompt).not.toContain('# Rules of this repo');
 		expect(prompt).not.toContain('Tabs.');
+	});
+
+	it("puts the request's screenshots in the Spec axis's prompt", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			evidence: {
+				taken: [{ file: '.factory/evidence/1-desktop.png', page: '/', viewport: 'desktop' }],
+				notTaken: []
+			}
+		});
+		expect(sent[0]?.prompt).toContain('# Screenshots of the running app');
+		expect(sent[0]?.prompt).toContain('- `.factory/evidence/1-desktop.png`: `/` at desktop');
 	});
 
 	it('gives the Standards axis the rules, and neither the Feature nor its Tickets', async () => {

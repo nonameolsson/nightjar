@@ -271,6 +271,10 @@ _Avoid_: review fix, self-fix, second pass
 Nightjar taking its own draft pull request out of draft, where the repo lets it: once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged. Nightjar never turns a pull request back into a draft, and never merges one.
 _Avoid_: ready, mark ready, undraft (ready is a Signal)
 
+**Evidence**:
+The screenshots Nightjar takes of the app a Workflow's `serve` runs, once a Feature's Tickets are built and checked and before its Review, which the Spec axis of the Review reads and the draft pull request shows (on GitHub through an evidence branch, `factory-evidence/<name>`, never the Feature's branch; on Azure Repos as attachments of the pull request). It is advisory, like a Step: a screenshot not taken is listed with its reason, and no Signal changes.
+_Avoid_: proof, artifacts, preview
+
 **Coding agent**:
 The program that builds one Ticket in the Feature's worktree, in a Session Nightjar starts and ends; today only Claude Code. It edits files and runs the commands it is allowed, and never commits, pushes or touches the Tracker: Nightjar does that.
 _Avoid_: bot, AI, model, worker

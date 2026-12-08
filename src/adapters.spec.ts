@@ -327,6 +327,31 @@ describe('makeAdapters and creating Features', () => {
 		);
 	});
 
+	it('loads a Code host module without attachEvidence, and one with it, and refuses one whose attachEvidence is no function', async () => {
+		moduleFile('old.mjs', `export const createCodeHost = () => (${HOST_BODY});`);
+		moduleFile(
+			'attaches.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', attachEvidence: async () => [] }')});`
+		);
+		for (const path of ['./old.mjs', './attaches.mjs']) {
+			const { codeHost } = await makeAdapters(
+				config({ codeHost: { type: 'module', path } }),
+				dir,
+				env()
+			);
+			expect(typeof codeHost.attachEvidence).toBe(path === './old.mjs' ? 'undefined' : 'function');
+		}
+		moduleFile(
+			'odd-evidence.mjs',
+			`export const createCodeHost = () => (${HOST_BODY.replace(/\}$/, ', attachEvidence: [] }')});`
+		);
+		expect(
+			await refusal(config({ codeHost: { type: 'module', path: './odd-evidence.mjs' } }))
+		).toBe(
+			'factory.json: codeHost: createCodeHost in ./odd-evidence.mjs returned a Code host whose attachEvidence is not a function'
+		);
+	});
+
 	it('refuses a Code host module with only one of feedback and reply, or one that is no function', async () => {
 		moduleFile(
 			'half.mjs',

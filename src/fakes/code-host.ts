@@ -8,6 +8,7 @@ import type {
 	ConflictState,
 	DraftRequest,
 	DraftsListing,
+	EvidenceLink,
 	Feedback,
 	MergedPull,
 	NightjarDraft,
@@ -245,6 +246,13 @@ export class FakeCodeHost implements CodeHost {
 	setCommitChecks(commit: string, state: CommitCheckState): void {
 		this.commitStates.set(commit, state);
 	}
+
+	// none until a spec sets it, so the fake shows the Evidence as a Code host written before it does
+	attachEvidence?: (
+		folder: string,
+		branch: string,
+		files: readonly string[]
+	) => Promise<EvidenceLink[]>;
 
 	// in the order they were opened, which is the order of their ids
 	nightjarDrafts = (listing: DraftsListing = {}): Promise<NightjarDraft[]> => {

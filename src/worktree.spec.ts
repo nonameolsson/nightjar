@@ -8,6 +8,7 @@ import { OUTPUT_LIMIT } from './git.js';
 import {
 	assumptionsOf,
 	BASE_WORKTREE,
+	BRANCH_PREFIX,
 	branchFor,
 	branchPrefixesOf,
 	folderFor,
@@ -15,12 +16,14 @@ import {
 	exploreFolder,
 	openScratch,
 	branchPushed,
+	evidenceBranchFor,
 	openBaseWorktree,
 	openWorktree,
+	pagesOn,
 	ticketAssumptionsOf,
-	ticketCommitMessage,
 	trailersOf,
 	takeBranch,
+	ticketCommitMessage,
 	worktreesFor,
 	type OpenWorktree,
 	type Worktree
@@ -107,6 +110,30 @@ describe('worktreesFor', () => {
 	});
 });
 
+describe('ticketCommitMessage and pagesOn', () => {
+	it('writes one Factory-Page trailer per page on one line, and reads them back by Ticket', () => {
+		const message = ticketCommitMessage(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[{ path: '/share', shows: 'a\nb  ' }]
+		);
+		expect(message.split('\n').at(-1)).toBe('Factory-Page: /share a b');
+		expect(pagesOn([{ message }])).toEqual([{ ticket: '2', path: '/share', shows: 'a b' }]);
+	});
+
+	it("leaves out a trailer that is no page the capture may open, and a commit that is no Ticket's", () => {
+		const ticket = `Share it (#2)\n\nDone.\n\nFactory-Ticket: #2\nFactory-Page: http://evil.example/ x\nFactory-Page: //evil.example x\nFactory-Page: /ok fine`;
+		const step = `w: lint\n\nok\n\nFactory-Step: w/lint\nFactory-Page: /step x`;
+		expect(pagesOn([{ message: ticket }, { message: step }])).toEqual([
+			{ ticket: '2', path: '/ok', shows: 'fine' }
+		]);
+	});
+});
+
 describe('a branch prefix of factory.json', () => {
 	it("starts a Feature branch with it, and keeps the default factory/ one Nightjar's too", () => {
 		expect(branchFor('12', 'Dark mode', 'nightjar/')).toBe('nightjar/12-dark-mode');
@@ -137,6 +164,14 @@ describe('branchFor', () => {
 	it('keeps a key such as PROJ-123 as it is, and turns what a branch name cannot hold into a dash', () => {
 		expect(branchFor('PROJ-123', 'Escape')).toBe('factory/PROJ-123-escape');
 		expect(branchFor('team/a b:1', 'Escape')).toBe('factory/team-a-b-1-escape');
+	});
+});
+
+describe('evidenceBranchFor', () => {
+	it("names the branch's evidence branch by its name after factory/, outside BRANCH_PREFIX, so no listing of Nightjar's branches reads it as a Feature's", () => {
+		const branch = branchFor('12', 'Dark mode');
+		expect(evidenceBranchFor(branch)).toBe('factory-evidence/12-dark-mode');
+		expect(evidenceBranchFor(branch).startsWith(BRANCH_PREFIX)).toBe(false);
 	});
 });
 
@@ -314,6 +349,49 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(await tree.ahead()).toBe(1);
 		expect(world.left(tree)).toEqual([]);
 		expect(world.has(tree, 'a.txt')).toBe(true);
+	});
+
+	it("writes each page a Session named as a Factory-Page trailer on its Ticket's commit, which a reopened worktree reads back in Build order", async () => {
+		const { world, branch, tree } = await fresh();
+		world.write(tree, 'a.txt');
+		await tree.commitTicket(
+			'2',
+			'Share it',
+			'Done.',
+			's1',
+			undefined,
+			[],
+			[
+				{ path: '/share', shows: 'the share button \n  copies a link  ' },
+				{ path: '/', shows: 'the home page' }
+			]
+		);
+		world.write(tree, 'b.txt');
+		await tree.commitStep({
+			workflow: 'w',
+			step: 'lint',
+			key: 'w/lint',
+			after: '2',
+			summary: 'ok',
+			session: 's'
+		});
+		world.write(tree, 'c.txt');
+		await tree.commitTicket(
+			'3',
+			'Use it',
+			'Done.',
+			's2',
+			undefined,
+			[],
+			[{ path: '/use', shows: 'it is used' }]
+		);
+		expect(await tree.built()).toEqual(new Set(['2', '3']));
+		const reopened = await world.open('/unused', world.worktrees, branch, 'main', {});
+		expect(await reopened.pages()).toEqual([
+			{ ticket: '2', path: '/share', shows: 'the share button copies a link' },
+			{ ticket: '2', path: '/', shows: 'the home page' },
+			{ ticket: '3', path: '/use', shows: 'it is used' }
+		]);
 	});
 
 	it('writes a Ticket’s Assumptions between its summary and its trailers, and reads them back', async () => {
