@@ -1,6 +1,6 @@
 // How each Step of a build's Workflow stands, from its status and its Logbook.
 import { describe, expect, it } from 'vitest';
-import type { LogbookEntry } from './logbook.js';
+import type { Decision, LogbookEntry, Place } from './logbook.js';
 import type { Building } from './status.js';
 import { stepStandings, stepsEndedIn, workflowRanIn } from './step-standing.js';
 
@@ -98,9 +98,15 @@ describe('how the Steps of a build in flight stand', () => {
 });
 
 describe("how the Steps of a Feature's last build stood when it ended", () => {
-	const entry = (e: Record<string, unknown>): LogbookEntry =>
-		({ at: '2026-10-30T09:00:00.000Z', feature: '9', ...e }) as LogbookEntry;
-	const started = (workflow: string | null, steps?: { name: string; point: string }[]) =>
+	const entry = (e: Decision & Place): LogbookEntry => ({
+		at: '2026-10-30T09:00:00.000Z',
+		feature: '9',
+		...e
+	});
+	const started = (
+		workflow: string | null,
+		steps?: { name: string; point: 'afterEachTicket' | 'afterAllTickets' }[]
+	) =>
 		entry({
 			kind: 'buildStarted',
 			by: 'go',

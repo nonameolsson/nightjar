@@ -17,7 +17,7 @@ import { ownLogin } from './fakes/login.js';
 import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
-import { fileLogbook, type Decision, type LogbookEntry, type Place } from './logbook.js';
+import { fileLogbook, type Decision, type Place } from './logbook.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -42,6 +42,7 @@ import {
 import { Idiomorph, runInStandIn } from './fakes/browser.js';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
+import { statusFile } from './fakes/status.js';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
 function element(found: unknown): HTMLElement {
@@ -2004,17 +2005,14 @@ describe('nightjar ui board', () => {
 		it('shows one panel from an older file that lacks builds', async () => {
 			mkdirSync(join(root, '.factory'), { recursive: true });
 			log('old', 'tail of the old one');
-			writeFileSync(
-				join(root, '.factory', 'status.json'),
-				JSON.stringify({
-					at: at.toISOString(),
-					pid: 42,
-					spentTodayUsd: 0,
-					dailyUsd: 8,
-					doing: build('12', 'old', new Date(2026, 9, 30, 8, 0)),
-					recent: []
-				})
-			);
+			statusFile(root, {
+				at: at.toISOString(),
+				pid: 42,
+				spentTodayUsd: 0,
+				dailyUsd: 8,
+				doing: build('12', 'old', new Date(2026, 9, 30, 8, 0)),
+				recent: []
+			});
 			await open();
 			const page = (await get('/')).text;
 			expect(panels(page)).toHaveLength(1);
@@ -7017,8 +7015,8 @@ describe('nightjar ui Steps bar', () => {
 	});
 
 	it("lists a finished build's Workflow Steps on its Logbook page as they stood when it ended, from the Steps its start recorded or, before builds recorded them, from its verdicts", () => {
-		const write = (entry: Record<string, unknown>) =>
-			fileLogbook(root).write({ at: at.toISOString(), feature: '31', ...entry } as LogbookEntry);
+		const write = (entry: Decision & Place) =>
+			fileLogbook(root).write({ at: at.toISOString(), feature: '31', ...entry });
 		const started = (steps?: { name: string; point: 'afterEachTicket' | 'afterAllTickets' }[]) =>
 			write({
 				kind: 'buildStarted',

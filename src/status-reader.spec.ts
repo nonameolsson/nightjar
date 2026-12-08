@@ -9,6 +9,7 @@ import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
 import type { Entry } from './spend.js';
 import { StatusFile } from './status.js';
+import { statusFile } from './fakes/status.js';
 
 // the machine's own Claude login and its Pause never reach a read
 ownLogin();
@@ -214,17 +215,14 @@ describe('readFactory', () => {
 
 	it('reads the one build of an older file, which has no builds, as one entry', () => {
 		log('old', [assistant({ type: 'text', text: 'from old' })]);
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({
-				at: '2026-01-01T10:00:00.000Z',
-				spentTodayUsd: 0,
-				dailyUsd: 60,
-				pid: 42,
-				recent: [],
-				doing: building('old')
-			})
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: 42,
+			recent: [],
+			doing: building('old')
+		});
 		const view = readFactory(root, { alive: live, now: () => at });
 		expect(view.builds?.map((b) => b.tail)).toEqual([['from old']]);
 	});
@@ -252,29 +250,23 @@ describe('readFactory', () => {
 	it('asks the machine whether the pid is alive when not told', () => {
 		// a pid that has just exited, so no machine has it alive
 		const exited = spawnSync(process.execPath, ['-e', '']).pid;
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({
-				at: '2026-01-01T10:00:00.000Z',
-				spentTodayUsd: 0,
-				dailyUsd: 60,
-				pid: exited,
-				recent: [],
-				doing: { kind: 'off' }
-			})
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: exited,
+			recent: [],
+			doing: { kind: 'off' }
+		});
 		expect(readFactory(root).stopped).toBe(true);
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({
-				at: '2026-01-01T10:00:00.000Z',
-				spentTodayUsd: 0,
-				dailyUsd: 60,
-				pid: process.pid,
-				recent: [],
-				doing: { kind: 'off' }
-			})
-		);
+		statusFile(root, {
+			at: '2026-01-01T10:00:00.000Z',
+			spentTodayUsd: 0,
+			dailyUsd: 60,
+			pid: process.pid,
+			recent: [],
+			doing: { kind: 'off' }
+		});
 		expect(readFactory(root).stopped).toBe(false);
 	});
 
@@ -338,17 +330,14 @@ describe('readFactory', () => {
 	});
 
 	it('reads an old status.json that lacks the newer fields', () => {
-		writeFileSync(
-			join(root, '.factory', 'status.json'),
-			JSON.stringify({
-				at: at.toISOString(),
-				pid: 42,
-				spentTodayUsd: 1,
-				dailyUsd: 8,
-				doing: building('s1'),
-				recent: [{ seq: 1, at: at.toISOString(), kind: 'stale', commit: 'abc' }]
-			})
-		);
+		statusFile(root, {
+			at: at.toISOString(),
+			pid: 42,
+			spentTodayUsd: 1,
+			dailyUsd: 8,
+			doing: building('s1'),
+			recent: [{ seq: 1, at: at.toISOString(), kind: 'stale', commit: 'abc' }]
+		});
 		const view = readFactory(root, { alive: live });
 		expect(view.status?.queue).toBeUndefined();
 		expect(view.status?.waitingOnYou).toBeUndefined();
@@ -369,14 +358,13 @@ describe('readFactory', () => {
 		ledger('7', 4);
 		log('s1', [assistant({ type: 'text', text: 'from doing' })]);
 		log('s7', [assistant({ type: 'text', text: 'from the newer build' })]);
-		const path = join(root, '.factory', 'status.json');
-		writeFileSync(path, JSON.stringify(old));
+		statusFile(root, old);
 		let view = readFactory(root, { alive: live, now: () => at });
 		expect(view.tail).toEqual(['from doing']);
 		expect(view.featureCostUsd).toBe(1.5);
 		// a newer file: `builds` is read, whatever `doing` says
 		const other = { ...building('s7'), feature: '7' };
-		writeFileSync(path, JSON.stringify({ ...old, doing: building(null), builds: [other] }));
+		statusFile(root, { ...old, doing: building(null), builds: [other] });
 		view = readFactory(root, { alive: live, now: () => at });
 		expect(view.tail).toEqual(['from the newer build']);
 		expect(view.featureCostUsd).toBe(4);

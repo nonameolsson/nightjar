@@ -38,6 +38,7 @@ export class Kept {
 			before.stamp === stamp &&
 			(lasts === undefined || now - before.at < lasts)
 		) {
+			// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- an answer under `key` was kept by a `get<T>` with the same key, so it is a T
 			return before.value as T;
 		}
 		const value = await read();

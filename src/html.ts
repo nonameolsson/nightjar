@@ -7,6 +7,7 @@ declare const marked: unique symbol;
 export type Html = string & { readonly [marked]: true };
 
 // The one place a string becomes markup: every function below that makes `Html` goes through it, and it is not exported.
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the one cast that makes markup, as above
 const markup = (built: string): Html => built as Html;
 export type HtmlValue = Html | number | string | readonly HtmlValue[];
 
