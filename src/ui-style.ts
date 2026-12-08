@@ -856,6 +856,7 @@ header + .meta { margin: 2px 0 0; }
 .wf-box h3 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .wf-box-who { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px; margin: 4px 0 0; }
 .wf-pill { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+.wf-about { font-size: 14px; line-height: 1.5; margin: 8px 0 0; max-width: 75ch; text-wrap: pretty; }
 .wf-rounds { font-size: 12.5px; list-style: none; margin: 10px 0 0; padding: 0; }
 .wf-rounds li + li { margin-top: 2px; }
 .wm-cap-label { color: var(--muted); }
@@ -866,6 +867,9 @@ header + .meta { margin: 2px 0 0; }
 .wf-facts .wf-wide { grid-column: 1 / -1; }
 .wf-facts .wf-wide dd, .wf-gets { max-width: 75ch; }
 .wm-missing { font-weight: 600; }
+.wf-fix { color: var(--fault); font-size: 13px; margin: 12px 0 0; max-width: 75ch; }
+.wf-steps .wm-fault { font-size: 12px; font-weight: 500; }
+.wf-loop > .wm-line { margin-bottom: 0; }
 .wf-steps a { text-decoration-color: var(--line); }
 .wf-steps a:hover, .wf-steps a.wm-on { text-decoration-color: currentColor; }
 .wf-steps a.wm-on { font-weight: 600; }
@@ -890,9 +894,14 @@ header + .meta { margin: 2px 0 0; }
 .wm-off .wm-box { stroke: var(--pending); stroke-dasharray: 4 3; }
 .wm-off .wm-name { fill: var(--muted); }
 .wm-svg .wm-on .wm-box { stroke: var(--ink); stroke-dasharray: none; stroke-width: 2; }
+/* a box that is off keeps its dashed edge when picked, so picking it never makes it look on */
+.wm-svg .wm-off .wm-on .wm-box { stroke-dasharray: 4 3; }
 .wm-name { fill: var(--ink); font: 13px var(--sans); }
 .wm-note, .wm-who { fill: var(--muted); font: 12px var(--sans); }
 .wm-state { fill: var(--ink); font: 500 11.5px var(--sans); }
+/* on a box that is off, its state is said in Muted, so the name still leads */
+.wm-off .wm-state { fill: var(--muted); font-weight: 400; }
+.wm-miss { fill: var(--fault); font: 500 12px var(--sans); }
 .wm-loop { fill: var(--muted); font: 11.5px var(--sans); }
 .wm-go text { font: 500 13px var(--sans); }
 .wm-return { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; }
@@ -1272,6 +1281,14 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
+	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
+	.wf-stack table { min-width: 0; }
+	.wf-stack :is(table, tbody, tr, td) { display: block; }
+	.wf-stack thead { display: none; }
+	.wf-stack tr { border-top: 1px solid var(--line); height: auto; padding: 8px 0; }
+	.wf-stack td { border: 0; display: grid; gap: 8px; grid-template-columns: 5rem minmax(0, 1fr); padding: 1px 0; white-space: normal; }
+	.wf-stack td::before { color: var(--muted); content: attr(data-label); font-size: 12px; }
+	.wf-stack td:empty { display: none; }
 	.lost > summary { grid-template-columns: 12px minmax(0, 1fr) auto; }
 	.lost .share, .lost summary .delta, .lost .notyours { grid-column: 2 / -1; text-align: left; }
 	.lost .notyours { grid-row: auto; }

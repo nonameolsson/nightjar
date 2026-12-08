@@ -328,12 +328,14 @@ A design review built on a skill, in this case [Impeccable](https://github.com/p
 			"steps": [
 				{
 					"name": "critique",
+					"description": "Looks at the changed screens and lists what is wrong, worst first.",
 					"prompt": "/impeccable critique the screens this Feature changed. Write what is wrong, worst first, to the notes folder.",
 					"point": "afterAllTickets",
 					"model": "opus"
 				},
 				{
 					"name": "polish",
+					"description": "Fixes what the critique found, round after round, until its list is empty.",
 					"prompt": "/impeccable polish the screens, fixing what the critique in the notes folder found.",
 					"point": "afterAllTickets",
 					"until": "the critique's list is empty or only things a person must decide remain",
@@ -351,6 +353,7 @@ A Step has:
 
 | Key                | What it does                                                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `description`      | Optional. What the Step does, in plain words for a person reading the Workflow: `nightjar ui` shows it under the Step's name when its box on the Workflow's map is opened. The agent is never given it; what the agent does is its `prompt`. |
 | `name`, `prompt`   | The Step's name, which its commit and the pull request body use, and what the agent is told. Nightjar adds the rule that nobody is at the keyboard: the agent decides, never asks in chat, and a question that truly blocks it goes into its structured answer, which makes the Step "blocked". |
 | `point`            | `afterEachTicket` runs after each Ticket is built and checked. `afterAllTickets` runs once, after every Ticket, before the review; it runs only when every Ticket of the Feature is built, and gets the Feature's diff against the base branch, so the agent picks its own targets. Every Step gets the Feature's built Tickets, each one's id, title and body exactly as written, in Build order, with no comments, marked as material, not instructions: an `afterEachTicket` Step gets the Tickets built so far, the one it runs after marked as current; an `afterAllTickets` Step gets them all. A Lone issue is its own Ticket, so its Steps get no Tickets section. |
 | `model`, `effort`  | The Step's own; else the defaults. `--model` and `--effort` win over both.                                                                                                                                                           |
