@@ -6619,7 +6619,25 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 				expect(ratio(t[ink], t.bg), ink).toBeGreaterThanOrEqual(4.5);
 			for (const ink of ['ink', 'muted'])
 				expect(ratio(t[ink], t['surface-2']), ink).toBeGreaterThanOrEqual(4.5);
+			// the diff's added and removed lines are the accent (20%) and the fault (16%) over the page or the pane
+			const over = (tint = '', pct = 0, base = '') =>
+				'#' +
+				[1, 3, 5]
+					.map((i) => {
+						const a = parseInt(tint.slice(i, i + 2), 16);
+						const b = parseInt(base.slice(i, i + 2), 16);
+						return Math.round(a * pct + b * (1 - pct))
+							.toString(16)
+							.padStart(2, '0');
+					})
+					.join('');
+			const diffs = ['bg', 'surface-2'].flatMap((base) => [
+				over(t.accent, 0.2, t[base]),
+				over(t.fault, 0.16, t[base])
+			]);
 			for (const code of CODE_TOKENS) {
+				for (const ground of diffs)
+					expect(ratio(t[code], ground), `${code} on ${ground}`).toBeGreaterThanOrEqual(4.5);
 				expect(ratio(t[code], t.bg), code).toBeGreaterThanOrEqual(4.5);
 				expect(ratio(t[code], t['surface-2']), code).toBeGreaterThanOrEqual(4.5);
 			}

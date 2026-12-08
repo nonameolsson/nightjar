@@ -22,7 +22,7 @@ colors:
     code-keyword: "#1f1e1b"
     code-string: "#54534e"
     code-number: "#54534e"
-    code-comment: "#6b6a64"
+    code-comment: "#5e5d58"
     scrim: "rgba(15, 15, 15, 0.25)"
   dark:
     bg: "#191919"
@@ -44,7 +44,7 @@ colors:
     code-keyword: "#ececea"
     code-string: "#bcbcba"
     code-number: "#bcbcba"
-    code-comment: "#9a9a98"
+    code-comment: "#acacaa"
     scrim: "rgba(0, 0, 0, 0.5)"
 typography:
   title:
