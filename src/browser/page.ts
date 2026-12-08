@@ -276,9 +276,8 @@ panels.onclick = (e: MouseEvent) => {
 	// a link to another section of the same view, such as Lost or reworked's to the Retros: brought into view and focused, the URL left on its view
 	const to = t && t.closest<HTMLElement>('a[data-to]');
 	if (to) {
-		const section = document.getElementById
-			? document.getElementById(to.dataset.to as string)
-			: null;
+		const id = to.dataset.to;
+		const section = id && document.getElementById ? document.getElementById(id) : null;
 		if (!section) return;
 		if (e.preventDefault) e.preventDefault();
 		bringIntoView(section);

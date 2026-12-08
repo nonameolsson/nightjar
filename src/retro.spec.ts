@@ -950,7 +950,7 @@ describe('the Corrections a Retro reads', () => {
 		expect(asked[0]?.correctionsNote).toBe(
 			'None: this Code host cannot say whether a pull request merged, so the Retro reads no Corrections.'
 		);
-		expect(fetched).toEqual([]);
+		expect(fetched).toEqual([{ beforeSession: true }]);
 	});
 
 	it('says when the base could not be fetched, and goes on', async () => {

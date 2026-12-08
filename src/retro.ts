@@ -345,13 +345,13 @@ export async function runRetro(d: RetroDeps): Promise<number> {
 	}
 	const budgetUsd = Math.min(RETRO_USD, left.usd);
 	let correctionsNote = pulls.note;
-	if (corrections.length > 0) {
-		// the Session diffs each merge on the base, which only this checkout's fetch brings
-		const unfetched = await d.fetchBase();
-		if (unfetched !== null) {
-			d.say(
-				`could not fetch origin's ${d.baseBranch}, so the retro reads the merges as this checkout has them: ${unfetched}`
-			);
+	// the Session diffs each merge on the base, which only this checkout's fetch brings
+	const unfetched = await d.fetchBase();
+	if (unfetched !== null) {
+		d.say(
+			`could not fetch origin's ${d.baseBranch}, so the retro reads the merges as this checkout has them: ${unfetched}`
+		);
+		if (corrections.length > 0) {
 			const said = `Nightjar could not fetch origin/${d.baseBranch} (${unfetched}), so a merge may be missing from this checkout.`;
 			correctionsNote = correctionsNote === null ? said : `${correctionsNote} ${said}`;
 		}
