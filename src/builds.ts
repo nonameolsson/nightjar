@@ -262,21 +262,23 @@ function lastingEnd(e: LogbookEntry): End | null {
 	}
 }
 
-// How a Build ended, by the rule of GLOSSARY.md's Build: a fault makes it Failed; else a person's Stop, in its entries or its Sessions' ledger lines, makes it Stopped; else the last of a draft opened or a fix pushed, a hand-back, a fix that gave up or that a person's push beat, a Pause or a fix or round that paused, and a fix that faulted. Null when none of them is there.
+// How a Build ended, by the rule of GLOSSARY.md's Build: a fault makes it Failed; else a person's Stop, in its entries or its Sessions' ledger lines, makes it Stopped, unless a draft opened or a fix pushed after it; else the last of a draft opened or a fix pushed, a hand-back, a fix that gave up or that a person's push beat, a Pause or a fix or round that paused, and a fix that faulted. Null when none of them is there.
 function endOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): End | null {
 	const fault = entries.findLast((e) => e.kind === 'fault');
 	if (fault?.kind === 'fault') return { state: 'failed', at: fault.at, reason: oneLine(fault.why) };
-	const stop = entries.findLast(stopEntry);
-	if (stop !== undefined) return { state: 'stopped', at: stop.at, reason: STOPPED_BY_A_PERSON };
-	const stoppedSession = lines.findLast(stoppedLine);
-	if (stoppedSession !== undefined)
-		return {
-			state: 'stopped',
-			at: new Date(stoppedSession.at).toISOString(),
-			reason: STOPPED_BY_A_PERSON
-		};
+	const stopAt = Math.max(
+		...entries.filter(stopEntry).map((e) => Date.parse(e.at)),
+		...lines.filter(stoppedLine).map((s) => s.at)
+	);
 	const lasting = entries.findLast((e) => lastingEnd(e) !== null);
-	return lasting === undefined ? null : lastingEnd(lasting);
+	const lastEnd = lasting === undefined ? null : lastingEnd(lasting);
+	if (stopAt === Number.NEGATIVE_INFINITY) return lastEnd;
+	// a Review stopped with Ctrl-C does not end the run, which still opens the draft (build.ts), so a draft after a Stop counts
+	const drafted = entries.some(
+		(e) => lastingEnd(e)?.state === 'draftOpened' && Date.parse(e.at) > stopAt
+	);
+	if (drafted) return lastEnd;
+	return { state: 'stopped', at: new Date(stopAt).toISOString(), reason: STOPPED_BY_A_PERSON };
 }
 
 // The piece each ledger line belongs to: the one of its kind whose entries name the line's Session, and only where none does, the one whose time it falls in, from its start up to the next piece's. -1 for a line that belongs to none.

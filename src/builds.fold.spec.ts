@@ -192,9 +192,30 @@ const rows: readonly Row[] = [
 		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{
-		name: "a person's Stop in a ledger line beats a later draft",
+		name: 'a draft opened after a Review a person stopped in its ledger line is Draft opened, as the run goes on to open it',
 		entries: [started(0), opened(9)],
 		lines: [line(4, 'review', { end: 'stopped' })],
+		builds: [draft]
+	},
+	{
+		name: 'a draft opened after a `stopped` entry is Draft opened',
+		entries: [started(0), entry(4, { kind: 'stopped' }), opened(9)],
+		builds: [draft]
+	},
+	{
+		name: 'a hand-back after a draft that followed a Stop is Handed back',
+		entries: [
+			started(0),
+			entry(4, { kind: 'stopped' }),
+			opened(9),
+			entry(10, { kind: 'handed', to: 'human', why: 'its Review still asks for changes' })
+		],
+		builds: [{ state: 'handedBack', reason: 'its Review still asks for changes' }]
+	},
+	{
+		name: "a person's Stop after the draft is Stopped",
+		entries: [started(0), opened(4), entry(9, { kind: 'stopped' })],
+		lines: [line(8, 'review', { end: 'stopped' })],
 		builds: [{ state: 'stopped', reason: STOPPED_BY_A_PERSON }]
 	},
 	{

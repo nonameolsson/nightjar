@@ -166,7 +166,7 @@ function standingIn(i: StandingInput): StandingAnswer | null {
 	// a run that took it and ended without an outcome leaves it with the person, though the Tracker lists it on no Standing of its own, or its Logbook shows a draft
 	if (i.stranded !== undefined) return { standing: 'waiting', stranded: i.stranded, ...pr };
 	const notes = {
-		...(last?.state === 'failed' ? { failed: last.reason ?? '' } : {}),
+		...(last?.state === 'failed' ? { failed: last.reason ?? 'the reason is not known' } : {}),
 		...(last?.state === 'paused' && i.pause !== null ? { paused: { until: i.pause.until } } : {}),
 		...(last?.state === 'stopped' ? { stopped: true as const } : {})
 	};

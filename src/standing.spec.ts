@@ -49,6 +49,14 @@ describe('standingOf', () => {
 		expect(standing({ signal: 'waiting', history: draft })).toBe('waiting');
 	});
 
+	it('says in words that the reason is not known for a failed last build that gives none, so it still counts as failed', () => {
+		expect(standingOf(input({ history: { last: ended('failed'), pull: null } }))).toEqual({
+			standing: 'waiting',
+			next: 'you',
+			failed: 'the reason is not known'
+		});
+	});
+
 	it('puts a failed last build with no Signal in Waiting on you, and with the Go in the Queue, saying it failed', () => {
 		expect(standingOf(input({ history: failed }))).toEqual({
 			standing: 'waiting',
