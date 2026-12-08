@@ -38,7 +38,7 @@ header .state[data-yours] { background: color-mix(in oklab, var(--ask) var(--was
 .held b { font-weight: 600; }
 .held button.copy { background: var(--bg); }
 .held button.copy:hover { background: var(--surface-2); }
-button.copy:disabled { cursor: progress; opacity: 0.7; }
+button.copy[aria-busy="true"] { cursor: progress; opacity: 0.7; }
 dialog.case-file-copy { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); max-width: min(48rem, 92vw); padding: 12px 14px; width: 100%; }
 dialog.case-file-copy h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
 dialog.case-file-copy p { margin: 0 0 8px; }
