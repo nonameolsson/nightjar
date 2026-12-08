@@ -2699,6 +2699,17 @@ describe('buildFeature', () => {
 			expect(world.trees.left(baseTree(world))).toEqual([]);
 		});
 
+		it('runs no Proof run and writes no proof entry for a repo without `tests`, whatever the Ticket changed', async () => {
+			const world = makeWorld();
+			writing(world);
+			world.proofOutput = onBase;
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(world.proofRuns).toEqual([]);
+			expect(proofsOf(world)).toEqual([]);
+			expect(bodyOf(world)).not.toContain('## Proof');
+		});
+
 		describe('a file a shared red command named no failing test in', () => {
 			const SHARED = "unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'";
 			const ALONE = "unit --run 'src/escape.spec.ts'";
@@ -3799,6 +3810,19 @@ describe('a Workflow whose output is a note', () => {
 			why: 'its note is for a person to read',
 			next
 		});
+	});
+
+	it('runs no Proof run for a note, even when its Session writes a test file the repo runs', async () => {
+		const world = makeWorld();
+		own(world);
+		world.writes = { '9': ['src/marks.spec.ts'] };
+		world.proofOutput = (command) =>
+			command.startsWith('unit') ? ' FAIL  src/marks.spec.ts > marks > works' : null;
+		const tests = [{ files: ['**/*.spec.ts'], run: 'unit {files}' }];
+		await buildFeature(deps(world), setup(world, { tests, workflows: { exploration: NOTE } }), '9');
+
+		expect(world.proofRuns).toEqual([]);
+		expect(world.logbook.all().filter((e) => e.kind === 'proof')).toEqual([]);
 	});
 
 	it("keeps a note's fix rounds to the note as well", async () => {

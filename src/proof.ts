@@ -92,6 +92,9 @@ const quoted = (file: string) => `'${file.replaceAll("'", `'\\''`)}'`;
 export const commandFor = (run: string, files: readonly string[]): string =>
 	run.replaceAll(PROOF_FILES, files.map(quoted).join(' '));
 
+// The line Vitest prints for a file that did not load, `FAIL x.spec.ts [ x.spec.ts ]` (with a project, `FAIL |unit| x.spec.ts [ x.spec.ts ]`): the gate reads its name as a failing test, but no test in the file failed, so it names the file and proves nothing.
+const LOAD_FAILURE = /^(?:.*\s)?(\S+)\s+\[\s*\1\s*\]$/;
+
 // Each file's verdict from its command's run on the base, read with the repo's gate as the check's output is.
 export function verdictsOf(
 	ticket: ItemId,
@@ -100,7 +103,7 @@ export function verdictsOf(
 ): ProofResult[] {
 	if (check.ok) return files.map((file) => ({ ticket, file, verdict: 'not proven' }));
 	if (check.broken === true) return notRun(ticket, files, NOT_RUN.broken);
-	const failing = check.failing ?? [];
+	const failing = (check.failing ?? []).filter((test) => !LOAD_FAILURE.test(test));
 	return files.map((file) =>
 		failing.some((test) => test.includes(file))
 			? { ticket, file, verdict: 'proven' }

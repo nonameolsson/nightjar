@@ -131,6 +131,26 @@ describe('verdictsOf', () => {
 		]);
 	});
 
+	it('does not prove a file that did not load: its name in the failing list names no test in it', () => {
+		expect(
+			verdictsOf(
+				'2',
+				['src/a.spec.ts', 'src/b.spec.ts'],
+				red(['src/a.spec.ts [ src/a.spec.ts ]', '|unit| src/b.spec.ts [ src/b.spec.ts ]'])
+			)
+		).toEqual([
+			{ ticket: '2', file: 'src/a.spec.ts', verdict: 'not run', reason: NOT_RUN.unnamed },
+			{ ticket: '2', file: 'src/b.spec.ts', verdict: 'not run', reason: NOT_RUN.unnamed }
+		]);
+		expect(
+			verdictsOf(
+				'2',
+				['src/a.spec.ts'],
+				red(['src/a.spec.ts [ src/a.spec.ts ]', 'src/a.spec.ts > a > fails'])
+			)
+		).toEqual([{ ticket: '2', file: 'src/a.spec.ts', verdict: 'proven' }]);
+	});
+
 	it('calls every file not proven on a green run, and not run on one that could not start', () => {
 		expect(verdictsOf('2', ['a.spec.ts'], { ok: true, tail: '' })).toEqual([
 			{ ticket: '2', file: 'a.spec.ts', verdict: 'not proven' }
