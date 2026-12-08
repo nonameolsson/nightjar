@@ -106,6 +106,7 @@ import {
 import type { ItemId, Shelf, ShelfFeature } from './tracker.js';
 import { FEATURE_DIALOG, FEATURE_PATH, FEATURE_SCRIPT, featureAnswer } from './ui-feature.js';
 import { STYLE } from './ui-style.js';
+import { SURVEY_PROTOTYPE_STYLE, surveyPrototypeTab } from './ui-survey-prototype.js';
 import { pageStepLine } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -2840,6 +2841,8 @@ export function renderPanels(
 					: {})
 			}),
 			measuresTab(measures),
+			// PROTOTYPE: the Survey tab (#684)
+			surveyPrototypeTab(root),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links)
 		],
@@ -2870,7 +2873,9 @@ const VIEWS = [
 	['table', 'Table'],
 	['overview', 'Overview'],
 	['fleet', 'Fleet'],
-	['measures', 'Measures']
+	['measures', 'Measures'],
+	// PROTOTYPE: the Survey tab (#684)
+	['survey', 'Survey']
 ] as const;
 type View = (typeof VIEWS)[number][0];
 const FIRST_VIEW: View = 'today';
@@ -2893,6 +2898,7 @@ const PAGE = (panels: Html, links: Links) => {
 ${APP_HEAD}
 <title>nightjar</title>
 <style>${STYLE}</style>
+<style>${SURVEY_PROTOTYPE_STYLE}</style>
 </head>
 <body>
 <a class="skip" href="#panels">Skip to content</a>
@@ -2906,6 +2912,7 @@ ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
 ${scriptElement(KEY_SCRIPT)}
 ${scriptElement(MORPH_SCRIPT)}
+${scriptElement(browserScript('survey-prototype'))}
 </body>
 </html>
 `;
@@ -4130,7 +4137,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				});
 				res.end(req.method === 'HEAD' ? undefined : body);
 			});
-		} else if (req.url === '/') {
+		} else if (pathOf(req.url) === '/') {
+			// PROTOTYPE: was req.url === '/', so ?variant= reaches the page
 			htmlHead(res, 200, true);
 			res.end(req.method === 'HEAD' ? undefined : PAGE(panelsNow(), linksFor(o.root, origin)));
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {

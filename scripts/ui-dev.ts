@@ -41,7 +41,9 @@ const SCENARIOS = [
 	'shelf',
 	'preflight-stopped',
 	'long-session',
-	'measures'
+	'measures',
+	// PROTOTYPE: the Survey tab (#684)
+	'survey'
 ] as const;
 
 const usage = (): never => {
@@ -1441,6 +1443,136 @@ for (const p of pastPulls) {
 	);
 }
 if (scenario === 'preflight-stopped') await pull('287', 'Export to CSV', 310, 60);
+
+// PROTOTYPE: `survey`: a Survey of an invoicing app (#684), as .factory/survey.json, for the prototype Survey tab (`/#survey`, `?variant=A|B|C`). The files, lines, commits and pairs are what Nightjar would measure from git; the summary and candidates are the Session's words.
+if (scenario === 'survey') {
+	// [path, lines, commits in 90 days, Features that touched it, a test names it]
+	const files: [string, number, number, number, boolean][] = [
+		['src/billing/invoice.ts', 1840, 61, 19, true],
+		['src/billing/totals.ts', 410, 38, 14, false],
+		['src/api/invoices.ts', 960, 44, 16, true],
+		['src/pdf/render.ts', 720, 29, 9, false],
+		['src/payments/webhook.ts', 640, 34, 11, false],
+		['src/payments/provider.ts', 380, 21, 7, false],
+		['src/ui/settings-page.tsx', 2410, 12, 5, true],
+		['src/jobs/queue.ts', 530, 26, 8, true],
+		['src/jobs/worker.ts', 470, 24, 8, true],
+		['src/import/csv.ts', 880, 9, 3, false],
+		['src/auth/session.ts', 300, 14, 6, true],
+		['src/auth/roles.ts', 220, 8, 4, true],
+		['src/api/customers.ts', 540, 17, 7, true],
+		['src/api/router.ts', 260, 31, 15, true],
+		['src/db/schema.ts', 690, 27, 12, true],
+		['src/db/migrate.ts', 180, 6, 3, true],
+		['src/ui/invoice-list.tsx', 610, 22, 8, true],
+		['src/ui/invoice-editor.tsx', 1320, 33, 11, true],
+		['src/ui/dashboard.tsx', 450, 11, 5, true],
+		['src/ui/button.tsx', 90, 4, 2, true],
+		['src/ui/table.tsx', 340, 9, 4, true],
+		['src/email/send.ts', 210, 7, 3, false],
+		['src/email/templates.ts', 560, 13, 5, false],
+		['src/tax/rates.ts', 290, 19, 6, true],
+		['src/tax/vat.ts', 330, 15, 5, true],
+		['src/config.ts', 150, 18, 10, true],
+		['src/log.ts', 70, 3, 2, true],
+		['src/util/money.ts', 120, 5, 3, true],
+		['src/util/dates.ts', 160, 6, 3, true],
+		['src/reports/monthly.ts', 780, 10, 4, false],
+		['src/reports/export.ts', 410, 8, 3, false],
+		['src/customers/merge.ts', 350, 5, 2, true],
+		['src/webhooks/outbound.ts', 290, 12, 4, true],
+		['src/search/index.ts', 480, 7, 3, true]
+	];
+	const survey = {
+		at: new Date(Date.now() - 18 * 60_000).toISOString(),
+		path: null,
+		days: 90,
+		costUsd: 1.84,
+		summary:
+			'Most of the last quarter’s work went through invoice totals, and the rules for them live in three files that change together. The payment webhook is the busiest file no test names. The settings page is the largest file, but it has been quiet, so it ranks lower.',
+		files: files.map(([path, lines, changes, features, tested]) => ({
+			path,
+			lines,
+			changes,
+			features,
+			tested
+		})),
+		pairs: [
+			{ a: 'src/billing/invoice.ts', b: 'src/billing/totals.ts', together: 27 },
+			{ a: 'src/billing/invoice.ts', b: 'src/api/invoices.ts', together: 23 },
+			{ a: 'src/billing/totals.ts', b: 'src/pdf/render.ts', together: 17 },
+			{ a: 'src/billing/totals.ts', b: 'src/api/invoices.ts', together: 15 },
+			{ a: 'src/payments/webhook.ts', b: 'src/payments/provider.ts', together: 16 },
+			{ a: 'src/jobs/queue.ts', b: 'src/jobs/worker.ts', together: 19 },
+			{ a: 'src/billing/invoice.ts', b: 'src/ui/invoice-editor.tsx', together: 12 },
+			{ a: 'src/tax/rates.ts', b: 'src/tax/vat.ts', together: 11 },
+			{ a: 'src/billing/totals.ts', b: 'src/tax/vat.ts', together: 9 },
+			{ a: 'src/api/router.ts', b: 'src/api/invoices.ts', together: 8 },
+			{ a: 'src/db/schema.ts', b: 'src/api/customers.ts', together: 7 },
+			{ a: 'src/payments/webhook.ts', b: 'src/billing/invoice.ts', together: 6 }
+		],
+		candidates: [
+			{
+				title: 'Put invoice totals behind one module',
+				kind: 'logic split across files',
+				files: [
+					'src/billing/invoice.ts',
+					'src/billing/totals.ts',
+					'src/api/invoices.ts',
+					'src/pdf/render.ts'
+				],
+				why: 'Discounts, tax and rounding are worked out in invoice.ts, again in totals.ts, and patched in render.ts for the PDF. The three changed together in 27 of the last 61 commits to invoice.ts, and four of the last ten Features that touched totals had a Review round over a rounding mismatch. One deep module with a single totalsOf(invoice) would make the next change one file.',
+				keeps: 'Keeps ADR 0007 (money is integer cents end to end).',
+				tickets: [
+					'Characterise totals: tests through invoice.ts’s public functions for discounts, tax and rounding, as they behave today',
+					'Add totalsOf(invoice) in billing/totals.ts and move the rules behind it, behaviour unchanged',
+					'Route api/invoices.ts and pdf/render.ts through totalsOf and delete their copies',
+					'Make invoice.ts’s own total functions call totalsOf and narrow its exports'
+				]
+			},
+			{
+				title: 'Give the payment webhook a seam for the provider',
+				kind: 'no tests at a boundary',
+				files: ['src/payments/webhook.ts', 'src/payments/provider.ts'],
+				why: 'The webhook calls the provider’s SDK directly in 14 places, so no test can run it, and it changed 34 times in 90 days. An adapter interface with a fake would let its retries and idempotency be tested.',
+				keeps: null,
+				tickets: [
+					'Add a PaymentProvider interface and wrap the SDK in it',
+					'Pass the provider into the webhook handler; add a fake in tests',
+					'Test retries, duplicates and out-of-order events through the fake'
+				]
+			},
+			{
+				title: 'Name the job retry policy once',
+				kind: 'logic split across files',
+				files: ['src/jobs/queue.ts', 'src/jobs/worker.ts'],
+				why: 'Both files hold their own backoff numbers, and they changed together 19 times. A shared policy module would end the drift.',
+				keeps: null,
+				tickets: [
+					'Move backoff and limits into jobs/retry.ts',
+					'Use it from queue.ts and worker.ts'
+				]
+			},
+			{
+				title: 'Split the settings page by section',
+				kind: 'large file',
+				files: ['src/ui/settings-page.tsx'],
+				why: 'At 2,410 lines it is the largest file, but only 12 commits touched it, so it costs little today. Worth doing before the next settings Feature, not before.',
+				keeps: null,
+				tickets: ['Move each section into its own component, one Ticket per two sections']
+			},
+			{
+				title: 'Test the CSV importer before it changes',
+				kind: 'no tests',
+				files: ['src/import/csv.ts'],
+				why: 'No test names it and it is 880 lines, but it changed 9 times. Characterising tests now would make the next change to it safe.',
+				keeps: null,
+				tickets: ['Characterise the importer with the sample files in fixtures/']
+			}
+		]
+	};
+	writeFileSync(join(root, '.factory', 'survey.json'), JSON.stringify(survey, null, 2));
+}
 
 // `sweep`: a Sweep, Epic 600, over app, api, mobile and lib, with a Feature in each repo that has one, in the states a Sweep is in across repos: app merged and in release; api failed, its draft's Pull checks red; web merged and not yet in release, its repo taken off the Sweep's line; mobile and lib none yet. Each repo has a Code host of its own, as a run in each would read.
 let sweeps: Parameters<typeof startUi>[0]['sweeps'];
