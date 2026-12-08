@@ -12,6 +12,7 @@ import {
 	feedbackPrompt,
 	freshPullChecksPrompt,
 	fixPrompt,
+	judgePrompt,
 	questionList,
 	questionRounds,
 	quickPrompt,
@@ -485,6 +486,40 @@ describe('the Tickets a Review round and a Step are given', () => {
 			expect(afterEach).not.toContain(heading);
 			expect(afterEach).toContain('You run after Ticket #2 First, which is built and committed');
 		});
+	});
+});
+
+describe('judgePrompt', () => {
+	const ticket = {
+		id: '2',
+		title: 'Share it',
+		body: '**Model:** sonnet\n**Takes:** opus, sonnet\n\n## Acceptance criteria\n\n- [ ] it is shared',
+		open: true,
+		signals: [],
+		blockedBy: []
+	};
+	const diff = { text: '+++ b/a.ts\n+a', truncated: false };
+	const prompt = judgePrompt({
+		feature,
+		ticket,
+		takes: [
+			{ k: 1, rounds: 0, lines: 3, diff },
+			{ k: 2, rounds: 1, lines: 5, diff }
+		]
+	});
+
+	it('names no Take’s model, in the prompt or in the Ticket it copies', () => {
+		expect(prompt).not.toMatch(/opus|sonnet/i);
+		expect(prompt).not.toMatch(/\bOn (sonnet|the default model)/);
+		expect(prompt).not.toContain('the model each ran on');
+		expect(prompt).toContain('## Take 1\n\n0 fix rounds; 3 changed lines.');
+		expect(prompt).toContain('## Take 2\n\n1 fix round; 5 changed lines.');
+	});
+
+	it('leaves the Ticket’s **Model:** and **Takes:** lines out of its copy of the Ticket, and keeps the rest', () => {
+		expect(prompt).not.toContain('**Takes:**');
+		expect(prompt).not.toContain('**Model:**');
+		expect(prompt).toContain('## Acceptance criteria\n\n- [ ] it is shared');
 	});
 });
 

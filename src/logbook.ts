@@ -76,11 +76,12 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch
 	z.object({ kind: z.literal('ticketBuilt'), commit: z.string() }),
-	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it.
+	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it. `workflow` names the Workflow whose `takes` gave the Ticket its Takes; left out when the Ticket's own line did.
 	z.object({
 		kind: z.literal('take'),
 		take: z.number(),
 		of: z.number(),
+		workflow: z.string().optional(),
 		model: z.string().nullable(),
 		outcome: z.enum(TAKE_OUTCOMES),
 		why: z.string().optional(),

@@ -3,6 +3,7 @@ import type { Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
 import { NOTES_FOLDER, type SandboxFacts } from './settings.js';
 import { PAYLOAD_HEADING } from './template.js';
+import { withoutModelAndTakesLines } from './ticket-contract.js';
 import type { Comment, Feature, ReferencedItem, Ticket } from './tracker.js';
 
 // Marks Nightjar's own question comments, so a later run counts the rounds already asked.
@@ -975,10 +976,9 @@ export function readJudgeAnswer(output: unknown, takes: readonly number[]): Judg
 	return { winner: output.winner, reason };
 }
 
-// One green Take as the judge sees it: its number, the model it ran on (null for the Coding agent's own), its fix rounds, the lines it changes and its diff against the commit the Takes started from, cut to its share.
+// One green Take as the judge sees it: its number, its fix rounds, the lines it changes and its diff against the commit the Takes started from, cut to its share. Never the model it ran on: a model favours its own output, and the judge may run on the same one (docs/adr/0027).
 export interface JudgedTake {
 	readonly k: number;
-	readonly model: string | null;
 	readonly rounds: number;
 	readonly lines: number;
 	readonly diff: { readonly text: string; readonly truncated: boolean };
@@ -997,7 +997,7 @@ function judgedTake(t: JudgedTake): string {
 	const cut = t.diff.truncated ? ' The diff is cut here, and the rest is not shown.' : '';
 	return `## Take ${String(t.k)}
 
-On ${t.model ?? 'the default model'}; ${counted(t.rounds, 'fix round')}; ${counted(t.lines, 'changed line')}.${cut}
+${counted(t.rounds, 'fix round')}; ${counted(t.lines, 'changed line')}.${cut}
 
 \`\`\`diff
 ${t.diff.text}
@@ -1011,7 +1011,7 @@ export function judgePrompt(c: JudgeContext): string {
 
 - Pick the Take that best does what the Ticket and its acceptance criteria ask, with nothing they rule out: weigh whether its change is correct and complete, and whether it tests what the Ticket asks for.
 - Prefer the simpler change only between Takes that do what the Ticket asks equally well.
-- The Takes' order and the model each ran on are no reason to pick one: judge the change alone.
+- The Takes' order is no reason to pick one: judge the change alone.
 - You see each Take only as its diff below. The current folder holds the Feature's branch at the commit every Take started from, with none of their changes: read its code to understand a diff, but no Take's files are there to read or run.
 - You only read: change no file, and run nothing but git diff, git log and git show.
 - Never end your turn to wait for something: a headless session that ends its turn is over.
@@ -1024,7 +1024,7 @@ ${c.feature.body}
 
 # The Ticket: #${c.ticket.id} ${c.ticket.title}
 
-${c.ticket.body}
+${withoutModelAndTakesLines(c.ticket.body)}
 
 # The Takes
 

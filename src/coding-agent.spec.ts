@@ -2114,14 +2114,12 @@ const judgeRequest = (): JudgeRequest => ({
 	takes: [
 		{
 			k: 1,
-			model: 'opus',
 			rounds: 1,
 			lines: 12,
 			diff: { text: '+++ b/one.ts\n+first', truncated: false }
 		},
 		{
 			k: 3,
-			model: null,
 			rounds: 0,
 			lines: 40,
 			diff: { text: '+++ b/three.ts\n+third', truncated: true }
@@ -2164,15 +2162,15 @@ describe('the judge of the Takes', () => {
 		expect(prompt).toContain('# The Feature: #1 One escape\n\nEscape once.');
 		expect(prompt).toContain('# The Ticket: #2 Share the function\n\nMove it.');
 		expect(prompt).toContain(
-			'## Take 1\n\nOn opus; 1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
+			'## Take 1\n\n1 fix round; 12 changed lines.\n\n```diff\n+++ b/one.ts\n+first\n```'
 		);
 		expect(prompt).toContain(
-			'## Take 3\n\nOn the default model; 0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
+			'## Take 3\n\n0 fix rounds; 40 changed lines. The diff is cut here, and the rest is not shown.\n\n```diff\n+++ b/three.ts\n+third\n```'
 		);
 		expect(prompt).toContain('"winner", the number of the Take you pick (one of 1, 3)');
 	});
 
-	it('tells it to judge by the Ticket alone, never by order or model, and that it sees only the diffs', async () => {
+	it('tells it to judge by the Ticket alone, never by order, and that it sees only the diffs', async () => {
 		const { sent, session } = fakeSession(done({ winner: 1, reason: 'Fine.' }));
 		await codingAgent(SETUP, session).judge(judgeRequest());
 		const prompt = sent[0]?.prompt ?? '';
@@ -2182,9 +2180,7 @@ describe('the judge of the Takes', () => {
 		expect(prompt).toContain(
 			'Prefer the simpler change only between Takes that do what the Ticket asks equally well.'
 		);
-		expect(prompt).toContain(
-			"The Takes' order and the model each ran on are no reason to pick one: judge the change alone."
-		);
+		expect(prompt).toContain("The Takes' order is no reason to pick one: judge the change alone.");
 		expect(prompt).toContain('You see each Take only as its diff below.');
 		expect(prompt).toContain("no Take's files are there to read or run");
 		expect(prompt).toContain('You only read: change no file');

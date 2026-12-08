@@ -75,8 +75,10 @@ function harnessOf(exports: Record<string, unknown>, name: string): unknown {
 
 // A module's harness is a function a person wrote: nothing short of running it says whether it makes what a harness makes, and saying so is what the suites are for. So its type is taken on trust here, once for each kind, and every suite after takes it as that.
 const trackerHarnessOf = (exports: Record<string, unknown>) =>
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- taken on trust, as above
 	harnessOf(exports, 'trackerHarness') as TrackerHarness | undefined;
 const codeHostHarnessOf = (exports: Record<string, unknown>) =>
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- taken on trust, as above
 	harnessOf(exports, 'codeHostHarness') as CodeHostHarness | undefined;
 
 // What the Tracker can do beyond the interface's required methods. A harness that cannot build a Tracker over an empty world has failed every case already, so it is asked nothing more.
