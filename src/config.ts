@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_VIEWPORTS, PAGE_PATH } from './capture.js';
 import { cronFault } from './cron.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, type SignalNames } from './signals.js';
 import { why } from './say.js';
@@ -232,6 +233,61 @@ const Step = z
 			`the prompt of the Step "${nameOf(issue.input)}" must be @ and a path inside the repo, such as @factory/steps/x.md, not absolute and not leaving the repo`
 	});
 
+const Viewport = z.strictObject({
+	name: z
+		.string()
+		.regex(/^[a-z0-9-]+$/, 'a viewport name is lowercase letters, digits and -')
+		.meta({ description: "The viewport's name, in each screenshot's file name, such as phone" }),
+	width: z.number().int().min(200).max(4000).meta({ description: 'Its width in pixels' }),
+	height: z.number().int().min(200).max(4000).meta({ description: 'Its height in pixels' })
+});
+
+const Capture = z
+	.strictObject({
+		paths: z
+			.array(
+				z
+					.string()
+					.regex(
+						PAGE_PATH,
+						'a page is a path on the served app such as /settings: one / first, no whitespace'
+					)
+			)
+			.default([])
+			.meta({
+				description:
+					'Paths on the served app to capture on every build, such as "/" or "/settings"; each Ticket\'s Session may name more'
+			}),
+		viewports: z
+			.array(Viewport)
+			.min(1, 'list a viewport at least')
+			.refine((all) => new Set(all.map((v) => v.name)).size === all.length, {
+				error: 'a viewport name is used twice'
+			})
+			.default(() => DEFAULT_VIEWPORTS.map((v) => ({ ...v })))
+			.meta({
+				description:
+					'The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out'
+			}),
+		changed: z
+			.array(
+				z
+					.string()
+					.regex(/\S/, 'a glob is empty')
+					.refine((glob) => !isAbsolute(glob), "a glob is relative to the repo's root")
+			)
+			.min(1, 'list a glob at least, or leave changed out')
+			.optional()
+			.meta({
+				description:
+					'Globs relative to the repo\'s root, such as ["src/ui/**", "src/**/*.css"], naming the files of the app\'s UI: Nightjar captures only when the Feature changes one. Left out, every build captures.'
+			})
+	})
+	.meta({
+		description:
+			"Screenshots of the app serve runs, taken once a Feature's Tickets are built and checked, in the machine's own Chrome or Chromium: the Review reads them and the draft pull request shows them. Needs serve."
+	});
+
 const Workflow = z
 	.strictObject({
 		prompt: z.string().regex(/\S/, 'prompt is empty').optional().meta({
@@ -278,11 +334,20 @@ const Workflow = z
 			.meta({
 				description:
 					"Builds each Ticket of a Feature on the Workflow more than once, as a Ticket's **Takes:** line does: a number from 2 to 4 gives that many Takes on the Ticket's own model, and a list of 2 to 4 models gives one Take on each. A Ticket's own **Takes:** line wins (**Takes:** 1 builds it once), and its **Model:** line wins over a list of models. Left out, the Workflow's Tickets are built once. Not with output \"note\"."
-			})
+			}),
+		capture: Capture.optional()
 	})
 	.refine((w) => w.steps.length > 0 || w.prompt !== undefined, {
 		path: ['steps'],
 		error: 'a Workflow needs at least one Step or a prompt'
+	})
+	.refine((w) => w.capture === undefined || w.serve !== undefined, {
+		path: ['capture'],
+		error: 'capture needs serve, the command that runs the app to capture'
+	})
+	.refine((w) => w.capture === undefined || w.output !== 'note', {
+		path: ['capture'],
+		error: 'a Workflow with output "note" builds no app to capture'
 	})
 	.refine((w) => w.takes === undefined || w.output === undefined, {
 		path: ['takes'],

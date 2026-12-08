@@ -258,6 +258,12 @@ type StepEnd = { readonly kind: 'done' } | Undone | Halt;
 // The most of a Feature's diff a Step's or a fresh Pull-check fix's prompt carries; the rest is in git.
 export const DIFF_CHARS = 60_000;
 
+// The port a Workflow's serve listens on: the first reserved one; null when the run reserves none.
+export function servePort(portEnv: Readonly<Record<string, string>> | undefined): number | null {
+	const first = Number(Object.values(portEnv ?? {})[0]);
+	return Number.isInteger(first) ? first : null;
+}
+
 // One Feature's Workflow, with the Steps its branch holds already, by their trailers.
 export async function openWorkflow(
 	chosen: { readonly name: string; readonly workflow: WorkflowConfig },
@@ -345,14 +351,8 @@ export class WorkflowRun {
 		const { run } = this;
 		const command = this.workflow.serve;
 		if (command === undefined) return { ok: true, stop: () => Promise.resolve() };
-		const first = Number(Object.values(run.setup.portEnv ?? {})[0]);
 		run.say(`#${run.feature.id}: serving ${command}`);
-		return run.serve(
-			command,
-			run.tree.at.folder,
-			envOf(run.setup),
-			Number.isInteger(first) ? first : null
-		);
+		return run.serve(command, run.tree.at.folder, envOf(run.setup), servePort(run.setup.portEnv));
 	}
 
 	// The Tickets a Step is given: those built, in Build order. An afterEachTicket Step gets the Tickets built so far, which end at the one it runs after, as later ones may be built already when a kept Step goes on.

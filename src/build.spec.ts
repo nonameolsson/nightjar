@@ -10,7 +10,7 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -68,6 +68,7 @@ import { CHECK_OUTPUT } from './check.js';
 import { gateReport } from './gate.js';
 import type { CodeHost, Feedback, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { fakeCapture, type FakeCapture } from './fakes/capture.js';
 import { FOOTER } from './footer.js';
 import { memoryLogbook, type MemoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
@@ -88,6 +89,7 @@ import { untilText } from './status-note.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
+	type Page,
 	type PreflightAnswer,
 	type Review,
 	type ReviewIssue
@@ -178,6 +180,8 @@ interface World {
 	}[];
 	stopped: number;
 	serveOk: boolean;
+	// the screenshots the build asked for, and how the stand-in browser answers
+	readonly capture: FakeCapture;
 	// what the scripted agent does in a Workflow Step; the default builds nothing and holds
 	stepAgent: (req: StepRequest) => StepOutcome;
 	// what the scripted agent does in a fix round; the default says it fixed it
@@ -209,6 +213,8 @@ interface World {
 	readonly tries: Record<string, number>;
 	// the test the scripted agent says shows a Ticket's bug, by Ticket
 	tests: Record<string, string>;
+	// the pages the scripted agent says show a Ticket's work, by Ticket
+	pages: Record<string, Page[]>;
 	// the Assumptions the scripted agent names when it builds a Ticket, by Ticket
 	assumed: Record<string, string[]>;
 	// an end to give a piece of work in place of the scripted agent's answer
@@ -385,6 +391,7 @@ function worldOf(o: {
 		serves: [],
 		stopped: 0,
 		serveOk: true,
+		capture: fakeCapture(),
 		stepAgent: (req) => stepDone(req),
 		fixAgent: (req) => ({ kind: 'fixed', summary: 'fixed', sessionId: req.resume, costUsd: 1 }),
 		feedbackAgent: (req) => answerAll(req),
@@ -424,6 +431,7 @@ function worldOf(o: {
 		waits: [],
 		tries: {},
 		tests: {},
+		pages: {},
 		assumed: {},
 		settle: () => undefined,
 		models: undefined,
@@ -511,11 +519,13 @@ function deps(world: World): Deps {
 						};
 					}
 					const test = world.tests[n];
+					const pages = world.pages[n];
 					const assumptions = world.assumed[n];
 					return {
 						kind: 'built',
 						summary: `Built #${n}`,
 						...(test === undefined ? {} : { test }),
+						...(pages === undefined ? {} : { pages }),
 						...(assumptions === undefined ? {} : { assumptions }),
 						sessionId,
 						costUsd: 3
@@ -606,6 +616,7 @@ function deps(world: World): Deps {
 			const ok = cwd === baseTree(world) ? world.baseSetupOk : world.setupOk;
 			return Promise.resolve({ ok, tail: 'deps: registry unreachable' });
 		},
+		capture: world.capture.capture,
 		serve: (command, cwd, _env, port): Promise<Served> => {
 			world.serves.push({ command, cwd, port });
 			if (!world.serveOk) return Promise.resolve({ ok: false, tail: 'port already in use' });
@@ -3775,6 +3786,488 @@ describe('Workflows', () => {
 		]);
 		expect(subjects(world)[0]).toBe('design-review: critique');
 	});
+});
+
+describe('Evidence', () => {
+	const VIEWPORTS = [
+		{ name: 'desktop', width: 1280, height: 800 },
+		{ name: 'phone', width: 390, height: 844 }
+	];
+	const critique = {
+		name: 'critique',
+		prompt: '/design critique the changed screens',
+		point: 'afterAllTickets'
+	} as const;
+	type CaptureConfig = NonNullable<WorkflowConfig['capture']>;
+	// A Feature on the Workflow `ui`, which serves `npm run dev` and captures / and /settings, on the run's reserved ports.
+	const captured = (
+		world: World,
+		capture: Partial<CaptureConfig> | null = {},
+		over: Partial<WorkflowConfig> = {}
+	): Setup => {
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** ui' });
+		const flow: WorkflowConfig = {
+			steps: [],
+			serve: 'npm run dev',
+			...(capture === null
+				? {}
+				: { capture: { paths: ['/', '/settings'], viewports: VIEWPORTS, ...capture } }),
+			...over
+		};
+		return setup(world, { workflows: { ui: flow }, portEnv: PORTS });
+	};
+	const body = (world: World) => world.host.pulls[0]?.body ?? '';
+	const evidence = () => join(tree(), '.factory', 'evidence');
+	const captures = (world: World) => world.logbook.all().filter((e) => e.kind === 'capture');
+	// the order serve, capture, serve's stop and the Review's Sessions came in
+	const ordered = (world: World): { order: string[]; deps: Deps } => {
+		const order: string[] = [];
+		const inner = deps(world);
+		return {
+			order,
+			deps: {
+				...inner,
+				serve: async (command, cwd, env, port) => {
+					order.push('serve');
+					const served = await inner.serve(command, cwd, env, port);
+					if (!served.ok) return served;
+					return {
+						ok: true,
+						stop: () => {
+							order.push('stop');
+							return served.stop();
+						}
+					};
+				},
+				capture: (request) => {
+					order.push('capture');
+					return inner.capture(request);
+				},
+				codingAgent: {
+					...inner.codingAgent,
+					review: (req) => {
+						order.push('review');
+						return inner.codingAgent.review(req);
+					}
+				}
+			}
+		};
+	};
+
+	it("serves the app, captures each path at each viewport into the worktree's .factory/evidence, and stops serve, all before the Review", async () => {
+		const world = makeWorld();
+		world.env['CHROME_PATH'] = '/opt/chrome';
+		const run = ordered(world);
+		const got = await buildFeature(run.deps, captured(world), '1');
+
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		// the Review's two axes, Standards skipped
+		expect(run.order).toEqual(['serve', 'capture', 'stop', 'review', 'review']);
+		expect(world.serves).toEqual([{ command: 'npm run dev', cwd: tree(), port: 4500 }]);
+		expect(world.stopped).toBe(1);
+		expect(world.capture.requests).toEqual([
+			{
+				browser: '/opt/chrome',
+				port: 4500,
+				paths: ['/', '/settings'],
+				viewports: VIEWPORTS,
+				folder: evidence()
+			}
+		]);
+		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 4, notTaken: 0 }]);
+	});
+
+	it("asks each build Session for pages only when the Workflow has capture, keeps them as trailers, and captures them after capture.paths, naming each page's Ticket in the draft", async () => {
+		const world = makeWorld();
+		world.pages['2'] = [
+			{ path: '/settings', shows: 'a duplicate of capture.paths' },
+			{ path: '/share', shows: 'the share button copies a link' }
+		];
+		world.pages['3'] = [{ path: '/use', shows: 'it is used' }];
+		await buildFeature(deps(world), captured(world), '1');
+
+		expect(askedOf(world, 'build').map((r) => r.capture)).toEqual([true, true]);
+		expect(world.trees.messages(tree()).join('\n\n')).toContain(
+			'Factory-Page: /settings a duplicate of capture.paths\nFactory-Page: /share the share button copies a link'
+		);
+		expect(world.capture.requests.map((r) => r.paths)).toEqual([
+			['/', '/settings', '/share', '/use']
+		]);
+		expect(body(world)).toContain('- `/share`, from #2: the share button copies a link\n');
+		expect(body(world)).toContain('- `/use`, from #3: it is used\n');
+		expect(body(world)).toContain('- `/settings`\n');
+
+		const plain = makeWorld();
+		await buildFeature(deps(plain), captured(plain, null), '1');
+		expect(askedOf(plain, 'build').map((r) => r.capture)).toEqual([undefined, undefined]);
+	});
+
+	it('gives the Spec axis the screenshots, by their files inside the worktree, and the Standards axis none', async () => {
+		const world = makeWorld();
+		world.standardsAgent = (req) => reviewed(req, 'approve');
+		world.pages['2'] = [{ path: '/share', shows: 'the share button copies a link' }];
+		world.capture.slow.add('/settings');
+		await buildFeature(deps(world), captured(world), '1');
+
+		const reviews = askedOf(world, 'review');
+		expect(reviews.map((r) => r.axis)).toEqual(['standards', 'spec']);
+		expect(reviews[0]?.evidence).toBeUndefined();
+		expect(reviews[1]?.evidence).toEqual({
+			taken: [
+				{ file: '.factory/evidence/1-desktop.png', page: '/', viewport: 'desktop' },
+				{ file: '.factory/evidence/1-phone.png', page: '/', viewport: 'phone' },
+				{
+					file: '.factory/evidence/3-desktop.png',
+					page: '/share',
+					viewport: 'desktop',
+					shows: 'the share button copies a link'
+				},
+				{
+					file: '.factory/evidence/3-phone.png',
+					page: '/share',
+					viewport: 'phone',
+					shows: 'the share button copies a link'
+				}
+			],
+			notTaken: [
+				{ page: '/settings', viewport: 'desktop', why: 'the page took more than 30 seconds' },
+				{ page: '/settings', viewport: 'phone', why: 'the page took more than 30 seconds' }
+			]
+		});
+	});
+
+	it('gives the Review after a Review round no screenshots, as the round may have changed the code', async () => {
+		const world = makeWorld();
+		let reviews = 0;
+		world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+		await buildFeature(deps(world), captured(world), '1');
+
+		const spec = askedOf(world, 'review').filter((r) => r.axis === 'spec');
+		expect(spec).toHaveLength(2);
+		expect(spec[0]?.evidence?.taken).toHaveLength(4);
+		expect(spec[1]?.evidence).toBeUndefined();
+	});
+
+	it.each([
+		{ name: 'no capture', capture: null, make: () => undefined },
+		{
+			name: 'no screenshot taken',
+			capture: {},
+			make: (world: World) => (world.capture.browserless = true)
+		}
+	])('gives neither axis evidence with $name', async ({ capture, make }) => {
+		const world = makeWorld();
+		world.standardsAgent = (req) => reviewed(req, 'approve');
+		make(world);
+		await buildFeature(deps(world), captured(world, capture), '1');
+
+		const reviews = askedOf(world, 'review');
+		expect(reviews).toHaveLength(2);
+		for (const r of reviews) expect(r).not.toHaveProperty('evidence');
+	});
+
+	it('captures the pages an earlier run on the branch named, read back from its trailers', async () => {
+		const world = makeWorld();
+		world.pages['2'] = [{ path: '/share', shows: 'the share button copies a link' }];
+		world.acts['3'] = 'ask';
+		await buildFeature(deps(world), captured(world), '1');
+		expect(world.capture.requests).toEqual([]);
+
+		world.acts['3'] = 'build';
+		world.pages = {};
+		await world.tracker.addSignal('3', 'ready');
+		await world.tracker.addSignal('1', 'go');
+		await buildFeature(deps(world), captured(world), '1');
+		expect(world.capture.requests.map((r) => r.paths)).toEqual([['/', '/settings', '/share']]);
+	});
+
+	it('captures on every build without capture.changed, and on one that changes a file it matches', async () => {
+		const always = makeWorld();
+		await buildFeature(deps(always), captured(always), '1');
+		expect(always.capture.requests).toHaveLength(1);
+
+		// the Tickets write ticket-2.txt and ticket-3.txt
+		const matching = makeWorld();
+		await buildFeature(
+			deps(matching),
+			captured(matching, { changed: ['src/ui/**', '*-3.txt'] }),
+			'1'
+		);
+		expect(matching.capture.requests).toHaveLength(1);
+		expect(body(matching)).toContain('## Evidence');
+	});
+
+	it('serves and takes nothing when no file the Feature changes matches capture.changed, says which globs, and logs the capture as skipped', async () => {
+		const world = makeWorld();
+		const said: string[] = [];
+		const got = await buildFeature(
+			{ ...deps(world), say: (line) => said.push(line) },
+			captured(world, { changed: ['src/ui/**', 'src/**/*.css'] }),
+			'1'
+		);
+
+		expect(got).toMatchObject({ kind: 'pull' });
+		expect(world.serves).toEqual([]);
+		expect(world.capture.requests).toEqual([]);
+		expect(body(world)).not.toContain('## Evidence');
+		const why = 'no file the Feature changes matches capture.changed (src/ui/**, src/**/*.css)';
+		expect(said).toContain(`#1: capture skipped: ${why}`);
+		expect(captures(world)).toMatchObject([
+			{ kind: 'capture', taken: 0, notTaken: 0, skipped: true, why }
+		]);
+	});
+
+	const incomplete = [
+		{ name: 'a Ticket left', make: (world: World) => (world.acts['3'] = 'ask') },
+		{ name: 'a red check', make: (world: World) => (world.checkOk = false) },
+		{
+			name: 'a pause',
+			make: (world: World) =>
+				(world.settle = (req) =>
+					req.kind === 'build' && req.ticket.id === '3'
+						? { kind: 'paused', why: 'the limit', sessionId: 'session-x', costUsd: 0 }
+						: undefined)
+		}
+	];
+	it.each(incomplete)('captures nothing on a Feature with $name', async ({ make }) => {
+		const world = makeWorld();
+		make(world);
+		await buildFeature(deps(world), captured(world), '1');
+
+		expect(world.host.pulls).toHaveLength(1);
+		expect(world.serves).toEqual([]);
+		expect(world.capture.requests).toEqual([]);
+		expect(captures(world)).toEqual([]);
+		expect(body(world)).not.toContain('## Evidence');
+	});
+
+	it('runs no capture and starts no serve of its own for a Workflow without capture', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), captured(world, null, { steps: [critique] }), '1');
+
+		// the one serve is the Steps'
+		expect(world.serves).toHaveLength(1);
+		expect(world.stopped).toBe(1);
+		expect(world.capture.requests).toEqual([]);
+		expect(captures(world)).toEqual([]);
+		expect(body(world)).not.toContain('## Evidence');
+	});
+
+	it('serves for the Steps and again for the capture, after them', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), captured(world, {}, { steps: [critique] }), '1');
+		expect(world.serves).toHaveLength(2);
+		expect(world.stopped).toBe(2);
+		expect(world.capture.requests).toHaveLength(1);
+	});
+
+	it('lists each page and viewport in the draft, after the bug test section and before the Workflow section', async () => {
+		const world = makeWorld();
+		world.tests['3'] = 'src/marks.spec.ts: escapes an ampersand';
+		world.capture.slow.add('/settings');
+		await buildFeature(deps(world), captured(world, {}, { steps: [critique] }), '1');
+
+		const text = body(world);
+		expect(text).toContain(
+			[
+				'- `/`',
+				'  - desktop: `1-desktop.png`',
+				'  - phone: `1-phone.png`',
+				'- `/settings`',
+				'  - desktop: not taken: the page took more than 30 seconds',
+				'  - phone: not taken: the page took more than 30 seconds'
+			].join('\n')
+		);
+		const at = (heading: string) => text.indexOf(heading);
+		expect(at('## Test that shows the bug')).toBeGreaterThan(-1);
+		expect(at('## Evidence')).toBeGreaterThan(at('## Test that shows the bug'));
+		expect(at('## Workflow `ui`')).toBeGreaterThan(at('## Evidence'));
+		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 2, notTaken: 2 }]);
+	});
+
+	it("has a Code host that can attach the screenshots attach those taken, once the Feature's branch is pushed, and shows each under its page", async () => {
+		const world = makeWorld();
+		world.capture.slow.add('/settings');
+		const asked: { folder: string; branch: string; files: readonly string[]; pushes: number }[] =
+			[];
+		world.host.attachEvidence = (folder, branch, files) => {
+			asked.push({ folder, branch, files, pushes: world.host.pushes.length });
+			return Promise.resolve(
+				files.map((file) => ({ file, url: `https://img.example/${basename(file)}?raw=true` }))
+			);
+		};
+		const said: string[] = [];
+		await buildFeature({ ...deps(world), say: (line) => said.push(line) }, captured(world), '1');
+
+		const branch = world.host.pushes[0]?.branch ?? '';
+		expect(asked).toEqual([
+			{
+				folder: tree(),
+				branch,
+				files: [join(evidence(), '1-desktop.png'), join(evidence(), '1-phone.png')],
+				pushes: 1
+			}
+		]);
+		expect(body(world)).toContain(
+			[
+				'- `/`',
+				'  - desktop: ![/ at desktop](https://img.example/1-desktop.png?raw=true)',
+				'  - phone: ![/ at phone](https://img.example/1-phone.png?raw=true)',
+				'- `/settings`',
+				'  - desktop: not taken: the page took more than 30 seconds'
+			].join('\n')
+		);
+		expect(said).toContain('#1: attached 2 of 2 screenshots to the draft');
+	});
+
+	it('asks a Code host that attaches to the pull request itself again once the draft this build opens is open, and embeds its screenshots in the body', async () => {
+		const world = makeWorld();
+		world.capture.slow.add('/settings');
+		const asked: number[] = [];
+		// as Azure Repos: nothing to attach to until the branch has a pull request
+		world.host.attachEvidence = async (_folder, branch, files) => {
+			asked.push(world.host.pulls.length);
+			if ((await world.host.openPull(branch)) === null) return [];
+			return files.map((file) => ({ file, url: `https://img.example/${basename(file)}` }));
+		};
+		const plain = makeWorld();
+		plain.capture.slow.add('/settings');
+		const plainGot = await buildFeature(deps(plain), captured(plain), '1');
+		const said: string[] = [];
+		const got = await buildFeature(
+			{ ...deps(world), say: (line) => said.push(line) },
+			captured(world),
+			'1'
+		);
+
+		expect(asked).toEqual([0, 1]);
+		expect(got).toEqual(plainGot);
+		expect(body(world)).toContain(
+			[
+				'- `/`',
+				'  - desktop: ![/ at desktop](https://img.example/1-desktop.png)',
+				'  - phone: ![/ at phone](https://img.example/1-phone.png)'
+			].join('\n')
+		);
+		expect(body(world)).not.toContain('taken but not attached');
+		expect(said.filter((l) => l.includes('screenshots to the draft'))).toEqual([
+			'#1: attached 2 of 2 screenshots to the draft'
+		]);
+	});
+
+	it('asks the Code host to attach nothing when no screenshot was taken', async () => {
+		const world = makeWorld();
+		world.capture.browserless = true;
+		let asked = 0;
+		world.host.attachEvidence = () => {
+			asked += 1;
+			return Promise.resolve([]);
+		};
+		await buildFeature(deps(world), captured(world), '1');
+		expect(asked).toBe(0);
+		expect(body(world)).toContain(
+			'  - desktop: not taken: no Chrome or Chromium found; set CHROME_PATH'
+		);
+	});
+
+	const unattached = [
+		{
+			name: 'a push that fails',
+			attach: (files: readonly string[]) =>
+				Promise.resolve(
+					files.map((file) => ({
+						file,
+						why: 'git could not push factory-evidence/1-a: ! [remote rejected] (denied)'
+					}))
+				),
+			why: 'git could not push factory-evidence/1-a: ! [remote rejected] (denied)'
+		},
+		{
+			name: 'a Code host that throws',
+			attach: () => Promise.reject(new Error('the upload failed')),
+			why: 'the upload failed'
+		}
+	];
+	it.each(unattached)(
+		"lists the screenshots as taken but not attached, with why, and leaves the build's outcome as it is, with $name",
+		async ({ attach, why }) => {
+			const plain = makeWorld();
+			const plainGot = await buildFeature(deps(plain), captured(plain), '1');
+			const world = makeWorld();
+			world.host.attachEvidence = (_folder, _branch, files) => attach(files);
+			const said: string[] = [];
+			const got = await buildFeature(
+				{ ...deps(world), say: (line) => said.push(line) },
+				captured(world),
+				'1'
+			);
+
+			expect(got).toEqual(plainGot);
+			for (const id of ['1', '2', '3']) {
+				expect(world.tracker.signalsOf(id)).toEqual(plain.tracker.signalsOf(id));
+				expect(world.tracker.said(id)).toEqual(plain.tracker.said(id));
+			}
+			expect(world.host.pulls[0]?.comments).toEqual(plain.host.pulls[0]?.comments);
+			expect(body(world)).toContain(
+				`  - desktop: \`1-desktop.png\`, taken but not attached: ${why}\n  - phone: \`1-phone.png\`, taken but not attached: ${why}`
+			);
+			expect(said).toContain('#1: attached 0 of 4 screenshots to the draft');
+			expect(said).toContain(`#1: not attached: ${why}`);
+		}
+	);
+
+	it("lists every page as not taken, with the serve's tail, when serve fails, and captures nothing", async () => {
+		const world = makeWorld();
+		world.serveOk = false;
+		await buildFeature(deps(world), captured(world), '1');
+
+		expect(world.capture.requests).toEqual([]);
+		expect(world.stopped).toBe(0);
+		const line = '  - desktop: not taken: its serve command failed: port already in use';
+		expect(
+			body(world)
+				.split('\n')
+				.filter((l) => l === line)
+		).toHaveLength(2);
+		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 0, notTaken: 4 }]);
+	});
+
+	it('lists every page as not taken when no browser is found', async () => {
+		const world = makeWorld();
+		world.capture.browserless = true;
+		await buildFeature(deps(world), captured(world), '1');
+
+		expect(body(world)).toContain(
+			'  - phone: not taken: no Chrome or Chromium found; set CHROME_PATH'
+		);
+		expect(world.stopped).toBe(1);
+		expect(captures(world)).toMatchObject([{ kind: 'capture', taken: 0, notTaken: 4 }]);
+	});
+
+	const faults = [
+		{ name: 'no browser', make: (world: World) => (world.capture.browserless = true) },
+		{ name: 'a failing serve', make: (world: World) => (world.serveOk = false) },
+		{ name: 'a page that times out', make: (world: World) => world.capture.slow.add('/') }
+	];
+	it.each(faults)(
+		"leaves the build's Signals, comments and outcome as they are without capture, with $name",
+		async ({ make }) => {
+			const plain = makeWorld();
+			const plainGot = await buildFeature(deps(plain), captured(plain, null), '1');
+			const world = makeWorld();
+			make(world);
+			const got = await buildFeature(deps(world), captured(world), '1');
+
+			expect(got).toEqual(plainGot);
+			for (const id of ['1', '2', '3']) {
+				expect(world.tracker.signalsOf(id)).toEqual(plain.tracker.signalsOf(id));
+				expect(world.tracker.said(id)).toEqual(plain.tracker.said(id));
+			}
+			expect(world.host.pulls[0]?.comments).toEqual(plain.host.pulls[0]?.comments);
+			expect(world.happened).toEqual(plain.happened);
+		}
+	);
 });
 
 describe('the publish mark in the pull request', () => {

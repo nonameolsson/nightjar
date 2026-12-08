@@ -163,6 +163,14 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number().optional(),
 		left: z.array(z.string())
 	}),
+	// the build's capture of the Feature's pages before its Review: the screenshots `taken` and `notTaken`; `skipped`, with `why`, when no file the branch changes matches the Workflow's capture.changed, so nothing was served or taken
+	z.object({
+		kind: z.literal('capture'),
+		taken: z.number(),
+		notTaken: z.number(),
+		skipped: z.boolean().optional(),
+		why: z.string().optional()
+	}),
 	// what the Preflight answered; a null answer is one that gave none, with `why`, and the build went on
 	z.object({
 		kind: z.literal('preflight'),

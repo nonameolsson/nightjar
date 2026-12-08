@@ -93,6 +93,14 @@ export interface ReviewBench {
 	) => Promise<string>;
 }
 
+// What a harness adds for a Code host that has `attachEvidence`.
+export interface EvidenceBench {
+	// what a person who opens `url` gets, as text; null when it shows them nothing
+	readonly open: (url: string) => Promise<string | null>;
+	// a stamp of the worktree `folder` as git sees it: its HEAD, its index and its working tree, which attachEvidence leaves as they were
+	readonly worktree: (folder: string) => Promise<string>;
+}
+
 export interface CodeHostSubject {
 	readonly codeHost: CodeHost;
 	// a branch on the host that pull requests can target
@@ -110,6 +118,8 @@ export interface CodeHostSubject {
 	readonly bench?: FeedbackBench;
 	// needed when the Code host has `postReview`
 	readonly reviews?: ReviewBench;
+	// needed when the Code host has `attachEvidence`
+	readonly evidence?: EvidenceBench;
 	// called after the case, pass or fail
 	readonly close?: () => Promise<void>;
 }
