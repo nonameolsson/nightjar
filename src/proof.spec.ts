@@ -48,7 +48,7 @@ describe('keptTests', () => {
 		expect(
 			keptTests(
 				[
-					{ file: 'src/other.spec.ts', criterion: criteria[0] ?? '' },
+					{ file: 'src/other.spec.ts', criterion: 'one module exports escapeHtml' },
 					{ file: 'src/a.spec.ts', criterion: 'it is fast' }
 				],
 				['src/a.spec.ts'],
@@ -62,8 +62,8 @@ describe('keptTests', () => {
 			keptTests(
 				[
 					{ file: 'src/a.spec.ts', criterion: 'nope' },
-					{ file: 'src/a.spec.ts', criterion: criteria[1] ?? '' },
-					{ file: 'src/a.spec.ts', criterion: criteria[0] ?? '' }
+					{ file: 'src/a.spec.ts', criterion: 'the old copy is gone' },
+					{ file: 'src/a.spec.ts', criterion: 'one module exports escapeHtml' }
 				],
 				['src/a.spec.ts'],
 				criteria
@@ -273,7 +273,11 @@ describe('proofRun', () => {
 		);
 		release();
 		await before;
-		await expect(running).rejects.toThrow('boom');
+		// a fault never stops the build: the file is not run, and the worktree is still put back
+		expect(await running).toEqual({
+			results: [{ ticket: '2', file: 'src/a.spec.ts', verdict: 'not run', reason: NOT_RUN.fault }],
+			commands: []
+		});
 		expect(order).toEqual(['earlier use ends', 'copied', 'put back']);
 	});
 });
@@ -330,8 +334,8 @@ describe('proofSection', () => {
 			{ ticket: '2', file: 'b.spec.ts', verdict: 'not run', reason: NOT_RUN.setup },
 			{ ticket: '3', file: 'c.spec.ts', verdict: 'not proven' }
 		];
-		const section = proofSection(results, ref, titleOf) ?? '';
-		expect(section.startsWith('## Proof\n\n')).toBe(true);
+		const section = proofSection(results, ref, titleOf);
+		expect(section?.startsWith('## Proof\n\n')).toBe(true);
 		expect(section).toContain(
 			[
 				'#2 Share the function',

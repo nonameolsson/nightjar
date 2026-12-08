@@ -2590,8 +2590,9 @@ describe('buildFeature', () => {
 				.all()
 				.filter((e): e is Extract<LogbookEntry, { kind: 'proof' }> => e.kind === 'proof');
 		const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
-		const proofSectionOf = (world: World) =>
-			bodyOf(world).split('## Proof\n\n')[1]?.split('\n## ')[0] ?? '';
+		// undefined when the draft has no Proof section, which every expectation on it then fails on
+		const proofSectionOf = (world: World): string | undefined =>
+			bodyOf(world).split('## Proof\n\n')[1]?.split('\n## ')[0];
 		// #2 adds a support file; #3 adds two unit tests and an end-to-end test
 		const writing = (world: World) => {
 			world.writes = {

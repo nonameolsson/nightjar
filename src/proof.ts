@@ -26,7 +26,8 @@ export const NOT_RUN = {
 	worktree: 'the base worktree could not open',
 	setup: 'setup failed on the base',
 	broken: 'its command could not run on the base',
-	unnamed: 'it failed on the base with no failing test named in it'
+	unnamed: 'it failed on the base with no failing test named in it',
+	fault: 'the Proof run failed on the base'
 } as const;
 
 const matches = (file: string, globs: readonly string[]): boolean =>
@@ -89,8 +90,9 @@ export function withCriteria(
 const quoted = (file: string) => `'${file.replaceAll("'", `'\\''`)}'`;
 
 // An entry's command with its files in place of `{files}`, each quoted and relative to the worktree's root.
+// A function replacement, so a `$&` or `$$` in a file name is copied as it is rather than read as a replacement pattern.
 export const commandFor = (run: string, files: readonly string[]): string =>
-	run.replaceAll(PROOF_FILES, files.map(quoted).join(' '));
+	run.replaceAll(PROOF_FILES, () => files.map(quoted).join(' '));
 
 // The line Vitest prints for a file that did not load, `FAIL x.spec.ts [ x.spec.ts ]` (with a project, `FAIL |unit| x.spec.ts [ x.spec.ts ]`): the gate reads its name as a failing test, but no test in the file failed, so it names the file and proves nothing.
 const LOAD_FAILURE = /^(?:.*\s)?(\S+)\s+\[\s*\1\s*\]$/;
@@ -168,7 +170,7 @@ export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<Proo
 		results: notRun(work.ticket, all, reason),
 		commands: []
 	});
-	return seams.turns.take(async () => {
+	const inTurn = async (): Promise<ProofRunEnd> => {
 		let tree;
 		try {
 			tree = await seams.openBaseWorktree(work.root, work.worktrees, work.commit, work.gitEnv);
@@ -216,6 +218,17 @@ export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<Proo
 			return { results, commands };
 		} finally {
 			await tree.putBack();
+		}
+	};
+	return seams.turns.take(async () => {
+		try {
+			return await inTurn();
+		} catch (fault) {
+			// Proof never stops a build: a fault past the base worktree's opening (a copy, a command, the put back) is said, and its files are not run
+			seams.say(
+				`proof ${short}: the Proof run failed: ${fault instanceof Error ? fault.message : String(fault)}`
+			);
+			return none(NOT_RUN.fault);
 		}
 	});
 }

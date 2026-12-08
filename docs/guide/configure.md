@@ -57,14 +57,11 @@ A test that passes without the change shows nothing. List your test files and ho
 ]
 ```
 
-- `{files}` gets only the files to run, quoted and relative to the repo's root. A `run` without it is refused.
-- `support` lists the helpers a test needs beside it, copied onto the base with the tests.
-- A file that fails on the base is **proven**, one that passes there **not proven**, and one that fails with no failing test named in it **not run**. When a command ran several files, such a file runs again alone first, and that run gives its verdict. The draft's Proof section lists each.
-- A Ticket with a file not proven gets one **Proof round**: its Session is asked to make the test fail on the base, or say why it cannot. The round counts toward the Ticket's money cap, not its fix rounds.
-- With `tests` set, the build Session is asked to name each test file it writes with the acceptance criterion it shows. The Proof section lists the criterion beside the file's verdict.
-- Nightjar reads which tests failed with `gate`. A runner whose output has no Vitest-style `FAIL name` lines needs a `gate.failingTest` that names its failing tests with their file.
+- `{files}` gets only the files to run. A `run` without it is refused.
+- Each file comes out **proven** (it fails on the base), **not proven** (it passes there) or **not run** (it could not be judged). A file not proven gets one Proof round from its Session.
+- A runner whose failing tests the default `gate` does not read needs a `gate.failingTest` that names them with their file.
 
-Proof changes no Signal and no verdict. See [Proof](../../README.md#proof-a-tickets-tests-run-on-the-base).
+Proof changes no Signal and no verdict. The full rules are in [Proof](../../README.md#proof-a-tickets-tests-run-on-the-base).
 
 ### `model` and `effort`: how hard the agent works
 

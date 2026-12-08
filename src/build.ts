@@ -2614,7 +2614,11 @@ class FeatureRun {
 	): Promise<TestShown[]> {
 		const tests = this.setup.tests ?? [];
 		if (named === undefined || tests.length === 0 || this.output.output === 'note') return [];
-		const covered = testsToProve(await this.tree.filesSince(before), tests).flatMap((g) => g.files);
+		// a file the Ticket deleted has nothing to run, so it shows no criterion either: filesSince lists it, read does not find it
+		const changed = await this.tree.filesSince(before);
+		const found = await Promise.all(changed.map((file) => this.tree.read(file)));
+		const present = changed.filter((_, i) => found[i] !== null);
+		const covered = testsToProve(present, tests).flatMap((g) => g.files);
 		return keptTests(named, covered, criteriaOf(ticket.body));
 	}
 
@@ -2652,7 +2656,19 @@ class FeatureRun {
 	): Promise<(ProofRunEnd & { readonly commit: string }) | null> {
 		const tests = this.setup.tests ?? [];
 		if (tests.length === 0 || this.output.output === 'note') return null;
-		const commit = await this.tree.baseCommit();
+		let commit: string;
+		let changed: string[];
+		let featureFiles: string[];
+		try {
+			commit = await this.tree.baseCommit();
+			changed = await this.tree.filesSince(before);
+			featureFiles = await this.tree.branchFiles();
+		} catch (fault) {
+			this.deps.say(
+				`${ticket.id}: the Proof run could not read the branch: ${fault instanceof Error ? fault.message : String(fault)}`
+			);
+			return null;
+		}
 		const ran = await proofRun(
 			{
 				openBaseWorktree: this.deps.openBaseWorktree,
@@ -2664,8 +2680,8 @@ class FeatureRun {
 			{
 				ticket: ticket.id,
 				tests,
-				changed: await this.tree.filesSince(before),
-				featureFiles: await this.tree.branchFiles(),
+				changed,
+				featureFiles,
 				from: this.tree.at.folder,
 				commit,
 				root: this.setup.root,
