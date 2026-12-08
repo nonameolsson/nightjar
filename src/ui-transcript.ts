@@ -19,6 +19,7 @@ import {
 	type SessionPassages,
 	type ToolCall
 } from './passages.js';
+import { markdown, plainText } from './markdown.js';
 import { KIND_TEXT } from './view-text.js';
 
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
@@ -85,10 +86,10 @@ export function callSummary(call: ToolCall, mine: readonly number[]): Html {
 	return html`<span class="tx-n">${call.n}</span><span class="tx-kind">${escape(kindWord(call))}</span><span class="tx-target"${target === '' ? '' : html` title="${target}"`}>${targetHtml(call)}</span>${loopMark(mine)}${cameOut(call)}${spentMark(cost)}`;
 }
 
-// What a Passage's words line says: its number, the words cut to three lines, and what its message spent, which sits on the words as the first block of that message.
+// What a Passage's words line says: its number, the words as plain sentences (no Markdown markers) cut to three lines, and what its message spent, which sits on the words as the first block of that message.
 // The Coding agent may answer in a right-to-left language: its words take their own direction.
 export function wordsSummary(passage: Passage): Html {
-	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(passage.words)}</span>${spentMark(spent(passage))}`;
+	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(plainText(passage.words))}</span>${spentMark(spent(passage))}`;
 }
 
 // One Tool call's line in the timeline.
@@ -217,6 +218,9 @@ function timeline(found: SessionPassages, runs: SessionView['runs']): Html {
 const linesText = (text: string) => count(text.split('\n').length, 'line', 'lines');
 
 const prose = (text: string) => html`<div class="tx-prose" dir="auto">${escape(text)}</div>`;
+// The Coding agent's words, or a Helper's prompt or answer, as the safe Markdown subset the Feature page uses for Tracker text; the words keep their own direction.
+const wordsProse = (text: string) =>
+	html`<div class="tx-prose md" dir="auto">${markdown(text)}</div>`;
 const nothing = html`<p class="empty">Nothing came back.</p>`;
 const section = (name: Html, body: Html) => html`<h3>${name}</h3>${body}`;
 
@@ -283,7 +287,7 @@ function callBody(call: ToolCall): Html {
 		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : html`<pre class="tx-code">${readCode(call.result)}</pre>`)}`;
 	if (call.kind === 'subagent') {
 		const prompt = field(call, 'prompt');
-		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : prose(prompt))}${section(html`Answer`, call.result === '' ? nothing : prose(call.result))}`;
+		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;
 	}
 	return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, result(false))}`;
 }
@@ -324,7 +328,7 @@ function wordsDetail(passage: Passage, selected: boolean, about: About): Html {
 		selected,
 		html`Passage ${passage.n} <small>the Coding agent's words</small>`,
 		cost === '' ? [] : [escape(cost)],
-		html`${copyHtml(wordsText(passage, about))}${thinkingFold(at, passage.thinking)}${prose(passage.words)}`
+		html`${copyHtml(wordsText(passage, about))}${thinkingFold(at, passage.thinking)}${wordsProse(passage.words)}`
 	);
 }
 

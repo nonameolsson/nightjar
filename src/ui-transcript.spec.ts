@@ -423,13 +423,13 @@ describe('transcriptView Passages', () => {
 
 	it('leads each Passage with the Coding agent’s words, then the Tool calls it made before it next spoke', () => {
 		const page = drawn([
-			text('Reading <the> spec'),
+			text('Reading **the** spec'),
 			...call('a', 'Read', { file_path: 'src/a.ts' }),
 			text('Running the specs'),
 			...call('b', 'Bash', { command: 'npm run lint' })
 		]);
 		expect(page).toContain(
-			'<li id="passage-1" class="tx-passage"><p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec</span></a></p><ol class="tx-calls" aria-label="Tool calls of Passage 1"><li id="call-1" class="tx-call" data-kind="read">'
+			'<li id="passage-1" class="tx-passage"><p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading the spec</span></a></p><ol class="tx-calls" aria-label="Tool calls of Passage 1"><li id="call-1" class="tx-call" data-kind="read">'
 		);
 		expect(passageOf(page, 2)).toContain(
 			'<span class="tx-n">2</span><span class="tx-said" dir="auto">Running the specs</span>'
@@ -444,12 +444,81 @@ describe('transcriptView Passages', () => {
 		);
 		expect(detailOf(page, 'passage-1')).not.toContain(' hidden');
 		expect(detailOf(page, 'passage-1')).toContain(
-			'<div class="tx-prose" dir="auto">Reading &#60;the&#62; spec</div>'
+			'<div class="tx-prose md" dir="auto"><p>Reading <strong>the</strong> spec</p></div>'
 		);
+		// Copy as text keeps the raw words, markers and all
 		expect(detailOf(page, 'passage-1')).toContain(
-			'<template data-copy-text>Passage 1 of Session sess-1\nThe Coding agent&#39;s words\n\nReading &#60;the&#62; spec</template>'
+			'<template data-copy-text>Passage 1 of Session sess-1\nThe Coding agent&#39;s words\n\nReading **the** spec</template>'
 		);
 		expect(detailOf(page, 1).startsWith(' aria-labelledby="call-1-h" hidden>')).toBe(true);
+	});
+
+	it('renders the words in the pane as Markdown: a heading, a list, a code span and a web link in a new tab', () => {
+		const page = drawn([
+			text(
+				[
+					'# Plan',
+					'',
+					'- read `src/a.ts`',
+					'- see [the docs](https://example.com/docs)',
+					'',
+					'```ts',
+					'const n = 1; // one',
+					'```'
+				].join('\n')
+			)
+		]);
+		const pane = detailOf(page, 'passage-1');
+		expect(pane).toContain('<h3>Plan</h3>');
+		expect(pane).toContain(
+			'<ul><li>read <code>src/a.ts</code></li><li>see <a class="ext" href="https://example.com/docs" target="_blank" rel="noreferrer noopener">the docs</a></li></ul>'
+		);
+		// a fenced block is highlighted, and its code stays escaped
+		expect(pane).toContain(
+			'<pre><code><span class="tk-keyword">const</span> n = <span class="tk-number">1</span>; <span class="tk-comment">// one</span></code></pre>'
+		);
+		// the pane keeps its own direction for the words
+		expect(pane).toContain('<div class="tx-prose md" dir="auto">');
+	});
+
+	it('never renders raw HTML in the words as markup, and leaves a link of another scheme as text', () => {
+		const page = drawn([
+			text(
+				'Hi <script>alert(1)</script><img src=x onerror=alert(1)> [a](javascript:void0) [b](data:text/html,x)'
+			)
+		]);
+		const pane = detailOf(page, 'passage-1');
+		const words = pane.split('<div class="tx-prose md" dir="auto">')[1]?.split('</div>')[0];
+		expect(words).toBe('<p>Hi  a b</p>');
+		// the raw words are still what Copy as text holds, and only as escaped text
+		expect(pane).not.toContain('<script');
+		expect(pane).toContain('&#60;script&#62;alert(1)&#60;/script&#62;');
+	});
+
+	it('shows the words in the timeline as plain sentences, without Markdown markers', () => {
+		const page = drawn([
+			text(
+				'## Next\n\n- **Read** the `spec` in [the guide](https://example.com/g)\n- [x] done\n\n```\nnpm test\n```'
+			),
+			...call('a', 'Read', { file_path: 'a.ts' })
+		]);
+		expect(page).toContain(
+			'<span class="tx-said" dir="auto">Next\n\nRead the spec in the guide\ndone\n\nnpm test</span>'
+		);
+	});
+
+	it('renders a Helper’s prompt and answer as Markdown too', () => {
+		const page = drawn([
+			...call(
+				'c',
+				'Task',
+				{ description: 'Find it', prompt: 'Where is **the** ledger?' },
+				'- in `src/ledger.ts`'
+			)
+		]);
+		expect(detailOf(page, 1)).toContain(
+			'<h3>Prompt</h3><div class="tx-prose md" dir="auto"><p>Where is <strong>the</strong> ledger?</p></div><h3>Answer</h3><div class="tx-prose md" dir="auto"><ul><li>in <code>src/ledger.ts</code></li></ul></div>'
+		);
 	});
 
 	it('marks each Passage in the gutter: failed where a Tool call failed, over changed where one edited a file, else plain', () => {

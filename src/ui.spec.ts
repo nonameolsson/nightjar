@@ -3935,7 +3935,7 @@ describe('nightjar ui Session page', () => {
 		transcript('sess-1', [
 			assistant(
 				{ type: 'thinking', thinking: 'Which spec?' },
-				{ type: 'text', text: 'Reading <the> spec\nand the module.' }
+				{ type: 'text', text: 'Reading `the` spec\nand the module.' }
 			),
 			assistant({
 				type: 'tool_use',
@@ -3961,7 +3961,7 @@ describe('nightjar ui Session page', () => {
 				type: 'tool_use',
 				id: 'c',
 				name: 'Task',
-				input: { description: 'Find the ledger', prompt: 'Where is <the> ledger?' }
+				input: { description: 'Find the ledger', prompt: 'Where is `the` ledger?' }
 			}),
 			{
 				type: 'user',
@@ -3980,7 +3980,7 @@ describe('nightjar ui Session page', () => {
 			'<li id="call-3"'
 		]);
 		expect(timeline).toContain(
-			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec\nand the module.</span>'
+			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading the spec\nand the module.</span>'
 		);
 		expect(lineOf(page, 1)).toContain(
 			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">x.ts<span class="tx-dir"> src</span></span><span class="tx-came">done</span>'
@@ -4009,7 +4009,7 @@ describe('nightjar ui Session page', () => {
 			'<details class="tx-thinking" data-key="thinking-passage-1"><summary>Thinking <small>1 line</small></summary><div class="tx-prose" dir="auto">Which spec?</div></details>'
 		);
 		expect(words).toContain(
-			'<div class="tx-prose" dir="auto">Reading &#60;the&#62; spec\nand the module.</div>'
+			'<div class="tx-prose md" dir="auto"><p>Reading <code>the</code> spec and the module.</p></div>'
 		);
 		// a result whole, not cut to 2,000 characters (a Read's result is code, so its pre is a tx-code)
 		expect(detailOf(page, 1)).toContain(`<pre class="tx-code">${long}</pre>`);
@@ -4019,7 +4019,7 @@ describe('nightjar ui Session page', () => {
 		expect(detailOf(page, 2)).toContain('failed</span> · 2.4s</p>');
 		// a subagent's prompt and its answer
 		expect(detailOf(page, 3)).toContain(
-			'<h3>Prompt</h3><div class="tx-prose" dir="auto">Where is &#60;the&#62; ledger?</div><h3>Answer</h3><div class="tx-prose" dir="auto">In src/ledger.ts</div>'
+			'<h3>Prompt</h3><div class="tx-prose md" dir="auto"><p>Where is <code>the</code> ledger?</p></div><h3>Answer</h3><div class="tx-prose md" dir="auto"><p>In src/ledger.ts</p></div>'
 		);
 	});
 
