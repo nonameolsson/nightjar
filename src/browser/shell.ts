@@ -63,7 +63,7 @@ document.addEventListener('click', (e) => {
 		const note = document.createElement('p');
 		note.id = 'case-file-copy-note';
 		note.textContent =
-			'The browser would not copy it. Press Ctrl+C (Cmd+C on a Mac) to copy the Case file.';
+			'Your browser blocked copying. The Case file is selected below: press Ctrl+C (Cmd+C on a Mac) to copy it.';
 		const area = document.createElement('textarea');
 		area.readOnly = true;
 		area.value = text;
@@ -71,12 +71,18 @@ document.addEventListener('click', (e) => {
 		const link = document.createElement('a');
 		link.href = url;
 		link.textContent = 'Open case-file.md';
+		link.target = '_blank';
+		link.rel = 'noopener';
 		const close = document.createElement('button');
 		close.type = 'button';
 		close.className = 'copy';
 		close.textContent = 'Close';
 		close.addEventListener('click', () => dialog.close());
 		dialog.addEventListener('close', () => dialog.remove());
+		// a press on the backdrop is a press on the dialog element itself
+		dialog.addEventListener('click', (e) => {
+			if (e.target === dialog) dialog.close();
+		});
 		const row = document.createElement('div');
 		row.append(link, close);
 		dialog.append(title, note, area, row);
@@ -135,7 +141,6 @@ document.addEventListener('click', (e) => {
 			text.then(
 				(value) => {
 					idle();
-					told('Could not copy the Case file');
 					offer(value);
 				},
 				() => {
