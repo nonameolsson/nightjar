@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	realpathSync,
+	rmSync,
 	writeFileSync
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -14,6 +15,9 @@ import { firstLine, run, type Env, type RunOptions } from './git.js';
 
 // A git command Nightjar cannot go on without.
 export class GitFailure extends Error {}
+
+// The file in git's folder for a worktree that holds the note of a Session the usage limit cut off.
+const CUT_NOTE = 'nightjar-cut';
 
 // Names the Ticket a commit built, so a later run on the branch knows what is done.
 export const TICKET_TRAILER = 'Factory-Ticket';
@@ -54,20 +58,32 @@ export const TRAILER_PREFIX = 'Factory-';
 // The notes the Steps of a run share, in the worktree and never committed.
 const NOTES = '.factory/notes';
 
-// Every branch Nightjar builds on starts with it.
+// Every branch Nightjar builds on starts with it, unless factory.json's branchPrefix names another; a branch under it stays Nightjar's after the change (docs/adr/0037).
 export const BRANCH_PREFIX = 'factory/';
+
+// The prefixes whose branches are Nightjar's: the repo's own (`branchPrefix`), and the default's, so the drafts opened before a change are still found.
+export const branchPrefixesOf = (prefix: string | undefined): readonly string[] =>
+	prefix === undefined || prefix === BRANCH_PREFIX ? [BRANCH_PREFIX] : [prefix, BRANCH_PREFIX];
+
+// Whether `branch` is the branch of the Feature `id` titled `title`, under any of `prefixes`.
+export const isFeatureBranch = (
+	branch: string,
+	id: string,
+	title: string,
+	prefixes: readonly string[]
+): boolean => prefixes.some((prefix) => branchFor(id, title, prefix) === branch);
 
 // An item id as a piece of a branch name: whatever a ref may not hold becomes a dash.
 const refPart = (id: string) => id.replace(/[^A-Za-z0-9_-]+/g, '-');
 
-export function branchFor(id: string, title: string): string {
+export function branchFor(id: string, title: string, prefix: string = BRANCH_PREFIX): string {
 	const slug = title
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '')
 		.slice(0, 40)
 		.replace(/-+$/, '');
-	return `${BRANCH_PREFIX}${refPart(id)}${slug ? `-${slug}` : ''}`;
+	return `${prefix}${refPart(id)}${slug ? `-${slug}` : ''}`;
 }
 
 // Out of the checkout, so the one a person works in is never touched; the hash keeps two checkouts of one name apart.
@@ -205,9 +221,17 @@ export function takeBranch(branch: string, ticket: string, k: number): string {
 	return `${branch}-take-${refPart(ticket)}-${String(k)}`;
 }
 
-// The Feature's folder under `worktrees`: its branch name without the prefix.
+// The Feature's folder under `worktrees`: its branch name without the default prefix, as it always was; under another prefix, the whole name with its slashes as dashes, so two prefixes never share a folder.
 export function folderFor(worktrees: string, branch: string): string {
-	return join(worktrees, branch.slice(BRANCH_PREFIX.length));
+	const name = branch.startsWith(BRANCH_PREFIX)
+		? branch.slice(BRANCH_PREFIX.length)
+		: branch.replace(/\//g, '-');
+	return join(worktrees, name);
+}
+
+// An Exploration's throwaway folder under `worktrees`, apart from every Feature's, whose folder starts with its id.
+export function exploreFolder(worktrees: string, id: string): string {
+	return join(worktrees, `explore-${refPart(id)}`);
 }
 
 export type SetupStatus = 'fresh' | 'done' | 'lost' | 'stale';
@@ -238,6 +262,10 @@ export interface Worktree {
 	setupStatus(): Promise<SetupStatus>;
 	// A note that setup ran, with the ignored folders it left and a fingerprint of the files it installs from, which `setupStatus` compares later.
 	markSetUp(): Promise<void>;
+	// The note the build keeps of a Session Claude's usage limit cut off (src/cut.ts), in git's own folder for the worktree; null when there is none. While it is there, the worktree is opened as it stands, so the work the Session left waits for it.
+	cutNote(): Promise<string | null>;
+	// Writes that note, or removes it when `text` is null.
+	writeCutNote(text: string | null): Promise<void>;
 	// where the branch stands now, as an opaque mark `revert` and `discard` go back to
 	head(): Promise<string>;
 	// how many commits the branch holds that its base does not
@@ -323,6 +351,8 @@ export interface Worktree {
 	changed(): Promise<string[]>;
 	// The files the branch changes against its base, in its commits and in the worktree now, sorted.
 	branchFiles(): Promise<string[]>;
+	// The files the branch's commits change or delete that its base already had, sorted: an added file is not one.
+	branchEdits(): Promise<string[]>;
 }
 
 // The trailers of a commit message: the `Key: value` lines of its last paragraph, by key.
@@ -412,6 +442,26 @@ export class GitWorktree implements Worktree {
 			.map((l) => l.slice(0, -1));
 		const marker: SetupMarker = { left, inputs: this.setupInputs() };
 		writeFileSync(await this.setupMarker(), `${JSON.stringify(marker)}\n`);
+	}
+
+	async cutNote(): Promise<string | null> {
+		try {
+			return readFileSync(await this.cutPath(), 'utf8');
+		} catch {
+			return null;
+		}
+	}
+
+	async writeCutNote(text: string | null): Promise<void> {
+		const path = await this.cutPath();
+		if (text === null) rmSync(path, { force: true });
+		else writeFileSync(path, text);
+	}
+
+	// In git's own folder for the worktree, as the setup marker is.
+	private async cutPath(): Promise<string> {
+		const path = (await this.git(['rev-parse', '--git-path', CUT_NOTE])).trim();
+		return resolve(this.at.folder, path);
 	}
 
 	// One hash of each `SETUP_INPUTS` file at the worktree's root, by name and content; a file added or removed changes it too.
@@ -826,6 +876,14 @@ export class GitWorktree implements Worktree {
 		return [...new Set(files)].sort();
 	}
 
+	async branchEdits(): Promise<string[]> {
+		const out = await this.git(
+			['diff', '--name-only', '--no-renames', '--diff-filter=MDT', `${this.at.base}...HEAD`],
+			FILE_LIST
+		);
+		return [...new Set(out.split('\n').filter((l) => l !== ''))].sort();
+	}
+
 	async changed(): Promise<string[]> {
 		const tracked = await this.git(['diff', '--name-only', 'HEAD'], FILE_LIST);
 		const untracked = await this.git(['ls-files', '--others', '--exclude-standard'], FILE_LIST);
@@ -861,7 +919,7 @@ export async function branchPushed(root: string, branch: string, env: Env): Prom
 	return (await inRoot(root, ['merge-base', '--is-ancestor', local, remote], env)).ok;
 }
 
-// Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned.
+// Reuses the worktree a run before left, else the pushed branch; a worktree a stopped run left dirty is cleaned. One that keeps a Session the usage limit cut off (`cutNote`) is left as it stands, the remote branch not taken in either, so the work that Session left waits for it to go on; the next open after it takes the remote in.
 export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBranch, env) => {
 	const must = async (args: readonly string[]) => {
 		const got = await inRoot(root, args, env);
@@ -878,6 +936,7 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	const base = `origin/${baseBranch}`;
 	const folder = folderFor(worktrees, branch);
 	const tree = new GitWorktree({ branch, folder, base }, env);
+	if (existsSync(folder) && (await tree.cutNote()) !== null) return tree;
 	if (existsSync(folder)) {
 		await tree.git(['reset', '-q', '--hard']);
 		await tree.git(['clean', '-q', '-fd']);
@@ -895,6 +954,42 @@ export const openWorktree: OpenWorktree = async (root, worktrees, branch, baseBr
 	// a branch with commits on both sides takes the remote's in by a merge, and one that clashes stays as it is, and its push says so
 	if (!(await tree.toRemote())) await tree.mergeRemote();
 	return tree;
+};
+
+// A worktree at the base branch on no branch of its own, for work whose changes are never kept, such as an Exploration.
+export interface Scratch {
+	readonly folder: string;
+	// the ref it was made at, such as origin/main
+	readonly base: string;
+	// removes the worktree and everything in it; safe to call twice
+	remove(): Promise<void>;
+}
+
+// Makes a Scratch at `folder`, at what origin's `baseBranch` holds now; one a run that died left there is removed first.
+export type OpenScratch = (
+	root: string,
+	folder: string,
+	baseBranch: string,
+	env: Env
+) => Promise<Scratch>;
+
+export const openScratch: OpenScratch = async (root, folder, baseBranch, env) => {
+	const must = async (args: readonly string[]) => {
+		const got = await inRoot(root, args, env);
+		if (got.missing) throw new GitFailure('git is not on the PATH.');
+		if (!got.ok) throw new GitFailure(`git ${args[0] ?? ''} failed: ${firstLine(got.err)}`);
+	};
+	// --force, as what ran in it may have left files git ignores or does not know
+	const remove = async () => {
+		if (existsSync(folder)) await inRoot(root, ['worktree', 'remove', '--force', folder], env);
+		rmSync(folder, { recursive: true, force: true });
+		await inRoot(root, ['worktree', 'prune'], env);
+	};
+	await must(['fetch', '-q', 'origin', baseBranch]);
+	await remove();
+	const base = `origin/${baseBranch}`;
+	await must(['worktree', 'add', '-q', '--detach', folder, base]);
+	return { folder, base, remove };
 };
 
 // The base worktree's folder under the worktrees: a branch's folder never starts with a dot, so no Feature's is the same.

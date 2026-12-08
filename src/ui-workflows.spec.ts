@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ownLogin } from './fakes/login.js';
 import { LIMITS } from './build.js';
 import { STAGE_TEXT } from './build-cost.js';
 import { neverRun, STAGES_IN_TIME } from './build-stages.js';
@@ -17,6 +18,8 @@ import { AUTOMATIC_ROUNDS } from './feedback-round.js';
 import { startUi, type Ui } from './ui.js';
 import { STYLE } from './ui-style.js';
 
+// the machine's own Claude login and its Pause never reach a page
+ownLogin();
 let root: string;
 let ui: Ui | null;
 beforeEach(() => {
@@ -674,9 +677,10 @@ describe('nightjar ui Workflows page', () => {
 		]);
 	});
 
-	it('draws the numbers factory.json sets: the Step’s maxRounds, the Review rounds, the Pull-check fix and the Conflict fix', async () => {
+	it('draws the numbers factory.json sets: the Step’s maxRounds, the Review rounds, the Pull-check fix, the Conflict fix, the Feedback rounds and the check’s fix rounds', async () => {
 		write({
 			...CAPS_LEFT_OUT,
+			limits: { fixRounds: 5, feedbackRounds: 2 },
 			review: { fixRounds: 4 },
 			pullChecks: { enabled: true, fixRounds: 6 },
 			conflicts: { enabled: true, fixRounds: 7 },
@@ -696,6 +700,7 @@ describe('nightjar ui Workflows page', () => {
 			}
 		});
 		const design = await mapOf('design');
+		const CHECK = { label: 'Fix rounds on a red check', text: 'up to 5, within the budget' };
 		expect(capsOf(design, 'Lint')).toEqual([roundsOf('Rounds of this Step', 9), CHECK]);
 		expect(capsOf(design, 'Review rounds')).toEqual([roundsOf('Back to the Review', 4), CHECK]);
 		expect(capsOf(design, 'Conflict fix')).toEqual([roundsOf('Fixes per pull request', 7), CHECK]);
@@ -705,8 +710,8 @@ describe('nightjar ui Workflows page', () => {
 		]);
 		// a Step with no until has no round of its own, only the check's
 		expect(capsOf(design, 'Polish')).toEqual([CHECK]);
-		// the Feedback round's cap is not a setting
-		expect(capsOf(design, 'Feedback round')[0]).toEqual(FEEDBACK(AUTOMATIC_ROUNDS));
+		expect(capsOf(design, 'Feedback round')[0]).toEqual(FEEDBACK(2));
+		expect(design).toContain('a red check gets up to 5 fix rounds, within the box’s budget.');
 	});
 
 	it('draws a cap on a stage that is off as off, with the box', async () => {

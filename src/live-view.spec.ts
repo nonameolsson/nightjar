@@ -16,7 +16,7 @@ const status = (doing: Doing, more: Partial<Status> = {}): Status => ({
 	...more
 });
 
-const building = (more: Partial<Extract<Doing, { kind: 'building' }>> = {}): Doing => ({
+const building = (more: Partial<Building> = {}): Building => ({
 	kind: 'building',
 	feature: '272',
 	title: 'Custom views',
@@ -154,13 +154,13 @@ describe('renderBlock', () => {
 	});
 
 	describe('several builds', () => {
-		const first = building({ feature: '12', title: 'First', session: 'a' }) as Building;
+		const first = building({ feature: '12', title: 'First', session: 'a' });
 		const second = building({
 			feature: '15',
 			title: 'Second',
 			session: 'b',
 			startedAt: iso(9, 25)
-		}) as Building;
+		});
 		const several = (more: Partial<Status> = {}) =>
 			status(first, { run: 'building', builds: [first, second], ...more });
 		const two = (more: Partial<FactoryView> = {}) =>

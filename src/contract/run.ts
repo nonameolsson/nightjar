@@ -13,6 +13,8 @@ import { reviewThreadsContract } from './review-threads.js';
 import { canCreate } from '../tracker.js';
 import { featureWriterContract } from './feature-writer.js';
 import { trackerContract, type TrackerHarness, type TrackerSubject } from './tracker.js';
+import { explorationsContract } from './explorations.js';
+import { referencedContract } from './referenced.js';
 import { shelfContract } from './shelf.js';
 import { statusNoteContract } from './status-note.js';
 import { closeFeatureContract } from './close-feature.js';
@@ -71,6 +73,14 @@ function harnessOf(exports: Record<string, unknown>, name: string): unknown {
 	return found;
 }
 
+// A module's harness is a function a person wrote: nothing short of running it says whether it makes what a harness makes, and saying so is what the suites are for. So its type is taken on trust here, once for each kind, and every suite after takes it as that.
+const trackerHarnessOf = (exports: Record<string, unknown>) =>
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- taken on trust, as above
+	harnessOf(exports, 'trackerHarness') as TrackerHarness | undefined;
+const codeHostHarnessOf = (exports: Record<string, unknown>) =>
+	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- taken on trust, as above
+	harnessOf(exports, 'codeHostHarness') as CodeHostHarness | undefined;
+
 // What the Tracker can do beyond the interface's required methods. A harness that cannot build a Tracker over an empty world has failed every case already, so it is asked nothing more.
 async function optionalSuites(harness: TrackerHarness): Promise<{
 	creates: boolean;
@@ -80,6 +90,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 	counts: boolean;
 	shelves: boolean;
 	notes: boolean;
+	refers: boolean;
+	explores: boolean;
 	closes: boolean;
 }> {
 	let subject: TrackerSubject;
@@ -94,6 +106,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			counts: false,
 			shelves: false,
 			notes: false,
+			refers: false,
+			explores: false,
 			closes: false
 		};
 	}
@@ -106,6 +120,8 @@ async function optionalSuites(harness: TrackerHarness): Promise<{
 			counts: typeof subject.tracker.ticketCounts === 'function',
 			shelves: typeof subject.tracker.shelf === 'function',
 			notes: typeof subject.tracker.statusNote === 'function',
+			refers: typeof subject.tracker.referenced === 'function',
+			explores: typeof subject.tracker.explorations === 'function',
 			closes: typeof subject.tracker.closeFeature === 'function'
 		};
 	} finally {
@@ -152,78 +168,74 @@ async function hasFeedback(
 	}
 }
 
-// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, and the commit checks suite when it has commitChecks.
+// The creation suite runs too when the Tracker makes Features, the waitingOn suite when it has waitingOn, the sources suite when it has featuresFrom, the assign suite when it has assign, the ticket counts suite when it has ticketCounts, the shelf suite when it has shelf, the Status note suite when it has statusNote, the referenced suite when it has referenced, the explorations suite when it has explorations, the close Feature suite when it has closeFeature, the Nightjar drafts suite when the Code host has nightjarDrafts, the feedback suite when it has feedback and reply, the open pull requests suite when it has openPulls, the publish suite when it has publish, the pull state suite when it has pullState, the Review threads suite when it has postReview, and the commit checks suite when it has commitChecks.
 export async function runContract(exports: Record<string, unknown>): Promise<Report> {
-	const tracker = harnessOf(exports, 'trackerHarness');
-	const codeHost = harnessOf(exports, 'codeHostHarness');
+	const tracker = trackerHarnessOf(exports);
+	const codeHost = codeHostHarnessOf(exports);
 	if (tracker === undefined && codeHost === undefined) {
 		throw new ContractRefusal('exports neither trackerHarness nor codeHostHarness');
 	}
 	const suites: SuiteResult[] = [];
 	if (tracker !== undefined) {
-		suites.push(await runSuite('Tracker', trackerContract, tracker as never));
-		const has = await optionalSuites(tracker as TrackerHarness);
+		suites.push(await runSuite('Tracker', trackerContract, tracker));
+		const has = await optionalSuites(tracker);
 		if (has.creates) {
-			suites.push(await runSuite('Tracker creation', featureWriterContract, tracker as never));
+			suites.push(await runSuite('Tracker creation', featureWriterContract, tracker));
 		}
 		if (has.waitsOn) {
-			suites.push(await runSuite('Tracker waiting on', waitingOnContract, tracker as never));
+			suites.push(await runSuite('Tracker waiting on', waitingOnContract, tracker));
 		}
 		if (has.finds) {
-			suites.push(await runSuite('Tracker sources', sourcesContract, tracker as never));
+			suites.push(await runSuite('Tracker sources', sourcesContract, tracker));
 		}
 		if (has.assigns) {
-			suites.push(await runSuite('Tracker assign', assignContract, tracker as never));
+			suites.push(await runSuite('Tracker assign', assignContract, tracker));
 		}
 		if (has.counts) {
-			suites.push(await runSuite('Tracker ticket counts', ticketCountsContract, tracker as never));
+			suites.push(await runSuite('Tracker ticket counts', ticketCountsContract, tracker));
 		}
 		if (has.shelves) {
-			suites.push(await runSuite('Tracker shelf', shelfContract, tracker as never));
+			suites.push(await runSuite('Tracker shelf', shelfContract, tracker));
 		}
 		if (has.notes) {
-			suites.push(await runSuite('Tracker Status note', statusNoteContract, tracker as never));
+			suites.push(await runSuite('Tracker Status note', statusNoteContract, tracker));
+		}
+		if (has.refers) {
+			suites.push(await runSuite('Tracker referenced', referencedContract, tracker));
+		}
+		if (has.explores) {
+			suites.push(await runSuite('Tracker explorations', explorationsContract, tracker));
 		}
 		if (has.closes) {
-			suites.push(await runSuite('Tracker close Feature', closeFeatureContract, tracker as never));
+			suites.push(await runSuite('Tracker close Feature', closeFeatureContract, tracker));
 		}
 	}
 	if (codeHost !== undefined) {
-		suites.push(await runSuite('Code host', codeHostContract, codeHost as never));
-		if (await hasMethod(codeHost as CodeHostHarness, 'nightjarDrafts')) {
-			suites.push(
-				await runSuite('Code host Nightjar drafts', nightjarDraftsContract, codeHost as never)
-			);
+		suites.push(await runSuite('Code host', codeHostContract, codeHost));
+		if (await hasMethod(codeHost, 'nightjarDrafts')) {
+			suites.push(await runSuite('Code host Nightjar drafts', nightjarDraftsContract, codeHost));
 		}
-		const has = await hasFeedback(codeHost as CodeHostHarness);
+		const has = await hasFeedback(codeHost);
 		if (has.feedback) {
-			suites.push(await runSuite('Code host feedback', feedbackContract, codeHost as never));
+			suites.push(await runSuite('Code host feedback', feedbackContract, codeHost));
 		}
 		if (has.openPulls) {
-			suites.push(
-				await runSuite('Code host open pull requests', openPullsContract, codeHost as never)
-			);
+			suites.push(await runSuite('Code host open pull requests', openPullsContract, codeHost));
 		}
-		if (await hasMethod(codeHost as CodeHostHarness, 'publish')) {
-			suites.push(await runSuite('Code host publish', publishContract, codeHost as never));
+		if (await hasMethod(codeHost, 'publish')) {
+			suites.push(await runSuite('Code host publish', publishContract, codeHost));
 		}
-		if (await hasMethod(codeHost as CodeHostHarness, 'botPulls')) {
-			suites.push(
-				await runSuite('Code host bot pull requests', botPullsContract, codeHost as never)
-			);
+		if (await hasMethod(codeHost, 'botPulls')) {
+			suites.push(await runSuite('Code host bot pull requests', botPullsContract, codeHost));
 		}
-		if (await hasMethod(codeHost as CodeHostHarness, 'pullState')) {
-			suites.push(await runSuite('Code host pull state', pullStateContract, codeHost as never));
+		if (await hasMethod(codeHost, 'pullState')) {
+			suites.push(await runSuite('Code host pull state', pullStateContract, codeHost));
 		}
-		if (await hasMethod(codeHost as CodeHostHarness, 'postReview')) {
-			suites.push(
-				await runSuite('Code host Review threads', reviewThreadsContract, codeHost as never)
-			);
+		if (await hasMethod(codeHost, 'postReview')) {
+			suites.push(await runSuite('Code host Review threads', reviewThreadsContract, codeHost));
 		}
-		if (await hasMethod(codeHost as CodeHostHarness, 'commitChecks')) {
-			suites.push(
-				await runSuite('Code host commit checks', commitChecksContract, codeHost as never)
-			);
+		if (await hasMethod(codeHost, 'commitChecks')) {
+			suites.push(await runSuite('Code host commit checks', commitChecksContract, codeHost));
 		}
 	}
 	const all = suites.flatMap((s) => s.results);

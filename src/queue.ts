@@ -7,6 +7,7 @@ import {
 	handedOver,
 	letGo,
 	noteTickets,
+	pauseDetail,
 	payOwedWrites,
 	payRateLimit,
 	rateLimitPause,
@@ -18,15 +19,25 @@ import {
 	type RevisitedDraft
 } from './build.js';
 import { RateLimit } from './rate-limit.js';
-import type { ChangeRequest, CodeHost, NightjarDraft, OpenPull } from './code-host.js';
+import {
+	nightjarPulls,
+	type ChangeRequest,
+	type CodeHost,
+	type NightjarDraft,
+	type OpenPull
+} from './code-host.js';
+import type { ExploreEnd } from './explore.js';
 import { AUTOMATIC_ROUNDS, feedbackHistory, newRequest } from './feedback-round.js';
 import { BuildFault, faultAsk, passingFault, revisitFix } from './fault.js';
 import { FOOTER } from './footer.js';
+import { noResetWaitMs, pauseWords } from './limit.js';
+import { loginPauseData, loginPauseOf, type LoginPause, type LoginPauses } from './login-pause.js';
 import { faultStep, feedbackLimitStep, strandedStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
 import { markPublished, readyToPublish } from './publish.js';
+import { noChecksWaitMs, publishOn, type Config } from './config.js';
 import {
 	manyRepos,
 	otherRepo,
@@ -40,7 +51,7 @@ import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } f
 import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
-import { BRANCH_PREFIX, branchFor, builtOn } from './worktree.js';
+import { BRANCH_PREFIX, builtOn, isFeatureBranch } from './worktree.js';
 import {
 	waitingTickets,
 	type Named,
@@ -48,7 +59,7 @@ import {
 	type TicketCounts,
 	type WaitingItem
 } from './status.js';
-import { statusNoteOf, type ItemId, type Tracker } from './tracker.js';
+import { statusNoteOf, type ItemId, type Tracker, type WaitingExploration } from './tracker.js';
 import { why } from './say.js';
 import type { Newer } from './stale.js';
 import type { PortLease } from './ports.js';
@@ -56,10 +67,16 @@ import type { PortLease } from './ports.js';
 import { DEFAULT_POLL_SECONDS } from './person-config.js';
 
 export const POLL_MS = DEFAULT_POLL_SECONDS * 1000;
-// how long --watch waits after a pause (the daily limit, the plan's usage limit) before it looks again
+// how long --watch waits after a pause that gave no reset time before it looks again; the daily limit's and a usage limit that said when it resets wait until then
 export const PAUSE_MS = 30 * 60_000;
 // how long the first Rate limit with no reset time of its own pauses the run; each such one after it doubles, up to PAUSE_MS
 export const BACKOFF_MS = 60_000;
+
+// The person's own pause and backoff (config.json's pauseMinutes and backoffSeconds), else PAUSE_MS and BACKOFF_MS.
+export const pauseMsOf = (person: { readonly pauseMinutes?: number }): number =>
+	person.pauseMinutes === undefined ? PAUSE_MS : person.pauseMinutes * 60_000;
+export const backoffMsOf = (person: { readonly backoffSeconds?: number }): number =>
+	person.backoffSeconds === undefined ? BACKOFF_MS : person.backoffSeconds * 1000;
 
 // 09:05, the hour and minute on this machine's clock, as a person at its terminal reads the time
 const clock = (at: Date) =>
@@ -120,6 +137,11 @@ export interface QueueDeps {
 	readonly signal?: AbortSignal;
 	// how long --watch waits when idle; POLL_MS when left out
 	readonly pollMs?: number;
+	// how long a pause with no reset time lasts, and the first Rate limit backoff (config.json's pauseMinutes and backoffSeconds); PAUSE_MS and BACKOFF_MS when left out
+	readonly pauseMs?: number;
+	readonly backoffMs?: number;
+	// the prefixes of Nightjar's branches (branchPrefixesOf), which a Feature's pull request may be on; `factory/` alone when left out
+	readonly branchPrefixes?: readonly string[];
 	// how many Slots the run holds (--parallel, else config.json's parallel); 1 when left out
 	readonly slots?: number;
 	// --watch only: newer Nightjar code than the one running, checked while idle
@@ -134,6 +156,10 @@ export interface QueueDeps {
 	readonly feedback?: FeedbackPass;
 	// Publish (docs/adr/0006), when factory.json sets `publish` and the Code host can publish and list Nightjar's drafts; --watch only
 	readonly publish?: PublishPass;
+	// the Claude login's Pause (docs/adr/0019), shared by every run on the login: a Pause on a limit that is the login's is stored here when a Session reaches it, and a run that finds one still ahead takes no work until it passes
+	readonly login?: LoginPauses;
+	// --watch only: one Exploration of the issue `id` (docs/adr/0033), on the block of ports its Slot claimed; left out, --watch takes none. The issues to explore come from the Tracker's `explorations`, so a Tracker without it has none.
+	readonly explore?: (id: ItemId, say: Say, portEnv?: PortEnv) => Promise<ExploreEnd>;
 	// whether a process runs, which tells a run still going from one that ended without an outcome; `pidAlive` when left out
 	readonly alive?: (pid: number) => boolean;
 	// this run's own process id, which a Logbook start naming it cannot be a live run of: an earlier run's pid came round again; left out, no pid is taken for this run's
@@ -144,6 +170,49 @@ export interface QueueDeps {
 	readonly branchPushed?: (branch: string) => Promise<boolean>;
 }
 
+// A Pause the login's store holds, as the run takes it on: its words, its limit and the reset it gave.
+function pauseOfLogin(stored: LoginPause, now: Date): Pause {
+	return {
+		why: pauseWords(loginPauseData(stored), now),
+		...(stored.reset === null ? {} : { resetsAt: Date.parse(stored.reset) / 1000 }),
+		limit: {
+			limit: stored.limit,
+			window: stored.window,
+			fill: stored.fill,
+			...(stored.reserve === undefined ? {} : { reserve: stored.reserve }),
+			...(stored.overageUsedUp === true ? { overageUsedUp: true } : {})
+		}
+	};
+}
+
+// Stores a Pause that belongs to the Claude login, so every run and page on it sees it; a Pause on the daily limit, or on no limit, is the repo's or the run's and stays out. A store that fails is said and the run goes on.
+export function rememberPause(
+	login: LoginPauses | undefined,
+	paused: Pause,
+	now: Date,
+	say: Say,
+	pauseMs: number = PAUSE_MS
+): void {
+	if (login === undefined) return;
+	const stored = loginPauseOf(paused, now, pauseMs);
+	if (stored === null) return;
+	try {
+		login.write(stored, now);
+	} catch (error) {
+		say(`could not store the pause for the Claude login's other runs: ${why(error)}`);
+	}
+}
+
+// What a run says and does on starting, or on looking for work, when the login holds a Pause still ahead: its words, the Pause itself, and how long it waits. Null when the login holds none.
+export function loginHold(
+	login: LoginPauses | undefined,
+	now: Date
+): { readonly pause: Pause; readonly waitMs: number } | null {
+	const stored = login?.read(now) ?? null;
+	if (stored === null) return null;
+	return { pause: pauseOfLogin(stored, now), waitMs: Date.parse(stored.until) - now.getTime() };
+}
+
 export interface PublishPass {
 	// the Code host's open drafts on Nightjar's branches
 	readonly drafts: () => Promise<NightjarDraft[]>;
@@ -151,19 +220,22 @@ export interface PublishPass {
 	readonly publish: (draft: NightjarDraft) => Promise<void>;
 	// with the Conflict fix on, a draft the Code host says conflicts waits for it
 	readonly conflicts?: boolean;
+	// how long a draft's head commit with no Pull checks waits before it counts as green; NO_CHECKS_WAIT_MS when left out
+	readonly noChecksMs?: number;
 }
 
 // The pass, or null when factory.json leaves `publish` off or the Code host cannot publish or list Nightjar's drafts; `conflicts` is factory.json's conflicts block.
 export function publishPass(
-	publish: boolean | undefined,
+	publish: Config['publish'],
 	codeHost: CodeHost,
 	conflicts?: { readonly enabled?: boolean | undefined }
 ): PublishPass | null {
 	const list = codeHost.nightjarDrafts?.bind(codeHost);
 	const take = codeHost.publish?.bind(codeHost);
-	if (publish !== true || list === undefined || take === undefined) return null;
+	if (!publishOn(publish) || list === undefined || take === undefined) return null;
 	return {
 		conflicts: conflicts?.enabled === true,
+		noChecksMs: noChecksWaitMs(publish),
 		// only Publish reads the commits, to see that no person pushed
 		drafts: () => list({ commits: true }),
 		publish: async (draft) => {
@@ -184,6 +256,8 @@ export interface FeedbackPass {
 		say: Say,
 		portEnv?: PortEnv
 	) => Promise<FeatureOutcome>;
+	// how many automatic Feedback rounds `open` may get, from its repo's factory.json (limits.feedbackRounds); AUTOMATIC_ROUNDS when left out
+	readonly rounds?: (open: OpenPull) => number;
 }
 
 // Nightjar's open pull requests, or null when the Code host cannot list them or cannot answer their feedback.
@@ -192,16 +266,17 @@ function openPullsOf(codeHost: CodeHost): FeedbackPass['pulls'] | null {
 	if (list === undefined || codeHost.feedback === undefined || codeHost.reply === undefined) {
 		return null;
 	}
-	return () => list(BRANCH_PREFIX);
+	return () => nightjarPulls({ branchPrefixes: codeHost.branchPrefixes, openPulls: list });
 }
 
 // The pass, or null when the Code host cannot list Nightjar's open pull requests or answer their feedback.
 export function feedbackPass(
 	codeHost: CodeHost,
-	answer: FeedbackPass['answer']
+	answer: FeedbackPass['answer'],
+	rounds: number = AUTOMATIC_ROUNDS
 ): FeedbackPass | null {
 	const pulls = openPullsOf(codeHost);
-	return pulls === null ? null : { pulls, answer };
+	return pulls === null ? null : { pulls, answer, rounds: () => rounds };
 }
 
 // A revisit pass: the Code host's open drafts on Nightjar's branches, and one fix of a draft it takes.
@@ -241,10 +316,16 @@ export const conflictsPass = (
 	fix: ConflictsPass['fix']
 ): ConflictsPass | null => draftsPass(conflicts, codeHost, fix);
 
+// What a pass holds a draft to beyond the four conditions: its Conflict fix setting and its wait for Pull checks.
+export const readinessOf = (pass: Pick<PublishPass, 'conflicts' | 'noChecksMs'>) => ({
+	conflicts: pass.conflicts === true,
+	...(pass.noChecksMs === undefined ? {} : { noChecksMs: pass.noChecksMs })
+});
+
 // The drafts the pass would publish, oldest first.
 const readyDrafts = (pass: PublishPass, drafts: readonly NightjarDraft[], now: Date) =>
 	drafts
-		.filter((d) => readyToPublish(d, now, { conflicts: pass.conflicts === true }))
+		.filter((d) => readyToPublish(d, now, readinessOf(pass)))
 		.sort((a, b) => a.pull.id - b.pull.id);
 
 // One draft Publish takes out of draft, the oldest that meets its four conditions, or null when none does. A pull request whose publishing failed is not tried again in this run.
@@ -603,20 +684,28 @@ interface Backoff {
 
 // Waits out one pause: until the limit's reset time when it gave one still ahead, else PAUSE_MS. A Rate limit that gave no reset time, or one already past, backs off instead, for `backoff.ms`. A Rate limit's pause says so, as no build said it. Answers when the pause ends, as an ISO date.
 async function waitOutPause(
-	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal'>,
-	{ why: reason, resetsAt, rateLimit }: Pause,
-	backoff: Backoff
+	deps: Pick<QueueDeps, 'now' | 'status' | 'say' | 'sleep' | 'signal' | 'pauseMs'>,
+	paused: Pause,
+	backoff: Backoff,
+	waitMs?: number
 ): Promise<string> {
+	const { why: reason, resetsAt, rateLimit } = paused;
 	const now = deps.now().getTime();
 	const reset = resetsAt === undefined ? 0 : resetsAt * 1000 - now;
-	let ms = reset > 0 ? reset : PAUSE_MS;
+	const most = deps.pauseMs ?? PAUSE_MS;
+	let ms = waitMs ?? (reset > 0 ? reset : noResetWaitMs(paused.limit, most));
 	// a reset already behind the clock means the quota is likely back: back off, so a stale reset or a skewed clock cannot loop
 	if (rateLimit === true && (resetsAt === undefined || reset <= 0)) {
-		ms = Math.min(backoff.ms, PAUSE_MS);
-		backoff.ms = Math.min(backoff.ms * 2, PAUSE_MS);
+		ms = Math.min(backoff.ms, most);
+		backoff.ms = Math.min(backoff.ms * 2, most);
 	}
 	const until = new Date(now + ms);
-	deps.status.doing({ kind: 'paused', why: reason, until: until.toISOString() });
+	deps.status.doing({
+		kind: 'paused',
+		why: reason,
+		until: until.toISOString(),
+		...pauseDetail(paused)
+	});
 	if (rateLimit === true) deps.say(`paused until ${clock(until)}: ${reason}`);
 	await deps.sleep(ms, deps.signal);
 	return until.toISOString();
@@ -654,7 +743,7 @@ async function payLogged(
 
 // `nightjar <id>`: the Rate limit that stopped the build is waited out, then what its pause owes the Feature is written, so it is left with the Go and not with working, which only a person could clear. A Rate limit on those writes is waited out in turn. A person's stop ends the wait, and writes nothing.
 async function waitOutRateLimit(deps: QueueDeps, feature: ItemId, owing: Owing): Promise<void> {
-	const backoff = { ms: BACKOFF_MS };
+	const backoff = { ms: deps.backoffMs ?? BACKOFF_MS };
 	let paused: Pause = owing.pause;
 	for (;;) {
 		const until = await waitOutPause(deps, paused, backoff);
@@ -857,13 +946,16 @@ interface AskedFeature {
 	readonly signals: readonly Signal[];
 	// the Feedback rounds a request for changes started on the pull request, counted from its branch's trailers
 	readonly rounds: number;
+	// the most it may get, from its repo's factory.json
+	readonly limit: number;
 }
 
 // The Features a trusted request for changes may start a Feedback round on, oldest pull request first: each assigned to the person, with no Go, not being worked on and not waiting on needs info, and on the branch its title names.
 async function askedFeatures(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'feedback' | 'branchPrefixes'>,
 	pulls: readonly OpenPull[]
 ): Promise<AskedFeature[]> {
+	const limitOf = deps.feedback?.rounds ?? (() => AUTOMATIC_ROUNDS);
 	const found: AskedFeature[] = [];
 	for (const open of [...pulls].sort((a, b) => a.pull.id - b.pull.id)) {
 		const request = newRequest(open);
@@ -876,9 +968,10 @@ async function askedFeatures(
 			if (signals.some((s) => s === 'go' || s === 'working' || s === 'needsInfo')) continue;
 			const { title } = await deps.tracker.feature(id);
 			// the build works on the branch the title names, so a pull request on another is not the one it would answer
-			if (branchFor(id, title) !== open.branch) continue;
+			if (!isFeatureBranch(open.branch, id, title, deps.branchPrefixes ?? [BRANCH_PREFIX]))
+				continue;
 			const rounds = feedbackHistory(open.commits).automatic;
-			found.push({ feature: { id, title }, open, request, signals, rounds });
+			found.push({ feature: { id, title }, open, request, signals, rounds, limit: limitOf(open) });
 		} catch (fault) {
 			if (fault instanceof RateLimit) throw fault;
 			deps.say(`could not read #${id} of ${open.pull.url}: ${why(fault)}`);
@@ -887,11 +980,12 @@ async function askedFeatures(
 	return found;
 }
 
-const atLimit = (a: AskedFeature) => a.rounds >= AUTOMATIC_ROUNDS;
+const atLimit = (a: AskedFeature) => a.rounds >= a.limit;
 
 const askedKey = (a: AskedFeature) => `${String(a.open.pull.id)} ${a.request.id}`;
 
-const limitWhy = `its pull request has had its ${String(AUTOMATIC_ROUNDS)} automatic Feedback rounds`;
+const limitWhy = (a: AskedFeature) =>
+	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
 // A request for changes past the limit starts no round: the Feature gets needs a person and a comment saying why, once; a Feature that carries needs a person already is left alone.
 async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
@@ -899,7 +993,8 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	const { author } = a.request;
 	const { url } = a.open.pull;
 	if (a.signals.includes('human')) return;
-	deps.say(`#${id}: ${author} asked for changes on ${url}, and ${limitWhy}; handed to a person`);
+	const because = limitWhy(a);
+	deps.say(`#${id}: ${author} asked for changes on ${url}, and ${because}; handed to a person`);
 	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
 	try {
 		await deps.tracker.addSignal(id, 'human');
@@ -908,7 +1003,7 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 		await askAPerson(deps, feature, {
 			ask: {
 				sentence: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-				cause: `${limitWhy.charAt(0).toUpperCase()}${limitWhy.slice(1)}, and only a Go starts another.`,
+				cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
 				pull: { url },
 				next
 			},
@@ -950,6 +1045,27 @@ async function findAsked(
 	return null;
 }
 
+// The oldest issue waiting to be explored that no Slot holds and no earlier Exploration of this run ended without a write-up on, or null when none waits. An issue that left the list is explored afresh when it comes back, as when a person adds the explore Signal again. A fault is said, and the Queue goes on.
+async function findExploration(
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
+	failed: Set<ItemId>,
+	busy: ReadonlySet<ItemId>
+): Promise<WaitingExploration | null> {
+	const list = deps.tracker.explorations?.bind(deps.tracker);
+	if (list === undefined) return null;
+	let found: WaitingExploration[];
+	try {
+		found = await list(deps.person);
+	} catch (fault) {
+		deps.say(`could not read what waits to be explored: ${why(fault)}`);
+		return null;
+	}
+	for (const id of [...failed]) {
+		if (!found.some((f) => f.id === id)) failed.delete(id);
+	}
+	return found.find((f) => !busy.has(f.id) && !failed.has(f.id)) ?? null;
+}
+
 const none = (deps: Pick<QueueDeps, 'person'>) =>
 	`no Feature with the Go is assigned to ${deps.person}`;
 
@@ -969,19 +1085,24 @@ interface Ended {
 	// the pause is a revisit fix's: the Feature was given no Go, so the run owes it only the working Signal off
 	readonly revisit?: true;
 	readonly built?: { readonly feature: Named; readonly outcome: FeatureOutcome | null };
+	// an Exploration ended it: a pause is no comment on a Feature that holds the Go
+	readonly explored?: true;
 }
 
-// A piece of work a free Slot takes: the Feature it holds the Slot for, and the work, which runs on the block of ports its Slot claimed. `untake` puts the work back, for a Slot that could not claim a block.
+// A piece of work a free Slot takes: the Feature (or, for an Exploration, the issue) it holds the Slot for, and the work, which runs on the block of ports its Slot claimed. `untake` puts the work back, for a Slot that could not claim a block.
 interface Work {
 	readonly feature: ItemId;
 	readonly run: (say: Say, portEnv?: PortEnv) => Promise<Ended>;
 	readonly untake?: () => void;
 }
 
-const pauseOf = ({ why, resetsAt, rateLimit }: Pause): Pause => ({
+const pauseOf = ({ why, resetsAt, limit, work, rateLimit, signedOut }: Pause): Pause => ({
 	why,
 	...(resetsAt === undefined ? {} : { resetsAt }),
-	...(rateLimit === true ? { rateLimit } : {})
+	...(limit === undefined ? {} : { limit }),
+	...(work === undefined ? {} : { work }),
+	...(rateLimit === true ? { rateLimit } : {}),
+	...(signedOut === true ? { signedOut } : {})
 });
 
 // A Feature that ended on a pause asks it of the run, even when its pull request was opened first.
@@ -1023,7 +1144,7 @@ const revisitEnd = (got: PullFixOutcome | ConflictFixOutcome): Ended =>
 					: {})
 			};
 
-// Up to `slots` pieces of work at once, one per Slot and a Feature in one Slot at most. A free Slot takes, in order, the oldest conflicting draft (--watch only), the oldest red draft, the oldest Feature assigned to the person with the Go, then a Feedback round; it looks on each tick and whenever another Slot frees up. --once takes up to `slots` and returns when they end; 130 once stopped.
+// Up to `slots` pieces of work at once, one per Slot and a Feature in one Slot at most. A free Slot takes, in order, the oldest conflicting draft (--watch only), the oldest red draft, the oldest Exploration (--watch only), the oldest Feature assigned to the person with the Go, then a Feedback round; it looks on each tick and whenever another Slot frees up. --once takes up to `slots` and returns when they end; 130 once stopped.
 export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 	const stop = deps.signal;
 	const slots = Math.max(1, deps.slots ?? 1);
@@ -1061,15 +1182,17 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 	// how long the next Rate limit with no reset time pauses for, doubling on each such pause this run
-	const backoff = { ms: BACKOFF_MS };
-	// Every Slot waits out one pause together, as `waitOutPause` has it.
-	const pause = (paused: Pause) => waitOutPause(deps, paused, backoff);
+	const backoff = { ms: deps.backoffMs ?? BACKOFF_MS };
+	// Every Slot waits out one pause together, as `waitOutPause` has it: until the limit's reset time when it gave one still ahead (the daily limit's is the next local midnight), else PAUSE_MS. A Pause the login's store gave waits until the store forgets it (`waitMs`), which is the reset or a look later.
+	const pause = (paused: Pause, waitMs?: number) => waitOutPause(deps, paused, backoff, waitMs);
 	// the drafts the revisit passes took this run, at their head commit then; a draft a Conflict fix took is not fixed for its Pull checks at that same commit
 	const tried = new Set<string>();
 	// the pull requests a request for changes started a round on this run, by that request
 	const asked = new Set<string>();
 	// the pull requests Publish failed on this run
 	const unpublished = new Set<number>();
+	// the issues an Exploration of this run ended on without a write-up, so they are not explored again and again while they carry the explore Signal
+	const unexplored = new Set<ItemId>();
 	// the Features of other repos this run said it skips, with why, so a tick does not say it again
 	const skipped = new Set<string>();
 	// the Features in a Slot, each with a promise that settles once its work ended and was told
@@ -1113,14 +1236,49 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				// each ready draft, oldest first
 			}
 		}
+		// --watch only: an Exploration comes before any Feature, the oldest first
+		const explore = deps.explore;
+		const exploring =
+			once || explore === undefined ? null : await findExploration(deps, unexplored, busy);
 		const features = inRepo(deps, await deps.tracker.assignedFeatures(deps.person), skipped).filter(
 			(f) => !busy.has(f.id)
 		);
-		const next = features[0];
+		const next = exploring === null ? features[0] : undefined;
 		// the Feature about to build is current, so it is not in the Queue; nothing refreshes it mid-build
-		queued = features.slice(1).map(named);
+		queued = (exploring === null ? features.slice(1) : features).map(named);
 		await waiting.read(queued);
 		waiting.tell(queued);
+		if (exploring !== null && explore !== undefined) {
+			const { id } = exploring;
+			return {
+				feature: id,
+				run: async (say, portEnv) => {
+					let end: ExploreEnd;
+					try {
+						end = await explore(id, say, portEnv);
+					} catch (fault) {
+						// the issue keeps whatever Signals it holds, as the command leaves them; this run does not take it again, and goes on
+						say(`#${id}: the Exploration stopped on a fault: ${why(fault)}`);
+						unexplored.add(id);
+						return { code: 1, explored: true };
+					}
+					// only a day's pause is tried again: the other ends took the issue off the list or refused it
+					if (end.paused === undefined && end.code !== 0) unexplored.add(id);
+					return {
+						code: end.code,
+						explored: true,
+						...(end.paused === undefined
+							? {}
+							: {
+									paused: {
+										why: end.paused,
+										...(end.resetsAt === undefined ? {} : { resetsAt: end.resetsAt })
+									}
+								})
+					};
+				}
+			};
+		}
 		if (next !== undefined) {
 			const feature = named(next);
 			return {
@@ -1148,10 +1306,15 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		};
 	};
 
-	// what the Slots' work changes as it ends: the pause under way, in which no Slot takes work, and a fault the run ends on once its Slots are empty
-	const run: { pausing: Promise<void> | null; fault: { readonly error: unknown } | null } = {
+	// what the Slots' work changes as it ends: the pause under way, in which no Slot takes work, a fault the run ends on once its Slots are empty, and why --watch ends once they are, on a pause no wait mends
+	const run: {
+		pausing: Promise<void> | null;
+		fault: { readonly error: unknown } | null;
+		ends: string | null;
+	} = {
 		pausing: null,
-		fault: null
+		fault: null,
+		ends: null
 	};
 	// --once: the pieces of work taken, the exit code of those that ended, and whether it takes more
 	let taken = 0;
@@ -1170,7 +1333,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		try {
 			await deps.tracker.comment(
 				feature,
-				`Nightjar paused: ${reason}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
+				`Nightjar paused: ${reason.replace(/\.$/, '')}.\n\nNothing to do. Nightjar tries this Feature again by itself when the pause ends, and the Go stays on it.${FOOTER}`
 			);
 		} catch {
 			// the pause goes on without the comment
@@ -1196,20 +1359,42 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		}
 	};
 
+	const forgetLogin = () => {
+		try {
+			deps.login?.forget(deps.now());
+		} catch {
+			// a file that stays is read as passed anyway
+		}
+	};
+
 	// A further pause while one is under way joins it. Once it ends, the run first pays what it owes, unless a person stopped it.
-	const pauseAll = (why: Pause) => {
+	const pauseAll = (why: Pause, waitMs?: number) => {
 		if (run.pausing !== null) return;
-		run.pausing = pause(why).then(async (until) => {
+		run.pausing = pause(why, waitMs).then(async (until) => {
 			const again = stop?.aborted === true ? null : await payOwed(until);
 			run.pausing = null;
+			// the Pause the login held has passed: its file goes
+			if (waitMs !== undefined) forgetLogin();
 			if (again !== null) pauseAll(again);
 		});
 	};
 
+	// While the login holds a Pause still ahead, no Slot takes work: --watch waits it out and says so, --once says so and ends with 1. True while the run is held.
+	const heldByLogin = (): boolean => {
+		const held = loginHold(deps.login, deps.now());
+		if (held === null) return false;
+		deps.say(`paused: ${held.pause.why}`);
+		if (once) {
+			takesMore = false;
+			blocked.login = true;
+		} else pauseAll(held.pause, held.waitMs);
+		return true;
+	};
+
 	// the Features whose Slot found no block of ports, so the line saying why comes once, not on every tick
 	const portless = new Set<ItemId>();
-	// --once: whether a Slot found no block of ports, which ends a run that took nothing
-	const blocked = { ports: false };
+	// --once: whether a Slot found no block of ports, which ends a run that took nothing, and whether the login's Pause held the run
+	const blocked = { ports: false, login: false };
 
 	// the Features whose Logbook may say the run owes them a write: those with a Logbook when the run starts, which an earlier run may have left owing, and each whose work ended since
 	const suspects = new Set<ItemId>(deps.logbook?.features?.() ?? []);
@@ -1257,6 +1442,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 				else code = Math.max(code, end.code);
 				if (end.paused !== undefined) {
 					// --once ends on a pause; --watch pauses every Slot, the running ones finishing
+					rememberPause(deps.login, end.paused, deps.now(), deps.say, deps.pauseMs);
 					if (end.paused.rateLimit === true) {
 						// nothing is written while the limit holds; --once waits it out too, so the Feature is not left with working
 						owed.set(work.feature, {
@@ -1266,8 +1452,11 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 						if (once) takesMore = false;
 						pauseAll(end.paused);
 					} else if (once) takesMore = false;
-					else {
-						await tellPaused(work.feature, end.paused);
+					else if (end.paused.signedOut === true) {
+						// the Sessions' login failed: every Session would fail the same way, so --watch ends, the Go back on the Feature
+						run.ends ??= end.paused.why;
+					} else {
+						if (end.explored !== true) await tellPaused(work.feature, end.paused);
 						pauseAll(end.paused);
 					}
 				}
@@ -1315,11 +1504,14 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		running.size < slots &&
 		stop?.aborted !== true &&
 		run.fault === null &&
+		run.ends === null &&
 		run.pausing === null &&
 		(!once || (takesMore && taken < slots));
 
 	// Free Slots take work until none waits. A Tracker fault ends --once, and --watch says it and looks again on the next tick.
 	const fill = async () => {
+		// the login's Pause comes before any pick: a Tracker read or a build would only find the limit again
+		if (mayTake() && heldByLogin()) return;
 		while (mayTake()) {
 			let work: Work | null;
 			try {
@@ -1365,7 +1557,7 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		await fill();
 		const stopped = stop?.aborted === true;
 		if (running.size === 0 && (run.pausing === null || stopped)) {
-			if (stopped || once || run.fault !== null) break;
+			if (stopped || once || run.fault !== null || run.ends !== null) break;
 			await idle();
 			continue;
 		}
@@ -1384,9 +1576,15 @@ export async function queue(deps: QueueDeps, once: boolean): Promise<number> {
 		off();
 	}
 	if (run.fault !== null) throw run.fault.error;
+	if (run.ends !== null) {
+		deps.say(`stopped: ${run.ends}`);
+		return 1;
+	}
 	if (!once) return 130;
 	if (taken > 0) return code;
 	if (stop?.aborted === true) return 130;
+	// the login's Pause was said, as a pause ends --once with 1
+	if (blocked.login) return 1;
 	if (limited.read) return 1;
 	// the line saying why came when the Slot found no block; nothing was built
 	if (blocked.ports) return 2;
@@ -1423,7 +1621,10 @@ export async function buildNamed(
 	return outcome;
 }
 
-// doctor and init: the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests.
+// What doctor says of a Tracker that cannot find Explorations.
+export const EXPLORE_NOT_SUPPORTED = 'explore: not supported';
+
+// doctor and init: the issues it would explore, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
 export async function dryRun(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'reach'> & {
 		readonly codeHost?: CodeHost;
@@ -1434,6 +1635,8 @@ export async function dryRun(
 		readonly now?: () => Date;
 	}
 ): Promise<void> {
+	const explorable = deps.tracker.explorations?.bind(deps.tracker);
+	const exploring = explorable === undefined ? [] : await explorable(deps.person);
 	const listed = await deps.tracker.assignedFeatures(deps.person);
 	const skips = skipsOf(deps, listed);
 	const features = listed.filter((f) => !skips.has(f.id));
@@ -1448,6 +1651,7 @@ export async function dryRun(
 	const resolving = deps.conflicts === undefined ? [] : await resolvable(deps, deps.conflicts);
 	const publishing = deps.publish === undefined ? [] : await publishable(deps, deps.publish);
 	if (
+		exploring.length === 0 &&
 		features.length === 0 &&
 		asked.length === 0 &&
 		resolving.length === 0 &&
@@ -1455,6 +1659,8 @@ export async function dryRun(
 	) {
 		deps.say(none(deps));
 	}
+	// --watch takes these before the Features
+	for (const e of exploring) deps.say(`would explore #${e.id} ${e.title}`);
 	for (const f of features) {
 		deps.say(
 			`would build #${f.id} ${f.title}${f.lone === true ? ' (a lone issue)' : ''}${where(f.body)}`
@@ -1469,7 +1675,7 @@ export async function dryRun(
 		if (!atLimit(a)) {
 			deps.say(`would answer feedback on #${id} ${title}, on ${a.open.pull.url}`);
 		} else if (!a.signals.includes('human')) {
-			deps.say(`would hand #${id} ${title} to a person: ${limitWhy}`);
+			deps.say(`would hand #${id} ${title} to a person: ${limitWhy(a)}`);
 		}
 	}
 	for (const { draft, feature, title } of resolving) {
@@ -1480,6 +1686,7 @@ export async function dryRun(
 	for (const { draft, feature, title } of publishing) {
 		deps.say(`would publish #${feature}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`);
 	}
+	if (explorable === undefined) deps.say(EXPLORE_NOT_SUPPORTED);
 }
 
 // The drafts a Conflict fix pass would take, oldest first, on the terms the pass takes them, each with its Feature and that Feature's title when the Tracker gives it.

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BACKOFF_MS, backoffMsOf, PAUSE_MS, pauseMsOf } from './queue.js';
 import { ConfigError } from './config.js';
 import { loadPersonConfig, personConfigPath, slotsFor } from './person-config.js';
 
@@ -90,6 +91,48 @@ describe('loadPersonConfig', () => {
 		});
 	});
 
+	it('keeps no Usage reserve when usageReserve is left out, reads a whole percent from 0 to 99, and refuses the rest naming the field', () => {
+		write(join(dir, '.config'), { dailyUsd: 10 });
+		expect('usageReserve' in loadPersonConfig({ HOME: dir })).toBe(false);
+		for (const good of [0, 20, 99]) {
+			write(join(dir, '.config'), { usageReserve: good });
+			expect(loadPersonConfig({ HOME: dir }).usageReserve).toBe(good);
+		}
+		for (const bad of [-1, 100, 12.5, '20']) {
+			write(join(dir, '.config'), { usageReserve: bad });
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/usageReserve: /);
+		}
+	});
+
+	it('reads pauseMinutes and backoffSeconds when set, leaves them out otherwise, and refuses one not above 0', () => {
+		write(join(dir, '.config'), { dailyUsd: 10 });
+		const plain = loadPersonConfig({ HOME: dir });
+		expect('pauseMinutes' in plain || 'backoffSeconds' in plain).toBe(false);
+		expect(pauseMsOf(plain)).toBe(PAUSE_MS);
+		expect(backoffMsOf(plain)).toBe(BACKOFF_MS);
+		write(join(dir, '.config'), { pauseMinutes: 10, backoffSeconds: 15 });
+		const set = loadPersonConfig({ HOME: dir });
+		expect(pauseMsOf(set)).toBe(10 * 60_000);
+		expect(backoffMsOf(set)).toBe(15_000);
+		for (const bad of [{ pauseMinutes: 0 }, { backoffSeconds: -1 }, { pauseMinutes: '5' }]) {
+			write(join(dir, '.config'), bad);
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/pauseMinutes: |backoffSeconds: /);
+		}
+	});
+
+	it('pauses before paid overage unless useOverage is true, reads a true or false and refuses anything else naming the field', () => {
+		write(join(dir, '.config'), { dailyUsd: 10 });
+		expect('useOverage' in loadPersonConfig({ HOME: dir })).toBe(false);
+		for (const good of [true, false]) {
+			write(join(dir, '.config'), { useOverage: good });
+			expect(loadPersonConfig({ HOME: dir }).useOverage).toBe(good);
+		}
+		for (const bad of ['yes', 1, null]) {
+			write(join(dir, '.config'), { useOverage: bad });
+			expect(() => loadPersonConfig({ HOME: dir })).toThrow(/useOverage: /);
+		}
+	});
+
 	it('reads the poll interval and refuses one under 30 seconds', () => {
 		write(join(dir, '.config'), { pollSeconds: 45 });
 		expect(loadPersonConfig({ HOME: dir }).pollSeconds).toBe(45);
@@ -117,8 +160,8 @@ describe('loadPersonConfig', () => {
 		} catch (caught) {
 			fault = caught;
 		}
-		expect(fault).toBeInstanceOf(ConfigError);
-		const message = (fault as Error).message;
+		if (!(fault instanceof ConfigError)) throw fault;
+		const message = fault.message;
 		expect(message).toContain(`${path}: dailyUsd: `);
 		expect(message).toContain(`${path}: Unrecognized key: "asignee"`);
 	});

@@ -5,6 +5,7 @@ import type { Decision, LogbookEntry } from './logbook.js';
 import { axisText, decisionText, reviewOutcome } from './logbook-text.js';
 import { SKIPPED_TEXT, type ReviewAxis } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
+import { untilText } from './status-note.js';
 
 const said = (decision: Decision) => {
 	const entry: LogbookEntry = { at: '2026-10-30T09:00:00.000Z', feature: '1', ...decision };
@@ -43,6 +44,20 @@ describe('decisionText', () => {
 					branch: 'factory/1-x-take-2-2'
 				},
 				'Take 2 of 3 on sonnet: green, 1 fix round, 12 changed lines, kept on factory/1-x-take-2-2'
+			],
+			[
+				{
+					kind: 'take',
+					take: 1,
+					of: 2,
+					workflow: 'bugfix',
+					model: 'opus',
+					outcome: 'green',
+					rounds: 0,
+					lines: 4,
+					branch: null
+				},
+				'Take 1 of 2 on opus (Takes from Workflow bugfix): green, 0 fix rounds, 4 changed lines'
 			],
 			[
 				{
@@ -168,6 +183,10 @@ describe('decisionText', () => {
 				'Thrown away, leaving nothing: no change'
 			],
 			[
+				{ kind: 'sessionResumed' },
+				'Session resumed after the usage limit reset, its work as the Pause left it'
+			],
+			[
 				{
 					kind: 'stepVerdict',
 					workflow: 'default',
@@ -231,7 +250,7 @@ describe('decisionText', () => {
 					why: 'stopped by a person during the Feedback round',
 					pushed: false
 				},
-				'Stranded: the run that took this Feature at 2026-12-03 14:14 UTC ended without an outcome: stopped by a person during the Feedback round. Handed back with `needs-info`; nothing was pushed'
+				`Stranded: the run that took this Feature at ${untilText('2026-12-03T14:14:00.000Z')} ended without an outcome: stopped by a person during the Feedback round. Handed back with \`needs-info\`; nothing was pushed`
 			],
 			[
 				{ kind: 'pullOpened', url: 'https://example.test/pull/1', created: false },
@@ -240,7 +259,7 @@ describe('decisionText', () => {
 			[{ kind: 'paused', why: 'the day is over' }, 'Paused: the day is over'],
 			[
 				{ kind: 'paused', why: "GitHub's rate limit", until: '2026-10-30T09:45:00.000Z' },
-				"Paused until 2026-10-30 09:45 UTC: GitHub's rate limit"
+				`Paused until ${untilText('2026-10-30T09:45:00.000Z')}: GitHub's rate limit`
 			],
 			[
 				{

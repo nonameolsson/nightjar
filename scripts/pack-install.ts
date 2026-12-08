@@ -3,15 +3,16 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 
 const run = (cwd: string, cmd: string, args: string[]) =>
 	execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 
 const work = mkdtempSync(join(tmpdir(), 'nightjar-pack-'));
 try {
-	const packed = JSON.parse(
-		run(process.cwd(), 'npm', ['pack', '--json', '--pack-destination', work])
-	) as { filename: string }[];
+	const packed = z
+		.array(z.object({ filename: z.string() }))
+		.parse(JSON.parse(run(process.cwd(), 'npm', ['pack', '--json', '--pack-destination', work])));
 	const tarball = join(work, packed[0]?.filename ?? '');
 	const project = join(work, 'project');
 	run(work, 'mkdir', [project]);
@@ -42,6 +43,14 @@ try {
 	run(project, process.execPath, ['read.mjs']);
 	if (!existsSync(join(pkg, 'dist', 'run.d.ts')))
 		throw new Error('the installed package lacks the types of @nonameolsson/nightjar/run');
+	// and so does its check of a Feature's Tickets (docs/adr/0016)
+	writeFileSync(
+		join(project, 'tickets.mjs'),
+		"const t = await import('@nonameolsson/nightjar/tickets');\nif (typeof t.checkTickets !== 'function') process.exit(1);\n"
+	);
+	run(project, process.execPath, ['tickets.mjs']);
+	if (!existsSync(join(pkg, 'dist', 'tickets.d.ts')))
+		throw new Error('the installed package lacks the types of @nonameolsson/nightjar/tickets');
 	console.log('pack and install: nightjar --help works from the tarball');
 } finally {
 	rmSync(work, { recursive: true, force: true });

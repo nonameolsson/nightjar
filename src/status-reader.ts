@@ -24,8 +24,11 @@ import {
 	spends,
 	type Spent
 } from './ledger.js';
+import type { Env } from './git.js';
 import { lastWeek, type Week, type WeekSource } from './last-week.js';
+import { readLoginPause, readerPausePath, type LoginPause } from './login-pause.js';
 import { everyLogbook } from './logbook-reader.js';
+import { stepsEndedIn, type StepEnded } from './step-standing.js';
 import { renderSession } from './session-render.js';
 import { draftsOf, type Draft } from './standing.js';
 import { unendedBuildOf, type LastBuild } from './stranded.js';
@@ -65,6 +68,8 @@ export interface BuildView {
 	// the same cost by stage and by model, and how each stage is going; absent in a hand-made view
 	readonly cost?: BuildCost;
 	readonly stages?: readonly BuildStage[];
+	// how each Step of its Workflow last ended on each Ticket, from its Logbook; absent with no Workflow, and in a hand-made view
+	readonly stepsEnded?: readonly StepEnded[];
 }
 
 export interface FactoryView {
@@ -97,6 +102,8 @@ export interface FactoryView {
 	readonly week?: Week;
 	// the median duration of a recorded Ticket build; null with none recorded; absent in a hand-made view
 	readonly medianTicketMs?: number | null;
+	// the Pause the Claude login holds (docs/adr/0019), read whether or not a run is going and shared by every repo on the login; absent when there is none or it has reset
+	readonly loginPause?: LoginPause;
 }
 
 export interface ReadOptions {
@@ -104,6 +111,8 @@ export interface ReadOptions {
 	// how many lines of the session to keep
 	readonly tail?: number;
 	readonly now?: () => Date;
+	// the environment that names the Claude login (`CLAUDE_CONFIG_DIR`, `HOME`) whose Pause is read; the process's own by default
+	readonly env?: Env;
 }
 
 const TAIL_LINES = 20;
@@ -116,7 +125,7 @@ export function pidAlive(pid: number): boolean {
 		return true;
 	} catch (fault) {
 		// signalling a process of another user is refused, but it exists
-		return (fault as NodeJS.ErrnoException).code === 'EPERM';
+		return fault instanceof Error && 'code' in fault && fault.code === 'EPERM';
 	}
 }
 
@@ -239,6 +248,7 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 	// an older file's `doing` is its one build
 	const busy = status === null ? [] : buildsOf(status);
 	const never = stagesNeverRun(root);
+	const books = everyLogbook(root);
 	const builds = busy.map((build): BuildView => {
 		// a session recorded the moment the build starts is its own
 		const lines = linesOnFeature(spent, build.feature, Date.parse(featureStart(build)) - 1, null);
@@ -254,20 +264,26 @@ export function readFactory(root: string, options: ReadOptions = {}): FactoryVie
 				end: 'building',
 				running: runningStage(build),
 				neverRun: never(build.feature, null)
-			})
+			}),
+			...(build.workflow === undefined
+				? {}
+				: {
+						stepsEnded: stepsEndedIn(books.get(build.feature) ?? [], build.workflow.name)
+					})
 		};
 	});
 	const done = (status?.recent ?? []).filter(isDone);
 	// the oldest build's, which an older reader follows
 	const oldest = builds[0];
-	const books = everyLogbook(root);
 	const stoppedByPreflight = preflightStopped(spent, done, never);
+	const loginPause = readLoginPause(readerPausePath(options.env ?? process.env), now);
 	const unended = unendedIn(books, spent, status, alive);
 	const stopped = status !== null && !alive(status.pid);
 	const folded = foldedOf(books, spent, status, stopped);
 	return {
 		status,
 		builds,
+		...(loginPause === null ? {} : { loginPause }),
 		...(stoppedByPreflight.size === 0 ? {} : { preflightStopped: stoppedByPreflight }),
 		latest: latestBuilds(folded),
 		drafts: new Map([...books].map(([feature, entries]) => [feature, draftsOf(entries)])),

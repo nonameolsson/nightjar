@@ -2,7 +2,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
@@ -16,6 +15,7 @@ import { StatusFile, type Building } from './status.js';
 import { startUi, type Ui } from './ui.js';
 import { sweepsReader, type SweepRead } from './ui-sweeps.js';
 import type { SweepAccess } from './ui-tracker.js';
+import { Idiomorph, runInStandIn } from './fakes/browser.js';
 
 // the page's first read of a Sweep can take longer than vi.waitFor's 1 s on a loaded machine
 const waitFor = (check: () => Promise<void>) => vi.waitFor(check, { timeout: 10_000 });
@@ -529,7 +529,7 @@ function sandbox(html: string) {
 	return {
 		shown,
 		load: (): void => {
-			runInNewContext(code, {
+			runInStandIn(code, {
 				matchMedia: () => ({ matches: false, addEventListener: () => {} }),
 				document: {
 					getElementById: () => panels,
@@ -545,6 +545,7 @@ function sandbox(html: string) {
 										: []
 				},
 				localStorage: { getItem: () => null, setItem: () => undefined },
+				Idiomorph,
 				EventSource: function EventSource() {
 					return {};
 				},

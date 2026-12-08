@@ -2,16 +2,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 
 // where this Nightjar is installed or checked out: src/ and dist/ both sit one level down
 export const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 
 // package.json sits at PACKAGE_DIR from both src/ and dist/
 export function packageVersion(): string {
-	const pkg = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8')) as {
-		version: string;
-	};
-	return pkg.version;
+	return z
+		.object({ version: z.string() })
+		.parse(JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'))).version;
 }
 
 // A plain release version, as `factory.json` names one: three numbers, no range, no suffix.

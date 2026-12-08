@@ -1,7 +1,7 @@
 // The closeFeature contract (docs/custom-adapters.md, docs/adr/0029): run over a Tracker that has the optional method.
 import assert from 'node:assert/strict';
 import type { ItemId, Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { has, type ContractCase } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld } from './tracker.js';
 
 const ANN = 'ann';
@@ -21,8 +21,8 @@ function closeCase(
 			const subject = await harness({ person: ANN, trusted: [ANN], items });
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.closeFeature !== undefined, 'the Tracker has closeFeature');
-				await check({ ...subject, tracker: tracker as Closing['tracker'] });
+				assert.ok(has(tracker, 'closeFeature'), 'the Tracker has closeFeature');
+				await check({ ...subject, tracker: tracker });
 			} finally {
 				await subject.close?.();
 			}

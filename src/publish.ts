@@ -1,5 +1,6 @@
 // What Publish reads of a pull request (docs/adr/0006): the body Nightjar wrote, never a Signal, so the pull request stays the record.
 import type { NightjarDraft } from './code-host.js';
+import { DEFAULT_NO_CHECKS_MINUTES } from './config.js';
 import { TRAILER_PREFIX, trailersOf } from './worktree.js';
 
 // What the build that wrote a pull request's body found, as Publish needs it.
@@ -39,7 +40,7 @@ export function markPublished(body: string): string {
 }
 
 // How long after a pull request opened a head commit with no Pull checks counts as green (docs/adr/0006): a Code host registers its checks a little after the push.
-export const NO_CHECKS_WAIT_MS = 10 * 60_000;
+export const NO_CHECKS_WAIT_MS = DEFAULT_NO_CHECKS_MINUTES * 60_000;
 
 // The commit message carries a trailer of Nightjar's, as every commit it makes does; it is how Publish and the Measures tell its commits from a person's.
 export const hasTrailer = (message: string) =>
@@ -49,7 +50,7 @@ export const hasTrailer = (message: string) =>
 export function readyToPublish(
 	draft: NightjarDraft,
 	now: Date,
-	o: { readonly conflicts?: boolean } = {}
+	o: { readonly conflicts?: boolean; readonly noChecksMs?: number } = {}
 ): boolean {
 	if (publishedByNightjar(draft.body)) return false;
 	if (o.conflicts === true && draft.conflicts === 'yes') return false;
@@ -64,5 +65,5 @@ export function readyToPublish(
 	if ((draft.checkCount ?? 0) > 0) return true;
 	// none yet: a Code host that registers its checks late is not mistaken for one with none
 	const opened = Date.parse(draft.openedAt ?? '');
-	return !Number.isNaN(opened) && now.getTime() - opened >= NO_CHECKS_WAIT_MS;
+	return !Number.isNaN(opened) && now.getTime() - opened >= (o.noChecksMs ?? NO_CHECKS_WAIT_MS);
 }

@@ -1,6 +1,13 @@
 // Azure DevOps in memory behind the request seam; it throws on a call it does not know, and on any call that names a state but the two that close a work item: the states of its type, and its move to a completed one (docs/adr/0002).
 import type { AzureDevOpsCall, AzureDevOpsReply, AzureDevOpsRequest } from './api.js';
 import type { AzureDevOpsSignIn } from './sign-in.js';
+import { z } from 'zod';
+
+// A JSON body's own fields, each unknown until checked; none for a body that is no object.
+const Fields = z.record(z.string(), z.unknown()).catch({});
+const fieldsOf = (value: unknown): Readonly<Record<string, unknown>> => Fields.parse(value);
+// A JSON list's items, each unknown until checked; none for anything that is no list.
+const itemsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
 export interface NewWorkItem {
 	readonly type: string;
@@ -147,22 +154,6 @@ interface PushedCommit {
 	readonly date: string;
 }
 
-// Where a thread Nightjar starts sits in a file, as it sends it.
-interface LineContext {
-	readonly filePath?: unknown;
-	readonly rightFileStart?: { readonly line?: unknown };
-	readonly rightFileEnd?: { readonly line?: unknown };
-}
-
-// Which change and which pushes a thread Nightjar starts on a line is about, as it sends it.
-interface IterationContext {
-	readonly changeTrackingId?: unknown;
-	readonly iterationContext?: {
-		readonly firstComparingIteration?: unknown;
-		readonly secondComparingIteration?: unknown;
-	};
-}
-
 interface SaidOnPull {
 	// a note Azure Repos writes for a person's action, not a person's comment
 	readonly system?: boolean;
@@ -278,6 +269,7 @@ const CHILD = 'System.LinkTypes.Hierarchy-Forward';
 const PARENT = 'System.LinkTypes.Hierarchy-Reverse';
 const SUCCESSOR = 'System.LinkTypes.Dependency-Forward';
 const PREDECESSOR = 'System.LinkTypes.Dependency-Reverse';
+const RELATED = 'System.LinkTypes.Related';
 
 const json = (status: number, body?: unknown): AzureDevOpsReply => ({
 	status,
@@ -302,6 +294,8 @@ export class FakeAzureDevOps {
 	private changeClock = Date.UTC(2026, 10, 1, 9, 0);
 	// every call it answered, in order
 	readonly asked: Asked[] = [];
+	// the batch read answers in id order, not the order asked: the API does not promise the order asked
+	replyById = false;
 	private readonly faults: { match: RegExp; status: number }[] = [];
 	private readonly repositories = new Map<string, Repository>();
 	private readonly pulls: FakePullRequest[] = [];
@@ -424,6 +418,12 @@ export class FakeAzureDevOps {
 	precede(predecessor: number, successor: number): void {
 		this.link(predecessor, SUCCESSOR, successor);
 		this.link(successor, PREDECESSOR, predecessor);
+	}
+
+	// Relates two work items to each other, as a person does with a Related link.
+	relate(a: number, b: number): void {
+		this.link(a, RELATED, b);
+		this.link(b, RELATED, a);
 	}
 
 	say(id: number, author: string, text: string, { html = false } = {}): void {
@@ -689,7 +689,7 @@ export class FakeAzureDevOps {
 	}
 
 	readonly request: AzureDevOpsRequest = (url, call) => {
-		const body = call.body === undefined ? undefined : (JSON.parse(call.body) as unknown);
+		const body: unknown = call.body === undefined ? undefined : JSON.parse(call.body);
 		// a change to a work item may name its state: `patch` allows only a move to a completed one
 		if (STATE.test(url) || (STATE.test(call.body ?? '') && call.method !== 'PATCH')) {
 			throw fault(`Nightjar never reads or sets a work item's state (docs/adr/0002): ${url}`);
@@ -901,7 +901,7 @@ export class FakeAzureDevOps {
 			if (this.threadsOf(pull.pullRequestId)[thread - 1] === undefined) {
 				return refusal(404, `TF401081: The thread ${String(thread)} was not found.`);
 			}
-			const content = (body as { content?: unknown } | null)?.content;
+			const content = fieldsOf(body).content;
 			if (typeof content !== 'string') throw fault('a reply carries { content }');
 			const comment = this.replyOnPull(pull.pullRequestId, thread, this.person, content);
 			return json(200, { id: comment, content });
@@ -983,13 +983,8 @@ export class FakeAzureDevOps {
 
 	// Nightjar starts a thread in the conversation, or on a line of the latest push's diff with the status active: never on a line off the diff, nor on an earlier push.
 	private startThread(id: number, body: unknown): AzureDevOpsReply {
-		const got = (body ?? {}) as {
-			comments?: { content?: unknown }[];
-			status?: unknown;
-			threadContext?: unknown;
-			pullRequestThreadContext?: unknown;
-		};
-		const content = got.comments?.[0]?.content;
+		const got = fieldsOf(body);
+		const content = fieldsOf(itemsOf(got.comments)[0]).content;
 		if (typeof content !== 'string') throw fault('a thread carries { comments: [{ content }] }');
 		if (got.status !== undefined && got.status !== 'active') {
 			throw fault(`a thread Nightjar starts with status ${JSON.stringify(got.status)}`);
@@ -1016,11 +1011,11 @@ export class FakeAzureDevOps {
 		context: unknown,
 		pullContext: unknown
 	): { path: string; line: number } {
-		const where = context as LineContext;
-		const on = pullContext as IterationContext | undefined;
+		const where = fieldsOf(context);
+		const on = fieldsOf(pullContext);
 		const pushes = this.pushesTo(id).length;
-		const compared = on?.iterationContext;
-		if (compared?.firstComparingIteration !== 1 || compared.secondComparingIteration !== pushes) {
+		const compared = fieldsOf(on.iterationContext);
+		if (compared.firstComparingIteration !== 1 || compared.secondComparingIteration !== pushes) {
 			throw fault(
 				`a line thread is on the diff of iterations 1 to ${String(pushes)}: ${JSON.stringify(pullContext)}`
 			);
@@ -1028,11 +1023,15 @@ export class FakeAzureDevOps {
 		const files = this.diffs.get(this.headOf(id)) ?? [];
 		const at = files.findIndex((f) => `/${f.path}` === where.filePath);
 		const file = files[at];
-		const line = where.rightFileStart?.line;
-		if (file === undefined || on?.changeTrackingId !== at + 1) {
+		const line = fieldsOf(where.rightFileStart).line;
+		if (file === undefined || on.changeTrackingId !== at + 1) {
 			throw fault(`a line thread on a file the diff lacks: ${JSON.stringify(context)}`);
 		}
-		if (typeof line !== 'number' || where.rightFileEnd?.line !== line || !holds(file, line)) {
+		if (
+			typeof line !== 'number' ||
+			fieldsOf(where.rightFileEnd).line !== line ||
+			!holds(file, line)
+		) {
 			throw fault(`a line thread on a line the diff lacks: ${JSON.stringify(context)}`);
 		}
 		return { path: file.path, line };
@@ -1044,7 +1043,7 @@ export class FakeAzureDevOps {
 		if (found === undefined) {
 			return refusal(404, `TF401081: The thread ${String(thread)} was not found.`);
 		}
-		const got = (body ?? {}) as Record<string, unknown>;
+		const got = fieldsOf(body);
 		if (Object.keys(got).join() !== 'status' || got.status !== 'closed') {
 			throw fault(`a thread update Nightjar may not send: ${JSON.stringify(body)}`);
 		}
@@ -1075,18 +1074,15 @@ export class FakeAzureDevOps {
 
 	// The blocks of lines that differ in each file asked for, from the commit the branch shares with its base to a pushed one.
 	private renderFileDiffs(body: unknown): AzureDevOpsReply {
-		const got = (body ?? {}) as {
-			baseVersionCommit?: unknown;
-			targetVersionCommit?: unknown;
-			fileDiffParams?: { path?: unknown; originalPath?: unknown }[];
-		};
+		const got = fieldsOf(body);
 		if (got.baseVersionCommit !== BASE_COMMIT) {
 			throw fault(`a diff from ${String(got.baseVersionCommit)}, not from the base`);
 		}
 		const target = got.targetVersionCommit;
 		const files = typeof target === 'string' ? this.diffs.get(target) : undefined;
 		if (files === undefined) throw fault(`no diff to ${String(target)}`);
-		const value = (got.fileDiffParams ?? []).map((p) => {
+		const value = itemsOf(got.fileDiffParams).map((asked) => {
+			const p = fieldsOf(asked);
 			const file = files.find((f) => `/${f.path}` === p.path);
 			return {
 				path: p.path,
@@ -1308,7 +1304,7 @@ export class FakeAzureDevOps {
 	}
 
 	private createPull(repo: Repository, body: unknown): AzureDevOpsReply {
-		const got = (body ?? {}) as Record<string, unknown>;
+		const got = fieldsOf(body);
 		const { sourceRefName, targetRefName, title, description, isDraft } = got;
 		for (const name of Object.keys(got)) {
 			if (!['sourceRefName', 'targetRefName', 'title', 'description', 'isDraft'].includes(name))
@@ -1357,7 +1353,7 @@ export class FakeAzureDevOps {
 
 	// Only the title and description are Nightjar's to change: a pull request is never completed, abandoned or published.
 	private updatePull(pull: FakePullRequest, body: unknown): AzureDevOpsReply {
-		const got = (body ?? {}) as Record<string, unknown>;
+		const got = fieldsOf(body);
 		for (const name of Object.keys(got)) {
 			if (!['title', 'description', 'isDraft'].includes(name))
 				throw fault(`a pull request update Nightjar may not send: ${name}`);
@@ -1392,13 +1388,14 @@ export class FakeAzureDevOps {
 			return refusal(404, `TF401232: Work item ${String(id)} does not exist.`);
 		if (!Array.isArray(body)) throw fault('a patch is a list of operations');
 		const links = [...(this.artifacts.get(id) ?? [])];
-		for (const op of body as { op?: unknown; path?: unknown; value?: unknown }[]) {
-			const value = op.value as { rel?: unknown; url?: unknown } | undefined;
-			const url = value?.url;
+		for (const item of itemsOf(body)) {
+			const op = fieldsOf(item);
+			const value = fieldsOf(op.value);
+			const url = value.url;
 			if (
 				op.op !== 'add' ||
 				op.path !== '/relations/-' ||
-				value?.rel !== 'ArtifactLink' ||
+				value.rel !== 'ArtifactLink' ||
 				typeof url !== 'string' ||
 				!url.startsWith('vstfs:///Git/PullRequestId/')
 			) {
@@ -1487,7 +1484,7 @@ export class FakeAzureDevOps {
 
 	// The clauses Nightjar writes, joined by AND; any other WIQL is a fault, not an empty answer.
 	private wiql(body: unknown): AzureDevOpsReply {
-		const query = (body as { query?: unknown } | null)?.query;
+		const query = fieldsOf(body).query;
 		if (typeof query !== 'string') throw fault('a WIQL call carries { query }');
 		const shape = /^SELECT \[System\.Id\] FROM WorkItems WHERE (.+) ORDER BY \[System\.Id\]$/s.exec(
 			query.trim()
@@ -1521,7 +1518,7 @@ export class FakeAzureDevOps {
 		const value = raw.slice(1, -1).replace(/''/g, "'").toLowerCase();
 		const text = (item: WorkItem) => {
 			const got = item.fields[field];
-			const shown = typeof got === 'object' && got !== null ? (got as Person).uniqueName : got;
+			const shown = typeof got === 'object' && got !== null ? fieldsOf(got).uniqueName : got;
 			return typeof shown === 'string' ? shown.toLowerCase() : '';
 		};
 		if (op === 'CONTAINS' && field === 'System.Tags') {
@@ -1563,7 +1560,7 @@ export class FakeAzureDevOps {
 		if (ids.length === 0 || ids.length > 200)
 			throw fault(`ids takes 1 to 200 ids, not ${String(ids.length)}`);
 		const value = [];
-		for (const id of ids) {
+		for (const id of this.replyById ? [...ids].sort((x, y) => x - y) : ids) {
 			const item = this.items.get(id);
 			if (item === undefined && omit === null) {
 				return refusal(
@@ -1585,7 +1582,8 @@ export class FakeAzureDevOps {
 		const fields = { ...item.fields };
 		let description: string | undefined;
 		let markdown = false;
-		for (const op of body as { op?: unknown; path?: unknown; value?: unknown }[]) {
+		for (const item of itemsOf(body)) {
+			const op = fieldsOf(item);
 			const dependency = op.op === 'add' && op.path === '/relations/-' ? relation(op.value) : null;
 			if (dependency?.rel === PREDECESSOR) {
 				const blocker = this.items.get(dependency.id);
@@ -1671,7 +1669,8 @@ export class FakeAzureDevOps {
 		let description: string | undefined;
 		let markdown = false;
 		let parent: number | undefined;
-		for (const op of body as { op?: unknown; path?: unknown; value?: unknown }[]) {
+		for (const item of itemsOf(body)) {
+			const op = fieldsOf(item);
 			if (op.op !== 'add') throw fault(`a work item is made with add, not ${JSON.stringify(op)}`);
 			const value = op.value;
 			if (op.path === '/fields/System.Title' && typeof value === 'string') title = value;
@@ -1718,7 +1717,7 @@ export class FakeAzureDevOps {
 	private addComment(id: number, search: URLSearchParams, body: unknown): AzureDevOpsReply {
 		const url = new URL(`https://dev.azure.com/?${search.toString()}`);
 		this.query(url, { 'api-version': COMMENTS_API }, ['format']);
-		const text = (body as { text?: unknown } | null)?.text;
+		const text = fieldsOf(body).text;
 		if (typeof text !== 'string') throw fault('a comment carries { text }');
 		const html = search.get('format') !== 'markdown';
 		this.say(id, this.person, text, { html });
@@ -1737,7 +1736,7 @@ export class FakeAzureDevOps {
 	): AzureDevOpsReply {
 		const url = new URL(`https://dev.azure.com/?${search.toString()}`);
 		this.query(url, { 'api-version': COMMENTS_API }, ['format']);
-		const text = (body as { text?: unknown } | null)?.text;
+		const text = fieldsOf(body).text;
 		if (typeof text !== 'string') throw fault('a comment carries { text }');
 		const list = this.discussion.get(id) ?? [];
 		const at = list.findIndex((c) => c.id === commentId);
@@ -1936,8 +1935,8 @@ function tagList(value: unknown): string[] {
 
 // The link a patch adds: its type and the id its address names.
 function relation(value: unknown): { rel: string; id: number } | null {
-	const link = value as { rel?: unknown; url?: unknown } | null;
-	if (typeof link?.rel !== 'string' || typeof link.url !== 'string') return null;
+	const link = fieldsOf(value);
+	if (typeof link.rel !== 'string' || typeof link.url !== 'string') return null;
 	const id = /\/workItems\/(\d+)$/i.exec(link.url)?.[1];
 	return id === undefined ? null : { rel: link.rel, id: Number(id) };
 }

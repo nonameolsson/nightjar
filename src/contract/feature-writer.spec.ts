@@ -1,5 +1,6 @@
 // The creation suite is no rubber stamp: a Tracker that makes things wrong fails the case for it.
 import { describe, expect, it } from 'vitest';
+import { fromPartial } from '@total-typescript/shoehorn';
 import { asFakeTracker, fakeTrackerHarness } from '../fakes/harness.js';
 import type { FakeTracker } from '../fakes/tracker.js';
 import type { Tracker } from '../tracker.js';
@@ -26,7 +27,7 @@ describe('the creation contract', () => {
 		const harness: TrackerHarness = async (world) => {
 			const { tracker, ...rest } = await fakeTrackerHarness(world);
 			const { createFeature: _gone, ...without } = asFakeTracker(tracker);
-			return { ...rest, tracker: without as unknown as Tracker };
+			return { ...rest, tracker: fromPartial<Tracker>(without) };
 		};
 		await expect(caseNamed('makes a Feature').run(harness)).rejects.toThrow(/createFeature/);
 	});

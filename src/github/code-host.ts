@@ -45,6 +45,8 @@ export interface GitHubCodeHostOptions {
 	readonly trustedChecks?: readonly string[] | undefined;
 	// the clock the kept answers run out by; Date.now when left out
 	readonly now?: () => number;
+	// the prefixes of Nightjar's branches (branchPrefixesOf); `factory/` alone when left out
+	readonly branchPrefixes?: readonly string[];
 }
 
 // How long a kept answer about something that changes without touching the pull request lasts, when the glance could not be read: its Pull checks, which a re-run changes on the same commit, and whether it conflicts, which a push to its base changes.
@@ -429,7 +431,10 @@ export class GitHubCodeHost implements CodeHost {
 		this.trust = new GitHubTrust(this.api, options.trusted);
 		this.trustedChecks = (options.trustedChecks ?? []).map((slug) => slug.toLowerCase());
 		this.kept = new Kept(options.now ?? Date.now);
+		this.branchPrefixes = options.branchPrefixes ?? [BRANCH_PREFIX];
 	}
+
+	readonly branchPrefixes: readonly string[];
 
 	// What `read` says of listed pull request `p`, kept while its updated_at and head commit hold; read each time when GitHub gave no updated_at.
 	private ofPull<T>(
@@ -740,7 +745,7 @@ export class GitHubCodeHost implements CodeHost {
 			(p) =>
 				// a draft, or a pull request Nightjar published itself, which its body's mark says
 				(p.draft === true || publishedByNightjar(p.body ?? '')) &&
-				p.head.ref.startsWith(BRANCH_PREFIX) &&
+				this.branchPrefixes.some((prefix) => p.head.ref.startsWith(prefix)) &&
 				own(p.head.repo?.full_name)
 		);
 		const glanceAt = ours.length === 0 ? () => undefined : await this.glance();

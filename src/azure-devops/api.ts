@@ -64,8 +64,11 @@ export interface Sending {
 // what Azure DevOps answers a call it refuses with, as far as a message goes
 const said = (text: string): string => {
 	try {
-		const value = JSON.parse(text) as { message?: unknown } | null;
-		if (typeof value?.message === 'string') return value.message;
+		const value: unknown = JSON.parse(text);
+		if (typeof value === 'object' && value !== null && 'message' in value) {
+			const { message } = value;
+			if (typeof message === 'string') return message;
+		}
 	} catch {
 		// not JSON: its first line says as much as anything
 	}
@@ -96,7 +99,8 @@ export class AzureDevOpsApi {
 		const text = await this.text(what, sending);
 		if (text.trim() === '') return null;
 		try {
-			return JSON.parse(text) as unknown;
+			const answer: unknown = JSON.parse(text);
+			return answer;
 		} catch {
 			throw new AzureDevOpsFailure(`Azure DevOps answered no JSON when asked to ${what}.`);
 		}

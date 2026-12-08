@@ -194,6 +194,18 @@ describe('fileSpend', () => {
 		expect(fileSpend(path).today(morning)).toBe(3.5);
 	});
 
+	it('reads back a line with its effort, and one whose effort is not a string as one without', () => {
+		const path = join(dir, 'runs.jsonl');
+		const morning = new Date(2026, 9, 30, 8, 0);
+		const high: Entry = { ...entry(morning, 2), effort: 'high' };
+		record(path, high);
+		appendFileSync(path, `${JSON.stringify({ ...entry(morning, 1), effort: 3 })}\n`);
+		const [withEffort, malformed] = readEntries(path);
+		expect(withEffort).toEqual(high);
+		expect(malformed?.effort).toBeUndefined();
+		expect(malformed?.costUsd).toBe(1);
+	});
+
 	it('counts a line written when ids were numbers', () => {
 		const path = join(dir, 'runs.jsonl');
 		const now = new Date(2026, 9, 30, 8, 0);

@@ -26,7 +26,8 @@ const EntrySchema = z.looseObject({
 		'feedback',
 		'reviewRound',
 		'preflight',
-		'retro'
+		'retro',
+		'explore'
 	]),
 	session: z.string(),
 	costUsd: z.number(),
@@ -53,6 +54,8 @@ const EntrySchema = z.looseObject({
 		.catch(undefined),
 	// the tool calls the session's settings refused; absent when none was and in older lines, and one not in this shape is read as absent, so the line still counts
 	refused: z.array(z.string()).optional().catch(undefined),
+	// the effort the session was started with; absent in older lines, and one not a string is read as absent, so the line still counts
+	effort: z.string().optional().catch(undefined),
 	// a Preflight's answer; a word not known is read as absent, so the line still counts
 	answer: z.enum(PREFLIGHT_ANSWERS).optional().catch(undefined),
 	// a Review's axis; older lines lack it, and an axis not known is read as absent, so the line still counts
@@ -167,9 +170,10 @@ export function medianTicketMs(all: readonly Spent[]): number | null {
 		.sort((a, b) => a - b);
 	if (sorted.length === 0) return null;
 	const mid = Math.floor(sorted.length / 2);
-	return sorted.length % 2 === 1
-		? (sorted[mid] as number)
-		: ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+	const upper = sorted[mid];
+	const lower = sorted[mid - 1];
+	if (upper === undefined) return null;
+	return sorted.length % 2 === 1 || lower === undefined ? upper : (lower + upper) / 2;
 }
 
 // Each session's cost, by Feature id and the time it was recorded.

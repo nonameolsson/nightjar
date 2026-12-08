@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import {
@@ -60,10 +61,15 @@ describe('refreshPullStates', () => {
 			now: at
 		});
 		expect(read).toBe(true);
-		const file = JSON.parse(readFileSync(measuresPath(root), 'utf8')) as {
-			readAt: string;
-			states: Record<string, { merged: boolean; commits: { message: string }[] }>;
-		};
+		const file = z
+			.object({
+				readAt: z.string(),
+				states: z.record(
+					z.string(),
+					z.object({ merged: z.boolean(), commits: z.array(z.object({ message: z.string() })) })
+				)
+			})
+			.parse(JSON.parse(readFileSync(measuresPath(root), 'utf8')));
 		expect(file.readAt).toBe(at.toISOString());
 		expect(file.states[one.url]?.merged).toBe(true);
 		expect(file.states[one.url]?.commits.map((c) => c.message)).toEqual([
@@ -71,6 +77,16 @@ describe('refreshPullStates', () => {
 		]);
 		expect(file.states[two.url]?.merged).toBe(false);
 		expect(readPullStates(measuresPath(root))?.states[two.url]?.commits).toHaveLength(2);
+	});
+
+	it('keeps when a pull request merged, which the Measures tab dates its merge by', async () => {
+		const host = new FakeCodeHost();
+		const { one } = await twoPulls(host);
+		host.merge(one, '2026-10-29T15:00:00.000Z');
+		await refreshPullStates({ path: measuresPath(root), codeHost: host, urls: [one.url], now: at });
+		expect(readPullStates(measuresPath(root))?.states[one.url]?.mergedAt).toBe(
+			'2026-10-29T15:00:00.000Z'
+		);
 	});
 
 	it('asks the Code host at most once an hour, and never again about a merged pull request', async () => {

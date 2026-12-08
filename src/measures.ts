@@ -64,9 +64,10 @@ export function median(values: readonly number[]): number | null {
 	if (values.length === 0) return null;
 	const sorted = [...values].sort((a, b) => a - b);
 	const mid = Math.floor(sorted.length / 2);
-	return sorted.length % 2 === 1
-		? (sorted[mid] as number)
-		: ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+	const upper = sorted[mid];
+	const lower = sorted[mid - 1];
+	if (upper === undefined) return null;
+	return sorted.length % 2 === 1 || lower === undefined ? upper : (lower + upper) / 2;
 }
 
 // A pull request Nightjar opened, as its Feature's Logbook tells it. A Feature built again on the same branch updates the same pull request, so each url is one.
@@ -97,28 +98,25 @@ export function openedPulls(entries: readonly Entry[], logbooks: Logbooks): Open
 	for (const [feature, book] of logbooks) {
 		const builds = every.get(feature) ?? [];
 		// a Build's cost is counted once, however many drafts it opened
-		const counted = new Set<number>();
+		const counted = new Set<FoldedBuild>();
 		for (const e of book) {
 			const at = timeOf(e.at);
 			if (e.kind !== 'pullOpened' || at === null) continue;
-			const i = builds.findIndex((b) => b.entries.includes(e));
+			const opener = builds.find((b) => b.entries.includes(e));
 			let costUsd: number | null = null;
 			let startedAt: number | null = null;
-			if (i >= 0) {
-				const opener = builds[i] as FoldedBuild;
+			if (opener !== undefined) {
+				const i = builds.indexOf(opener);
 				startedAt =
 					opener.kind === 'build' && opener.startedAt !== null ? timeOf(opener.startedAt) : null;
-				const group = [i];
-				for (let j = i + 1; j < builds.length; j += 1) {
-					const next = builds[j] as FoldedBuild;
-					if (next.kind === 'build' || opensDraft(next)) break;
-					group.push(j);
-				}
+				const after = builds.slice(i + 1);
+				const stop = after.findIndex((b) => b.kind === 'build' || opensDraft(b));
+				const group = [opener, ...(stop < 0 ? after : after.slice(0, stop))];
 				costUsd = 0;
-				for (const j of group) {
-					if (counted.has(j)) continue;
-					counted.add(j);
-					costUsd += (builds[j] as FoldedBuild).costUsd;
+				for (const b of group) {
+					if (counted.has(b)) continue;
+					counted.add(b);
+					costUsd += b.costUsd;
 				}
 			}
 			const known = byUrl.get(e.url);
@@ -132,9 +130,13 @@ export function openedPulls(entries: readonly Entry[], logbooks: Logbooks): Open
 	return [...byUrl.values()];
 }
 
-// The pull requests opened in the last 30 days of `now`.
-export function withinWindow(pulls: readonly OpenedPull[], now: Date): OpenedPull[] {
-	const since = now.getTime() - MEASURE_DAYS * DAY_MS;
+// The pull requests opened in the last `days` of `now`, 30 unless said.
+export function withinWindow(
+	pulls: readonly OpenedPull[],
+	now: Date,
+	days: number = MEASURE_DAYS
+): OpenedPull[] {
+	const since = now.getTime() - days * DAY_MS;
 	return pulls.filter((p) => p.at > since && p.at <= now.getTime());
 }
 

@@ -1,4 +1,4 @@
-// What the Fleet lets the person do to a Build from its row (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
+// What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Build, BuildState } from './builds.js';
 import { fileLogbook } from './logbook.js';
@@ -15,7 +15,7 @@ export type FleetAction = (typeof FLEET_ACTIONS)[number];
 export type SignalAction = Exclude<FleetAction, 'stop'>;
 
 export const isFleetAction = (name: string): name is FleetAction =>
-	(FLEET_ACTIONS as readonly string[]).includes(name);
+	FLEET_ACTIONS.some((action) => action === name);
 
 // The button's words, what the row says once the action went through, and what it says when it did not
 export const ACTION_WORDS: Readonly<
@@ -85,9 +85,10 @@ export function offeredActions(
 	return actions;
 }
 
-// What the page says of a Signal action its Feature's lines do not offer now
-export const NOT_OFFERED =
-	'the Feature is not in a state this is offered on now, so nothing changed; the page may be out of date';
+// What Nightjar says of a Signal action its Feature's lines do not offer now, and what the page adds, whose lines may be older than the Fleet
+export const NOT_OFFERED_NOW =
+	'the Feature is not in a state this is offered on now, so nothing changed';
+export const NOT_OFFERED = `${NOT_OFFERED_NOW}; the page may be out of date`;
 
 // One repo the Fleet lists, as much of it as the check of a press reads
 export interface ActionRepo {
@@ -102,28 +103,58 @@ export function stillOffered(
 	repos: readonly ActionRepo[],
 	goes: ReadonlySet<ItemId>
 ): boolean {
+	const { latest, context } = fleetLines(repos, goes);
+	return latest.some(
+		({ build, repo }) =>
+			build.feature === feature && lineActions(build, repo, context).includes(action)
+	);
+}
+
+// The latest Build of each Feature among `builds`, those of one repo
+export function newestBuilds(builds: readonly Build[]): Build[] {
+	const newest = new Map<ItemId, Build>();
+	for (const b of builds) {
+		const seen = newest.get(b.feature);
+		if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
+	}
+	return [...newest.values()];
+}
+
+// The latest Build of each Feature in each repo, as the Fleet's shelves hold them, and what the Fleet knows of the Features beside them
+function fleetLines(
+	repos: readonly ActionRepo[],
+	goes: ReadonlySet<ItemId>
+): { latest: { build: Build; repo: ActionRepo }[]; context: ActionContext } {
 	const builds = repos.flatMap((r) => r.builds);
-	// the latest Build of each Feature in each repo, as the Fleet's shelves hold them
-	const latest = repos.flatMap((r) => {
-		const newest = new Map<ItemId, Build>();
-		for (const b of r.builds) {
-			const seen = newest.get(b.feature);
-			if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
-		}
-		return [...newest.values()].map((build) => ({ build, repo: r }));
-	});
+	const latest = repos.flatMap((r) => newestBuilds(r.builds).map((build) => ({ build, repo: r })));
 	const context: ActionContext = {
 		goes,
 		building: new Set(builds.filter((b) => b.state === 'building').map((b) => b.feature)),
 		latest: new Set(latest.map((l) => l.build))
 	};
-	return latest.some(
-		({ build, repo }) =>
-			build.feature === feature &&
-			offeredActions(build, context, {
-				latest: true,
-				merged: repo.standingOf(feature) === 'merged'
-			}).includes(action)
+	return { latest, context };
+}
+
+// The actions a Feature's line offers on its latest Build in its repo
+const lineActions = (build: Build, repo: ActionRepo, context: ActionContext) =>
+	offeredActions(build, context, {
+		latest: true,
+		merged: repo.standingOf(build.feature) === 'merged'
+	});
+
+// The actions the Fleet offers on the `nth` Build of a Feature in `repo`, one of the `repos` it lists, as the Session page's header offers them: its line's actions where that Build is the Feature's latest in the repo, and none on an earlier Build, nor on a Feature the repo has no such Build of. Stop last, as on the line.
+export function buildActions(
+	feature: ItemId,
+	nth: number,
+	repo: ActionRepo,
+	repos: readonly ActionRepo[],
+	goes: ReadonlySet<ItemId>
+): FleetAction[] {
+	const { latest, context } = fleetLines(repos, goes);
+	const line = latest.find((l) => l.repo === repo && l.build.feature === feature);
+	if (line === undefined || line.build.nth !== nth) return [];
+	return lineActions(line.build, repo, context).sort(
+		(x, y) => Number(x === 'stop') - Number(y === 'stop')
 	);
 }
 
@@ -197,14 +228,20 @@ export async function stopBuild(
 }
 
 // Whether a request names another site than this page: browsers send `Sec-Fetch-Site` and `Origin` on every write, so a page of another site that makes the person's browser post here shows itself by either. A client that sends neither (curl, a spec) is on this machine and no browser the person is signed in on, which the Host check already holds to this machine.
-export function fromAnotherSite(headers: IncomingHttpHeaders, port: number): boolean {
+// `allowHost` is the one extra name `nightjar ui --allow-host` took (docs/adr/0031): a write from `https://<name>` is this page's own.
+export function fromAnotherSite(
+	headers: IncomingHttpHeaders,
+	port: number,
+	allowHost?: string
+): boolean {
 	const site = headers['sec-fetch-site'];
 	if (site !== undefined && site !== 'same-origin') return true;
 	const origin = headers.origin;
 	return (
 		origin !== undefined &&
 		origin !== `http://127.0.0.1:${String(port)}` &&
-		origin !== `http://localhost:${String(port)}`
+		origin !== `http://localhost:${String(port)}` &&
+		(allowHost === undefined || origin !== `https://${allowHost}`)
 	);
 }
 

@@ -15,7 +15,7 @@ import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
 import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
-import { NOT_OFFERED, STOP_ENDED, wakeRoots } from './ui-fleet-actions.js';
+import { fromAnotherSite, NOT_OFFERED, STOP_ENDED, wakeRoots } from './ui-fleet-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 
@@ -348,6 +348,25 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			expect(answer.status).toBe(403);
 		}
 		expect(mine.signalsOf('3')).toEqual(['needsInfo', 'human']);
+	});
+
+	it('takes the --allow-host name as this page’s own Origin, and no other, only when it is given', () => {
+		const same = { 'sec-fetch-site': 'same-origin' };
+		const from = (o: string, allow?: string) =>
+			fromAnotherSite({ ...same, origin: o }, 4545, allow);
+		expect(from('https://box.ts.net', 'box.ts.net')).toBe(false);
+		expect(from('https://box.ts.net')).toBe(true);
+		expect(from('http://box.ts.net', 'box.ts.net')).toBe(true);
+		expect(from('https://evil.box.ts.net', 'box.ts.net')).toBe(true);
+		expect(from('https://other.ts.net', 'box.ts.net')).toBe(true);
+		// the name does not loosen Sec-Fetch-Site
+		expect(
+			fromAnotherSite(
+				{ 'sec-fetch-site': 'cross-site', origin: 'https://box.ts.net' },
+				4545,
+				'box.ts.net'
+			)
+		).toBe(true);
 	});
 
 	it('takes a write the page makes itself: its own Origin and a same-origin fetch', async () => {
@@ -766,9 +785,11 @@ describe('the Fleet’s page script on a press', () => {
 		querySelectorAll: (sel: string) => unknown[];
 	}
 	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
-		const out = { hidden: true, textContent: '', dataset: {} as Record<string, string> };
+		const said: Record<string, string> = {};
+		const out = { hidden: true, textContent: '', dataset: said };
+		const pressed: Record<string, string> = { faction: action, ftarget: '3' };
 		const button = {
-			dataset: { faction: action, ftarget: '3' } as Record<string, string>,
+			dataset: pressed,
 			disabled: false,
 			textContent: '',
 			closest: (sel: string) => (sel === 'tr' ? row : null)
@@ -790,7 +811,7 @@ describe('the Fleet’s page script on a press', () => {
 				return answer();
 			}
 		});
-		runInContext(FLEET_SCRIPT, context);
+		runInContext(FLEET_SCRIPT.source, context);
 		const once = async () => {
 			const target = { closest: (sel: string) => (sel === '[data-faction]' ? button : null) };
 			context['pressed'] = target;

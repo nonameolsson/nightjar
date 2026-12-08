@@ -1,5 +1,5 @@
 // The Preflight (GLOSSARY.md): one reading Session before a Feature's first Ticket is built, which says whether the Feature's Sessions can build it in the sandbox. It fails open: a Preflight that gives no answer lets the build go on, and the pull request says why.
-import { resetOf, type CodingAgent } from './coding-agent.js';
+import { pauseFacts, type CodingAgent } from './coding-agent.js';
 import { DEFAULT_PREFLIGHT } from './config.js';
 import type { Note } from './logbook.js';
 import type { PreflightAnswer } from './prompt.js';
@@ -109,7 +109,7 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 	switch (got.kind) {
 		case 'paused':
 			log(`paused: ${got.why}`, 'paused');
-			return { kind: 'paused', why: got.why, ...resetOf(got) };
+			return { kind: 'paused', why: got.why, ...pauseFacts(got) };
 		case 'aborted':
 			log('stopped by a person', 'stopped');
 			return { kind: 'aborted' };

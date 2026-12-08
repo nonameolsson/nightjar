@@ -30,7 +30,7 @@ export function run(
 	const maxBuffer = options.maxBuffer ?? OUTPUT_LIMIT;
 	return new Promise((done) => {
 		execFile(command, args, { cwd, env, maxBuffer }, (fault, out, err) => {
-			const missing = (fault as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+			const missing = fault?.code === 'ENOENT';
 			const said =
 				fault === null || missing || err.trim() !== '' ? err : silentFault(fault, maxBuffer);
 			done({ ok: fault === null, out, err: said, missing });

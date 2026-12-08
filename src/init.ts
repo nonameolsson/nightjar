@@ -110,6 +110,8 @@ const SCHEMA_URL = 'https://unpkg.com/@nonameolsson/nightjar/schema/factory.sche
 type Kind = Config['tracker']['type'];
 // the Tracker kinds the schema takes, which the Code host takes too
 const KINDS: readonly Kind[] = ConfigSchema.shape.tracker.options.map((o) => o.shape.type.value);
+// the kind a text names, if it names one
+const kindNamed = (text: unknown): Kind | undefined => KINDS.find((kind) => kind === text);
 
 // The problem the real schema finds with `key` of a candidate that is otherwise valid, if any.
 function problemWith(schema: z.ZodType, candidate: Record<string, unknown>, key: string) {
@@ -209,7 +211,7 @@ async function originUrl(root: string, env: Env): Promise<string | null> {
 }
 
 const kindOf = (text: string): string | null =>
-	(KINDS as readonly string[]).includes(text)
+	kindNamed(text) !== undefined
 		? null
 		: `choose ${KINDS.slice(0, -1).join(', ')} or ${KINDS.at(-1) ?? ''}`;
 
@@ -228,17 +230,22 @@ async function chooseKind(
 	label: string,
 	guess: Kind,
 	help: string
-): Promise<string> {
+): Promise<Kind> {
 	const { prompter } = o;
-	if (prompter === undefined || o.yes || o.flags.has(prefix))
-		return answer(o, prefix, `${label}: ${KINDS.join(', ')}`, guess, kindOf, { short: help });
+	if (prompter === undefined || o.yes || o.flags.has(prefix)) {
+		const given = await answer(o, prefix, `${label}: ${KINDS.join(', ')}`, guess, kindOf, {
+			short: help
+		});
+		// kindOf has refused any answer that names no kind
+		return kindNamed(given) ?? guess;
+	}
 	prompter.note(help);
 	const got = await prompter.select(
 		label,
 		KINDS.map((k) => ({ value: k, label: k })),
 		guess
 	);
-	return orCancel(got, label);
+	return kindNamed(orCancel(got, label)) ?? guess;
 }
 
 // The type of a Ticket may be left out, so --yes leaves it out.
@@ -325,7 +332,7 @@ async function section(
 		which === 'tracker'
 			? 'The Tracker is where your Features and Tickets live (issues or work items).'
 			: 'The Code host is where Nightjar pushes the branch and opens the draft pull request.';
-	const kind = (await chooseKind(o, prefix, label, guess.kind, kindHelp)) as Kind;
+	const kind = await chooseKind(o, prefix, label, guess.kind, kindHelp);
 	if (kind === 'github') {
 		const ask1 = probing(o, prefix, schema, { type: 'github' });
 		const where = which === 'tracker' ? 'whose issues are the Features' : 'the branch is pushed to';
@@ -630,7 +637,8 @@ async function askPair(o: InitOptions, fromOrigin: string | null) {
 	const azure: SectionGuess | undefined =
 		o.azure === undefined ? undefined : { kind: 'azure-devops', ...o.azure };
 	const tracker = await section(o, 'tracker', fromOrigin, azure ?? { kind: 'github' });
-	const kind = tracker.section.type as Kind;
+	// section() wrote the kind it chose
+	const kind = kindNamed(tracker.section.type) ?? 'github';
 	const codeHost = await section(
 		o,
 		'codeHost',
@@ -973,10 +981,10 @@ function hasPrettierConfig(root: string): boolean {
 	try {
 		if (readdirSync(root).some((n) => /^(\.prettierrc(\..+)?|prettier\.config\..+)$/.test(n)))
 			return true;
-		const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-			prettier?: unknown;
-		};
-		return pkg.prettier !== undefined;
+		const pkg: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+		return (
+			typeof pkg === 'object' && pkg !== null && 'prettier' in pkg && pkg.prettier !== undefined
+		);
 	} catch {
 		return false;
 	}
@@ -1096,7 +1104,7 @@ async function settleAtTerminal(
 
 // what a dry run says of the tour's skills offer
 const SKILLS_OFFER_DRY =
-	'the tour would offer to copy the skills nightjar-setup and nightjar-feature into .claude/skills, keeping one that is there already';
+	'the tour would offer to copy the skills nightjar-setup, nightjar-feature and nightjar-diagnose into .claude/skills, keeping one that is there already';
 
 // What this run would do without --dry-run, each answer taken as --yes takes it: nothing is asked, written or created. `known` is the pair whose logins were checked.
 async function showDryRun(
@@ -1118,7 +1126,8 @@ async function showDryRun(
 		shown =
 			missing.length === 0
 				? answersFrom(pair, check, allowed, extras).parsed
-				: ({
+				: // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- a dry run with answers missing shows what it has, which the schema would refuse
+					({
 						...pair,
 						check,
 						allowedCommands: allowed,
@@ -1160,7 +1169,7 @@ const SKILLS_QUESTION = 'Copy the Nightjar skills into .claude/skills?';
 // The tour's offer of the skills that let an agent write Features: asked once of a person at a terminal, and on a yes copied as `--skills` copies them; a no changes nothing.
 async function offerSkills(root: string, prompter: Prompter): Promise<void> {
 	prompter.note(
-		'The skills nightjar-setup and nightjar-feature teach your Coding agent to set up Nightjar and to write Features. A skill already in .claude/skills is kept as it is.'
+		'The skills nightjar-setup, nightjar-feature and nightjar-diagnose teach your Coding agent to set up Nightjar, to write Features and to diagnose a stuck one. A skill already in .claude/skills is kept as it is.'
 	);
 	if (orCancel(await prompter.confirm(SKILLS_QUESTION, true), SKILLS_QUESTION)) copySkills(root);
 	else say('left .claude/skills as it is; `nightjar init --skills` copies the skills later');
@@ -1483,7 +1492,7 @@ const INIT_USAGE = `usage: nightjar init [--yes] [--dry-run] [--no-tour] [--skil
                      [--code-host TYPE] [--code-host-repo R] [--code-host-organization O]
                      [--code-host-project P] [--code-host-path PATH]
 
-  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup and nightjar-feature, and stop
+  --skills   copy the nightjar plugin's skills into .claude/skills as nightjar-setup, nightjar-feature and nightjar-diagnose, and stop
   --yes, -y  take every default and ask nothing; a value with no default must be given by its flag
   --dry-run  check the machine, show what init would write and create, taking each answer as --yes does,
              and name each value that lacks a flag; asks, writes and creates nothing
@@ -1551,7 +1560,7 @@ function parseInitArgs(argv: readonly string[]): InitArgs | string {
 
 // the nightjar plugin's skills, each copied as nightjar-<folder> so the copy is named as in the plugin's /nightjar:<folder>
 const SHIPPED_SKILLS = fileURLToPath(new URL('../plugin/nightjar/skills/', import.meta.url));
-const SKILLS = ['setup', 'feature'];
+const SKILLS = ['setup', 'feature', 'diagnose'];
 
 // Copies the nightjar plugin's skills into the root's .claude/skills, saying what became of each; one that is there is kept as it is.
 function copySkills(root: string): void {

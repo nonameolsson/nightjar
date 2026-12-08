@@ -3,14 +3,16 @@ import type { BaseFailures } from './base-run.js';
 import type { CheckResult } from './check.js';
 import {
 	envOf,
-	resetOf,
+	pauseFacts,
 	type CodingAgent,
 	type Ended,
 	type Fixing,
 	type StepOutcome
 } from './coding-agent.js';
 import { DEFAULT_ROUNDS, promptFileOf, type Config } from './config.js';
+import { keepsWork, type CutState } from './cut.js';
 import type { FixStop } from './fix-stop.js';
+import { DAILY_LIMIT } from './limit.js';
 import type { Env } from './git.js';
 import { retryPassing, TRIES } from './retry.js';
 import { sessionFactsOf, type Allowance, type LogEntry } from './spend.js';
@@ -142,6 +144,8 @@ export interface FixWork {
 	readonly deadline?: number;
 	// the Step round the fix rounds follow, whose cost they add to; none for any other work
 	readonly stepRound?: StepRound;
+	// on a piece of work whose Session the usage limit cut off and the build resumed, the fix rounds and Quick rounds that began on it before the cut: the counts go on from them, so the resumed Session spends none
+	readonly resumed?: { readonly rounds: number; readonly quickRounds: number };
 }
 
 // Which Step a ledger line is from, as `workflow/step`, and which of its rounds, for the pull request's Cost section.
@@ -160,6 +164,8 @@ export interface FixEnd {
 	readonly assumptions?: readonly string[];
 	// how many fix rounds ran, one that gave up too; left out by a stand-in that does not count them
 	readonly rounds?: number;
+	// how many Quick rounds began on the piece of work in all, which a cut Session's note keeps; left out by a stand-in that does not count them
+	readonly quickRounds?: number;
 	readonly halt?: Halt;
 	// the limit that ended the rounds with the check still red; left out when a round gave up or a deadline ended them, and where the check was green or could not run
 	readonly stop?: FixStop;
@@ -207,24 +213,36 @@ export interface StepsRun {
 	readonly say: (line: string) => void;
 	readonly setup: StepsSetup;
 	readonly feature: Feature;
+	// the Feature's built Tickets now, in Build order, as written; none for a Lone issue, which is its own Ticket. Left out, a Step is given none.
+	readonly tickets?: () => readonly Ticket[];
 	readonly tree: StepsTree;
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
 	readonly log: (entry: StepLog, of: StepRound) => void;
 	// how a Step ended, with the Session that ran it when one did, for the Feature's Logbook
 	readonly verdict: (report: StepReport, session?: string) => void;
-	// tells the status file a Step's round has started
+	// tells the status file a Step's round has started, and which Step it is
 	readonly building: (
 		ticket: ItemId | null,
 		session: string,
 		rounds: { readonly round: number; readonly rounds: number },
-		attempt?: number
+		attempt?: number,
+		step?: string
 	) => void;
 	// why the run pauses before another Session, else null
 	readonly dailyPause: () => string | null;
 	// what a piece of work that has spent `spent` of its `cap` may still spend
 	readonly allowance: (cap: number, spent: number) => Allowance;
 	readonly aborted: () => boolean;
+	// the key (`stepKey`) of the Step whose Session a run before kept when the usage limit cut it off: the Steps at its point go on from it, as those before it ran in that run; null for none
+	readonly heldStep?: () => string | null;
+	// that Step's kept Session and the round it was cut in, taken as the Step starts: it goes on in place of a new Session; null when none is kept for `key`
+	readonly resume?: (key: string) => Promise<StepCut | null>;
+	// keeps a Step's Session the usage limit cut off in `round`, with the work it left in the worktree, for the next build to resume
+	readonly keep?: (key: string, after: ItemId | null, cut: StepCut) => Promise<void>;
 }
+
+// A Step's Session the usage limit cut off, and the round of the Step it was cut in.
+export type StepCut = CutState & { readonly round: number };
 
 // A Step thrown away, and why.
 interface Undone {
@@ -262,14 +280,18 @@ export class WorkflowRun {
 	async runAt(point: StepPoint, ticket: Ticket | null): Promise<StepsEnd> {
 		const { run } = this;
 		const key = (s: StepConfig) => stepKey(this.name, s.name, ticket?.id ?? null);
-		const todo = this.workflow.steps.filter((s) => s.point === point && !this.done.has(key(s)));
+		const undone = this.workflow.steps.filter((s) => s.point === point && !this.done.has(key(s)));
+		// a Step a kept Session is of goes first: the Steps before it ran in the run that was cut, and one that did not finish was thrown away there
+		const held = run.heldStep?.() ?? null;
+		const from = undone.findIndex((s) => key(s) === held);
+		const todo = from > 0 ? undone.slice(from) : undone;
 		if (todo.length === 0) return NEXT;
 		const served = await this.serve();
 		try {
 			for (const step of todo) {
 				if (run.aborted()) return { kind: 'aborted' };
 				const paused = run.dailyPause();
-				if (paused !== null) return { kind: 'paused', why: paused };
+				if (paused !== null) return { kind: 'paused', why: paused, limit: DAILY_LIMIT };
 				const end: StepEnd = served.ok
 					? await this.runStep(step, ticket)
 					: { kind: 'undone', why: `its serve command failed: ${served.tail}` };
@@ -333,6 +355,14 @@ export class WorkflowRun {
 		);
 	}
 
+	// The Tickets a Step is given: those built, in Build order. An afterEachTicket Step gets the Tickets built so far, which end at the one it runs after, as later ones may be built already when a kept Step goes on.
+	private ticketsFor(after: Ticket | null): readonly Ticket[] {
+		const built = this.run.tickets?.() ?? [];
+		if (after === null) return built;
+		const at = built.findIndex((t) => t.id === after.id);
+		return at < 0 ? built : built.slice(0, at + 1);
+	}
+
 	// One Step: its rounds, the check and fix rounds after each, and its own commit.
 	private async runStep(step: StepConfig, ticket: Ticket | null): Promise<StepEnd> {
 		const { run, name, workflow } = this;
@@ -348,11 +378,14 @@ export class WorkflowRun {
 		}
 		const given: StepConfig = prompt.text === step.prompt ? step : { ...step, prompt: prompt.text };
 		const before = await tree.head();
-		let sessionId = run.newId();
+		// the Step's Session the usage limit cut off in a run before: the Step goes on from the round it was cut in, under what is left of its cap
+		const resumed = (await run.resume?.(key)) ?? null;
+		let sessionId = resumed?.session ?? run.newId();
 		const rounds = step.until === undefined ? 1 : (step.maxRounds ?? DEFAULT_ROUNDS);
 		const cap = step.budgetUsd ?? setup.limits.ticketUsd;
 		const notes = await tree.notes();
 		const diff = step.point === 'afterAllTickets' ? await tree.diff(DIFF_CHARS) : undefined;
+		const tickets = this.ticketsFor(ticket);
 		const extras = {
 			allowedCommands: workflow.allowedCommands,
 			allowedTools: workflow.allowedTools,
@@ -362,16 +395,25 @@ export class WorkflowRun {
 			await tree.revert(before);
 			return { kind: 'undone', why, session: sessionId };
 		};
-		run.say(`${label}: session ${sessionId}`);
+		run.say(`${label}: ${resumed === null ? 'session' : 'resuming session'} ${sessionId}`);
 
-		const summaries: string[] = [];
-		let spent = 0;
+		const summaries: string[] = [...(resumed?.summaries ?? [])];
+		let spent = resumed?.spent ?? 0;
 		let left: readonly string[] = [];
 		let holds = step.until === undefined;
 		let ran = 0;
-		for (let round = 1; round <= rounds && !(round > 1 && holds); round += 1) {
+		const first = resumed?.round ?? 1;
+		for (let round = first; round <= rounds && !(round > first && holds); round += 1) {
 			const { usd: budget, enough } = run.allowance(cap, spent);
-			if (round > 1 && !enough) break;
+			if (round > first && !enough) break;
+			// the round the usage limit cut off goes on in its own Session, spending no round of the Step
+			const cut = resumed !== null && round === resumed.round ? resumed : null;
+			// `ran` is true once the round's Session ran, so a Usage reserve that refuses its fix round keeps its work too
+			const keep = async (halt: Halt, state: CutState, ran = false): Promise<boolean> => {
+				if (run.keep === undefined || !keepsWork(halt, cut !== null, ran)) return false;
+				await run.keep(key, after, { ...state, round });
+				return true;
+			};
 			const stepRound: StepRound = { name: label, round };
 			const log = (entry: StepLog) => {
 				run.log(entry, stepRound);
@@ -385,9 +427,9 @@ export class WorkflowRun {
 				sleep: run.sleep,
 				signal: run.signal,
 				run: (usd, attempt) => {
-					// a first round tried again is a new Session, as the one that failed may have kept its id
-					const id = attempt > 1 && round === 1 ? run.newId() : sessionId;
-					run.building(after, id, { round, rounds }, attempt);
+					// a first round tried again is a new Session, as the one that failed may have kept its id; a resumed one goes on in its own
+					const id = attempt > 1 && round === 1 && cut === null ? run.newId() : sessionId;
+					run.building(after, id, { round, rounds }, attempt, step.name);
 					return run.codingAgent.step({
 						kind: 'step',
 						at: tree.at,
@@ -399,9 +441,11 @@ export class WorkflowRun {
 						rounds,
 						feature: run.feature,
 						ticket,
+						...(tickets.length === 0 ? {} : { tickets }),
 						notes,
 						...(diff === undefined ? {} : { diff }),
 						left,
+						...(cut === null ? {} : { cut: cut.session }),
 						budgetUsd: usd
 					});
 				},
@@ -436,10 +480,19 @@ export class WorkflowRun {
 					log({ ...entry, outcome: `${label}: stopped by a person`, end: 'stopped' });
 					await tree.revert(before);
 					return { kind: 'aborted' };
-				case 'paused':
-					await tree.revert(before);
+				case 'paused': {
+					const halt = { kind: 'paused' as const, why: got.why, ...pauseFacts(got) };
+					const kept = await keep(halt, {
+						session: sessionId,
+						spent,
+						rounds: cut?.rounds ?? 0,
+						quickRounds: cut?.quickRounds ?? 0,
+						summaries
+					});
+					if (!kept) await tree.revert(before);
 					log({ ...entry, outcome: `${label}: paused: ${got.why}`, end: 'paused' });
-					return { kind: 'paused', why: got.why, ...resetOf(got) };
+					return halt;
+				}
 				case 'failed':
 					log({
 						...entry,
@@ -464,12 +517,24 @@ export class WorkflowRun {
 				cap,
 				spent,
 				of: { kind: 'step', step, extras },
-				stepRound
+				stepRound,
+				...(cut === null ? {} : { resumed: { rounds: cut.rounds, quickRounds: cut.quickRounds } })
 			});
 			spent = checked.spent;
 			summaries.push(...checked.summaries);
 			if (checked.halt !== undefined) {
-				await tree.revert(before);
+				const kept = await keep(
+					checked.halt,
+					{
+						session: sessionId,
+						spent,
+						rounds: checked.rounds ?? 0,
+						quickRounds: checked.quickRounds ?? 0,
+						summaries
+					},
+					true
+				);
+				if (!kept) await tree.revert(before);
 				return checked.halt;
 			}
 			if (!checked.check.ok) return giveUp('its changes leave the check failing');

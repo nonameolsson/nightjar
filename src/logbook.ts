@@ -83,18 +83,23 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// the branch `branch` is cut from; older entries lack it
 		base: z.string().optional(),
 		// the Feature's Workflow, null with none
-		workflow: z.string().nullable()
+		workflow: z.string().nullable(),
+		// the Workflow's Steps, each at its point; older entries lack it
+		steps: z
+			.array(z.object({ name: z.string(), point: z.enum(['afterEachTicket', 'afterAllTickets']) }))
+			.optional()
 	}),
 	// factory.json's setup command ran in a new worktree
 	z.object({ kind: z.literal('setup'), command: z.string(), ok: z.boolean() }),
 	z.object({ kind: z.literal('ticketStarted') }),
 	// the Ticket's one commit on the branch
 	z.object({ kind: z.literal('ticketBuilt'), commit: z.string() }),
-	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it.
+	// one Take of a Ticket with a Takes line, the `take`th of `of`: the model it ran on (null when nothing named one), how it ended, its fix rounds, the lines its commit changes against the commit the Takes started from, and the side branch its commit is kept on (null for a Take that left none). The winner's side branch is deleted once `picked` names it. `workflow` names the Workflow whose `takes` gave the Ticket its Takes; left out when the Ticket's own line did.
 	z.object({
 		kind: z.literal('take'),
 		take: z.number(),
 		of: z.number(),
+		workflow: z.string().optional(),
 		model: z.string().nullable(),
 		outcome: z.enum(TAKE_OUTCOMES),
 		why: z.string().optional(),
@@ -183,8 +188,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 	}),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body
 	z.object({ kind: z.literal('pullOpened'), url: z.string(), created: z.boolean() }),
-	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out
+	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out; with the entry's Session, that Session was cut off by Claude's usage limit and its work kept for it to go on
 	z.object({ kind: z.literal('paused'), why: z.string(), until: z.string().optional() }),
+	// the entry's Session, which Claude's usage limit cut off, goes on after the reset as the same piece of work: the Logbook's Pause stands between its two halves
+	z.object({ kind: z.literal('sessionResumed') }),
 	// a Feedback round of the Session in the entry: the Feedback ids it answered, and those it left with the reason for each
 	z.object({
 		kind: z.literal('feedbackRound'),

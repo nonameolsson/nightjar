@@ -97,6 +97,29 @@ describe('parseArgs', () => {
 		expect(parseArgs(['--once', '--create'])).toBe('--create goes with retro only');
 	});
 
+	it('reads explore with one issue and the flags a Session takes, and nothing that builds', () => {
+		expect(parseArgs(['explore', '#42'])).toEqual({
+			mode: 'explore',
+			feature: '42',
+			useApiKey: false
+		});
+		expect(parseArgs(['explore', 'PROJ-7', '--model', 'opus', '--use-api-key'])).toEqual({
+			mode: 'explore',
+			feature: 'PROJ-7',
+			useApiKey: true,
+			model: 'opus'
+		});
+		expect(parseArgs(['explore'])).toBe('say which issue to explore: nightjar explore ISSUE');
+		const alone = 'explore goes with one issue alone, with no --watch, --once, doctor or retro';
+		expect(parseArgs(['explore', '--watch'])).toBe(alone);
+		expect(parseArgs(['explore', 'doctor', '42'])).toBe(alone);
+		expect(parseArgs(['retro', 'explore', '42'])).toBe(alone);
+		expect(parseArgs(['explore', '42', '43'])).toBe(
+			'choose one of --watch, --once, a Feature and doctor'
+		);
+		expect(parseArgs(['explore', '42', '--poll', '60'])).toBe('--poll goes with --watch only');
+	});
+
 	it('reads preflight with one Feature and the flags a Session takes, and nothing that builds', () => {
 		expect(parseArgs(['preflight', '#42'])).toEqual({
 			mode: 'preflight',

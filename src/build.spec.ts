@@ -12,9 +12,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
 	buildFeature,
 	conflictFixLimits,
+	featureBranch,
 	featureOfBody,
 	fixConflicts,
 	fixPullChecks,
@@ -22,6 +24,7 @@ import {
 	handedOver,
 	letGo,
 	LIMITS,
+	limitsOf,
 	payOwedWrites,
 	pullFixLimits,
 	type Deps,
@@ -80,6 +83,7 @@ import {
 	stoppedStep,
 	ticketStep
 } from './next-step.js';
+import { pauseWords } from './limit.js';
 import { untilText } from './status-note.js';
 import {
 	QUESTIONS_MARK,
@@ -745,7 +749,10 @@ describe('the test repo', () => {
 		const started = readFileSync(trace, 'utf8')
 			.split('\n')
 			.filter(Boolean)
-			.map((line) => (JSON.parse(line) as { event: string; argv?: string[] }).argv ?? []);
+			.map(
+				(line) =>
+					z.object({ argv: z.array(z.string()).optional() }).parse(JSON.parse(line)).argv ?? []
+			);
 		expect(started.filter((argv) => argv.includes('maintenance'))).toEqual([]);
 	});
 });
@@ -917,10 +924,8 @@ describe('a Feature whose pull request a person merged', () => {
 	it('builds as before over a Code host that cannot say which of its pull requests merged', async () => {
 		const world = makeWorld();
 		await mergedFirst(world);
-		const host: CodeHost = Object.assign(Object.create(world.host) as FakeCodeHost, {
-			mergedPulls: undefined
-		});
-		await buildFeature({ ...deps(world), codeHost: host }, setup(world), '1');
+		Reflect.deleteProperty(world.host, 'mergedPulls');
+		await buildFeature(deps(world), setup(world), '1');
 
 		expect(subjects(world).slice(0, 2)).toEqual([
 			'Use it in marks (#3)',
@@ -988,6 +993,49 @@ describe('the ledger and the models', () => {
 			new Set(['build', 'step', 'review', 'reviewRound'])
 		);
 		for (const line of lines) expect(line.models).toEqual(models);
+	});
+
+	it("shows the Feature's Workflow and its Steps in every building state, and names the Step whose round runs", async () => {
+		const world = makeWorld();
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		const flow: WorkflowConfig = {
+			steps: [
+				{ name: 'lint', prompt: '/lint', point: 'afterEachTicket' },
+				{ name: 'critique', prompt: '/critique', point: 'afterAllTickets' }
+			]
+		};
+		await buildFeature(deps(world), setup(world, { workflows: { w: flow } }), '1');
+		const building = world.doing.filter((d) => d.kind === 'building');
+		expect(building.length).toBeGreaterThan(0);
+		for (const d of building)
+			expect(d.workflow).toEqual({
+				name: 'w',
+				steps: [
+					{ name: 'lint', point: 'afterEachTicket' },
+					{ name: 'critique', point: 'afterAllTickets' }
+				]
+			});
+		const named = building.filter((d) => d.step === 'step').map((d) => d.stepName);
+		expect(named).toContain('lint');
+		expect(named).toContain('critique');
+		// its Logbook keeps the Steps, for the Logbook page once the build is over
+		expect(world.logbook.all().filter((e) => e.kind === 'buildStarted')).toMatchObject([
+			{
+				workflow: 'w',
+				steps: [
+					{ name: 'lint', point: 'afterEachTicket' },
+					{ name: 'critique', point: 'afterAllTickets' }
+				]
+			}
+		]);
+	});
+
+	it('shows no Workflow on a Feature that has none', async () => {
+		const world = makeWorld();
+		await buildFeature(deps(world), setup(world), '1');
+		for (const d of world.doing.filter((d) => d.kind === 'building'))
+			expect(d).not.toHaveProperty('workflow');
 	});
 
 	it('writes no models for a Session that reported none', async () => {
@@ -1162,6 +1210,18 @@ describe('the Preflight', () => {
 		expect(world.tracker.signalsOf('1')).toEqual(['go']);
 	});
 
+	it('pauses, building nothing and changing no Signal, when its Session is signed out', async () => {
+		const world = makeWorld();
+		const why = "the Sessions' Claude Code login failed to authenticate; sign in again";
+		world.preflightAgent = () => ({ kind: 'paused', why, sessionId: 's-pre', costUsd: 0 });
+		const got = await buildFeature(deps(world), on(world), '1');
+		expect(got).toEqual({ kind: 'paused', why });
+		expect(askedOf(world, 'build')).toEqual([]);
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+		expect(preflights(world).map((e) => e.outcome)).toEqual([`paused: ${why}`]);
+	});
+
 	describe('that gives no answer, logs it and lets the build go on, the pull request and the Status note saying why', () => {
 		// a Preflight Session that fails as `why` says, at a cost of $0.30
 		function failing(why: string, failure: 'budget' | 'lasting') {
@@ -1324,7 +1384,8 @@ describe('the Preflight', () => {
 						ready: 'ready-for-agent',
 						working: 'agent-working',
 						needsInfo: 'ask-me',
-						human: 'ready-for-human'
+						human: 'ready-for-human',
+						explore: 'factory-explore'
 					}
 				}),
 				'1'
@@ -1886,7 +1947,7 @@ describe('buildFeature', () => {
 
 		it('opens a draft as before over a Code host without the method', async () => {
 			const world = makeWorld();
-			delete (world.host as { conflicts?: unknown }).conflicts;
+			Reflect.deleteProperty(world.host, 'conflicts');
 			const got = await buildFeature(deps(world), setup(world), '1');
 			expect(got).toMatchObject({ kind: 'pull' });
 			expect(world.host.pulls[0]?.body).not.toContain('Conflicts with');
@@ -3125,9 +3186,12 @@ describe('a Workflow whose output is a note', () => {
 describe('a Session that cannot go on', () => {
 	const LIMIT_WHY = "the plan's usage limit was reached; it resets at 2026-10-30T20:00:00.000Z";
 	const KEY_WHY = 'the session billed an API key; unset ANTHROPIC_API_KEY or pass --use-api-key';
+	const SIGNED_OUT_WHY =
+		"the Sessions' Claude Code login failed to authenticate; sign in again with `claude auth login`";
 	const cases = [
 		['rate-limited', LIMIT_WHY],
-		['billing an API key', KEY_WHY]
+		['billing an API key', KEY_WHY],
+		['signed out', SIGNED_OUT_WHY]
 	] as const;
 	const paused = (why: string): Ending => ({
 		kind: 'paused',
@@ -3164,6 +3228,17 @@ describe('a Session that cannot go on', () => {
 			]);
 		}
 	);
+
+	it('says a pause on a signed-out Session is one, so --watch can end rather than wait', async () => {
+		const world = makeWorld();
+		world.settle = (req) =>
+			req.kind === 'build' ? { ...paused(SIGNED_OUT_WHY), signedOut: true } : undefined;
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		expect(got).toEqual({ kind: 'paused', why: SIGNED_OUT_WHY, signedOut: true });
+		expect(world.tracker.signalsOf('1')).toEqual(['go']);
+		expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+	});
 
 	it('neither pauses nor skips a fix round when a Session in another Slot holds the room it needs', async () => {
 		const world = makeWorld();
@@ -5384,7 +5459,8 @@ describe('the limits of the Pull-check pass', () => {
 		expect(fixes(world)).toEqual([]);
 		expect(pushes(world)).toHaveLength(1);
 		expect(world.tracker.signalsOf('1')).toEqual([]);
-		expect(sleeps).toEqual([30 * 60_000]);
+		// the daily limit's Pause runs until the local midnight, 15 hours after the world's 09:00
+		expect(sleeps).toEqual([15 * 3_600_000]);
 	});
 });
 
@@ -6400,7 +6476,8 @@ describe('the Conflict fix in --watch', () => {
 		expect(pushesOf(world)).toBe(1);
 		expect(body(world)).toBe(was);
 		expect(world.tracker.signalsOf('1')).toEqual([]);
-		expect(sleeps).toEqual([30 * 60_000]);
+		// the daily limit's Pause runs until the local midnight, 15 hours after the world's 09:00
+		expect(sleeps).toEqual([15 * 3_600_000]);
 	});
 
 	describe('the limits of a pull request', () => {
@@ -7545,6 +7622,30 @@ describe('a Review round', () => {
 	const body = (world: World) => world.host.pulls[0]?.body ?? '';
 	const roundOf = (over: NonNullable<Setup['review']>) => ({ review: over });
 
+	it("gives a Review round the Feature's built Tickets as written, in Build order, and a Lone issue none", async () => {
+		const world = makeWorld();
+		changesFor(world, 1);
+		await buildFeature(deps(world), setup(world), '1');
+		const built = askedOf(world, 'build').map((r) => r.ticket);
+		const [round] = askedOf(world, 'reviewRound');
+		expect(built.length).toBeGreaterThan(1);
+		expect(round?.tickets).toEqual(built);
+
+		const lone = makeWorld();
+		lone.tracker.add({
+			id: '9',
+			title: 'Fix the typo',
+			body: 'Fix it.\n\n### Acceptance criteria\n\n- [ ] typo gone',
+			assignees: ['ann'],
+			signals: ['go']
+		});
+		changesFor(lone, 1);
+		await buildFeature(deps(lone), setup(lone), '9');
+		const [loneRound] = askedOf(lone, 'reviewRound');
+		expect(loneRound).toBeDefined();
+		expect(loneRound).not.toHaveProperty('tickets');
+	});
+
 	it('on a complete Feature, fixes what a Review that says changes found, and the Review runs again', async () => {
 		const world = makeWorld();
 		changesFor(world, 1);
@@ -8018,6 +8119,31 @@ describe('a Review round', () => {
 				].join('\n')
 			);
 			expect(body(world)).not.toContain('Still open');
+		});
+
+		it('lists each acceptance criterion the Review answered, ticked when met, and keeps a not met one a change request', async () => {
+			const world = makeWorld();
+			world.reviewAgent = (req) => ({
+				...reviewed(req, 'changes'),
+				review: {
+					verdict: 'changes',
+					summary: 'One criterion fails.',
+					issues: [{ file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' }],
+					criteria: [
+						{ ticket: 1, criterion: 'it escapes once', status: 'met', evidence: 'src/marks.ts:3' },
+						{
+							ticket: 1,
+							criterion: 'it keeps marks',
+							status: 'not met',
+							evidence: 'src/marks.ts:9'
+						}
+					]
+				}
+			});
+
+			await buildFeature(deps(world), setup(world), '1');
+			expect(body(world)).toContain('- [x] #1 it escapes once (src/marks.ts:3)');
+			expect(body(world)).toContain('- [ ] #1 not met: it keeps marks (src/marks.ts:9)');
 		});
 
 		it('lists no issues as open when the last Review raised none', async () => {
@@ -8585,7 +8711,7 @@ describe('a request for changes under --watch', () => {
 	const roomy = (world: World) => setup(world, { limits: { ...LIMITS, dailyUsd: 1000 } });
 
 	// Feature 1 built into a draft pull request, which leaves it with no Signal; every run after shares the seams, so Session ids never repeat
-	async function opened(world: World) {
+	async function opened(world: World, feedbackRounds?: number) {
 		const d = deps(world);
 		const s = roomy(world);
 		await buildFeature(d, s, '1');
@@ -8595,7 +8721,11 @@ describe('a request for changes under --watch', () => {
 		// a run of the queue: --watch stops on its first idle tick, --once after one piece of work
 		const run = async (once = false) => {
 			const stop = new AbortController();
-			const pass = feedbackPass(world.host, (f, asked) => buildFeature(d, s, f.id, { asked }));
+			const pass = feedbackPass(
+				world.host,
+				(f, asked) => buildFeature(d, s, f.id, { asked }),
+				feedbackRounds
+			);
 			const q: QueueDeps = {
 				tracker: world.tracker,
 				person: 'ann',
@@ -8735,6 +8865,20 @@ describe('a request for changes under --watch', () => {
 		const last = rounds(world).at(-1);
 		expect(last?.feedback.map((f) => f.id)).toEqual([sixth]);
 		expect(newest(world)).not.toContain('Factory-Feedback-Asked');
+	});
+
+	it("stops at the limit factory.json's limits.feedbackRounds sets", async () => {
+		const world = makeWorld();
+		const { pull, run } = await opened(world, 2);
+		for (let n = 1; n <= 3; n += 1) {
+			ask(world, pull);
+			expect(await run(true)).toBe(0);
+		}
+		expect(rounds(world)).toHaveLength(2);
+		expect(world.tracker.signalsOf('1')).toContain('human');
+		expect(world.tracker.said('1').some((c) => c.includes('2 automatic Feedback rounds'))).toBe(
+			true
+		);
 	});
 
 	it('counts only the rounds a request for changes started, not those a Go started', async () => {
@@ -9438,7 +9582,9 @@ describe('the Status note', () => {
 				req.kind === 'review' ? { kind: 'paused', why, sessionId: 's', costUsd: 0 } : undefined;
 			await buildFeature({ ...deps(world), pauseMs: 30 * 60_000 }, setup(world), '1');
 			const body = world.host.pulls[0]?.body;
-			expect(firstLine(body)).toMatch(/^\*\*Paused\*\* until \S+ \d\d:\d\d UTC: The usage limit/);
+			expect(firstLine(body)).toMatch(
+				/^\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: The usage limit/
+			);
 			expect(firstLine(body)).toBe(noteHeadline(world, '1'));
 		});
 	});
@@ -9690,16 +9836,195 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			);
 		});
 
-		it("says the day's spend when the daily limit pauses the run before its first Ticket", async () => {
-			const world = makeWorld();
-			const limits = { ...LIMITS, dailyUsd: 0 };
-			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world, { limits }), '1');
+		describe('on the usage limit, with its facts', () => {
+			const resetsAt = (NOW.getTime() + 3 * 3_600_000) / 1000;
+			const reset = new Date(resetsAt * 1000).toISOString();
+			const limit = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+			const cutOff = (): Ending => ({
+				kind: 'paused',
+				why: 'made by the Coding agent',
+				resetsAt,
+				limit,
+				sessionId: 'session-x',
+				costUsd: 0
+			});
 
-			const note = world.tracker.note('1');
-			expect(headlineOf(note)).toMatch(
-				/^\*\*Paused\*\* until \S+ \d\d:\d\d UTC: Today's estimated spend, \$0\.00, reached the daily limit of \$0\.00\.$/
+			it('says which limit, whose and when in the same words in the terminal, the note, the Logbook and the status, with the reset as its until', async () => {
+				const world = makeWorld();
+				world.settle = (req) => (req.kind === 'build' ? cutOff() : undefined);
+				const said: string[] = [];
+				const run = { ...deps(world), say: (l: string) => said.push(l), pauseMs: HALF_HOUR };
+				await buildFeature(run, setup(world), '1');
+
+				const work = { feature: '1', ticket: '2', kept: true };
+				const words = pauseWords({ ...limit, reset, work }, NOW);
+				expect(words).toContain("Claude's five-hour usage limit was reached");
+				expect(words).toContain("your Claude login's");
+				expect(words).toContain('your own use of Claude spends against it too');
+				expect(words).toContain('Feature #1, Ticket #2');
+				expect(words).toContain('its work is kept');
+				expect(said).toContain(`paused: ${words}`);
+				expect(headlineOf(world.tracker.note('1'))).toBe(
+					`**Paused** until ${untilText(reset)}: ${words}`
+				);
+				expect(world.logbook.read('1')).toContainEqual(
+					expect.objectContaining({ kind: 'paused', why: words })
+				);
+				expect(world.doing.at(-1)).toEqual({
+					kind: 'paused',
+					why: words,
+					until: reset,
+					...limit,
+					reset,
+					work
+				});
+			});
+
+			it('hands the queue the same words and data, so its own status write keeps them', async () => {
+				const world = makeWorld();
+				world.settle = (req) => (req.kind === 'build' ? cutOff() : undefined);
+				const got = await buildFeature(deps(world), setup(world), '1');
+
+				const work = { feature: '1', ticket: '2', kept: true };
+				expect(got).toEqual({
+					kind: 'paused',
+					why: pauseWords({ ...limit, reset, work }, NOW),
+					resetsAt,
+					limit,
+					work
+				});
+			});
+
+			it('keeps the work of a pause that came in the review, naming the Feature alone', async () => {
+				const world = makeWorld();
+				world.settle = (req) => (req.kind === 'review' ? cutOff() : undefined);
+				const got = await buildFeature(deps(world), setup(world), '1');
+
+				const work = { feature: '1', ticket: null, kept: true };
+				expect(got).toMatchObject({
+					kind: 'pull',
+					pause: { limit, resetsAt, work, why: pauseWords({ ...limit, reset, work }, NOW) }
+				});
+				expect(pauseWords({ ...limit, reset, work }, NOW)).toContain(
+					'Feature #1 was in flight; its work is kept'
+				);
+			});
+
+			it('still pauses on an event with no window and no reset, and says what it does not know', async () => {
+				const world = makeWorld();
+				const unknown = { limit: 'usage', window: null, fill: null } as const;
+				world.settle = (req) =>
+					req.kind === 'build'
+						? {
+								kind: 'paused',
+								why: 'made by the Coding agent',
+								limit: unknown,
+								sessionId: 'session-x',
+								costUsd: 0
+							}
+						: undefined;
+				const run = { ...deps(world), pauseMs: HALF_HOUR };
+				const got = await buildFeature(run, setup(world), '1');
+
+				expect(got).toMatchObject({ kind: 'paused' });
+				expect(got).not.toHaveProperty('resetsAt');
+				const note = headlineOf(world.tracker.note('1'));
+				expect(note).toContain('did not say whether it is the five-hour or the weekly window');
+				expect(note).toContain('did not say when it resets');
+				// with no reset the run looks again after its usual wait
+				expect(note).toContain(
+					`until ${untilText(new Date(NOW.getTime() + HALF_HOUR).toISOString())}`
+				);
+				expect(world.doing.at(-1)).toMatchObject({ kind: 'paused', ...unknown, reset: null });
+			});
+		});
+
+		it("says a Pause on the Usage reserve that gave no reset waits out the window's full length, as its until", async () => {
+			const world = makeWorld();
+			const limit = { limit: 'reserve', window: 'weekly', fill: 80, reserve: 20 } as const;
+			world.settle = (req) =>
+				req.kind === 'build'
+					? { kind: 'paused', why: 'made by the Coding agent', limit, sessionId: 's', costUsd: 0 }
+					: undefined;
+			await buildFeature({ ...deps(world), pauseMs: HALF_HOUR }, setup(world), '1');
+
+			const week = new Date(NOW.getTime() + 7 * 24 * 60 * 60_000).toISOString();
+			const note = headlineOf(world.tracker.note('1'));
+			expect(note).toMatch(new RegExp(`^\\*\\*Paused\\*\\* until ${untilText(week)}:`));
+			expect(note).toContain(
+				'waits out its full length, a week, and starts no Session to look sooner'
 			);
-			expect(world.tracker.said('1')).toEqual([]);
+		});
+
+		describe('on the daily limit', () => {
+			const limits = { ...LIMITS, dailyUsd: 0 };
+			// a time zone pinned, so the spec reads none of the machine's: 22:00 in New York, two hours before its day ends
+			const ZONE = 'America/New_York';
+			const LATE = new Date('2026-10-31T02:00:00.000Z');
+			const midnight = new Date('2026-10-31T04:00:00.000Z');
+
+			it('names the limit and its amount, and runs until local midnight, as the Status note says', async () => {
+				const world = makeWorld();
+				const run = { ...deps(world), now: () => LATE, zone: ZONE, pauseMs: HALF_HOUR };
+				const got = await buildFeature(run, setup(world, { limits }), '1');
+
+				const limit = { limit: 'daily', window: null, fill: null, usd: 0 } as const;
+				const reset = midnight.toISOString();
+				const work = { feature: '1', ticket: null, kept: true };
+				const words = pauseWords({ ...limit, reset, work }, LATE, ZONE);
+				expect(words).toContain('Your daily limit for this repo, $0.00, was reached.');
+				expect(words).toContain('(in 2 h), and the run goes on then.');
+				expect(got).toEqual({
+					kind: 'paused',
+					why: words,
+					resetsAt: midnight.getTime() / 1000,
+					limit,
+					work
+				});
+				// the note's until is the local midnight, not half an hour on, said in local time
+				expect(headlineOf(world.tracker.note('1'))).toBe(
+					`**Paused** until ${untilText(reset, ZONE)}: ${words}`
+				);
+				expect(untilText(reset, ZONE)).toBe('Sat 31 Oct 00:00');
+				expect(world.doing.at(-1)).toEqual({
+					kind: 'paused',
+					why: words,
+					until: reset,
+					...limit,
+					reset,
+					work
+				});
+				expect(world.tracker.said('1')).toEqual([]);
+			});
+
+			it('says the same words in the terminal and the Logbook', async () => {
+				const world = makeWorld();
+				const said: string[] = [];
+				const run = {
+					...deps(world),
+					now: () => LATE,
+					zone: ZONE,
+					say: (l: string) => said.push(l)
+				};
+				await buildFeature(run, setup(world, { limits }), '1');
+
+				const words = pauseWords(
+					{
+						limit: 'daily',
+						window: null,
+						fill: null,
+						usd: 0,
+						reset: midnight.toISOString(),
+						work: { feature: '1', ticket: null, kept: true }
+					},
+					LATE,
+					ZONE
+				);
+				expect(said).toContain(`paused: ${words}`);
+				expect(world.logbook.read('1')).toContainEqual(
+					expect.objectContaining({ kind: 'paused', why: words })
+				);
+			});
 		});
 
 		it('gives no time when nothing tries the Feature again on its own, as under --once', async () => {
@@ -10562,6 +10887,22 @@ describe('Quick rounds', () => {
 		expect(world.trees.messages(tree()).join('\n')).toContain('Built #2\n\nfixed');
 	});
 
+	it("runs as many Quick rounds as factory.json's limits.quickRounds allows, then the check", async () => {
+		const world = makeWorld();
+		world.quickOk = [false, false, false];
+		const run = ran(world);
+		const s = quickSetup(world);
+		await buildFeature(run.deps, { ...s, limits: { ...s.limits, quickRounds: 1 } }, '1');
+
+		// Ticket 2's quick command stays red after its one Quick round, so its check runs anyway; Ticket 3 gets its own
+		expect(run.order.slice(0, 3)).toEqual(['quick', 'quick', 'check']);
+		expect(quickRounds(world).map((f) => f.round)).toEqual([1, 1]);
+		expect(world.logbook.all().filter((e) => e.kind === 'quickRed')).toMatchObject([
+			{ round: 1, rounds: 1, ticket: '2' },
+			{ round: 1, rounds: 1, ticket: '3' }
+		]);
+	});
+
 	it('runs the check after 2 red Quick rounds, and a red check gets every fix round, its first report led by the last quick output', async () => {
 		const world = makeWorld();
 		world.quickOk = [false, false, false];
@@ -10761,6 +11102,272 @@ describe('Quick rounds', () => {
 				{ step: 'feedback', outcome: 'quick round 1' }
 			]);
 		});
+	});
+});
+
+describe('a Session the usage limit cut off is resumed after the reset', () => {
+	const NOW = new Date(2026, 9, 30, 9);
+	const limit = { limit: 'usage', window: 'fiveHour', fill: 100 } as const;
+	// the usage limit cutting a running Session off, after it spent $1.50
+	const usageCut = (sessionId: string): Ending => ({
+		kind: 'paused',
+		why: 'made by the Coding agent',
+		resetsAt: (NOW.getTime() + 3 * 3_600_000) / 1000,
+		limit,
+		sessionId,
+		costUsd: 1.5
+	});
+	// one run's seams, its Sessions named after the run, so the second run's are told apart from the first's
+	const runOf = (world: World, name: string): Deps => {
+		let n = 0;
+		return { ...deps(world), newId: () => `${name}-${String((n += 1))}` };
+	};
+	const ofSession = (world: World, session: string) =>
+		(world.logbook.read('1') ?? []).filter((e) => e.session === session).map((e) => e.kind);
+	const ticketCommitted = (world: World, id: string) =>
+		world.trees.messages(tree()).some((m) => m.includes(`Factory-Ticket: #${id}`));
+
+	// the first run, cut off in Ticket #2's build
+	async function cutInBuild(world: World) {
+		world.settle = (req) => {
+			if (req.kind !== 'build' || req.ticket.id !== '2' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'ticket-2.txt');
+			return usageCut(req.sessionId);
+		};
+		const got = await buildFeature(runOf(world, 'a'), setup(world), '1');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+		return got;
+	}
+
+	it("leaves the Ticket's worktree as it was, and says its work is kept", async () => {
+		const world = makeWorld();
+		const got = await cutInBuild(world);
+
+		expect(got).toMatchObject({ kind: 'paused', work: { feature: '1', ticket: '2', kept: true } });
+		expect(left(world)).toEqual(['ticket-2.txt']);
+		expect(world.trees.sides.size).toBe(0);
+		expect(loggedOf(world, 'thrownAway')).toEqual([]);
+	});
+
+	it('resumes that Session as the Ticket’s, under what is left of its cap, and builds the Ticket', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		const [resumed] = askedOf(world, 'build');
+		expect(resumed).toMatchObject({
+			sessionId: 'a-1',
+			cut: 'a-1',
+			budgetUsd: LIMITS.ticketUsd - 1.5
+		});
+		expect(ticketCommitted(world, '2')).toBe(true);
+		expect(ticketCommitted(world, '3')).toBe(true);
+		expect(world.trees.sides.size).toBe(0);
+		const paused: unknown = expect.stringMatching(/^paused: /);
+		expect(ledger(world).filter((e) => e.session === 'a-1')).toMatchObject([
+			{ ticket: '2', step: 'build', outcome: paused },
+			{ ticket: '2', step: 'build', outcome: 'built' }
+		]);
+	});
+
+	it('shows the Pause in the Logbook between the two halves of the Session', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		const kinds = ofSession(world, 'a-1');
+		const paused = kinds.indexOf('paused');
+		expect(paused).toBeGreaterThanOrEqual(0);
+		expect(kinds.indexOf('sessionResumed')).toBeGreaterThan(paused);
+	});
+
+	it('resumes a fix round the limit cut off, spending no fix round, retry or attempt for it', async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		world.settle = (req) =>
+			req.kind === 'fix' && req.round === 1 ? usageCut(req.resume) : undefined;
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(left(world)).toEqual(['ticket-2.txt']);
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(askedOf(world, 'build')[0]).toMatchObject({ sessionId: 'a-1', cut: 'a-1' });
+		// the cut round was round 1 of 3, so the rounds go on at 2
+		expect(askedOf(world, 'fix').map((f) => [f.resume, f.round])).toEqual([
+			['a-1', 2],
+			['a-1', 3]
+		]);
+		expect(world.tries).toEqual({});
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it("keeps a Ticket's built work when the Usage reserve refuses its fix round, and resumes its Session after the reset", async () => {
+		const world = makeWorld();
+		world.checkOk = false;
+		world.checkOutput = (run) => `build failed\nerror number ${String(run)} in the build`;
+		// the reserve refuses the fix round before its Session starts: nothing spent
+		world.settle = (req) =>
+			req.kind === 'fix' && req.round === 1
+				? {
+						...usageCut(req.resume),
+						limit: { limit: 'reserve', window: 'weekly', fill: 80, reserve: 20 },
+						costUsd: 0
+					}
+				: undefined;
+		const got = await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(got).toMatchObject({ kind: 'paused', work: { feature: '1', ticket: '2', kept: true } });
+		expect(left(world)).toEqual(['ticket-2.txt']);
+		expect(world.trees.sides.size).toBe(0);
+		expect(loggedOf(world, 'thrownAway')).toEqual([]);
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(askedOf(world, 'build')[0]).toMatchObject({ sessionId: 'a-1', cut: 'a-1' });
+		expect(world.trees.sides.size).toBe(0);
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('resumes a Quick round the limit cut off, going on from the Quick rounds before it', async () => {
+		const world = makeWorld();
+		world.quickOk = [false, false, false];
+		world.settle = (req) =>
+			req.kind === 'fix' && req.quick !== undefined && req.round === 1
+				? usageCut(req.resume)
+				: undefined;
+		await buildFeature(runOf(world, 'a'), quickSetup(world), '1');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), quickSetup(world), '1');
+		expect(askedOf(world, 'build')[0]).toMatchObject({ sessionId: 'a-1', cut: 'a-1' });
+		expect(askedOf(world, 'fix')[0]).toMatchObject({
+			resume: 'a-1',
+			round: 2,
+			quick: QUICK
+		});
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('throws the work onto an attempt branch and builds the Ticket again when the Session can no longer be resumed', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		world.goneSessions.add('a-1');
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		const [build] = askedOf(world, 'build');
+		expect(build?.cut).toBeUndefined();
+		expect(build?.sessionId).toBe('b-1');
+		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
+			'ticket-2.txt'
+		]);
+		const gone: unknown = expect.stringContaining('can no longer be resumed');
+		expect(loggedOf(world, 'thrownAway')).toContainEqual(
+			expect.objectContaining({
+				ticket: '2',
+				session: 'a-1',
+				why: gone
+			})
+		);
+		expect(ticketCommitted(world, '2')).toBe(true);
+	});
+
+	it('throws the work away when the Ticket it was cut on is no longer the next to build', async () => {
+		const world = makeWorld();
+		await cutInBuild(world);
+		const ticket = world.tracker.items.get('2');
+		if (ticket) world.tracker.items.set('2', { ...ticket, signals: [] });
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(askedOf(world, 'build').filter((r) => r.cut !== undefined)).toEqual([]);
+		expect(world.trees.sides.get(attemptBranch('factory/1-one-escape', '2'))).toEqual([
+			'ticket-2.txt'
+		]);
+	});
+
+	it('resumes a Step round the limit cut off, in place of a new Session for the Step', async () => {
+		const world = makeWorld();
+		const feature = world.tracker.items.get('1');
+		if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+		const flow: WorkflowConfig = {
+			steps: [{ name: 'critique', prompt: '/critique', point: 'afterAllTickets' }]
+		};
+		const s = setup(world, { workflows: { w: flow } });
+		world.settle = (req) => {
+			if (req.kind !== 'step' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'critique.txt');
+			return usageCut(req.sessionId);
+		};
+		const first = await buildFeature(runOf(world, 'a'), s, '1');
+		expect(first).toMatchObject({ kind: 'pull', pause: { work: { kept: true } } });
+		expect(left(world)).toEqual(['critique.txt']);
+		const cutSession = askedOf(world, 'step')[0]?.sessionId;
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), s, '1');
+		expect(askedOf(world, 'build')).toEqual([]);
+		expect(askedOf(world, 'step')).toMatchObject([{ sessionId: cutSession, cut: cutSession }]);
+		expect(world.trees.messages(tree())[0]).toContain('w/critique');
+		expect(left(world)).toEqual([]);
+	});
+
+	it('resumes a Review round the limit cut off, with no Review before it', async () => {
+		const world = makeWorld();
+		let reviews = 0;
+		world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+		world.settle = (req) => {
+			if (req.kind !== 'reviewRound' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'review-fix.txt');
+			return usageCut(req.sessionId);
+		};
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(left(world)).toEqual(['review-fix.txt']);
+		const [round] = askedOf(world, 'reviewRound');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(world.asked.map((r) => r.kind)).toEqual(['reviewRound', 'review']);
+		expect(askedOf(world, 'reviewRound')[0]).toMatchObject({
+			sessionId: round?.sessionId,
+			cut: round?.sessionId,
+			issues: round?.issues
+		});
+		expect(world.trees.messages(tree())[0]).toContain('Factory-Review');
+	});
+
+	it('resumes a Feedback round the limit cut off, answering the same feedback', async () => {
+		const world = makeWorld();
+		const d = runOf(world, 'a');
+		await buildFeature(d, setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		const id = world.host.give(pull, {
+			kind: 'comment',
+			author: 'ann',
+			body: 'Name it escapeHtml.',
+			trusted: true
+		});
+		world.settle = (req) => {
+			if (req.kind !== 'feedback' || req.cut !== undefined) return undefined;
+			write(world, req.at.folder, 'feedback-fix.txt');
+			return usageCut(req.sessionId);
+		};
+		await buildFeature(d, setup(world), '1');
+		expect(left(world)).toEqual(['feedback-fix.txt']);
+		const [round] = askedOf(world, 'feedback');
+		world.settle = () => undefined;
+		world.asked.length = 0;
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+		expect(askedOf(world, 'feedback')).toMatchObject([
+			{ sessionId: round?.sessionId, cut: round?.sessionId }
+		]);
+		expect(world.trees.messages(tree())[0]).toContain(`Factory-Feedback: ${id}`);
 	});
 });
 
@@ -11233,8 +11840,8 @@ describe('Takes', () => {
 		expect(req?.ticket.id).toBe('2');
 		expect(req?.feature.id).toBe('1');
 		expect(req?.takes.map(({ diff: _diff, ...t }) => t)).toEqual([
-			{ k: 1, model: 'opus', rounds: 1, lines: 1 },
-			{ k: 3, model: 'haiku', rounds: 0, lines: 1 }
+			{ k: 1, rounds: 1, lines: 1 },
+			{ k: 3, rounds: 0, lines: 1 }
 		]);
 		expect(req?.takes[0]?.diff).toEqual({
 			text: 'diff --git a/ticket-2.txt b/ticket-2.txt\n+++ b/ticket-2.txt\n+work\n',
@@ -11439,5 +12046,236 @@ describe('Takes', () => {
 		]);
 		expect(notes[1]).toMatch(/Ticket \d of 2, take 2 of 3: Share the function/);
 		expect(world.tracker.note('1')).not.toContain('take ');
+	});
+
+	it('shows the judge no Take’s model, though the Takes ran on listed models', async () => {
+		const world = makeWorld();
+		withTakes(world, 'opus, sonnet');
+		await buildFeature(deps(world), setup(world), '1');
+		expect(takes(world).map((e) => e.model)).toEqual(['opus', 'sonnet']);
+		const [req] = judged(world);
+		expect(req?.takes.map((t) => Object.keys(t).sort())).toEqual([
+			['diff', 'k', 'lines', 'rounds'],
+			['diff', 'k', 'lines', 'rounds']
+		]);
+		// the pull request still names each Take's model
+		expect(body(world)).toContain('- Take 1 on opus: green');
+		expect(body(world)).toContain('- Take 2 on sonnet: green');
+	});
+
+	describe('given by a Workflow’s takes', () => {
+		// Feature 1 picks Workflow `w`, whose takes are `given`; the day's limit is roomy for all the Takes
+		const onWorkflow = (world: World, given: WorkflowConfig['takes'], viaDefault = false) => {
+			const feature = world.tracker.items.get('1');
+			if (feature && !viaDefault)
+				world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+			return setup(world, {
+				workflows: {
+					w: { prompt: 'p', steps: [], ...(given === undefined ? {} : { takes: given }) }
+				},
+				...(viaDefault ? { defaultWorkflow: 'w' } : {}),
+				limits: { ...LIMITS, dailyUsd: 1000 }
+			});
+		};
+		const withBody = (world: World, id: string, add: string) => {
+			const item = world.tracker.items.get(id);
+			if (item) world.tracker.items.set(id, { ...item, body: `${item.body}\n\n${add}` });
+		};
+		const workflowOf = (world: World, id: string) =>
+			world.logbook
+				.all()
+				.flatMap((e) => (e.kind === 'take' && e.ticket === id ? [e.workflow] : []));
+
+		it('builds each Ticket with no Takes line that many times, and says in the pull request and the Logbook where the Takes came from', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, 2), '1');
+			expect(builds(world)).toHaveLength(2);
+			expect(builds(world, '3')).toHaveLength(2);
+			expect(workflowOf(world, '2')).toEqual(['w', 'w']);
+			expect(workflowOf(world, '3')).toEqual(['w', 'w']);
+			expect(body(world)).toContain(
+				'### #2 Share the function\n\nThe Ticket has no **Takes:** line, so its Takes came from the Workflow `w`.'
+			);
+			expect(body(world)).toContain('### #3 Use it in marks\n\nThe Ticket has no **Takes:** line');
+		});
+
+		it('runs one Take on each model a list gives, in order', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, ['opus', 'Sonnet']), '1');
+			expect(takes(world).map((e) => e.model)).toEqual(['opus', 'sonnet']);
+			expect(builds(world).map((r) => r.model)).toEqual(['opus', 'sonnet']);
+		});
+
+		it('applies to a Feature that gets the Workflow through defaultWorkflow', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, 3, true), '1');
+			expect(builds(world)).toHaveLength(3);
+			expect(workflowOf(world, '2')).toEqual(['w', 'w', 'w']);
+		});
+
+		it('builds once a Ticket on a Workflow with no takes', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), onWorkflow(world, undefined), '1');
+			expect(builds(world)).toHaveLength(1);
+			expect(takes(world)).toEqual([]);
+			expect(body(world)).not.toContain('## Takes');
+		});
+
+		it('lets a Ticket’s own Takes line win, and says nothing of the Workflow for its Takes', async () => {
+			const world = makeWorld();
+			withTakes(world, 'haiku, opus, sonnet');
+			await buildFeature(deps(world), onWorkflow(world, 2), '1');
+			expect(takes(world).map((e) => e.model)).toEqual(['haiku', 'opus', 'sonnet']);
+			expect(workflowOf(world, '2')).toEqual([undefined, undefined, undefined]);
+			expect(builds(world, '3')).toHaveLength(2);
+			expect(body(world)).toContain('### #2 Share the function\n\n- Take 1 on haiku');
+		});
+
+		it('builds a Ticket once on a Takes line of 1, though its Workflow gives Takes', async () => {
+			const world = makeWorld();
+			withTakes(world, '1');
+			await buildFeature(deps(world), onWorkflow(world, 3), '1');
+			expect(builds(world)).toHaveLength(1);
+			expect(takes(world)).toEqual([]);
+			expect(builds(world, '3')).toHaveLength(3);
+			expect(body(world)).not.toContain('### #2');
+		});
+
+		it('builds once on a Takes line of 1 anywhere, with no Workflow', async () => {
+			const world = makeWorld();
+			withTakes(world, '1');
+			await buildFeature(deps(world), setup(world), '1');
+			expect(builds(world)).toHaveLength(1);
+			expect(takes(world)).toEqual([]);
+			expect(world.logbook.all().filter((e) => e.kind === 'ticketBuilt')).toHaveLength(2);
+		});
+
+		it('gives a Ticket with a Model line as many Takes as the list has, all on its own model', async () => {
+			const world = makeWorld();
+			withBody(world, '2', '**Model:** haiku');
+			await buildFeature(deps(world), onWorkflow(world, ['opus', 'sonnet', 'opus']), '1');
+			expect(takes(world).map((e) => e.model)).toEqual(['haiku', 'haiku', 'haiku']);
+			expect(builds(world, '3').map((r) => r.model)).toEqual(['opus', 'sonnet', 'opus']);
+		});
+	});
+});
+
+describe('the tests and check files no Ticket asked to change', () => {
+	const HEADING = '## Tests and check files no Ticket asked to change';
+	const bodyOf = (world: World) => world.host.pulls[0]?.body ?? '';
+	// the base holds a spec and package.json; the Session building #2 also writes the files given
+	const touching = (...files: string[]) => {
+		const world = makeWorld();
+		world.trees.moveBase('main', 'src/a.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'src/b.spec.ts', 'it works\n');
+		world.trees.moveBase('main', 'package.json', '{}\n');
+		world.settle = (req) => {
+			if (req.kind === 'build' && req.ticket.id === '2')
+				for (const file of files) write(world, req.at.folder, file);
+			return undefined;
+		};
+		return world;
+	};
+
+	it('lists a test and a check file the branch changed that no Ticket names, after Assumptions', async () => {
+		const world = touching('src/a.spec.ts', 'package.json');
+		world.assumed['2'] = ['Used the older helper.'];
+		const got = await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain(
+			`${HEADING}\n\nThe branch changes these, and no Ticket names them. Nothing was refused and the Review's verdict is unchanged: check that each still holds the code to what it did before.\n\n- \`package.json\` (a file the check reads)\n- \`src/a.spec.ts\` (a test)`
+		);
+		expect(body.indexOf('## Assumptions')).toBeLessThan(body.indexOf(HEADING));
+		// flagged, not refused: the build ends in its draft and the Review approves
+		expect(got).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect(world.host.reviews.at(-1)?.review.verdict).toBe('approve');
+	});
+
+	it('leaves out a test a Ticket names, and a test the branch only adds', async () => {
+		const world = touching('src/a.spec.ts', 'src/b.spec.ts', 'src/new.spec.ts');
+		world.tracker.add({
+			id: '3',
+			title: 'Use it in marks',
+			signals: ['ready'],
+			blockedBy: ['2'],
+			body: 'Update `b.spec.ts` to match.\n\n### Acceptance criteria\n\n- [ ] it works'
+		});
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		expect(body).toContain('- `src/a.spec.ts` (a test)');
+		expect(body).not.toContain('b.spec.ts` (a test)');
+		expect(body).not.toContain('new.spec.ts');
+	});
+
+	it('shows no such heading when the Feature touches none', async () => {
+		const world = touching();
+		await buildFeature(deps(world), setup(world), '1');
+		expect(bodyOf(world)).toContain('## Built');
+		expect(bodyOf(world)).not.toContain(HEADING);
+	});
+});
+
+describe('limitsOf', () => {
+	it('keeps every default when factory.json names no limits', () => {
+		expect(limitsOf(null)).toEqual(LIMITS);
+		expect(limitsOf({}, 20)).toEqual({ ...LIMITS, dailyUsd: 20 });
+	});
+
+	it("takes each limit factory.json names, and the person's own daily limit", () => {
+		const got = limitsOf(
+			{
+				limits: { ticketUsd: 25, fixRounds: 5, questionRounds: 0, feedbackRounds: 2 },
+				review: { usd: 4, minutes: 15 },
+				pullChecks: { fixUsd: 7 }
+			},
+			80
+		);
+		expect(got).toEqual({
+			...LIMITS,
+			ticketUsd: 25,
+			fixRounds: 5,
+			questionRounds: 0,
+			feedbackRounds: 2,
+			reviewUsd: 4,
+			reviewMinutes: 15,
+			pullFixUsd: 7,
+			dailyUsd: 80
+		});
+	});
+});
+
+describe('featureBranch', () => {
+	const logbookOf = (branch: string | null) => ({
+		read: () =>
+			branch === null
+				? null
+				: [
+						{
+							kind: 'buildStarted',
+							at: '2026-01-01T00:00:00Z',
+							feature: '12',
+							by: 'go',
+							branch,
+							workflow: null
+						} satisfies LogbookEntry
+					]
+	});
+	const feature = { id: '12', title: 'Dark mode' };
+
+	it("builds a new Feature on factory.json's branchPrefix", () => {
+		expect(featureBranch(logbookOf(null), feature, 'nightjar/')).toBe('nightjar/12-dark-mode');
+		expect(featureBranch(logbookOf(null), feature)).toBe('factory/12-dark-mode');
+	});
+
+	it('goes on with a Feature whose last build was on its factory/ branch, as before the change', () => {
+		expect(featureBranch(logbookOf('factory/12-dark-mode'), feature, 'nightjar/')).toBe(
+			'factory/12-dark-mode'
+		);
+		// a factory/ branch under an older title is not its branch now
+		expect(featureBranch(logbookOf('factory/12-light-mode'), feature, 'nightjar/')).toBe(
+			'nightjar/12-dark-mode'
+		);
 	});
 });

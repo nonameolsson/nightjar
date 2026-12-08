@@ -11,6 +11,8 @@ So one run per person on the machine now builds in many repos. Its Slots take Fe
 
 ## Consequences
 
-The run's Tracker, person, Signal names, `featureType` and trusted logins come from its **Home repo**, the repo it was started in. A Feature whose repo's `factory.json` names another Tracker, organization, project or Signal names is handed back with the reason.
+The run's Tracker, person, Signal names, `featureType` and trusted logins come from its **Home repo**, the repo it was started in. These belong to the one Tracker every repo shares, so a Feature whose repo's `factory.json` names another Tracker, organization, project, `featureType` (without regard to case), Signal names or `trusted` list (as a set, without regard to case; a list left out, which keeps the Tracker's default, differs from any list) is handed back with the reason, naming the setting.
+
+`codeHost.trustedChecks` belongs to each repo's own Code host, so a Pull-check fix in a repo trusts the checks that repo's own `factory.json` names, not the Home repo's.
 
 The run records each repo it builds in, and the Fleet reads every one of them through the exported reader (docs/adr/0015), one root per call. A Feature with no `**Repo:**` line, where the run builds in more than one repo, is skipped with a reason, not guessed.

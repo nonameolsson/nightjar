@@ -16,6 +16,30 @@ export function profileEnv(profile: string | undefined, env: Env): Env {
 	return { ...rest, CLAUDE_CONFIG_DIR: folder };
 }
 
+// The Keychain item docs/guide/run.md has a person keep a token from `claude setup-token` in, under their user name.
+export const KEYCHAIN_SERVICE = 'claude-code-oauth-token';
+
+// The arguments of macOS `security` that print that item's token.
+export const keychainArgs = (user: string): readonly string[] => [
+	'find-generic-password',
+	'-a',
+	user,
+	'-s',
+	KEYCHAIN_SERVICE,
+	'-w'
+];
+
+// The sessions' environment with the token `read` finds, when it holds none of its own; `read` gives null for none.
+export async function withKeychainToken(
+	env: Env,
+	read: () => Promise<string | null>
+): Promise<{ readonly env: Env; readonly fromKeychain: boolean }> {
+	if ((env.CLAUDE_CODE_OAUTH_TOKEN ?? '') !== '') return { env, fromKeychain: false };
+	const token = (await read())?.trim() ?? '';
+	if (token === '') return { env, fromKeychain: false };
+	return { env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: token }, fromKeychain: true };
+}
+
 export interface Account {
 	readonly loggedIn: boolean;
 	readonly email?: string;
@@ -37,16 +61,16 @@ export function parseAccount(json: string): Account | null {
 		return null;
 	}
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-	const f = value as Record<string, unknown>;
+	const f: ReadonlyMap<string, unknown> = new Map(Object.entries(value));
 	const fields = {
-		email: text(f.email) ?? text(f.emailAddress),
-		organization: text(f.orgName) ?? text(f.organizationName),
-		plan: text(f.subscriptionType),
-		method: text(f.authMethod),
-		folder: text(f.configDirectory)
+		email: text(f.get('email')) ?? text(f.get('emailAddress')),
+		organization: text(f.get('orgName')) ?? text(f.get('organizationName')),
+		plan: text(f.get('subscriptionType')),
+		method: text(f.get('authMethod')),
+		folder: text(f.get('configDirectory'))
 	};
 	return {
-		loggedIn: f.loggedIn === true,
+		loggedIn: f.get('loggedIn') === true,
 		...Object.fromEntries(Object.entries(fields).filter((e) => e[1] !== undefined))
 	};
 }

@@ -2,7 +2,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { logsPath } from './coding-agent.js';
-import { liveUsd } from './live-cost.js';
+import { forgetLogsExcept, liveUsd } from './live-cost.js';
 import { everyLogbook } from './logbook-reader.js';
 import type { LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
@@ -10,6 +10,7 @@ import { ledgerPath, spends, type Spent } from './ledger.js';
 import { sessionEndOf } from './spend.js';
 import { DEFAULT_SIGNAL_NAMES, type SignalNames } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
+import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
 import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
@@ -44,6 +45,8 @@ export interface Build {
 	readonly lastStep: string | null;
 	// why it Failed, was Handed back, Stopped or Paused, in one line
 	readonly reason: string | null;
+	// set on a Failed Build whose fault its Logbook marks as one that goes away by itself (GLOSSARY.md: Passing fault), which no change to the repo prevents
+	readonly passingFault?: true;
 	// the draft pull request its Feature has by then
 	readonly pullUrl: string | null;
 	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
@@ -52,7 +55,11 @@ export interface Build {
 	readonly sessionUsd: number | null;
 	// only while Building: the most the running work may cost, its tries and rounds together, where `BuildsOptions.capOf` gives it; null otherwise
 	readonly capUsd: number | null;
+	// only while Building with a Workflow: its Steps in the order a build runs them, each with how it stands
+	readonly steps?: readonly StepStanding[];
 }
+
+export type StepStanding = ReturnType<typeof stepStandings>[number];
 
 export interface BuildsOptions {
 	// the Features waiting for a Slot, in the order the Queue holds them; the Queue status.json keeps by default
@@ -69,6 +76,8 @@ interface End {
 	readonly state: Exclude<BuildState, 'queued' | 'building'>;
 	readonly at: string;
 	readonly reason: string | null;
+	// set on a failure whose fault the Logbook marks as passing
+	readonly passing?: true;
 }
 
 type FixKind = 'pullCheckFix' | 'conflictFix';
@@ -265,7 +274,13 @@ function lastingEnd(e: LogbookEntry): End | null {
 // How a Build ended, by the rule of GLOSSARY.md's Build: a fault makes it Failed; else a person's Stop, in its entries or its Sessions' ledger lines, makes it Stopped, unless a draft opened or a fix pushed after it; else the last of a draft opened or a fix pushed, a hand-back, a fix that gave up or that a person's push beat, a Pause or a fix or round that paused, and a fix that faulted. Null when none of them is there.
 function endOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): End | null {
 	const fault = entries.findLast((e) => e.kind === 'fault');
-	if (fault?.kind === 'fault') return { state: 'failed', at: fault.at, reason: oneLine(fault.why) };
+	if (fault?.kind === 'fault')
+		return {
+			state: 'failed',
+			at: fault.at,
+			reason: oneLine(fault.why),
+			...(fault.passing ? { passing: true as const } : {})
+		};
 	const stopAt = Math.max(
 		...entries.filter(stopEntry).map((e) => Date.parse(e.at)),
 		...lines.filter(stoppedLine).map((s) => s.at)
@@ -335,12 +350,11 @@ function lastActivity(
 	return known.length === 0 ? null : new Date(Math.max(...known)).toISOString();
 }
 
-// What the running work has cost so far: a Ticket's own ended Sessions since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else the ended Sessions since the step began, and the running Session's spend as its Transcript estimates it (src/live-cost.ts), which the ledger learns only when it ends. The running Session's own ledger line is left out, so a Session that just ended is not counted twice.
+// What the running work has cost so far: a Ticket's own ended Sessions and rounds since the Feature began (its cap holds across its tries, Quick and fix rounds, each a step of its own), else those since the step began, and the run in flight as its Transcript estimates it (src/live-cost.ts), which the ledger learns only when it ends. The estimate counts only what follows the Transcript's last `result` line, so a run that just ended is not counted twice, nor are the earlier runs of a Session a round resumes.
 function workUsd(root: string, slot: Building, own: readonly Spent[]): number {
 	const since = Date.parse(slot.ticket === null ? slot.startedAt : featureStart(slot));
 	const ended = own
 		.filter((s) => s.at >= since && (slot.ticket === null || s.ticket === slot.ticket))
-		.filter((s) => s.session !== slot.session)
 		.reduce((sum, s) => sum + s.costUsd, 0);
 	const running =
 		slot.session === null ? 0 : liveUsd(join(logsPath(root), `${slot.session}.jsonl`));
@@ -394,6 +408,8 @@ export interface FoldedBuild {
 	readonly durationMs: number | null;
 	readonly costUsd: number;
 	readonly reason: string | null;
+	// set on a Failed Build whose fault the Logbook marks as passing (GLOSSARY.md: Passing fault)
+	readonly passingFault?: true;
 	readonly base: string | null;
 	readonly branch: string | null;
 	readonly pullUrl: string | null;
@@ -442,6 +458,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 		let durationMs: number | null;
 		let endedAt: string | null = null;
 		let unended = false;
+		let passing = false;
 		if (live) {
 			// no duration while it runs: a client counts from `startedAt`, and a view that changed with the clock would never settle
 			state = 'building';
@@ -452,6 +469,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			if (ended !== null) {
 				state = ended.state;
 				reason = ended.reason;
+				passing = ended.passing === true;
 			} else if (stranded?.kind === 'stranded') {
 				state = 'handedBack';
 				reason = oneLine(stranded.why);
@@ -474,6 +492,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			durationMs,
 			costUsd: lines.reduce((sum, s) => sum + s.costUsd, 0),
 			reason,
+			...(passing ? { passingFault: true as const } : {}),
 			base: piece.base,
 			branch: piece.branch,
 			pullUrl: piece.pullUrl,
@@ -556,6 +575,15 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 	const spent = spends(ledgerPath(root));
 	const titles = titlesOf(view);
 	const slots = new Map((running(view) ? buildViews(view) : []).map((b) => [b.build.feature, b]));
+	// a log whose Session has left its Slot is no longer read, so its cached cost goes
+	forgetLogsExcept(
+		logsPath(root),
+		new Set(
+			[...slots.values()].flatMap((b) =>
+				b.build.session === null ? [] : [join(logsPath(root), `${b.build.session}.jsonl`)]
+			)
+		)
+	);
 	const found: Build[] = [];
 	const features = new Set<ItemId>([...books.keys(), ...slots.keys()]);
 	for (const feature of features) {
@@ -579,10 +607,19 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				branch: b.branch,
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,
 				reason: b.reason,
+				...(b.passingFault ? { passingFault: true as const } : {}),
 				pullUrl: b.pullUrl,
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,
-				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null
+				capUsd: live ? (o.capOf?.(slot.build.step) ?? null) : null,
+				...(live && slot.build.workflow !== undefined
+					? {
+							steps: stepStandings(
+								slot.build,
+								slot.stepsEnded ?? stepsEndedIn(entries, slot.build.workflow.name)
+							)
+						}
+					: {})
 			});
 		});
 	}
