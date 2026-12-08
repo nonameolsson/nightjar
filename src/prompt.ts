@@ -540,7 +540,7 @@ ${redRules(report, quick, [], undefined, assumptions)}
 ${report}`;
 }
 
-// A Proof round (GLOSSARY.md): the Ticket's Session, resumed once because the test `files` it added or changed pass on the base commit its branch holds, without its change; `report` is the Proof run's output of the commands that ran them. `quick` is factory.json's quickCheck, when it is set.
+// A Proof round (GLOSSARY.md): the Ticket's Session, resumed once because the test `files` it added or changed pass on the base commit its branch holds, without its change; `report` is the Proof run's output of the commands that ran them, a file's lone re-run beside the shared command that ran it first. `quick` is factory.json's quickCheck, when it is set.
 export function proofPrompt(
 	files: readonly string[],
 	check: string,
@@ -564,6 +564,7 @@ Nightjar copied them onto the base commit your branch holds, without the rest of
 - Name the Assumptions you make in this round, and only those, in the \`assumptions\` list of your answer, at most 5. Leave the list empty when you made none.
 - ${runFirst}. After you, Nightjar runs the check, with fix rounds if it fails, and then these files on the base again.
 - The sandbox you run in has no network and opens no port, so a test that needs them cannot run here; Nightjar's own run, outside the sandbox, is what the report below shows. You may still edit such a test: the next run verifies the edit.
+- Where one command ran several files and failed with no failing test named in a file, Nightjar ran that file again alone: the report shows the shared command and that file's own run, and the file passed in its own run.
 - The report cuts a long output from the middle.
 
 ${report}`;

@@ -1,4 +1,4 @@
-// The Proof run (GLOSSARY.md): the test files a Ticket added or changed, run on the base commit its branch holds, in the base worktree and outside the sandbox (ADR 0005, ADR 0029). A file red there with a failing test named in it is proven: it shows what the Feature changed. One green there is not proven: it passes without the change. One red with no failing test named in it is not run. A Ticket with a file not proven gets one Proof round (src/build.ts), whose Session tightens the test or says why it cannot fail on the base. Proof is advisory: it changes no Signal, no verdict and no Publish.
+// The Proof run (GLOSSARY.md): the test files a Ticket added or changed, run on the base commit its branch holds, in the base worktree and outside the sandbox (ADR 0005, ADR 0029). A file red there with a failing test named in it is proven: it shows what the Feature changed. One green there is not proven: it passes without the change. One red with no failing test named in it is not run, once a command that ran it with other files has run it again alone. A Ticket with a file not proven gets one Proof round (src/build.ts), whose Session tightens the test or says why it cannot fail on the base. Proof is advisory: it changes no Signal, no verdict and no Publish.
 import { posix } from 'node:path';
 import type { BaseTurns } from './base-turns.js';
 import type { CheckResult, RunCheck } from './check.js';
@@ -118,7 +118,7 @@ export interface ProofCommand {
 	readonly report: string;
 }
 
-// What a Proof run gives: each file's verdict, and each command it ran, which a Proof round is handed.
+// What a Proof run gives: each file's verdict, and each command it ran, a file's lone re-run after the shared command too, which a Proof round is handed.
 export interface ProofRunEnd {
 	readonly results: readonly ProofResult[];
 	readonly commands: readonly ProofCommand[];
@@ -155,7 +155,7 @@ export interface ProofWork {
 	readonly setupCommand?: string;
 }
 
-// The Ticket's Proof run, in its turn in the base worktree: setup when the worktree needs it, the Ticket's test files and the Feature's support files copied in, each entry's command on its own files, and the worktree left as the base commit has it before the next turn. No result when there is nothing to prove.
+// The Ticket's Proof run, in its turn in the base worktree: setup when the worktree needs it, the Ticket's test files and the Feature's support files copied in, each entry's command on its own files, then again on each file alone that a red command over several files named no failing test in, and the worktree left as the base commit has it before the next turn. No result when there is nothing to prove.
 export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<ProofRunEnd> {
 	const groups = testsToProve(work.changed, work.tests);
 	if (groups.length === 0) return NOTHING;
@@ -192,10 +192,23 @@ export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<Proo
 				const files = group.files.filter((file) => copied.has(file));
 				if (files.length === 0) continue;
 				seams.say(`proof ${short}: running ${String(files.length)} test file(s) on the base`);
-				const run = commandFor(group.entry.run, files);
-				const check = await seams.runCheck(run, tree.at.folder, work.runEnv);
-				results.push(...verdictsOf(work.ticket, files, check));
-				commands.push({ command: run, files, report: check.tail });
+				const runOn = async (some: readonly string[]): Promise<CheckResult> => {
+					const run = commandFor(group.entry.run, some);
+					const check = await seams.runCheck(run, tree.at.folder, work.runEnv);
+					commands.push({ command: run, files: some, report: check.tail });
+					return check;
+				};
+				const check = await runOn(files);
+				// a shared command red with no failing test named in a file may be red for another file: that file runs again alone, and that run gives its verdict
+				const again = files.length > 1 && !check.ok && check.broken !== true;
+				for (const result of verdictsOf(work.ticket, files, check)) {
+					if (!again || result.verdict !== 'not run') {
+						results.push(result);
+						continue;
+					}
+					seams.say(`proof ${short}: running ${result.file} again alone on the base`);
+					results.push(...verdictsOf(work.ticket, [result.file], await runOn([result.file])));
+				}
 			}
 			return { results, commands };
 		} finally {

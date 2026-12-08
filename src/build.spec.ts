@@ -2631,6 +2631,12 @@ describe('buildFeature', () => {
 					env: ports,
 					held: copied
 				},
+				// the shared unit command named no failing test in src/escape.spec.ts: it runs again alone, in the same turn
+				{
+					command: "unit --run 'src/escape.spec.ts'",
+					env: ports,
+					held: copied
+				},
 				{
 					command: "e2e 'e2e/marks.e2e.ts'",
 					env: ports,
@@ -2691,6 +2697,78 @@ describe('buildFeature', () => {
 				'setup failed on the base'
 			]);
 			expect(world.trees.left(baseTree(world))).toEqual([]);
+		});
+
+		describe('a file a shared red command named no failing test in', () => {
+			const SHARED = "unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'";
+			const ALONE = "unit --run 'src/escape.spec.ts'";
+			const LONE = "e2e 'e2e/marks.e2e.ts'";
+			const unnamed = 'it failed on the base with no failing test named in it';
+			// the shared unit command fails naming src/marks.spec.ts alone; src/escape.spec.ts alone prints `alone`; the end-to-end command, the one file it runs, fails naming nothing
+			const answering = (alone: string | null) => (command: string) =>
+				command === SHARED
+					? failingTest('marks', '1.0s', 'src/marks.spec.ts')
+					: command === ALONE
+						? alone
+						: command === LONE
+							? 'build failed\nno test named'
+							: 'unexpected';
+
+			it.each<[string, string | null, Record<string, string>]>([
+				['green alone, not proven', null, { verdict: 'not proven' }],
+				[
+					'red alone with a failing test named in it, proven',
+					failingTest('escapes', '1.0s', 'src/escape.spec.ts'),
+					{ verdict: 'proven' }
+				],
+				[
+					'red alone with none named in it, not run',
+					'build failed\nno test named',
+					{ verdict: 'not run', reason: unnamed }
+				]
+			])(
+				'runs it again alone in the same turn and takes that verdict: %s',
+				async (_what, alone, verdict) => {
+					const world = makeWorld();
+					writing(world);
+					world.proofOutput = answering(alone);
+					await buildFeature(deps(world), setup(world, { tests: TESTS, portEnv: PORTS }), '1');
+
+					const copied = [
+						'e2e/marks.e2e.ts',
+						'src/escape.spec.ts',
+						'src/marks.spec.ts',
+						'test/support/page.ts'
+					];
+					const ports: unknown = expect.objectContaining(PORTS);
+					// the lone end-to-end file, red with nothing named in it, is not run again
+					expect(world.proofRuns).toEqual(
+						[SHARED, ALONE, LONE].map((command) => ({ command, env: ports, held: copied }))
+					);
+					expect(proofsOf(world)[0]?.files).toEqual([
+						{ file: 'src/escape.spec.ts', ...verdict },
+						{ file: 'src/marks.spec.ts', verdict: 'proven' },
+						{ file: 'e2e/marks.e2e.ts', verdict: 'not run', reason: unnamed }
+					]);
+					expect(world.trees.left(baseTree(world))).toEqual([]);
+				}
+			);
+
+			it('gives a file not proven alone the Proof round, handed the shared command and its own run', async () => {
+				const world = makeWorld();
+				writing(world);
+				world.proofOutput = answering(null);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				const rounds = askedOf(world, 'fix').filter((r) => r.proof);
+				expect(rounds).toHaveLength(1);
+				expect(rounds[0]?.proof?.files).toEqual(['src/escape.spec.ts']);
+				const tail = rounds[0]?.tail ?? '';
+				expect(tail).toContain(`## \`${SHARED}\` on the base\n\n`);
+				expect(tail).toContain(`## \`${ALONE}\` on the base\n\nThe output:\n${ALONE}: all passed`);
+				expect(tail.indexOf(SHARED)).toBeLessThan(tail.indexOf(`\`${ALONE}\``));
+				expect(tail).not.toContain(LONE);
+			});
 		});
 
 		it.each<[string, Partial<Setup>, (world: World) => void]>([
@@ -2798,9 +2876,10 @@ describe('buildFeature', () => {
 			await buildFeature(taking, setup(world, { tests: TESTS }), '1');
 
 			expect(askedOf(world, 'build').filter((r) => r.ticket.id === '3')).toHaveLength(2);
-			// one Proof run: the unit command and the end-to-end command, each on the winner's files
+			// one Proof run: the unit command and the end-to-end command, each on the winner's files, and the unit file it named nothing in again alone
 			expect(world.proofRuns.map((r) => r.command)).toEqual([
 				"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+				"unit --run 'src/escape.spec.ts'",
 				"e2e 'e2e/marks.e2e.ts'"
 			]);
 			expect(world.proofRuns.flatMap((r) => r.held)).not.toContain('src/loser.spec.ts');
@@ -2821,10 +2900,14 @@ describe('buildFeature', () => {
 			world.proofOutput = onBase;
 			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
 
-			expect(world.proofRuns.map((r) => r.held)).toEqual([
-				['e2e/marks.e2e.ts', 'src/escape.spec.ts', 'src/marks.spec.ts', 'test/support/page.ts'],
-				['e2e/marks.e2e.ts', 'src/escape.spec.ts', 'src/marks.spec.ts', 'test/support/page.ts']
-			]);
+			const copied = [
+				'e2e/marks.e2e.ts',
+				'src/escape.spec.ts',
+				'src/marks.spec.ts',
+				'test/support/page.ts'
+			];
+			// the shared unit command, src/escape.spec.ts again alone, and the end-to-end command
+			expect(world.proofRuns.map((r) => r.held)).toEqual([copied, copied, copied]);
 			const held = git(world, tree(), 'merge-base', 'HEAD', 'origin/main');
 			expect(git(world, baseTree(world), 'rev-parse', 'HEAD')).toBe(held);
 			expect(untracked(world, baseTree(world))).toEqual([]);
@@ -3000,10 +3083,13 @@ describe('buildFeature', () => {
 				);
 				// one check per Ticket, and one after the round
 				expect(world.checks).toHaveLength(3);
+				// each Proof run runs src/escape.spec.ts again alone, the shared unit command naming nothing in it
 				expect(world.proofRuns.map((r) => r.command)).toEqual([
 					"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					"unit --run 'src/escape.spec.ts'",
 					`e2e '${E2E}'`,
 					"unit --run 'src/escape.spec.ts' 'src/marks.spec.ts'",
+					"unit --run 'src/escape.spec.ts'",
 					`e2e '${E2E}'`
 				]);
 				// the Logbook keeps the last Proof run alone
@@ -3062,7 +3148,8 @@ describe('buildFeature', () => {
 
 				expect(proofRounds(world)).toHaveLength(1);
 				expect(world.checks).toHaveLength(2);
-				expect(world.proofRuns).toHaveLength(2);
+				// one Proof run: the shared unit command, src/escape.spec.ts alone, and the end-to-end command
+				expect(world.proofRuns).toHaveLength(3);
 				expect(proofsOf(world)[0]?.files).toContainEqual({
 					file: E2E,
 					verdict: 'not proven',
@@ -3089,7 +3176,8 @@ describe('buildFeature', () => {
 				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
 
 				expect(proofRounds(world)).toHaveLength(1);
-				expect(world.proofRuns).toHaveLength(4);
+				// two Proof runs of three commands each
+				expect(world.proofRuns).toHaveLength(6);
 				expect(proofSectionOf(world)).toContain(
 					`- \`${E2E}\`: not proven: No browser assertion tells the two apart.`
 				);

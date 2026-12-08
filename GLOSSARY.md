@@ -232,7 +232,7 @@ A test file whose command passes on the base: it passes without the Feature's ch
 _Avoid_: weak test, useless test
 
 **Not run**:
-A test file the Proof run could not judge: its command failed on the base with no failing test named in it (it did not load, the runner crashed), could not run, or `setup` failed there. It is never counted as proof.
+A test file the Proof run could not judge: its command failed on the base with no failing test named in it (it did not load, the runner crashed), could not run, or `setup` failed there. A file whose command ran it with other files and failed naming nothing in it is first run again alone, and is not run only when that run fails with no failing test named in it too; passing alone, it is not proven. It is never counted as proof.
 _Avoid_: skipped, errored
 
 **Pull checks**:

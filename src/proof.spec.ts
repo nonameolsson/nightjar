@@ -196,6 +196,29 @@ describe('proofRun', () => {
 		]);
 	});
 
+	it('runs no file again alone when the shared command could not run at all', async () => {
+		const tree: BaseWorktree = {
+			at: { folder: '/w/.base' },
+			setupStatus: () => Promise.resolve('done'),
+			markSetUp: () => Promise.resolve(),
+			copyIn: (_from, files) => Promise.resolve([...files]),
+			putBack: () => Promise.resolve()
+		};
+		const ran: string[] = [];
+		const got = await proofRun(
+			seams({
+				openBaseWorktree: () => Promise.resolve(tree),
+				runCheck: (command) => {
+					ran.push(command);
+					return Promise.resolve({ ok: false, tail: 'sh: unit: not found', broken: true });
+				}
+			}),
+			{ ...work, changed: ['src/a.ts', 'src/a.spec.ts', 'src/b.spec.ts'] }
+		);
+		expect(ran).toEqual(["unit 'src/a.spec.ts' 'src/b.spec.ts'"]);
+		expect(got.results.map((r) => r.reason)).toEqual([NOT_RUN.broken, NOT_RUN.broken]);
+	});
+
 	it('puts the base worktree back when a command throws, and waits for the turn before it', async () => {
 		const order: string[] = [];
 		const turns = baseTurns();

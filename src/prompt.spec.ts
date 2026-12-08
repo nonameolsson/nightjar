@@ -206,6 +206,7 @@ describe('the Proof round', () => {
 		expect(prompt).toContain('`notProven`');
 		expect(prompt).toContain('Run the quick command, `npm run lint`');
 		expect(prompt).toContain('do not delete a test or weaken what it checks');
+		expect(prompt).toContain('Nightjar ran that file again alone');
 		expect(prompt.endsWith('The output:\n1 passed')).toBe(true);
 	});
 });
