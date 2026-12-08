@@ -208,7 +208,7 @@ A full one:
 | `workflows`, `defaultWorkflow` | no | Work the repo adds to the build loop: see [Workflows](#workflows). A Feature picks a Workflow with a `**Workflow:**` line; `defaultWorkflow` is the one a Feature without the line gets. Left out, a build runs no Step. |
 | `sources`         | no       | What makes Features with nobody writing them, run by `nightjar intake`: see [Make Features from Sources](#make-features-from-sources). |
 
-Model and effort are chosen, strongest first: the `--model` / `--effort` option, the Ticket's own `**Model:**` / `**Effort:**` line, then `factory.json`. A Take of a Ticket whose `**Takes:**` line lists models runs on its model from the list in place of the `**Model:**` line; `--model` still wins. `--model` and `--effort` override every Session's model and effort, the Review's and its Review rounds' included, so a run with `--model` reviews on the model that builds.
+Model and effort are chosen, strongest first: the `--model` / `--effort` option, the Ticket's own `**Model:**` / `**Effort:**` line, then `factory.json`. A Take of a Ticket whose `**Takes:**` line lists models runs on its model from the list in place of the `**Model:**` line; `--model` still wins. A list of models in a Workflow's `takes` does not: a Ticket's `**Model:**` line wins over it, and every Take runs on that model. `--model` and `--effort` override every Session's model and effort, the Review's and its Review rounds' included, so a run with `--model` reviews on the model that builds.
 
 With Azure DevOps Boards as the Tracker, and the code on GitHub:
 
@@ -385,6 +385,16 @@ A Workflow can also have `output: "note"`, for work whose result is findings, no
 - `update` fixes each place on that list, in the doc's own style and words, and changes only docs, never code. It has `until: "the list in the notes folder is empty, or only items a person must decide remain"`, `maxRounds: 3` and a `budgetUsd` of 5, so it runs again, in the same session, until the list is done or the rounds are used. When the notes are missing, as on a later run on another machine, it works from the diff alone.
 
 A Feature picks it with `**Workflow:** docs`. It does not replace the Review: the Review's Standards axis holds the diff to the repo's rules and its Spec axis holds it to the Feature and its Tickets, so docs the diff made wrong that no Ticket names reach neither, and this Workflow is where they get caught. Its Steps count as advisory, like any Step: what `update` leaves goes into the pull request body.
+
+**Takes from a Workflow.** A Workflow can also have `takes`, a number from 2 to 4 or a list of 2 to 4 models, as a Ticket's `**Takes:**` line takes them ([docs/ticket-contract.md](docs/ticket-contract.md)). It applies to every Ticket of a Feature on that Workflow, picked with `**Workflow:**` or through `defaultWorkflow`, that has no `**Takes:**` line of its own, so each is built that many times, or once on each model listed, and the best green Take kept. A Ticket's own line wins, and `**Takes:** 1` builds it once, so a Ticket can opt out. A Ticket's `**Model:**` line wins over a list of models: it gets as many Takes as the list has, all on its own model. There is no top-level `takes`: a `defaultWorkflow` with `takes` does that. `takes` is refused on a Workflow with `output: "note"`. The draft's `## Takes` section and the Logbook's `take` entries say when a Ticket's Takes came from its Workflow.
+
+```json
+{
+	"workflows": {
+		"hard-bug": { "prompt": "...", "takes": ["opus", "sonnet"] }
+	}
+}
+```
 
 A Workflow can also have `serve`, a command started in the background in the worktree before its Steps and stopped after them (it reads its port from the variables of `ports.env`, so `ports` is required); `allowedCommands` and `allowedTools`, which its Steps may use besides the usual ones; and `localNetwork`, which lets its Steps reach localhost and nothing else. The fixed deny rules (committing, pushing, switching branches, the outside network, `gh`) cannot be loosened by any of these.
 
@@ -614,7 +624,7 @@ The open Features and the day's count are read from the Tracker, so two intakes 
 
 ## The Ticket contract
 
-Every Ticket holds acceptance criteria (a checklist under an `Acceptance criteria` heading), optional blocking links to the Tickets that must be done first, and optional `**Model:**` and `**Effort:**` lines. A hard Ticket may carry a `**Takes:**` line (`**Takes:** 3`, or `**Takes:** opus, sonnet`): Nightjar builds it that many times from the same commit, one Take after another, keeps each on a side branch `<branch>-take-<ticket>-<k>`, and makes the best green Take the Ticket's commit. One green Take wins alone; among several, a read-only judge Session, on the review's `model`, `effort` and cap, reads each green Take's diff against the Ticket and names the winner with its reason. A judge that fails, reaches its cap or answers out of shape leaves the pick to the fewest fix rounds, then the fewest changed lines, then the earliest. The draft's `## Takes` section lists each Take and why the winner won; the judge's ledger line (`judge`) counts under the Tickets. The full contract, which holds on any Tracker, is in [docs/ticket-contract.md](docs/ticket-contract.md); the package ships it.
+Every Ticket holds acceptance criteria (a checklist under an `Acceptance criteria` heading), optional blocking links to the Tickets that must be done first, and optional `**Model:**` and `**Effort:**` lines. A hard Ticket may carry a `**Takes:**` line (`**Takes:** 3`, or `**Takes:** opus, sonnet`): Nightjar builds it that many times from the same commit, one Take after another, keeps each on a side branch `<branch>-take-<ticket>-<k>`, and makes the best green Take the Ticket's commit. One green Take wins alone; among several, a read-only judge Session, on the review's `model`, `effort` and cap, reads each green Take's diff against the Ticket and names the winner with its reason, never told which model built a Take (a model favours its own output, and the judge may run on the same one), and given the Ticket without its `**Takes:**` line. `**Takes:** 1` is one build. A Workflow may give its Tickets Takes too: see [Workflows](#workflows). A judge that fails, reaches its cap or answers out of shape leaves the pick to the fewest fix rounds, then the fewest changed lines, then the earliest. The draft's `## Takes` section lists each Take with its model and why the winner won, and says when a Ticket's Takes came from its Workflow; the judge's ledger line (`judge`) counts under the Tickets. The full contract, which holds on any Tracker, is in [docs/ticket-contract.md](docs/ticket-contract.md); the package ships it.
 
 ## Give the Go
 
