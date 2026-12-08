@@ -856,6 +856,7 @@ header + .meta { margin: 2px 0 0; }
 .wf-box h3 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .wf-box-who { align-items: center; color: var(--muted); display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 6px; margin: 4px 0 0; }
 .wf-pill { background: var(--surface-3); border-radius: 9999px; color: var(--ink); font-size: 11.5px; font-weight: 500; padding: 1px 8px; }
+.wf-about { font-size: 14px; line-height: 1.5; margin: 8px 0 0; max-width: 75ch; text-wrap: pretty; }
 .wf-rounds { font-size: 12.5px; list-style: none; margin: 10px 0 0; padding: 0; }
 .wf-rounds li + li { margin-top: 2px; }
 .wm-cap-label { color: var(--muted); }

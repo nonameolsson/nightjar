@@ -43,8 +43,9 @@ export interface Fact {
 	readonly missing?: true;
 }
 
-// What a box opens to.
+// What a box opens to: what the box does, in a sentence (a Step's own `description`, null when it has none), then its facts.
 export interface BoxDetail {
+	readonly about: string | null;
 	readonly facts: readonly Fact[];
 }
 
@@ -429,6 +430,26 @@ function budgetText(s: Step, config: Config): Html {
 	return usdText(s.budgetUsd);
 }
 
+// What each box of Nightjar's own loop does, as its detail says it. A Step's comes from its `description` in factory.json.
+const ABOUT: Readonly<Record<Exclude<BoxKind, 'step'>, string>> = {
+	preflight:
+		'Reads the Feature, its Tickets and the repo before the first Ticket, changes no file, and says whether the Feature can be built here: buildable, questions, or out of reach.',
+	tickets: 'A Session builds each Ticket of the Feature in turn, and the check runs on its work.',
+	noSteps: 'No Workflow adds Steps here, so the build goes straight on.',
+	feedback:
+		'Answers the unanswered trusted Feedback on the draft pull request in one commit, and replies to each piece with it.',
+	review:
+		"Reads the Feature's whole diff on two axes, Standards and Spec, and changes no file. Nightjar gives the verdict: approve, or changes.",
+	reviewRounds:
+		'Fixes the issues the Review left for a Session, before the draft pull request opens; then the Review runs again.',
+	pull: "Nightjar pushes the branch and opens the Feature's draft pull request.",
+	conflictFix:
+		'Resolves the merge conflicts between the draft pull request and its base, after Nightjar merges the base in, as one merge commit.',
+	pullCheckFix: 'Fixes the failed Pull checks on the draft pull request, as one commit.',
+	publish:
+		'Nightjar takes the draft pull request out of draft once the Feature is complete, its last Review approves, its Pull checks are green and no person has engaged.'
+};
+
 // What a box opens to: a Step its own settings; the Tickets box, the Workflow's prompt too; every other box what its Session may spend.
 async function detailOf(
 	b: BareBox,
@@ -437,10 +458,12 @@ async function detailOf(
 	read: ReadFile
 ): Promise<BoxDetail> {
 	const step = b.kind === 'step' ? flow?.steps.find((s) => s.name === b.name) : undefined;
-	if (step !== undefined) return { facts: await stepFacts(step, config, read) };
+	if (step !== undefined)
+		return { about: step.description ?? null, facts: await stepFacts(step, config, read) };
 	const text = b.kind === 'tickets' ? flow?.prompt : undefined;
 	const prompt: Fact[] = text === undefined ? [] : [{ label: 'Workflow prompt', value: text }];
-	return { facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
+	const about = b.kind === 'step' ? null : ABOUT[b.kind];
+	return { about, facts: [...spendFacts(SPEND[b.kind](config)), ...prompt] };
 }
 
 // One map's boxes: the loop's stages in time order, the draft pull request where it opens, and Publish last. `name` is the map's Workflow, null for the "No Workflow" map.
@@ -822,7 +845,9 @@ function boxPanel(b: MapBox, id: string, open: boolean): Html {
 				]);
 	return joinHtml([
 		html`<section class="wf-box" id="${escape(id)}" aria-label="${escape(b.name)}"${open ? '' : ' hidden'}>`,
-		html`<h3>${escape(b.name)}</h3>${stateHtml(b)}${rounds}`,
+		html`<h3>${escape(b.name)}</h3>${stateHtml(b)}`,
+		b.detail.about === null ? html`` : html`<p class="wf-about">${escape(b.detail.about)}</p>`,
+		rounds,
 		html`<dl class="wf-facts">${joinHtml(wideLast(b.detail.facts.filter(said)).map(factHtml))}</dl></section>`
 	]);
 }

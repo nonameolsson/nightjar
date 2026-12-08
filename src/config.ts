@@ -195,6 +195,10 @@ const Step = z
 				description:
 					'What the agent is told to do, such as "/some-skill critique"; it may name any skill. Starting with @, it is a path from the repo\'s root to a Markdown file that holds the prompt, such as "@factory/steps/design-review.md", read from the Feature\'s worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard.'
 			}),
+		description: z.string().regex(/\S/, 'description is empty').optional().meta({
+			description:
+				"What the Step does, in plain words for a person; nightjar ui shows it on the Step's box. The agent is never given it"
+		}),
 		point: z
 			.enum(['afterEachTicket', 'afterAllTickets'], {
 				error: missingOr('say when the Step runs: afterEachTicket or afterAllTickets')

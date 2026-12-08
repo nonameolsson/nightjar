@@ -1055,6 +1055,40 @@ describe('nightjar ui Workflows page', () => {
 		expect(written['Prompt']).toBe('@factory/steps/gone.md');
 	});
 
+	// what a box's detail says it does, in the sentence under its name; null when it says nothing
+	const aboutOf = (html: string, name: string) =>
+		decode(/<p class="wf-about">([^<]*)<\/p>/.exec(panelOf(html, name))?.[1] ?? '') || null;
+
+	it('says what a Step does from its description, and what each box of the loop does in Nightjar’s own words', async () => {
+		write({
+			...BASE,
+			workflows: {
+				design: {
+					steps: [
+						{
+							name: 'Lint',
+							description: 'Holds the page to the design rules & lists what is off.',
+							prompt: 'Lint.',
+							point: 'afterAllTickets'
+						},
+						{ name: 'Polish', prompt: 'Tidy up.', point: 'afterAllTickets' }
+					]
+				}
+			},
+			defaultWorkflow: 'design'
+		});
+		const design = await mapOf('design');
+		expect(aboutOf(design, 'Lint')).toBe('Holds the page to the design rules & lists what is off.');
+		// a Step with no description says nothing, and the description is no fact of its own
+		expect(aboutOf(design, 'Polish')).toBeNull();
+		expect(detailOf(design, 'Lint').facts).not.toHaveProperty('Description');
+		// every box Nightjar draws says what it does
+		for (const name of boxes(design).filter((b) => b !== 'Lint' && b !== 'Polish')) {
+			expect(aboutOf(design, name), name).toMatch(/\S/);
+		}
+		expect(aboutOf(design, 'Review')).toMatch(/Standards and Spec/);
+	});
+
 	it('shows the Workflow’s own prompt in the Tickets box’s detail, when it has one', async () => {
 		write(ALL_ON);
 		await page();

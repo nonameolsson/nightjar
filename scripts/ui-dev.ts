@@ -111,6 +111,7 @@ writeFileSync(
 				steps: [
 					{
 						name: 'Lint the styles',
+						description: 'Runs the style lint on what the Ticket changed, and fixes what it finds.',
 						prompt: 'Run the style lint and fix it.',
 						point: 'afterEachTicket'
 					},
