@@ -122,7 +122,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		await ui.close();
 		return 0;
 	} catch (fault) {
-		if ((fault as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+		if (fault instanceof Error && 'code' in fault && fault.code === 'EADDRINUSE') {
 			console.error(
 				`nightjar: port ${String(port)} is taken; stop what uses it or pick another with --port.`
 			);

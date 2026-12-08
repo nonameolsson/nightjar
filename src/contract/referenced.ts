@@ -1,7 +1,7 @@
 // The referenced contract (docs/custom-adapters.md): run over a Tracker that has the optional method.
 import assert from 'node:assert/strict';
 import type { ItemId, ReferencedItem, Tracker } from '../tracker.js';
-import type { ContractCase } from './case.js';
+import { type ContractCase, has } from './case.js';
 import type { TrackerHarness, TrackerSubject, TrackerWorld, WorldItem } from './tracker.js';
 
 const ANN = 'ann';
@@ -78,8 +78,8 @@ function referCase(
 			const subject = await made(harness, items);
 			try {
 				const { tracker } = subject;
-				assert.ok(tracker.referenced !== undefined, 'the Tracker has referenced');
-				await check({ ...subject, tracker: tracker as Referring['tracker'] });
+				assert.ok(has(tracker, 'referenced'), 'the Tracker has referenced');
+				await check({ ...subject, tracker });
 			} finally {
 				await subject.close?.();
 			}

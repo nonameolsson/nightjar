@@ -84,7 +84,6 @@ import {
 	QUESTIONS_MARK,
 	questionList,
 	questionRounds,
-	REVIEW_AXES,
 	SKIPPED_TEXT,
 	type AxisReview,
 	quickSection,
@@ -4861,28 +4860,25 @@ async function reviewFeature(
 	note: Note
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
-	const ended = await Promise.all(
-		REVIEW_AXES.map((axis) =>
-			reviewAxis({
-				deps,
-				setup,
-				tree,
-				before,
-				feature,
-				built,
-				// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
-				declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
-				tickets,
-				show,
-				log,
-				note,
-				axis
-			})
-		)
-	);
-	const pause = ended.find((e) => e.kind === 'paused');
-	if (pause?.kind === 'paused') return { paused: pause.pause };
-	const [standards, spec] = ended as [AxisReview, AxisReview];
+	const review = (axis: ReviewAxis) =>
+		reviewAxis({
+			deps,
+			setup,
+			tree,
+			before,
+			feature,
+			built,
+			// an axis is shown only the issues it raised that a round declined; one logged before the axes is shown to both
+			declined: declined.filter((d) => d.axis === undefined || d.axis === axis),
+			tickets,
+			show,
+			log,
+			note,
+			axis
+		});
+	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
+	if (standards.kind === 'paused') return { paused: standards.pause };
+	if (spec.kind === 'paused') return { paused: spec.pause };
 	return joinAxes({ standards, spec });
 }
 
