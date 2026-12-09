@@ -30,6 +30,29 @@ describe('nightjar --help', () => {
 	});
 });
 
+describe('nightjar --help, for a reader', () => {
+	const lines = USAGE.split('\n');
+
+	it('fits an 80-column terminal', () => {
+		expect(lines.filter((l) => l.length > 80)).toEqual([]);
+	});
+
+	it('shows init in the first 15 lines', () => {
+		expect(lines.slice(0, 15).join('\n')).toContain('nightjar init');
+	});
+
+	it('defines its terms, names both settings files and the exit codes', () => {
+		expect(USAGE).toContain('Go          the Signal you put on a Feature');
+		expect(USAGE).toContain('~/.config/nightjar/config.json is yours');
+		expect(USAGE).toContain('Exit codes: 0 done');
+	});
+
+	it('lists the flags of intake and ui', () => {
+		expect(USAGE).toContain('--host        listen on this address');
+		expect(USAGE).toContain('--port        listen on this port, 4545 by default');
+	});
+});
+
 describe('nightjar COMMAND --help', () => {
 	const linux = { os: { platform: 'linux', kernel: '' } } as const;
 
