@@ -26,9 +26,21 @@ function swapCounts(markup: string) {
 		for (const option of document.querySelectorAll<HTMLOptionElement>('option[data-side-opt]'))
 			if (option.dataset.sideOpt === key)
 				option.textContent =
-					option.value +
+					(option.textContent ?? '').split(' (', 1).join('') +
 					(Number(next.dataset.need) > 0 ? ' (' + String(next.dataset.need) + ' need you)' : '');
 	}
+}
+// whether the top bar's row runs on past its left or right edge, which fades it on that side (a mask, as the Workflow map's region has)
+function sideEdge() {
+	const row = document.querySelector('.side-in');
+	if (!row) return;
+	row.classList.toggle('side-less', row.scrollLeft > 1);
+	row.classList.toggle('side-more', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+}
+if (document.addEventListener) {
+	document.addEventListener('scroll', sideEdge, true);
+	window.addEventListener('resize', sideEdge);
+	sideEdge();
 }
 // a choice in the sidebar's repo select opens that repo's Fleet, as its link does; "All repos" opens it with no repo
 if (document.addEventListener)

@@ -64,7 +64,8 @@ import {
 	repoProblemWords,
 	stampHtml,
 	type FleetLimits,
-	type FleetRepo
+	type FleetRepo,
+	type RepoProblem
 } from './ui-fleet.js';
 import { copyCommandForSession } from './session-copy.js';
 import { bannersOf, type RunBanner } from './run-banner.js';
@@ -2935,6 +2936,10 @@ export interface SideRepo {
 	readonly name: string;
 	readonly need: number;
 	readonly why: Html | null;
+	// which problem it is, for the short word on its entry
+	readonly problem?: RepoProblem | null;
+	// the Home repo, which leads the list whatever its count, and says so
+	readonly home?: boolean;
 }
 
 const NO_SIDE_COUNTS: SideCounts = { moves: 0, failed: 0 };
@@ -2953,7 +2958,9 @@ function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof needYou
 		.map((r): SideRepo => ({
 			name: r.name,
 			need: needs.get(r.name) ?? 0,
-			why: repoProblemWords(r)
+			why: repoProblemWords(r),
+			problem: r.problem,
+			home: r.home
 		}));
 }
 
@@ -3008,11 +3015,17 @@ function countSlot(key: SideSlotKey, counts: SideCounts): Html {
 
 // A repo's slot, keyed `repo:` and its name: the need-you count with Waiting on you's amber diamond and words for a screen reader, nothing at zero; a repo the Fleet could not read shows the diamond alone with its reason, on the mark for a pointer and in words for a screen reader. `data-need` is the figure the repo select's option writes in its label, which the page script keeps with the slot.
 const repoKey = (name: string) => `repo:${name}`;
+// the word on the entry of a repo the Fleet cannot read, beside the diamond, short enough for a 176px column; the full sentence is its title and its words for a screen reader
+const PROBLEM_SHORT: Readonly<Record<RepoProblem, string>> = {
+	missing: 'missing',
+	unreadable: 'unreadable',
+	unfetched: 'not fetched'
+};
 function repoSlot(repo: SideRepo): Html {
 	const mark = html`<i class="held-mark"></i>`;
 	let body = html``;
 	if (repo.why !== null)
-		body = html`<span class="sr">, ${repo.why}</span><span class="cnt" aria-hidden="true" title="${repo.why}">${mark}</span>`;
+		body = html`<span class="sr">, ${repo.why}</span><span class="cnt" aria-hidden="true" title="${repo.why}">${mark}<span class="cnt-why">${escape(PROBLEM_SHORT[repo.problem ?? 'unreadable'])}</span></span>`;
 	else if (repo.need > 0)
 		body = html`<span class="sr">, ${repo.need} need you</span><span class="cnt" aria-hidden="true">${mark}${repo.need}</span>`;
 	return html`<span data-count="${escape(repoKey(repo.name))}" data-need="${repo.need}">${body}</span>`;
@@ -3030,13 +3043,16 @@ const sideCountsPart = (counts: SideCounts): Html =>
 function repoSection(repos: readonly SideRepo[]): Html {
 	if (repos.length < 2) return html``;
 	const to = (name: string) => html`/?repo=${escape(encodeURIComponent(name))}#fleet`;
+	const shortOf = (name: string) => name.slice(name.lastIndexOf('/') + 1);
+	// two repos that share a short name show the part before it too, so they can be told apart
+	const dup = (name: string) => repos.filter((o) => shortOf(o.name) === shortOf(name)).length > 1;
 	const entries = repos.map((r) => {
 		const cut = r.name.lastIndexOf('/') + 1;
-		return html`<li><a href="${to(r.name)}" title="${escape(r.name)}" data-repo="${escape(r.name)}"><span class="side-name"><span class="side-org">${escape(r.name.slice(0, cut))}</span>${escape(r.name.slice(cut))}</span>${repoSlot(r)}</a></li>`;
+		return html`<li><a href="${to(r.name)}" title="${escape(r.name)}" data-repo="${escape(r.name)}"><span class="side-name"><span class="side-org${dup(r.name) ? ' side-dup' : ''}">${escape(r.name.slice(0, cut))}</span>${escape(r.name.slice(cut))}</span>${r.home === true ? html`<span class="side-home">home</span>` : html``}${repoSlot(r)}</a></li>`;
 	});
 	const options = repos.map(
 		(r) =>
-			html`<option value="${escape(r.name)}" data-side-opt="${escape(repoKey(r.name))}">${escape(r.name)}${r.need > 0 ? html` (${r.need} need you)` : html``}</option>`
+			html`<option value="${escape(r.name)}" data-side-opt="${escape(repoKey(r.name))}">${escape(dup(r.name) ? r.name : shortOf(r.name))}${r.need > 0 ? html` (${r.need} need you)` : html``}</option>`
 	);
 	return html`<p class="side-h" id="side-repos">Repos</p><ul class="side-repos" aria-labelledby="side-repos">${joinHtml(entries)}</ul><select class="side-pick" aria-label="Repos" data-side-repos><option value="">All repos</option>${joinHtml(options)}</select>`;
 }
@@ -3060,7 +3076,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		out === ''
 			? html``
 			: html`<div class="side-foot"><p class="side-h" id="side-away">Elsewhere</p><ul aria-labelledby="side-away">${out}</ul></div>`;
-	return html`<nav class="side" aria-label="nightjar"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul>${repoSection(counts.repos ?? [])}<p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul>${repoSection(counts.repos ?? [])}<p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 
 const PAGE = (panels: Html, links: Links, counts: SideCounts) => {

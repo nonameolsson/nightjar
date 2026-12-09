@@ -35,6 +35,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .side-repos a:focus-visible { outline-offset: -2px; }
 .side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .side-org { display: none; }
+.side-org.side-dup { display: inline; }
+/* the Home repo says why it leads the list, and a repo the Fleet cannot read says in a word what is wrong, in Muted beside its mark */
+.side-home, .cnt-why { color: var(--muted); font-size: 12px; font-weight: 400; }
+.side-home { flex: none; }
 .side-pick { display: none; }
 #top { background: var(--bg); border-bottom: 1px solid var(--line); grid-area: top; padding: 0 var(--gut); }
 /* the head of a page of its own, over the content and outside what a live page redraws: the trail back to where the person came from at its left, what the page does for the person (its Case file) at its right */
@@ -59,10 +63,17 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 	.side-in { align-items: center; flex-direction: row; gap: 2px; margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px 2px; scrollbar-width: thin; }
 	.side-in .side-h { display: none; }
 	.side ul, .side-foot { align-items: center; display: flex; flex-direction: row; }
-	.side-repos { min-height: 0; overflow: visible; }
+	/* the repos are one select in the row, so a bare name is never taken for a view and Workflows and the links elsewhere stay in the row's reach */
+	.side-repos { display: none; }
+	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: none; font: inherit; font-size: 12.5px; height: 28px; max-width: 12rem; padding: 0 6px; }
+	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	.side a { flex: none; }
 	.side-pages { margin-left: auto; }
 	.side-foot { margin-top: 0; padding-top: 0; }
+	/* a row that runs on past an edge fades there, so the cut-off entry reads as more to scroll to: a mask, not a shadow or a hue */
+	.side-in.side-more { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
+	.side-in.side-less { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
+	.side-in.side-less.side-more { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
 }
 #panels { min-width: 0; padding: 16px var(--gut) 48px; }
 h1, h2 { font-size: 1em; margin: 0; }
@@ -1357,10 +1368,8 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.side { gap: 12px; }
 	.side a { padding-inline: 8px; }
 	.side-pages { margin-left: 0; }
-	/* the repos are one select, one line wide, in place of their row */
-	.side-repos { display: none; }
-	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: none; font: inherit; font-size: 12.5px; height: 28px; max-width: 12rem; padding: 0 6px; }
-	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	/* the one control a run of many repos needs comes first in the row, so it shows without scrolling */
+	.side-pick { order: -1; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }

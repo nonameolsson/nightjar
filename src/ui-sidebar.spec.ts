@@ -82,7 +82,9 @@ describe('the sidebar of nightjar ui', () => {
 		const page = await get('/');
 		expect(page.match(/<nav\b/g)).toHaveLength(1);
 		const nav = sideOf(page);
-		expect(nav).toMatch(/^<nav class="side" aria-label="nightjar"><p class="mark">nightjar<\/p>/);
+		expect(nav).toMatch(
+			/^<nav class="side" aria-label="Views and pages"><p class="mark">nightjar<\/p>/
+		);
 		expect(entries(nav)).toEqual([...VIEWS, 'Workflows', 'Tracker', 'Pull requests']);
 	});
 

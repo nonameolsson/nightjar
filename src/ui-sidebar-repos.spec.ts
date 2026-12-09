@@ -305,11 +305,11 @@ describe('the Repos section of the sidebar', () => {
 			])
 		).toEqual([
 			['', 'All repos'],
-			[HOME, HOME],
-			[WEB, `${WEB} (2 need you)`],
-			[BILLING, `${BILLING} (1 need you)`],
-			[CACHE, `${CACHE} (1 need you)`],
-			[API, API]
+			[HOME, 'app'],
+			[WEB, 'web (2 need you)'],
+			[BILLING, 'billing (1 need you)'],
+			[CACHE, 'cache (1 need you)'],
+			[API, 'api']
 		]);
 	});
 
@@ -372,11 +372,11 @@ describe('the Repos section of the sidebar', () => {
 		const entry = doc.querySelector(`a[data-repo="${HOME}"]`);
 		const option = doc.querySelector(`option[value="${HOME}"]`);
 		expect(entry?.querySelector('[data-count]')?.innerHTML).toBe('');
-		expect(option?.textContent).toBe(HOME);
+		expect(option?.textContent).toBe('app');
 		message?.({ data: JSON.stringify(drawn) });
 		expect(entry?.querySelector('[data-count] .cnt')?.textContent).toBe('1');
 		expect(entry?.querySelector('[data-count] .sr')?.textContent).toBe(', 1 need you');
-		expect(option?.textContent).toBe(`${HOME} (1 need you)`);
+		expect(option?.textContent).toBe('app (1 need you)');
 		// the entry is the element it was
 		expect(doc.querySelector(`a[data-repo="${HOME}"]`)).toBe(entry);
 	});
