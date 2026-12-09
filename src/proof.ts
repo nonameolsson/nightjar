@@ -5,6 +5,7 @@ import type { CheckResult, RunCheck } from './check.js';
 import { PROOF_FILES, type TestsConfig } from './config.js';
 import { DEFAULT_LOAD_FAILURE } from './gate.js';
 import type { Env } from './git.js';
+import type { LogbookEntry } from './logbook.js';
 import type { ItemId } from './tracker.js';
 import { GitFailure, type OpenBaseWorktree, type TestShown, type TicketTest } from './worktree.js';
 
@@ -85,6 +86,30 @@ export function withCriteria(
 		const found = shown.findLast((t) => t.ticket === r.ticket && t.file === r.file);
 		return found === undefined ? r : { ...r, criterion: found.criterion };
 	});
+}
+
+// The Proof results a draft and the Spec axis show: this run's for the Tickets it proved, and for each other Ticket built on the branch the last Proof run the Feature's Logbook holds, in the order built, so a later run that writes the draft again keeps them.
+export function proofsOf(
+	current: readonly ProofResult[],
+	entries: readonly LogbookEntry[],
+	built: readonly ItemId[]
+): ProofResult[] {
+	const ran = new Set(current.map((r) => r.ticket));
+	const last = new Map<ItemId, ProofResult[]>();
+	for (const e of entries) {
+		const ticket = e.ticket;
+		if (e.kind !== 'proof' || ticket === undefined || ran.has(ticket)) continue;
+		last.set(
+			ticket,
+			e.files.map((f) => ({
+				ticket,
+				file: f.file,
+				verdict: f.verdict,
+				...(f.reason === undefined ? {} : { reason: f.reason })
+			}))
+		);
+	}
+	return [...built.flatMap((id) => last.get(id) ?? []), ...current];
 }
 
 // A path quoted for the shell.

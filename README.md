@@ -823,7 +823,7 @@ The Proof section names the acceptance criterion each test file shows. When the 
 - The kept entries are written as `Factory-Test: <file> :: <criterion>` trailers on the Ticket's commit, one per file, so a later run reads them back from the branch (`git log --format=%B`). For a Ticket built with Takes they are on the winning Take's commit.
 - The `bug` Workflow's `test` answer, and its "Test that shows the bug" section, are unchanged: `tests` is a separate list.
 
-The draft gets a `## Proof` section listing, per Ticket, each test file and its verdict, with the reason beside one not run, or beside one not proven when the Proof round gave one, and `(shows: <criterion>)` after it when a criterion was named for the file; it is left out when no file ran. The Logbook gets a `proof` decision per Ticket, from its last Proof run, with how many files were proven, not proven and not run, and each file's verdict. Proof is advisory: it changes no Signal, no Review verdict and no Publish decision.
+The draft gets a `## Proof` section listing, per Ticket, each test file and its verdict, with the reason beside one not run, or beside one not proven when the Proof round gave one, and `(shows: <criterion>)` after it when a criterion was named for the file; it is left out when no file ran. Each run writes the section again: a Ticket built on the branch that this run did not prove keeps the verdicts of its last Proof run, read from the Feature's Logbook. The Logbook gets a `proof` decision per Ticket, from its last Proof run, with how many files were proven, not proven and not run, and each file's verdict. Proof is advisory: it changes no Signal, no Review verdict and no Publish decision.
 
 ## The Logbook
 

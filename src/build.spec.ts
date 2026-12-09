@@ -2774,6 +2774,31 @@ describe('buildFeature', () => {
 			expect(proofSectionOf(world)).not.toContain('#2');
 		});
 
+		it('keeps the Proof lines of a Ticket an earlier run built when a later run writes the draft again', async () => {
+			const world = makeWorld();
+			world.writes = { '2': ['src/share.spec.ts'], '3': ['e2e/marks.e2e.ts'] };
+			world.proofOutput = (command) =>
+				command.startsWith('unit')
+					? failingTest('shares', '1.0s', 'src/share.spec.ts')
+					: failingTest('marks', '1.0s', 'e2e/marks.e2e.ts');
+			world.acts['3'] = 'ask';
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+			const first = '#2 Share the function\n\n- `src/share.spec.ts`: proven';
+			expect(proofSectionOf(world)).toContain(first);
+
+			world.acts['3'] = 'build';
+			await world.tracker.addSignal('3', 'ready');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+			// the second run built and proved only #3
+			expect(askedOf(world, 'build').map((r) => r.ticket.id)).toEqual(['2', '3', '3']);
+			expect(proofsOf(world).map((e) => e.ticket)).toEqual(['2', '3']);
+			expect(proofSectionOf(world)).toContain(
+				`${first}\n\n#3 Use it in marks\n\n- \`e2e/marks.e2e.ts\`: proven`
+			);
+		});
+
 		it('calls every file not run when setup fails in the base worktree, and runs none of them', async () => {
 			const world = makeWorld();
 			writing(world);

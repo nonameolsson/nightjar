@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { baseTurns } from './base-turns.js';
 import type { CheckResult } from './check.js';
 import type { TestsConfig } from './config.js';
+import type { LogbookEntry } from './logbook.js';
 import {
 	commandFor,
 	keptTests,
@@ -9,6 +10,7 @@ import {
 	proofReport,
 	proofRun,
 	proofSection,
+	proofsOf,
 	testsToProve,
 	verdictsOf,
 	withCriteria,
@@ -69,6 +71,47 @@ describe('keptTests', () => {
 				criteria
 			)
 		).toEqual([{ file: 'src/a.spec.ts', criterion: 'the old copy is gone' }]);
+	});
+});
+
+describe('proofsOf', () => {
+	const at = '2026-01-01T00:00:00.000Z';
+	const proof = (ticket: string, files: Extract<LogbookEntry, { kind: 'proof' }>['files']) =>
+		({
+			kind: 'proof',
+			feature: '1',
+			at,
+			ticket,
+			base: 'abc',
+			proven: 0,
+			notProven: 0,
+			notRun: 0,
+			files
+		}) satisfies LogbookEntry;
+
+	it("takes an earlier run's last Proof run for a built Ticket this run did not prove, in the order built", () => {
+		const entries: LogbookEntry[] = [
+			proof('3', [{ file: 'b.spec.ts', verdict: 'not proven' }]),
+			proof('3', [{ file: 'b.spec.ts', verdict: 'not run', reason: 'setup failed on the base' }]),
+			proof('2', [{ file: 'a.spec.ts', verdict: 'proven' }]),
+			{ kind: 'ticketStarted', feature: '1', at, ticket: '2' }
+		];
+		const current: ProofResult[] = [{ ticket: '4', file: 'c.spec.ts', verdict: 'proven' }];
+		expect(proofsOf(current, entries, ['2', '3', '4'])).toEqual([
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven' },
+			{ ticket: '3', file: 'b.spec.ts', verdict: 'not run', reason: 'setup failed on the base' },
+			{ ticket: '4', file: 'c.spec.ts', verdict: 'proven' }
+		]);
+	});
+
+	it("keeps this run's results for a Ticket it proved, and leaves out a Ticket the branch no longer holds", () => {
+		const entries = [
+			proof('2', [{ file: 'a.spec.ts', verdict: 'not proven' }]),
+			proof('5', [{ file: 'z.spec.ts', verdict: 'proven' }])
+		];
+		const current: ProofResult[] = [{ ticket: '2', file: 'a.spec.ts', verdict: 'proven' }];
+		expect(proofsOf(current, entries, ['2'])).toEqual(current);
+		expect(proofsOf([], [], ['2'])).toEqual([]);
 	});
 });
 

@@ -40,6 +40,7 @@ import {
 	proofReport,
 	proofRun,
 	proofSection,
+	proofsOf,
 	testsToProve,
 	withCriteria,
 	withReasons,
@@ -2858,6 +2859,19 @@ class FeatureRun {
 		return ran.results.length === 0 ? null : { ...ran, commit };
 	}
 
+	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, each with the criterion its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
+	private async proofsFor(built: readonly Ticket[]): Promise<ProofResult[]> {
+		const earlier = this.deps.logbook.read(this.feature.id) ?? [];
+		return withCriteria(
+			proofsOf(
+				this.proofs,
+				earlier,
+				built.map((t) => t.id)
+			),
+			await this.tree.testsShown()
+		);
+	}
+
 	// Keeps a Ticket's last Proof run for the draft and the Logbook; advisory only.
 	private noteProof(ticket: Ticket, commit: string, results: readonly ProofResult[]): void {
 		this.proofs.push(...results);
@@ -3258,8 +3272,7 @@ class FeatureRun {
 				const test = this.tests.get(t.id);
 				return test === undefined ? [] : [{ ticket: t.id, test }];
 			}),
-			// the criterion beside each file is read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too
-			proofs: withCriteria(this.proofs, await this.tree.testsShown()),
+			proofs: await this.proofsFor(done),
 			evidence: captured === null ? null : { captured, attached },
 			takes: this.takes
 		});
@@ -3530,8 +3543,8 @@ class FeatureRun {
 		evidence?: ReviewEvidence
 	) {
 		this.place = { kind: 'review' };
-		// the Spec axis is shown the Proof results, with the criterion each file shows read back from the branch's trailers
-		const proofs = withCriteria(this.proofs, await this.tree.testsShown());
+		// the Spec axis is shown the Proof results
+		const proofs = await this.proofsFor(done);
 		return reviewFeature(
 			this.deps,
 			this.setup,
