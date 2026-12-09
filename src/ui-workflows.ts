@@ -951,7 +951,7 @@ function loopHtml(map: WorkflowMap): Html {
 	]);
 }
 
-// What the Workflow sets itself, as the side's first card: its Steps (each opening its box), its prompt, its output and what it adds to the sandbox.
+// What the Workflow sets itself, the first section under the loop: its Steps (each opening its box), its prompt, its output and what it adds to the sandbox.
 function ownCard(map: WorkflowMap): Html {
 	const steps = map.boxes.flatMap((b, i) =>
 		b.kind === 'step'
@@ -986,7 +986,7 @@ function whereIn(map: WorkflowMap, way: WayIn): string {
 	return `at the ${box?.name ?? 'build'}`;
 }
 
-// Where a person comes in (each by its name; how, in its tooltip and for a screen reader) and where the build hands the Feature back, as the side's second card, then the pause, which is no exit.
+// Where a person comes in (each by its name; how, in its tooltip and for a screen reader) and where the build hands the Feature back, the second section under the loop, then the pause, which is no exit.
 function peopleCard(map: WorkflowMap): Html {
 	const ways = joinHtml(
 		map.waysIn.map(
@@ -1016,7 +1016,7 @@ function peopleCard(map: WorkflowMap): Html {
 	]);
 }
 
-// One Workflow's page, by its map's anchor: the other Workflows to go to, its name and how a Feature gets it, then the build loop beside what the Workflow adds and where a person comes in. Null when no map has the anchor.
+// One Workflow's page, by its map's anchor: its name and how a Feature gets it, with the other Workflows to go to at the line's end, then the build loop across the page and, under it, what the Workflow adds and where a person comes in. Null when no map has the anchor.
 export async function workflowMain(
 	root: string,
 	anchor: string
@@ -1031,9 +1031,8 @@ export async function workflowMain(
 		// the name the page's trail ends at; a page that shows no Workflow has none
 		name: nameOf(map),
 		main: joinHtml([
-			switcherHtml(got.maps, map),
-			html`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span></header>`,
-			html`<div class="wf-body">`,
+			html`<header><h1>${name}</h1>${defaultMark(map)} <span>${whoGetsIt(map)}</span>${switcherHtml(got.maps, map)}</header>`,
+			html`<div class="wf-body wf-plan">`,
 			loopHtml(map),
 			html`<div class="wf-side">${ownCard(map)}${peopleCard(map)}</div>`,
 			html`</div>`,
