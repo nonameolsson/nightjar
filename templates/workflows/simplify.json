@@ -1,0 +1,11 @@
+{
+	"steps": [
+		{
+			"name": "simplify",
+			"description": "Makes the code the Feature changed simpler without changing what it does: duplicates folded, dead code dropped, needless layers removed.",
+			"point": "afterAllTickets",
+			"prompt": "Make the code this Feature's diff added or changed simpler, without changing what it does.\n\n1. Read the Feature's diff, and the code around it that it calls or copies.\n2. Look for: code the diff copied where an existing function already does the job; two new pieces that do the same thing; dead code, unused parameters and leftovers from an approach the Tickets dropped; a wrapper, option or abstraction with one caller and no reason; nesting that an early return removes; names that say less than the code does.\n3. Change only what the diff added or changed, and the existing code a duplicate should now call. Keep every public name, signature, output and error as it is; keep the repo's own style.\n4. Change no test, except to follow a rename you made. The tests passing as they are is how you know nothing changed: run them.\n5. When nothing is worth changing, change nothing and say so. In your final answer, list each change and why it is simpler.",
+			"budgetUsd": 5
+		}
+	]
+}

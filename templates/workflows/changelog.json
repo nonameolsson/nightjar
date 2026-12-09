@@ -1,0 +1,11 @@
+{
+	"steps": [
+		{
+			"name": "changelog",
+			"description": "Adds the Feature to the repo's changelog, in its own style, when the repo keeps one.",
+			"point": "afterAllTickets",
+			"prompt": "Add this Feature to the repo's changelog, when the repo keeps one.\n\n1. Look for the changelog: a CHANGELOG.md, CHANGES.md or HISTORY.md at the root or in the docs folder. When the repo keeps none, or its changelog is written by a release tool from commit messages or changeset files, change nothing and say so: do not start one.\n2. Read the Feature's diff and its Tickets, and the changelog's latest entries, to learn its style: its headings (such as Added, Changed, Fixed), its tense, how long an entry is and what it links to.\n3. Write one entry, or one per heading the Feature touches, under the section for changes not yet released, making that section in the changelog's own style when it is missing. Say what changed for the person who uses the code, not how it was built. Never edit a released version's section.\n4. Change only the changelog. In your final answer, quote the entry you added.",
+			"budgetUsd": 2
+		}
+	]
+}

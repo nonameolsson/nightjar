@@ -46,7 +46,7 @@ New to all of it? Read [Install](install.md), then [Your first Feature](first-fe
 
 - [`factory.json`](configure.md): you want to change what the repo's `factory.json` says, or look up one of its keys
 - [Your own settings](settings.md): you want to change your daily limit, how many Features build at once, or whose Features to build
-- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro
+- [Workflows](workflows.md): you want extra Steps in a build, such as a bug repro, new tests, a security scan or a changelog entry
 - [Another Tracker or Code host](another-tracker.md): your Tracker or Code host is neither GitHub nor Azure DevOps
 - [GitHub Project](github-project.md): you want to see each Feature with its Tickets on GitHub
 - [Custom Adapter modules](../custom-adapters.md): you are writing that Adapter module
