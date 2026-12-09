@@ -1,4 +1,5 @@
 // What a person can do when a Feature was handed back because its Review still asks for changes, each choice with the one line that says what it starts. `nightjar ui` shows them under the Feature page's "Waiting on you" banner and, for Give the Go, on the Session page; they are exported through `@nonameolsson/nightjar/run` so another UI says the same words.
+import { AXIS_NAMES } from './prompt.js';
 import type { HandedReview, OpenIssue } from './status-shape.js';
 
 export type ReviewChoiceId = 'giveGo' | 'replyThenGo' | 'byHand' | 'accept';
@@ -44,6 +45,15 @@ export function reviewChoices(
 		CHOICES.byHand,
 		CHOICES.accept
 	];
+}
+
+// The line a Fleet row and a Your move card say of a Review hand-back: the first Open issue with its axis, and "+N more" when there are others; null with no Open issue, so the caller keeps its reason line.
+export function firstOpenIssueLine(open: readonly OpenIssue[] | undefined): string | null {
+	const [first, ...rest] = open ?? [];
+	if (first === undefined) return null;
+	const axis = first.axis === undefined ? '' : `${AXIS_NAMES[first.axis]}: `;
+	const more = rest.length === 0 ? '' : ` +${String(rest.length)} more`;
+	return `${axis}${first.text}${more}`;
 }
 
 // The words a Review hand-back's reason starts with (`handReview`, src/build.ts): the only way to tell a hand-back from before Nightjar recorded its Open issues from one for a question or a note.

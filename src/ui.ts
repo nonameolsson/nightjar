@@ -36,6 +36,7 @@ import {
 	reviewOutcome
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
+import { firstOpenIssueLine } from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import { escape, html, joinHtml, scriptElement, splitHtml, withCode, type Html } from './html.js';
 import {
@@ -1264,7 +1265,14 @@ function features(
 		for (const i of found.items) {
 			if (i.kind !== 'feature') continue;
 			// the Status note on the Tracker first, then what this run wrote to status.json
-			const handBack = i.note ?? backOf(i.id);
+			const recorded = backOf(i.id);
+			// the Tracker's note lacks the Open issues a run recorded in status.json
+			const handBack =
+				i.note === undefined
+					? recorded
+					: i.note.open === undefined && recorded?.open !== undefined
+						? { ...i.note, open: recorded.open }
+						: i.note;
 			const stopped = view.preflightStopped?.get(i.id);
 			waiting.push({
 				state: 'waiting',
@@ -1613,6 +1621,9 @@ const CAUSE_MAX = 160;
 
 // What a waiting Feature stopped on, as its card leads with it: the recorded reason's first line in Ink (a Stranded Feature's as what its run last recorded), and the whole reason, often a raw log, folded under it when that line does not hold it all; nothing when no reason is recorded
 function causeHtml(card: WaitingCard): Html {
+	// a Feature handed back for its Review says its first Open issue, not the reason's words
+	const open = firstOpenIssueLine(card.handBack?.open);
+	if (open !== null) return html`<p class="cause open-issue">${escape(open)}</p>`;
 	const raw = (card.handBack?.why ?? '').trim();
 	if (raw === '') return html``;
 	const head = raw.split('\n')[0]?.trim() ?? '';

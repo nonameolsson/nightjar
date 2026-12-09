@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as run from './run.js';
-import { handedForReview, reviewChoices } from './review-choices.js';
+import { firstOpenIssueLine, handedForReview, reviewChoices } from './review-choices.js';
 
 describe('reviewChoices', () => {
 	const ids = (open: Parameters<typeof reviewChoices>[0]) => reviewChoices(open).map((c) => c.id);
@@ -35,6 +35,26 @@ describe('reviewChoices', () => {
 
 	it('is exported for another UI through the run entry point', () => {
 		expect(run.reviewChoices).toBe(reviewChoices);
+	});
+});
+
+describe('firstOpenIssueLine', () => {
+	it('names the first Open issue with its axis and counts the others', () => {
+		expect(
+			firstOpenIssueLine([
+				{ axis: 'spec', text: 'The empty case is missing', fix: 'agent' },
+				{ text: 'b', fix: 'person' },
+				{ text: 'c', fix: 'agent' }
+			])
+		).toBe('Spec: The empty case is missing +2 more');
+	});
+
+	it('says nothing more for one issue, and nothing at all with none', () => {
+		expect(firstOpenIssueLine([{ axis: 'standards', text: 'A name', fix: 'agent' }])).toBe(
+			'Standards: A name'
+		);
+		expect(firstOpenIssueLine([])).toBeNull();
+		expect(firstOpenIssueLine(undefined)).toBeNull();
 	});
 });
 

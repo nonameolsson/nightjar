@@ -4,6 +4,7 @@ import type { Build, BuildKind, BuildState, StepStanding } from './builds.js';
 import type { ReleaseState } from './code-host.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
+import { firstOpenIssueLine } from './review-choices.js';
 import { sameRepo } from './repo-line.js';
 import type { Standing } from './standing.js';
 import type { ChecksWord, DraftWord, SweepRead, SweepRow, SweepsKnown } from './ui-sweeps.js';
@@ -357,14 +358,17 @@ function featureLines(
 	}
 	// why a Failed or Handed back Build ended, else its kind when it is not a first Build from the Go
 	const why = b.state === 'failed' || b.state === 'handedBack' ? b.reason : null;
+	const open = b.state === 'handedBack' ? firstOpenIssueLine(b.handed?.open) : null;
 	const subtitle =
-		why !== null
-			? html`<small class="why" title="${escape(why)}">${escape(why)}</small>`
-			: b.state === 'building' && b.steps !== undefined && b.steps.length > 0
-				? stepsHtml(b.steps)
-				: b.kind === 'build' && b.nth === 1
-					? html``
-					: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
+		open !== null
+			? html`<small class="why open-issue" title="${escape(open)}">${escape(open)}</small>`
+			: why !== null
+				? html`<small class="why" title="${escape(why)}">${escape(why)}</small>`
+				: b.state === 'building' && b.steps !== undefined && b.steps.length > 0
+					? stepsHtml(b.steps)
+					: b.kind === 'build' && b.nth === 1
+						? html``
+						: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
 	const spent = s.lines.reduce(
 		(sum, l) => sum + (l.build.state === 'queued' ? 0 : l.build.costUsd),
 		0
