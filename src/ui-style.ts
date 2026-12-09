@@ -838,6 +838,10 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-call .tx-target, .tx-fold .tx-target { font: 12px/1.5 var(--mono); }
 .tx-dir { color: var(--muted); }
 .tx-came.failed { color: var(--ink); font-weight: 500; }
+.tx-class { color: var(--muted); flex: none; font-size: 12px; }
+.tx-came.failed + .tx-class { color: var(--ink); }
+.tx-mended { border: 1.5px solid var(--muted); border-radius: 50%; display: inline-block; height: 10px; margin-right: 4px; position: relative; vertical-align: -1px; width: 10px; }
+.tx-mended::before { border: solid var(--muted); border-width: 0 1.5px 1.5px 0; content: ""; height: 4px; left: 2.5px; position: absolute; top: 0.5px; transform: rotate(45deg); width: 2px; }
 .tx-refused { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); flex: none; font: 500 11.5px var(--sans); padding: 0 8px; }
 .tx-fail { border: 1.5px solid var(--fault); border-radius: 50%; display: inline-block; height: 10px; margin-right: 4px; position: relative; vertical-align: -1px; width: 10px; }
 .tx-fail::before, .tx-fail::after { background: var(--fault); content: ""; height: 1.5px; left: 1px; position: absolute; top: 2.75px; width: 5px; }

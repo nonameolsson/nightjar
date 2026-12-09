@@ -339,6 +339,14 @@ _Avoid_: move (a move is whose turn it is to act, as in Your move), step, turn, 
 One use of a tool by the Coding agent in a Session (a command it runs, a file it reads or edits, a Helper it hands work to), with what came back. A Tool call fails when its tool reports an error.
 _Avoid_: tool use, action, command (a command is what a Tool call of Bash runs)
 
+**Failure class**:
+What kind of failure a failed Tool call was, read without AI from its tool, its input and its result alone: one of a fixed list, `sandbox` (refused by the sandbox), `not allowed` (refused by the Coding agent's permissions), `edit missed`, `not found`, `check red`, `command failed` and `other`. A failure that matches no pattern is `other`, never a guess. It is only read and shown: the build loop never reacts to it.
+_Avoid_: error type, failure kind, failure reason, cause
+
+**Recovered**:
+Said of a failed Tool call when the Session worked past it: a later Tool call of the same kind on the same target succeeded (the same file after a missed edit or a missing file, any passing check after a red one, the same command), or, after one refused by the sandbox or not allowed, the Session's next Tool call of the same kind succeeded. A failure in the Session's last Passage is never Recovered, and neither is one with nothing after it yet while the Session runs. A failure that was not Recovered is the one that mattered.
+_Avoid_: fixed, resolved, retried, harmless
+
 **Home repo**:
 The repo a run is started in, whose `factory.json` gives the run its Tracker, its person, its Signal names, its `featureType` and its trusted logins. A run builds in other repos only where their own `factory.json` agrees on these (the `featureType` and trusted logins without regard to case, the logins in any order); each repo still sets its own check, setup, Workflows, Model defaults and `codeHost.trustedChecks`, which belong to its own Code host. On GitHub with `tracker.reach` set to `owner`, its owner is the run's reach: a Feature in any repo of that owner builds in the repo it lives in.
 _Avoid_: main repo, root repo, primary repo

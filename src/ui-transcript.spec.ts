@@ -660,3 +660,73 @@ describe('transcriptView Passages', () => {
 		expect(TRANSCRIPT_SCRIPT.source).toContain('/^#((?:passage|call)-\\d+)$/.exec(location.hash)');
 	});
 });
+
+describe('transcriptView failure classes', () => {
+	const text = (value: string) => assistant([{ type: 'text', text: value }]);
+	const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+		assistant([tool(id, name, input)]),
+		user([{ ...result(id, out), ...(isError ? { is_error: true } : {}) }])
+	];
+	const missed = '<tool_use_error>String to replace not found in file.\nString: a</tool_use_error>';
+	const edit = (id: string, out = 'The file has been updated.', isError = false) =>
+		call(id, 'Edit', { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }, out, isError);
+	const RECOVERED =
+		'<span class="tx-came recovered"><i class="tx-mended" aria-hidden="true"></i>recovered</span>';
+	const FAILED = '<span class="tx-came failed"><i class="tx-fail"></i>failed</span>';
+
+	it('marks only an unrecovered failure failed on the timeline; a recovered one gets a quiet mark and its class in words', () => {
+		const page = drawn([
+			text('Working'),
+			...edit('a', missed, true),
+			...edit('b'),
+			...call('c', 'Bash', { command: 'npm test' }, 'Exit code 1\n FAIL  src/x.spec.ts', true),
+			text('Done.')
+		]);
+		expect(page).toContain(
+			'<li id="call-1" class="tx-call" data-kind="edit" data-recovered="true">'
+		);
+		expect(lineOf(page, 1)).toContain(`${RECOVERED}<span class="tx-class">edit missed</span>`);
+		expect(lineOf(page, 1)).not.toContain('tx-fail');
+		expect(page).toContain(
+			'<li id="call-3" class="tx-call" data-kind="command" data-failed="true">'
+		);
+		expect(lineOf(page, 3)).toContain(`${FAILED}<span class="tx-class">command failed</span>`);
+		// a Tool call that did not fail names no class
+		expect(page).toContain('<li id="call-2" class="tx-call" data-kind="edit">');
+		expect(lineOf(page, 2)).not.toContain('tx-class');
+	});
+
+	it('says in the pane the class, and links to the Tool call that recovered it or says Not recovered', () => {
+		const page = drawn([
+			text('Working'),
+			...edit('a', missed, true),
+			...edit('b'),
+			...call('c', 'Bash', { command: 'npm test' }, 'Exit code 1\n FAIL  src/x.spec.ts', true),
+			text('Done.')
+		]);
+		expect(detailOf(page, 1)).toContain(
+			`<p class="tx-facts">${RECOVERED}<span class="tx-class">edit missed</span> · <a href="#call-2" data-jump="call-2">Recovered at Tool call 2</a></p>`
+		);
+		expect(detailOf(page, 3)).toContain(
+			`<p class="tx-facts">${FAILED}<span class="tx-class">command failed</span> · <span class="tx-unrecovered">Not recovered</span></p>`
+		);
+		expect(detailOf(page, 2)).not.toContain('Recovered at');
+		expect(detailOf(page, 2)).not.toContain('Not recovered');
+		// Copy as text says them too
+		expect(detailOf(page, 1)).toContain('failed · edit missed · recovered at Tool call 2');
+		expect(detailOf(page, 3)).toContain('failed · command failed · not recovered');
+	});
+
+	it('marks a Passage failed only where a failure in it was not recovered', () => {
+		const page = drawn([
+			text('Editing'),
+			...edit('a', missed, true),
+			...edit('b'),
+			text('Testing'),
+			...call('c', 'Bash', { command: 'npm test' }, 'Exit code 1\n FAIL  src/x.spec.ts', true),
+			text('Done.')
+		]);
+		expect(page).toContain('<li id="passage-1" class="tx-passage changed">');
+		expect(page).toContain('<li id="passage-2" class="tx-passage failed">');
+	});
+});

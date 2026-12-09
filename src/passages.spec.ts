@@ -149,7 +149,8 @@ describe('sessionPassages', () => {
 		const [first] = calls;
 		if (first === undefined) throw new Error('no Tool call');
 		expect(callText(first, { session: 's-1', feature: null, ticket: null })).toContain(
-			'failed · refused'
+			// its class, and whether the Session recovered from it: not, as it is in the last Passage
+			'failed · not allowed · not recovered · refused'
 		);
 	});
 
@@ -918,7 +919,7 @@ describe('callText and wordsText', () => {
 			[
 				'Tool call 1 of Session sess-1, Ticket #266 of Feature #261',
 				'command (Bash): npm run build',
-				'failed · 2.4s · 1.2k in, 34 out',
+				'failed · command failed · not recovered · 2.4s · 1.2k in, 34 out',
 				'',
 				'Thinking:',
 				'Run it with [secret hidden: an Anthropic key].',

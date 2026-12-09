@@ -4101,7 +4101,7 @@ describe('nightjar ui Session page', () => {
 		);
 		expect(lineOf(page, 2)).toContain('data-failed="true"');
 		expect(lineOf(page, 2)).toContain(
-			'<span class="tx-came failed"><i class="tx-fail"></i>failed</span><span class="tx-spent">2.4s</span>'
+			'<span class="tx-came failed"><i class="tx-fail"></i>failed</span><span class="tx-class">command failed</span><span class="tx-spent">2.4s</span>'
 		);
 		expect(lineOf(page, 3)).toContain('<span class="tx-kind">subagent</span>');
 		// a Tool call failed, so its Passage is marked so
@@ -4133,7 +4133,9 @@ describe('nightjar ui Session page', () => {
 		expect(detailOf(page, 2)).toContain(
 			'<pre class="tx-term"><span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span>tsc: 1 error</span></pre>'
 		);
-		expect(detailOf(page, 2)).toContain('failed</span> · 2.4s</p>');
+		expect(detailOf(page, 2)).toContain(
+			'failed</span><span class="tx-class">command failed</span> · <span class="tx-unrecovered">Not recovered</span> · 2.4s</p>'
+		);
 		// a subagent's prompt and its answer
 		expect(detailOf(page, 3)).toContain(
 			'<h3>Prompt</h3><div class="tx-prose md" dir="auto"><p>Where is <code>the</code> ledger?</p></div><h3>Answer</h3><div class="tx-prose md" dir="auto"><p>In src/ledger.ts</p></div>'
@@ -4333,6 +4335,76 @@ describe('nightjar ui Session page', () => {
 		expect(calm).toContain(
 			'<p class="tx-jumps"><span class="tx-none">No Tool call failed.</span> <span class="tx-none">No loop.</span></p>'
 		);
+	});
+
+	it('serves each failed Tool call with its Failure class, the failed mark only on the unrecovered, and the pane saying which Tool call recovered it', async () => {
+		const call = (id: string, name: string, input: object, out = 'ok', isError = false) => [
+			assistant({ type: 'tool_use', id, name, input }),
+			{
+				type: 'user',
+				message: {
+					content: [
+						{
+							type: 'tool_result',
+							tool_use_id: id,
+							content: out,
+							...(isError ? { is_error: true } : {})
+						}
+					]
+				}
+			}
+		];
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm run check',
+				allowedCommands: ['npm run check']
+			})
+		);
+		transcript('sess-1', [
+			assistant({ type: 'text', text: 'Running the specs' }),
+			...call(
+				'a',
+				'Bash',
+				{ command: 'npm test' },
+				'Exit code 1\nError: listen EPERM: operation not permitted 127.0.0.1:4000',
+				true
+			),
+			...call('b', 'Bash', { command: 'npm test -- src/x.spec.ts' }),
+			...call(
+				'c',
+				'Bash',
+				{ command: 'npm run check' },
+				'Exit code 1\nsrc/x.ts: error TS2322',
+				true
+			),
+			assistant({ type: 'text', text: 'The check stays red.' })
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		// the sandbox's refusal, recovered by the next command, is marked quietly with its class
+		expect(page).toContain(
+			'<li id="call-1" class="tx-call" data-kind="command" data-recovered="true">'
+		);
+		expect(lineOf(page, 1)).toContain(
+			'<span class="tx-came recovered"><i class="tx-mended" aria-hidden="true"></i>recovered</span><span class="tx-class">refused by the sandbox</span>'
+		);
+		// the red check nothing recovered keeps the failed mark, on its line and its Passage
+		expect(page).toContain('<li id="call-3" class="tx-call" data-kind="check" data-failed="true">');
+		expect(lineOf(page, 3)).toContain(
+			'<span class="tx-came failed"><i class="tx-fail"></i>failed</span><span class="tx-class">check red</span>'
+		);
+		expect(page).toContain('<li id="passage-1" class="tx-passage failed">');
+		expect(detailOf(page, 1)).toContain(
+			'<a href="#call-2" data-jump="call-2">Recovered at Tool call 2</a>'
+		);
+		expect(detailOf(page, 3)).toContain('<span class="tx-unrecovered">Not recovered</span>');
+		// the quiet mark is muted, not the failure's colour
+		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
+		expect(style).toMatch(/\.tx-mended \{[^}]*border: 1\.5px solid var\(--muted\)/);
+		expect(style).not.toMatch(/\.tx-mended[^{]*\{[^}]*--fault/);
 	});
 
 	it('opens at the line its address names, selected, and works the timeline and the pane from the keyboard', async () => {
