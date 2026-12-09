@@ -98,6 +98,23 @@ describe('readFactory', () => {
 		});
 	});
 
+	it('names a Feature waiting for its next try after a passing fault, from its Logbook, until that time comes', () => {
+		const until = new Date(at.getTime() + 5 * 60_000);
+		fileLogbook(root).write({
+			at: at.toISOString(),
+			feature: '7',
+			kind: 'retry',
+			why: 'read ECONNRESET\nat Socket',
+			attempt: 1,
+			of: 3,
+			until: until.toISOString()
+		});
+		expect(readFactory(root, { alive: live, now: () => at }).retrying).toEqual(
+			new Map([['7', { why: 'read ECONNRESET', attempt: 2, of: 3, until: until.toISOString() }]])
+		);
+		expect(readFactory(root, { alive: live, now: () => until }).retrying).toBeUndefined();
+	});
+
 	it('reads the last seven days from the ledger, the finished runs and the hand-backs, and no more', () => {
 		const now = new Date(2026, 9, 30, 9, 0);
 		const ledgerFile = join(root, '.factory', 'runs.jsonl');

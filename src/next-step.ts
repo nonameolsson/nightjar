@@ -167,6 +167,19 @@ export const pausedStep = (retries: boolean): NextStep => [
 		: 'Nothing to do now: the Go stays on this Feature, and Nightjar goes on from the branch the next time it runs.'
 ];
 
+// A build a passing fault stopped, which the run tries again by itself (docs/adr/0038): nothing to do, and when the Feature comes back to the person. `at` is the time of the next try as the note says it; it was try `attempt` of `of`.
+export function retryStep(
+	n: SignalNames,
+	o: { readonly at: string; readonly attempt: number; readonly of: number }
+): NextStep {
+	const left = o.of - o.attempt;
+	const more = left === 1 ? 'that try also stops' : `its next ${String(left)} tries also stop`;
+	return [
+		`Nothing to do: the Go stays on this Feature, and Nightjar tries it again by itself at ${o.at}, going on from the branch.`,
+		`If ${more} on a passing fault, Nightjar hands it back to you with ${tag(n.needsInfo)}. To keep Nightjar off it meanwhile, remove ${tag(n.go)}.`
+	];
+}
+
 // A run that stopped on a fault: when the fault is a passing one there is nothing to fix first, else the person fixes what it names. A fault in a Pull-check fix or a Conflict fix is handed back by taking needs-info off alone, as no Go starts those passes.
 export function faultStep(
 	n: SignalNames,

@@ -77,6 +77,8 @@ import {
 	type StepStands
 } from './step-standing.js';
 import { followSession, type FollowCursor, type Followed } from './session-follow.js';
+import { CAUSES, causeWords, type Cause } from './cause.js';
+import type { Retrying } from './passing-retry.js';
 import type {
 	Doing,
 	FeaturePull,
@@ -780,6 +782,8 @@ interface FeatureCard {
 	readonly stoppedStages?: readonly BuildStage[];
 	// its Standing and the facts the card shows with it
 	readonly answer?: StandingAnswer;
+	// it waits for its next try after a passing fault, which Nightjar makes on its own (docs/adr/0038): the fault, the try that comes and when. Only a Feature in the Queue has it; it is not in Your move.
+	readonly retry?: Retrying;
 }
 // how many finished runs a Feature had in status.json's recent events, and the latest of them
 interface Earlier {
@@ -954,14 +958,27 @@ const PERSON_FIRST: readonly Standing[] = [
 	'merged'
 ];
 
-// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it. As text unless `html`, which marks a time up for the browser.
+// What a Feature waiting for its next try after a passing fault says, in the Board's Queue, the Table and Today's Running alike: its Cause's label, the fault's first line, and the try that comes with when it starts. As a countdown the browser counts when `marked`, else as the time of day.
+function retryHtml(retry: Retrying, marked: boolean): Html {
+	const first = retry.why;
+	const line = first.length > CAUSE_MAX ? `${first.slice(0, CAUSE_MAX - 1).trimEnd()}…` : first;
+	const reason = line === '' ? html`` : html`: ${escape(line)}`;
+	const when = marked
+		? html`in <time data-until="${escape(retry.until)}"></time>`
+		: html`at ${escape(clock(retry.until))}`;
+	return html`${escape(causeWords('passing').label)}${reason}; next try ${retry.attempt} of ${retry.of} ${when}`;
+}
+
+// What happened to a Feature's last build, beside its Standing: it failed, paused or a person stopped it; a Feature Nightjar retries says that instead of its failure. As text unless `html`, which marks a time up for the browser.
 function notesOf(card: FeatureCard, marked = false): Html[] {
 	const a = card.answer;
-	if (a === undefined) return [];
-	const notes: Html[] = [];
+	const retry = card.retry === undefined ? [] : [retryHtml(card.retry, marked)];
+	if (a === undefined) return retry;
+	const notes: Html[] = [...retry];
 	// a card that says so in its label says it once
 	const label = 'why' in card ? card.why : undefined;
-	if (a.failed !== undefined && label !== LAST_FAILED) notes.push(escape(LAST_FAILED));
+	if (a.failed !== undefined && label !== LAST_FAILED && card.retry === undefined)
+		notes.push(escape(LAST_FAILED));
 	if (a.paused !== undefined) {
 		const until = a.paused.until;
 		const when =
@@ -1316,10 +1333,12 @@ function features(
 	const queued = (q: Queued): QueuedCard => {
 		const progress = q.ticketCounts ? builtOf(q.ticketCounts, q.pull, 'built') : null;
 		const left = progress === null ? 0 : progress.total - progress.built;
+		const retry = view.retrying?.get(q.id);
 		return {
 			state: 'queue',
 			id: q.id,
 			title: q.title,
+			...(retry === undefined ? {} : { retry }),
 			waitingTickets: [],
 			ticketCounts: q.ticketCounts,
 			progress,
@@ -1623,14 +1642,22 @@ function causeHtml(card: WaitingCard): Html {
 	return html`<p class="cause">${escape(said)}</p>${whole}`;
 }
 
+// Why a waiting Feature waits, as the build recorded it with its hand-back; a Stranded Feature the page found itself is Stranded; anything else nothing recorded a Cause for, as a hand-back from before Causes were, is unknown. Never read from the reason's text.
+function cardCause(card: WaitingCard): Cause {
+	return card.handBack?.cause ?? (card.answer?.stranded === undefined ? 'unknown' : 'stranded');
+}
+
+// The headline of a waiting Feature's card: its Cause's label, above what it stopped on
+const causeLabelHtml = (card: WaitingCard): Html =>
+	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>`;
+
 // The action a waiting Feature's card gives: Answer on the Tracker for a Signal that asks the person, Give the Go for a Stranded Feature, which has no Signal to answer; none for a failed build, or where the Tracker has no page for it
 function waitingAction(card: WaitingCard, u: Unblock | null, links: Links): Html {
 	return card.answer?.stranded === undefined ? actionLink(u, links) : giveTheGo(card, links);
 }
 
-// A Feature that waits on a person. It leads, under its title, with what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
-// `place` keeps its help box's id apart from the same card's in another view (Today's Your move shows the Board's Waiting on you cards)
-function waitingCard(card: WaitingCard, links: Links, place = ''): Html {
+// A Feature that waits on a person. It leads, under its title, with its Cause's label as its headline, then what it stopped on, then the person's one move (its Next step's first line, else one plain sentence of it), then its action; the plain sentence of what happened and the later steps are in the drawer. A Stranded Feature's label says its move.
+function waitingCard(card: WaitingCard, links: Links): Html {
 	const back = card.handBack;
 	const known = back !== undefined || card.waitingTickets.some((t) => t.handBack !== undefined);
 	const u = unblock(card, links);
@@ -1650,15 +1677,15 @@ function waitingCard(card: WaitingCard, links: Links, place = ''): Html {
 		links,
 		progressHtml(card.progress),
 		joinHtml([
-			whyHtml(card, u, place),
+			whyHtml(card, u),
 			stoppedHtml(card),
 			notesHtml(card),
 			pullHtml(card),
 			earlierHtml(card)
 		]),
 		joinHtml([waitingAction(card, u, links), runClock(card.done)]),
-		joinHtml([helpHtml(card, u, links, place), runFold(card.id, card.done)]),
-		joinHtml([why, waitingTicketsHtml(card, links), move])
+		joinHtml([helpHtml(card, u, links), runFold(card.id, card.done)]),
+		joinHtml([causeLabelHtml(card), why, waitingTicketsHtml(card, links), move])
 	);
 }
 
@@ -2000,7 +2027,7 @@ function queuedCard(card: QueuedCard, links: Links): Html {
 	const est = card.estimateMs === null ? html`` : estimateHtml(card.estimateMs);
 	// a paused build says so in place of its place: it waits for the pause to end, not for its turn
 	const place =
-		card.place === undefined || card.answer?.paused !== undefined
+		card.place === undefined || card.answer?.paused !== undefined || card.retry !== undefined
 			? html``
 			: html`<p class="meta place">${escape(ordinal(card.place))} in line</p>`;
 	return nest(
@@ -2234,16 +2261,16 @@ function actionLink(u: Unblock | null, links: Links): Html {
 }
 
 // The label of a waiting Feature: a button that opens the steps to unblock it, when the page knows them
-function whyHtml(card: WaitingCard, u: Unblock | null, place = ''): Html {
+function whyHtml(card: WaitingCard, u: Unblock | null): Html {
 	const egg = '<i class="egg need"></i>';
 	if (u === null) return html`<p class="label">${egg}${escape(card.why)}</p>`;
 	const id = escape(card.id);
-	const panel = html`help-${escape(place)}${id}`;
+	const panel = html`help-${id}`;
 	return html`<p class="label"><button type="button" class="why" data-help="${id}" data-panel="${panel}" aria-expanded="false" aria-controls="${panel}">${egg}${escape(card.why)}<span>what to do</span></button></p>`;
 }
 
 // The steps that put a stopped Feature back in the Queue, in the repo's own Signal names
-function helpHtml(card: WaitingCard, u: Unblock | null, links: Links, place = ''): Html {
+function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 	if (u === null) return html``;
 	const s = links.signals;
 	const id = escape(idText(u.target));
@@ -2260,7 +2287,7 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links, place = ''
 		html`Take ${code(u.kind === 'info' ? s.needsInfo : s.human)} off, put ${code(s.ready)} back on, and give the Go (${code(s.go)}) again.`
 	];
 	// what happened is the card's plain sentence already; the box holds the how
-	return html`<div class="help" id="help-${escape(place)}${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
+	return html`<div class="help" id="help-${escape(card.id)}" hidden><ol>${joinHtml(steps.map((x) => html`<li>${x}</li>`))}</ol><p>The next run continues on the same branch and pull request.</p></div>`;
 }
 
 const LEGEND = html`<p class="legend"><span><i class="egg built"></i>built</span><span><i class="egg building"></i>building</span><span><i class="egg need"></i>needs a person</span><span><i class="slot"></i>waiting</span><span><span class="mover you"><i class="mv"></i></span>you move next</span><span><span class="mover nightjar"><i class="mv"></i></span>Nightjar moves next</span></p>`;
@@ -2317,19 +2344,49 @@ const DONE_SHOWN = 8;
 const bandHead = (band: Html, name: Html, count: number | null, attrs: Html | '' = '') =>
 	html`<div class="tab"><h2 id="band-${band}">${name}</h2>${count === null ? html`` : html`<i class="tally"${attrs}>${count}</i>`}</div>`;
 
-// Today's first band: each Feature in Waiting on you, as its Board card, then each pull request that asks the person for more than a review. Only this band carries Waiting on you's amber.
+// Why a pull request in Your move asks more than a review, from what the Code host says of it: a conflict, else red Pull checks, else a request for changes. A pull request the Code host has not said enough of is unknown.
+function pullCause(card: PullCard): Cause {
+	if (card.open?.conflict === true) return 'conflict';
+	if (card.open?.checks === 'red') return 'pullChecks';
+	if (card.open?.changes === true) return 'changes';
+	return 'unknown';
+}
+
+// One Feature in Your move: its id and title (the title opens the drawer, which holds the whole reason and the Next step), its Cause's one-sentence move, and the card's own action
+function yourRow(card: FeatureCard, cause: Cause, action: Html, links: Links): Html {
+	const id = card.id === '' ? html`` : html` data-id="${escape(card.id)}"`;
+	const act = action === '' ? html`` : html`<div class="act">${action}</div>`;
+	return html`<article class="yrow"${id}><p class="who">${feature(card, links)}</p><p class="move">${escape(causeWords(cause).move)}</p>${act}</article>`;
+}
+
+// A group of Your move: its Cause's label and how many rows it holds. A `div`, not a `section`, so the band stays the one section.
+const causeGroup = (cause: Cause, rows: readonly Html[]): Html =>
+	html`<div class="cgroup" data-cause="${cause}" role="group" aria-labelledby="cause-${cause}"><h3 id="cause-${cause}">${escape(causeWords(cause).label)} <i class="tally">${rows.length}</i></h3><div class="rows">${joinHtml(rows)}</div></div>`;
+
+// Today's first band: each Feature in Waiting on you and each pull request that asks the person for more than a review, one row each, grouped by Cause in the order of the Cause list (the person's own first, unknown last). Only this band carries Waiting on you's amber.
 function todayYours(all: Features, lists: Lists, links: Links): Html {
-	const asks = all.pull.filter(asksOfYou);
-	const cards = joinHtml([
-		joinHtml(all.waiting.map((c) => waitingCard(c, links, 'today-'))),
-		joinHtml(asks.map((c) => pullRequestCard(c, links)))
-	]);
+	const rows = new Map<Cause, Html[]>();
+	const add = (cause: Cause, row: Html) => rows.set(cause, [...(rows.get(cause) ?? []), row]);
+	for (const c of all.waiting) {
+		const cause = cardCause(c);
+		add(cause, yourRow(c, cause, waitingAction(c, unblock(c, links), links), links));
+	}
+	for (const c of all.pull.filter(asksOfYou)) {
+		const cause = pullCause(c);
+		add(cause, yourRow(c, cause, pullLinkHtml(c.url, html`Open pull request`), links));
+	}
+	const groups = joinHtml(
+		CAUSES.flatMap((cause) => {
+			const held = rows.get(cause);
+			return held === undefined ? [] : [causeGroup(cause, held)];
+		})
+	);
 	let note: Html | '' = '';
 	if (!lists.known) note = lists.empty;
 	else if (!all.waitingRead) note = html`<p class="empty">not read yet</p>`;
-	else if (cards === '') note = html`<p class="empty">Nothing needs you.</p>`;
+	else if (groups === '') note = html`<p class="empty">Nothing needs you.</p>`;
 	const count = yourMoveCount(all, lists) ?? null;
-	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="lines">${note}${cards}</div></section>`;
+	return html`<section class="band" data-band="yours" aria-labelledby="band-yours">${bandHead(html`yours`, html`Your move`, count)}<div class="causes">${note}${groups}</div></section>`;
 }
 
 // A Feature's card in Done carries when it finished, which the page script holds against the window
@@ -2396,13 +2453,32 @@ function runSaid(view: FactoryView, builds: number): Html {
 function queueLine(all: Features, lists: Lists, links: Links): Html {
 	const mark = '<i class="sm" data-state="queue"></i>';
 	if (!lists.known || all.queue === undefined) return html``;
-	const [next] = all.queue;
+	// a Feature waiting for its next try is no one the run takes next
+	const [next] = all.queue.filter((c) => c.retry === undefined);
 	const n = all.queue.length;
-	const said =
+	const first =
 		next === undefined
+			? html``
+			: html`; next ${next.id === '' ? html`` : html`${idHtml(next.id, links)} `}${titleHtml(next)}`;
+	const said =
+		n === 0
 			? html`The Queue is empty.`
-			: html`${n} ${n === 1 ? 'Feature' : 'Features'} in the Queue; next ${next.id === '' ? html`` : html`${idHtml(next.id, links)} `}${titleHtml(next)}`;
+			: html`${n} ${n === 1 ? 'Feature' : 'Features'} in the Queue${first}`;
 	return html`<p class="queue">${mark}<span>${said}</span> <a class="open" href="#board">Board</a></p>`;
+}
+
+// The Features Nightjar retries after a passing fault, one line each beside the Queue, though each is in it: not Your move, as nothing waits on the person. Each says its Cause, the fault, the try that comes and a countdown to it, and its title opens the drawer.
+function retryLines(all: Features, links: Links): Html {
+	const mark = '<i class="sm" data-state="queue"></i>';
+	return joinHtml(
+		(all.queue ?? []).flatMap((c) =>
+			c.retry === undefined
+				? []
+				: [
+						html`<p class="queue retry" data-retry="${escape(c.id)}">${mark}<span>${c.id === '' ? html`` : html`${idHtml(c.id, links)} `}${titleHtml(c)}: ${retryHtml(c.retry, true)}</span></p>`
+					]
+		)
+	);
 }
 
 // Today's third band: each build in flight as its Board card, what the run is doing where no card says it, then the Queue in a line
@@ -2414,6 +2490,7 @@ function todayRunning(view: FactoryView, all: Features, lists: Lists, links: Lin
 		bandHead(html`running`, html`Running`, on ? all.building.length : null),
 		runSaid(view, all.building.length),
 		cards === '' ? html`` : html`<div class="lines">${cards}</div>`,
+		lists.known ? retryLines(all, links) : html``,
 		queueLine(all, lists, links),
 		html`</section>`
 	]);
