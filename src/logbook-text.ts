@@ -338,6 +338,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			return {
 				line: `Stopped by a person from the Fleet: the Tickets committed before it stay on the branch, and it waits on them with \`${signals.human}\``
 			};
+		case 'retry':
+			return {
+				line: `Passing fault on try ${String(entry.attempt)} of ${String(entry.of)}: the Go is back on, and the run tries it again at ${untilText(entry.until)}${why(entry.why)}`
+			};
 		case 'fault': {
 			const line = `Stopped on a fault ${entry.place}${why(entry.why)}${entry.passing ? ' (a passing fault)' : ''}`;
 			return entry.stack === undefined

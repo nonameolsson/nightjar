@@ -402,6 +402,17 @@ describe('decisionText', () => {
 				'Stopped on a fault while setting up the Feature: read ECONNRESET (a passing fault)'
 			]
 		];
+		// each try of a Retry is a line of the Logbook, with its fault and the time of the next
+		const retry = said({
+			kind: 'retry',
+			why: 'read ECONNRESET',
+			attempt: 2,
+			of: 3,
+			until: '2026-10-30T09:15:00.000Z'
+		}).line;
+		expect(retry).toMatch(
+			/^Passing fault on try 2 of 3: the Go is back on, and the run tries it again at .*: read ECONNRESET$/
+		);
 		for (const [decision, line, more] of cases) {
 			const text = said(decision);
 			expect(text.line).toBe(line);

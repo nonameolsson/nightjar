@@ -271,6 +271,39 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([standards, old]);
 	});
 
+	it('reads a hand-back and a fault with their Cause, and ones written before Causes were, or naming one it does not know, with none', () => {
+		const root = join(dir, 'app');
+		const handed: LogbookEntry = {
+			at: at(11),
+			feature: '1',
+			kind: 'handed',
+			to: 'needsInfo',
+			why: 'the check fails after #2',
+			cause: 'check'
+		};
+		const fault: LogbookEntry = {
+			at: at(12),
+			feature: '1',
+			kind: 'fault',
+			place: 'while setting up the Feature',
+			why: 'EACCES',
+			passing: false,
+			cause: 'machine'
+		};
+		const older = { at: at(13), feature: '1', kind: 'handed', to: 'human', why: 'its note' };
+		const newer = { ...older, at: at(14), cause: 'somethingNewer' };
+		const logbook = fileLogbook(root);
+		logbook.write(handed);
+		logbook.write(fault);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(older)}\n`);
+		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(newer)}\n`);
+		const read = logbook.read('1') ?? [];
+		expect(read.slice(0, 3)).toEqual([handed, fault, older]);
+		// the entry is kept, its Cause read as none, which a reader takes as unknown
+		expect(read[3]).toMatchObject({ kind: 'handed', at: at(14) });
+		expect(read[3]?.kind === 'handed' ? read[3].cause : 'not handed').toBeUndefined();
+	});
+
 	it("reads a Feedback round's entry with the text of what it answered, and one written before it kept any", () => {
 		const root = join(dir, 'app');
 		const old = {

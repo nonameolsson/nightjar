@@ -206,6 +206,7 @@ td.col-state .mover { margin-left: 10px; }
 .under > .plain { color: var(--ink); }
 .cause { color: var(--ink); overflow-wrap: anywhere; }
 .under > .cause { font-weight: 500; }
+.under > .causelabel { color: var(--ink); font-weight: 650; margin: 0 0 2px; }
 .raw p, .move .cause { margin: 2px 0 4px; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
 .move .cause { font-size: 12.5px; }
 .move .nexts { margin-bottom: 6px; }
@@ -1070,7 +1071,7 @@ header + .meta { margin: 2px 0 0; }
 .band { --h: var(--muted); border: 2px solid transparent; border-radius: 8px; padding: 0 9px; }
 .band[data-band="yours"] { --h: var(--ask); }
 .band[data-band="running"] { --h: var(--blue); }
-.band[data-band="yours"]:has(.entry) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border-color: var(--h); padding: 7px 9px 9px; }
+.band[data-band="yours"]:has(.yrow) { background: color-mix(in oklab, var(--h) var(--wash-strong), var(--bg)); border-color: var(--h); padding: 7px 9px 9px; }
 .band .tab h2 { font-size: 14px; }
 .band[data-band="yours"] .tab::before { border-radius: 1px; height: 8px; transform: rotate(45deg); width: 8px; }
 .band[data-band="running"] .tab::before { background: conic-gradient(var(--h) 0 50%, transparent 0); border: 1.5px solid var(--h); }
@@ -1094,6 +1095,19 @@ header + .meta { margin: 2px 0 0; }
 .band .entry:is(.pull, .merged) .now .label::before { background: var(--h); content: ""; flex: none; height: 10px; margin-right: 6px; width: 10px; }
 .band .entry.pull .now .label::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .band .entry.merged .now .label::before { border-radius: 50%; }
+/* Your move: a group a Cause, its label and count as the heading, then one row a Feature on Paper: its title, the Cause's move, its action; a row's edge takes the band's amber, as the cards did */
+.causes { display: grid; gap: 14px; padding: 6px 0 0; }
+.causes > .empty { margin: 0; padding: 4px 2px; }
+.cgroup h3 { align-items: center; display: flex; font-size: 13px; font-weight: 600; gap: 8px; margin: 0 0 6px; padding: 0 2px; }
+.cgroup .rows { display: grid; gap: 8px; }
+.yrow { align-items: baseline; background: var(--bg); border: 1px solid color-mix(in oklab, var(--h) var(--edge), var(--line)); border-radius: 8px; display: grid; gap: 4px 16px; grid-template-areas: "who act" "move act"; grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; padding: 10px 14px; }
+.yrow:hover { border-color: var(--h); }
+.yrow p { margin: 0; }
+.yrow .who { grid-area: who; }
+.yrow .move { color: var(--ink); font-size: 12.5px; grid-area: move; text-wrap: pretty; }
+.yrow .act { align-self: center; grid-area: act; }
+.yrow .act a.act { margin-left: 0; }
+.yrow.arrived { animation: land 480ms cubic-bezier(0.16, 1, 0.3, 1); }
 /* what the run says before anything else: a Pause on Paper Wash with a Hairline and Ink words, a warning quieter still, on Paper in Muted. Neither takes a hue (a Pause notifies no one, so it is not Waiting on you's amber) and neither is any HUD framing: the Pause is told by two bars, the warning by a short bar, so shape and words say it, not colour */
 .notice { align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; display: flex; font-size: 13px; gap: 8px; padding: 8px 12px; }
 .notice[data-notice="pause"] { background: var(--surface-2); color: var(--ink); }
@@ -1107,6 +1121,8 @@ header + .meta { margin: 2px 0 0; }
 .band .said:empty { display: none; }
 .band .queue { align-items: center; display: flex; flex-wrap: wrap; font-size: 12.5px; gap: 4px 8px; margin: 10px 2px 0; }
 .band .queue a.open { color: var(--muted); }
+.band .queue.retry { margin-top: 6px; }
+.band .queue.retry + .queue { margin-top: 6px; }
 .sm { display: inline-block; flex: none; height: 10px; width: 10px; }
 .sm[data-state="queue"] { background: var(--purple); border-radius: 2px; }
 .band > .more { padding: 8px 2px 0; }
@@ -1363,6 +1379,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (max-width: 760px) {
 	.fleet tr.fline td.col-title small:not(.why) { display: none; }
 	body { --gut: 12px; }
+	.yrow { grid-template-areas: "who" "move" "act"; grid-template-columns: minmax(0, 1fr); }
 	#cards, #measures-line .stats { gap: 2px 14px; }
 	/* the compact bar: the mark, then the views, the pages and the links elsewhere in one row that scrolls sideways, never wrapping */
 	.side { gap: 12px; }
@@ -1403,5 +1420,5 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.ticks span[data-minor] { display: none; }
 }
 /* last, so it outranks every rule that moves */
-@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dk i { animation: none; } .entry.arrived { animation: none; } .yrow.arrived { animation: none; } .tally.pulse { animation: none; } #feature[open] { animation: none; } #feature[open]::backdrop { animation: none; } .wf-box.wf-in { animation: none; } .ring-run { animation: none; display: none; } .wm-run { animation: none; } :is(.entry.building:not(:has(.ring)), tr[data-state="building"]) .seg.running { animation: none; } :is(.key, .next, .raw, .lb-all details, .lost, .lost .rest, .days)::details-content { transition: none; } button.fold::before, .next summary::before, .raw > summary::before, .key > summary::before, .lb-all summary::before, .lost > summary::before, .lost .rest > summary::before, .days > summary::before { transition: none; } .lost > summary[data-flash] { animation: none; } .mwin[data-drawn] :is(.lostbar i, .meter i) { animation: none; } .mwin[data-drawn] .columns li i { animation: none; } }
 `;
