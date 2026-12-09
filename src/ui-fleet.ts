@@ -29,11 +29,13 @@ const STAMP: Intl.DateTimeFormatOptions = {
 };
 
 // A moment, with its day, as Logbooks and Builds reach back past today
-export const stampHtml = (iso: string) => {
+// An instant as the page writes it, in plain text, as for a tooltip
+export const stampText = (iso: string) => {
 	const when = new Date(iso);
-	const text = Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
-	return html`<time datetime="${escape(iso)}">${escape(text)}</time>`;
+	return Number.isNaN(when.getTime()) ? iso : when.toLocaleString([], STAMP);
 };
+export const stampHtml = (iso: string) =>
+	html`<time datetime="${escape(iso)}">${escape(stampText(iso))}</time>`;
 
 // The same words the Logbook's map uses for a piece of work
 export const KIND_WORDS = {

@@ -485,7 +485,9 @@ function tick() {
 	const now = Date.now();
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-since]')) {
 		const since = t.dataset.since;
-		if (since !== undefined) t.textContent = elapsed(now - Date.parse(since));
+		if (since === undefined) continue;
+		const ms = now - Date.parse(since);
+		t.textContent = t.dataset.ago === undefined ? elapsed(ms) : ago(ms);
 	}
 	for (const t of document.querySelectorAll<HTMLElement>('time[data-until]')) {
 		const until = t.dataset.until;
