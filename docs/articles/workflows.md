@@ -19,7 +19,7 @@ A Feature with no such line gets `defaultWorkflow`, if you set one. Otherwise no
 
 ## Use a shipped Workflow
 
-Nightjar ships eight, in [`templates/workflows/`](../../templates/workflows/): the three below, and five more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
+Nightjar ships nine, in [`templates/workflows/`](../../templates/workflows/): the three below, and six more [recipes](#more-recipes-a-bot-for-each-feature) that each do one job after the last Ticket. Copy one into `factory.json` and pick it in a Feature.
 
 ### `bug`: prove it, then fix it
 
@@ -60,12 +60,13 @@ Copy it from [`templates/workflows/docs.json`](../../templates/workflows/docs.js
 
 ## More recipes: a bot for each Feature
 
-Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that scans for security holes, one that audits dependencies, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets, needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do. Like every Step, each is advisory: what it leaves goes into the pull request body.
+Other agent factories run a bot per job: one that writes tests, one that simplifies code, one that hunts for slow code, one that scans for security holes, one that audits dependencies, one that keeps the changelog. Most run on a schedule over the whole repo and open a pull request of their own. In Nightjar the same job is a Workflow's Steps: it runs on one Feature's diff, before the review, and its changes land as a commit of their own on the Feature's draft pull request, named in its Workflow section. Each one below runs after all Tickets, needs no skill, `serve`, `localNetwork` or `allowedCommands`, so it runs on macOS, Linux and WSL2 alike and widens nothing a Session may do. Like every Step, each is advisory: what it leaves goes into the pull request body.
 
 | Recipe | Steps | What it does |
 | --- | --- | --- |
 | [`tests`](../../templates/workflows/tests.json) | `gaps`, then `cover` | `gaps` lists, in the notes folder, the behaviour the diff added or changed that no test covers, as `file:line`, worst first, and changes no file. `cover` writes a test for each, in the repo's own setup, breaks the code on purpose to see each new test fail, and changes only tests. A test that shows the code is wrong stays on the list, marked as a bug, for a person. Up to 3 rounds and $5. |
 | [`simplify`](../../templates/workflows/simplify.json) | `simplify` | Makes the code the diff added or changed simpler without changing what it does: a copy of an existing function, dead code, a wrapper with one caller, deep nesting. It keeps every public name and signature and changes no test, so the tests passing as they are shows nothing changed. Up to $5. |
+| [`performance`](../../templates/workflows/performance.json) | `profile`, then `speed-up` | `profile` reads the diff and the code on its path for what makes it slower or heavier than it needs to be (a query inside a loop, quadratic work, work redone on every call, blocking I/O on a request or UI path, a whole table read into memory, a cache that grows without bound, a missing index, a heavy import in a client bundle, needless re-renders) and lists each with its line, what its cost grows with and how sure it is, worst first. `speed-up` fixes each with the smallest change, keeping behaviour and changing no test, and leaves schema, API and readability trade-offs for a person. Up to 2 rounds and $5. It measures nothing: see [below](#performance-a-reading-not-a-measurement). |
 | [`security`](../../templates/workflows/security.json) | `scan`, then `harden` | `scan` reads the diff as an attacker would (unchecked input reaching a shell, query, path or deserializer; a missing permission check; a secret in the code; a new dependency or install script; code that does more than its Ticket asks) and lists each finding with its line, worst first. `harden` fixes the ones a Session can, each with a test, and leaves trade-offs and dependency changes for a person. Up to 2 rounds and $5. It holds nothing back: for a scan that must pass, see [below](#a-scan-that-must-pass-doesnt-go-in-a-step). |
 | [`deps`](../../templates/workflows/deps.json) | `audit`, then `trim` | `audit` lists, in the notes folder, each dependency the diff adds, removes, upgrades or downgrades in any manifest or lockfile, worst first, with what it can judge offline: a dependency the Feature does not need, or that an existing one or the standard library covers; a name that looks like a typo of a well-known package; a new install, postinstall or build script; a range looser than the repo's or a pin it does not use; a dev-only package added as a runtime one; a lockfile changed without its manifest, or the reverse. It also compares the licence of every package whose version changes, direct, transitive, peer, optional or bundled, with the base branch's, and each peer and optional range a changed package or the repo declares, and lists each licence that changed or it could not read and each such range that changed, under a heading of its own even when there are none. It changes no file. `trim` removes a dependency the code does not need, by putting its manifest and lockfile lines back as the base branch has them, or moves one to the right section, and leaves anything that needs a reinstall or a new version, and every licence finding, for a person. Up to 2 rounds and $3. See [below](#deps-and-the-network) for what it cannot check. |
 | [`changelog`](../../templates/workflows/changelog.json) | `changelog` | Adds the Feature to `CHANGELOG.md` (or `CHANGES.md`, `HISTORY.md`) under the unreleased section, in the changelog's own headings and tense. A repo with no changelog, or one a release tool writes, gets no change. Up to $2. |
@@ -75,6 +76,16 @@ Copy the file's contents in as one entry of `workflows`, as with `docs`, and pic
 ```markdown
 **Workflow:** tests
 ```
+
+### `performance`: a reading, not a measurement
+
+The `performance` recipe reads the code; it does not time it. A Step's sandbox has no network, and this Workflow has no `serve`, so nothing runs against real data and nothing is benchmarked: `profile` finds what will cost more as input, rows, requests or renders grow, and says how sure it is, and `speed-up` fixes it without changing what the code does. Micro-optimisations that do not change how cost grows are left out.
+
+A repo with a benchmark command can add it: put the command in the Workflow's `allowedCommands` (as `"allowedCommands": ["npm run bench *"]` beside `steps`) and name it in both prompts, so `profile` runs it before and `speed-up` after. Timings inside a sandbox are noisy, on a machine doing other work, so read a small difference as no difference. A speed budget that must hold a Feature belongs in the `check` command, not a Step: see [A scan that must pass doesn't go in a Step](#a-scan-that-must-pass-doesnt-go-in-a-step).
+
+It differs from `simplify`, which also keeps behaviour but aims at simpler code, not faster code: `simplify` folds a duplicate, `speed-up` moves a query out of a loop. Run both, `simplify` first, as below.
+
+The repo-wide version, a scheduled performance pass over the whole codebase like other factories' daily performance bots, is a `schedule` Source whose Feature picks this Workflow ([below](#bots-that-start-work-not-finish-it)).
 
 ### `deps` and the network
 
@@ -97,8 +108,9 @@ A Feature picks one Workflow, so to run several recipes on every Feature, copy t
 
 1. `gaps` and `cover`, from `tests.json`, so what follows runs under the new tests;
 2. `simplify`, from `simplify.json`;
-3. `scan` and `harden`, from `security.json`, then `audit` and `trim`, from `deps.json`;
-4. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
+3. `profile` and `speed-up`, from `performance.json`, so they speed up the simpler code;
+4. `scan` and `harden`, from `security.json`, then `audit` and `trim`, from `deps.json`;
+5. `find` and `update`, from `docs.json`, and `changelog`, from `changelog.json`, last, so they describe the code as it ends.
 
 Each Step has its own `budgetUsd`, and every one counts against the daily spend limit and shows in the pull request's cost, so drop the recipes a Feature does not need, or give a cheaper `model` to a Step such as `changelog`.
 
