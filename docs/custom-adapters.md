@@ -232,7 +232,7 @@ To let Nightjar fix the failed Pull checks of its own draft pull requests (`pull
 		nightjarDrafts: todo('nightjarDrafts'),
 ```
 
-To let Nightjar say in a draft pull request's body that it conflicts with its base branch, give the Code host one more optional method. A Code host without it builds as before, and its state counts as unknown, so no draft gets the section.
+For the Conflict fix, give the Code host one more optional method beside `nightjarDrafts`, which says whether one pull request conflicts; its answer is what a draft's `conflicts` in `nightjarDrafts` holds. A Code host without it builds as before, and `nightjar doctor` warns when `conflicts.enabled` is on.
 
 ```js
 		// 'yes' when the pull request conflicts with its base branch, 'no' when it merges cleanly,
@@ -241,7 +241,7 @@ To let Nightjar say in a draft pull request's body that it conflicts with its ba
 		conflicts: todo('conflicts'),
 ```
 
-After Nightjar opens a draft or updates its body, it calls `conflicts(pull)`. While the answer is `'unknown'` it asks again every second for about ten seconds, then leaves the body as it is. A draft that conflicts gets a `## Conflicts with main` section (naming the base branch the draft opens against, even when the Feature's `**Base:**` line names another branch to build on) saying to merge or rebase it before review; a draft that does not, or whose state stays unknown, has no such section, and one from an earlier run is dropped. The section sets no Signal and writes no Tracker comment. When `factory.json` sets `conflicts.enabled` and the Code host also has `nightjarDrafts`, `--watch` runs a Conflict fix on such a draft that no person has engaged with: Nightjar merges the base into the Feature's branch, never a rebase, and a Session resolves the conflicts ([ADR 0011](adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md)). Without `conflicts.enabled`, Nightjar leaves the conflict to a person.
+The draft pull request's body never says whether it conflicts: your Code host's own page shows that, and stays current once a person merges the base ([ADR 0041](adr/0041-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)). When `factory.json` sets `conflicts.enabled` and the Code host also has `nightjarDrafts`, `--watch` runs a Conflict fix on a draft whose listing says `conflicts: 'yes'` and that no person has engaged with: Nightjar merges the base into the Feature's branch (the base branch the draft opens against, even when the Feature's `**Base:**` line names another branch to build on), never a rebase, and a Session resolves the conflicts ([ADR 0011](adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md)). Each fix adds a `### Conflict fix N` block under a `## Conflicts` heading in the body. Without `conflicts.enabled`, Nightjar leaves the conflict to a person.
 
 To let Nightjar answer feedback on a draft pull request, give the Code host two more optional methods. A Code host without them builds as before and gets no Feedback rounds; one with only one of them is refused at start.
 

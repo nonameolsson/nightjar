@@ -67,7 +67,7 @@ export interface StatusNote {
 // When a paused run goes on, in the person's local time with its weekday and date ("Tue 1 Dec 00:00"), as every Pause says it; the date is always there, as the note is read later than it was written. `zone` is an IANA name, the machine's by default.
 export const untilText = (at: string, zone?: string): string => localStamp(new Date(at), zone);
 
-// The state word and the sentence, the line the note opens with and the pull request body will too; a pause says until when, as "**Paused** until <time>: <why>".
+// The state word and the sentence, the line the note opens with; a pause says until when, as "**Paused** until <time>: <why>". The pull request body never opens with it, as it says no state (docs/adr/0041).
 export const headline = (
 	state: NoteState,
 	sentence: string,
@@ -327,15 +327,10 @@ export function waitingOfNote(
 	return { why: current.sentence, next, cause: causeOf(hidden(text.split('\n'), CAUSE_PREFIX)) };
 }
 
-// A pull request body whose first line is `line`, a headline: the one it opens with is replaced, and a body written before bodies opened with one gets it ahead of what it said. The rest of the body is as it was.
-export function withHeadline(body: string, line: string): string {
-	const [first = '', ...rest] = body.split('\n');
-	const cr = first.endsWith('\r') ? '\r' : '';
-	const match = HEADLINE.exec(first.slice(0, first.length - cr.length));
-	if (match !== null && stateOf(match[1] ?? '') !== undefined) {
-		return [`${line}${cr}`, ...rest].join('\n');
-	}
-	return `${line}\n\n${body}`;
+// Whether `line` is a headline: a state word in bold, then its sentence. A pull request body opened with one before it opened with the line of how the build ended (docs/adr/0041).
+export function isHeadline(line: string): boolean {
+	const match = HEADLINE.exec(line);
+	return match !== null && stateOf(match[1] ?? '') !== undefined;
 }
 
 // The note's text with its Earlier runs set to `earlier`, the rest as it was; for a change that is not a build's, such as a Source saying it happened again.
