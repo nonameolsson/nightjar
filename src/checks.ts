@@ -301,23 +301,15 @@ export const issueStatusCheck = check({
 	unmet: null,
 	run: async ({ adapters, loaded }) => {
 		if (!loaded.config.issueStatus || adapters.checkIssueStatuses === undefined) return {};
+		let detail: string;
 		try {
-			await adapters.checkIssueStatuses();
+			detail = await adapters.checkIssueStatuses();
 		} catch (fault) {
 			return {
 				lines: [{ name: 'issueStatus', status: 'fail', detail: why(fault), summary: null }]
 			};
 		}
-		return {
-			lines: [
-				{
-					name: 'issueStatus',
-					status: 'ok',
-					detail: `${adapters.repo} has the issue statuses Todo, In progress and In review`,
-					summary: null
-				}
-			]
-		};
+		return { lines: [{ name: 'issueStatus', status: 'ok', detail, summary: null }] };
 	}
 });
 
