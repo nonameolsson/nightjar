@@ -13,6 +13,7 @@ import {
 import { PASSING_TRIES, waitAfter } from '../src/passing-retry.js';
 import { RETRO_DAYS } from '../src/retro.js';
 import { DEFAULT_SIGNAL_NAMES, SIGNALS, type Signal } from '../src/signals.js';
+import { MERGED_DAYS } from '../src/standing.js';
 import { SURVEY_USD } from '../src/survey.js';
 import { UI_PORT } from '../src/ui.js';
 
@@ -82,6 +83,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
+	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
 	['limits.md', 'LIMITS.ticketUsd', `| $${String(LIMITS.ticketUsd)} | \`limits.ticketUsd\` |`],
 	['limits.md', 'DEFAULT_DAILY_USD', `| $${daily} | \`dailyUsd\` in config.json |`],
 	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
