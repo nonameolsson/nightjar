@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Script } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { buildSite, writeSite, type Page } from './build.js';
 import { readIndex } from './reader.js';
 
@@ -43,11 +45,45 @@ describe('buildSite', () => {
 			'install/index.html',
 			'run/index.html',
 			'ticket-contract/index.html',
-			'404.html'
+			'404.html',
+			'search.json',
+			'search.js'
 		]);
 		expect(pageAt(pages, 'run/index.html')).toContain('<h2 id="the-page">The page');
 		expect(pageAt(pages, 'run/index.html')).toContain('<a href="../">');
 		expect(pageAt(pages, 'index.html')).toContain('<a href="install/">Install</a>');
+	});
+
+	it('writes search.json with every Article title and every heading, each with its URL', () => {
+		const pages = buildSite(repo(docs('# Run it\n\n## The page\n\n### Deeper\n')));
+		const found = z
+			.array(z.object({ text: z.string(), url: z.string() }))
+			.parse(JSON.parse(pageAt(pages, 'search.json')));
+		expect(found.map((e) => [e.text, e.url])).toEqual([
+			['The guide', './'],
+			['Get started', './#get-started'],
+			['Write work', './#write-work'],
+			['Install', 'install/'],
+			['Node', 'install/#node'],
+			['Run it', 'run/'],
+			['The page', 'run/#the-page'],
+			['Deeper', 'run/#deeper'],
+			['The Ticket contract', 'ticket-contract/'],
+			['Acceptance criteria', 'ticket-contract/#acceptance-criteria']
+		]);
+	});
+
+	it('ships the Search button hidden and the one script that shows it', () => {
+		const pages = buildSite(repo(docs('# Run it\n\n## The page\n')));
+		expect(pageAt(pages, 'run/index.html')).toContain('class="search-open" hidden');
+		expect(pageAt(pages, 'run/index.html')).toContain('<script src="../search.js" defer>');
+		expect(pageAt(pages, 'index.html')).toContain('<script src="search.js" defer>');
+		const script = pageAt(pages, 'search.js');
+		expect(script).toContain('function rank(');
+		expect(script).not.toMatch(/^export /m);
+		expect(script).toContain('Nothing matches');
+		// it compiles as a classic script
+		expect(() => new Script(script)).not.toThrow();
 	});
 
 	it('links to another Article as its page, at a heading or not', () => {
@@ -176,7 +212,10 @@ describe('the layout', () => {
 
 	it('loads nothing from another origin', () => {
 		for (const p of pages) {
-			expect(p.html).not.toMatch(/<script/i);
+			// the one script is the site's own search.js, from the same folder tree
+			expect(
+				p.html.replace(/<script src="(?:\.\.\/)?search\.js" defer><\/script>/, '')
+			).not.toMatch(/<script/i);
 			expect(p.html).not.toMatch(/<link/i);
 			expect(p.html).not.toMatch(/\ssrc="(?:https?:)?\/\//);
 		}
@@ -203,7 +242,7 @@ describe('docs/articles', () => {
 			readFileSync('docs/articles/README.md', 'utf8')
 		);
 		const listed = index.groups.flatMap((g) => g.articles).length;
-		expect(pages).toHaveLength(listed + 2);
+		expect(pages).toHaveLength(listed + 4);
 		expect(pages.map((p) => p.path)).toEqual(
 			expect.arrayContaining([
 				'index.html',

@@ -72,6 +72,19 @@ li.task { list-style: none; margin-left: -20px; }
 .pager .next { grid-column: 2; text-align: right; }
 .meta { margin: 16px 0 0; color: var(--muted); font-size: 13px; display: flex; gap: 16px; flex-wrap: wrap; }
 .lost { max-width: 520px; margin: 20vh auto; padding: 0 24px; }
+[hidden] { display: none !important; }
+.search-open { display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 12px; padding: 6px 10px; font: inherit; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; }
+.search-open:hover { color: var(--ink); }
+kbd { font: inherit; font-size: 12px; }
+.search-dialog { width: min(560px, calc(100vw - 32px)); margin: 12vh auto auto; padding: 0; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.search-dialog::backdrop { background: color-mix(in oklab, var(--ink) 40%, transparent); }
+.search-dialog input { display: block; width: 100%; padding: 12px 14px; font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); }
+.search-dialog input:focus-visible { outline-offset: -2px; }
+.search-dialog ul { list-style: none; margin: 0; padding: 4px; max-height: 50vh; overflow-y: auto; }
+.search-dialog li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--radius); cursor: pointer; }
+.search-dialog li small { color: var(--muted); }
+.search-dialog li[aria-selected='true'] { background: var(--surface-3); }
+.search-dialog li.note { color: var(--muted); cursor: default; }
 @media (min-width: ${WIDE}) {
 .main { grid-template-columns: minmax(0, 760px) 200px; }
 .toc { display: block; }

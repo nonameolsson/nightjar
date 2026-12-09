@@ -12,6 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { join, posix } from 'node:path';
 import { escape, html, joinHtml, styleElement, type Html } from '../../src/html.js';
 import { SITE_STYLE } from './style.js';
+import { searchScript } from './search-dialog.js';
+import type { SearchEntry } from './search.js';
 import {
 	ArticleError,
 	markdownAnchors,
@@ -93,7 +95,24 @@ export function buildSite(
 			resolver(root, entry.article, entry.folder, entries)
 		)
 	}));
-	return [...pages, { path: '404.html', html: notFound() }];
+	const found: SearchEntry[] = [...entries.values()].flatMap((entry) => {
+		const base = entry.folder === '' ? './' : `${entry.folder}/`;
+		const article = plain(entry.article.title);
+		return [
+			{ kind: 'title' as const, text: article, article, url: base },
+			...entry.article.blocks.flatMap((b) =>
+				b.kind === 'heading'
+					? [{ kind: 'heading' as const, text: plain(b.text), article, url: `${base}#${b.anchor}` }]
+					: []
+			)
+		];
+	});
+	return [
+		...pages,
+		{ path: '404.html', html: notFound() },
+		{ path: 'search.json', html: `${JSON.stringify(found, null, '\t')}\n` },
+		{ path: 'search.js', html: searchScript() }
+	];
 }
 
 // How one page's links resolve: to an Article's page, relative to this one; to a file of the repo on GitHub; or as written, for an address with a scheme.
@@ -171,6 +190,7 @@ function nav(layout: Layout, open: string): Html {
 	const under = (folder: string, article: Article) =>
 		folder === open ? html`<ul>${headings(article)}</ul>` : '';
 	return html`<nav class="nav" aria-label="Documentation">
+<button type="button" class="search-open" hidden>Search <kbd></kbd></button>
 <a href="${pageHref(open, '')}"${mark('')}>Nightjar docs</a>
 ${layout.groups.map(
 	(g) => html`<p class="group">${escape(g.name)}</p>
@@ -215,6 +235,7 @@ function page(entry: Entry, layout: Layout, updated: string | null, resolve: Res
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(folder === '' ? title : `${title} · Nightjar`)}</title>
 ${styleElement(SITE_STYLE)}
+<script src="${folder === '' ? '' : '../'}search.js" defer></script>
 </head>
 <body>
 <div class="layout">
