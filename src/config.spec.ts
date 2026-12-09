@@ -1274,9 +1274,11 @@ describe('workflows', () => {
 		const [audit, trim] = loadConfig(root).workflows?.deps?.steps ?? [];
 		expect(audit?.prompt).toMatch(/Change no file/);
 		expect(audit?.prompt).toMatch(/no network/);
-		expect(audit?.prompt).toMatch(/direct, transitive, peer, optional or bundled/);
+		expect(audit?.prompt).toMatch(/runtime or dev, direct, transitive, peer, optional or bundled/);
 		expect(audit?.prompt).toMatch(/peerDependencies/);
 		expect(audit?.prompt).toMatch(/optionalDependencies/);
+		expect(audit?.prompt).toMatch(/devDependencies/);
+		expect(audit?.prompt).toMatch(/never skip one because it is dev-only/);
 		expect(audit?.prompt).toMatch(/bundledDependencies or bundleDependencies/);
 		expect(audit?.prompt).toMatch(/with no change to the list, so check every one/);
 		expect(audit?.prompt).toMatch(/lockfile entry is the only place to read its licence/);
