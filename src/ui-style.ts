@@ -314,6 +314,19 @@ td.progress .cell { gap: 10px; }
 td.progress .eggs { flex: none; flex-wrap: nowrap; gap: 3px; }
 td.progress .stepsbar { flex: none; margin: 0; order: 1; }
 td.progress p { color: var(--muted); font-size: 12px; margin: 0; order: 2; }
+/* the Table's rows: 32px, not 40, on 4px by 8px cells; the Title gives room to the Outcome, which says why a Feature stands where it does */
+.table :is(th, td) { padding: 4px 8px; }
+.table thead th { padding-block: 2px; }
+.table tbody tr { height: 32px; }
+.table td.col-title { width: 22%; }
+.table td.col-outcome { width: 34%; }
+/* a row's pull request is a plain link, as Today's Merged row has it: nothing waits to be pressed there; Answer, the one thing a row asks of the person, keeps its box, 24px tall */
+.table td.col-outcome a.act { height: 24px; padding: 0 8px; }
+.table tr:not([data-state="waiting"]) td.col-outcome a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.table tr:not([data-state="waiting"]) td.col-outcome a.act:hover { background: none; text-decoration-color: currentColor; }
+.table .filters { gap: 0 16px; margin-bottom: 8px; }
+.table .chips { gap: 4px; margin: 0; }
+.table .chips button { padding: 1px 10px; }
 th button { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; font-weight: 500; min-height: 24px; padding: 0; }
 th button[data-on="true"] { color: var(--ink); }
 th button[data-on="true"]::after { border: solid currentColor; border-width: 0 1.5px 1.5px 0; content: ""; display: inline-block; height: 0.4em; margin-left: 0.6em; transform: rotate(45deg) translateY(-0.2em); width: 0.4em; }
@@ -1477,6 +1490,23 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.side-pages { margin-left: 0; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
+	/* the Table stacks each row as a block: the id before the title, then its State with time and cost at the end, then its Outcome and its Progress, each a line across the phone; the column heads stay as a row of sort buttons */
+	.table .scroll table { min-width: 0; }
+	.table :is(table, thead, tbody) { display: block; }
+	.table thead tr { align-items: center; border-bottom: 1px solid var(--pending); display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 8px; }
+	.table thead tr::before { color: var(--muted); content: "Sort" / ""; font-size: 12px; }
+	.table thead th { border: 0; padding: 0; }
+	.table tbody tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "id title title title" "state state time cost" "out out out out" "prog prog prog prog"; grid-template-columns: auto minmax(0, 1fr) auto auto; height: auto; padding: 6px 8px; }
+	.table tbody td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
+	.table tbody td:empty { display: none; }
+	.table tbody td:nth-child(1) { grid-area: id; }
+	.table tbody td.col-title { grid-area: title; width: auto; }
+	.table tbody td.col-state { grid-area: state; }
+	.table tbody td.col-time { grid-area: time; }
+	.table tbody td.cost { grid-area: cost; }
+	.table tbody td.col-outcome { font-size: 12.5px; grid-area: out; width: auto; }
+	.table tbody td.progress { grid-area: prog; }
+	.table td.progress .cell:empty { display: none; }
 	.split dl div { grid-template-columns: 1fr; }
 	/* the loop's table stacks each box as its own block of labelled lines, so nothing sits off-screen */
 	.wf-stack table { min-width: 0; }
