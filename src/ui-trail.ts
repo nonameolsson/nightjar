@@ -1,0 +1,68 @@
+// The trail in the head of a Logbook, Session or Workflow page: the way back to where the person came from, now that the sidebar holds the views and the pages hold no "Back to the Board". It starts at the view a link named in `?from=` (the Board when none, or one the page does not have), goes through the Feature's Logbook, and ends at the page itself, as text.
+import { escape, html, joinHtml, type Html } from './html.js';
+import { sessionFeatureLink, sessionLogbookLink } from './ui-session-head.js';
+import { featureHref } from './ui-links.js';
+import { TRAIL_START, viewWord, type View } from './ui-views.js';
+import type { SessionWhere } from './session-where.js';
+import { WORKFLOWS_PATH } from './ui-workflows.js';
+import { idText } from './view-text.js';
+
+// One part of a trail: its words and where it goes; no `href` is the page itself
+interface Crumb {
+	readonly text: string;
+	readonly href?: Html;
+}
+
+// A labelled `nav`: each part but the last a link, the last the page itself with `aria-current`, so a screen reader hears where it is
+function trail(parts: readonly Crumb[]): Html {
+	const items = parts.map((part) =>
+		part.href === undefined
+			? html`<li><span aria-current="page">${escape(part.text)}</span></li>`
+			: html`<li><a href="${part.href}">${escape(part.text)}</a></li>`
+	);
+	return html`<nav class="trail" aria-label="Breadcrumb"><ol>${joinHtml(items)}</ol></nav>`;
+}
+
+// The view the person came from, as the sidebar lists it; its own URL is the view's
+const start = (from: View | undefined): Crumb => {
+	const view = from ?? TRAIL_START;
+	return { text: viewWord(view), href: html`/#${view}` };
+};
+
+// The Feature, by its id and its title where the page knows one
+const featureText = (feature: string, title: string | undefined) =>
+	title === undefined ? idText(feature) : `${idText(feature)} ${title}`;
+
+// A Feature's Logbook: `Today › #264 SSO › Logbook`. `repo` names another repo the run builds in, whose Logbook it is.
+export function logbookTrail(
+	feature: string,
+	title: string | undefined,
+	from: View | undefined,
+	repo?: string
+): Html {
+	return trail([
+		start(from),
+		{ text: featureText(feature, title), href: featureHref(feature, repo, from) },
+		{ text: 'Logbook' }
+	]);
+}
+
+// A Session goes through its Feature's Logbook, at the Build it belongs to: `Board › #264 SSO › Logbook › Session`. A Session of no Feature has none to go through.
+export function sessionTrail(
+	where: SessionWhere | null,
+	title: string | undefined,
+	from: View | undefined
+): Html {
+	const feature = where?.feature ?? null;
+	if (feature === null) return trail([start(from), { text: 'Session' }]);
+	return trail([
+		start(from),
+		{ text: featureText(feature, title), href: sessionFeatureLink(feature, where, from) },
+		{ text: 'Logbook', href: sessionLogbookLink(feature, where, from) },
+		{ text: 'Session' }
+	]);
+}
+
+// One Workflow's page: `Workflows › design-review`
+export const workflowTrail = (name: string): Html =>
+	trail([{ text: 'Workflows', href: escape(WORKFLOWS_PATH) }, { text: name }]);

@@ -235,20 +235,35 @@ describe('StatusFile', () => {
 			next: ['Answer']
 		});
 		first.happened({ kind: 'needs-info', feature: '1', ticket: '2', why: 'asked again' });
-		first.happened({ kind: 'needs-info', feature: '1', ticket: null, why: '1 Ticket waits' });
+		first.happened({
+			kind: 'needs-info',
+			feature: '1',
+			ticket: null,
+			why: '1 Ticket waits',
+			cause: 'question'
+		});
 		first.happened({
 			kind: 'failed',
 			feature: '5',
 			why: 'the network went away',
-			next: ['Fix']
+			next: ['Fix'],
+			cause: 'passing'
 		});
 		for (let t = 1; t <= 11; t += 1)
 			first.happened({ kind: 'built', feature: '9', ticket: String(t) });
 		const when = at.toISOString();
+		// each keeps the Cause its event recorded; one with none, as an older run's, keeps none
 		const kept = [
 			{ feature: '1', ticket: '2', why: 'asked again', at: when },
-			{ feature: '1', ticket: null, why: '1 Ticket waits', at: when },
-			{ feature: '5', ticket: null, why: 'the network went away', next: ['Fix'], at: when }
+			{ feature: '1', ticket: null, why: '1 Ticket waits', cause: 'question', at: when },
+			{
+				feature: '5',
+				ticket: null,
+				why: 'the network went away',
+				next: ['Fix'],
+				cause: 'passing',
+				at: when
+			}
 		];
 		expect(readStatus(path)?.recent.some((e) => e.kind === 'needs-info')).toBe(false);
 		expect(readStatus(path)?.handedBack).toEqual(kept);

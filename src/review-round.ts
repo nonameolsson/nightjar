@@ -1,5 +1,6 @@
 // A Review round: one Session that fixes the issues the last Review found on a complete Feature, the check and its fix rounds, and one commit with a Factory-Review trailer. The Session runs through the Session runner, so a Passing fault gets another Try.
 import type { CodingAgent, ReviewRoundOutcome } from './coding-agent.js';
+import type { Note } from './logbook.js';
 import { keepsWork, type CutState } from './cut.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Declined, Review } from './prompt.js';
@@ -45,6 +46,7 @@ export interface ReviewRoundContext {
 	readonly fix: (work: FixWork) => Promise<FixEnd>;
 	// runs the round's Session through the Session runner, which makes its ids, marks the run building and writes the ledger lines
 	readonly session: RunRound;
+	readonly note: Note;
 	// the round's Session a run before kept when the usage limit cut it off, which goes on in place of a new one; none for a new round
 	readonly resumed?: CutState;
 	// keeps the round's Session the usage limit cut off, with the work it left in the worktree, for the next build to resume
@@ -115,9 +117,34 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 	// the last Try's answer; its Session id is the one the round's commit and fix rounds name
 	const got = ran.answer;
 	const earlier = resumed?.summaries ?? [];
+	// the round's Logbook entry: how it ended and the issues it declined, each with its reason
+	const record = (
+		end: 'fixed' | 'thrownAway' | 'paused' | 'stopped',
+		o: {
+			readonly declined?: readonly Declined[];
+			readonly why?: string;
+			readonly commit?: string;
+		} = {}
+	) =>
+		ctx.note({
+			kind: 'reviewRound',
+			round: ctx.round,
+			end,
+			...(o.commit === undefined ? {} : { commit: o.commit }),
+			...(o.why === undefined ? {} : { why: o.why }),
+			declined: (o.declined ?? []).map((d) => ({
+				file: d.file,
+				...(d.line === undefined ? {} : { line: d.line }),
+				problem: d.problem,
+				...(d.axis === undefined ? {} : { axis: d.axis }),
+				reason: d.reason
+			})),
+			session: got.sessionId
+		});
 	const failed = async (why: string): Promise<ReviewRoundEnd> => {
 		const side = await tree.discard(before, 'review');
 		ctx.say(`${name} thrown away: ${why}`);
+		record('thrownAway', { why });
 		return { kind: 'failed', why, side };
 	};
 	// `state` is what the round keeps when the usage limit cut its Session off: the work stays for the next build to resume. `ran` is true once the round's Session ran, so a Usage reserve that refuses its fix round keeps its work too.
@@ -127,6 +154,9 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 		} else {
 			await tree.discard(before, 'review');
 		}
+		record(halt.kind === 'paused' ? 'paused' : 'stopped', {
+			why: halt.kind === 'paused' ? halt.why : 'stopped by a person'
+		});
 		return halt;
 	};
 
@@ -190,8 +220,10 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 			return failed('it said it fixed the issues but changed no file');
 		}
 		ctx.say(`${name}: declined every issue`);
+		record('fixed', { declined });
 		return { kind: 'fixed', summary, declined };
 	}
 	ctx.say(`${name}: committed`);
+	record('fixed', { declined, commit: await tree.head() });
 	return { kind: 'fixed', summary, declined };
 }

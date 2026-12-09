@@ -48,6 +48,14 @@ Read Nightjar's comment on it: it ends with a **Next step**. Common reasons:
 
 Then take `needs-info` off, put `ready-for-agent` back on the Ticket, and give the Feature the Go again.
 
+## A Feature stopped because GitHub or the network was unreachable
+
+Nothing in the Feature is wrong, and you need not do anything yet: Nightjar tries it again by itself. A build that stops on a **passing fault** (the network, a service that is overloaded or unreachable) gets the Go back, a Status note that says **Paused** until its next try, and a comment that names the fault and the time. It takes the Feature again on its own, 5 and then 15 minutes later, three tries in all.
+
+In `nightjar ui`, the Feature is not in **Your move**. **Running** lists it beside the Queue with its Cause, **Passing fault**, the fault's first line, the try that comes (`next try 2 of 3`) and a countdown, and the Board's Queue shows the same line. Its Logbook page (`/features/42`) lists each try with its fault.
+
+If the third try stops on a passing fault too, the Feature gets `needs-info` and lands in Your move under **Passing fault**, and its comment says the tries ran out. The outage is lasting: check that the machine can reach GitHub, then give the Go again. To build a Feature before its next try, run `nightjar 42`; to stop the retries, take the Go off.
+
 ## The check stayed red after a Ticket
 
 The Feature gets `needs-info` and a comment that opens **The check still fails after Ticket #N**, then says why Nightjar stopped its fix rounds: it ran all of them, a round left the same failure as before, or the money cap was reached. Under **What failed** it names the check command, the branch and the failing tests, and quotes the end of the output; the pull request holds more.

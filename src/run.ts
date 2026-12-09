@@ -22,6 +22,8 @@ import { readStatus, statusPath, type Building } from './status.js';
 import { buildViews, running } from './view-text.js';
 
 export type { SignalNames } from './signals.js';
+// why a Feature was handed to a person, and each Cause's label and move, so a client says it in the page's words
+export { CAUSES, causeOf, causeWords, type Cause, type CauseWords } from './cause.js';
 // A Pause and a warning in Nightjar's words, from the data the view holds (docs/adr/0019): the terminal, the Status note, the Logbook and `nightjar ui` say them with these, so a client says them the same.
 export { overageWords, pauseWords, warningWords } from './limit.js';
 // What a run says first, a Pause and the warnings before a limit, in those words: the banner `nightjar ui` shows at the top of Today, from the view's `run` and `warnings`.

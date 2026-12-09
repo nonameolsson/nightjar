@@ -10,7 +10,7 @@ const statesNow = () =>
 			.map((r) => [r.dataset.id, r.dataset.state] as const)
 	);
 // the cards a live event can move: the Board's, and Today's, which show the same Features
-const CARDS = ':is(.mat, .band) article.entry[data-id]';
+const CARDS = ':is(.mat, .band) :is(article.entry, article.yrow)[data-id]';
 let iconWas = '';
 function applyTab() {
 	const moves = document.querySelector<HTMLElement>('#cards [data-moves]');
