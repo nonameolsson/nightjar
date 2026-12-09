@@ -2569,7 +2569,10 @@ class FeatureRun {
 		}
 		// the reasons the round gave, for the files it was handed alone
 		const reasons = new Map(
-			(got.notProven ?? []).filter((n) => notProven.includes(n.file)).map((n) => [n.file, n.reason])
+			(got.notProven ?? [])
+				.map((n) => ({ file: n.file.replace(/^\.\//, ''), reason: n.reason }))
+				.filter((n) => notProven.includes(n.file))
+				.map((n) => [n.file, n.reason])
 		);
 		const withRound = (end: FixEnd): FixEnd => ({
 			...end,

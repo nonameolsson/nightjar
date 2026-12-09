@@ -1,4 +1,5 @@
 // The Feature and Ticket text reach the agent as material inside these rules, never in their place.
+import { z } from 'zod';
 import type { Feedback } from './code-host.js';
 import { sandboxBlockedIn } from './gate.js';
 import type { ProofResult } from './proof.js';
@@ -133,6 +134,18 @@ export type BuildAnswer =
 const isRecord = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
 
+const NOT_PROVEN_ITEM = z.object({ file: z.string(), reason: z.string() });
+const TEST_ITEM = z.object({ file: z.string(), criterion: z.string() });
+
+// The entries of a list the Session wrote that have the item's shape; an entry that has not is left out.
+function listOf<T extends z.ZodType>(item: T, value: unknown): z.infer<T>[] {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap((entry: unknown) => {
+		const parsed = item.safeParse(entry);
+		return parsed.success ? [parsed.data] : [];
+	});
+}
+
 // The session's answer, or null when it is not the shape the schema asked for.
 export function readBuildAnswer(output: unknown): BuildAnswer | null {
 	if (!isRecord(output) || typeof output.summary !== 'string') return null;
@@ -142,21 +155,11 @@ export function readBuildAnswer(output: unknown): BuildAnswer | null {
 			.filter((a): a is string => typeof a === 'string')
 			.map((a) => a.trim())
 			.filter((a) => a !== '');
-		const notProven = (Array.isArray(output.notProven) ? (output.notProven as unknown[]) : [])
-			.filter(isRecord)
-			.flatMap((n) =>
-				typeof n.file === 'string' && typeof n.reason === 'string'
-					? [{ file: n.file.trim(), reason: n.reason.trim() }]
-					: []
-			)
+		const notProven = listOf(NOT_PROVEN_ITEM, output.notProven)
+			.map((n) => ({ file: n.file.trim(), reason: n.reason.trim() }))
 			.filter((n) => n.file !== '' && n.reason !== '');
-		const tests = (Array.isArray(output.tests) ? (output.tests as unknown[]) : [])
-			.filter(isRecord)
-			.flatMap((t) =>
-				typeof t.file === 'string' && typeof t.criterion === 'string'
-					? [{ file: t.file.trim(), criterion: t.criterion.trim() }]
-					: []
-			)
+		const tests = listOf(TEST_ITEM, output.tests)
+			.map((t) => ({ file: t.file.trim(), criterion: t.criterion.trim() }))
 			.filter((t) => t.file !== '' && t.criterion !== '');
 		return {
 			outcome: 'built',
