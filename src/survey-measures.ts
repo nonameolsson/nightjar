@@ -344,7 +344,7 @@ export function untestedNote(by: UntestedBy): string {
 export function measuresText(m: SurveyMeasures): string {
 	const where = m.path === null ? 'the whole repo' : `\`${m.path}\``;
 	return [
-		`Measured from git over ${where}: ${String(m.files.length)} tracked text files, and the commits of the last ${String(m.days)} days without merges. Commits touching more than ${String(SWEEP_FILES)} files are left out.`,
+		`Measured from git over ${where}: ${String(m.files.length)} tracked text files, and the commits of the last ${String(m.days)} days without merges. Commits touching more than ${String(SWEEP_FILES)} files are left out, and so are binary files, files over 1 MB and these lock files, guessed from common package managers: ${LOCK_FILES.map((name) => `\`${name}\``).join(', ')}.`,
 		`## Largest files\n\n${table(
 			['File', 'Lines'],
 			m.largest.map((f) => [`\`${f.file}\``, f.lines])

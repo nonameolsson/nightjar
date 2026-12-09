@@ -244,6 +244,15 @@ describe('measuresText', () => {
 		);
 	});
 
+	it('says which files it left out, the lock files by name, as they are a guess', async () => {
+		const text = measuresText(await measureRepo({ root: repo, git: seam, now: NOW }));
+		expect(text).toContain(
+			'left out, and so are binary files, files over 1 MB and these lock files'
+		);
+		expect(text).toContain('`package-lock.json`');
+		expect(text).toContain('`Cargo.lock`');
+	});
+
 	it('says "none" for each empty list', () => {
 		const text = measuresText({
 			days: 90,
