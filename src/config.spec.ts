@@ -1273,16 +1273,18 @@ describe('workflows', () => {
 		const [audit, trim] = loadConfig(root).workflows?.deps?.steps ?? [];
 		expect(audit?.prompt).toMatch(/Change no file/);
 		expect(audit?.prompt).toMatch(/no network/);
-		expect(audit?.prompt).toMatch(/direct, transitive, peer or optional/);
+		expect(audit?.prompt).toMatch(/direct, transitive, peer, optional or bundled/);
 		expect(audit?.prompt).toMatch(/peerDependencies/);
 		expect(audit?.prompt).toMatch(/optionalDependencies/);
+		expect(audit?.prompt).toMatch(/bundledDependencies or bundleDependencies/);
+		expect(audit?.prompt).toMatch(/with no change to the list, so check every one/);
 		expect(audit?.prompt).toMatch(/lockfile entry is the only place to read its licence/);
 		expect(audit?.prompt).toMatch(/base branch's lockfile/);
 		expect(audit?.prompt).toMatch(/whose range changed/);
 		expect(audit?.prompt).toMatch(/admits versions the old one did not/);
 		expect(audit?.prompt).toMatch(/never treat a licence you could not read as unchanged/);
 		expect(audit?.prompt).toMatch(
-			/every licence change, every unverified licence and every changed peer or optional range, even when there is none/
+			/every licence change, every unverified licence, every changed peer or optional range and every changed bundled package, even when there is none/
 		);
 		expect(trim?.prompt).toMatch(/never take one off the list/);
 		expect(trim?.prompt).toMatch(/never change a version/);
