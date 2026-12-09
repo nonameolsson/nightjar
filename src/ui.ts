@@ -53,6 +53,7 @@ import {
 	buildAnchor,
 	DEFAULT_FLEET_LIMITS,
 	FLEET_SCRIPT,
+	failedInLastDay,
 	fleetPanel,
 	stampHtml,
 	type FleetLimits,
@@ -2657,6 +2658,9 @@ function allLogbooks(found: readonly LogbookListing[], titles: ReadonlyMap<strin
 // Splits what stays in view (the run's state and numbers) from the content that scrolls beneath it.
 const MAIN = html`<!--main-->`;
 
+// Splits the sidebar's counts from the run's state and numbers before them: an event carries the top, then this, then the counts, then the main, and a drawing with no counts part leaves the sidebar's as they are
+const SIDE = html`<!--side-->`;
+
 // What the repo's Sessions cost on the local day of `now`, from its ledger.
 function spentOn(root: string, now: Date): number {
 	const day = localDay(now);
@@ -2817,6 +2821,20 @@ export function renderPanels(
 	code?: PullsView,
 	fleet: FleetOptions = { repos: [], now: new Date() }
 ): Html {
+	return drawPanels(root, view, links, tracker, opens, measures, code, fleet).panels;
+}
+
+// The panels as `renderPanels` draws them, with the sidebar's counts as they were worked out for them, so the page's first drawing puts the same numbers in the sidebar as the part of each event does
+function drawPanels(
+	root: string,
+	view: FactoryView,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	measures: MeasuresView | undefined,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+): { panels: Html; counts: SideCounts } {
 	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
 	const overview = joinHtml(
 		[
@@ -2837,10 +2855,13 @@ export function renderPanels(
 	);
 	// the Fleet's Queued Builds are the Features the Queue holds as the page knows it: none while a stopped run's file is all it has, as the Board's Queue is
 	const repos = fleetRepos(root, view, all, links, tracker, fleet);
-	return joinHtml(
+	const counts = sideCountsOf(all, lists, repos, fleet);
+	const panels = joinHtml(
 		[
 			header(lastRepo(ledgerPath(root)) ?? basename(root), view, tracker, code),
 			cards(view, all, lists),
+			SIDE,
+			sideCountsPart(counts),
 			MAIN,
 			today(view, all, lists, links, bannersOf(view, fleet.now)),
 			board(view, all, lists, links),
@@ -2866,6 +2887,21 @@ export function renderPanels(
 		],
 		html`\n`
 	);
+	return { panels, counts };
+}
+
+// What the sidebar counts as of now, for a page that draws no panels (a Logbook, a Session, the Workflows): the same numbers `drawPanels` works out, from the same reads
+function sideCountsNow(
+	root: string,
+	view: FactoryView,
+	links: Links,
+	tracker: TrackerLists | undefined,
+	opens: boolean,
+	code: PullsView | undefined,
+	fleet: FleetOptions
+): SideCounts {
+	const { lists, all } = placedFeatures(root, view, tracker, opens, code);
+	return sideCountsOf(all, lists, fleetRepos(root, view, all, links, tracker, fleet), fleet);
 }
 
 // The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
@@ -2883,12 +2919,75 @@ const FIRST_VIEW: View = 'today';
 // Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); or a page of one Feature or Session (`none`), which marks no entry
 type Place = 'views' | 'workflows' | 'none';
 
-// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash.
-function sidebar(links: Links, place: Place): Html {
+// What the sidebar counts beside its entries, each a number the page already shows elsewhere and counts once: Today's is the Your move count (the run header's, Today's first band), the Fleet's is the health strip's "failed in the last 24 hours". Nothing for a count the page does not know yet.
+export interface SideCounts {
+	readonly moves: number;
+	readonly failed: number;
+}
+
+const NO_SIDE_COUNTS: SideCounts = { moves: 0, failed: 0 };
+
+function sideCountsOf(
+	all: Features,
+	lists: Lists,
+	repos: readonly FleetRepo[],
+	fleet: FleetOptions
+): SideCounts {
+	return {
+		moves: yourMoveCount(all, lists) ?? 0,
+		failed: failedInLastDay({
+			repos,
+			now: fleet.now,
+			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS
+		})
+	};
+}
+
+// A count's place on an entry of the sidebar: its mark (Waiting on you's amber diamond, Failed's red ring with a cross), and the words a screen reader hears in place of the mark and the number, which are hidden from it.
+interface SideSlot {
+	readonly mark: Html;
+	readonly words: (n: number) => string;
+	readonly of: (counts: SideCounts) => number;
+}
+
+// The counts the sidebar holds, one slot each, in the order of their entries; a count joins by its key here, its slot below and its entry in `sidebar`
+const SIDE_SLOT_KEYS = ['today', 'fleet'] as const;
+type SideSlotKey = (typeof SIDE_SLOT_KEYS)[number];
+
+const SIDE_SLOTS: Record<SideSlotKey, SideSlot> = {
+	today: {
+		mark: html`<i class="held-mark"></i>`,
+		words: (n) => `${String(n)} waiting on you`,
+		of: (c) => c.moves
+	},
+	fleet: {
+		mark: html`<i class="bmark" data-bstate="failed"></i>`,
+		words: (n) => `${String(n)} failed in the last 24 hours`,
+		of: (c) => c.failed
+	}
+};
+
+// One slot, `data-count` its key: the mark and the number with the words beside them, or empty at zero, so a quiet run shows nothing. The slot is what the page script replaces, never the entry that holds it.
+function countSlot(key: SideSlotKey, counts: SideCounts): Html {
+	const slot = SIDE_SLOTS[key];
+	const n = slot.of(counts);
+	const body =
+		n > 0
+			? html`<span class="sr">, ${escape(slot.words(n))}</span><span class="cnt" aria-hidden="true">${slot.mark}${n}</span>`
+			: html``;
+	return html`<span data-count="${key}">${body}</span>`;
+}
+
+// The slots of every count, as one part of an event beside the top and the main; each slot is found on the page by its key, so a count joins by getting a slot here and on its entry
+const sideCountsPart = (counts: SideCounts): Html =>
+	joinHtml(SIDE_SLOT_KEYS.map((key) => countSlot(key, counts)));
+
+// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
+function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	const here = place === 'views';
 	const views = VIEWS.map(
 		([view, word]) =>
-			html`<li><a href="${here ? '' : '/'}#${view}" data-view="${view}"${here && view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}</a></li>`
+			html`<li><a href="${here ? '' : '/'}#${view}" data-view="${view}"${here && view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}${view === 'today' || view === 'fleet' ? countSlot(view, counts) : html``}</a></li>`
 	);
 	const away = (href: string | null, text: Html, title: string) =>
 		href === null
@@ -2905,8 +3004,10 @@ function sidebar(links: Links, place: Place): Html {
 	return html`<nav class="side" aria-label="nightjar"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul><p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 
-const PAGE = (panels: Html, links: Links) => {
-	const [top = '', main = ''] = splitHtml(panels, MAIN);
+const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
+	const [before = html``, main = ''] = splitHtml(panels, MAIN);
+	// the counts part is in the sidebar already, from the counts it was worked out from
+	const [top = ''] = splitHtml(before, SIDE);
 	return html`<!doctype html>
 <html lang="en">
 <head>
@@ -2919,7 +3020,7 @@ ${APP_HEAD}
 <body>
 <a class="skip" href="#panels">Skip to content</a>
 <p id="live" class="sr" role="status"></p>
-${sidebar(links, 'views')}
+${sidebar(links, 'views', counts)}
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
@@ -2981,11 +3082,14 @@ function shell(
 		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
 		scripts = events === null ? [] : [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT],
 		place = 'none',
-		actions = ''
+		actions = '',
+		counts = NO_SIDE_COUNTS
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
 		place?: Place;
+		// what the sidebar counts as of the request: a page of its own has no event that brings new ones
+		counts?: SideCounts;
 		// what the page does for the person, apart from the links that move between pages: in a strip of their own over the content, which a live page never redraws
 		actions?: Html | '';
 	} = {}
@@ -3001,7 +3105,7 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-${sidebar(links, place)}${actions === '' ? '' : html`<div class="pagebar" role="group" aria-label="Case file">${actions}</div>`}
+${sidebar(links, place, counts)}${actions === '' ? '' : html`<div class="pagebar" role="group" aria-label="Case file">${actions}</div>`}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
 ${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
@@ -3011,8 +3115,13 @@ ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_
 }
 
 // A page of one Session, or of two compared, running only the scripts it names.
-const sessionShell = (title: string, main: Html, links: Links, scripts: readonly Script[] = []) =>
-	shell(title, html`Session`, main, links, { scripts });
+const sessionShell = (
+	title: string,
+	main: Html,
+	links: Links,
+	scripts: readonly Script[] = [],
+	counts: SideCounts = NO_SIDE_COUNTS
+) => shell(title, html`Session`, main, links, { scripts, counts });
 
 const headField = (name: Html, value: Html) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
 
@@ -3193,6 +3302,8 @@ export interface SessionPageOptions {
 	readonly book?: readonly LogbookEntry[];
 	readonly tries?: readonly Entry[];
 	readonly actions?: readonly FleetAction[];
+	// what the sidebar counts as of the request; left out, it counts nothing
+	readonly counts?: SideCounts;
 }
 
 // The Session's context, its Transcript (the timeline and the pane) and the results tab: what a running Session's page draws again on each push.
@@ -3217,7 +3328,8 @@ export function sessionPage(
 		where = null,
 		book = [],
 		tries = [],
-		actions
+		actions,
+		counts = NO_SIDE_COUNTS
 	}: SessionPageOptions = {}
 ): Html {
 	const open = html`${copy === null ? '' : html`<p class="more">Open a copy in Claude Code: ${copyable(copy)}</p>`}${compareHtml(session.id, tries)}`;
@@ -3228,10 +3340,13 @@ export function sessionPage(
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
 	const title = `nightjar: Session ${session.id}`;
 	if (!live)
-		return sessionShell(title, html`${head}${said}${open}${view}`, links, [
-			TRANSCRIPT_SCRIPT,
-			...acts
-		]);
+		return sessionShell(
+			title,
+			html`${head}${said}${open}${view}`,
+			links,
+			[TRANSCRIPT_SCRIPT, ...acts],
+			counts
+		);
 	return shell(
 		title,
 		html`Session`,
@@ -3239,7 +3354,8 @@ export function sessionPage(
 		links,
 		{
 			events: escape(`/sessions/${session.id}/events`),
-			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts]
+			scripts: [TRANSCRIPT_SCRIPT, SESSION_SCRIPT, MORPH_SCRIPT, ...acts],
+			counts
 		}
 	);
 }
@@ -3255,7 +3371,8 @@ export interface CompareSide {
 export function comparePage(
 	sides: readonly [CompareSide, CompareSide],
 	links: Links = NO_LINKS,
-	passages: PassagesOptions = { env: {}, check: [] }
+	passages: PassagesOptions = { env: {}, check: [] },
+	counts: SideCounts = NO_SIDE_COUNTS
 ): Html {
 	const [first, second] = sides;
 	const href = (id: string) => escape(`/sessions/${encodeURIComponent(id)}`);
@@ -3268,7 +3385,9 @@ export function comparePage(
 	return sessionShell(
 		`nightjar: Session ${first.session.id} and ${second.session.id}`,
 		html`<header><h1>Compare Sessions</h1> <span>${escape(first.session.id)} and ${escape(second.session.id)}</span></header><p class="more"><a class="open" href="${href(first.session.id)}">Back to Session ${escape(first.session.id)}</a></p>${running}<div class="cmp">${side(first)}${side(second)}</div>`,
-		links
+		links,
+		[],
+		counts
 	);
 }
 
@@ -3314,11 +3433,17 @@ export function sessionUpdate(
 }
 
 // A Session id with no Transcript on this machine
-export function noSessionPage(id: string, links: Links = NO_LINKS): Html {
+export function noSessionPage(
+	id: string,
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS
+): Html {
 	return sessionShell(
 		'nightjar: no such Session',
 		html`<header><h1>Session not found</h1> <span>${escape(id)}</span></header><p class="empty">There is no Transcript for this Session on this machine.</p>`,
-		links
+		links,
+		[],
+		counts
 	);
 }
 
@@ -3614,7 +3739,9 @@ export function logbookPage(
 	summaryOf?: (session: LoggedSession) => SessionView['lines'],
 	tracker?: TrackerLists,
 	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
-	repo?: string
+	repo?: string,
+	// what the sidebar counts as of the request; the page's events bring no new ones
+	counts: SideCounts = NO_SIDE_COUNTS
 ): Html {
 	const events = escape(
 		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
@@ -3626,7 +3753,7 @@ export function logbookPage(
 		html`Logbook`,
 		logbookMain(book, view, links, summaryOf, tracker),
 		links,
-		{ events, actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '' }
+		{ events, actions: hasCaseFile ? caseFileButton(caseFileHref(book.feature, repo)) : '', counts }
 	);
 }
 
@@ -3641,9 +3768,14 @@ const caseFileButton = (href: string) =>
 	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
-export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {
+export async function workflowsPage(
+	root: string,
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS
+): Promise<string> {
 	return shell('nightjar: Workflows', html`Workflows`, await workflowsMain(root), links, {
-		place: 'workflows'
+		place: 'workflows',
+		counts
 	});
 }
 
@@ -3651,17 +3783,20 @@ export async function workflowsPage(root: string, links: Links = NO_LINKS): Prom
 export async function workflowPage(
 	root: string,
 	anchor: string,
-	links: Links = NO_LINKS
+	links: Links = NO_LINKS,
+	counts: SideCounts = NO_SIDE_COUNTS
 ): Promise<{ status: number; page: string }> {
 	const got = await workflowMain(root, anchor);
 	if (got === null) {
 		const page = shell('nightjar: No such Workflow', html`Workflow`, NO_WORKFLOW_MAIN, links, {
-			place: 'workflows'
+			place: 'workflows',
+			counts
 		});
 		return { status: 404, page };
 	}
 	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
-		place: 'workflows'
+		place: 'workflows',
+		counts
 	});
 	return { status: 200, page };
 }
@@ -3837,10 +3972,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		...(o.alive === undefined ? {} : { alive: o.alive }),
 		...(o.limits === undefined ? {} : { limits: o.limits })
 	});
-	const panelsNow = () => {
+	const drawNow = () => {
 		const view = factoryNow();
 		const code = pullsNow();
-		return renderPanels(
+		return drawPanels(
 			o.root,
 			view,
 			linksFor(o.root, origin),
@@ -3851,6 +3986,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fleetOptions()
 		);
 	};
+	const panelsNow = () => drawNow().panels;
+	// what the sidebar of a page that draws no panels counts, as of its request, from the reads the panels are drawn from
+	const sideNow = (): SideCounts =>
+		sideCountsNow(
+			o.root,
+			factoryNow(),
+			linksFor(o.root, origin),
+			tracker?.lists(),
+			o.feature !== undefined,
+			pullsNow(),
+			fleetOptions()
+		);
 	const logbookNow = (feature: string) =>
 		logbookMain(
 			readLogbook(o.root, feature),
@@ -4151,11 +4298,15 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 		} else if (req.url === '/') {
 			htmlHead(res, 200, true);
-			res.end(req.method === 'HEAD' ? undefined : PAGE(panelsNow(), linksFor(o.root, origin)));
+			if (req.method === 'HEAD') res.end();
+			else {
+				const { panels, counts } = drawNow();
+				res.end(PAGE(panels, linksFor(o.root, origin), counts));
+			}
 		} else if (pathOf(req.url) === WORKFLOWS_PATH) {
 			htmlHead(res, 200, false);
 			// the page reads each Step's prompt file, which takes a turn
-			void workflowsPage(o.root, linksFor(o.root, origin)).then(
+			void workflowsPage(o.root, linksFor(o.root, origin), sideNow()).then(
 				(page) => res.end(req.method === 'HEAD' ? undefined : page),
 				() => res.destroy()
 			);
@@ -4171,7 +4322,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				res.writeHead(404).end();
 				return;
 			}
-			void workflowPage(o.root, anchor, linksFor(o.root, origin)).then(
+			void workflowPage(o.root, anchor, linksFor(o.root, origin), sideNow()).then(
 				({ status, page }) => {
 					htmlHead(res, status, false);
 					res.end(req.method === 'HEAD' ? undefined : page);
@@ -4227,7 +4378,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						linksOf(at),
 						undefined,
 						tracker?.lists(),
-						repo
+						repo,
+						sideNow()
 					);
 					res.end(req.method === 'HEAD' ? undefined : page);
 				}
@@ -4241,7 +4393,9 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					factoryNow(),
 					links,
 					undefined,
-					tracker?.lists()
+					tracker?.lists(),
+					undefined,
+					sideNow()
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}
@@ -4274,6 +4428,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				return;
 			}
 			const links = linksAt(at);
+			// the sidebar is the Home repo's, whichever repo the Session ran in
+			const counts = sideNow();
 			const live = followed?.state === 'going';
 			// `?with=<other>` puts another try of the same Ticket beside it; the address is taken as it is, never decoded further
 			const query = req.url.includes('?')
@@ -4291,7 +4447,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				const other = followSession(at, ok.other, null, pidIsAlive);
 				if (other === null) {
 					htmlHead(res, 404, false);
-					res.end(req.method === 'HEAD' ? undefined : noSessionPage(ok.other, links));
+					res.end(req.method === 'HEAD' ? undefined : noSessionPage(ok.other, links, counts));
 					return;
 				}
 				compared = {
@@ -4303,7 +4459,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			let page: string;
 			// a page that offers the Fleet's actions posts them, which its content security policy allows as a live page's events are
 			let posts = false;
-			if (followed === null) page = noSessionPage(id, links);
+			if (followed === null) page = noSessionPage(id, links, counts);
 			else {
 				const where = whereOf(at, followed);
 				const actions = compared === null ? sessionActions(at, where) : undefined;
@@ -4317,12 +4473,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 								where,
 								book: bookOf(at, where),
 								tries: triesOf(readEntries(ledgerPath(at)), followed.session),
+								counts,
 								...(actions === undefined ? {} : { actions })
 							})
 						: comparePage(
 								[{ session: followed.session, live, where }, compared],
 								links,
-								passagesOptions(at)
+								passagesOptions(at),
+								counts
 							);
 			}
 			htmlHead(res, followed === null ? 404 : 200, (live || posts) && compared === null);

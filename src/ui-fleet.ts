@@ -133,6 +133,16 @@ interface Line {
 	readonly troubles: readonly Trouble[];
 }
 
+// Every Build of every repo, each with what is wrong with it at `now`
+const linesOf = (input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): Line[] =>
+	input.repos.flatMap((repo) =>
+		repo.builds.map((build): Line => ({
+			repo,
+			build,
+			troubles: troublesOf(build, input.now, input.limits)
+		}))
+	);
+
 // Where a Line sits: Failed, Handed back, Stuck, Costly, Building, Queued, then the rest.
 function rank({ build: b, troubles }: Line): number {
 	if (b.state === 'failed') return 0;
@@ -435,6 +445,15 @@ function failedLately(b: Build, now: Date): boolean {
 	return !Number.isNaN(ended) && ended > now.getTime() - DAY_MS && ended <= now.getTime();
 }
 
+// How many Features have a latest Build that Failed in the last 24 hours: the health strip's "failed in the last 24 hours"
+const failedCount = (shelved: readonly Shelved[], now: Date): number =>
+	shelved.filter((s) => failedLately(s.latest.build, now)).length;
+
+// The same count, for a page that shows it without the Fleet (the sidebar's), so the two never count apart
+export function failedInLastDay(input: Pick<FleetInput, 'repos' | 'now' | 'limits'>): number {
+	return failedCount(shelve(linesOf(input)), input.now);
+}
+
 const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => Html>> = {
 	missing: (r) =>
 		html`is missing: its folder${r.root === null ? html`` : html` <code>${escape(r.root)}</code>`} is gone from disk, so only its Queue is listed`,
@@ -451,7 +470,7 @@ const needsYou = (l: Line): boolean =>
 function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	const latest = shelved.map((s) => s.latest);
 	const count = (state: BuildState) => latest.filter((l) => l.build.state === state).length;
-	const failed = latest.filter((l) => failedLately(l.build, input.now)).length;
+	const failed = failedCount(shelved, input.now);
 	const needYou = latest.filter(needsYou).length;
 	const toggle = (state: BuildState, words: Html) =>
 		html`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${count(state)}</b></button>`;
@@ -719,13 +738,7 @@ function shelf(
 
 // The Fleet's panel: the health strip, then a grid for each Sweep, then a shelf per repo, the repo with the worst trouble first, each holding a line per Feature in the problems-first order of its latest Build, on Paper unless it is in trouble, with its Builds as a run of marks and its history beneath for the page script to open. The filters narrow the lines in the browser.
 export function fleetPanel(input: FleetInput): Html {
-	const lines = input.repos.flatMap((repo) =>
-		repo.builds.map((build): Line => ({
-			repo,
-			build,
-			troubles: troublesOf(build, input.now, input.limits)
-		}))
-	);
+	const lines = linesOf(input);
 	// each Feature's Sweep, by the Sweeps the page read; a Feature is under one
 	const sweepOf = new Map<string, string>();
 	for (const s of input.sweeps?.reads ?? []) for (const r of s.rows) sweepOf.set(r.feature, s.id);

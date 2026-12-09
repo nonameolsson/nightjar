@@ -10,6 +10,22 @@ const place = () => {
 place();
 flow.addEventListener('change', place);
 const MAIN = '<!' + '--main-->';
+const SIDE = '<!' + '--side-->';
+// the sidebar's counts: an event carries each as a slot (`data-count`), and only what is inside a slot changes, so the entry, its focus and the entry marked current stay as they are
+function swapCounts(markup: string) {
+	if (markup.trim() === '') return;
+	const drawn = document.createElement('template');
+	drawn.innerHTML = markup;
+	for (const next of drawn.content.querySelectorAll<HTMLElement>('[data-count]')) {
+		const key = next.dataset.count;
+		if (key === undefined) continue;
+		for (const slot of document.querySelectorAll<HTMLElement>('[data-count]'))
+			if (slot.dataset.count === key && slot.innerHTML !== next.innerHTML)
+				slot.innerHTML = next.innerHTML;
+	}
+}
+// a view's name: the words that lead its link, before the slot of a count it may hold
+const nameOf = (link: HTMLElement) => (link.firstChild ?? link).textContent ?? '';
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event
 let tableState: { sort: string | null; dir: number; states: string[]; outcome: string } = {
 	sort: null,
@@ -397,7 +413,8 @@ function show(view: string) {
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
 			// the scrolling region is named for the view it holds, as its link in the sidebar names it
-			if (b.textContent) attr(scroller, 'aria-label', b.textContent);
+			const name = nameOf(b);
+			if (name !== '') attr(scroller, 'aria-label', name);
 		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}
 }
@@ -502,9 +519,11 @@ new EventSource('/events').onmessage = (e: MessageEvent<string>) => {
 		.map(foldOf)
 		.filter(Boolean);
 	const before = typeof glanceBefore === 'function' ? glanceBefore() : null;
-	const [top = '', main = ''] = drawn.split(MAIN);
+	const [above = '', main = ''] = drawn.split(MAIN);
+	const [top = '', counts = ''] = above.split(SIDE);
 	const head = document.getElementById('top');
 	if (head) swapIn(head, top);
+	swapCounts(counts);
 	swapIn(panels, main);
 	for (const d of document.querySelectorAll<HTMLDetailsElement>('details[data-key]'))
 		if (opened.includes(foldOf(d))) d.open = true;

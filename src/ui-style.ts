@@ -24,6 +24,11 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .side a { align-items: center; border-radius: 6px; color: var(--muted); display: flex; gap: 6px; min-height: 24px; height: 28px; padding: 0 10px; text-decoration: none; white-space: nowrap; }
 .side a:hover { background: var(--surface-2); color: var(--ink); }
 .side a[aria-current="page"] { background: var(--accent-bg); color: var(--ink); font-weight: 500; }
+/* a count beside an entry, at its right: its state's mark (Waiting on you's amber diamond, Failed's red ring and cross) and its figure in Ink, so the hue is never all that says it; its slot has nothing in it at zero, so it takes no room and no gap */
+.side [data-count]:empty { display: none; }
+.side [data-count] { margin-left: auto; }
+.cnt { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 600; gap: 6px; }
+.cnt .held-mark, .cnt .bmark { margin: 0; }
 .side-foot { margin-top: auto; padding-top: 12px; }
 #top { background: var(--bg); border-bottom: 1px solid var(--line); grid-area: top; padding: 0 var(--gut); }
 /* what a page of its own does for the person (its Case file), over the content and outside what a live page redraws */

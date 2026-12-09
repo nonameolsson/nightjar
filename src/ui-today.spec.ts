@@ -381,7 +381,7 @@ describe('Today', () => {
 		const html = await got.text();
 		expect(html).toContain('<main id="panels" data-view="today" tabindex="-1">');
 		expect(html).toContain(
-			'<a href="#today" data-view="today" data-on="true" aria-current="page">Today</a>'
+			'<a href="#today" data-view="today" data-on="true" aria-current="page">Today<span data-count="today"></span></a>'
 		);
 		expect(html).toContain('<a href="#board" data-view="board">Board</a>');
 	});
