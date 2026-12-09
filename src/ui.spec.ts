@@ -4148,7 +4148,9 @@ describe('nightjar ui Session page', () => {
 		);
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		const wide = style.split('@media (min-width: 900px) {')[1]?.split('\n}')[0] ?? '';
-		expect(wide).toContain('.tx-view { align-items: start; grid-template-columns:');
+		expect(wide).toContain(
+			'.tx-view { align-items: start; gap: 0; grid-template-columns: minmax(22rem, 1fr) minmax(0, 1fr); }'
+		);
 		expect(style).toContain('.tx-view { display: grid; gap: 16px; }');
 	});
 

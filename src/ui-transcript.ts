@@ -175,7 +175,7 @@ const LOOP_CALLS_SHOWN = 8;
 const jumpLink = (n: number, text: Html) =>
 	html`<a href="#call-${n}" data-jump="call-${n}">${text}</a>`;
 
-// The bar above the timeline: a jump to the first failed Tool call and to the first Tool call of the earliest loop, or a line that says the Session has none, then each loop with its Tool calls.
+// The bar above the timeline: a jump to the first failed Tool call and to the first Tool call of the earliest loop, or a line that says the Session has none, then each loop with its Tool calls, in a fold.
 function loopBar(found: SessionPassages): Html {
 	const { failed, loop } = found.jumps;
 	const jump = (n: number | null, name: Html, none: Html) =>
@@ -189,7 +189,12 @@ function loopBar(found: SessionPassages): Html {
 		const more = l.calls.length - shown.length;
 		return html`<li data-loop="${i + 1}"><span class="tx-loop">loop ${i + 1}</span> <span class="tx-loop-text">${lead === undefined ? '' : escape(loopText(l, lead))}</span> <span class="tx-loop-calls">Tool calls ${joinHtml(shown, html`, `)}${more > 0 ? html` and ${more} more` : ''}</span></li>`;
 	});
-	return html`<nav class="tx-bar" aria-label="Failures and loops"><p class="tx-jumps">${jump(failed, html`First failure`, html`No Tool call failed.`)} ${jump(loop, html`First loop`, html`No loop.`)}</p>${loops.length === 0 ? '' : html`<ol class="tx-loops">${loops}</ol>`}</nav>`;
+	// the loops fold closed: the timeline marks each of their Tool calls, and the pane names a selected Tool call's loops
+	const list =
+		loops.length === 0
+			? ''
+			: html`<details class="tx-loops-fold" data-key="loops"><summary>${escape(count(loops.length, 'loop', 'loops'))} <small>each with its Tool calls</small></summary><ol class="tx-loops">${loops}</ol></details>`;
+	return html`<nav class="tx-bar" aria-label="Failures and loops"><p class="tx-jumps">${jump(failed, html`First failure`, html`No Tool call failed.`)} ${jump(loop, html`First loop`, html`No loop.`)}</p>${list}</nav>`;
 }
 
 // What the page selects before its script reads the address: the first Passage's words, or its first Tool call where it has none.
