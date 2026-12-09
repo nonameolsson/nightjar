@@ -4959,7 +4959,9 @@ describe('the limits of the Pull-check pass', () => {
 			await redDraft(world);
 			const from = world.logbook.all().length;
 			await watch(world);
-			expect(loggedOf(world, 'pullFix')).toEqual([
+			const pushed = loggedOf(world, 'pullFix');
+			expect(pushed[0]?.commit).toMatch(/./);
+			expect(pushed).toEqual([
 				{
 					at: new Date(2026, 9, 30, 9).toISOString(),
 					feature: '1',
@@ -4968,6 +4970,8 @@ describe('the limits of the Pull-check pass', () => {
 					rounds: 2,
 					failing,
 					end: 'pushed',
+					// the commit the round pushed, which the Retro reads as Nightjar's
+					commit: pushed[0]?.commit,
 					session: 'session-2'
 				}
 			]);
@@ -5852,7 +5856,9 @@ describe('the Conflict fix in --watch', () => {
 			const from = world.logbook.all().length;
 			await queue(watch(world), false);
 			const [session] = askedOf(world, 'conflicts').map((r) => r.sessionId);
-			expect(loggedOf(world, 'conflictFix')).toEqual([
+			const resolved = loggedOf(world, 'conflictFix');
+			expect(resolved[0]?.commit).toMatch(/./);
+			expect(resolved).toEqual([
 				{
 					at: new Date(2026, 9, 30, 9).toISOString(),
 					feature: '1',
@@ -5861,6 +5867,7 @@ describe('the Conflict fix in --watch', () => {
 					rounds: LIMITS.conflictFixRounds,
 					conflicting: ['ticket-2.txt'],
 					end: 'pushed',
+					commit: resolved[0]?.commit,
 					session
 				}
 			]);

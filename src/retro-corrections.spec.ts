@@ -93,6 +93,38 @@ describe('correctionsIn', () => {
 		expect(found.map((c) => c.lastCommit)).toEqual(['r1']);
 	});
 
+	it("counts a Pull-check fix's and a Conflict fix's commit as Nightjar's, so the diff starts after them", () => {
+		const found = correctionsIn(
+			book([
+				{ at: days(7), kind: 'ticketBuilt', commit: 'c1', ticket: '2' },
+				opened(6),
+				{
+					at: days(5),
+					kind: 'pullFix',
+					round: 1,
+					rounds: 2,
+					failing: [],
+					end: 'pushed',
+					commit: 'p1'
+				},
+				{
+					at: days(4),
+					kind: 'conflictFix',
+					round: 1,
+					rounds: 2,
+					conflicting: [],
+					end: 'pushed',
+					commit: 'k1'
+				},
+				// a round that pushed nothing made no commit
+				{ at: days(3.5), kind: 'pullFix', round: 2, rounds: 2, failing: [], end: 'gaveUp' }
+			]),
+			states({ commits: [{ message: 'Fix', at: days(3) }] }),
+			WINDOW
+		);
+		expect(found.map((c) => c.lastCommit)).toEqual(['k1']);
+	});
+
 	it('keeps the Feedback answered on that pull request only, and a person-less one with only a pick is none', () => {
 		const other = 'https://code.example/pull/99';
 		const round = (n: number, id: string, text: string): Unfiled => ({

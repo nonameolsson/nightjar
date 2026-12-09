@@ -211,7 +211,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number(),
 		failing: z.array(z.object({ check: z.string(), job: z.string(), step: z.string() })),
 		end: z.enum(['pushed', 'gaveUp', 'paused', 'stopped', 'diverged', 'faulted']),
-		why: z.string().optional()
+		why: z.string().optional(),
+		// the commit a `pushed` round pushed, so the Retro counts it as Nightjar's; left out of an entry logged before it was kept
+		commit: z.string().optional()
 	}),
 	// Conflict fix `round` of `rounds` on the draft pull request, its merge stopped on the files `conflicting` (none for a merge with no conflict), ending as a Pull-check fix round does
 	z.object({
@@ -220,7 +222,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		rounds: z.number(),
 		conflicting: z.array(z.string()),
 		end: z.enum(['pushed', 'gaveUp', 'paused', 'stopped', 'diverged', 'faulted']),
-		why: z.string().optional()
+		why: z.string().optional(),
+		// the merge commit a `pushed` round pushed, as a Pull-check fix round's
+		commit: z.string().optional()
 	}),
 	// the Feature was made by the Source `source` through `nightjar intake`; `key` is what the Source calls the event, when it has one
 	z.object({ kind: z.literal('madeBySource'), source: z.string(), key: z.string().optional() }),
