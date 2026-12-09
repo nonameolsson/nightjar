@@ -109,7 +109,8 @@ describe('the view a link to a Logbook names', () => {
 		);
 		const views = viewsOf(page);
 		for (const view of ['today', 'board', 'table', 'overview']) {
-			expect(views[view], view).toContain(`href="/features/2?from=${view}"`);
+			// Today's Your move row holds the Feature as a button for the drawer and no Logbook link
+			if (view !== 'today') expect(views[view], view).toContain(`href="/features/2?from=${view}"`);
 			// no link of a view names another view
 			for (const other of ['today', 'board', 'table', 'overview'].filter((v) => v !== view))
 				expect(views[view], `${view} names ${other}`).not.toContain(`?from=${other}`);
