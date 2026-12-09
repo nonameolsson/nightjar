@@ -166,7 +166,7 @@ describe('the Fleet', () => {
 		await open();
 		const page = await get();
 		expect(page).toMatch(
-			/data-view="board">Board<\/a><a href="#table" data-view="table">Table<\/a><a href="#overview" data-view="overview">Overview<\/a><a href="#fleet" data-view="fleet">Fleet<\/a><a href="#measures" data-view="measures">Measures<\/a>/
+			/data-view="board">Board<\/a><\/li><li><a href="#table" data-view="table">Table<\/a><\/li><li><a href="#overview" data-view="overview">Overview<\/a><\/li><li><a href="#fleet" data-view="fleet">Fleet<\/a><\/li><li><a href="#measures" data-view="measures">Measures<\/a>/
 		);
 		expect(page).toContain(
 			'const VIEWS = ["today","board","table","overview","fleet","measures"];'

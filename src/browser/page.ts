@@ -162,7 +162,7 @@ function copied(button: HTMLElement) {
 		button.textContent = was;
 	}, 1500);
 }
-// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The bar's Measures link carries it too, so leaving the tab and coming back keeps it.
+// the Measures tab's window, kept on the panels element as the view is, so a swap of its content keeps it, and in the URL (#measures/90), so a period can be bookmarked; 30 days until one is picked. The sidebar's Measures link carries it too, so leaving the tab and coming back keeps it.
 function applyWindow() {
 	const w = panels.dataset.window || DEFAULT_WINDOW;
 	for (const b of document.querySelectorAll<HTMLElement>('button[data-window]'))
@@ -171,7 +171,7 @@ function applyWindow() {
 		if (a.dataset && a.dataset.view === 'measures')
 			attr(a, 'href', w === DEFAULT_WINDOW ? '#measures' : '#measures/' + w);
 }
-// on a wide window only the content scrolls, so move that alone, never the page with its bar; on a narrow one the page scrolls
+// on a wide window only the content scrolls, so move that alone, never the page with its sidebar; on a narrow one the page scrolls
 function bringIntoView(el: Element) {
 	const box = document.getElementById('scroll');
 	if (
@@ -396,7 +396,7 @@ function show(view: string) {
 		b.dataset.on = String(b.dataset.view === view);
 		if (b.dataset.on === 'true') {
 			attr(b, 'aria-current', 'page');
-			// the scrolling region is named for the view it holds, as its link in the bar names it
+			// the scrolling region is named for the view it holds, as its link in the sidebar names it
 			if (b.textContent) attr(scroller, 'aria-label', b.textContent);
 		} else if (b.removeAttribute) b.removeAttribute('aria-current');
 	}

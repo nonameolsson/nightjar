@@ -2868,22 +2868,6 @@ export function renderPanels(
 	);
 }
 
-// Links to the Tracker and the Code host, always at hand in the bar; on the Board (`board`), the Workflows page first
-function elsewhere(links: Links, board = false): Html {
-	const link = (href: string | null, text: Html, title: string) =>
-		href === null
-			? html``
-			: html`<a class="act ext" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}</a>`;
-	const found = joinHtml([
-		board ? html`<a class="open" href="${WORKFLOWS_PATH}">Workflows</a>` : html``,
-		link(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
-		link(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
-	]);
-	return found === ''
-		? html``
-		: html`<nav class="elsewhere" aria-label="Open elsewhere">${found}</nav>`;
-}
-
 // The page's views, each at its own URL (`/#today`, `/#board`, `/#table`, `/#overview`, `/#fleet`, `/#measures`), so a view can be bookmarked and Back returns to the last one; a bare `/` opens the first, Today
 const VIEWS = [
 	['today', 'Today'],
@@ -2896,13 +2880,30 @@ const VIEWS = [
 type View = (typeof VIEWS)[number][0];
 const FIRST_VIEW: View = 'today';
 
-// The bar's view switch: a link per view, the one in view marked by the page script
-const VIEW_LINKS = joinHtml(
-	VIEWS.map(
+// Where a page stands in the sidebar: the page itself (`views`), whose script marks the view in view; a Workflow page or its 404 (`workflows`); or a page of one Feature or Session (`none`), which marks no entry
+type Place = 'views' | 'workflows' | 'none';
+
+// The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash.
+function sidebar(links: Links, place: Place): Html {
+	const here = place === 'views';
+	const views = VIEWS.map(
 		([view, word]) =>
-			html`<a href="#${view}" data-view="${view}"${view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}</a>`
-	)
-);
+			html`<li><a href="${here ? '' : '/'}#${view}" data-view="${view}"${here && view === FIRST_VIEW ? ' data-on="true" aria-current="page"' : ''}>${word}</a></li>`
+	);
+	const away = (href: string | null, text: Html, title: string) =>
+		href === null
+			? html``
+			: html`<li><a class="away" href="${escape(href)}" ${EXTERNAL} title="${escape(title)}">${text}<span class="sr"> (opens in a new tab)</span></a></li>`;
+	const out = joinHtml([
+		away(links.issues, html`Tracker`, `Open the Features and Tickets on ${onTracker(links)}`),
+		away(links.pulls, html`Pull requests`, 'Open the pull requests on the Code host')
+	]);
+	const foot =
+		out === ''
+			? html``
+			: html`<div class="side-foot"><p class="side-h" id="side-away">Elsewhere</p><ul aria-labelledby="side-away">${out}</ul></div>`;
+	return html`<nav class="side" aria-label="nightjar"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul><p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
+}
 
 const PAGE = (panels: Html, links: Links) => {
 	const [top = '', main = ''] = splitHtml(panels, MAIN);
@@ -2918,7 +2919,7 @@ ${APP_HEAD}
 <body>
 <a class="skip" href="#panels">Skip to content</a>
 <p id="live" class="sr" role="status"></p>
-<div class="bar"><p class="mark">nightjar</p><nav id="views" aria-label="View">${VIEW_LINKS}</nav>${elsewhere(links, true)}</div>
+${sidebar(links, 'views')}
 <div id="top">${top}</div>
 <div id="scroll" role="region" aria-label="${VIEWS.find(([v]) => v === FIRST_VIEW)?.[1] ?? ''}" tabindex="0"><main id="panels" data-view="${FIRST_VIEW}" tabindex="-1">${main}</main></div>
 ${FEATURE_DIALOG}
@@ -2969,7 +2970,7 @@ const SESSION_SCRIPT = joinScripts(browserScript('morph'), browserScript('sessio
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, and a copy button copies.
 const SHELL_SCRIPT = browserScript('shell');
 
-// A page of its own, in the Board's stylesheet: the bar with a way back, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), and `pages` more links for the bar.
+// A page of its own, in the Board's stylesheet: the sidebar every page has, and what the page shows. `events` is where a live page gets its content again, `scripts` what it runs to take it (each in a tag of its own), and `place` which entry of the sidebar it is.
 function shell(
 	title: string,
 	region: Html,
@@ -2979,13 +2980,13 @@ function shell(
 		events = null,
 		// a live Logbook page takes its content with these; a page with no events runs only the ones it names
 		scripts = events === null ? [] : [LOGBOOK_SCRIPT, MAP_SCRIPT, MORPH_SCRIPT],
-		pages = '',
+		place = 'none',
 		actions = ''
 	}: {
 		events?: Html | null;
 		scripts?: readonly Script[];
-		pages?: Html | '';
-		// what the page does for the person, apart from the links that move between pages
+		place?: Place;
+		// what the page does for the person, apart from the links that move between pages: in a strip of their own over the content, which a live page never redraws
 		actions?: Html | '';
 	} = {}
 ): Html {
@@ -3000,7 +3001,7 @@ ${APP_HEAD}
 </head>
 <body>
 <a class="skip" href="#panels">Skip to the ${region}</a>
-<div class="bar"><p class="mark">nightjar</p><nav aria-label="Pages"><a class="open" href="/#board">Back to the Board</a>${pages}</nav>${actions === '' ? '' : html`<div role="group" aria-label="Case file">${actions}</div>`}${elsewhere(links)}</div>
+${sidebar(links, place)}${actions === '' ? '' : html`<div class="pagebar" role="group" aria-label="Case file">${actions}</div>`}
 <div id="scroll" role="region" aria-label="${region}" tabindex="0"><main id="panels" tabindex="-1"${events === null ? '' : html` data-events="${events}"`}>${main}</main></div>
 ${scriptElement(SHELL_SCRIPT)}
 ${joinHtml(scripts.map((s) => html`${scriptElement(s)}\n`))}${scriptElement(KEY_SCRIPT)}
@@ -3635,13 +3636,15 @@ const CASE_FILE_NAME = 'case-file.md';
 const caseFileHref = (feature: string, repo?: string) =>
 	`/features/${encodeURIComponent(feature)}/${CASE_FILE_NAME}${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`;
 
-// The "Copy Case file" button, in the bar so a live page never redraws it, and the line beside it that says the copy happened (read out as it changes).
+// The "Copy Case file" button, in the strip over the content so a live page never redraws it, and the line beside it that says the copy happened (read out as it changes).
 const caseFileButton = (href: string) =>
 	html`<button type="button" class="copy" data-case-file="${escape(href)}">Copy Case file</button><span class="hint sr" role="status"></span>`;
 
 // `/workflows`: one Workflow map per Workflow in the checkout's factory.json, read again on every request; no live state, so no event stream
 export async function workflowsPage(root: string, links: Links = NO_LINKS): Promise<string> {
-	return shell('nightjar: Workflows', html`Workflows`, await workflowsMain(root), links);
+	return shell('nightjar: Workflows', html`Workflows`, await workflowsMain(root), links, {
+		place: 'workflows'
+	});
 }
 
 // `/workflows/<anchor>`: one Workflow, what it adds to the build loop and its map, read again on every request; 404 when factory.json has no Workflow at the anchor
@@ -3650,15 +3653,16 @@ export async function workflowPage(
 	anchor: string,
 	links: Links = NO_LINKS
 ): Promise<{ status: number; page: string }> {
-	const back = html`<a class="open" href="${WORKFLOWS_PATH}">All Workflows</a>`;
 	const got = await workflowMain(root, anchor);
 	if (got === null) {
 		const page = shell('nightjar: No such Workflow', html`Workflow`, NO_WORKFLOW_MAIN, links, {
-			pages: back
+			place: 'workflows'
 		});
 		return { status: 404, page };
 	}
-	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, { pages: back });
+	const page = shell(`nightjar: ${got.title}`, html`Workflow`, got.main, links, {
+		place: 'workflows'
+	});
 	return { status: 200, page };
 }
 
