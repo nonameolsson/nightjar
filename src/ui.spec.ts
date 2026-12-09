@@ -1630,6 +1630,10 @@ describe('nightjar ui board', () => {
 			(overview.split('<section id="pull">')[1] ?? '').split('<div class="fleet">')[0] ?? '';
 		expect(done).toContain('Retries');
 		expect(done).not.toContain('Library');
+		// its pull request at the row's end
+		expect(done).toMatch(
+			/Retries<\/button> <span class="end">(<small>[^<]*<\/small> )?<a class="act ext"/
+		);
 	});
 
 	it('shows on a Waiting card why its Ticket was handed back and the Next step, after the events moved on', async () => {
