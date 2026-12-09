@@ -879,6 +879,44 @@ describe('nightjar ui reads the Tracker', () => {
 			expect(card).not.toContain('Old step.');
 		});
 
+		it("says the first Open issue a run recorded in place of the note's reason, and keeps the reason without one", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes',
+				open: [
+					{ axis: 'spec', text: 'The empty case is missing', fix: 'agent' },
+					{ axis: 'standards', text: 'Pick a cache size', fix: 'person' },
+					{ axis: 'spec', text: 'A third thing', fix: 'agent' }
+				]
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			// the Tracker's note has no Open issues, so the run's are merged into it
+			expect(card).toContain(
+				'<p class="cause open-issue">Spec: The empty case is missing +2 more</p>'
+			);
+			expect(card).not.toContain('<p class="cause">The Review still asks for changes.</p>');
+		});
+
+		it("keeps the note's reason when the run recorded no Open issues", async () => {
+			const tracker = fakeTracker();
+			await tracker.statusNote('4', waitingNote());
+			status().happened({
+				kind: 'needs-info',
+				feature: '4',
+				ticket: null,
+				why: 'its Review still asks for changes'
+			});
+			await openOn(readsOf(tracker));
+			const card = cardOf(await read());
+			expect(card).toContain('<p class="cause">The Review still asks for changes.</p>');
+			expect(card).not.toContain('open-issue');
+		});
+
 		const handBack = () =>
 			status().happened({
 				kind: 'failed',

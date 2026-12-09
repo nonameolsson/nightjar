@@ -263,6 +263,31 @@ describe('the Fleet', () => {
 		expect(page).toMatch(/data-stat="needyou"[^>]* data-ask[^>]*><span>need you<\/span> <b>[1-9]/);
 	});
 
+	it('says a Review hand-back’s first Open issue with its axis and “+N more” in the Feature’s line, and keeps the reason without one', async () => {
+		const reason = 'its Review still asks for changes';
+		started('7', 0);
+		log('7', 5, {
+			kind: 'handed',
+			to: 'needsInfo',
+			why: reason,
+			open: [
+				{ axis: 'spec', text: 'The empty case is missing', fix: 'agent' },
+				{ axis: 'standards', text: 'Pick a cache size', fix: 'person' },
+				{ axis: 'spec', text: 'A third thing', fix: 'agent' }
+			],
+			rounds: { used: 2, limit: 2 }
+		});
+		started('8', 0);
+		log('8', 5, { kind: 'handed', to: 'needsInfo', why: reason });
+		await open();
+		const page = await get();
+		expect(lineOf(page, '7')).toContain(
+			'<small class="why open-issue" title="Spec: The empty case is missing +2 more">Spec: The empty case is missing +2 more</small>'
+		);
+		expect(lineOf(page, '8')).toContain(`<small class="why" title="${reason}">${reason}</small>`);
+		expect(lineOf(page, '8')).not.toContain('open-issue');
+	});
+
 	it('says a reason once in a Feature’s history: an older Build that ended the same way names the newer one', async () => {
 		const fault = (feature: string, minute: number, why: string) => {
 			started(feature, minute);
