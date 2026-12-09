@@ -1,6 +1,7 @@
 // The Session page's Transcript: a timeline of its Passages, split at each resume, each Passage the Coding agent's words then a line per Tool call; and the words or the Tool call selected, whole, in a pane beside it (under it on a narrow page).
 import type { SessionView } from './logbook-reader.js';
 import { browserScript } from './browser-script.js';
+import { highlight } from './highlight.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import {
 	callField as field,
@@ -18,6 +19,7 @@ import {
 	type SessionPassages,
 	type ToolCall
 } from './passages.js';
+import { markdown, plainText } from './markdown.js';
 import { KIND_TEXT } from './view-text.js';
 
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
@@ -66,17 +68,28 @@ const lineLink = (at: Html, selected: boolean, body: Html) =>
 const spentMark = (cost: string) =>
 	cost === '' ? '' : html`<span class="tx-spent">${escape(cost)}</span>`;
 
-// What a Tool call's line says: its number, kind, target, loops, how it came out, and what it spent. `mine` are the loops it is in.
-export function callSummary(call: ToolCall, mine: readonly number[]): Html {
-	const cost = spent(call);
-	const target = escape(call.target);
-	return html`<span class="tx-n">${call.n}</span><span class="tx-kind">${escape(kindWord(call))}</span><span class="tx-target"${target === '' ? '' : html` title="${target}"`}>${target}</span>${loopMark(mine)}${cameOut(call)}${spentMark(cost)}`;
+// The tools whose target is a file path.
+const PATH_KINDS = new Set(['read', 'edit', 'write']);
+
+// A path target as its file name, then the folder it sits in, so a cut takes the folder and keeps the name.
+function targetHtml(call: ToolCall): Html {
+	const path = call.target;
+	const slash = path.lastIndexOf('/');
+	if (!PATH_KINDS.has(call.kind) || slash <= 0 || slash === path.length - 1) return escape(path);
+	return html`${escape(path.slice(slash + 1))}<span class="tx-dir"> ${escape(path.slice(0, slash))}</span>`;
 }
 
-// What a Passage's words line says: its number, the words cut to three lines, and what its message spent, which sits on the words as the first block of that message.
+// What a Tool call's line says: its number, kind, target, loops, how it came out, and how long it took (its tokens stay in the detail pane). `mine` are the loops it is in.
+export function callSummary(call: ToolCall, mine: readonly number[]): Html {
+	const cost = spent(call.durationMs === undefined ? {} : { durationMs: call.durationMs });
+	const target = escape(call.target);
+	return html`<span class="tx-n">${call.n}</span><span class="tx-kind">${escape(kindWord(call))}</span><span class="tx-target"${target === '' ? '' : html` title="${target}"`}>${targetHtml(call)}</span>${loopMark(mine)}${cameOut(call)}${spentMark(cost)}`;
+}
+
+// What a Passage's words line says: its number, the words as plain sentences (no Markdown markers) cut to three lines, and what its message spent, which sits on the words as the first block of that message.
 // The Coding agent may answer in a right-to-left language: its words take their own direction.
 export function wordsSummary(passage: Passage): Html {
-	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(passage.words)}</span>${spentMark(spent(passage))}`;
+	return html`<span class="tx-n">${passage.n}</span><span class="tx-said" dir="auto">${escape(plainText(passage.words))}</span>${spentMark(spent(passage))}`;
 }
 
 // One Tool call's line in the timeline.
@@ -205,6 +218,9 @@ function timeline(found: SessionPassages, runs: SessionView['runs']): Html {
 const linesText = (text: string) => count(text.split('\n').length, 'line', 'lines');
 
 const prose = (text: string) => html`<div class="tx-prose" dir="auto">${escape(text)}</div>`;
+// The Coding agent's words, or a Helper's prompt or answer, as the safe Markdown subset the Feature page uses for Tracker text; the words keep their own direction.
+const wordsProse = (text: string) =>
+	html`<div class="tx-prose md" dir="auto">${markdown(text)}</div>`;
 const nothing = html`<p class="empty">Nothing came back.</p>`;
 const section = (name: Html, body: Html) => html`<h3>${name}</h3>${body}`;
 
@@ -214,7 +230,7 @@ const DIFF_SIGN = { add: '+ ', remove: '- ', same: '  ' } as const;
 function diffPre(diff: CallDiff): Html {
 	if (diff.lines.length === 0) return html`<p class="empty">An empty file.</p>`;
 	return html`<pre class="tx-diff">${diff.lines.map(
-		(l) => html`<span class="tx-${l.op}">${DIFF_SIGN[l.op]}${escape(l.text)}</span>`
+		(l) => html`<span class="tx-${l.op}">${DIFF_SIGN[l.op]}${highlight(l.text)}</span>`
 	)}</pre>`;
 }
 
@@ -237,22 +253,74 @@ function diffBody(call: ToolCall, diff: readonly CallDiff[]): Html {
 	return html`${call.target === '' ? '' : html`<p class="meta">${escape(call.target)}</p>`}${changes}`;
 }
 
+// A line of a Read's result as Claude Code numbers it: spaces, the line number, then an arrow or a tab before the file's own line.
+const NUMBERED = /^(\s*\d+[→\t])([\s\S]*)$/;
+
+// A Read's result highlighted line by line, each line's number left plain so it is not taken for a number in the code.
+function readLines(text: string): Html[] {
+	return text.split('\n').map((line) => {
+		const numbered = NUMBERED.exec(line);
+		return numbered === null
+			? highlight(line)
+			: html`${escape(numbered[1] ?? '')}${highlight(numbered[2] ?? '')}`;
+	});
+}
+
+// A line of a failed Tool call's output that looks like an error: `error`, `fail` or `failed` as a whole word in any case, or the start of a stack trace (a first word `at`, or `Traceback`). It is a guess about output from any toolchain, it marks and decides nothing, and the build loop never reads it.
+const ERROR_WORD = /\b(?:error|fail|failed)\b/i;
+const STACK_START = /^\s*(?:at\s|Traceback)/;
+export const looksLikeError = (line: string) => ERROR_WORD.test(line) || STACK_START.test(line);
+
+const ERROR_SAID = 'looks like an error';
+
+// A line that looks like an error: the fault mark (a shape) with the fault hue, and the words for a screen reader and on hover.
+const errorLine = (line: string) =>
+	html`<span class="tx-err" title="${ERROR_SAID}"><i class="tx-fail" aria-hidden="true"></i><span class="sr">${ERROR_SAID}: </span>${escape(line)}</span>`;
+
+// An output as its lines, plain; on a Tool call that failed, the lines that look like an error are marked, and on one that did not, none is.
+function outputLines(call: ToolCall, text: string): Html[] {
+	return text
+		.split('\n')
+		.map((line) => (call.failed && looksLikeError(line) ? errorLine(line) : escape(line)));
+}
+
+// An output longer than this many lines offers a jump to its end; the pane scrolls where it is taller than the page.
+const LONG_OUTPUT = 24;
+
+// A Tool call's output in a `pre`, one entry for each line. Where it is long, a link to its last line comes before it: a link, so the keyboard reaches it, which the page's script follows by scrolling the pane to that line.
+function outputPre(
+	call: ToolCall,
+	className: '' | ' class="tx-term"' | ' class="tx-code"',
+	lines: readonly Html[]
+): Html {
+	const last = lines[lines.length - 1];
+	if (lines.length <= LONG_OUTPUT || last === undefined)
+		return html`<pre${className}>${joinHtml(lines, html`\n`)}</pre>`;
+	const end = html`call-${call.n}-end`;
+	const shown = [...lines.slice(0, -1), html`<span id="${end}" tabindex="-1">${last}</span>`];
+	return html`<p class="tx-jump"><a href="#${end}" data-end="${end}">Jump to the end of the output <small>${escape(count(lines.length, 'line', 'lines'))}</small></a></p><pre${className}>${joinHtml(shown, html`\n`)}</pre>`;
+}
+
 // What a Tool call holds, whole, as its kind reads best: an edit or a write as its change, a command as a terminal log, a subagent's prompt and answer, any other call's input and result.
 function callBody(call: ToolCall): Html {
 	const result = (log: boolean) =>
 		call.result === ''
 			? nothing
-			: html`<pre${log ? ' class="tx-term"' : ''}>${escape(call.result)}</pre>`;
+			: outputPre(call, log ? ' class="tx-term"' : '', outputLines(call, call.result));
 	if (call.diff !== undefined)
 		return html`${diffBody(call, call.diff)}${section(html`Result`, result(false))}`;
 	if (call.kind === 'command' || call.kind === 'check') {
 		const command = field(call, 'command') ?? '';
 		const description = field(call, 'description');
-		return html`${description === null ? '' : html`<p class="meta">${escape(description)}</p>`}${section(html`Command`, html`<pre class="tx-term">$ ${escape(command)}</pre>`)}${section(html`Output`, result(true))}`;
+		// the command line is code; what the program printed is not, so the output stays plain
+		return html`${description === null ? '' : html`<p class="meta">${escape(description)}</p>`}${section(html`Command`, html`<pre class="tx-term">$ ${highlight(command)}</pre>`)}${section(html`Output`, result(true))}`;
 	}
+	// a Read that failed returns an error message, not the file, so it is not code
+	if (call.tool === 'Read' && !call.failed)
+		return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, call.result === '' ? nothing : outputPre(call, ' class="tx-code"', readLines(call.result)))}`;
 	if (call.kind === 'subagent') {
 		const prompt = field(call, 'prompt');
-		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : prose(prompt))}${section(html`Answer`, call.result === '' ? nothing : prose(call.result))}`;
+		return html`${section(html`Prompt`, prompt === null ? html`<pre>${escape(call.input)}</pre>` : wordsProse(prompt))}${section(html`Answer`, call.result === '' ? nothing : wordsProse(call.result))}`;
 	}
 	return html`${section(html`Input`, html`<pre>${escape(call.input)}</pre>`)}${section(html`Result`, result(false))}`;
 }
@@ -293,7 +361,7 @@ function wordsDetail(passage: Passage, selected: boolean, about: About): Html {
 		selected,
 		html`Passage ${passage.n} <small>the Coding agent's words</small>`,
 		cost === '' ? [] : [escape(cost)],
-		html`${copyHtml(wordsText(passage, about))}${thinkingFold(at, passage.thinking)}${prose(passage.words)}`
+		html`${copyHtml(wordsText(passage, about))}${thinkingFold(at, passage.thinking)}${wordsProse(passage.words)}`
 	);
 }
 

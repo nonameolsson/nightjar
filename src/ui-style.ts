@@ -4,9 +4,9 @@
 // Every colour is a token on :root, light first and dark second by the machine's scheme, so a line outside :root holds no literal.
 // A Logbook's entries sit on hairlines, each with a small mark whose shape tells its kind.
 export const STYLE = `
-:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:root { color-scheme: light; --bg: #ffffff; --surface-2: #f7f7f5; --surface-3: #efeeec; --ink: #37352f; --muted: #66655f; --line: #e9e9e7; --accent: #1d76cf; --built: #1d7f52; --fault: #be353a; --ask: #956a0a; --pending: #a3a29e; --blue: #337ea9; --blue-ink: #306e92; --purple: #9065b0; --gray: #787774; --on-fill: #ffffff; --code-keyword: #1f1e1b; --code-string: #54534e; --code-number: #54534e; --code-comment: #5e5d58; --tint: 8%; --wash: 9%; --wash-strong: 13%; --edge: 40%; --scrim: rgba(15, 15, 15, 0.25); --shadow-pop: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2); --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Helvetica, Arial, sans-serif; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @media (prefers-color-scheme: dark) {
-:root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
+:root { color-scheme: dark; --bg: #191919; --surface-2: #202020; --surface-3: #2c2c2c; --ink: #d4d4d2; --muted: #a3a3a1; --line: #2f2f2f; --accent: #2a7fd8; --built: #4cc38a; --fault: #ff6369; --ask: #e2b93d; --pending: #5f5e5b; --blue: #5e9fd1; --blue-ink: #71abd7; --purple: #9d68d3; --gray: #9b9b9b; --on-fill: #191919; --code-keyword: #ececea; --code-string: #bcbcba; --code-number: #bcbcba; --code-comment: #acacaa; --tint: 12%; --wash: 14%; --wash-strong: 20%; --edge: 50%; --scrim: rgba(0, 0, 0, 0.5); --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45); }
 }
 :root { --ask-bg: color-mix(in oklab, var(--ask) var(--tint), transparent); --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --bar: color-mix(in oklab, var(--ink) 55%, var(--bg)); }
 * { box-sizing: border-box; }
@@ -713,6 +713,7 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-kind { min-width: 4.5rem; }
 .tx-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tx-call .tx-target, .tx-fold .tx-target { font: 12px/1.5 var(--mono); }
+.tx-dir { color: var(--muted); }
 .tx-came.failed { color: var(--ink); font-weight: 500; }
 .tx-refused { background: var(--ask-bg); border-radius: 9999px; color: var(--ink); flex: none; font: 500 11.5px var(--sans); padding: 0 8px; }
 .tx-fail { border: 1.5px solid var(--fault); border-radius: 50%; display: inline-block; height: 10px; margin-right: 4px; position: relative; vertical-align: -1px; width: 10px; }
@@ -744,10 +745,23 @@ header span.state[role="status"] { color: var(--blue-ink); font-weight: 600; mar
 .tx-copy button.copy { margin-left: 0; }
 .tx-copied { color: var(--muted); font-size: 12px; }
 .tx-prose { margin: 8px 0 0; max-width: 75ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tx-prose.md { white-space: normal; }
+.tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: 13.5px; font-weight: 600; margin: 14px 0 4px; }
+.tx-detail .md pre { color: var(--ink); }
+.tx-detail .md pre code { background: none; padding: 0; }
 .tx-detail pre { max-height: none; }
-.tx-detail pre.tx-term { color: var(--ink); }
+.tx-detail pre:is(.tx-term, .tx-code) { color: var(--ink); }
+.tx-err { background: color-mix(in oklab, var(--fault) 16%, transparent); border-radius: 2px; }
+.tx-jump { font-size: 12px; margin: 4px 0 0; }
+.tx-jump a { align-items: center; display: inline-flex; min-height: 24px; }
+.tx-jump small { color: var(--muted); margin-left: 6px; }
+.tx-jump a:focus-visible, .tx-pane [id$="-end"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tk-keyword { color: var(--code-keyword); font-weight: 600; }
+.tk-string { color: var(--code-string); }
+.tk-number { color: var(--code-number); font-weight: 500; }
+.tk-comment { color: var(--code-comment); font-style: italic; }
 .tx-detail pre.tx-diff { color: var(--ink); padding: 8px 0; }
-.tx-diff span { display: block; padding: 0 10px; white-space: pre-wrap; }
+.tx-diff > span { display: block; padding: 0 10px; white-space: pre-wrap; }
 .tx-diff .tx-add { background: var(--accent-bg); }
 .tx-diff .tx-remove { background: color-mix(in oklab, var(--fault) 16%, transparent); }
 .tx-thinking summary { color: var(--muted); cursor: pointer; font-size: 12px; margin-top: 8px; min-height: 24px; padding: 2px 0; }

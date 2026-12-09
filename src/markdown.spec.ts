@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markdown } from './markdown.js';
+import { markdown, plainText } from './markdown.js';
 
 // an escaped `<` that opens a script tag
 const TAG_LEFT = /&#60;\/?script\b/i;
@@ -36,6 +36,12 @@ describe('markdown', () => {
 		expect(html).toContain('<p>Use <code>npm test</code> and <em>care</em>.</p>');
 	});
 
+	it('highlights a fenced block, still escaped, with raw HTML inside it kept as text', () => {
+		expect(markdown('```js\nconst a = "<b>"; // <script>x</script>\n```')).toBe(
+			'<pre><code><span class="tk-keyword">const</span> a = <span class="tk-string">&#34;&#60;b&#62;&#34;</span>; <span class="tk-comment">// &#60;script&#62;x&#60;/script&#62;</span></code></pre>'
+		);
+	});
+
 	it('links only web addresses, and reaches no emphasis into one', () => {
 		expect(markdown('[ADR](https://example.com/a_b_c*d*)')).toBe(
 			'<p><a class="ext" href="https://example.com/a_b_c*d*" target="_blank" rel="noreferrer noopener">ADR</a></p>'
@@ -59,5 +65,32 @@ describe('markdown', () => {
 	it('drops the private-use characters it marks with, so text cannot put a tag through them', () => {
 		const marks = [0xe000, 0xe001, 0xe002, 0xe003, 0xe004].map((c) => String.fromCharCode(c));
 		expect(markdown(`a${marks.join('')}b **c**`)).toBe('<p>ab <strong>c</strong></p>');
+	});
+});
+
+describe('plainText', () => {
+	it('drops emphasis, backticks, heading hashes, list and quote markers, and keeps a link’s label', () => {
+		expect(
+			plainText(
+				[
+					'# Title #',
+					'**bold** and _soft_ and `a*b*c`',
+					'1. first',
+					'- [ ] second',
+					'> quoted [site](https://example.com)',
+					'---'
+				].join('\n')
+			)
+		).toBe('Title\nbold and soft and a*b*c\nfirst\nsecond\nquoted site');
+	});
+
+	it('keeps the code of a fenced block without its fences, and drops raw HTML', () => {
+		expect(plainText('Run:\n```sh\nnpm test **now**\n```\n<b onclick="x()">hi</b>')).toBe(
+			'Run:\nnpm test **now**\nhi'
+		);
+	});
+
+	it('is empty for no text', () => {
+		expect(plainText('')).toBe('');
 	});
 });

@@ -3935,7 +3935,7 @@ describe('nightjar ui Session page', () => {
 		transcript('sess-1', [
 			assistant(
 				{ type: 'thinking', thinking: 'Which spec?' },
-				{ type: 'text', text: 'Reading <the> spec\nand the module.' }
+				{ type: 'text', text: 'Reading `the` spec\nand the module.' }
 			),
 			assistant({
 				type: 'tool_use',
@@ -3961,7 +3961,7 @@ describe('nightjar ui Session page', () => {
 				type: 'tool_use',
 				id: 'c',
 				name: 'Task',
-				input: { description: 'Find the ledger', prompt: 'Where is <the> ledger?' }
+				input: { description: 'Find the ledger', prompt: 'Where is `the` ledger?' }
 			}),
 			{
 				type: 'user',
@@ -3980,10 +3980,10 @@ describe('nightjar ui Session page', () => {
 			'<li id="call-3"'
 		]);
 		expect(timeline).toContain(
-			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading &#60;the&#62; spec\nand the module.</span>'
+			'<p class="tx-words"><a href="#passage-1" data-at="passage-1" aria-controls="tx-pane" aria-current="true"><span class="tx-n">1</span><span class="tx-said" dir="auto">Reading the spec\nand the module.</span>'
 		);
 		expect(lineOf(page, 1)).toContain(
-			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">src/x.ts</span><span class="tx-came">done</span>'
+			'<span class="tx-kind">read</span><span class="tx-target" title="src/x.ts">x.ts<span class="tx-dir"> src</span></span><span class="tx-came">done</span>'
 		);
 		expect(lineOf(page, 2)).toContain('data-failed="true"');
 		expect(lineOf(page, 2)).toContain(
@@ -4009,17 +4009,20 @@ describe('nightjar ui Session page', () => {
 			'<details class="tx-thinking" data-key="thinking-passage-1"><summary>Thinking <small>1 line</small></summary><div class="tx-prose" dir="auto">Which spec?</div></details>'
 		);
 		expect(words).toContain(
-			'<div class="tx-prose" dir="auto">Reading &#60;the&#62; spec\nand the module.</div>'
+			'<div class="tx-prose md" dir="auto"><p>Reading <code>the</code> spec and the module.</p></div>'
 		);
-		// a result whole, not cut to 2,000 characters
-		expect(detailOf(page, 1)).toContain(`<pre>${long}</pre>`);
+		// a result whole, not cut to 2,000 characters (a Read's result is code, so its pre is a tx-code)
+		expect(detailOf(page, 1)).toContain(`<pre class="tx-code">${long}</pre>`);
 		// a command as a terminal log, and that it failed
 		expect(detailOf(page, 2)).toContain('<pre class="tx-term">$ npm run build</pre>');
-		expect(detailOf(page, 2)).toContain('<pre class="tx-term">tsc: 1 error</pre>');
+		// the failed call's line that looks like an error is marked
+		expect(detailOf(page, 2)).toContain(
+			'<pre class="tx-term"><span class="tx-err" title="looks like an error"><i class="tx-fail" aria-hidden="true"></i><span class="sr">looks like an error: </span>tsc: 1 error</span></pre>'
+		);
 		expect(detailOf(page, 2)).toContain('failed</span> · 2.4s</p>');
 		// a subagent's prompt and its answer
 		expect(detailOf(page, 3)).toContain(
-			'<h3>Prompt</h3><div class="tx-prose" dir="auto">Where is &#60;the&#62; ledger?</div><h3>Answer</h3><div class="tx-prose" dir="auto">In src/ledger.ts</div>'
+			'<h3>Prompt</h3><div class="tx-prose md" dir="auto"><p>Where is <code>the</code> ledger?</p></div><h3>Answer</h3><div class="tx-prose md" dir="auto"><p>In src/ledger.ts</p></div>'
 		);
 	});
 
@@ -4908,10 +4911,10 @@ describe('nightjar ui Session page', () => {
 		expect(edit).toContain('<p class="meta">src/x.ts</p><h3>Change</h3>');
 		expect(edit).toContain(
 			'<pre class="tx-diff">' +
-				'<span class="tx-remove">- const a = &#60;1&#62;;</span>' +
-				'<span class="tx-remove">- const t = &#34;old&#34;;</span>' +
-				'<span class="tx-add">+ const a = &#60;2&#62;;</span>' +
-				'<span class="tx-add">+ const t = &#34;[secret hidden: a GitHub token]&#34;;</span></pre>'
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">1</span>&#62;;</span>' +
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;old&#34;</span>;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">2</span>&#62;;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;[secret hidden: a GitHub token]&#34;</span>;</span></pre>'
 		);
 		expect(edit).toContain('<h3>Result</h3><pre>ok</pre>');
 		// the diff stands for the input, which the pane no longer prints
@@ -4932,6 +4935,50 @@ describe('nightjar ui Session page', () => {
 		const style = page.split('<style>')[1]?.split('</style>')[0] ?? '';
 		expect(style).toContain('.tx-diff .tx-add {');
 		expect(style).toContain('.tx-diff .tx-remove {');
+		// only a diff line is a padded block; the token spans inside it stay inline
+		expect(style).toContain('.tx-diff > span {');
+		expect(style).not.toMatch(/\.tx-diff span\s*\{/);
+	});
+
+	it('highlights the code of each MultiEdit diff and of a Write, still escaped, one line at a time', async () => {
+		const call = (id: string, name: string, input: object) =>
+			assistant({ type: 'tool_use', id, name, input });
+		const answer = (id: string) => ({
+			type: 'user',
+			message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }
+		});
+		transcript('sess-1', [
+			call('a', 'MultiEdit', {
+				file_path: 'src/y.ts',
+				edits: [
+					{ old_string: 'const a = <1>;', new_string: 'const a = <2>;' },
+					{ old_string: 'const t = "old";', new_string: 'const t = "new";' }
+				]
+			}),
+			answer('a'),
+			// a string left open at the end of a line must not run into the next line
+			call('b', 'Write', { file_path: 'src/z.ts', content: 'const s = "open\nreturn 3;\n' }),
+			answer('b')
+		]);
+		await open();
+		const page = (await get('/sessions/sess-1')).text;
+		const multi = detailOf(page, 1);
+		expect(multi).toContain(
+			'<h3>Edit 1 of 2</h3><pre class="tx-diff">' +
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">1</span>&#62;;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> a = &#60;<span class="tk-number">2</span>&#62;;</span></pre>'
+		);
+		expect(multi).toContain(
+			'<h3>Edit 2 of 2</h3><pre class="tx-diff">' +
+				'<span class="tx-remove">- <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;old&#34;</span>;</span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> t = <span class="tk-string">&#34;new&#34;</span>;</span></pre>'
+		);
+		const written = detailOf(page, 2);
+		expect(written).toContain(
+			'<pre class="tx-diff">' +
+				'<span class="tx-add">+ <span class="tk-keyword">const</span> s = <span class="tk-string">&#34;open</span></span>' +
+				'<span class="tx-add">+ <span class="tk-keyword">return</span> <span class="tk-number">3</span>;</span></pre>'
+		);
 	});
 
 	describe('a copy in Claude Code', () => {
@@ -6558,6 +6605,45 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 		expect(found.logbook).toContain('<span class="label">Building now</span>');
 	});
 
+	const CODE_TOKENS = ['code-keyword', 'code-string', 'code-number', 'code-comment'];
+
+	it('tells code tokens apart by ink strength, weight and italic: each is a grey token in both schemes, with no new hue', () => {
+		const { found } = pages();
+		const style = styleOf(found.logbook);
+		for (const scheme of ['light', 'dark']) {
+			const line = style.split('\n').find((l) => l.startsWith(`:root { color-scheme: ${scheme};`));
+			for (const name of CODE_TOKENS) {
+				const hex = new RegExp(`--${name}: #([0-9a-f]{6});`, 'i').exec(line ?? '')?.[1];
+				expect(hex, `${name} in ${scheme}`).toBeDefined();
+				// a grey of the page's warm ramp: its channels sit within a few steps of each other
+				const channels = [0, 2, 4].map((i) => parseInt((hex ?? '').slice(i, i + 2), 16));
+				expect(
+					Math.max(...channels) - Math.min(...channels),
+					`${name} in ${scheme}`
+				).toBeLessThanOrEqual(8);
+			}
+		}
+		// each kind looks different, and takes its colour only from its token
+		const looks = ['keyword', 'string', 'number', 'comment'].map((kind) =>
+			rule(style, `.tk-${kind}`)
+		);
+		looks.forEach((look, i) => {
+			expect(look).toContain(`var(--${CODE_TOKENS[i]})`);
+			expect(look).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+		});
+		expect(new Set(looks).size).toBe(4);
+	});
+
+	it('marks a line that looks like an error with the fault mark and the fault token, and adds no hue', () => {
+		const { found } = pages();
+		const style = styleOf(found.logbook);
+		expect(rule(style, '.tx-err')).toContain('var(--fault)');
+		for (const selector of ['.tx-err', '.tx-jump', '.tx-fail'])
+			expect(rule(style, selector), selector).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+		// the mark is the one the Tool call line's failed tag draws
+		expect(rule(style, '.tx-fail')).toContain('var(--fault)');
+	});
+
 	it('meets WCAG AA contrast for text and marks in the light and the dark scheme', () => {
 		const { found } = pages();
 		const style = styleOf(found.logbook);
@@ -6586,6 +6672,28 @@ describe("nightjar ui Session and Logbook pages in the Board's stylesheet", () =
 				expect(ratio(t[ink], t.bg), ink).toBeGreaterThanOrEqual(4.5);
 			for (const ink of ['ink', 'muted'])
 				expect(ratio(t[ink], t['surface-2']), ink).toBeGreaterThanOrEqual(4.5);
+			// the diff's added and removed lines are the accent (20%) and the fault (16%) over the page or the pane
+			const over = (tint = '', pct = 0, base = '') =>
+				'#' +
+				[1, 3, 5]
+					.map((i) => {
+						const a = parseInt(tint.slice(i, i + 2), 16);
+						const b = parseInt(base.slice(i, i + 2), 16);
+						return Math.round(a * pct + b * (1 - pct))
+							.toString(16)
+							.padStart(2, '0');
+					})
+					.join('');
+			const diffs = ['bg', 'surface-2'].flatMap((base) => [
+				over(t.accent, 0.2, t[base]),
+				over(t.fault, 0.16, t[base])
+			]);
+			for (const code of CODE_TOKENS) {
+				for (const ground of diffs)
+					expect(ratio(t[code], ground), `${code} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+				expect(ratio(t[code], t.bg), code).toBeGreaterThanOrEqual(4.5);
+				expect(ratio(t[code], t['surface-2']), code).toBeGreaterThanOrEqual(4.5);
+			}
 			for (const mark of ['gray', 'blue', 'ask'])
 				expect(ratio(t[mark], t.bg), mark).toBeGreaterThanOrEqual(3);
 			expect(ratio(t['on-fill'], t.ask), 'the hand-over mark').toBeGreaterThanOrEqual(3);
