@@ -61,15 +61,31 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 	}
 };
 
-// Every Cause, in the order of `WORDS`.
-export const CAUSES = Object.keys(WORDS) as [Cause, ...Cause[]];
+// Every Cause, in the order of `WORDS`: a person's own moves first, then the machine's, then the one nothing recorded.
+export const CAUSES = [
+	'question',
+	'outOfReach',
+	'review',
+	'check',
+	'pullChecks',
+	'conflict',
+	'changes',
+	'note',
+	'machine',
+	'passing',
+	'stranded',
+	'unknown'
+] as const satisfies readonly Cause[];
+
+// A Cause added to the type and left out of CAUSES does not compile.
+const _everyCauseListed: [Exclude<Cause, (typeof CAUSES)[number]>] extends [never] ? true : never =
+	true;
 
 // A Cause's label and move.
 export const causeWords = (cause: Cause): CauseWords => WORDS[cause];
 
 // Whether a value read from a file is a Cause this code knows.
-export const isCause = (value: unknown): value is Cause =>
-	typeof value === 'string' && (CAUSES as readonly string[]).includes(value);
+export const isCause = (value: unknown): value is Cause => CAUSES.some((cause) => cause === value);
 
 // The Cause a file recorded: unknown when it recorded none, as one written before Causes were, or one this code does not know, as a newer Nightjar's.
 export const causeOf = (value: unknown): Cause => (isCause(value) ? value : 'unknown');
