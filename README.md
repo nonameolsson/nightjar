@@ -16,8 +16,6 @@ Write down what you want, in small Tickets anyone could check, give it the Go be
 4. **You get a draft pull request**: one per Feature, with a commit per Ticket and a review already done.
 5. **You review it**: merge it, or comment and give the Go again to have Nightjar answer.
 
-Everything Nightjar builds carries the **Nightjar mark**, a label you can filter on ([how to filter and rename it](docs/articles/configure.md#mark-the-nightjar-mark)).
-
 ## Platforms and requirements
 
 - macOS, Linux, or WSL2 on Windows. On native Windows every command stops with a message saying so. WSL1 is not supported: Claude Code cannot sandbox there, so Nightjar refuses to build.

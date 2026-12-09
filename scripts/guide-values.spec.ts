@@ -87,7 +87,6 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['going-further.md', 'SURVEY_USD', `one folder. Costs at most $${String(SURVEY_USD)}.`],
 	['configure.md', 'DEFAULT_SIGNAL_NAMES', `The defaults are ${allLabels}.`],
 	['configure.md', 'DEFAULT_MARK', `\`${DEFAULT_MARK}\` unless you rename it`],
-	['first-feature.md', 'DEFAULT_MARK', `(\`${DEFAULT_MARK}\`, or the \`mark\` key's name)`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.go', `| ${label('go')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.ready', `| ${label('ready')} |`],
 	['words.md', 'DEFAULT_SIGNAL_NAMES.working', `| ${label('working')} |`],
