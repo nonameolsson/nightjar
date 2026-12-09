@@ -392,6 +392,23 @@ describe('nightjar retro', () => {
 		]);
 	});
 
+	it('warns, naming each ref, when the answer leaves a listed ref without a label', async () => {
+		const { run, said } = retro([entry()], nothing);
+		await run();
+		expect(said).toContain(
+			'the Session gave no category to F1, so the record keeps it unlabelled and the "Did the last Retro help?" counts leave it out'
+		);
+	});
+
+	it('says nothing of labels when every listed ref has one', async () => {
+		const { run, said } = retro([entry()], {
+			...nothing,
+			findings: { ...noFindings, evidence: [{ ref: 'F1', category: 'none' }] }
+		});
+		await run();
+		expect(said.some((line) => line.includes('gave no category'))).toBe(false);
+	});
+
 	it("puts the For Nightjar text in the Feature file's body, under its own heading", async () => {
 		const forNightjar = 'The skill never asks for a criterion on errors (F1).';
 		const { run } = retro([entry()], {
@@ -491,7 +508,10 @@ describe('nightjar retro', () => {
 		expect(text).toBe(FILE_WITH_MARKER);
 	});
 	it('writes no Feature file when the Session proposes nothing, only its record with the summary', async () => {
-		const { run, said, spend } = retro([entry()], nothing);
+		const { run, said, spend } = retro([entry()], {
+			...nothing,
+			findings: { ...noFindings, evidence: [{ ref: 'F1', category: 'none' }] }
+		});
 		expect(await run()).toBe(0);
 		expect(said).toEqual([
 			expect.stringMatching(/^reading 1 failed/),
