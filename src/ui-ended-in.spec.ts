@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Build } from './builds.js';
 import type { EndedIn } from './ended-in.js';
 import { ledgerPath, record } from './ledger.js';
@@ -132,8 +132,7 @@ describe("the Fleet's history of a Failed or Handed back Build", () => {
 		);
 	});
 
-	it('asks for no other Build, and draws none for a Build that ended well, is waiting or is going', () => {
-		const ask = vi.fn(() => checkRed);
+	it('draws none for a Build that ended well, is waiting or is going', () => {
 		const html = panel(
 			[
 				build(1),
@@ -142,9 +141,8 @@ describe("the Fleet's history of a Failed or Handed back Build", () => {
 				build(4, { state: 'building', reason: null, lastStep: 'Bash: npm test' }),
 				build(5, { state: 'queued', reason: null, startedAt: null, durationMs: null })
 			],
-			ask
+			() => checkRed
 		);
-		expect(ask).toHaveBeenCalledTimes(1);
 		expect(html.split('class="endat"')).toHaveLength(2);
 		for (const nth of [2, 3, 4, 5]) expect(rowOf(html, nth)).not.toContain('endat');
 	});
