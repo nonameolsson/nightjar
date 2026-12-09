@@ -137,6 +137,56 @@ describe('a Ticket that needed a Quick round', () => {
 		]);
 	});
 
+	it('keeps a Proof round, its fix rounds and the Proof run in the Ticket, and counts the Proof round once on the map', () => {
+		const proved = book(
+			decision({ kind: 'ticketStarted', ticket: '1' }),
+			session(),
+			decision({
+				kind: 'proof',
+				base: 'abc',
+				proven: 0,
+				notProven: 1,
+				notRun: 0,
+				files: [{ file: 'src/a.spec.ts', verdict: 'not proven' }],
+				ticket: '1'
+			}),
+			session({ kind: 'proof', outcome: 'proof round', costUsd: 0.5 }),
+			session({ kind: 'proof', outcome: 'round 1', costUsd: 0.5 }),
+			decision({
+				kind: 'proof',
+				base: 'abc',
+				proven: 1,
+				notProven: 0,
+				notRun: 0,
+				files: [{ file: 'src/a.spec.ts', verdict: 'proven' }],
+				ticket: '1'
+			}),
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
+		);
+		expect(shape(proved)).toEqual([
+			{ name: 'Ticket #1', state: 'done', said: 'built', visits: 1, items: 7 }
+		]);
+		const card = runCard(partsOf(proved, null), () => html``);
+		expect(card).toContain('1 Proof round');
+		expect(card).not.toContain('2 Proof rounds');
+	});
+
+	it('shows a running Proof round in its Ticket', () => {
+		const live: Building = {
+			kind: 'building',
+			feature: '9',
+			ticket: '1',
+			step: 'proof',
+			round: null,
+			rounds: null,
+			session: 's',
+			startedAt: at()
+		};
+		expect(shape(book(decision({ kind: 'ticketStarted', ticket: '1' })), live)).toEqual([
+			{ name: 'Ticket #1', state: 'live', said: 'building now', visits: 1, items: 1 }
+		]);
+	});
+
 	it('names the part of a running Step by the Step, with its earlier rounds that wait for its verdict', () => {
 		const live: Building = {
 			kind: 'building',

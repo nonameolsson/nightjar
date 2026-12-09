@@ -26,6 +26,11 @@ describe('runCheck', () => {
 		expect(await runCheck('true', dir, env)).toEqual({ ok: true, tail: '' });
 	});
 
+	it("keeps a green run's output as its report when asked, as a Proof run's command is", async () => {
+		const got = await runCheck('echo 3 passed', dir, env, { gate: {}, green: true });
+		expect(got).toEqual({ ok: true, tail: 'The output:\n3 passed' });
+	});
+
 	it('runs the command through the shell in the worktree, and fails on a non-zero exit', async () => {
 		const got = await runCheck('pwd && echo broken >&2 && exit 3', dir, env);
 		expect(got.ok).toBe(false);

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { baseRuns, type BaseRun } from './base-run.js';
+import { baseTurns } from './base-turns.js';
 
 let dir: string;
 beforeEach(() => {
@@ -81,6 +82,38 @@ describe('the Base run store', () => {
 		two.release();
 		await second;
 		expect(two.started()).toBe(1);
+	});
+
+	it('takes no turn for a base commit already recorded', async () => {
+		let taken = 0;
+		const store = baseRuns(undefined, {
+			take: (use) => {
+				taken += 1;
+				return use();
+			}
+		});
+		await store.of('abc', () => Promise.resolve(RED));
+		await store.of('abc', () => Promise.reject(new Error('must not run')));
+		expect(taken).toBe(1);
+	});
+
+	it('waits for a use of the base worktree that is not a Base run, and gives it on after one that throws', async () => {
+		const turns = baseTurns();
+		const store = baseRuns(undefined, turns);
+		const other = held(RED);
+		const two = held({ base: 'def', outcome: 'green' });
+		const using = turns.take(other.run);
+		const second = store.of('def', two.run);
+		await Promise.resolve();
+		expect(two.started()).toBe(0);
+		other.release();
+		await using;
+		two.release();
+		expect(await second).toEqual({ run: { base: 'def', outcome: 'green' }, shared: false });
+
+		const failing = store.of('ghi', () => Promise.reject(new Error('boom')));
+		await expect(failing).rejects.toThrow('boom');
+		expect(await store.of('jkl', () => Promise.resolve(RED))).toEqual({ run: RED, shared: false });
 	});
 
 	it('tells each observer every entry as it is recorded, once, until it stops observing', async () => {

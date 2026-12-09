@@ -531,6 +531,10 @@ const Gate = z
 			description:
 				'A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report'
 		}),
+		loadFailure: linePattern(true).optional().meta({
+			description:
+				'A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest\'s "x.spec.ts [ x.spec.ts ]" matches.'
+		}),
 		stages: z
 			.strictObject({
 				red: linePattern(true).meta({
@@ -560,6 +564,44 @@ const Gate = z
 		description:
 			'What the report on a red check holds, so that the fix rounds and the pull request name every failing test and not only the end of the output'
 	});
+
+// Where a `tests` entry's command takes the test files to run.
+export const PROOF_FILES = '{files}';
+
+// A glob of the repo's files, from its root.
+const repoGlob = (what: string) =>
+	z
+		.string()
+		.regex(/\S/, `a ${what} glob is empty`)
+		.refine((g) => !isAbsolute(g) && !g.split(/[\\/]/).includes('..'), {
+			error: `a ${what} glob must lie inside the repo`
+		});
+
+// One runner's test files and the command that runs some of them (src/proof.ts).
+const TestsEntry = z
+	.strictObject({
+		files: z
+			.array(repoGlob('test file'), { error: missingOr('list the globs of the test files') })
+			.min(1, 'list at least one glob of test files')
+			.meta({
+				description:
+					'Globs of the test files this entry runs, from the repo root, such as "src/**/*.spec.ts"'
+			}),
+		run: z
+			.string({ error: missingOr('name the command that runs the test files') })
+			.regex(/\S/, 'name the command that runs the test files')
+			.refine((command) => command.includes(PROOF_FILES), {
+				error: `needs ${PROOF_FILES}, where the test files to run go`
+			})
+			.meta({
+				description: `The shell command that runs some of these test files, with ${PROOF_FILES} where they go: each file quoted for the shell and relative to the worktree's root, such as "npx vitest run ${PROOF_FILES}". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate.`
+			}),
+		support: z.array(repoGlob('support file')).optional().meta({
+			description:
+				'Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.'
+		})
+	})
+	.meta({ description: 'One runner: its test files and the command that runs them' });
 
 export const ConfigSchema = z
 	.strictObject({
@@ -601,6 +643,10 @@ export const ConfigSchema = z
 				description: `A fast, static shell command, such as a typecheck or lint, that runs outside the sandbox after each Session, before the check. When it fails, Nightjar resumes the Session in a Quick round with its output and skips the check that time; after limits.quickRounds Quick rounds (${String(QUICK_ROUNDS)} when left out) the check runs anyway. Left out, the check runs alone.`
 			}),
 		gate: Gate.optional(),
+		tests: z.array(TestsEntry).optional().meta({
+			description:
+				"The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run."
+		}),
 		allowedCommands: z
 			.array(z.string().regex(/\S/, 'an allowed command is empty'), {
 				error: missingOr('list the commands the agent may run')
@@ -977,6 +1023,9 @@ export type Config = Omit<z.infer<typeof ConfigSchema>, '$schema' | 'nightjar'> 
 };
 
 export type SourceConfig = NonNullable<Config['sources']>[string];
+
+// One `tests` entry: a runner's test files, its command and its support files.
+export type TestsConfig = NonNullable<Config['tests']>[number];
 
 export function configJsonSchema(): object {
 	return z.toJSONSchema(ConfigSchema, { io: 'input' });

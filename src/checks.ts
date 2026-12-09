@@ -1,6 +1,6 @@
 // `doctor` and `init` run their checks and list each failure; a build stops at the first. Each failure says how to fix it.
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { makeAdapters, type Adapters } from './adapters.js';
 import {
 	accountLine,
@@ -435,6 +435,42 @@ export const installsCheck = check({
 	}
 });
 
+// a warning only: a `tests` glob that matches no file turns Proof off for its entry without a word, but the build still runs
+export const testsCheck = check({
+	name: 'tests',
+	needs: ['loaded', 'root'],
+	unmet: null,
+	run: async ({ loaded, root }, o) => {
+		const entries = loaded.config.tests ?? [];
+		if (entries.length === 0) return {};
+		const listed = await run(
+			'git',
+			['ls-files', '--cached', '--others', '--exclude-standard'],
+			root,
+			o.env
+		);
+		if (!listed.ok) return {};
+		const present = listed.out.split('\n').filter((file) => file !== '');
+		const lines: Line[] = [];
+		entries.forEach((entry, index) => {
+			for (const key of ['files', 'support'] as const) {
+				const globs = entry[key] ?? [];
+				const missing = globs.filter(
+					(glob) => !present.some((file) => posix.matchesGlob(file, glob))
+				);
+				if (missing.length === 0) continue;
+				lines.push({
+					name: 'tests',
+					status: 'warn',
+					detail: `tests entry ${String(index + 1)} (run "${entry.run}"): ${key} ${missing.map((glob) => `"${glob}"`).join(', ')} match${missing.length === 1 ? 'es' : ''} no file in the checkout, so Proof may never run its tests.`,
+					summary: null
+				});
+			}
+		});
+		return { lines };
+	}
+});
+
 // a warning only: a Ticket left carrying working, while its Feature does not, blocks nothing, and the next claim of the Feature clears it. Looks at the person's Features that carry the Go or wait on a person; a Feature being built carries working itself.
 export const leftWorkingCheck = check({
 	name: 'working Signal',
@@ -675,6 +711,7 @@ export const CHECKS: readonly Check<Found, CheckOptions>[] = [
 	publishCheck,
 	captureCheck,
 	installsCheck,
+	testsCheck,
 	leftWorkingCheck,
 	claudeCheck,
 	signingCheck,

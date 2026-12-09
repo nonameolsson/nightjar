@@ -7,7 +7,7 @@ import type { Env } from './git.js';
 
 export interface CheckResult {
 	readonly ok: boolean;
-	// what a fix round gets on a red check (src/gate.ts): the output cut from the middle, and with a gate the failing tests and their error blocks; empty when green
+	// what a fix round gets on a red check (src/gate.ts): the output cut from the middle, and with a gate the failing tests and their error blocks; empty when green, but for a run asked to keep a green one's (`green`)
 	readonly tail: string;
 	// what a person reads of a red check on the draft: the red stages, the failing tests, their files and the end of the output; the report stands in where there is none
 	readonly excerpt?: string;
@@ -36,6 +36,8 @@ export interface CheckOptions {
 	readonly gate?: Gate;
 	// where to write the whole output when the check is red, relative to `cwd`; a green check removes what a red one left
 	readonly save?: string;
+	// a green run's report too, the output cut from the middle as a red one's is: a Proof run's, whose green command a Proof round is handed
+	readonly green?: true;
 }
 
 // A stage log is read from inside the worktree only; real paths, so a symlink cannot point out of it.
@@ -90,7 +92,8 @@ export function runCheck(
 			const ok = code === 0;
 			const saved = o.save !== undefined && saveOutput(cwd, o.save, ok ? null : output);
 			if (ok) {
-				done({ ok: true, tail: '' });
+				const tail = o.green === true ? gateReport(output, o.gate, readIn(cwd)).report : '';
+				done({ ok: true, tail });
 				return;
 			}
 			const red = gateReport(output, o.gate, readIn(cwd), saved ? o.save : undefined);

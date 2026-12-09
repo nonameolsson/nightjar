@@ -223,6 +223,26 @@ _Avoid_: known failures, pre-existing failures, main failures, red base (as a no
 The one Feature per repo that tells a person the base is red: made by Nightjar through the Tracker's `createFeature`, with no Go and no Signal, carrying the hidden marker `<!-- nightjar:base-red -->`, found again by that marker and rewritten as the base commit or the failing tests change. Its body names the base commit, the Base failures and what the Code host's checks say of that commit. It is closed when a Base run on the base branch's head is green, unless it carries the Go (a person's Feature then).
 _Avoid_: alert, base-red issue, base report
 
+**Proof run**:
+The test files a Ticket added or changed, run on the base commit its branch holds once its check is green, outside the sandbox, in the base worktree the Base run uses, with the Feature's support files copied in. Each file comes out proven, not proven or not run, and the draft's Proof section shows beside it the acceptance criterion the Ticket's Session says it shows, when it named one that is the Ticket's (kept as a `Factory-Test` trailer on the Ticket's commit). It needs `tests` in `factory.json`, and is advisory: it changes no Signal, verdict or Publish.
+_Avoid_: baseline test, mutation test, test validation
+
+**Proof round**:
+The Ticket's Session resumed once, after a Proof run that left a test file not proven, with those files and the Proof run's output: it makes each file fail on the base, or says why it cannot. A round that changed files gets the quick command, the check and its fix rounds, then the Proof run once more. A Ticket gets at most one; it counts toward the Ticket's money cap, not its fix rounds, and none starts when the cap or the day's limit leaves no room. A round that gives up or leaves the check red is undone, and the Ticket commits its work from before it.
+_Avoid_: test round, proof fix
+
+**Proven**:
+A test file whose command fails on the base with a failing test named in the file: it shows what the Feature changed.
+_Avoid_: verified, validated
+
+**Not proven**:
+A test file whose command passes on the base: it passes without the Feature's change, so it shows nothing of it. One still not proven after the Proof round keeps the reason the Session gave.
+_Avoid_: weak test, useless test
+
+**Not run**:
+A test file the Proof run could not judge: its command failed on the base with no failing test named in it (it did not load, the runner crashed), could not run, or `setup` failed there. A file whose command ran it with other files and failed naming nothing in it is first run again alone, and is not run only when that run fails with no failing test named in it too; passing alone, it is not proven. It is never counted as proof.
+_Avoid_: skipped, errored
+
 **Pull checks**:
 The checks the Code host runs on a draft pull request's head commit, in its own environment, apart from the repo's check. They can fail where the repo's check passed.
 _Avoid_: CI, pipeline, status, build

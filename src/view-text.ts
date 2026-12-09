@@ -20,6 +20,7 @@ export const elapsed = (ms: number) => {
 
 const STEP_TEXT: Readonly<Record<string, string>> = {
 	quick: 'Quick round',
+	proof: 'Proof round',
 	rerun: 'Check re-run',
 	pullChecks: 'Pull-check fix',
 	conflicts: 'Conflict fix',
@@ -28,7 +29,7 @@ const STEP_TEXT: Readonly<Record<string, string>> = {
 	preflight: 'Preflight'
 };
 
-// How a view names a build's step: the step as it is, but for a Quick round, a Pull-check fix round, a Conflict fix, a Feedback round and a Review round.
+// How a view names a build's step: the step as it is, but for a Quick round, a Proof round, a Pull-check fix round, a Conflict fix, a Feedback round and a Review round.
 export const stepText = (step: string) => STEP_TEXT[step] ?? step;
 
 // How a view names the kind of work a ledger line records.
@@ -37,6 +38,7 @@ export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	build: 'build',
 	quick: 'Quick round',
 	fix: 'fix round',
+	proof: 'Proof round',
 	judge: 'judge of the Takes',
 	step: 'Step round',
 	review: 'Review',

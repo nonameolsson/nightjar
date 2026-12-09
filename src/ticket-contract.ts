@@ -139,6 +139,18 @@ export function acceptanceCriteria(body: string): string | null {
 	return under === null ? null : found.join('\n').trim();
 }
 
+// The checklist items under a body's "Acceptance criteria" heading (as `acceptanceCriteria` reads it), each as its text without the checkbox; none for a body without the heading. A nested item counts too.
+export function criteriaOf(body: string): string[] {
+	const text = acceptanceCriteria(body);
+	if (text === null) return [];
+	let fenced = false;
+	return text.split('\n').flatMap((line) => {
+		if (FENCE.test(line)) fenced = !fenced;
+		if (fenced || !CHECKBOX.test(line)) return [];
+		return [line.replace(/^\s*[-*]\s+\[[ xX]\]\s+/, '').trim()];
+	});
+}
+
 // The names of the Model, Effort and Takes lines that are there with no value, as "Model".
 export function emptySettings(lines: readonly string[]): string[] {
 	return lines.flatMap((line) => {
