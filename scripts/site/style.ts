@@ -22,6 +22,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 code { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 4px; }
 pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
 pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+a code { background: none; }
 .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1400px; margin: 0 auto; }
 .sidebar { position: sticky; top: 0; align-self: start; height: 100vh; height: 100dvh; overflow-y: auto; padding: 24px 16px; border-right: 1px solid var(--line); font-size: 14px; }
 .sidebar ul, .contents ul { list-style: none; margin: 0; padding: 0; }

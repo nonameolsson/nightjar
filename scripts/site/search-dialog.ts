@@ -50,6 +50,10 @@ const DIALOG = `
 			} else if (e.key === 'Enter') {
 				e.preventDefault();
 				if (shown[active]) go(shown[active]);
+			} else if (e.key === 'Escape') {
+				// a search field with text takes the first Escape to clear itself, which leaves the dialog open
+				e.preventDefault();
+				dialog.close();
 			}
 		});
 		list.addEventListener('click', function (e) {
