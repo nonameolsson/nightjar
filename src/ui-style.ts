@@ -1375,6 +1375,33 @@ body:has(#panels[data-view="fleet"]) #cards { display: none; }
 .fleet td:is(.col-draft, .col-checks, .col-release) { white-space: nowrap; }
 .fleet .none { color: var(--muted); }
 .fleet td.col-title .cell { gap: 8px; }
+/* the Fleet's lines: 32px, not 40, on 4px by 8px cells, as the Table's */
+.fleet :is(th, td) { padding: 4px 8px; }
+.fleet thead th { padding-block: 2px; }
+.fleet tbody tr { height: 32px; }
+/* each repo's table gives its columns the same widths, so the shelves line up under one another and the title takes what is left */
+.fleet .shelf > .scroll > table > thead th:nth-child(1) { min-width: 9.5rem; width: 9.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(2) { min-width: 4rem; width: 4rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(3) { width: 100%; }
+.fleet .shelf > .scroll > table > thead th:nth-child(4) { min-width: 6.5rem; width: 6.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(5) { min-width: 8.5rem; width: 8.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(6) { min-width: 8.5rem; width: 8.5rem; }
+.fleet .shelf > .scroll > table > thead th:nth-child(7) { min-width: 4rem; width: 4rem; }
+.fleet tr.fline td.col-title { width: auto; }
+.fleet .shelf h3 { margin: 12px 0 4px; }
+/* a Build's or a Sweep row's Logbook, pull request and compare are plain links, as the Table's: nothing waits to be pressed there */
+.fleet td.col-links .cell { gap: 12px; justify-content: flex-end; }
+.fleet td.col-links a.act { border: 0; border-radius: 0; color: var(--ink); font-size: 12px; gap: 4px; height: 24px; padding: 0; text-decoration: underline 1px color-mix(in oklab, var(--ink) 40%, var(--bg)); text-underline-offset: 3px; }
+.fleet td.col-links a.act:hover { background: none; text-decoration-color: currentColor; }
+.fleet table.builds tbody tr { height: 28px; }
+.fleet table.builds :is(th, td) { padding-block: 2px; }
+.fleet tr.fbuilds > td { padding: 0 8px 8px 38px; }
+/* the filters: the state chips and the selects tighter, as the Table's */
+.fleet .fleetfilters { gap: 0 16px; }
+.fleet .fleetfilters .chips { gap: 4px; margin: 0 0 6px; }
+.fleet .fleetfilters .chips button { padding: 1px 10px; }
+.fleet .fleetcount { margin: 8px 0 6px; }
+.fleet .fleetcount button { padding: 1px 10px; }
 .outsweep { color: var(--ask); font-size: 12px; font-weight: 500; margin-left: 8px; white-space: nowrap; }
 .prk.merged { background: var(--ink); border-color: var(--ink); border-radius: 50%; }
 .prk.closed { background: linear-gradient(135deg, transparent 42%, var(--gray) 42% 58%, transparent 58%); border-radius: 50%; }
@@ -1531,6 +1558,44 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.table tbody td.col-outcome { font-size: 12.5px; grid-area: out; width: auto; }
 	.table tbody td.progress { grid-area: prog; }
 	.table td.progress .cell:empty { display: none; }
+	/* the Fleet stacks each line as a block, not a table that scrolls sideways: the latest Build's state with when it ended and its cost, then the id and title, then the run of marks and the Standing, then the actions; the column heads go, as each line says what it holds */
+	.fleet .scroll table { min-width: 0; }
+	.fleet .scroll > table, .fleet .scroll > table > tbody, .fleet tr.fbuilds > td, .fleet table.builds, .fleet table.builds > tbody { display: block; }
+	.fleet .scroll > table > thead, .fleet table.builds > thead { display: none; }
+	.fleet .scroll > table > tbody > tr:not([hidden]) > td, .fleet table.builds > tbody > tr > td { border: 0; max-width: none; min-width: 0; padding: 0; width: auto; }
+	.fleet :is(.scroll > table > tbody > tr, table.builds > tbody > tr) > td:empty { display: none; }
+	.fleet .scroll > table > tbody > tr:not([hidden]) { align-items: center; border-bottom: 1px solid var(--line); display: grid; gap: 2px 8px; height: auto; padding: 6px 8px; }
+	.fleet tr.fline:not([hidden]) { grid-template-areas: "state state time cost" "id title title title" "run run stand stand" "act act act act"; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+	.fleet tr.fline > td:nth-child(1) { grid-area: state; }
+	.fleet tr.fline > td:nth-child(2) { grid-area: id; }
+	.fleet tr.fline > td.col-title { grid-area: title; }
+	.fleet tr.fline > td.col-title .cell { flex-wrap: wrap; gap: 0 8px; }
+	.fleet tr.fline > td.col-run { grid-area: run; }
+	.fleet tr.fline > td:nth-child(5) { grid-area: stand; justify-self: end; }
+	.fleet tr.fline > td.col-time { grid-area: time; }
+	.fleet tr.fline > td.cost { grid-area: cost; }
+	.fleet tr.fline > td.col-act { background: none; box-shadow: none; grid-area: act; position: static; }
+	.fleet .buildrun { margin-left: -4px; }
+	.fleet .scroll > table > tbody > tr.fbuilds:not([hidden]) { display: block; padding: 0; }
+	.fleet tr.fbuilds > td { padding: 0 0 6px 16px; }
+	.fleet table.builds > tbody > tr { align-items: center; border-top: 1px solid var(--line); display: grid; gap: 2px 8px; grid-template-areas: "kind kind started started" "state base time cost" "out out out out" "links links links links"; grid-template-columns: minmax(0, 1fr) auto auto auto; height: auto; padding: 6px 8px 6px 0; }
+	.fleet table.builds > tbody > tr > td:nth-child(1) { grid-area: kind; }
+	.fleet table.builds > tbody > tr > td:nth-child(2) { grid-area: state; }
+	.fleet table.builds > tbody > tr > td:nth-child(3) { grid-area: base; }
+	.fleet table.builds > tbody > tr > td:nth-child(4) { grid-area: started; justify-self: end; }
+	.fleet table.builds > tbody > tr > td:nth-child(5) { grid-area: time; }
+	.fleet table.builds > tbody > tr > td:nth-child(6) { grid-area: cost; }
+	.fleet table.builds > tbody > tr > td.col-outcome { grid-area: out; }
+	.fleet table.builds > tbody > tr > td.col-links { grid-area: links; }
+	.fleet table.builds > tbody > tr > td.col-links .cell, .sweepgrid tr > td.col-links .cell { justify-content: flex-start; }
+	.sweepgrid tbody tr:not([hidden]) { grid-template-areas: "title title title title" "repo repo repo repo" "state draft checks release" "links links links links"; grid-template-columns: auto auto auto minmax(0, 1fr); }
+	.sweepgrid tbody td.col-repo { grid-area: repo; }
+	.sweepgrid tbody td.col-title { grid-area: title; }
+	.sweepgrid tbody td.col-bstate { grid-area: state; }
+	.sweepgrid tbody td.col-draft { grid-area: draft; }
+	.sweepgrid tbody td.col-checks { grid-area: checks; }
+	.sweepgrid tbody td.col-release { grid-area: release; }
+	.sweepgrid tbody td.col-links { grid-area: links; }
 	/* the Overview's Pull request and Merged rows: where the facts and the pull request do not fit beside the title they start the next line together, from the left, not hanging at the right */
 	.overview :is(#pull, #merged) li > .end { margin-left: 0; }
 	.overview :is(#pull, #merged) li > button.open { flex: 1 1 auto; }
