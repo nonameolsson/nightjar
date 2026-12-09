@@ -1,0 +1,52 @@
+name: site
+
+# Deploys the docs site (docs/articles/, built by scripts/site/) to GitHub Pages on every push to main.
+# Pages must use the source "GitHub Actions" (Settings, Pages); the deploy fails until a person turns it on.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deploy at a time, and a deploy in progress runs to its end
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the pages' last-updated dates are git's
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # npm ci installs the playwright package but no browser
+      - run: npx playwright install --with-deps chromium
+      - run: npm run pictures -- --out site-dist/pictures
+      - run: npm run site
+      - run: npm run site:test
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site-dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

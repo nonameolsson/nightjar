@@ -1,4 +1,4 @@
-// The docs site's one stylesheet, inlined in every page. Its colours are the two `:root` token blocks of `nightjar ui`'s stylesheet (src/ui-style.ts), taken from it as they stand, so the site and the page share every colour in both schemes; no colour literal appears outside them. The system sans, tabular figures in tables, one Hairline for every rule, a 6px radius, and the mono for code only.
+// The docs site's one stylesheet, inlined in every page. Its colours are the two `:root` token blocks of `nightjar ui`'s stylesheet (src/ui-style.ts), taken from it as they stand, so the site and the page share every colour in both schemes; no colour literal appears outside them. A link is the accent in the light scheme and the blue ink in the dark one, where the accent on the page's background falls short of WCAG AA for running text. The system sans, tabular figures in tables, one Hairline for every rule, a 6px radius, and the mono for code only.
 import { STYLE } from '../../src/ui-style.js';
 
 // A `:root` block of `nightjar ui`'s stylesheet, whole: the light scheme's or the dark one's.
@@ -21,12 +21,15 @@ ${LIGHT}
 @media (prefers-color-scheme: dark) {
 ${DARK}
 }
-:root { --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --radius: 6px; }
+:root { --accent-bg: color-mix(in oklab, var(--accent) 20%, transparent); --radius: 6px; --link: var(--accent); }
+@media (prefers-color-scheme: dark) {
+:root { --link: var(--blue-ink); }
+}
 * { box-sizing: border-box; }
 html { scroll-padding-top: 16px; }
 body { background-color: var(--bg); color: var(--ink); font: 15px/1.6 var(--sans); margin: 0; }
 ::selection { background: var(--accent-bg); }
-a { color: var(--accent); text-underline-offset: 2px; }
+a { color: var(--link); text-underline-offset: 2px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
 code, pre { font-family: var(--mono); font-size: 0.9em; }
 code { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 4px; }

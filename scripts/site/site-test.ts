@@ -1,0 +1,322 @@
+// The docs site's browser test (`npm run site:test`): serves the built site-dist/ as GitHub Pages would (scripts/site/serve.ts) and drives it in Playwright's Chromium. Run after `npm run pictures -- --out site-dist/pictures` and `npm run site`; CI's `site` job and the deploy run it (.github/workflows/check.yml, site.yml). It needs a browser, so `npm run check` leaves it out, and Playwright loads only when it runs: the specs import the pure parts below.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright';
+import { z } from 'zod';
+import { ARTICLES, INDEX, OUT } from './build.js';
+import { SAMPLE, Samples, shortfalls } from './contrast.js';
+import { plain, readArticle, readIndex, type Block, type Index } from './reader.js';
+import { rank, type SearchEntry } from './search.js';
+import { BASE, serveSite } from './serve.js';
+
+// A page of the site: its folder under site-dist/ ('' for the index), its title, and the Markdown it is built from.
+export interface SitePage {
+	readonly folder: string;
+	readonly title: string;
+	readonly file: string;
+}
+
+// The Articles the index lists, in its order, each with the page the site builds for it.
+export function articlePages(index: Index): SitePage[] {
+	return index.groups.flatMap((g) =>
+		g.articles.map((a) => {
+			const file = posix.normalize(posix.join(ARTICLES, a.href));
+			return { folder: posix.basename(file, '.md'), title: plain(a.title), file };
+		})
+	);
+}
+
+// Every piece of text an Article's blocks hold, as the reader read it: what its page must show with JavaScript off. A picture's words are its alt text, so none.
+export function blockTexts(blocks: readonly Block[]): string[] {
+	return blocks
+		.flatMap((b): string[] => {
+			switch (b.kind) {
+				case 'heading':
+				case 'paragraph':
+					return [plain(b.text)];
+				case 'code':
+					return [b.code];
+				case 'list':
+					return b.items.flatMap((item) => blockTexts(item.blocks));
+				case 'quote':
+					return blockTexts(b.blocks);
+				case 'table':
+					return [...b.head, ...b.rows.flat()].map(plain);
+				case 'image':
+				case 'picture':
+					return [];
+			}
+		})
+		.filter((t) => t.trim() !== '');
+}
+
+// Text as compared: every run of white space one space, as the browser lays it out.
+export const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+// A heading search can land on alone: no other entry has its words.
+export function lonelyHeading(entries: readonly SearchEntry[]): SearchEntry | undefined {
+	return entries.find(
+		(e) =>
+			e.kind === 'heading' &&
+			entries.filter((o) => squash(o.text).toLowerCase() === squash(e.text).toLowerCase())
+				.length === 1
+	);
+}
+
+// Whether a request stays on the site's own origin; a `data:` or `blob:` address is the page's own.
+export function local(url: string, origin: string): boolean {
+	const { protocol, origin: at } = new URL(url);
+	return protocol === 'data:' || protocol === 'blob:' || protocol === 'about:' || at === origin;
+}
+
+const SearchEntries = z.array(
+	z.object({
+		kind: z.enum(['title', 'heading']),
+		text: z.string(),
+		article: z.string(),
+		url: z.string()
+	})
+);
+
+interface Site {
+	readonly origin: string;
+	readonly home: SitePage;
+	readonly articles: readonly SitePage[];
+	// a page's address: `url('run/')`
+	readonly url: (path: string) => string;
+	// a fresh browser context, whose requests off the origin are refused and kept in `left`
+	readonly context: (options?: BrowserContextOptions) => Promise<BrowserContext>;
+	readonly left: string[];
+}
+
+interface Check {
+	readonly name: string;
+	readonly run: (site: Site) => Promise<void>;
+}
+
+async function newPage(site: Site, options?: BrowserContextOptions): Promise<Page> {
+	return (await site.context(options)).newPage();
+}
+
+// Waits until `ready` holds, for up to 5 seconds.
+async function until(ready: () => Promise<boolean>, what: string): Promise<void> {
+	const end = Date.now() + 5_000;
+	while (!(await ready())) {
+		if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+		await new Promise((done) => setTimeout(done, 50));
+	}
+}
+
+const CHECKS: readonly Check[] = [
+	{
+		name: 'the sidebar opens every Article in the index',
+		run: async (site) => {
+			const page = await newPage(site);
+			for (const a of site.articles) {
+				await page.goto(site.url(''));
+				await page.locator('.sidebar').getByRole('link', { name: a.title, exact: true }).click();
+				await page.waitForURL(site.url(`${a.folder}/`));
+				const current = await page.locator('.sidebar a[aria-current="page"]').textContent();
+				assert.equal(current?.trim(), a.title, `${a.file}: the sidebar marks another page`);
+				const title = await page.locator('main.article h1').textContent();
+				assert.ok(title !== null && title.trim() !== '', `${a.file}: the page has no title`);
+			}
+		}
+	},
+	{
+		name: '⌘K opens search, finds a heading, and Enter lands on it',
+		run: async (site) => {
+			const entries = SearchEntries.parse(
+				JSON.parse(readFileSync(join(OUT, 'search.json'), 'utf8'))
+			);
+			const target = lonelyHeading(entries);
+			assert.ok(target !== undefined, 'search.json has no heading of its own words');
+			const at = rank(entries, target.text).findIndex((e) => e.url === target.url);
+			assert.ok(at >= 0 && at < 30, `search ranks ${target.url} out of its 30 results`);
+			const page = await newPage(site);
+			await page.goto(site.url(''));
+			await page.keyboard.press('ControlOrMeta+k');
+			const dialog = page.locator('dialog.search-dialog');
+			await dialog.waitFor({ state: 'visible' });
+			await page.keyboard.type(target.text);
+			const options = dialog.locator('li[role="option"]');
+			await until(async () => (await options.count()) > at, `${String(at + 1)} results`);
+			for (let k = 0; k < at; k++) await page.keyboard.press('ArrowDown');
+			const chosen = dialog.locator('li[aria-selected="true"]');
+			assert.equal(await chosen.locator('span').textContent(), target.text);
+			assert.equal(await chosen.locator('small').textContent(), target.article);
+			await page.keyboard.press('Enter');
+			const landing = new URL(target.url, site.url('')).href;
+			await page.waitForURL(landing);
+			const anchor = decodeURIComponent(new URL(landing).hash.slice(1));
+			const box = await page.locator(`[id="${anchor}"]`).boundingBox();
+			const height = page.viewportSize()?.height ?? 0;
+			assert.ok(
+				box !== null && box.y >= 0 && box.y < height,
+				`the heading #${anchor} is not in view`
+			);
+		}
+	},
+	{
+		name: "a heading's link button points at its anchor",
+		run: async (site) => {
+			const page = await newPage(site);
+			let clicked = false;
+			for (const a of [site.home, ...site.articles]) {
+				await page.goto(site.url(a.folder === '' ? '' : `${a.folder}/`));
+				const headings = page.locator('main.article :is(h2, h3)[id]');
+				const count = await headings.count();
+				for (let k = 0; k < count; k++) {
+					const heading = headings.nth(k);
+					const id = await heading.getAttribute('id');
+					const href = await heading.locator('a.anchor').getAttribute('href');
+					assert.equal(href, `#${id ?? ''}`, `${a.file}: the link of #${id ?? ''}`);
+				}
+				if (!clicked && count > 0) {
+					const heading = headings.first();
+					const id = (await heading.getAttribute('id')) ?? '';
+					await heading.hover();
+					await heading.locator('a.anchor').click();
+					assert.equal(new URL(page.url()).hash, `#${id}`, `${a.file}: clicking #${id}`);
+					clicked = true;
+				}
+			}
+			assert.ok(clicked, 'no page has a heading');
+		}
+	},
+	{
+		name: 'at 390px wide the Contents button opens the list',
+		run: async (site) => {
+			const page = await newPage(site, { viewport: { width: 390, height: 844 } });
+			const [first, second] = site.articles;
+			assert.ok(first !== undefined && second !== undefined, 'the index lists under two Articles');
+			await page.goto(site.url(`${first.folder}/`));
+			assert.equal(await page.locator('.sidebar').isVisible(), false, 'the sidebar shows');
+			const contents = page.locator('details.contents');
+			await contents.locator('summary').click();
+			assert.notEqual(await contents.getAttribute('open'), null, 'Contents did not open');
+			const link = contents.getByRole('link', { name: second.title, exact: true });
+			await link.waitFor({ state: 'visible' });
+			await link.click();
+			await page.waitForURL(site.url(`${second.folder}/`));
+		}
+	},
+	{
+		name: 'an unknown path serves 404.html',
+		run: async (site) => {
+			const page = await newPage(site);
+			const response = await page.goto(site.url('no-such-page/'));
+			assert.ok(response !== null, 'no response');
+			assert.equal(response.status(), 404);
+			assert.equal(await response.text(), readFileSync(join(OUT, '404.html'), 'utf8'));
+			assert.equal(await page.locator('h1').textContent(), 'Page not found');
+		}
+	},
+	{
+		name: "with JavaScript off an Article's full text is there",
+		run: async (site) => {
+			const page = await newPage(site, { javaScriptEnabled: false });
+			for (const a of [site.home, ...site.articles]) {
+				await page.goto(site.url(a.folder === '' ? '' : `${a.folder}/`));
+				const shown = squash((await page.locator('main.article').textContent()) ?? '');
+				const article = readArticle(a.file, readFileSync(a.file, 'utf8'));
+				for (const text of [plain(article.title), ...blockTexts(article.blocks)])
+					assert.ok(
+						shown.includes(squash(text)),
+						`${a.file}: "${squash(text).slice(0, 80)}" is missing`
+					);
+			}
+		}
+	},
+	{
+		name: 'every page passes a contrast check of its text in light and dark',
+		run: async (site) => {
+			const found: string[] = [];
+			for (const scheme of ['light', 'dark'] as const) {
+				const page = await newPage(site, { colorScheme: scheme, reducedMotion: 'reduce' });
+				const paths = [site.home, ...site.articles].map((a) =>
+					a.folder === '' ? '' : `${a.folder}/`
+				);
+				for (const path of [...paths, 'no-such-page/']) {
+					await page.goto(site.url(path));
+					const samples = Samples.parse(await page.evaluate(SAMPLE));
+					found.push(...shortfalls(samples).map((s) => `${scheme} /${path}: ${s}`));
+				}
+				// the search dialog, open with results
+				await page.goto(site.url(''));
+				await page.keyboard.press('ControlOrMeta+k');
+				await page.locator('dialog.search-dialog').waitFor({ state: 'visible' });
+				await page.keyboard.type('run');
+				await page.locator('dialog.search-dialog li[role="option"]').first().waitFor();
+				const samples = Samples.parse(await page.evaluate(SAMPLE));
+				found.push(...shortfalls(samples).map((s) => `${scheme} search: ${s}`));
+			}
+			assert.deepEqual(found, [], `text under WCAG AA:\n${found.join('\n')}`);
+		}
+	},
+	// last, so it sees every request the checks above made
+	{
+		name: 'no request leaves the local origin',
+		run: (site) => {
+			assert.deepEqual(site.left, [], `requests off ${site.origin}:\n${site.left.join('\n')}`);
+			return Promise.resolve();
+		}
+	}
+];
+
+// Runs every check against the built site, and says which failed.
+export async function testSite(): Promise<boolean> {
+	if (!existsSync(join(OUT, 'index.html')))
+		throw new Error(`no site in ${OUT}/: run npm run site first`);
+	const index = readIndex(INDEX, readFileSync(INDEX, 'utf8'));
+	const server = await serveSite(OUT);
+	const { chromium } = await import('playwright');
+	const browser: Browser = await chromium.launch();
+	const contexts: BrowserContext[] = [];
+	const left: string[] = [];
+	const site: Site = {
+		origin: server.origin,
+		home: { folder: '', title: plain(index.article.title), file: INDEX },
+		articles: articlePages(index),
+		url: (path) => `${server.origin}${BASE}${path}`,
+		left,
+		context: async (options) => {
+			const context = await browser.newContext(options);
+			context.setDefaultTimeout(10_000);
+			contexts.push(context);
+			await context.route('**/*', async (route) => {
+				const url = route.request().url();
+				if (local(url, server.origin)) return route.continue();
+				left.push(url);
+				return route.abort('blockedbyclient');
+			});
+			return context;
+		}
+	};
+	let passed = true;
+	try {
+		for (const check of CHECKS) {
+			try {
+				await check.run(site);
+				console.log(`ok    ${check.name}`);
+			} catch (error) {
+				passed = false;
+				console.log(`FAIL  ${check.name}`);
+				console.log(`      ${error instanceof Error ? error.message : String(error)}`);
+			} finally {
+				for (const context of contexts.splice(0)) await context.close();
+			}
+		}
+	} finally {
+		await browser.close();
+		await server.close();
+	}
+	return passed;
+}
+
+if (import.meta.filename === process.argv[1]) {
+	const passed = await testSite();
+	console.log(passed ? 'site:test: every check passed' : 'site:test: a check failed');
+	process.exit(passed ? 0 : 1);
+}

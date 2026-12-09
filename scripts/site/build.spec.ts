@@ -265,6 +265,16 @@ describe('writeSite', () => {
 		expect(readFileSync(join(out, 'run/index.html'), 'utf8')).toBe('run');
 		expect(existsSync(join(out, 'stale'))).toBe(false);
 	});
+
+	it('keeps the pictures shot into it before the build', () => {
+		const out = join(
+			repo({ 'site-dist/pictures/board.png': 'png', 'site-dist/index.html': 'old' }),
+			'site-dist'
+		);
+		writeSite(out, [{ path: 'index.html', html: 'home' }]);
+		expect(readFileSync(join(out, 'pictures/board.png'), 'utf8')).toBe('png');
+		expect(readFileSync(join(out, 'index.html'), 'utf8')).toBe('home');
+	});
 });
 
 describe('docs/articles', () => {

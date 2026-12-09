@@ -68,6 +68,8 @@ export function buildSite(
 			const clash = folders.get(folder);
 			if (clash !== undefined)
 				throw new ArticleError(INDEX, line, `${href} would have the page of ${clash}`);
+			if (folder === PICTURES_DIR)
+				throw new ArticleError(INDEX, line, `${href} would have the pictures' folder`);
 			folders.set(folder, path);
 			entries.set(path, { folder, article: readArticle(path, read(path)) });
 		}
@@ -371,9 +373,14 @@ const blocks = (list: readonly Block[], resolve: Resolve): Html =>
 		html`\n`
 	);
 
-// Writes the pages under `out`, emptied first so a page whose Article is gone goes too.
+// the folder under site-dist/ that `npm run pictures` shoots into before the site is built, which the build keeps
+export const PICTURES_DIR = 'pictures';
+
+// Writes the pages under `out`, emptied first so a page whose Article is gone goes too; the pictures shot into it stay.
 export function writeSite(out: string, pages: readonly Page[]): void {
-	rmSync(out, { recursive: true, force: true });
+	if (existsSync(out))
+		for (const name of readdirSync(out))
+			if (name !== PICTURES_DIR) rmSync(join(out, name), { recursive: true, force: true });
 	for (const p of pages) {
 		const file = join(out, p.path);
 		mkdirSync(join(file, '..'), { recursive: true });

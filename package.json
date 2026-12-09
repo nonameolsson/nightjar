@@ -69,6 +69,7 @@
 		"reference": "tsx scripts/site/reference.ts",
 		"site": "tsx scripts/site/build.ts",
 		"pictures": "tsx scripts/site/pictures.ts",
+		"site:test": "tsx scripts/site/site-test.ts",
 		"self": "npm run build && node dist/cli.js",
 		"leaks": "tsx scripts/leak-check.ts",
 		"pack:check": "tsx scripts/pack-install.ts",

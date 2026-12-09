@@ -28,6 +28,26 @@ jobs:
       # typecheck, lint, prettier, specs, build, leak check, pack check
       - run: npm run check
 
+  # the docs site, built as the deploy builds it (site.yml) and driven in a browser, which npm run check leaves out
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the pages' last-updated dates are git's
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # npm ci installs the playwright package but no browser
+      - run: npx playwright install --with-deps chromium
+      - run: npm run pictures -- --out site-dist/pictures
+      - run: npm run site
+      - run: npm run site:test
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5
