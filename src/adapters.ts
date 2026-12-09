@@ -201,7 +201,7 @@ const TRACKERS: {
 			tracker: new GitHubTracker(named, m.gh, m.config.signals, m.config.trusted, m.config.mark),
 			checked: (person) => `gh as ${person} on ${named}`,
 			fix: ghFix,
-			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals),
+			prepareSignals: () => createSignalLabels(m.gh, named, m.config.signals, m.config.mark),
 			cannotCreate: null,
 			cannotSweep:
 				'GitHub has no item one level above an issue, so a Sweep needs the Azure DevOps Boards Tracker for now.',

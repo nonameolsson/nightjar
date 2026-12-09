@@ -21,7 +21,7 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 3. **Say yes or no to the agent file.** `init` shows a short Nightjar section, on how to file work Nightjar can build, and the file it goes in: your `AGENTS.md`, else your `CLAUDE.md`, else a new `AGENTS.md`. Answer **yes** to add it; **no** leaves the file as it is and the rest of the setup goes on.
 
-4. **Let it check your repo.** `init` writes `factory.json`, adds `.factory/` to `.gitignore` and the section to your agent file, creates the Signal labels on GitHub, then runs your check once. If the check fails now, fix that first: a check that fails on a clean checkout will stop every Ticket.
+4. **Let it check your repo.** `init` writes `factory.json`, adds `.factory/` to `.gitignore` and the section to your agent file, creates the Signal labels and the Nightjar mark's label on GitHub, then runs your check once. If the check fails now, fix that first: a check that fails on a clean checkout will stop every Ticket.
 
 5. **Take the skills, or not.** `init` asks whether to copy the `nightjar-setup`, `nightjar-feature` and `nightjar-diagnose` skills into `.claude/skills`, so your Coding agent can write Features with you. A no copies nothing.
 
@@ -112,10 +112,10 @@ Otherwise, with answers piped in, or to change a guess, it asks for:
 - the **check command**: it offers what the repo names (a `Makefile` or `justfile` target, a `package.json` script run by the package manager its lockfile names, `pyproject.toml`, `Cargo.toml`, `go.mod`, `mise.toml`, `deno.json`, a workflow under `.github/workflows/`, a `*.test.sh`), as a numbered list when there are several, and asks for one when it finds none. It warns about a check that can never fail, such as `true`;
 - the commands the Coding agent may run, which it offers as the check command and the test, lint and build commands it found.
 
-Each question prints a line of help, and `?` prints more. With answers piped in or under `--yes`, before it writes, `init` shows the `factory.json` it will write, the Signal labels it will create and the logins it will check, and asks to go on; on no it writes nothing. Then it writes `factory.json` ([`factory.json`](configure.md)), which you commit, names the optional settings it left out, and:
+Each question prints a line of help, and `?` prints more. With answers piped in or under `--yes`, before it writes, `init` shows the `factory.json` it will write, the Signal labels and the mark's label it will create and the logins it will check, and asks to go on; on no it writes nothing. Then it writes `factory.json` ([`factory.json`](configure.md)), which you commit, names the optional settings it left out, and:
 
-- **on GitHub** creates the Signal labels (`factory-go`, `ready-for-agent`, `agent-working`, `needs-info`, `ready-for-human`, `factory-explore`, or the names `factory.json` gives them), leaving any that exist as they are;
-- **on Azure DevOps** says tags appear on first use, so there is nothing to create;
+- **on GitHub** creates the Signal labels (`factory-go`, `ready-for-agent`, `agent-working`, `needs-info`, `ready-for-human`, `factory-explore`, or the names `factory.json` gives them), and the label of the Nightjar mark (`nightjar`, or the `mark` key's name) with the description "Nightjar: built by Nightjar", leaving any that exist as they are, colour and description too;
+- **on Azure DevOps** says tags appear on first use, so there is nothing to create, for the Signals or the mark;
 - lists every check `doctor` makes, now with that file, so commit signing, Workflows and Sources are checked too;
 - runs the check once on this checkout and says whether it passes: one that fails now will stop every Ticket.
 
@@ -148,6 +148,6 @@ If `factory.json` is already there, `init` checks the machine first, with the lo
 
 ### See it first: `--dry-run`
 
-`nightjar init --dry-run` shows the setup first. It checks the machine, then prints the Tracker and Code host, the check command, the commands the Coding agent may run, the `factory.json` and `.gitignore` line it would write, the Signal labels it would create and the logins it checked. It asks nothing, writes and creates nothing, and does not run your check command. It takes `--yes` and every flag above, and answers as `--yes` would, so what it shows with those flags is what `init --yes` with them does. A value with no default and no flag shows as `<missing>`, is named with the flag to pass, and the rest is still shown; while one the Tracker or Code host needs is missing, their logins are not checked. It exits 0, or 2 when a check fails or a flag's value is refused. At a terminal and without `--yes`, it also shows the `.gitignore` line that run would add.
+`nightjar init --dry-run` shows the setup first. It checks the machine, then prints the Tracker and Code host, the check command, the commands the Coding agent may run, the `factory.json` and `.gitignore` line it would write, the Signal labels and the mark's label it would create and the logins it checked. It asks nothing, writes and creates nothing, and does not run your check command. It takes `--yes` and every flag above, and answers as `--yes` would, so what it shows with those flags is what `init --yes` with them does. A value with no default and no flag shows as `<missing>`, is named with the flag to pass, and the rest is still shown; while one the Tracker or Code host needs is missing, their logins are not checked. It exits 0, or 2 when a check fails or a flag's value is refused. At a terminal and without `--yes`, it also shows the `.gitignore` line that run would add.
 
 Next: [Write a Feature](write-a-feature.md)
