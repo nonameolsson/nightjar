@@ -2604,7 +2604,12 @@ class FeatureRun {
 			return keepFirst(checked.spent, checked.halt);
 		}
 		const again = await this.proofRunOf(ticket, before);
-		if (again !== null) this.noteProof(ticket, again.commit, withReasons(again.results, reasons));
+		// a second run that gave nothing leaves the first run's verdicts standing
+		this.noteProof(
+			ticket,
+			again?.commit ?? first.commit,
+			withReasons(again?.results ?? first.results, reasons)
+		);
 		return { fixed: withRound(checked) };
 	}
 
