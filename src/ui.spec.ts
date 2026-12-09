@@ -29,6 +29,9 @@ import { statusNoteText } from './status-note.js';
 import { readFactory } from './status-reader.js';
 import { logbookPage, logbookSection, renderPanels, sessionPage, startUi, type Ui } from './ui.js';
 import { NO_LINKS } from './ui-links.js';
+import { pullsView, watchPulls } from './ui-pulls.js';
+import { featureMarker } from './build.js';
+import { FakeCodeHost } from './fakes/code-host.js';
 import { TRANSCRIPT_SCRIPT } from './ui-transcript.js';
 import { KEY_SCRIPT } from './ui-map.js';
 import { STYLE } from './ui-style.js';
@@ -6185,6 +6188,74 @@ describe('nightjar ui Logbook page', () => {
 			expect(shown).toContain("Last run's Review and Review rounds: $5.50");
 			// the page writes nothing to the Tracker here, so no button
 			expect(shown).not.toContain('<button');
+		});
+
+		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
+			const conflict = 'The draft conflicts with its base branch';
+			const stale = 'The branch changed after this Review; these may be fixed';
+			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
+			const hostRead = async (head: string, conflicts: boolean) => {
+				const host = new FakeCodeHost();
+				host.commitAt = () => head;
+				await host.push('w', 'factory/261-logbook');
+				const pull = await host.createDraft({
+					title: 'Logbook',
+					head: 'factory/261-logbook',
+					base: 'main',
+					body: `Nightjar built #261.\n\n${featureMarker('261')}`
+				});
+				if (conflicts) host.setConflict(pull, 'yes');
+				note(10, { kind: 'pullOpened', url: pull.url, created: true });
+				const watch = watchPulls({
+					root,
+					codeHost: () => Promise.resolve(host),
+					onLists: () => new Set(['261']),
+					changed: () => {},
+					every: () => () => {},
+					now: () => at
+				});
+				await watch.looking();
+				watch.stop();
+				return pullsView(root, watch.known(), at);
+			};
+			const bannerOver = (code: ReturnType<typeof pullsView>) => {
+				const page = logbookPage(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => alive }),
+					NO_LINKS,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					code
+				);
+				const from = page.search(/<(div|p) class="lb-standing/);
+				return from < 0 ? '' : page.slice(from, page.indexOf('<div class="wf-body">'));
+			};
+			const recorded = {
+				open: [{ axis: 'spec' as const, text: 'It escapes twice.', fix: 'agent' as const }],
+				rounds: { used: 2, limit: 2 },
+				head: 'abc1234'
+			};
+
+			it('says the draft conflicts and its branch moved when the Code host reads it so', async () => {
+				seed();
+				const code = await hostRead('def5678', true);
+				handed(recorded);
+				const shown = bannerOver(code);
+				expect(shown).toContain(conflict);
+				expect(shown).toContain(stale);
+			});
+
+			it('says neither when the Code host reads no conflict and the recorded head', async () => {
+				seed();
+				const code = await hostRead('abc1234', false);
+				handed(recorded);
+				const shown = bannerOver(code);
+				expect(shown).toContain('Review rounds used: 2 of 2');
+				expect(shown).not.toContain(conflict);
+				expect(shown).not.toContain(stale);
+			});
 		});
 	});
 
