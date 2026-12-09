@@ -6,7 +6,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NightjarDraft } from './code-host.js';
 import type { Config } from './config.js';
-import { DEFAULT_SIGNAL_NAMES as DEFAULT_SIGNALS } from './signals.js';
+import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES as DEFAULT_SIGNALS } from './signals.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { recordRepo } from './repo-record.js';
 import { acrossRepos, disagreement, runLedgers, type RepoWork } from './repos.js';
@@ -24,7 +24,8 @@ const HOME: Config = {
 	codeHost: { type: 'azure-devops', organization: 'contoso', project: 'Fabrikam', repo: 'app' },
 	check: 'make check',
 	allowedCommands: [],
-	signals: DEFAULT_SIGNALS
+	signals: DEFAULT_SIGNALS,
+	mark: DEFAULT_MARK
 };
 const other = (change: Partial<Config> = {}): Config => ({
 	...HOME,

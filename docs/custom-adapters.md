@@ -26,6 +26,7 @@ A Tracker module exports `createTracker`, a Code host module exports `createCode
 | `root`        | The repo's root.                                                                              |
 | `options`     | `options` from `factory.json`, or `{}`.                                                       |
 | `signals`     | The name each Signal has on your Tracker (`go`, `ready`, `working`, `needsInfo`, `human`).    |
+| `mark`        | The name of the Nightjar mark, from `factory.json`'s `mark` (`nightjar` when left out).       |
 | `trusted`     | `trusted` from `factory.json`. Left out, your Tracker's own default applies.                 |
 
 The interfaces are `Tracker` and `CodeHost`, exported as types from `@nonameolsson/nightjar` (`dist/tracker.d.ts` and `dist/code-host.d.ts` hold each method's meaning). A minimal Tracker module, to be filled in with calls to your system:
@@ -183,6 +184,16 @@ To let a client of the run state check that the run builds for the person it sho
 		// the signed-in account, as { name, id }: `name` is the one `me` gives, and `id` is your
 		// Tracker's own id for the person as a string, or null when it has none
 		account: todo('account'),
+```
+
+To show the Nightjar mark on each Feature a build takes (the label or tag a person filters on to find what Nightjar built, named by the `mark` context field), give the Tracker one more optional method. A Tracker without it builds as before and never marks. The mark is no Signal: Nightjar never reads it and never takes it off, so there is no method for either.
+
+```js
+		// puts the mark, under the name `mark` gave when the Tracker was built, on the Feature `id`, as a
+		// label, a tag, whatever your Tracker has. Nightjar calls it each time a build takes the Feature,
+		// so adding a mark the item already has is no fault. Throw when the Tracker refuses: Nightjar
+		// writes the refusal to the Feature's Logbook and the build goes on.
+		addMark: todo('addMark'),
 ```
 
 To let an Exploration read the issues its subject refers to (the agent has no network, so Nightjar reads them), give the Tracker one more optional method. A Tracker without it still explores, with no referenced issues in the prompt.
@@ -395,6 +406,17 @@ To show a Workflow's Evidence (its `capture` screenshots) in the draft pull requ
 Nightjar calls it once per build, after the capture and the push of the Feature's branch, before it writes the draft, and only when the capture took a screenshot. A Code host that attaches to the pull request itself has nothing to attach to before the build's first draft opens: it answers `[]`, attaching nothing, and Nightjar calls it again once the draft is open and rewrites the body's Evidence section with the links. A failure leaves the build's outcome as it is: the draft lists each screenshot as taken but not attached, with its `why`. GitHub pushes the images as one commit with no parent, holding only them, to `factory-evidence/<the branch's name after factory/>`, force-pushed on each build, and links each as `https://github.com/<owner>/<repo>/blob/<commit>/<file>?raw=true` (ADR 0025). Keep such a ref out of `factory/`: `nightjarDrafts`, `openPulls` and `nightjar ui` read every branch under it as a Feature's. Azure Repos pushes no ref: it uploads each PNG as an attachment of the branch's open pull request (`POST .../pullRequests/{id}/attachments/{fileName}`, under a name of its own for each upload) and links the `url` the API answers. The contract suite for it opens a draft for each branch it pushes, reads each link back and checks the worktree, so the harness gives `evidence` ([Test the module](#test-the-module)).
 
 `placeIssues(issues, onDiff)`, `reviewText`, `threadText` and `resolvedByLaterReview` are exported from `@nonameolsson/nightjar`, so your Code host sorts, words and resolves the Review as the built-in ones do. Both texts end with the footer, so `feedback` leaves them out; a person's reply in a thread is a line comment like any other, and counts as a person engaging in `nightjarDrafts`. `resolvedByLaterReview` takes a thread's comments, oldest first, each `{ author, body }`: it holds for a Review thread (the signed-in account started it with a comment that ends with the footer) in which no person replied (no later comment is by another login or lacks the footer). A thread a person started is never one, even after Nightjar answered in it, so it is never resolved; nor is a Review thread a person replied in, which stays open until a person resolves it.
+
+To show the Nightjar mark on each draft pull request Nightjar opens (the label a person filters the pull request list on to find Nightjar's work, named by the `mark` context field), give the Code host one more optional method. A Code host without it builds as before and never marks. The mark is no Signal: Nightjar never reads it and never takes it off, and still finds its drafts by their branch prefix, so there is no method for either.
+
+```js
+		// puts the mark, under the name `mark` gave when the Code host was built, on the pull request
+		// `pull`, as a label, a tag, whatever your Code host has. Nightjar calls it each time a build
+		// opens or updates its own draft, never on a dependency bot's pull request or a person's, so
+		// adding a mark the pull request already has is no fault. Throw when the Code host refuses:
+		// Nightjar writes the refusal to the Feature's Logbook and the build goes on.
+		markPull: todo('markPull'),
+```
 
 ## Test the module
 

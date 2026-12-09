@@ -191,6 +191,17 @@ export class FakeCodeHost implements CodeHost {
 		return Promise.resolve();
 	};
 
+	// the ids of the pull requests that carry the Nightjar mark; adding it twice is no fault
+	readonly marked = new Set<number>();
+
+	markPull = (pull: Pull): Promise<void> => {
+		if (!this.pulls.some((p) => p.id === pull.id)) {
+			return Promise.reject(new Error(`the fake Code host has no pull request ${String(pull.id)}`));
+		}
+		this.marked.add(pull.id);
+		return Promise.resolve();
+	};
+
 	// how many times each pull request's conflict state was asked
 	readonly conflictReads = new Map<number, number>();
 

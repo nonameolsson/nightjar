@@ -143,6 +143,8 @@ export interface Tracker {
 	referenced?(id: ItemId, max: number): Promise<ReferencedItem[]>;
 	// optional, so a Tracker module written before it still loads: the open items assigned to `person` that carry the explore Signal and not the working Signal, oldest first, each with when the Tracker made it. Any item will do, a Feature or not. `--watch` runs these as Explorations, and `doctor` lists them; a Tracker without it is said to have no explore support, and `--watch` leaves Explorations on it alone.
 	explorations?(person: string): Promise<WaitingExploration[]>;
+	// optional, so a Tracker module written before it still loads: puts the Nightjar mark on the Feature, under the name factory.json's `mark` gave when the Tracker was built (GLOSSARY.md). Adding it to an item that has it is no fault. The mark is no Signal: Nightjar never reads it and never takes it off, so a Tracker has no method for either. Left out, the Tracker never marks.
+	addMark?(id: ItemId): Promise<void>;
 }
 
 // An item that waits to be explored: it carries the explore Signal.

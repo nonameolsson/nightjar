@@ -236,6 +236,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		on: z.boolean(),
 		pid: z.int().optional()
 	}),
+	// the Tracker refused to put the Nightjar mark on the Feature, or with `on` set to `pull` the Code host refused it on the Feature's draft pull request, `why`; the build went on, and the next touch tries it again. It is no owed write.
+	z.object({ kind: z.literal('markFailed'), why: z.string(), on: z.literal('pull').optional() }),
 	// the Feature's draft pull request: a new one, or the branch's open one with a new body
 	z.object({ kind: z.literal('pullOpened'), url: z.string(), created: z.boolean() }),
 	// the run paused; `until`, as an ISO date, is when it goes on, for a pause on a Rate limit, which the run waits out; with the entry's Session, that Session was cut off by Claude's usage limit and its work kept for it to go on
