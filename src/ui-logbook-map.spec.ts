@@ -668,6 +668,43 @@ describe('the run card', () => {
 			expect(banner.indexOf('</ul>')).toBeLessThan(banner.indexOf('Review rounds used'));
 		});
 
+		describe('the conflict and the stale lines', () => {
+			const shown = (h: HandedReview | null, draft: { conflict?: true; head?: string } | null) =>
+				standingLine(parts, latest('handedBack', reason), null, '', '', '', h, {}, draft);
+			const conflict = 'The draft conflicts with its base branch';
+			const stale = 'The branch changed after this Review; these may be fixed.';
+
+			it('says the draft conflicts, after the rounds and before the choices', () => {
+				const line = shown(handed, { conflict: true, head: 'abc1234' });
+				expect(line).toContain(conflict);
+				expect(line.indexOf('Review rounds used')).toBeLessThan(line.indexOf(conflict));
+				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf('lb-choices'));
+				expect(line).not.toContain(stale);
+			});
+
+			it('says nothing of a conflict when the draft has none, or the Code host cannot tell', () => {
+				expect(shown(handed, { head: 'abc1234' })).not.toContain(conflict);
+				expect(shown(handed, null)).not.toContain(conflict);
+			});
+
+			it('says the branch changed when its head is not the recorded one, after the conflict line', () => {
+				const line = shown(handed, { conflict: true, head: 'def5678' });
+				expect(line).toContain(stale);
+				expect(line.indexOf(conflict)).toBeLessThan(line.indexOf(stale));
+				expect(line.indexOf(stale)).toBeLessThan(line.indexOf('lb-choices'));
+			});
+
+			it('says nothing of a change when the head matches, none is recorded or none is read', () => {
+				expect(shown(handed, { head: 'abc1234' })).not.toContain(stale);
+				expect(shown({ ...handed, head: undefined }, { head: 'def5678' })).not.toContain(stale);
+				expect(shown(handed, {})).not.toContain(stale);
+			});
+
+			it('shows the conflict on a hand-back that recorded no Open issues', () => {
+				expect(shown({}, { conflict: true })).toContain(conflict);
+			});
+		});
+
 		it('escapes what the Review wrote', () => {
 			const hostile: HandedReview = { open: [{ text: '<img src=x onerror=1>', fix: 'agent' }] };
 			const line = standingLine(parts, latest('handedBack', reason), null, '', '', '', hostile);

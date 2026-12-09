@@ -173,6 +173,7 @@ import {
 	stateIcon,
 	standingLine,
 	standingOf as partStandingOf,
+	type DraftRead,
 	type EntriesHtml
 } from './ui-logbook-map.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
@@ -3475,7 +3476,9 @@ export function logbookMain(
 	// the Tracker's lists: its last read names a Feature .factory/ has no title for
 	tracker?: TrackerLists,
 	// the Fleet's actions offered on the Feature's latest Build now: Give the Go is the banner's one button where it is among them; left out, the page writes nothing to the Tracker, and the banner has no button
-	actions?: readonly FleetAction[]
+	actions?: readonly FleetAction[],
+	// the pull requests as the Code host's last read left them: the banner of a Feature handed back for its Review says from it whether the draft conflicts, and whether its branch moved
+	code?: PullsView
 ): Html {
 	const title = titlesOf(view, tracker?.last ?? null).get(book.feature);
 	const sessions = sessionsOfItems(book.items);
@@ -3529,6 +3532,16 @@ export function logbookMain(
 	}
 	const entries: EntriesHtml = (part, key) =>
 		joinHtml(part.map(({ item, at }) => itemHtml(item, `${key}-${String(at)}`)));
+	// the open pull request the Feature's latest Build opened, as the Code host's last read has it
+	const pullUrl = view.latest?.get(book.feature)?.pullUrl;
+	const read = pullUrl == null ? undefined : code?.cache?.open.find((o) => o.url === pullUrl);
+	const draftRead: DraftRead | null =
+		read === undefined
+			? null
+			: {
+					...(read.conflict === true ? { conflict: true as const } : {}),
+					...(read.head === undefined ? {} : { head: read.head })
+				};
 	const standing = standingLine(
 		parts,
 		view.latest?.get(book.feature) ?? null,
@@ -3542,7 +3555,8 @@ export function logbookMain(
 			: {
 					button: actions.includes('giveGo') ? sessionActionsHtml(book.feature, ['giveGo']) : '',
 					result: SESSION_ACTION_RESULT
-				}
+				},
+		draftRead
 	);
 	return joinHtml([
 		head,
@@ -3625,7 +3639,9 @@ export function logbookPage(
 	// another repo the person's run builds in, whose Logbook this is; left out, the Home repo's
 	repo?: string,
 	// the Fleet's actions offered on the Feature's latest Build now (`logbookMain`); left out, the page writes nothing and carries no script to post one
-	actions?: readonly FleetAction[]
+	actions?: readonly FleetAction[],
+	// the Code host's last read (`logbookMain`)
+	code?: PullsView
 ): Html {
 	const events = escape(
 		`/features/${encodeURIComponent(book.feature)}/events${repo === undefined ? '' : `?repo=${encodeURIComponent(repo)}`}`
@@ -3635,7 +3651,7 @@ export function logbookPage(
 	return shell(
 		`nightjar: ${titleOf(book.feature, view, tracker?.last ?? null)}Logbook of ${idText(book.feature)}`,
 		html`Logbook`,
-		logbookMain(book, view, links, summaryOf, tracker, actions),
+		logbookMain(book, view, links, summaryOf, tracker, actions, code),
 		links,
 		{
 			events,
@@ -3882,7 +3898,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			linksFor(o.root, origin),
 			undefined,
 			tracker?.lists(),
-			featureActions(o.root, feature)
+			featureActions(o.root, feature),
+			pullsNow()
 		);
 	// a Feature's Logbook in another repo the run builds in, read from that repo's root
 	const otherLogbookNow = (feature: string, at: string) =>
@@ -4276,7 +4293,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					undefined,
 					tracker?.lists(),
 					undefined,
-					featureActions(o.root, id)
+					featureActions(o.root, id),
+					pullsNow()
 				);
 				res.end(req.method === 'HEAD' ? undefined : page);
 			}

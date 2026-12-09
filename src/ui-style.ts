@@ -937,7 +937,7 @@ header + .meta { margin: 2px 0 0; }
 .lb-open li { overflow-wrap: anywhere; }
 .lb-open b { font-weight: 600; }
 .lb-open small { color: var(--muted); font-size: 12px; }
-.lb-rounds { color: var(--muted); font-size: 12px; margin: 0; }
+.lb-rounds, .lb-note { color: var(--muted); font-size: 12px; margin: 0; }
 /* the choices: each its name and the line that says what it starts; Give the Go is the one button, whose own row (.sactions) sits inline in its item */
 .lb-choices { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 4px 0 0; padding: 0; }
 .lb-choices li { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 8px; }

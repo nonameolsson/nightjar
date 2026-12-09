@@ -675,7 +675,9 @@ export function standingLine(
 	// what the Build recorded when it handed the Feature back for its Review; the banner lists its Open issues under the headline
 	handed: HandedReview | null = null,
 	// the Give the Go button and the place its result shows, of a page that can write; left out, the choice is only words
-	go: GoAction = {}
+	go: GoAction = {},
+	// the draft pull request as the Code host read it live: whether it conflicts with its base, and its head commit; null where the page has no read of it
+	draft: DraftRead | null = null
 ): Html {
 	if (liveText !== null) {
 		return html`<p class="lb-standing lb-is-live">${ring === '' ? stateIcon('live') : ring}<strong>Building now</strong> <span>${liveText}</span></p>`;
@@ -703,7 +705,7 @@ export function standingLine(
 		return html`<p class="lb-standing lb-is-${mark}">${headline}</p>`;
 	const open = handed?.open ?? [];
 	// the banner: the headline, then the Open issues, the Review rounds used and last the choices; a hand-back from before Open issues were recorded has the headline and the choices
-	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${open.length === 0 ? '' : openIssuesHtml(open)}${roundsLine(handed?.rounds)}${choicesHtml(open, handed?.reviewUsd, latest.pullUrl, go)}</div>`;
+	return html`<div class="lb-standing lb-has-open lb-is-${mark}"><p class="lb-head">${headline}</p>${open.length === 0 ? '' : openIssuesHtml(open)}${roundsLine(handed?.rounds)}${conflictLine(draft)}${staleLine(handed?.head, draft)}${choicesHtml(open, handed?.reviewUsd, latest.pullUrl, go)}</div>`;
 }
 
 // What the person can do: each choice with the line that says what it starts. Give the Go is the one button, where the page offers it; the others are a line each, with a link to the draft pull request. The cost is the last run's, a fact and no forecast, and nothing where the hand-back recorded none.
@@ -760,6 +762,24 @@ const roundsLine = (rounds: ReviewRounds | undefined): Html =>
 	rounds === undefined
 		? html``
 		: html`<p class="lb-rounds">Review rounds used: ${rounds.used} of ${rounds.limit}</p>`;
+
+// What the page's live read of the draft pull request tells the banner. `conflict` is set only where the Code host said the draft conflicts with its base; a Code host that cannot tell leaves it out, as it leaves out `head`.
+export interface DraftRead {
+	readonly conflict?: true;
+	readonly head?: string;
+}
+
+// The draft conflicts with its base, so the merge is blocked whatever the Open issues say. Read live, never from the hand-back's record: a conflict changes whenever the base moves.
+const conflictLine = (draft: DraftRead | null): Html =>
+	draft?.conflict === true
+		? html`<p class="lb-note">The draft conflicts with its base branch, so it cannot merge as it is.</p>`
+		: html``;
+
+// The branch moved since the Review the hand-back records: with no head recorded, or none read, nothing is known to have changed.
+const staleLine = (recorded: string | undefined, draft: DraftRead | null): Html =>
+	recorded !== undefined && draft?.head !== undefined && draft.head !== recorded
+		? html`<p class="lb-note">The branch changed after this Review; these may be fixed.</p>`
+		: html``;
 
 // The side card: what the build is (how it started, its branch, the Workflow of its last build, its pull request) and what its Sessions cost, by kind. While the Feature builds (`building`), its running Session has no ledger line yet, so the total is of the Sessions done so far and the running one's cost waits for its end, as the page's heading says.
 export function aboutCard(
