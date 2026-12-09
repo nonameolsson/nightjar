@@ -55,6 +55,8 @@ import {
 	FLEET_SCRIPT,
 	failedInLastDay,
 	fleetPanel,
+	needYouByRepo,
+	repoProblemWords,
 	stampHtml,
 	type FleetLimits,
 	type FleetRepo
@@ -2923,9 +2925,36 @@ type Place = 'views' | 'workflows' | 'none';
 export interface SideCounts {
 	readonly moves: number;
 	readonly failed: number;
+	// the run's repos, in the order the Repos section lists them (`sideRepos`); left out, the run has the one repo and the sidebar no Repos section
+	readonly repos?: readonly SideRepo[];
+}
+
+// One repo of the Repos section: how many of its Features need the person (the health strip's "need you", for this repo), and why the Fleet lists no more than its Queue when it cannot read it, in the Fleet's own words
+export interface SideRepo {
+	readonly name: string;
+	readonly need: number;
+	readonly why: Html | null;
 }
 
 const NO_SIDE_COUNTS: SideCounts = { moves: 0, failed: 0 };
+
+// The repos as the section lists them: the Home repo first, then the others by their need-you count, highest first, then by name
+function sideRepos(repos: readonly FleetRepo[], input: Parameters<typeof needYouByRepo>[0]) {
+	const needs = needYouByRepo(input);
+	const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+	return [...repos]
+		.sort(
+			(a, b) =>
+				Number(b.home) - Number(a.home) ||
+				(needs.get(b.name) ?? 0) - (needs.get(a.name) ?? 0) ||
+				natural(a.name, b.name)
+		)
+		.map((r): SideRepo => ({
+			name: r.name,
+			need: needs.get(r.name) ?? 0,
+			why: repoProblemWords(r)
+		}));
+}
 
 function sideCountsOf(
 	all: Features,
@@ -2933,13 +2962,11 @@ function sideCountsOf(
 	repos: readonly FleetRepo[],
 	fleet: FleetOptions
 ): SideCounts {
+	const input = { repos, now: fleet.now, limits: fleet.limits ?? DEFAULT_FLEET_LIMITS };
 	return {
 		moves: yourMoveCount(all, lists) ?? 0,
-		failed: failedInLastDay({
-			repos,
-			now: fleet.now,
-			limits: fleet.limits ?? DEFAULT_FLEET_LIMITS
-		})
+		failed: failedInLastDay(input),
+		repos: sideRepos(repos, input)
 	};
 }
 
@@ -2978,9 +3005,40 @@ function countSlot(key: SideSlotKey, counts: SideCounts): Html {
 	return html`<span data-count="${key}">${body}</span>`;
 }
 
+// A repo's slot, keyed `repo:` and its name: the need-you count with Waiting on you's amber diamond and words for a screen reader, nothing at zero; a repo the Fleet could not read shows the diamond alone with its reason, on the mark for a pointer and in words for a screen reader. `data-need` is the figure the repo select's option writes in its label, which the page script keeps with the slot.
+const repoKey = (name: string) => `repo:${name}`;
+function repoSlot(repo: SideRepo): Html {
+	const mark = html`<i class="held-mark"></i>`;
+	let body = html``;
+	if (repo.why !== null)
+		body = html`<span class="sr">, ${repo.why}</span><span class="cnt" aria-hidden="true" title="${repo.why}">${mark}</span>`;
+	else if (repo.need > 0)
+		body = html`<span class="sr">, ${repo.need} need you</span><span class="cnt" aria-hidden="true">${mark}${repo.need}</span>`;
+	return html`<span data-count="${escape(repoKey(repo.name))}" data-need="${repo.need}">${body}</span>`;
+}
+
 // The slots of every count, as one part of an event beside the top and the main; each slot is found on the page by its key, so a count joins by getting a slot here and on its entry
 const sideCountsPart = (counts: SideCounts): Html =>
-	joinHtml(SIDE_SLOT_KEYS.map((key) => countSlot(key, counts)));
+	joinHtml([
+		...SIDE_SLOT_KEYS.map((key) => countSlot(key, counts)),
+		// a run with one repo has no Repos section, so no slot for it either
+		...((counts.repos ?? []).length > 1 ? (counts.repos ?? []) : []).map(repoSlot)
+	]);
+
+// The Repos section: a repo to a line, its name with the shared part of it before the last `/` left to a screen and the full name on hover, each opening the Fleet with its repo in the URL, which the Fleet's script takes over its stored choice (`/?repo=` alone is all repos). At 760px and below the same repos are a native select, which the page script turns into the same address. Only with more than one repo.
+function repoSection(repos: readonly SideRepo[]): Html {
+	if (repos.length < 2) return html``;
+	const to = (name: string) => html`/?repo=${escape(encodeURIComponent(name))}#fleet`;
+	const entries = repos.map((r) => {
+		const cut = r.name.lastIndexOf('/') + 1;
+		return html`<li><a href="${to(r.name)}" title="${escape(r.name)}" data-repo="${escape(r.name)}"><span class="side-name"><span class="side-org">${escape(r.name.slice(0, cut))}</span>${escape(r.name.slice(cut))}</span>${repoSlot(r)}</a></li>`;
+	});
+	const options = repos.map(
+		(r) =>
+			html`<option value="${escape(r.name)}" data-side-opt="${escape(repoKey(r.name))}">${escape(r.name)}${r.need > 0 ? html` (${r.need} need you)` : html``}</option>`
+	);
+	return html`<p class="side-h" id="side-repos">Repos</p><ul class="side-repos" aria-labelledby="side-repos">${joinHtml(entries)}</ul><select class="side-pick" aria-label="Repos" data-side-repos><option value="">All repos</option>${joinHtml(options)}</select>`;
+}
 
 // The one navigation of every page, down its left side (a top bar on a narrower window): the mark, the views, the pages, and at its foot the Tracker and the Code host, which open elsewhere. From a page of its own, a view links to the page with its hash. A view with a count carries its slot.
 function sidebar(links: Links, place: Place, counts: SideCounts): Html {
@@ -3001,7 +3059,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 		out === ''
 			? html``
 			: html`<div class="side-foot"><p class="side-h" id="side-away">Elsewhere</p><ul aria-labelledby="side-away">${out}</ul></div>`;
-	return html`<nav class="side" aria-label="nightjar"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul><p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="nightjar"><p class="mark">nightjar</p><div class="side-in"><p class="side-h" id="side-views">Views</p><ul id="views" aria-labelledby="side-views">${joinHtml(views)}</ul>${repoSection(counts.repos ?? [])}<p class="side-h" id="side-pages">Pages</p><ul class="side-pages" aria-labelledby="side-pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li></ul>${foot}</div></nav>`;
 }
 
 const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
@@ -4296,7 +4354,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				});
 				res.end(req.method === 'HEAD' ? undefined : body);
 			});
-		} else if (req.url === '/') {
+		} else if (pathOf(req.url) === '/') {
+			// the page with a query is the page: `/?repo=<name>#fleet` is the sidebar's link to one repo's Fleet, which the page's script reads
 			htmlHead(res, 200, true);
 			if (req.method === 'HEAD') res.end();
 			else {

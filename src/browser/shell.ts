@@ -6,6 +6,12 @@ const place = () => {
 };
 place();
 flow.addEventListener('change', place);
+// a choice in the sidebar's repo select opens that repo's Fleet, as its link does; "All repos" opens it with no repo
+document.addEventListener('change', (e) => {
+	const menu = e.target;
+	if (menu instanceof HTMLSelectElement && menu.dataset.sideRepos !== undefined)
+		location.href = '/?repo=' + encodeURIComponent(menu.value) + '#fleet';
+});
 // a copy button puts its command on the clipboard
 document.addEventListener('click', (e) => {
 	const button = e.target instanceof Element ? e.target.closest('button[data-copy]') : null;

@@ -454,17 +454,34 @@ export function failedInLastDay(input: Pick<FleetInput, 'repos' | 'now' | 'limit
 	return failedCount(shelve(linesOf(input)), input.now);
 }
 
-const PROBLEM_WORDS: Readonly<Record<RepoProblem, (repo: FleetRepo) => Html>> = {
-	missing: (r) =>
-		html`is missing: its folder${r.root === null ? html`` : html` <code>${escape(r.root)}</code>`} is gone from disk, so only its Queue is listed`,
+// What each problem says of its repo, with the repo's folder written by `code`: as code in the Fleet's note, as plain text where a tag cannot go (an attribute)
+const PROBLEM_WORDS: Readonly<
+	Record<RepoProblem, (repo: FleetRepo, code: (text: string) => Html) => Html>
+> = {
+	missing: (r, code) =>
+		html`is missing: its folder${r.root === null ? html`` : html` ${code(r.root)}`} is gone from disk, so only its Queue is listed`,
 	unreadable: () =>
 		html`could not be read: its .factory/ failed to load, so only its Queue is listed`,
 	unfetched: () => html`is not fetched yet: the run fetches it when it builds there`
 };
 
+// Why a repo lists no more than its Queue, in the words of the Fleet's note and with no tag in them, so the sidebar can put them on an entry; null for a repo the Fleet reads whole
+export const repoProblemWords = (repo: FleetRepo): Html | null =>
+	repo.problem === null ? null : PROBLEM_WORDS[repo.problem](repo, escape);
+
 // A Feature whose latest Build waits on the person or should be looked at now: its line is washed
 const needsYou = (l: Line): boolean =>
 	l.build.state === 'failed' || l.build.state === 'handedBack' || l.troubles.length > 0;
+
+// How many Features need the person in each repo, by the repo's name: the health strip's "need you", split by repo, so the repos' counts add up to it. A repo with none is not in the map.
+export function needYouByRepo(
+	input: Pick<FleetInput, 'repos' | 'now' | 'limits'>
+): ReadonlyMap<string, number> {
+	const counts = new Map<string, number>();
+	for (const s of shelve(linesOf(input)))
+		if (needsYou(s.latest)) counts.set(s.repo.name, (counts.get(s.repo.name) ?? 0) + 1);
+	return counts;
+}
 
 // The health of the Fleet, counted in Features by their latest Build: building now, Queued, Failed in the last 24 hours, needing the person, and the spend today across repos, which opens into each repo's. Building, Queued and need you are switches that show only those Features. A repo that cannot be listed has its note beneath.
 function strip(shelved: readonly Shelved[], input: FleetInput): Html {
@@ -488,7 +505,7 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 			.flatMap((r) => (r.problem === null ? [] : [{ repo: r, problem: r.problem }]))
 			.map(
 				({ repo: r, problem }) =>
-					html`<p class="fleetnote" data-repo="${escape(r.name)}" data-problem="${problem}"><code>${escape(r.name)}</code> ${PROBLEM_WORDS[problem](r)}</p>`
+					html`<p class="fleetnote" data-repo="${escape(r.name)}" data-problem="${problem}"><code>${escape(r.name)}</code> ${PROBLEM_WORDS[problem](r, (text) => html`<code>${escape(text)}</code>`)}</p>`
 			)
 	);
 	const repos =
@@ -541,7 +558,8 @@ function filters(lines: readonly Line[], input: FleetInput): Html {
 		html`<label class="fpick"><span class="chips-label">${label}</span><select data-ffilter="${key}"><option value="">${any}</option>${joinHtml(
 			items.map(([value, text]) => html`<option value="${escape(value)}">${escape(text)}</option>`)
 		)}</select></label>`;
-	const repos = [...new Set(lines.map((l) => l.repo.name))].sort(natural);
+	// every repo the Fleet lists, one with no Build yet too, so the sidebar's link to it finds its option
+	const repos = [...new Set(input.repos.map((r) => r.name))].sort(natural);
 	const features = [...titles]
 		.map(([id, title]): [string, string] => [id, `${idText(id)} ${title}`.trim()])
 		.sort((a, b) => natural(a[1], b[1]));

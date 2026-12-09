@@ -22,8 +22,21 @@ function swapCounts(markup: string) {
 		for (const slot of document.querySelectorAll<HTMLElement>('[data-count]'))
 			if (slot.dataset.count === key && slot.innerHTML !== next.innerHTML)
 				slot.innerHTML = next.innerHTML;
+		// a repo's count is in its option of the select too (a compact bar has no room for the slot), which says it in words
+		for (const option of document.querySelectorAll<HTMLOptionElement>('option[data-side-opt]'))
+			if (option.dataset.sideOpt === key)
+				option.textContent =
+					option.value +
+					(Number(next.dataset.need) > 0 ? ' (' + String(next.dataset.need) + ' need you)' : '');
 	}
 }
+// a choice in the sidebar's repo select opens that repo's Fleet, as its link does; "All repos" opens it with no repo
+if (document.addEventListener)
+	document.addEventListener('change', (e) => {
+		const menu = e.target;
+		if (menu instanceof HTMLSelectElement && menu.dataset.sideRepos !== undefined)
+			location.href = '/?repo=' + encodeURIComponent(menu.value) + '#fleet';
+	});
 // a view's name: the words that lead its link, before the slot of a count it may hold
 const nameOf = (link: HTMLElement) => (link.firstChild ?? link).textContent ?? '';
 // the Table's sort, state filter and outcome filter, kept in local storage and applied again after each event

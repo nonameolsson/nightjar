@@ -17,7 +17,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 /* every page's one navigation: a 176px column on Paper down the left, ruled off by a Hairline, with the Tracker and the Code host at its foot; below 1100px the same markup is a top bar */
 .side { background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; grid-area: side; min-height: 0; overflow-y: auto; padding: 12px 8px; }
 .mark { align-items: center; display: flex; font-size: 13px; font-weight: 600; height: 28px; margin: 0; padding: 0 10px; }
-.side-in { display: flex; flex: 1; flex-direction: column; }
+.side-in { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .side-h { color: var(--muted); font-size: 12px; font-weight: 500; margin: 12px 10px 4px; }
 .side-in > .side-h:first-child { margin-top: 0; }
 .side ul { display: flex; flex-direction: column; gap: 2px; margin: 0; }
@@ -30,6 +30,12 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .cnt { align-items: center; color: var(--ink); display: inline-flex; font-size: 12px; font-weight: 600; gap: 6px; }
 .cnt .held-mark, .cnt .bmark { margin: 0; }
 .side-foot { margin-top: auto; padding-top: 12px; }
+/* the Repos: a long list scrolls inside its own section, which gives up height before Views and Pages do, so both stay in reach with twenty repos; a repo's name is what follows the last slash, the project it shares with the rest left to its title; the select is for the compact bar */
+.side-repos { flex: 0 1 auto; min-height: 58px; overflow-y: auto; scrollbar-width: thin; }
+.side-repos a:focus-visible { outline-offset: -2px; }
+.side-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side-org { display: none; }
+.side-pick { display: none; }
 #top { background: var(--bg); border-bottom: 1px solid var(--line); grid-area: top; padding: 0 var(--gut); }
 /* what a page of its own does for the person (its Case file), over the content and outside what a live page redraws */
 .pagebar { align-items: center; border-bottom: 1px solid var(--line); display: flex; gap: 6px; grid-area: top; justify-content: flex-end; min-height: 40px; padding: 6px var(--gut); }
@@ -44,6 +50,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 	.side-in { align-items: center; flex-direction: row; gap: 2px; margin: -3px 0; min-width: 0; overflow-x: auto; padding: 3px 2px; scrollbar-width: thin; }
 	.side-in .side-h { display: none; }
 	.side ul, .side-foot { align-items: center; display: flex; flex-direction: row; }
+	.side-repos { min-height: 0; overflow: visible; }
 	.side a { flex: none; }
 	.side-pages { margin-left: auto; }
 	.side-foot { margin-top: 0; padding-top: 0; }
@@ -1310,6 +1317,7 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 @media (pointer: coarse) {
 	th button, .side a, .chips button, .fleetfilters select, button.copy, button.fold, a.act, button.fact, a.open, a.count, button.open, button.close, .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-all summary, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-follow button, .windows button, .openall, .lost > summary, .lost .rest > summary, .days > summary { min-height: 44px; }
 	.side a, .chips button { padding-inline: 14px; }
+	.side-pick { min-height: 44px; }
 	button.fold { height: 44px; min-width: 44px; width: 44px; }
 	.define > summary::after { inset-block: -14px; }
 	/* an item's short link, a bare issue number, reaches 44px wide to a finger without moving the line */
@@ -1340,6 +1348,10 @@ button.fold::before, .next summary::before, .raw > summary::before, .key > summa
 	.side { gap: 12px; }
 	.side a { padding-inline: 8px; }
 	.side-pages { margin-left: 0; }
+	/* the repos are one select, one line wide, in place of their row */
+	.side-repos { display: none; }
+	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: none; font: inherit; font-size: 12.5px; height: 28px; max-width: 12rem; padding: 0 6px; }
+	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 	#panels { padding: 12px 12px 40px; }
 	.scroll table { min-width: 36rem; }
 	.split dl div { grid-template-columns: 1fr; }
